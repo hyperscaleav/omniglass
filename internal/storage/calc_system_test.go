@@ -341,7 +341,7 @@ func TestCalcSystemNoMembers(t *testing.T) {
 		t.Fatal("the state does not say the system has no members")
 	}
 	// Still none on the next computation: the since stays.
-	if _, err := r.conn.Exec(r.ctx, `insert into system_calc_rule_pending (rule_id, owner_kind, system_id) select id, 'system', $1::uuid from system_calc_rule`, r.ids["sys-1"]); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `insert into system_calc_rule_pending (rule_id, system_id) select id, $1::uuid from system_calc_rule`, r.ids["sys-1"]); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()

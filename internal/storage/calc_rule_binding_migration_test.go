@@ -225,3 +225,18 @@ func TestCalcRulesSplitByTierAndBound(t *testing.T) {
 		t.Errorf("rolled back, the listed rule reads %q", got)
 	}
 }
+
+// A calc tier's table says what its owner is (#3329): neither tier's pending
+// marks nor its states carry an owner_kind column.
+func TestCalcTierSatellitesCarryNoOwnerKind(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	dsn := storagetest.NewDSN(t)
+	conn := connectDSN(t, dsn)
+	if got := scalar(t, conn, `select coalesce(string_agg(table_name, ',' order by table_name), '') from information_schema.columns
+		where table_schema = 'public' and column_name = 'owner_kind' and table_name ~ '^(component|system)_calc_rule_(pending|state)$'`); got != "" {
+		t.Errorf("owner_kind is still on %s", got)
+	}
+}

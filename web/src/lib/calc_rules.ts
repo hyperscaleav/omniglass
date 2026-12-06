@@ -25,16 +25,18 @@ import { CALC_ALIAS_MAX, CALC_RESERVED_NAMES } from "./calc_names.gen";
 type Lists<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]> };
 export type CalcInput = CalcInputBody;
 export type CalcInputRead = CalcInputReadBody;
-export type CalcRule = Lists<CalcRuleBody, "inputs">;
+// A rule's tier is the catalog it was read from, never a field of the API's
+// (#3329): the layer tags each row with it, so the page reads one list.
+export type OwnerKind = "component" | "system";
+export type CalcRule = Lists<CalcRuleBody, "inputs"> & { owner_kind: OwnerKind };
 export type CalcReduce = CalcReduceBody;
-export type CalcOwnerState = Lists<CalcOwnerStateBody, "missing" | "skipped" | "stale">;
+export type CalcOwnerState = Lists<CalcOwnerStateBody, "missing" | "skipped" | "stale"> & { owner_kind: OwnerKind };
 export type CalcRuleState = { owners: CalcOwnerState[]; total: number; pending_depth: number };
 export type CalcPreviewInput = CalcPreviewInputBody;
-export type CalcPreviewOwner = Lists<CalcPreviewOwnerBody, "missing" | "skipped" | "stale">;
+export type CalcPreviewOwner = Lists<CalcPreviewOwnerBody, "missing" | "skipped" | "stale"> & { owner_kind: OwnerKind };
 export type CalcPreview = Omit<CalcPreviewOutputBody, "owners"> & { owners: CalcPreviewOwner[] };
 export type CreateCalcRule = CreateCalcRuleInputBody;
 export type UpdateCalcRule = UpdateCalcRuleInputBody;
-export type OwnerKind = CalcRule["owner_kind"];
 
 export const CALC_RULES_KEY = ["calc_rules"] as const;
 // Keyed by the rule's namespace and name (ADR-0318), so builtin/x and local/x keep apart.
@@ -45,16 +47,16 @@ export const calcStateKey = (ref: CatalogNameRef, limit?: number) => ["calc_rule
 export const calcRuleHref = (ref: string) => drawerHref("calc_rule", ref);
 
 // listCalcRules lists both catalogs, component rules then system rules; each
-// row says its owner_kind.
+// row is tagged with the tier its catalog computes on.
 export async function listCalcRules(): Promise<CalcRule[]> {
   const [comp, sys] = await Promise.all([api.GET("/calc-rules"), api.GET("/system-calc-rules")]);
   if (comp.error) throw comp.error;
   if (sys.error) throw sys.error;
-  return [...(comp.data?.calc_rules ?? []), ...(sys.data?.calc_rules ?? [])].map(normalizeRule);
+  return [...(comp.data?.calc_rules ?? []).map((r) => normalizeRule(r, "component")), ...(sys.data?.calc_rules ?? []).map((r) => normalizeRule(r, "system"))];
 }
 
-function normalizeRule(r: CalcRuleBody): CalcRule {
-  return { ...r, inputs: r.inputs ?? [] };
+function normalizeRule(r: CalcRuleBody, kind: OwnerKind): CalcRule {
+  return { ...r, inputs: r.inputs ?? [], owner_kind: kind };
 }
 
 function lists<T extends { missing?: string[] | null; skipped?: unknown[] | null; stale?: unknown[] | null }>(o: T) {
@@ -69,7 +71,7 @@ export async function getCalcState(ref: CatalogNameRef, limit?: number, kind: Ow
   const { data, error } = kind === "system" ? await api.GET("/system-calc-rules/{namespace}/{name}/state", { params }) : await api.GET("/calc-rules/{namespace}/{name}/state", { params });
   if (error) throw error;
   return {
-    owners: (data?.owners ?? []).map((o) => lists(o) as CalcOwnerState),
+    owners: (data?.owners ?? []).map((o) => ({ ...lists(o), owner_kind: kind }) as CalcOwnerState),
     total: data?.total ?? 0,
     pending_depth: data?.pending_depth ?? 0,
   };
@@ -78,7 +80,7 @@ export async function getCalcState(ref: CatalogNameRef, limit?: number, kind: Ow
 export async function createCalcRule(body: CreateCalcRule, kind: OwnerKind = "component"): Promise<CalcRule> {
   const { data, error } = kind === "system" ? await api.POST("/system-calc-rules", { body }) : await api.POST("/calc-rules", { body });
   if (error) throw error;
-  return normalizeRule(data as CalcRuleBody);
+  return normalizeRule(data as CalcRuleBody, kind);
 }
 
 // A rule is addressed by its ref and its owner kind, which picks its catalog.
@@ -88,7 +90,7 @@ export async function updateCalcRule(ref: CalcRuleRef, body: UpdateCalcRule): Pr
   const params = { path: { namespace: ref.namespace, name: ref.name } };
   const { data, error } = ref.owner_kind === "system" ? await api.PATCH("/system-calc-rules/{namespace}/{name}", { params, body }) : await api.PATCH("/calc-rules/{namespace}/{name}", { params, body });
   if (error) throw error;
-  return normalizeRule(data as CalcRuleBody);
+  return normalizeRule(data as CalcRuleBody, ref.owner_kind ?? "component");
 }
 
 // renameCalcRule moves a rule's name: its own custom method, as for event
@@ -97,7 +99,7 @@ export async function renameCalcRule(ref: CalcRuleRef, to: string): Promise<Calc
   const params = { path: { namespace: ref.namespace, name: ref.name } };
   const { data, error } = ref.owner_kind === "system" ? await api.POST("/system-calc-rules/{namespace}/{name}:rename", { params, body: { name: to } }) : await api.POST("/calc-rules/{namespace}/{name}:rename", { params, body: { name: to } });
   if (error) throw error;
-  return normalizeRule(data as CalcRuleBody);
+  return normalizeRule(data as CalcRuleBody, ref.owner_kind ?? "component");
 }
 
 export async function deleteCalcRule(ref: CalcRuleRef): Promise<void> {
@@ -109,7 +111,7 @@ export async function deleteCalcRule(ref: CalcRuleRef): Promise<void> {
 export async function previewCalcRule(body: CalcPreviewInput, kind: OwnerKind = "component"): Promise<CalcPreview> {
   const { data, error } = kind === "system" ? await api.POST("/system-calc-rules:preview", { body }) : await api.POST("/calc-rules:preview", { body });
   if (error) throw error;
-  return { ...(data as CalcPreviewOutputBody), owners: (data?.owners ?? []).map((o) => lists(o) as CalcPreviewOwner) };
+  return { ...(data as CalcPreviewOutputBody), owners: (data?.owners ?? []).map((o) => ({ ...lists(o), owner_kind: kind }) as CalcPreviewOwner) };
 }
 
 // ---- the value types ------------------------------------------------------

@@ -149,18 +149,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS system_calc_rule_input_property_key ON public.
 
 CREATE TABLE IF NOT EXISTS public.system_calc_rule_pending (
     rule_id uuid NOT NULL CONSTRAINT system_calc_rule_pending_rule_id_fkey REFERENCES public.system_calc_rule(id) ON DELETE CASCADE,
-    owner_kind text NOT NULL,
     component_id uuid CONSTRAINT system_calc_rule_pending_component_id_fkey REFERENCES public.component(id) ON DELETE CASCADE,
     system_id uuid CONSTRAINT system_calc_rule_pending_system_id_fkey REFERENCES public.system(id) ON DELETE CASCADE,
     marked_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT system_calc_rule_pending_key UNIQUE NULLS NOT DISTINCT (rule_id, owner_kind, component_id, system_id),
-    CONSTRAINT system_calc_rule_pending_owner_check CHECK (((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL)))
+    CONSTRAINT system_calc_rule_pending_key UNIQUE NULLS NOT DISTINCT (rule_id, component_id, system_id),
+    CONSTRAINT system_calc_rule_pending_owner_check CHECK (((system_id IS NOT NULL) AND (component_id IS NULL)))
 );
 CREATE INDEX IF NOT EXISTS system_calc_rule_pending_marked_idx ON public.system_calc_rule_pending (marked_at);
 
 CREATE TABLE IF NOT EXISTS public.system_calc_rule_state (
     rule_id uuid NOT NULL CONSTRAINT system_calc_rule_state_rule_id_fkey REFERENCES public.system_calc_rule(id) ON DELETE CASCADE,
-    owner_kind text NOT NULL,
     component_id uuid CONSTRAINT system_calc_rule_state_component_id_fkey REFERENCES public.component(id) ON DELETE CASCADE,
     system_id uuid CONSTRAINT system_calc_rule_state_system_id_fkey REFERENCES public.system(id) ON DELETE CASCADE,
     computed_at timestamp with time zone NOT NULL,
@@ -176,8 +174,8 @@ CREATE TABLE IF NOT EXISTS public.system_calc_rule_state (
     window_end timestamp with time zone,
     covered_from timestamp with time zone,
     covered_through timestamp with time zone,
-    CONSTRAINT system_calc_rule_state_key UNIQUE NULLS NOT DISTINCT (rule_id, owner_kind, component_id, system_id),
-    CONSTRAINT system_calc_rule_state_owner_check CHECK (((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL)))
+    CONSTRAINT system_calc_rule_state_key UNIQUE NULLS NOT DISTINCT (rule_id, component_id, system_id),
+    CONSTRAINT system_calc_rule_state_owner_check CHECK (((system_id IS NOT NULL) AND (component_id IS NULL)))
 );
 CREATE INDEX IF NOT EXISTS system_calc_rule_state_window_due_idx ON public.system_calc_rule_state (window_due_at) WHERE (window_due_at IS NOT NULL);
 
@@ -303,9 +301,11 @@ BEGIN
     ON CONFLICT (id) DO NOTHING;
     INSERT INTO public.system_calc_rule_input SELECT i.* FROM public.component_calc_rule_input i
       JOIN public.system_calc_rule r ON r.id = i.rule_id ON CONFLICT DO NOTHING;
-    INSERT INTO public.system_calc_rule_pending SELECT x.* FROM public.component_calc_rule_pending x
+    INSERT INTO public.system_calc_rule_pending (rule_id, component_id, system_id, marked_at) SELECT x.rule_id, x.component_id, x.system_id, x.marked_at FROM public.component_calc_rule_pending x
       JOIN public.system_calc_rule r ON r.id = x.rule_id WHERE x.owner_kind = 'system' ON CONFLICT DO NOTHING;
-    INSERT INTO public.system_calc_rule_state SELECT x.* FROM public.component_calc_rule_state x
+    INSERT INTO public.system_calc_rule_state (rule_id, component_id, system_id, computed_at, rule_version, value, missing, error, stale, skipped, no_members_since, window_due_at,
+        window_start, window_end, covered_from, covered_through)
+    SELECT x.rule_id, x.component_id, x.system_id, x.computed_at, x.rule_version, x.value, x.missing, x.error, x.stale, x.skipped, x.no_members_since, x.window_due_at, x.window_start, x.window_end, x.covered_from, x.covered_through FROM public.component_calc_rule_state x
       JOIN public.system_calc_rule r ON r.id = x.rule_id WHERE x.owner_kind = 'system' ON CONFLICT DO NOTHING;
     INSERT INTO public.system_calc_rule_fold_hour (rule_id, "position", component_id, system_id, hour, rows_read, n, sm, mn, mx, fv,
         first_at, lv, last_at, covered_from, series_gen, span_hours, gens)
@@ -505,15 +505,24 @@ BEGIN
   END IF;
 END $$;
 
--- What stays in a component tier's satellites is a component's.
+-- What stays in a component tier's satellites is a component's. The tier
+-- says what its owner is, so its pending marks and states carry no owner
+-- kind (#3329); the owner arc stays, as on the fold hours, so one statement
+-- serves both tiers.
 ALTER TABLE public.component_calc_rule_pending DROP CONSTRAINT IF EXISTS component_calc_rule_pending_owner_kind_check;
 ALTER TABLE public.component_calc_rule_pending DROP CONSTRAINT IF EXISTS component_calc_rule_pending_owner_check;
+ALTER TABLE public.component_calc_rule_pending DROP CONSTRAINT IF EXISTS component_calc_rule_pending_key;
+ALTER TABLE public.component_calc_rule_pending DROP COLUMN IF EXISTS owner_kind;
+ALTER TABLE public.component_calc_rule_pending ADD CONSTRAINT component_calc_rule_pending_key UNIQUE NULLS NOT DISTINCT (rule_id, component_id, system_id);
 ALTER TABLE public.component_calc_rule_pending ADD CONSTRAINT component_calc_rule_pending_owner_check
-    CHECK (((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)));
+    CHECK (((component_id IS NOT NULL) AND (system_id IS NULL)));
 ALTER TABLE public.component_calc_rule_state DROP CONSTRAINT IF EXISTS component_calc_rule_state_owner_kind_check;
 ALTER TABLE public.component_calc_rule_state DROP CONSTRAINT IF EXISTS component_calc_rule_state_owner_check;
+ALTER TABLE public.component_calc_rule_state DROP CONSTRAINT IF EXISTS component_calc_rule_state_key;
+ALTER TABLE public.component_calc_rule_state DROP COLUMN IF EXISTS owner_kind;
+ALTER TABLE public.component_calc_rule_state ADD CONSTRAINT component_calc_rule_state_key UNIQUE NULLS NOT DISTINCT (rule_id, component_id, system_id);
 ALTER TABLE public.component_calc_rule_state ADD CONSTRAINT component_calc_rule_state_owner_check
-    CHECK (((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)));
+    CHECK (((component_id IS NOT NULL) AND (system_id IS NULL)));
 ALTER TABLE public.component_calc_rule_fold_hour DROP CONSTRAINT IF EXISTS component_calc_rule_fold_hour_owner_arc_check;
 ALTER TABLE public.component_calc_rule_fold_hour ADD CONSTRAINT component_calc_rule_fold_hour_owner_arc_check
     CHECK (((component_id IS NOT NULL) AND (system_id IS NULL)));
@@ -530,6 +539,14 @@ ALTER TABLE public.component_calc_rule_fold_hour DROP CONSTRAINT IF EXISTS compo
 ALTER TABLE public.component_calc_rule_fold_hour ADD CONSTRAINT component_calc_rule_fold_hour_owner_arc_check
     CHECK ((num_nonnulls(component_id, system_id) = 1));
 CREATE INDEX IF NOT EXISTS component_calc_rule_fold_hour_system_idx ON public.component_calc_rule_fold_hour (system_id) WHERE (system_id IS NOT NULL);
+ALTER TABLE public.component_calc_rule_state ADD COLUMN IF NOT EXISTS owner_kind text NOT NULL DEFAULT 'component';
+ALTER TABLE public.component_calc_rule_state ALTER COLUMN owner_kind DROP DEFAULT;
+ALTER TABLE public.component_calc_rule_state DROP CONSTRAINT IF EXISTS component_calc_rule_state_key;
+ALTER TABLE public.component_calc_rule_state ADD CONSTRAINT component_calc_rule_state_key UNIQUE NULLS NOT DISTINCT (rule_id, owner_kind, component_id, system_id);
+ALTER TABLE public.component_calc_rule_pending ADD COLUMN IF NOT EXISTS owner_kind text NOT NULL DEFAULT 'component';
+ALTER TABLE public.component_calc_rule_pending ALTER COLUMN owner_kind DROP DEFAULT;
+ALTER TABLE public.component_calc_rule_pending DROP CONSTRAINT IF EXISTS component_calc_rule_pending_key;
+ALTER TABLE public.component_calc_rule_pending ADD CONSTRAINT component_calc_rule_pending_key UNIQUE NULLS NOT DISTINCT (rule_id, owner_kind, component_id, system_id);
 ALTER TABLE public.component_calc_rule_state DROP CONSTRAINT IF EXISTS component_calc_rule_state_owner_check;
 ALTER TABLE public.component_calc_rule_state ADD CONSTRAINT component_calc_rule_state_owner_check
     CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL))));
@@ -569,8 +586,10 @@ DO $$ BEGIN
       FROM public.system_calc_rule r
     ON CONFLICT (id) DO NOTHING;
     INSERT INTO public.component_calc_rule_input SELECT i.* FROM public.system_calc_rule_input i ON CONFLICT DO NOTHING;
-    INSERT INTO public.component_calc_rule_pending SELECT x.* FROM public.system_calc_rule_pending x ON CONFLICT DO NOTHING;
-    INSERT INTO public.component_calc_rule_state SELECT x.* FROM public.system_calc_rule_state x ON CONFLICT DO NOTHING;
+    INSERT INTO public.component_calc_rule_pending (owner_kind, rule_id, component_id, system_id, marked_at) SELECT 'system', x.rule_id, x.component_id, x.system_id, x.marked_at FROM public.system_calc_rule_pending x ON CONFLICT DO NOTHING;
+    INSERT INTO public.component_calc_rule_state (owner_kind, rule_id, component_id, system_id, computed_at, rule_version, value, missing, error, stale, skipped, no_members_since, window_due_at,
+        window_start, window_end, covered_from, covered_through)
+    SELECT 'system', x.rule_id, x.component_id, x.system_id, x.computed_at, x.rule_version, x.value, x.missing, x.error, x.stale, x.skipped, x.no_members_since, x.window_due_at, x.window_start, x.window_end, x.covered_from, x.covered_through FROM public.system_calc_rule_state x ON CONFLICT DO NOTHING;
     INSERT INTO public.component_calc_rule_fold_hour (rule_id, "position", component_id, system_id, hour, rows_read, n, sm, mn, mx, fv,
         first_at, lv, last_at, covered_from, series_gen, span_hours, gens)
     SELECT rule_id, "position", component_id, system_id, hour, rows_read, n, sm, mn, mx, fv,

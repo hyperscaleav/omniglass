@@ -1631,17 +1631,6 @@ export type CalcMemberBody = {
   key: string;
 };
 
-/**
- * What the owner is
- */
-export type CalcOwnerStateBodyOwnerKind = typeof CalcOwnerStateBodyOwnerKind[keyof typeof CalcOwnerStateBodyOwnerKind];
-
-
-export const CalcOwnerStateBodyOwnerKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
 export type CalcStaleBody = {
   /** The component the instance is on, by name */
   component: string;
@@ -1675,8 +1664,6 @@ export type CalcOwnerStateBody = {
   owner: string;
   /** The owner's uuid */
   owner_id: string;
-  /** What the owner is */
-  owner_kind: CalcOwnerStateBodyOwnerKind;
   /** The owner is marked for the next tick */
   pending: boolean;
   /** The rule version that computed it */
@@ -1732,17 +1719,6 @@ export type CalcPreviewInputBody = {
   system?: string;
 };
 
-/**
- * What the owner is
- */
-export type CalcPreviewOwnerBodyOwnerKind = typeof CalcPreviewOwnerBodyOwnerKind[keyof typeof CalcPreviewOwnerBodyOwnerKind];
-
-
-export const CalcPreviewOwnerBodyOwnerKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
 export type CalcPreviewOwnerBody = {
   /** The output key's current value on the owner; absent when it has none */
   current?: unknown;
@@ -1761,8 +1737,6 @@ export type CalcPreviewOwnerBody = {
   owner: string;
   /** The owner's uuid */
   owner_id: string;
-  /** What the owner is */
-  owner_kind: CalcPreviewOwnerBodyOwnerKind;
   /**
      * A system rule's members that held no value of an input, those the caller may read
      * @nullable
@@ -1816,17 +1790,6 @@ export const CalcRuleBodyOutputLane = {
 } as const;
 
 /**
- * The tier the rule computes on: each component a binding of it reaches (its catalog is /calc-rules), or each system (read from the system's slot-bound members; /system-calc-rules)
- */
-export type CalcRuleBodyOwnerKind = typeof CalcRuleBodyOwnerKind[keyof typeof CalcRuleBodyOwnerKind];
-
-
-export const CalcRuleBodyOwnerKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-/**
  * A rule that derives a new value from other signals on each owner it applies to.
  */
 export type CalcRuleBody = {
@@ -1864,8 +1827,6 @@ export type CalcRuleBody = {
   output_key: string;
   /** Which lane the output key is on, derived from the catalogs */
   output_lane: CalcRuleBodyOutputLane;
-  /** The tier the rule computes on: each component a binding of it reaches (its catalog is /calc-rules), or each system (read from the system's slot-bound members; /system-calc-rules) */
-  owner_kind: CalcRuleBodyOwnerKind;
   /** How many owners the caller may read hold a value the rule computed (on the list; 0 on a single read) */
   owners_computed: number;
   /** How many owners the caller may read the rule last failed on (on the list) */

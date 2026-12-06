@@ -2141,14 +2141,6 @@
             "description": "The owner's uuid",
             "type": "string"
           },
-          "owner_kind": {
-            "description": "What the owner is",
-            "enum": [
-              "component",
-              "system"
-            ],
-            "type": "string"
-          },
           "pending": {
             "description": "The owner is marked for the next tick",
             "type": "boolean"
@@ -2203,7 +2195,6 @@
           }
         },
         "required": [
-          "owner_kind",
           "owner",
           "owner_id",
           "missing",
@@ -2363,14 +2354,6 @@
             "description": "The owner's uuid",
             "type": "string"
           },
-          "owner_kind": {
-            "description": "What the owner is",
-            "enum": [
-              "component",
-              "system"
-            ],
-            "type": "string"
-          },
           "skipped": {
             "description": "A system rule's members that held no value of an input, those the caller may read",
             "items": {
@@ -2406,7 +2389,6 @@
           }
         },
         "required": [
-          "owner_kind",
           "owner",
           "owner_id",
           "differs",
@@ -2597,14 +2579,6 @@
             ],
             "type": "string"
           },
-          "owner_kind": {
-            "description": "The tier the rule computes on: each component a binding of it reaches (its catalog is /calc-rules), or each system (read from the system's slot-bound members; /system-calc-rules)",
-            "enum": [
-              "component",
-              "system"
-            ],
-            "type": "string"
-          },
           "owners_computed": {
             "description": "How many owners the caller may read hold a value the rule computed (on the list; 0 on a single read)",
             "format": "int64",
@@ -2643,7 +2617,6 @@
         "required": [
           "id",
           "name",
-          "owner_kind",
           "inputs",
           "reduce",
           "output_key",

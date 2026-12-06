@@ -26,7 +26,6 @@ type calcStaleBody struct {
 }
 
 type calcOwnerStateBody struct {
-	OwnerKind      string           `json:"owner_kind" enum:"component,system" doc:"What the owner is"`
 	Owner          string           `json:"owner" doc:"The owner, by name, resolved now"`
 	OwnerID        string           `json:"owner_id" doc:"The owner's uuid"`
 	Value          json.RawMessage  `json:"value,omitempty" required:"false" doc:"The value the rule last computed on the owner; absent when it could not compute"`
@@ -90,7 +89,6 @@ type calcPreviewInput struct {
 }
 
 type calcPreviewOwnerBody struct {
-	OwnerKind     string           `json:"owner_kind" enum:"component,system" doc:"What the owner is"`
 	Owner         string           `json:"owner" doc:"The owner, by name"`
 	OwnerID       string           `json:"owner_id" doc:"The owner's uuid"`
 	Value         json.RawMessage  `json:"value,omitempty" required:"false" doc:"The value the rule would write now; absent when it would write nothing"`
@@ -145,7 +143,7 @@ func (c calcCatalog) registerState(api huma.API, a *authenticator, gw storage.Ga
 			if missing == nil {
 				missing = []string{}
 			}
-			out.Body.Owners = append(out.Body.Owners, calcOwnerStateBody{OwnerKind: o.OwnerKind, Owner: o.OwnerName, OwnerID: o.OwnerID,
+			out.Body.Owners = append(out.Body.Owners, calcOwnerStateBody{Owner: o.OwnerName, OwnerID: o.OwnerID,
 				Value: o.Value, ComputedAt: o.ComputedAt, RuleVersion: o.RuleVersion, Missing: missing,
 				Skipped: toMemberBodies(o.Skipped), SkippedHidden: o.SkippedHidden, Stale: toStaleBodies(o.Stale), StaleHidden: o.StaleHidden,
 				Error: o.Error, NoMembersSince: o.NoMembersSince, Pending: o.Pending, DueAt: o.DueAt,
@@ -174,7 +172,7 @@ func (c calcCatalog) registerState(api huma.API, a *authenticator, gw storage.Ga
 		out.Body.OwnersJudged, out.Body.OwnersTotal, out.Body.OwnerCap, out.Body.Truncated = pv.OwnersJudged, pv.OwnersTotal, pv.OwnerCap, pv.Truncated
 		out.Body.Owners = make([]calcPreviewOwnerBody, 0, len(pv.Owners))
 		for _, o := range pv.Owners {
-			out.Body.Owners = append(out.Body.Owners, calcPreviewOwnerBody{OwnerKind: o.OwnerKind, Owner: o.OwnerName, OwnerID: o.OwnerID,
+			out.Body.Owners = append(out.Body.Owners, calcPreviewOwnerBody{Owner: o.OwnerName, OwnerID: o.OwnerID,
 				Value: o.Value, Current: o.Current, Differs: o.Differs, Missing: o.Missing, Skipped: toMemberBodies(o.Skipped),
 				SkippedHidden: o.SkippedHidden, Stale: toStaleBodies(o.Stale), StaleHidden: o.StaleHidden, NoMembers: o.NoMembers, Error: o.Error})
 		}

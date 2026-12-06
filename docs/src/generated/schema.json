@@ -5746,11 +5746,6 @@
       "fk_target": "component_calc_rule.id"
      },
      {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
       "name": "component_id",
       "type": "uuid",
       "nullable": true,
@@ -5774,13 +5769,13 @@
     "checks": [
      {
       "name": "component_calc_rule_pending_owner_check",
-      "expr": "CHECK (((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)))"
+      "expr": "CHECK (((component_id IS NOT NULL) AND (system_id IS NULL)))"
      }
     ],
     "uniques": [
      {
       "name": "component_calc_rule_pending_key",
-      "definition": "CREATE UNIQUE INDEX component_calc_rule_pending_key ON public.component_calc_rule_pending USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_pending_key ON public.component_calc_rule_pending USING btree (rule_id, component_id, system_id) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -5792,11 +5787,6 @@
       "nullable": false,
       "fk": true,
       "fk_target": "component_calc_rule.id"
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
      },
      {
       "name": "component_id",
@@ -5885,13 +5875,13 @@
     "checks": [
      {
       "name": "component_calc_rule_state_owner_check",
-      "expr": "CHECK (((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)))"
+      "expr": "CHECK (((component_id IS NOT NULL) AND (system_id IS NULL)))"
      }
     ],
     "uniques": [
      {
       "name": "component_calc_rule_state_key",
-      "definition": "CREATE UNIQUE INDEX component_calc_rule_state_key ON public.component_calc_rule_state USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_state_key ON public.component_calc_rule_state USING btree (rule_id, component_id, system_id) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -8519,11 +8509,6 @@
       "fk_target": "system_calc_rule.id"
      },
      {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
       "name": "component_id",
       "type": "uuid",
       "nullable": true,
@@ -8547,13 +8532,13 @@
     "checks": [
      {
       "name": "system_calc_rule_pending_owner_check",
-      "expr": "CHECK (((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL)))"
+      "expr": "CHECK (((system_id IS NOT NULL) AND (component_id IS NULL)))"
      }
     ],
     "uniques": [
      {
       "name": "system_calc_rule_pending_key",
-      "definition": "CREATE UNIQUE INDEX system_calc_rule_pending_key ON public.system_calc_rule_pending USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_pending_key ON public.system_calc_rule_pending USING btree (rule_id, component_id, system_id) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -8565,11 +8550,6 @@
       "nullable": false,
       "fk": true,
       "fk_target": "system_calc_rule.id"
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
      },
      {
       "name": "component_id",
@@ -8658,13 +8638,13 @@
     "checks": [
      {
       "name": "system_calc_rule_state_owner_check",
-      "expr": "CHECK (((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL)))"
+      "expr": "CHECK (((system_id IS NOT NULL) AND (component_id IS NULL)))"
      }
     ],
     "uniques": [
      {
       "name": "system_calc_rule_state_key",
-      "definition": "CREATE UNIQUE INDEX system_calc_rule_state_key ON public.system_calc_rule_state USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_state_key ON public.system_calc_rule_state USING btree (rule_id, component_id, system_id) NULLS NOT DISTINCT"
      }
     ]
    },
