@@ -54,16 +54,20 @@ import (
 // still. A binding write takes, in order, the names its overriding reduce
 // reads (rule_variables.go), its point's rows (a product or standard FOR
 // UPDATE; a component, or a system and then its standard, FOR NO KEY UPDATE and
-// FOR SHARE), then the rule's row FOR UPDATE, and only then reads the owners
-// it reaches and the bindings there: the order an event rule binding write
-// takes (newRuleEvaluator, evaluateSystemRules), so the two kinds' writes on
-// one product queue rather than cross. An owner's move off a product or
-// standard holds its own row and both points' rows FOR SHARE before it reads
-// the bindings, so it serializes with a binding write on either. A serve
-// takes its mark, the rule's row FOR SHARE SKIP LOCKED, then the owner's row
-// FOR SHARE SKIP LOCKED (a move holding it is passed over, its mark kept),
-// and reads the bindings reaching the owner after both: what it computes by
-// is what committed before either lock was granted.
+// FOR SHARE), then the rule's row FOR KEY SHARE (readCalcRuleForBinding: it
+// queues behind a rule write's FOR UPDATE, never behind a serve's FOR SHARE),
+// and only then reads the owners it reaches and the bindings there: the
+// order an event rule binding write takes (newRuleEvaluator,
+// evaluateSystemRules), so the two kinds' writes on one product queue rather
+// than cross. An owner's move off a product or standard holds its own row
+// and both points' rows FOR SHARE before it reads the bindings, so it
+// serializes with a binding write on either. A serve takes its mark and the
+// rule's row FOR SHARE SKIP LOCKED and nothing of the owner's or the
+// bindings', so neither a move nor a binding write waits on a held serve
+// (TestCalcComponentRetypeWhileServing, TestCalcUnbindWhileServing); it
+// reads the bindings reaching the owner when it computes, so one resumed
+// after a move or an unbind committed computes nothing there and leaves no
+// state.
 
 // calcMarks is a write's owners and the keys each sample on them carried,
 // each key as lane:name (a property and a metric may share a name):
@@ -419,17 +423,6 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, held []string) (mark
 	}
 	if err != nil {
 		return markResult{}, err
-	}
-	// The owner's row FOR SHARE, SKIP LOCKED: a write moving it (to another
-	// product or standard) is not waited on while this mark is held; the
-	// rule's marks are passed over for this pass, this one kept by the
-	// rollback, and the move's own settle marks it again.
-	var locked bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from `+string(t.ownerTable)+` where id = $1::uuid for share skip locked)`, owner.id).Scan(&locked); err != nil {
-		return markResult{}, fmt.Errorf("storage: hold a calc mark's owner: %w", err)
-	}
-	if !locked {
-		return markResult{outcome: markHeld, ruleID: ruleID}, nil
 	}
 	if _, err := tx.Exec(ctx, `delete from `+t.pending+` where rule_id = $1::uuid and owner_kind = $2
 		and `+owner.col()+` = $3::uuid`, ruleID, owner.kind, owner.id); err != nil {

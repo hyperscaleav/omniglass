@@ -188,12 +188,28 @@ func scanCalcRule(row pgx.Row) (CalcRule, error) {
 }
 
 // readCalcRule reads one rule of a tier by name or uuid (a name is never
-// uuid-shaped), optionally locking it.
+// uuid-shaped), optionally locking it FOR UPDATE (a rule write).
 func readCalcRule(ctx context.Context, q querier, kind, ref string, lock bool) (CalcRule, error) {
+	mode := ""
+	if lock {
+		mode = "update"
+	}
+	return readCalcRuleLocked(ctx, q, kind, ref, mode)
+}
+
+// readCalcRuleForBinding reads one rule of a tier for a binding write, its
+// row FOR KEY SHARE: that waits on a rule write (FOR UPDATE), so a binding
+// write and a rule edit or delete queue, but not on a serve, which holds the
+// row FOR SHARE (calc_eval.go): a binding write never waits on a serve.
+func readCalcRuleForBinding(ctx context.Context, q querier, kind, ref string) (CalcRule, error) {
+	return readCalcRuleLocked(ctx, q, kind, ref, "key share")
+}
+
+func readCalcRuleLocked(ctx context.Context, q querier, kind, ref, mode string) (CalcRule, error) {
 	t := calcTierOf(kind)
 	sql := calcRuleSelect(t) + ` where c.id::text = $1 or c.id = (select e.id from ` + t.inEffect + ` e where e.name = $1)`
-	if lock {
-		sql += ` for update of c`
+	if mode != "" {
+		sql += ` for ` + mode + ` of c`
 	}
 	return readCalcRuleSQL(ctx, q, sql, ref)
 }

@@ -579,7 +579,7 @@ func (p *PG) createCalcBinding(ctx context.Context, actorID, kind, rule string, 
 	var r CalcRule
 	pt, err := lockCalcPoint(ctx, tx, t, spec.CalcRulePoint, read, action, func() error {
 		var err error
-		r, err = readCalcRule(ctx, tx, kind, rule, true)
+		r, err = readCalcRuleForBinding(ctx, tx, kind, rule)
 		return err
 	})
 	if err != nil {
@@ -681,7 +681,7 @@ func lockCalcBindingForWrite(ctx context.Context, tx pgx.Tx, t calcTier, rule, r
 	var r CalcRule
 	pt, err := lockCalcPoint(ctx, tx, t, point, read, action, func() error {
 		var err error
-		r, err = readCalcRule(ctx, tx, t.kind, ruleID, true)
+		r, err = readCalcRuleForBinding(ctx, tx, t.kind, ruleID)
 		return err
 	})
 	if err != nil {
