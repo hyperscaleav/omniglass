@@ -90,7 +90,13 @@ the heartbeat, the command pull, the command status and the sim list's reply. A 
 server's in-memory state, which the API on every server reads, stays a plain subscription so every server
 hears it: the sim hits, and the sim list's record of the simulator (the sim list is subscribed both ways).
 The command pull also claims its rows: the stamp that marks commands dispatched takes them `FOR UPDATE SKIP
-LOCKED`, so a retry reaching a second server cannot deliver a command twice. A second server attaching the
+LOCKED`, so a retry reaching a second server cannot claim a command a first pull holds: at most one concurrent
+claim per command. A claimed command whose reply never reaches the outpost (a request that timed out, a
+server lost after its commit) is redelivered after the redelivery wait (30 s), and the outpost's memory of each
+command's outcome makes the repeat harmless. A pull that loses the claim returns without the command, so if
+the winner's reply was lost the command waits out that wait. A server that stops drops any control-plane
+message already buffered to it (a heartbeat, a command status); the outpost's next heartbeat, and the
+command's redelivery, recover it. A second server attaching the
 telemetry durables joins them and splits the deliveries ([scaling](/developer/architecture/scaling/)).
 
 ## A clustered bus
@@ -340,4 +346,5 @@ calc or event rule derives, and a change to a scoped collection (a list page's),
 - **The live tail is partial.** The live stream does not carry rows a calc or event rule derives, or a change to a scoped collection such as a list page's. Tracked in [#1830](https://github.com/hyperscaleav/omniglass/issues/1830) and [#2732](https://github.com/hyperscaleav/omniglass/issues/2732).
 - **Little uses the KV, and no object store.** JetStream KV is the sanctioned home for [non-durable hot-path state](#non-durable-hot-path-state), and only the clock's `OG_CLOCK` lease bucket uses it so far; config, locks, keyed leader election and the permission cache do not use the KV or object store. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
 - **Routes are not encrypted.** A clustered bus authenticates routes by the cluster secret but does not put TLS on them, so keep the route network private. Tracked in [#3293](https://github.com/hyperscaleav/omniglass/issues/3293).
+- **A simulator's first hits can read as silent.** A server whose recorder has not yet listed the simulator can refuse the simulator's first hits, so that server's lab view can read the simulator as silent until its next batch. Lab only. Tracked in [#3266](https://github.com/hyperscaleav/omniglass/issues/3266).
 - **The chart does not cluster.** The Helm chart still refuses more than one server replica. Tracked in [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).
