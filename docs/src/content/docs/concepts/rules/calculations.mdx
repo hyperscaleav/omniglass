@@ -46,9 +46,9 @@ A calc rule is a catalog row (#995,
 Rules read like a catalog, gated `rule:read` on any grant, and are written with `rule:*` on an all-scope
 grant, as event rules are; every write is audited on the rule's uuid and returns it. The routes are on
 [the API](/developer/architecture/api/), and the console lists both catalogs and authors, previews and
-reads their rules (their bindings are not in the console, [below](#limits-today)) under
-**Catalog > Actions > Calc rules** (#999), linking a calculated value on a component or a system back to
-its rule.
+reads their rules, and binds them, under **Catalog > Actions > Calc rules** (#999), linking a
+calculated value on a component or a system back to its rule; a product's, standard's, component's or
+system's rules show each calc rule as it applies there.
 
 ### Two catalogs, one for each tier
 
@@ -88,8 +88,10 @@ marked as from the rule or from a binding: `/products/{namespace}/{id}/calc-rule
   per-binding override: they are what the rule reads and writes, so the key graph and the one-writer
   check stay on the rule.
 - **A binding must fit.** A component rule's every input key must be one the product reports: its
-  contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key (a
-  component binding also counts its own endpoints' drivers); else a 422 names the key. A system rule that
+  contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it (a key
+  only some transports' probes land, such as `tcp-connect-time`, needs one of its components, or for a
+  component binding the component, to have an endpoint on such a transport; a component binding also
+  counts its own endpoints' drivers); else a 422 names the key. A system rule that
   reads members' keys needs the standard (or the system, or its standard) to declare slots, else a 422.
 - **Binding computes at once, unbinding clears.** Binding marks the bound owners, so the rule computes
   over the values already stored; unbinding drops the rule's state and pending work on the owners no

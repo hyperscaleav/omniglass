@@ -314,10 +314,12 @@ rules** and the **Calc rules**, each as the standard's binding makes it, with it
 (or **events only**), whether it is **enabled**, how many fields are overridden here, the keys it reads
 slot by slot and its fire criteria; a rule that does not compile against this standard carries a
 warning saying why. Opening a rule shows each field marked **inherited** (from the rule) or
-**overridden here**, and the rule's bindings; with `rule:read` and an all-scope `standard:update`,
-**Override**, **Inherit**, **Disable here** and **Unbind here** write the standard's binding, and **Bind
-a rule** binds a catalog rule to the standard. A system's **Overview** lists the same rules as they
-apply to that system, and overrides them on the system alone with `system:update` over it, the same
+**overridden here**, and the rule's bindings; with `rule:read`, `standard:update` and an all-scope
+`system:update` (a standard binding reaches every system built to it), **Override**, **Inherit**,
+**Disable here** and **Unbind here** write the standard's binding, and **Bind a rule** binds a catalog
+rule to the standard, each offered where the server says you may. A system's **Overview** lists the
+same rules as they apply to that system, and overrides them on the system alone with `system:update`
+over it, the same
 editor the [event rules page](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console)
 walks. Choose a conforming system in its **Preview** picker (only
 systems built to this standard are offered) and each rule shows each fill's outcome first, **would
@@ -345,8 +347,9 @@ omniglass system system-event-rule list hq-mr86-1
 
 Each standard's and each system's rules read with every field marked inherited (`rule`) or overridden by
 the binding at `standard` or `system`. Writing a catalog rule needs `rule:create`, `rule:update` or
-`rule:delete` with an all-scope grant, as an event rule does. Binding to a standard needs `rule:read`
-and `standard:update`, with an all-scope grant, since it reaches every system built to the standard;
+`rule:delete` with an all-scope grant, as an event rule does. Binding to a standard needs `rule:read`,
+`standard:update` on any grant, and `system:update` on an all-scope grant, since it reaches every system
+built to the standard wherever it sits;
 binding to a system needs `rule:read` and `system:update` over that system, and an overriding criteria
 there also needs `component:read` over every member filling a slot it reads, since it evaluates them.
 Every binding write is audited.

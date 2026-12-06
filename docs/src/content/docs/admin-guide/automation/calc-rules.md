@@ -17,7 +17,8 @@ Calc rules come in two catalogs by the tier they compute on: **component** rules
 component over its own keys, and **system** rules, which compute on each system over its slot-bound
 members. A rule computes only where a **binding** reaches it: a component rule is bound to a product or a
 component, a system rule to a standard or a system, and a new rule is bound nowhere, so it computes
-nothing until it is. Binding is from the CLI or the API ([below](#bind-a-rule)).
+nothing until it is. Bind it from its blade, or on a product's, standard's, component's or system's
+rules ([below](#bind-a-rule)).
 
 Calc rules read like a catalog, as [event rules](/admin-guide/automation/rules/) do: any grant carrying
 `rule:read` lists them all, with live counts over the owners you may read. **Writing** one is
@@ -157,16 +158,17 @@ omniglass calc-rule binding delete rtt-worst product:generic-device
   binding wins field by field: the owner's own, then its product's or standard's, then the rule. Inputs
   and the output are the rule's alone. An owner reached twice computes once.
 - **Fit.** A component rule's every input key must be one the product reports (its contract declares it,
-  its driver emits it, a component calc rule derives it, or it is a probe key); a component binding also
-  counts its own endpoints' drivers. A system rule reading members' keys needs the standard (or the
+  its driver emits it, a component calc rule derives it, or a probe lands it, where a key only some
+  transports' probes land, such as `tcp-connect-time`, needs an endpoint on such a transport); a component
+  binding also counts its own endpoints' drivers. A system rule reading members' keys needs the standard (or the
   system) to declare slots. Otherwise a 422 names the key.
 - **One writer.** Two enabled rules may write one key only if their bindings cannot meet on an owner:
   split the key by product (or standard) or by component (or system), never both. Otherwise a 422 names
   the other rule. To compute one owner differently, override the rule's reduce there.
 - **Unbinding** drops the rule's state and pending work on owners no other binding reaches.
 - **Permissions.** Binding takes `rule:read` plus the point's own write permission (`product:update`,
-  `component:update`, `standard:update` or `system:update`, the last two scoped to the owner); a product or
-  standard binding takes an all-scope grant. An overriding reduce on a system binding also takes
+  `component:update`, `standard:update` or `system:update`, the last two scoped to the owner); a product
+  binding also takes `component:update`, and a standard binding `system:update`, on an all-scope grant. An overriding reduce on a system binding also takes
   `component:read` over every member. Every binding write is audited.
 
 A product's, component's, standard's or system's calc rules read back as their bindings make them, each

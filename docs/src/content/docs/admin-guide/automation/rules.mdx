@@ -253,7 +253,8 @@ Each value on a component's **Telemetry** tab offers **Alarm on this** in its ro
 It opens **New rule** with **Reads** and **Preview on components** already filled in, so only the
 condition is left to write, and with **Applies to** set to **This component**: saving creates the rule
 and [binds](#bind-a-rule) it there in the same step. **Every** with the component's product binds it to
-the product instead (with an all-scope `product:update`), and **Bind later** saves it bound nowhere. A
+the product instead, and **Bind later** saves it bound nowhere; each choice is offered only where the
+server says you may bind (a product binding takes `product:update` and an all-scope `component:update`). A
 bind that fails leaves the rule saved, says why, and the rule's blade offers the bind again. The same form opens from any address of the shape
 `/event-rules?new=1&reads=<key>&component=<id>`; the intent is read once and then removed from the
 address, so a reload does not reopen it. A key with [instances](/user-guide/fleet-setup/entities/#a-keys-instances)
@@ -345,11 +346,14 @@ bind it. A binding names one point:
 
 One rule bound to two products evaluates on the components of both, with no copy. A binding must
 **fit**: the product (or the component's product) must report the rule's key, through its contract,
-its driver's emits, a component calc rule, or a probe every endpoint answers; one that does not is
-refused, naming the key. Binding to a component takes `rule:read` and `component:update` over that
-component. Binding to a product takes `rule:read` and `product:update`, and binding to a transport
-`rule:update`, each on an all-scope grant, since either reaches components past any one scope; the
-same holds for overriding or removing one. Every binding write is audited.
+its driver's emits, a component calc rule, or a probe that lands it (a key every probe lands, such as
+`endpoint-reachable`, fits any product; one only some transports' probes land, such as `tcp-connect-time`,
+needs an endpoint on such a transport, on one of the product's components or on the bound component); one
+that does not is refused, naming the key. Every binding write takes `rule:read`. Binding to a component
+takes `component:update` over that component. Binding to a product takes `product:update`, on any grant,
+and `component:update` on an all-scope grant, since a product binding reaches every component of it
+wherever it sits; binding to a transport takes `rule:update` and the same all-scope `component:update`.
+The same holds for overriding or removing one. Every binding write is audited.
 
 A binding may **override** the rule where it binds: whether it evaluates there, its severity, its fire
 and clear criteria, and its sustains, each left out to inherit the rule's. A component's own binding
@@ -396,10 +400,14 @@ A product's blade and a component's **Overview** list the rules that apply there
 and **Calc rules**: each with how it reaches (bound here, through its product, or through a transport),
 its severity and state, and how many fields are overridden here. Opening a row shows each overridable
 field with the value in force, marked **inherited** (from the rule, from its product, or from a
-transport) or **overridden here**, and the rule's bindings beneath. With the entity's update
-permission, **Override** sets one field here, **Inherit** hands it back, **Disable here** turns the rule
+transport) or **overridden here**, and the rule's bindings beneath. Where you may bind here,
+**Override** sets one field here, **Inherit** hands it back, **Disable here** turns the rule
 off here alone, **Unbind here** removes this entity's own binding, and **Bind a rule** binds a catalog
-rule here. An override written on a component that the rule reached only through its product makes the
+rule here. What is offered is what the server says you may do: the console reads these rows through
+views (`/views/...`) that carry the caller's actions, computed by the checks the writes take, so it never
+offers a write the server would refuse. The public routes (`/event-rules/{namespace}/{name}/bindings`, a
+product's or component's `event-rules`) stay plain resource reads, without hints, and every write goes
+through them. An override written on a component that the rule reached only through its product makes the
 component's own binding; it raises no second alarm. A viewer reads the same rows with nothing to change.
 
 ::walkthrough{#override-a-rule-on-one-component}

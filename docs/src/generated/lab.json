@@ -121,7 +121,7 @@
     {
       "id": "alarm-on-what-you-are-looking-at",
       "title": "Alarm on what you are looking at",
-      "description": "From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.",
+      "description": "From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it bound to that component.",
       "lab": [],
       "setup": []
     },

@@ -150,8 +150,9 @@ A rule applies where a **binding** reaches (#3252, #3254). A binding names exact
 
 A rule bound nowhere evaluates nowhere, and one rule bound to two products evaluates on both with no
 copy. A binding must **fit**: a product must report the rule's key (its contract declares it, its driver
-emits it, a component calc rule derives it, or it is a probe key every endpoint reports), as must a
-component's product; the platform's own products report the platform keys landed on them. A binding that
+emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only
+some transports' probes land, such as `tcp-connect-time`, needs an endpoint on such a transport), as must
+a component's product; the platform's own products report the platform keys landed on them. A binding that
 does not fit is refused, naming the key.
 
 A binding may **override** the rule there: its `enabled`, its `severity`, its criteria and its sustains,
