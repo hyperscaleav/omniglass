@@ -21,7 +21,7 @@ import (
 
 // EventRuleBinding binds a component event rule to one point (#3252, #3254):
 // a product (every component of it), a component, or a transport (every
-// endpoint on it; an official rule only). The rule applies on a component a
+// endpoint on it, for a rule whose key its probe lands, #3258). The rule applies on a component a
 // binding reaches, and a binding may override the rule's enabled, severity,
 // criteria and sustains there; the most specific binding wins, field by
 // field (component, then product or transport, then the rule). Official is a
@@ -242,8 +242,7 @@ func fitsProduct(ctx context.Context, q querier, productID, key string) (bool, e
 // resolvePoint resolves a spec's one point (resolveComponentPoint, or a
 // transport) and checks the rule fits it: a product must report the rule's
 // key, a component likewise through its product or a driver one of its
-// endpoints runs (pointReports), and only an official rule on a probe key
-// binds to a transport.
+// endpoints runs (pointReports), and a transport must probe it.
 func resolvePoint(ctx context.Context, tx pgx.Tx, r EventRule, spec EventRuleBindingSpec, read, action scope.Set, fit bool) (resolvedPoint, error) {
 	n := 0
 	for _, s := range []string{spec.Product, spec.Component, spec.Transport} {
@@ -258,9 +257,6 @@ func resolvePoint(ctx context.Context, tx pgx.Tx, r EventRule, spec EventRuleBin
 		// A transport binding reaches every endpoint on it, fleet-wide.
 		if !action.All {
 			return resolvedPoint{}, ErrEventRuleForbidden
-		}
-		if !r.Official {
-			return resolvedPoint{}, invalidBinding("only an official rule binds to a transport; bind %s to products or components", r.Name)
 		}
 		tr, ok := transport.ByName(spec.Transport)
 		if !ok {
@@ -965,7 +961,7 @@ func (p *PG) EffectiveEventRulesForComponent(ctx context.Context, component stri
 			}
 			switch b.Level {
 			case bindTransport:
-				if !r.Official || len(b.Endpoints) == 0 {
+				if len(b.Endpoints) == 0 {
 					continue
 				}
 				via = append(via, bindTransport+":"+b.Transport)

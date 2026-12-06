@@ -51,7 +51,7 @@ Returns one event rule by name, with its live state as counts over the component
 
 List an event rule's bindings
 
-Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport; an official probe rule only), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
+Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
 
 - Route: `GET /api/v1/event-rules/{namespace}/{name}/bindings`
 - Gate: `rule:read`

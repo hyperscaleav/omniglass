@@ -195,8 +195,7 @@ func TestOfficialRuleOverrideYesEditNever(t *testing.T) {
 }
 
 // A binding must fit: a product that neither declares nor emits the rule's
-// key is refused, naming the key, and so is a component of one; only an
-// official rule binds to a transport.
+// key is refused, naming the key, and so is a component of one.
 func TestBindingThatDoesNotFitIsRefused(t *testing.T) {
 	t.Parallel()
 	r := newEventBindRig(t)
@@ -213,9 +212,6 @@ func TestBindingThatDoesNotFitIsRefused(t *testing.T) {
 		}
 	}
 	r.rule("operator-probe", 0)
-	if _, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "operator-probe", storage.EventRuleBindingSpec{Transport: "tcp"}, r.f.all, r.f.all); !errors.Is(err, storage.ErrEventRuleBindingInvalid) {
-		t.Errorf("an operator rule on a transport: %v, want ErrEventRuleBindingInvalid", err)
-	}
 	r.bind("operator-probe", storage.EventRuleBindingSpec{Product: r.a.Name})
 	if _, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "operator-probe", storage.EventRuleBindingSpec{Product: r.a.Name}, r.f.all, r.f.all); !errors.Is(err, storage.ErrEventRuleBindingExists) {
 		t.Errorf("a second binding to one product: %v, want ErrEventRuleBindingExists", err)
@@ -588,4 +584,41 @@ func TestAProbeKeyFitsOnlyWhereItsTransportProbes(t *testing.T) {
 	}
 	r.bind("slow-connect", storage.EventRuleBindingSpec{Product: r.a.Name})
 	r.bind("slow-connect", storage.EventRuleBindingSpec{Component: "a-1"})
+}
+
+// A transport is a binding point like any other (#3258): an operator's rule
+// bound to a transport evaluates on every endpoint on it, here a component
+// whose only endpoint answers tcp, and on no component without one. A
+// transport whose probe does not land the rule's key is refused, naming it.
+func TestAnOperatorRuleBindsToATransport(t *testing.T) {
+	t.Parallel()
+	r := newEventBindRig(t)
+	if _, err := r.f.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge"}, r.f.all, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, r.f.conn, `insert into endpoint (name, transport, component, outpost_id, params) values
+		('tcp', 'tcp', (select id from component where name = 'b-1'), (select user_id from outpost where name = 'edge'), '{"target":"10.0.0.2:23"}'::jsonb)`)
+	r.rule("local-reach", 0)
+	b := r.bind("local-reach", storage.EventRuleBindingSpec{Transport: "tcp"})
+	if b.Official {
+		t.Errorf("an operator's transport binding came back official: %+v", b)
+	}
+	r.observe("b-1", "tcp", "down")
+	r.observe("a-1", "tcp", "down")
+	r.expectAlarms("b-1", "local-reach", "high")
+	r.expectAlarms("a-1", "local-reach")
+
+	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "slow-snmp", SampleKey: "snmp-response-time",
+		Fire: criteria("gt", 1), FireEventType: "rule-fired"}, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	_, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "slow-snmp", storage.EventRuleBindingSpec{Transport: "tcp"}, r.f.all, r.f.all)
+	if !errors.Is(err, storage.ErrEventRuleBindingUnfit) || !strings.Contains(err.Error(), `"snmp-response-time"`) {
+		t.Errorf("binding to a transport whose probe does not land the key: %v, want ErrEventRuleBindingUnfit naming snmp-response-time", err)
+	}
+	// The binding is the operator's to delete, as any binding they made.
+	if err := r.f.gw.DeleteEventRuleBinding(r.ctx, "", "local-reach", "transport:tcp", r.f.all, r.f.all); err != nil {
+		t.Errorf("deleting an operator's transport binding: %v", err)
+	}
+	r.expectAlarms("b-1", "local-reach")
 }

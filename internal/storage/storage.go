@@ -579,7 +579,7 @@ type Gateway interface {
 	RenameEventRule(ctx context.Context, actorID, name, newName string, action scope.Set) (*EventRule, error)
 	DeleteEventRule(ctx context.Context, actorID, name string, action scope.Set) error
 	// Event rule bindings (#3252): a rule applies where a binding reaches,
-	// a product, a component or (an official rule) a transport, and a binding
+	// a product, a component or a transport, and a binding
 	// may override the rule there. A component binding takes the caller's
 	// component update scope (read picks the refusal); a binding is addressed
 	// by its uuid or by its point (product:<name>, component:<name>,

@@ -46,7 +46,7 @@ func TestEffectiveRuleMergesMostSpecificFirst(t *testing.T) {
 }
 
 // A transport binding reaches an instance only through the component's
-// endpoint of that name on the transport, and only for an official rule.
+// endpoint of that name on the transport, for any rule, official or not.
 func TestLevelsForATransport(t *testing.T) {
 	t.Parallel()
 	rows := []bindingRow{
@@ -60,8 +60,8 @@ func TestLevelsForATransport(t *testing.T) {
 	if l := levelsFor(rows, official, "ssh"); l[2] != nil {
 		t.Errorf("an instance no endpoint on the transport names: %v", l)
 	}
-	if l := levelsFor(rows, EventRule{ID: "r"}, "tcp"); l[2] != nil {
-		t.Errorf("an operator rule through a transport: %v", l)
+	if l := levelsFor(rows, EventRule{ID: "r"}, "tcp"); l[2] == nil {
+		t.Errorf("an operator rule through a transport: %v, want the transport's binding", l)
 	}
 }
 

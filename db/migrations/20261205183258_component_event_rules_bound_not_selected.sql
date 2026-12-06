@@ -1,19 +1,18 @@
 -- migrate:up
 -- #3224, #3252, #3254: a component event rule applies where it is bound, not
--- where a selector reaches. A binding gains a third point, the transport (an
--- official probe rule binds to the transport its endpoints are probed over),
+-- where a selector reaches. A binding gains a third point, the transport (a
+-- rule on a probe key binds to the transports whose probe lands it, #3258),
 -- and an official flag (a binding the boot seed ships, overridden but never
 -- deleted). Every selector becomes bindings, then the selector retires:
 --   - a component list becomes a binding on each listed component;
 --   - a component type becomes a binding on each product whose type is that
 --     type or one beneath it;
---   - an empty selector (every component) becomes a binding on each product
---     reporting the rule's key (its contract, its driver's emits, or a sample
---     its components already hold), or, for an official rule on a probe key,
---     on each transport whose probe lands it; an operator's rule on a key
---     every endpoint's probe lands binds to every product, on a key only
---     some transports' probes land to each product with an endpoint on such
---     a transport, and on a key no product reports yet to every product.
+--   - an empty selector (every component) becomes, for a rule on a probe
+--     key, official or not, a binding on each transport whose probe lands
+--     it; for any other rule, a binding on each product reporting the rule's
+--     key (its contract, its driver's emits, or a sample its components
+--     already hold), and, for an operator's rule on a key no product reports
+--     yet, on every product.
 -- Rules, firings, streaks and alarms are untouched.
 
 ALTER TABLE public.component_event_rule_binding ADD COLUMN IF NOT EXISTS transport text;
@@ -52,12 +51,12 @@ BEGIN
     SELECT DISTINCT down.rule_id, p.id FROM down JOIN public.product p ON p.component_type_id = down.type_id
     ON CONFLICT (rule_id, product_id) WHERE product_id IS NOT NULL DO NOTHING;
 
-    -- An official rule on a probe key that watched every component: each
-    -- transport whose probe lands the key, dialed or not (a udp endpoint's
-    -- probe reports reachability too): the registry's pairs as this
-    -- migration ships.
+    -- A rule on a probe key that watched every component, official or not:
+    -- each transport whose probe lands the key, dialed or not (a udp
+    -- endpoint's probe reports reachability too): the registry's pairs as
+    -- this migration ships.
     INSERT INTO public.component_event_rule_binding (rule_id, transport, official)
-    SELECT r.id, pk.transport, true
+    SELECT r.id, pk.transport, r.official
       FROM public.component_event_rule r
       JOIN (VALUES
         ('icmp', 'icmp-reachable'), ('icmp', 'icmp-rtt-avg'), ('icmp', 'endpoint-reachable'), ('tcp', 'tcp-open'),
@@ -80,17 +79,15 @@ BEGIN
         ('wss', 'endpoint-reachable'), ('snmp', 'endpoint-responsive'), ('snmp', 'endpoint-responsive-reason'),
         ('snmp', 'snmp-response-time'), ('snmp', 'endpoint-authenticated'), ('snmp', 'endpoint-reachable')
       ) pk(transport, key) ON pk.key = r.sample_key
-     WHERE r.official
-       AND coalesce(jsonb_array_length(r.selector->'components'), 0) = 0
+     WHERE coalesce(jsonb_array_length(r.selector->'components'), 0) = 0
        AND coalesce(jsonb_array_length(r.selector->'component_types'), 0) = 0
     ON CONFLICT (rule_id, transport) WHERE transport IS NOT NULL DO NOTHING;
 
     -- Any other rule that watched every component: each product reporting
-    -- its key, every product for an operator's rule on a key every probe
-    -- lands, or each product with an endpoint on a transport whose probe
-    -- lands it for a key only some probes land (#3257). A
-    -- sample a component already holds counts as reporting; the metric
-    -- series are read only where the narrow metric lane stands.
+    -- its key, and every product for an operator's rule on an observation
+    -- every endpoint carries. A sample a component already holds counts as
+    -- reporting; the metric series are read only where the narrow metric
+    -- lane stands.
     held := '';
     IF to_regclass('public.metric_series') IS NOT NULL THEN
       held := $h$ OR EXISTS (SELECT 1 FROM public.metric_series s JOIN public.metric_type t ON t.id = s.metric_type_id
@@ -101,30 +98,7 @@ BEGIN
     SELECT r.id, p.id, r.official
       FROM public.component_event_rule r
       JOIN public.product p ON (
-            (NOT r.official AND r.sample_key = ANY (ARRAY['collection-failed', 'endpoint-reachable', 'endpoint-rejection', 'endpoint-rejection-reason', 'hold-expiry-count', 'poll-cpu-time', 'poll-due-count', 'poll-duration', 'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count', 'push-unclaimed-count', 'session-reason', 'session-state', 'ssh-host-key', 'tls-certificate']))
-         OR (NOT r.official AND EXISTS (SELECT 1 FROM (VALUES
-              ('icmp', 'icmp-reachable'), ('icmp', 'icmp-rtt-avg'), ('tcp', 'tcp-open'),
-              ('tcp', 'tcp-connect-time'), ('tls', 'tcp-open'), ('tls', 'tcp-connect-time'),
-              ('tls', 'tls-handshake-time'), ('tls', 'endpoint-responsive'),
-              ('tls', 'tls-certificate-expiry'), ('tls', 'tls-certificate-days-left'),
-              ('udp', 'endpoint-responsive'), ('udp', 'endpoint-responsive-reason'),
-              ('udp', 'udp-response-time'), ('telnet', 'tcp-open'), ('telnet', 'tcp-connect-time'),
-              ('telnet', 'telnet-response-time'), ('telnet', 'endpoint-responsive'), ('ssh', 'tcp-open'),
-              ('ssh', 'tcp-connect-time'), ('ssh', 'ssh-handshake-time'), ('ssh', 'endpoint-responsive'),
-              ('ssh', 'endpoint-authenticated'), ('http', 'tcp-open'), ('http', 'tcp-connect-time'),
-              ('http', 'http-response-time'), ('http', 'endpoint-responsive'), ('https', 'tcp-open'),
-              ('https', 'tcp-connect-time'), ('https', 'tls-handshake-time'),
-              ('https', 'http-response-time'), ('https', 'endpoint-responsive'),
-              ('https', 'tls-certificate-expiry'), ('https', 'tls-certificate-days-left'),
-              ('websocket', 'tcp-open'), ('websocket', 'tcp-connect-time'),
-              ('websocket', 'http-response-time'), ('websocket', 'endpoint-responsive'), ('wss', 'tcp-open'),
-              ('wss', 'tcp-connect-time'), ('wss', 'tls-handshake-time'), ('wss', 'http-response-time'),
-              ('wss', 'endpoint-responsive'), ('wss', 'tls-certificate-expiry'),
-              ('wss', 'tls-certificate-days-left'), ('snmp', 'endpoint-responsive'),
-              ('snmp', 'endpoint-responsive-reason'), ('snmp', 'snmp-response-time'),
-              ('snmp', 'endpoint-authenticated')
-             ) pk(transport, key) JOIN public.endpoint e ON e.transport = pk.transport JOIN public.component c ON c.id = e.component
-             WHERE pk.key = r.sample_key AND c.product_id = p.id))
+            (NOT r.official AND r.sample_key = ANY (ARRAY['collection-failed', 'endpoint-rejection', 'endpoint-rejection-reason', 'hold-expiry-count', 'poll-cpu-time', 'poll-due-count', 'poll-duration', 'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count', 'push-unclaimed-count', 'session-reason', 'session-state', 'ssh-host-key', 'tls-certificate']))
          OR EXISTS (SELECT 1 FROM public.product_property pp JOIN public.property_type t ON t.id = pp.property_type_id
                      WHERE pp.product_id = p.id AND t.name = r.sample_key)
          OR EXISTS (SELECT 1 FROM public.product_metric pm JOIN public.metric_type t ON t.id = pm.metric_type_id

@@ -28,7 +28,7 @@ type eventRuleBindingBody struct {
 	ID            string        `json:"id" doc:"The binding's uuid"`
 	Rule          string        `json:"rule" doc:"The rule it binds, by name"`
 	RuleNamespace string        `json:"rule_namespace" doc:"The rule's namespace"`
-	Point         string        `json:"point" enum:"product,component,transport" doc:"What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only)"`
+	Point         string        `json:"point" enum:"product,component,transport" doc:"What the binding names: a product (every component of it), a component, or a transport (every endpoint on it)"`
 	Product       string        `json:"product,omitempty" doc:"The product, by name, when the point is a product"`
 	Component     string        `json:"component,omitempty" doc:"The component, by name, when the point is a component"`
 	Transport     string        `json:"transport,omitempty" doc:"The transport, when the point is a transport"`
@@ -103,7 +103,7 @@ type createEventRuleBindingInput struct {
 	Body struct {
 		Product       string         `json:"product,omitempty" required:"false" doc:"Bind every component of this product, by name; give exactly one of product, component and transport"`
 		Component     string         `json:"component,omitempty" required:"false" doc:"Bind this component, by name"`
-		Transport     string         `json:"transport,omitempty" required:"false" doc:"Bind every endpoint on this transport (an official probe rule only)"`
+		Transport     string         `json:"transport,omitempty" required:"false" doc:"Bind every endpoint on this transport (its probe must land the rule's key)"`
 		Enabled       *bool          `json:"enabled,omitempty" required:"false" doc:"Override whether the rule evaluates here"`
 		Severity      *string        `json:"severity,omitempty" required:"false" doc:"Override the severity level the alarm is raised at here, by name"`
 		FireCriteria  *criteriaInput `json:"fire_criteria,omitempty" required:"false" doc:"Override the fire criteria here: {expr} or {op, value}"`
@@ -255,7 +255,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 		Method:      http.MethodGet,
 		Path:        "/event-rules/{namespace}/{name}/bindings",
 		Summary:     "List an event rule's bindings",
-		Description: "Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport; an official probe rule only), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.",
+		Description: "Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *eventRuleNameInput) (*listEventRuleBindingsOutput, error) {
 		bs, err := gw.ListEventRuleBindings(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -272,7 +272,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 		Path:          "/event-rules/{namespace}/{name}/bindings",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Bind an event rule",
-		Description:   "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.",
+		Description:   "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, and a transport's probe must land the key, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.",
 	}, []string{"component", "update"}, []string{"product", "update"}), "rule", "update"), func(ctx context.Context, in *createEventRuleBindingInput) (*eventRuleBindingOutput, error) {
 		b := in.Body
 		point := "product"

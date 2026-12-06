@@ -11,11 +11,11 @@ import (
 // A component event rule applies where it is bound (#3252, #3254): the
 // migration turns every selector into bindings and retires it. A component
 // list binds each component; a type binds each product of that type or one
-// beneath it; an empty selector binds each product reporting the key (its
-// contract, its driver's emits), or each transport whose probe lands the key
-// for an official probe rule, or, for an operator's rule on a key only some
-// probes land, the products answering on such a transport (#3257). Rolled
-// back, the selector returns, rebuilt from the component bindings.
+// beneath it; an empty selector binds each transport whose probe lands the
+// key for a rule on a probe key, official or not (#3258: a transport is a
+// binding point like any other), else each product reporting the key (its
+// contract, its driver's emits). Rolled back, the selector returns, rebuilt
+// from the component bindings.
 
 const ruleBindingVersion = "20261205183258"
 
@@ -64,9 +64,9 @@ func TestEventRuleSelectorsBecomeBindings(t *testing.T) {
 	rule("bm-held", "bm-sampled", "metric", `{}`, false)
 	rule("bm-probe-shipped", "endpoint-reachable", "property", `{}`, true)
 	rule("bm-probe-local", "tcp-open", "property", `{}`, false)
-	// A key only some transports' probes land (#3257): an operator's rule on
-	// tcp-connect-time binds the products whose components answer tcp, never
-	// one that answers only snmp.
+	// A key only some transports' probes land: an operator's rule on
+	// tcp-connect-time binds the transports that probe it, whatever products
+	// answer on them.
 	mustExec(t, conn, `insert into product (name, kind, component_type_id) values
 		('bm-tcp', 'device', (select id from component_type where name = 'bm-other')),
 		('bm-snmp', 'device', (select id from component_type where name = 'bm-other'))`)
@@ -110,8 +110,10 @@ func TestEventRuleSelectorsBecomeBindings(t *testing.T) {
 	expect("bm-probe-shipped", "transport:http (official)", "transport:https (official)", "transport:icmp (official)",
 		"transport:snmp (official)", "transport:ssh (official)", "transport:tcp (official)", "transport:telnet (official)",
 		"transport:tls (official)", "transport:udp (official)", "transport:websocket (official)", "transport:wss (official)")
-	expect("bm-probe-local", "product:bm-tcp")
-	expect("bm-probe-tcp", "product:bm-tcp")
+	tcpProbed := []string{"transport:http", "transport:https", "transport:ssh", "transport:tcp", "transport:telnet",
+		"transport:tls", "transport:websocket", "transport:wss"}
+	expect("bm-probe-local", tcpProbed...)
+	expect("bm-probe-tcp", tcpProbed...)
 	var selector bool
 	if err := conn.QueryRow(ctx, `select exists (select 1 from information_schema.columns where table_name = 'component_event_rule' and column_name = 'selector')`).Scan(&selector); err != nil || selector {
 		t.Errorf("the selector column is still there (%v)", err)

@@ -3233,7 +3233,7 @@ export type CreateEventRuleBindingInputBody = {
   product?: string;
   /** Override the severity level the alarm is raised at here, by name */
   severity?: string;
-  /** Bind every endpoint on this transport (an official probe rule only) */
+  /** Bind every endpoint on this transport (its probe must land the rule's key) */
   transport?: string;
 };
 
@@ -5068,7 +5068,7 @@ export type OverridesBody = {
 };
 
 /**
- * What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only)
+ * What the binding names: a product (every component of it), a component, or a transport (every endpoint on it)
  */
 export type EventRuleBindingBodyPoint = typeof EventRuleBindingBodyPoint[keyof typeof EventRuleBindingBodyPoint];
 
@@ -5093,7 +5093,7 @@ export type EventRuleBindingBody = {
   official: boolean;
   /** What the binding overrides of its rule; an absent field inherits */
   overrides: OverridesBody;
-  /** What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only) */
+  /** What the binding names: a product (every component of it), a component, or a transport (every endpoint on it) */
   point: EventRuleBindingBodyPoint;
   /** The point's uuid (a product's or a component's); absent for a transport. Two components may share a name, so a client matches a point by this */
   point_id?: string;
@@ -19449,7 +19449,7 @@ export const getListEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport; an official probe rule only), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
+ * Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
  * @summary List an event rule's bindings
  */
 export const listEventRuleBinding = async (namespace: string,
@@ -19495,7 +19495,7 @@ export const getCreateEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.
+ * Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, and a transport's probe must land the key, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.
  * @summary Bind an event rule
  */
 export const createEventRuleBinding = async (namespace: string,

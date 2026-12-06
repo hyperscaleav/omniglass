@@ -117,7 +117,7 @@ func TestEventRuleBindingAPI(t *testing.T) {
 	c.do(scopedAdmin, http.MethodPost, "/event-rules/builtin/reachability-lost/bindings", map[string]any{"transport": "telnet"}, http.StatusForbidden)
 
 	// The owner binds the product; one point, once; a binding that does not
-	// fit names the key; an operator's rule binds to no transport.
+	// fit names the key, a transport's as a product's.
 	c.do(ownerTok, http.MethodPost, bindings, map[string]any{"product": "generic-device"}, http.StatusCreated)
 	c.do(ownerTok, http.MethodPost, bindings, map[string]any{"product": "generic-device"}, http.StatusConflict)
 	c.do(ownerTok, http.MethodPost, bindings, map[string]any{"product": "generic-device", "component": "bind-site-a-c"}, http.StatusUnprocessableEntity)
@@ -125,7 +125,10 @@ func TestEventRuleBindingAPI(t *testing.T) {
 		http.StatusUnprocessableEntity); !strings.Contains(string(body), "lamp-state") {
 		t.Errorf("an unfit binding's refusal does not name the key: %s", body)
 	}
-	c.do(ownerTok, http.MethodPost, bindings, map[string]any{"transport": "tcp"}, http.StatusUnprocessableEntity)
+	if body := c.do(ownerTok, http.MethodPost, "/event-rules/local/lamp-me/bindings", map[string]any{"transport": "tcp"},
+		http.StatusUnprocessableEntity); !strings.Contains(string(body), "lamp-state") {
+		t.Errorf("an unfit transport binding's refusal does not name the key: %s", body)
+	}
 
 	// Every rule:read holder lists the bindings; a component binding only on
 	// a component the caller reads.

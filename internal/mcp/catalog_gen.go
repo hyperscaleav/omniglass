@@ -804,7 +804,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-event-rule-binding",
 		Title:       "List an event rule's bindings",
-		Description: "Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport; an official probe rule only), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.",
+		Description: "Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.",
 		Method:      "GET",
 		Path:        "/event-rules/{namespace}/{name}/bindings",
 		Permission:  "rule:read",

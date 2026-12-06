@@ -214,7 +214,7 @@ func ExpectedBuiltIn(name string, shape DriverShape, answered, sessionUp bool) [
 }
 
 // Probing is every transport whose probe can land key (its ProbeKeys), in
-// render order: the transports an official probe rule on key binds to
+// render order: the transports a rule on key fits, and an official one binds to
 // (#3254), dialed or not (a udp endpoint's probe reports reachability too).
 func Probing(key string) []string {
 	var out []string

@@ -351,6 +351,12 @@ func TestCriteriaBackfill(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "up-1", ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
+	// The upgraded rule on a probe key binds to the transports probing it, so
+	// it reaches up-1 through its tcp endpoint, the instance the samples name.
+	if _, err := conn.Exec(ctx, `insert into endpoint (name, transport, component, params)
+		select 'tcp', 'tcp', id, '{}'::jsonb from component where name = 'up-1'`); err != nil {
+		t.Fatal(err)
+	}
 	openBy := func(rule string) int {
 		return count(t, conn, `select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 			where r.name = '`+rule+`' and a.cleared_at is null`)

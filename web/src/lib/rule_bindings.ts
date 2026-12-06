@@ -240,7 +240,7 @@ export function overriddenHere(from: Partial<Record<FieldKey, FieldSource>>, her
 }
 
 // viaWords says how a rule reaches an entity: bound here, through its product
-// or standard, or through a transport (an official probe rule).
+// or standard, or through a transport.
 export function viaWords(via: string[], here: EntityKind): string {
   const parts: string[] = [];
   if (via.includes(here)) parts.push("bound here");

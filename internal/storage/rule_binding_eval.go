@@ -11,8 +11,8 @@ import (
 )
 
 // The points a component event rule is bound at (#3252, #3254): a component,
-// a product (every component of it), or a transport (every endpoint of it, an
-// official rule only).
+// a product (every component of it), or a transport (every endpoint on it,
+// for any rule whose key its probe lands, #3258).
 const (
 	bindComponent = "component"
 	bindProduct   = "product"
@@ -88,8 +88,8 @@ func decodeBindings(raw []byte) ([]bindingRow, error) {
 
 // levelsFor picks, from the bindings reaching one component, those binding r
 // on a sample of instance, most specific first: the component's own, its
-// product's, then the transport of the endpoint the instance names (an
-// official rule's only). A missing level is nil.
+// product's, then the transport of the endpoint the instance names. A
+// missing level is nil.
 func levelsFor(rows []bindingRow, r EventRule, instance string) []*bindingRow {
 	var comp, prod, tr *bindingRow
 	for i := range rows {
@@ -103,7 +103,7 @@ func levelsFor(rows []bindingRow, r EventRule, instance string) []*bindingRow {
 		case bindProduct:
 			prod = b
 		case bindTransport:
-			if r.Official && instance != "" && slices.Contains(b.Endpoints, instance) {
+			if instance != "" && slices.Contains(b.Endpoints, instance) {
 				tr = b
 			}
 		}
