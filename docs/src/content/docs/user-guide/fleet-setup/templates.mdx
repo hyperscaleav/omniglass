@@ -62,7 +62,9 @@ A system has no template: its standard already says what it needs and what may f
 **From a standard** beside it. Choose **From a standard**, then a standard you hold, and walk its
 **Slots**: each offers the products it takes, its pinned products when it pins any, else every product
 of a type it accepts. A slot pinning exactly one product comes with that product chosen. Any slot can be
-left on **No component**, to fill later; the system reads short on it until then. Then the
+left on **No component**, to fill later; the system reads short on it until then. Offering products
+needs `product:read` and `component_type:read`; without them every slot offers only **No component**,
+a line under **Slots** names the missing read, and the system can still be created with its slots empty. Then the
 **location** (the one you were creating in, already chosen), a **system type**, a **name** (empty mints
 one from the system type) and a **label**, and, with `endpoint:create`, an **outpost** and an
 **address per component** to attach it as it lands.
