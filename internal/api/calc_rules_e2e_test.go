@@ -74,9 +74,10 @@ func TestCalcRuleAPI(t *testing.T) {
 		c.do(ownerTok, http.MethodPost, "/metric-types", map[string]any{"name": m, "data_type": "float"}, http.StatusCreated)
 	}
 
-	rule := map[string]any{"name": "temp-mean", "owner_kind": "component",
+	rule := map[string]any{"name": "temp-mean",
 		"inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}}, "reduce": map[string]any{"expr": "avg(t)"},
 		"output_key": "avg-temp"}
+	calcProduct(t, c, ownerTok, "calc-dev", []string{"builtin/room-temperature"}, nil)
 	c.do(viewer, http.MethodPost, "/calc-rules", rule, http.StatusForbidden)
 	var made calcRuleBody
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules", rule, http.StatusCreated), &made); err != nil {
@@ -86,6 +87,8 @@ func TestCalcRuleAPI(t *testing.T) {
 		len(made.Inputs) != 1 || made.Inputs[0].Alias != "t" || made.Inputs[0].KeyID == "" || made.Inputs[0].Lane != "metric" {
 		t.Fatalf("made = %+v", made)
 	}
+	// A new rule is bound nowhere: it computes nothing until a binding says where.
+	c.do(ownerTok, http.MethodPost, "/calc-rules/local/temp-mean/bindings", map[string]any{"product": "calc-dev"}, http.StatusCreated)
 	// The metric it writes names it (#1019), on the get and the list.
 	var mt struct {
 		WrittenBy *struct {
@@ -102,12 +105,15 @@ func TestCalcRuleAPI(t *testing.T) {
 	if list := string(c.do(ownerTok, http.MethodGet, "/metric-types", nil, http.StatusOK)); !strings.Contains(list, `"rule_id":"`+made.ID+`"`) {
 		t.Fatal("the metric type list does not name the writing rule")
 	}
-	// A second enabled writer of avg-temp is refused naming the first; a
-	// disabled one under the taken name is a name conflict.
+	// A second enabled writer of avg-temp saves unbound; binding it where
+	// the first is bound is refused naming the first (the writer check is
+	// judged on bindings, #3256); a disabled one under the taken name is a
+	// name conflict.
 	p := problem{}
-	second := map[string]any{"name": "temp-high", "owner_kind": "system",
+	second := map[string]any{"name": "temp-high",
 		"inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}}, "reduce": map[string]any{"expr": "max(t)"}, "output_key": "avg-temp"}
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules", second, http.StatusUnprocessableEntity), &p); err != nil {
+	c.do(ownerTok, http.MethodPost, "/calc-rules", second, http.StatusCreated)
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules/local/temp-high/bindings", map[string]any{"product": "calc-dev"}, http.StatusUnprocessableEntity), &p); err != nil {
 		t.Fatal(err)
 	}
 	if len(p.Errors) != 1 || p.Errors[0].Location != "body.output_key" || !strings.Contains(p.Errors[0].Message, "temp-mean") {
@@ -136,7 +142,7 @@ func TestCalcRuleAPI(t *testing.T) {
 	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/calc-rules", nil, http.StatusOK), &list); err != nil {
 		t.Fatal(err)
 	}
-	if len(list.CalcRules) != 1 || list.CalcRules[0].ID != made.ID {
+	if len(list.CalcRules) != 2 || list.CalcRules[0].Name != "temp-high" || list.CalcRules[1].ID != made.ID {
 		t.Fatalf("list = %+v", list)
 	}
 	c.do(viewer, http.MethodGet, "/calc-rules/local/"+made.ID, nil, http.StatusOK)
@@ -144,7 +150,7 @@ func TestCalcRuleAPI(t *testing.T) {
 	// A reduce that does not compile is placed at its expression, line and
 	// column.
 	p = problem{}
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules", map[string]any{"name": "bad-expr", "owner_kind": "component",
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules", map[string]any{"name": "bad-expr",
 		"inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}}, "reduce": map[string]any{"expr": "t +\n nope"},
 		"output_key": "temp-twice"}, http.StatusUnprocessableEntity), &p); err != nil {
 		t.Fatal(err)
@@ -154,11 +160,11 @@ func TestCalcRuleAPI(t *testing.T) {
 	}
 
 	// A rule closing a loop names the chain.
-	c.do(ownerTok, http.MethodPost, "/calc-rules", map[string]any{"name": "doubled", "owner_kind": "component",
+	c.do(ownerTok, http.MethodPost, "/calc-rules", map[string]any{"name": "doubled",
 		"inputs": []map[string]any{{"alias": "a", "key": "avg-temp"}}, "reduce": map[string]any{"expr": "max(a) * 2"},
 		"output_key": "temp-twice"}, http.StatusCreated)
 	p = problem{}
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules", map[string]any{"name": "closing", "owner_kind": "component",
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules", map[string]any{"name": "closing",
 		"inputs": []map[string]any{{"alias": "a", "key": "temp-twice"}}, "reduce": map[string]any{"expr": "max(a) / 2"},
 		"output_key": "avg-temp"}, http.StatusUnprocessableEntity), &p); err != nil {
 		t.Fatal(err)
@@ -168,15 +174,15 @@ func TestCalcRuleAPI(t *testing.T) {
 	}
 
 	for name, bad := range map[string]map[string]any{
-		"health input": {"name": "h-in", "owner_kind": "component", "inputs": []map[string]any{{"alias": "h", "key": "health"}},
+		"health input": {"name": "h-in", "inputs": []map[string]any{{"alias": "h", "key": "health"}},
 			"reduce": map[string]any{"expr": `h == "outage" ? 1.0 : 0.0`}, "output_key": "temp-twice"},
-		"health output": {"name": "h-out", "owner_kind": "component", "inputs": []map[string]any{{"alias": "v", "key": "video-input"}},
+		"health output": {"name": "h-out", "inputs": []map[string]any{{"alias": "v", "key": "video-input"}},
 			"reduce": map[string]any{"expr": "majority(v)"}, "output_key": "health"},
-		"driver output": {"name": "d-out", "owner_kind": "component", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
+		"driver output": {"name": "d-out", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
 			"reduce": map[string]any{"expr": "max(t)"}, "output_key": "uptime"},
-		"bad as": {"name": "bad-as", "owner_kind": "component", "inputs": []map[string]any{{"alias": "not", "key": "room-temperature"}},
+		"bad as": {"name": "bad-as", "inputs": []map[string]any{{"alias": "not", "key": "room-temperature"}},
 			"reduce": map[string]any{"expr": "max(not)"}, "output_key": "temp-twice"},
-		"bad owner": {"name": "bad-owner", "owner_kind": "location", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
+		"owner kind in the body": {"name": "bad-owner", "owner_kind": "component", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
 			"reduce": map[string]any{"expr": "max(t)"}, "output_key": "temp-twice"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -220,7 +226,7 @@ func TestCalcRuleAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, `update calc_rule set reduce = '{"expr": "a *\n nope"}', version = version + 1 where name = 'doubled'`); err != nil {
+	if _, err := conn.Exec(ctx, `update component_calc_rule set reduce = '{"expr": "a *\n nope"}', version = version + 1 where name = 'doubled'`); err != nil {
 		t.Fatal(err)
 	}
 	var broken struct {
@@ -250,7 +256,7 @@ func TestCalcRuleAPI(t *testing.T) {
 	}
 	placeOwner := setupScopedUser(t, ctx, dsn, "calc-south-owner", grantSpec{role: "owner", scopeKind: "location", scopeID: loc.ID})
 	c.do(placeOwner, http.MethodGet, "/calc-rules/local/temp-mean", nil, http.StatusOK)
-	c.do(placeOwner, http.MethodPost, "/calc-rules", map[string]any{"name": "mine", "owner_kind": "component",
+	c.do(placeOwner, http.MethodPost, "/calc-rules", map[string]any{"name": "mine",
 		"inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}}, "reduce": map[string]any{"expr": "max(t)"}, "output_key": "temp-twice"}, http.StatusForbidden)
 	c.do(placeOwner, http.MethodPatch, "/calc-rules/local/temp-mean", map[string]any{"label": "mine"}, http.StatusForbidden)
 	c.do(placeOwner, http.MethodPost, "/calc-rules/local/temp-mean:rename", map[string]any{"name": "mine"}, http.StatusForbidden)

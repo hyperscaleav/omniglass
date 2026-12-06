@@ -242,6 +242,11 @@ func TestCalcOutputNamesItsRule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A rule computes only where bound (#3256).
+	if _, err := r.gw.CreateCalcRuleBinding(r.ctx, "", rules.OwnerComponent, "room-occupancy",
+		storage.CalcRuleBindingSpec{CalcRulePoint: storage.CalcRulePoint{Component: r.roomPC}}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
 	r.push(t, map[string]any{"owner": map[string]any{"kind": "component", "ref": r.roomPC}, "source": "http",
 		"metrics": []map[string]any{{"name": "participant-count", "value": 6}}})
 	waitFor(t, "the calc output", func() bool {

@@ -41,10 +41,11 @@ func TestCalcRuleFoldAPI(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	c.do(tok, http.MethodPost, "/metric-types", map[string]any{"name": "availability", "data_type": "float"}, http.StatusCreated)
 	c.do(tok, http.MethodPost, "/property-types", map[string]any{"name": "link-status", "data_type": "string"}, http.StatusCreated)
+	calcProduct(t, c, tok, "link-dev", nil, []string{"local/link-status"})
 	var comp struct {
 		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(c.do(tok, http.MethodPost, "/components", map[string]any{"name": "codec-1", "product": "generic-device"}, http.StatusCreated), &comp); err != nil {
+	if err := json.Unmarshal(c.do(tok, http.MethodPost, "/components", map[string]any{"name": "codec-1", "product": "link-dev"}, http.StatusCreated), &comp); err != nil {
 		t.Fatal(err)
 	}
 	today := time.Now().UTC().Truncate(24 * time.Hour)
@@ -60,7 +61,7 @@ func TestCalcRuleFoldAPI(t *testing.T) {
 	}
 	input := map[string]any{"alias": "avail", "key": "link-status", "window": "previous(over(day))", "zone": "UTC",
 		"fold": `time_in_state( "healthy" )`}
-	rule := map[string]any{"name": "link-availability", "owner_kind": "component", "inputs": []map[string]any{input},
+	rule := map[string]any{"name": "link-availability", "inputs": []map[string]any{input},
 		"reduce": map[string]any{"expr": "avail * 100"}, "output_key": "availability"}
 
 	var v struct {
@@ -74,7 +75,8 @@ func TestCalcRuleFoldAPI(t *testing.T) {
 		"key": "availability", "inputs": []map[string]any{input}}, http.StatusOK), &v); err != nil {
 		t.Fatal(err)
 	}
-	if !v.OK || len(v.Bindings) != 1 || v.Bindings[0].Type != "float64" {
+	// The site also binds var, the owner's number variables.
+	if !v.OK || len(v.Bindings) != 2 || v.Bindings[0].Name != "avail" || v.Bindings[0].Type != "float64" {
 		t.Fatalf("validate %+v, want avail bound as one float64", v)
 	}
 
@@ -103,6 +105,7 @@ func TestCalcRuleFoldAPI(t *testing.T) {
 	if len(made.Inputs) != 1 || made.Inputs[0].Window != "previous(day)" || made.Inputs[0].Zone != "UTC" || made.Inputs[0].Fold != `time_in_state("healthy")` {
 		t.Fatalf("made inputs %+v, want the canonical window and fold", made.Inputs)
 	}
+	c.do(tok, http.MethodPost, "/calc-rules/local/link-availability/bindings", map[string]any{"product": "link-dev"}, http.StatusCreated)
 	if _, err := gw.DrainCalcPending(ctx, 10); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +130,7 @@ func TestCalcRuleFoldAPI(t *testing.T) {
 		t.Fatalf("state owner %+v, want 25 over yesterday, covered whole", o)
 	}
 
-	long := map[string]any{"name": "link-2y", "owner_kind": "component",
+	long := map[string]any{"name": "link-2y",
 		"inputs": []map[string]any{{"alias": "avail", "key": "link-status", "window": "previous(year)", "fold": `time_in_state("healthy")`}},
 		"reduce": map[string]any{"expr": "avail"}, "output_key": "availability", "enabled": false}
 	p := problem{}
