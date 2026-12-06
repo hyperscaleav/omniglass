@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/migrate"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
@@ -245,8 +246,8 @@ func TestCalcRulesSplitFitTheServersCurrentKeys(t *testing.T) {
 		('cs-out-a', 'float'), ('cs-out-b', 'float') on conflict do nothing`)
 	mustExec(t, conn, `insert into component_type (name) values ('cs-type') on conflict do nothing`)
 	mustExec(t, conn, `insert into product (namespace, name, kind, component_type_id, official)
-		values ('builtin', 'omniglass-server', 'device', (select id from component_type where name = 'cs-type'), true)
-		on conflict do nothing`)
+		values ('builtin', $1, 'device', (select id from component_type where name = 'cs-type'), true)
+		on conflict do nothing`, storage.ServerProductName)
 	for _, r := range []struct{ name, in, out string }{{"cs-busy", "ingest-busy-reply-count", "cs-out-a"}, {"cs-pending", "bus-consumer-pending", "cs-out-b"}} {
 		var id string
 		if err := conn.QueryRow(ctx, `insert into calc_rule (name, owner_kind, selector, reduce, output_lane, output_metric_type_id)
@@ -263,7 +264,7 @@ func TestCalcRulesSplitFitTheServersCurrentKeys(t *testing.T) {
 	for rule, want := range map[string]int{"cs-busy": 1, "cs-pending": 0} {
 		var n int
 		if err := conn.QueryRow(ctx, `select count(*) from component_calc_rule_binding b join component_calc_rule r on r.id = b.rule_id
-			join product p on p.id = b.product_id where r.name = $1 and p.namespace = 'builtin' and p.name = 'omniglass-server'`, rule).Scan(&n); err != nil {
+			join product p on p.id = b.product_id where r.name = $1 and p.namespace = 'builtin' and p.name = $2`, rule, storage.ServerProductName).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		if n != want {
