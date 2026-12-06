@@ -28,7 +28,7 @@ const alarm = (over: Record<string, unknown>) => ({
 });
 const seed = [
   alarm({ message: "no signal" }),
-  alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_id: uuidFor("fan-slow-rule"), component: "dsp-1", severity: "warning", location: "room-2", location_path: "hq.room-2", systems: [] }),
+  alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_id: uuidFor("fan-slow-rule"), raised_by_rule_kind: "component_event_rule", component: "dsp-1", severity: "warning", location: "room-2", location_path: "hq.room-2", systems: [] }),
 ];
 const me = (permissions: string[]): Me => ({ user: { id: "p", kind: "person" }, person: { username: "ada" }, permissions, grants: [] });
 const OPERATOR = ["component:read", "alarm:acknowledge", "alarm:snooze", "assistant:use"];
@@ -353,12 +353,12 @@ describe("Alarms page, a system's alarm", () => {
     slots: [{ slot: "display", component: "proj-1", component_id: uuidFor("proj-1") }, { slot: "source" }],
     raised_by_rule: "no-picture",
     raised_by_rule_id: uuidFor("no-picture"),
-    raised_by_rule_kind: "standard",
+    raised_by_rule_kind: "system_event_rule",
     systems: null,
     location: undefined,
     location_path: undefined,
   });
-  const rows = [sysAlarm, alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_kind: "event" })];
+  const rows = [sysAlarm, alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_kind: "component_event_rule" })];
 
   it("links the row to its system and names its slots and members, never /components//", async () => {
     mount(me(OPERATOR), "/", rows);

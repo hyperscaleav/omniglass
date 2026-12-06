@@ -25,6 +25,9 @@ func TestTheComponentFaultRulesRaiseAndClearOnTheBoxsOwnReadings(t *testing.T) {
 		n := 0
 		for _, a := range as {
 			if a.RaisedByRule != nil && *a.RaisedByRule == rule {
+				if a.RaisedByRuleKind != "component_event_rule" {
+					t.Fatalf("%s's alarm is raised by kind %q, want the catalog component_event_rule", rule, a.RaisedByRuleKind)
+				}
 				n++
 			}
 		}

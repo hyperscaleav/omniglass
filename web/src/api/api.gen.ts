@@ -644,14 +644,14 @@ export const AlarmBodyOwnerKind = {
 } as const;
 
 /**
- * Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a system event rule, on a system's); absent when an operator raised it
+ * The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it
  */
 export type AlarmBodyRaisedByRuleKind = typeof AlarmBodyRaisedByRuleKind[keyof typeof AlarmBodyRaisedByRuleKind];
 
 
 export const AlarmBodyRaisedByRuleKind = {
-  event: 'event',
-  standard: 'standard',
+  component_event_rule: 'component_event_rule',
+  system_event_rule: 'system_event_rule',
 } as const;
 
 export type AlarmRootBody = {
@@ -722,7 +722,7 @@ export type AlarmBody = {
   raised_by_rule?: string;
   /** The raising rule's uuid */
   raised_by_rule_id?: string;
-  /** Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a system event rule, on a system's); absent when an operator raised it */
+  /** The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it */
   raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
   /** The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
   root_alarm?: AlarmRootBody;

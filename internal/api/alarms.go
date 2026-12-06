@@ -46,7 +46,7 @@ type alarmBody struct {
 	// The rule that raised the alarm (#919), absent on a hand-raised one.
 	RaisedByRule     string     `json:"raised_by_rule,omitempty" doc:"The rule that raised the alarm, by name: an event rule on a component's alarm, a system event rule on a system's; absent when an operator raised it"`
 	RaisedByRuleID   string     `json:"raised_by_rule_id,omitempty" doc:"The raising rule's uuid"`
-	RaisedByRuleKind string     `json:"raised_by_rule_kind,omitempty" enum:"event,standard" doc:"Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a system event rule, on a system's); absent when an operator raised it"`
+	RaisedByRuleKind string     `json:"raised_by_rule_kind,omitempty" enum:"component_event_rule,system_event_rule" doc:"The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it"`
 	Severity         string     `json:"severity" doc:"The severity level the alarm was raised at, by name (see /severity-levels)"`
 	Message          string     `json:"message"`
 	DedupKey         string     `json:"dedup_key" doc:"What the alarm is about: one open alarm per (component, dedup_key)"`

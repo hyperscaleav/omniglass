@@ -70,7 +70,7 @@ const CLEARED_ACTIONS = { snooze: true, troubleshoot: true };
 const actionsFor = (a: Alarm) => (a.cleared_at ? CLEARED_ACTIONS : ROW_ACTIONS);
 const STANDARD_RULE_TIP = "A system event rule raised this: an evaluation over the system's slots together, bound to its standard or to the system";
 // An alarm from before rule kinds were recorded is an event rule's.
-const isEventRule = (a: Alarm) => !!a.raised_by_rule && a.raised_by_rule_kind !== "standard";
+const isEventRule = (a: Alarm) => !!a.raised_by_rule && a.raised_by_rule_kind === "component_event_rule";
 const systemOf = (a: Alarm) => (isSystemAlarm(a) && a.system ? { names: [a.system], ids: a.system_id ? [a.system_id] : [] } : { names: a.systems ?? [], ids: a.system_ids ?? [] });
 
 const STATE_OPTIONS: { value: AlarmState; label: string }[] = [

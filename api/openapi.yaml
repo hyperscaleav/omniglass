@@ -597,10 +597,10 @@ components:
           description: The raising rule's uuid
           type: string
         raised_by_rule_kind:
-          description: "Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a system event rule, on a system's); absent when an operator raised it"
+          description: "The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it"
           enum:
-            - event
-            - standard
+            - component_event_rule
+            - system_event_rule
           type: string
         root_alarm:
           $ref: "#/components/schemas/AlarmRootBody"

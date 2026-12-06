@@ -657,7 +657,7 @@ describe("the Why strip holds the system's own alarms", () => {
   const sys = (over: Record<string, unknown>) => ({
     id: "sa-1", owner_kind: "system", component: "", component_id: "", system: "boardroom", system_id: SID,
     severity: "high", message: "No picture", dedup_key: "no-picture", raised_at: "2026-08-15T14:30:00Z",
-    active: true, acknowledged: false, raised_by_rule: "no-picture", raised_by_rule_kind: "standard",
+    active: true, acknowledged: false, raised_by_rule: "no-picture", raised_by_rule_kind: "system_event_rule",
     slots: [{ slot: "display", component: "proj-1", component_id: uuidFor("proj-1") }, { slot: "source" }],
     ...over,
   });

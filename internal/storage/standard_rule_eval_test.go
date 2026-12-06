@@ -75,7 +75,7 @@ func TestNoPictureRaisesOnTheSystemAndClearsOnlyWhenResolved(t *testing.T) {
 	if len(open) != 1 || len(open[0].Slots) != 1 || open[0].Slots[0].Slot != "projection" || open[0].Slots[0].ComponentName != f.projectorN {
 		t.Fatalf("open system alarms = %+v, want one naming projection and %s", open, f.projectorN)
 	}
-	if open[0].RaisedByRule == nil || *open[0].RaisedByRule != "no-picture" || open[0].RaisedByRuleKind != "standard" {
+	if open[0].RaisedByRule == nil || *open[0].RaisedByRule != "no-picture" || open[0].RaisedByRuleKind != "system_event_rule" {
 		t.Fatalf("raised by %v (%s), want the standard rule no-picture", open[0].RaisedByRule, open[0].RaisedByRuleKind)
 	}
 	if v := f.healthReport(t, f.all).Verdict; v != "outage" {
