@@ -85,9 +85,12 @@ lists the first twelve; **and N more** shows the rest.
   that writes it ("Written by calc rule tcp-worst"), linked to it, as its row in the list does.
 - **Enabled**.
 
-**Preview** computes the draft now, on owners you can read, with the same reduce
-the server runs, without saving or writing anything: the value it would write on each, whether that
-differs from what the owner holds, and what it found no value of. A draft the server would refuse to
+**Preview**, at the foot of the drawer and on a saved rule's blade, computes the draft (or the saved
+rule) now, with the same reduce the server runs, without saving or writing anything: at the point you
+pick under **Preview at** (a product or component, a standard or system), else where it is bound, on
+owners you can read. It answers in the panel every rule kind's preview shares, a row per owner: the
+value it would write there (**would write**, or **unchanged at** what it holds), the value it holds
+now, and what it found no value of or skipped. A draft the server would refuse to
 save (a cycle with another rule's output, a reduce that does not compile), or to bind where you preview
 it (another enabled rule already writing the key on the owners that point reaches), is refused by the
 preview with the same reason. The owners that already hold a value come first, then by
