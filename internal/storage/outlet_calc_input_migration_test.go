@@ -114,8 +114,8 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	state := func() []string {
 		t.Helper()
 		return sortedCopy(snapshotRows(t, d.conn, `select r.name, s.owner_kind, coalesce(s.value #>> '{}', '-'), s.rule_version, coalesce(s.missing::text, '[]')
-			from (select rule_id, owner_kind, value, rule_version, missing from component_calc_rule_state
-				union all select rule_id, owner_kind, value, rule_version, missing from system_calc_rule_state) s
+			from (select rule_id, 'component' as owner_kind, value, rule_version, missing from component_calc_rule_state
+				union all select rule_id, 'system', value, rule_version, missing from system_calc_rule_state) s
 			join (select id, name from component_calc_rule union all select id, name from system_calc_rule) r on r.id = s.rule_id`, true))
 	}
 	drain()

@@ -9,6 +9,7 @@ import {
   createCalcRule,
   deleteCalcRule,
   getCalcState,
+  listCalcRules,
   updateCalcRule,
   draftFromCalcRule,
   emptyCalcDraft,
@@ -212,6 +213,16 @@ describe("calc rule tiers", () => {
     });
     return urls;
   }
+  it("tags each listed rule with the tier its catalog computes on, which the API never names (#3329)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = new URL((input as Request).url).pathname;
+      const { owner_kind: _drop, ...wire } = rule;
+      const rows = path.endsWith("/system-calc-rules") ? [{ ...wire, name: "sys-r" }] : [{ ...wire, name: "comp-r" }];
+      return new Response(JSON.stringify({ calc_rules: rows }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const got = await listCalcRules();
+    expect(got.map((r) => `${r.name}:${r.owner_kind}`)).toEqual(["comp-r:component", "sys-r:system"]);
+  });
   it("sends a system rule to /system-calc-rules and a component rule to /calc-rules", async () => {
     const urls = spy();
     await updateCalcRule({ ...ref, owner_kind: "system" }, { enabled: false });

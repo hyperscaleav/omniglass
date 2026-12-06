@@ -278,7 +278,7 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   key the member has not reported, or an instance it indexes that the member does not report (the output
   a route names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
   by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks on a
-  standard reads why there (`compile_error` on the standard's rules), evaluates nothing there, and can
+  standard reads why there (`criteria_error` on the standard's rules, with the criteria, line and column), evaluates nothing there, and can
   still be disabled or deleted.
 - **Clear means resolved.** A rule that gates on what the room's schedule moves (power, occupancy) carries
   its own clear on the fault's reading, so the alarm holds when the room empties or the projector powers
@@ -313,10 +313,12 @@ at `high`. Two templates that ship the same rule share one catalog rule bound to
 rule of that name differs (its wording names the slot differently) gets its own, named for the standard
 that first wrote it (`classroom-no-picture-projection`).
 
-**Preview before you bind.** `omniglass system-event-rule preview <rule> --system <room>` (or the
-standard's Rules panel) evaluates the rule against one system built to a standard as it reads now, as
-the bindings reaching the room make it (its own fields when none does), or draft criteria in its place,
-writing nothing: what each slot's member reports and whether the rule would fire, clear or hold. A
+**Preview before you bind.** `omniglass system-event-rule preview --name <rule> --system <room>` (or the
+standard's Rules panel, or the rule's blade on the **System event rules** page) evaluates the rule as the
+systems read now, writing nothing: at the system or standard given, else on the systems its bindings
+reach, each as the bindings reaching it make the rule (its own fields when none does), or with draft
+criteria in their place: what each slot's member reports and whether the rule would fire, clear or
+hold. The answer is one row per system, as every rule kind's preview answers. A
 member you may not read is not named, nothing it reports is shown, and a fill holding one is not
 evaluated for you, so a draft cannot read it back.
 
@@ -344,14 +346,22 @@ rule (it edits the catalog rule as the catalog holds it, before any binding's ov
 the fields you changed, so every standard it is bound to reads the change). An official standard's
 rules are read-only in the catalog.
 
+The catalog itself has its own page, **Catalog > System event rules**, beside **Event rules** and
+**Calc rules**: every system event rule with the slots and keys it reads, its severity (or **events
+only**), whether it is enabled, and its origin. A rule's blade states its criteria and sustains, the
+rules it explains, its bindings (the same **Bindings** panel every rule kind's blade carries, where you
+bind it to a standard or a system and override it there), and a **Preview** at a standard or system
+you pick, else where it is bound. **New rule** writes a rule bound nowhere; bind it from its blade. A
+system's alarm, in the queue, its drawer and the system's **Why** strip, links to its rule there.
+
 From the CLI:
 
 ```bash
-omniglass system-event-rule create --name display-dark --fire-criteria '<expr>' --clear-criteria '<expr>' \
+omniglass system-event-rule create --name display-dark --fire-criteria '{"expr":"<expr>"}' --clear-criteria '{"expr":"<expr>"}' \
   --severity high --fire-event-type rule-fired --clear-event-type rule-cleared --standard meeting-room
 omniglass system-event-rule binding create display-dark --standard huddle-room
 omniglass system-event-rule binding create display-dark --system hq-mr86-1 --severity warning
-omniglass system-event-rule binding update display-dark system:hq-mr86-1 --fire-sustain-seconds 60
+omniglass system-event-rule binding update display-dark system:hq-mr86-1 --fire-sustain 1m
 omniglass standard system-event-rule list meeting-room
 omniglass system system-event-rule list hq-mr86-1
 ```

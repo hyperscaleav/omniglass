@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -29,19 +30,34 @@ const (
 	// RulePreviewSeedProbe bounds the samples one series' seed probe reads,
 	// newest first, looking for a decisive one.
 	RulePreviewSeedProbe = 256
+	// RulePreviewOwnerCap bounds the components a preview judges, the bound
+	// every rule kind's preview takes (#3329): past it the rest are counted,
+	// not judged.
+	RulePreviewOwnerCap = 200
 )
 
 // rulePreviewRowCap is RulePreviewRowCap; a variable only so a test can
 // lower it.
 var rulePreviewRowCap = RulePreviewRowCap
 
-// RulePreviewSpec is a candidate rule: what it reads, what it watches, and
-// its criteria. Sustains are not part of it: a preview ignores them.
+// rulePreviewOwnerCap is RulePreviewOwnerCap, a variable for the same reason.
+var rulePreviewOwnerCap = RulePreviewOwnerCap
+
+// RulePreviewSpec is a candidate rule: what it reads and its criteria, and
+// where it is judged (#3329), as every rule kind's preview chooses: at the
+// point given (a product's components or one component), else where the
+// saved rule RuleID is bound, else on every component. Sustains are not part
+// of it: a preview ignores them.
 type RulePreviewSpec struct {
 	SampleKey string
-	Selector  EventRuleSelector
 	Fire      rules.Criteria
 	Clear     *rules.Criteria
+	// RuleID is the saved rule the candidate edits, "" for a new one: with
+	// no point, the preview judges the components its bindings reach.
+	RuleID string
+	// Product and Component are the point, by name or uuid (a component by
+	// name within the read scope); at most one.
+	Product, Component string
 	// VariableRead is the caller's variable read scope (#3255): criteria
 	// reading a variable need it over every owner they evaluate on
 	// (ErrCriteriaVariableForbidden). It grants nothing else.
@@ -75,10 +91,22 @@ type RulePreview struct {
 	Since, Until time.Time
 	RowCap       int
 	// SeriesJudged of SeriesTotal series were judged whole; Truncated when
-	// the cap stopped the preview short of the rest.
+	// a cap stopped the preview short of the rest.
 	SeriesJudged, SeriesTotal int
 	Truncated                 bool
 	SustainsIgnored           bool
+	// Owners are the components holding a series of the key, by id, at most
+	// OwnerCap of OwnersTotal; OwnersJudged of them had every series judged.
+	Owners                    []RulePreviewOwner
+	OwnersJudged, OwnersTotal int
+	OwnerCap                  int
+}
+
+// RulePreviewOwner is a component the preview judged, or would have judged
+// but for a cap.
+type RulePreviewOwner struct {
+	ComponentID, ComponentName string
+	Judged                     bool
 }
 
 // previewCandidate is a component the candidate selects, in scope.
@@ -132,7 +160,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 		// answered wrong (#1985).
 		return nil, invalidRule("a preview judges each sample alone, so criteria that read window or age cannot be previewed")
 	}
-	ids, err := previewSelectorIDs(ctx, tx, spec.Selector, visible)
+	reach, err := previewEventReach(ctx, tx, spec, visible)
 	if err != nil {
 		return nil, err
 	}
@@ -151,9 +179,10 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	}
 	since := until.Add(-RulePreviewWindow)
 	out := &RulePreview{Window: RulePreviewWindow, Since: since, Until: until, RowCap: rulePreviewRowCap, SustainsIgnored: true,
-		InForce: []RulePreviewSeries{}, Edges: []RulePreviewEdge{}, StateUnknown: []RulePreviewSeries{}}
+		InForce: []RulePreviewSeries{}, Edges: []RulePreviewEdge{}, StateUnknown: []RulePreviewSeries{}, Owners: []RulePreviewOwner{},
+		OwnerCap: rulePreviewOwnerCap}
 
-	cands, err := previewCandidates(ctx, tx, spec.Selector, ids, visible)
+	cands, err := previewCandidates(ctx, tx, reach, visible)
 	if err != nil {
 		return nil, err
 	}
@@ -198,9 +227,34 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 		}
 	}
 	out.SeriesTotal = len(all)
+	// Components in id order, each with its series: the owner cap takes the
+	// first OwnerCap whole, so a component is judged with all its series or
+	// not at all.
+	slices.SortFunc(all, func(a, b series) int {
+		if a.component != b.component {
+			return strings.Compare(a.component, b.component)
+		}
+		return strings.Compare(a.instance, b.instance)
+	})
+	ownerAt := map[string]int{}
+	for _, k := range all {
+		if _, ok := ownerAt[k.component]; !ok {
+			ownerAt[k.component] = len(out.Owners)
+			out.Owners = append(out.Owners, RulePreviewOwner{ComponentID: k.component, ComponentName: byID[k.component].name})
+		}
+	}
+	out.OwnersTotal = len(out.Owners)
+	pending := map[string]int{}
+	for _, k := range all {
+		pending[k.component]++
+	}
 
 	read := 0
 	for _, k := range all {
+		if ownerAt[k.component] >= rulePreviewOwnerCap {
+			out.Truncated = true
+			break
+		}
 		c := byID[k.component]
 		sample := func(v any) rules.Sample {
 			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, DependentPorts: c.ports},
@@ -264,6 +318,13 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 			out.InForce = append(out.InForce, RulePreviewSeries{ComponentID: k.component, ComponentName: c.name, Instance: k.instance, Since: firedAt})
 		}
 		out.SeriesJudged++
+		if pending[k.component]--; pending[k.component] == 0 {
+			out.Owners[ownerAt[k.component]].Judged = true
+			out.OwnersJudged++
+		}
+	}
+	if len(out.Owners) > rulePreviewOwnerCap {
+		out.Owners = out.Owners[:rulePreviewOwnerCap]
 	}
 	return out, nil
 }
@@ -312,46 +373,53 @@ func judgedInArrival(window []previewSample) []previewSample {
 	return out
 }
 
-// previewSelectorIDs resolves the selector's components within the caller's
-// read scope (#627: scope decides before ambiguity does), so a component the
-// caller cannot read is refused exactly as one that does not exist.
-func previewSelectorIDs(ctx context.Context, q querier, sel EventRuleSelector, visible scope.Set) ([]string, error) {
-	for _, t := range sel.ComponentTypes {
-		var ok bool
-		if err := q.QueryRow(ctx, `select exists (select 1 from `+refRows("component_type", t)+` component_type where `+catalogRefCol(t)+` = $1)`, t).Scan(&ok); err != nil {
-			return nil, fmt.Errorf("storage: check rule component type: %w", err)
-		}
-		if !ok {
-			return nil, invalidRule("component type %q does not exist", t)
-		}
-	}
-	ids := make([]string, 0, len(sel.Components))
-	for _, ref := range sel.Components {
-		c, err := scopedByNameInScope(ctx, q, componentConfig, ref, "component", visible)
-		if err != nil {
-			return nil, invalidRule("component %q: %v", ref, ErrComponentNotFound)
-		}
-		ids = append(ids, c.ID)
-	}
-	return ids, nil
+// eventReach is where a component event rule's preview judges it: a
+// predicate over the component row c, with its one argument.
+type eventReach struct {
+	pred string
+	arg  any
 }
 
-// previewCandidates is the components a candidate selects within the visible
-// scope, in one statement: every component when its selector is empty, else
-// those it names and those whose type falls within a type it names.
-func previewCandidates(ctx context.Context, q querier, sel EventRuleSelector, ids []string, visible scope.Set) ([]previewCandidate, error) {
-	f := newReadFilter(componentTable, visible, 4)
-	sub := `sub(id) as (select id from component_type_in_effect() component_type where name = any($2)
-			union select ct.id from component_type ct join sub on ct.parent_id = sub.id)`
-	with := "with recursive " + sub + " "
-	if f.With != "" {
-		with = f.With + ", " + sub + " "
+// previewEventReach resolves a preview's point within the caller's read
+// scope (#3329), as every rule kind's preview does: a product by name or
+// uuid (a catalog read), a component by name within the read scope, so one
+// that does not exist and one the caller may not read are refused alike.
+// With no point, the saved rule's bindings (its products, components and
+// transports), else every component.
+func previewEventReach(ctx context.Context, q querier, spec RulePreviewSpec, visible scope.Set) (eventReach, error) {
+	switch {
+	case spec.Product != "" && spec.Component != "":
+		return eventReach{}, invalidRule("a preview judges at one point at most: a product or a component")
+	case spec.Component != "":
+		c, err := scopedByNameInScope(ctx, q, componentConfig, spec.Component, "component", visible)
+		if err != nil {
+			return eventReach{}, invalidRule("component %q: %v", spec.Component, ErrComponentNotFound)
+		}
+		return eventReach{pred: "c.id = $1::uuid", arg: c.ID}, nil
+	case spec.Product != "":
+		var id string
+		if err := q.QueryRow(ctx, `select x.id::text from `+refRows("product", spec.Product)+` x where x.`+catalogRefCol(spec.Product)+` = $1`,
+			spec.Product).Scan(&id); err != nil {
+			return eventReach{}, invalidRule("product %q does not exist", spec.Product)
+		}
+		return eventReach{pred: "c.product_id = $1::uuid", arg: id}, nil
+	case spec.RuleID != "":
+		return eventReach{pred: `exists (select 1 from component_event_rule_binding b where b.rule_id = $1::uuid
+			and (b.component_id = c.id or b.product_id = c.product_id
+				or (b.transport is not null and exists (select 1 from endpoint e where e.component = c.id and e.transport = b.transport))))`,
+			arg: spec.RuleID}, nil
 	}
-	everyone := len(sel.Components) == 0 && len(sel.ComponentTypes) == 0
-	rows, err := q.Query(ctx, with+`select c.id::text, c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`
+	return eventReach{pred: "$1::bool", arg: true}, nil
+}
+
+// previewCandidates is the components a preview's reach selects within the
+// visible scope, in one statement.
+func previewCandidates(ctx context.Context, q querier, reach eventReach, visible scope.Set) ([]previewCandidate, error) {
+	f := newReadFilter(componentTable, visible, 2)
+	rows, err := q.Query(ctx, f.With+` select c.id::text, c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`
 		from component c left join product pr on pr.id = c.product_id left join component_type ct on ct.id = pr.component_type_id
-		where `+f.Pred("c.id")+` and ($1 or c.id = any($3::uuid[]) or pr.component_type_id in (select id from sub))
-		order by c.id`, append([]any{everyone, sel.ComponentTypes, ids}, f.Args...)...)
+		where `+f.Pred("c.id")+` and `+reach.pred+`
+		order by c.id`, append([]any{reach.arg}, f.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: rule preview selection: %w", err)
 	}

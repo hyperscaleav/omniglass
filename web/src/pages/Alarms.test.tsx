@@ -28,7 +28,7 @@ const alarm = (over: Record<string, unknown>) => ({
 });
 const seed = [
   alarm({ message: "no signal" }),
-  alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_id: uuidFor("fan-slow-rule"), component: "dsp-1", severity: "warning", location: "room-2", location_path: "hq.room-2", systems: [] }),
+  alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_id: uuidFor("fan-slow-rule"), raised_by_rule_kind: "component_event_rule", component: "dsp-1", severity: "warning", location: "room-2", location_path: "hq.room-2", systems: [] }),
 ];
 const me = (permissions: string[]): Me => ({ user: { id: "p", kind: "person" }, person: { username: "ada" }, permissions, grants: [] });
 const OPERATOR = ["component:read", "alarm:acknowledge", "alarm:snooze", "assistant:use"];
@@ -85,8 +85,9 @@ describe("Alarms page", () => {
   it("links an alarm back to the rule that raised it, and holds the rows to one rule from the address (#2432)", async () => {
     mount(me(OPERATOR));
     await screen.findByText("no signal");
+    // By the rule's uuid, so a rename since keeps the link (#3329).
     const link = screen.getByRole("link", { name: "fan-slow-rule" });
-    expect(link).toHaveAttribute("href", "/event-rules?open=fan-slow-rule");
+    expect(link).toHaveAttribute("href", `/event-rules?open=${uuidFor("fan-slow-rule")}`);
     // A hand-raised alarm has no rule to link.
     expect(screen.getAllByRole("link", { name: /rule/i })).toHaveLength(1);
   });
@@ -353,12 +354,12 @@ describe("Alarms page, a system's alarm", () => {
     slots: [{ slot: "display", component: "proj-1", component_id: uuidFor("proj-1") }, { slot: "source" }],
     raised_by_rule: "no-picture",
     raised_by_rule_id: uuidFor("no-picture"),
-    raised_by_rule_kind: "standard",
+    raised_by_rule_kind: "system_event_rule",
     systems: null,
     location: undefined,
     location_path: undefined,
   });
-  const rows = [sysAlarm, alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_kind: "event" })];
+  const rows = [sysAlarm, alarm({ message: "fan slow", raised_by_rule: "fan-slow-rule", raised_by_rule_kind: "component_event_rule" })];
 
   it("links the row to its system and names its slots and members, never /components//", async () => {
     mount(me(OPERATOR), "/", rows);
@@ -369,12 +370,11 @@ describe("Alarms page, a system's alarm", () => {
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
   });
 
-  it("opens an event rule only for an event rule's alarm; a standard rule is named, not linked there", async () => {
+  it("opens each alarm's rule on its own catalog page: a system rule's on System event rules (#3329)", async () => {
     mount(me(OPERATOR), "/", rows);
     await screen.findByText("no picture on the display");
     expect(screen.getByRole("link", { name: "fan-slow-rule" })).toHaveAttribute("href", "/event-rules?open=fan-slow-rule");
-    expect(screen.queryByRole("link", { name: "no-picture" })).toBeNull();
-    expect(screen.getByText("no-picture")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "no-picture" })).toHaveAttribute("href", `/system-event-rules?open=${uuidFor("no-picture")}`);
   });
 
   it("acknowledges and snoozes a system's alarm on the system's routes", async () => {

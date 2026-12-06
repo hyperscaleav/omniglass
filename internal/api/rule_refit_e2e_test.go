@@ -127,7 +127,7 @@ func TestARuleEditRefusalNamesOnlyReadableBindings(t *testing.T) {
 			map[string]any{"inputs": []map[string]any{{"alias": "t", "key": "icmp-rtt-avg"}}, "reduce": map[string]any{"expr": "avg(t) * 2"}}, false},
 		// A slot the room's standard does not declare.
 		{"system", "/system-event-rules/local/room-check", "system w-room",
-			map[string]any{"clear_criteria": `slot.audio["power-state"] == "off"`}, true},
+			map[string]any{"clear_criteria": map[string]any{"expr": `slot.audio["power-state"] == "off"`}}, true},
 	} {
 		who := author
 		if e.system {
@@ -184,10 +184,10 @@ func TestARulesOwnCriteriaTakeTheMembersRead(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	author := userWithGrants(t, ctx, dsn, "east-writer", []grant{{role: "rule-writer", scopeKind: "all"}, {role: "viewer", scopeKind: "location", scopeID: east.ID}})
 
-	sys := map[string]any{"name": "lamp-old", "fire_criteria": `slot.projection["light-source-hours"] > 20000`, "fire_event_type": "rule-fired"}
+	sys := map[string]any{"name": "lamp-old", "fire_criteria": map[string]any{"expr": `slot.projection["light-source-hours"] > 20000`}, "fire_event_type": "rule-fired"}
 	c.do(author, http.MethodPost, "/system-event-rules", sys, http.StatusForbidden)
 	c.do(ownerTok, http.MethodPost, "/system-event-rules", sys, http.StatusCreated)
-	c.do(author, http.MethodPatch, "/system-event-rules/local/lamp-old", map[string]any{"fire_criteria": `slot.projection["light-source-hours"] > 30000`},
+	c.do(author, http.MethodPatch, "/system-event-rules/local/lamp-old", map[string]any{"fire_criteria": map[string]any{"expr": `slot.projection["light-source-hours"] > 30000`}},
 		http.StatusForbidden)
 	c.do(author, http.MethodPatch, "/system-event-rules/local/lamp-old", map[string]any{"label": "Lamp old"}, http.StatusOK)
 

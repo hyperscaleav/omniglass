@@ -222,8 +222,8 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	if len(ruleIDs) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into component_calc_rule_pending (rule_id, owner_kind, component_id)
-		select m.r, 'component', m.c from unnest($1::uuid[], $2::uuid[]) as m(r, c) join component o on o.id = m.c
+	if _, err := tx.Exec(ctx, `insert into component_calc_rule_pending (rule_id, component_id)
+		select m.r, m.c from unnest($1::uuid[], $2::uuid[]) as m(r, c) join component o on o.id = m.c
 		where `+componentCalc.boundSQL("m.r", "o")+` order by m.r, m.c
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at where false`,
 		ruleIDs, compIDs); err != nil {
@@ -305,8 +305,8 @@ pass:
 	}
 	// The depth of the marks this replica may serve: those of the keys it
 	// holds (#3311), the whole queue while it holds every key.
-	depthC, depthArgs := owned.where(calcOwnerKeySQL(componentCalc.pending), 1)
-	depthS, _ := owned.where(calcOwnerKeySQL(systemCalc.pending), 1)
+	depthC, depthArgs := owned.where(calcOwnerKeySQL(componentCalc, componentCalc.pending), 1)
+	depthS, _ := owned.where(calcOwnerKeySQL(systemCalc, systemCalc.pending), 1)
 	if depthC != "" {
 		depthC, depthS = " where true"+depthC, " where true"+depthS
 	}
@@ -341,8 +341,8 @@ func (p *PG) markCalcWindowsDue(ctx context.Context, owned heldKeys, limit int) 
 
 // markTierWindowsDue is markCalcWindowsDue over one tier.
 func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys, limit int) error {
-	mine, args := owned.where(calcOwnerKeySQL(t.state), 2)
-	rows, err := p.pool.Query(ctx, `select rule_id::text, owner_kind, coalesce(component_id, system_id)::text from `+t.state+`
+	mine, args := owned.where(calcOwnerKeySQL(t, t.state), 2)
+	rows, err := p.pool.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.state+`
 		where window_due_at <= now() and computed_at < window_due_at and (component_id is not null or system_id is not null)`+mine+`
 		order by window_due_at, rule_id limit $1`, append([]any{limit}, args...)...)
 	if err != nil {
@@ -354,8 +354,8 @@ func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys,
 	}
 	var found []due
 	for rows.Next() {
-		var x due
-		if err := rows.Scan(&x.rule, &x.owner.kind, &x.owner.id); err != nil {
+		x := due{owner: calcOwner{kind: t.kind}}
+		if err := rows.Scan(&x.rule, &x.owner.id); err != nil {
 			rows.Close()
 			return fmt.Errorf("storage: find due calc windows: %w", err)
 		}
@@ -366,9 +366,9 @@ func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys,
 		return err
 	}
 	for _, x := range found {
-		if _, err := p.pool.Exec(ctx, `insert into `+t.pending+` (rule_id, owner_kind, `+x.owner.col()+`)
-			select r.id, $2, $3::uuid from `+t.rule+` r where r.id = $1::uuid and r.enabled for share skip locked
-			on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`, x.rule, x.owner.kind, x.owner.id); err != nil {
+		if _, err := p.pool.Exec(ctx, `insert into `+t.pending+` (rule_id, `+x.owner.col()+`)
+			select r.id, $2::uuid from `+t.rule+` r where r.id = $1::uuid and r.enabled for share skip locked
+			on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`, x.rule, x.owner.id); err != nil {
 			return fmt.Errorf("storage: mark a due calc window: %w", err)
 		}
 	}
@@ -394,8 +394,8 @@ type markResult struct {
 // tier has none it can take).
 func (p *PG) serveCalcMark(ctx context.Context, owned heldKeys, held []string) (markResult, error) {
 	var heads [2]*time.Time
-	mineC, args := owned.where(calcOwnerKeySQL(componentCalc.pending), 2)
-	mineS, _ := owned.where(calcOwnerKeySQL(systemCalc.pending), 2)
+	mineC, args := owned.where(calcOwnerKeySQL(componentCalc, componentCalc.pending), 2)
+	mineS, _ := owned.where(calcOwnerKeySQL(systemCalc, systemCalc.pending), 2)
 	if err := p.pool.QueryRow(ctx, `select (select min(marked_at) from component_calc_rule_pending where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mineC+`),
 		(select min(marked_at) from system_calc_rule_pending where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mineS+`)`, append([]any{held}, args...)...).
 		Scan(&heads[0], &heads[1]); err != nil {
@@ -427,14 +427,14 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var ruleID string
-	var owner calcOwner
+	owner := calcOwner{kind: t.kind}
 	// Only a mark of an owner key this replica holds (#3311): another
 	// replica's marks are never locked here, so the SKIP LOCKED below is
 	// contention among this replica's own workers alone.
-	mine, args := owned.where(calcOwnerKeySQL(t.pending), 2)
-	err = tx.QueryRow(ctx, `select rule_id::text, owner_kind, coalesce(component_id, system_id)::text from `+t.pending+`
+	mine, args := owned.where(calcOwnerKeySQL(t, t.pending), 2)
+	err = tx.QueryRow(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.pending+`
 		where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mine+`
-		order by marked_at, rule_id for update skip locked limit 1`, append([]any{held}, args...)...).Scan(&ruleID, &owner.kind, &owner.id)
+		order by marked_at, rule_id for update skip locked limit 1`, append([]any{held}, args...)...).Scan(&ruleID, &owner.id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return markResult{outcome: markNone}, nil
 	}
@@ -451,8 +451,8 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 	if err != nil {
 		return markResult{}, err
 	}
-	if _, err := tx.Exec(ctx, `delete from `+t.pending+` where rule_id = $1::uuid and owner_kind = $2
-		and `+owner.col()+` = $3::uuid`, ruleID, owner.kind, owner.id); err != nil {
+	if _, err := tx.Exec(ctx, `delete from `+t.pending+` where rule_id = $1::uuid
+		and `+owner.col()+` = $2::uuid`, ruleID, owner.id); err != nil {
 		return markResult{}, fmt.Errorf("storage: clear a calc mark: %w", err)
 	}
 	if err := p.computeServed(ctx, tx, r, owner); err != nil {
@@ -473,8 +473,9 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 
 // calcOwnerKeySQL is the owner key (ownerKeySQL) of a row of a calc tier's
 // table with the owner arc (its pending marks or its state), named by table.
-func calcOwnerKeySQL(table string) string {
-	return ownerKeySQL(table+".owner_kind", table+".component_id", table+".system_id", "null::uuid")
+// The tier says what the owner is: its tables carry no owner kind (#3329).
+func calcOwnerKeySQL(t calcTier, table string) string {
+	return ownerKeySQL("'"+t.kind+"'", table+".component_id", table+".system_id", "null::uuid")
 }
 
 // calcOwner is the owner a mark, a computation or a state row is about: a
@@ -547,11 +548,11 @@ func (p *PG) deferCalcMark(ctx context.Context, r CalcRule, owner calcOwner, cau
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	t := calcTierOf(r.OwnerKind)
-	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, owner_kind, `+owner.col()+`, marked_at)
-		select $1::uuid, $2, $3::uuid, now() + make_interval(secs => $4)
+	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+owner.col()+`, marked_at)
+		select $1::uuid, $2::uuid, now() + make_interval(secs => $3)
 		where exists (select 1 from `+t.rule+` where id = $1::uuid)
 		on conflict on constraint `+t.pending+`_key do update set marked_at = greatest(`+t.pending+`.marked_at, excluded.marked_at)`,
-		r.ID, owner.kind, owner.id, calcRetryBackoff.Seconds()); err != nil {
+		r.ID, owner.id, calcRetryBackoff.Seconds()); err != nil {
 		return fmt.Errorf("storage: defer calc mark: %w", err)
 	}
 	if _, err := recordCalcState(ctx, tx, r, owner, calcOutcome{err: cause.Error()}); err != nil {
@@ -1224,17 +1225,17 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 		}
 	}
 	t := calcTierOf(r.OwnerKind)
-	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, owner_kind, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
+	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
 			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through)
-		select $1::uuid, $2, $3::uuid, now(), $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9, case when $10::bool then now() end, $11::timestamptz,
-			$12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz
-		from `+string(t.ownerTable)+` o where o.id = $3::uuid and `+t.boundSQL("$1::uuid", "o")+`
+		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, $10::timestamptz,
+			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz
+		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
-			no_members_since = case when $10::bool then coalesce(`+t.state+`.no_members_since, excluded.no_members_since) end,
+			no_members_since = case when $9::bool then coalesce(`+t.state+`.no_members_since, excluded.no_members_since) end,
 			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through`,
-		r.ID, owner.kind, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
+		r.ID, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
 		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough)
 	if err != nil {
 		return false, fmt.Errorf("storage: record calc state: %w", err)
@@ -1286,8 +1287,8 @@ func markCalcRuleOwners(ctx context.Context, tx pgx.Tx, r CalcRule, owners []str
 		held = `(` + metricHeldSQL("o.id", "any($3::uuid[])") + `
 				or exists (select 1 from property x where x.component_id = o.id and x.property_type_id = any($4::uuid[])))`
 	}
-	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, owner_kind, `+t.ownerCol+`)
-		select $1::uuid, '`+t.kind+`', o.id from `+string(t.ownerTable)+` o
+	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+`)
+		select $1::uuid, o.id from `+string(t.ownerTable)+` o
 		where ($2::uuid[] is null or o.id = any($2::uuid[])) and `+t.boundSQL("$1::uuid", "o")+` and `+held+`
 		order by o.id
 		on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`,
@@ -1370,8 +1371,8 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 			join system s on s.id = x.system_id
 			where r.id = any($1::uuid[]) and `+systemCalc.boundSQL("r.id", "s")+`
 		)
-		insert into system_calc_rule_pending (rule_id, owner_kind, system_id)
-		select rule_id, 'system', system_id from hits order by rule_id, system_id
+		insert into system_calc_rule_pending (rule_id, system_id)
+		select rule_id, system_id from hits order by rule_id, system_id
 		on conflict on constraint system_calc_rule_pending_key do update set marked_at = system_calc_rule_pending.marked_at`,
 		ruleIDs, comps, lanes, keys, systems, sysLanes, sysKeys); err != nil {
 		return fmt.Errorf("storage: mark system calc rules: %w", err)
@@ -1419,8 +1420,8 @@ func settleCalcOwnersOf(ctx context.Context, tx pgx.Tx, t calcTier, owners []str
 	if t.kind == rules.OwnerComponent {
 		held = `(` + calcInputHeldSQL("r.id", "o.id") + ` or exists (select 1 from ` + t.state + ` st where st.rule_id = r.id and st.component_id = o.id))`
 	}
-	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, owner_kind, `+t.ownerCol+`)
-		select r.id, '`+t.kind+`', o.id from `+t.rule+` r, `+string(t.ownerTable)+` o
+	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+`)
+		select r.id, o.id from `+t.rule+` r, `+string(t.ownerTable)+` o
 		where r.enabled and ($2 = '' or r.id::text = $2) and o.id = any($1::uuid[]) and `+t.boundSQL("r.id", "o")+` and `+held+`
 		order by r.id, o.id
 		on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`, owners, rule); err != nil {

@@ -71,12 +71,12 @@ describe("normalizeEffective", () => {
     expect(e.boundVia).toEqual(["product", "component"]);
   });
 
-  it("reads a system event rule's sustains as seconds and keeps its label and problem", () => {
+  it("reads a system event rule in the component's shape, keeping its label and problem", () => {
     const e = normalizeEffective("system-event", {
-      rule: "no-picture", rule_namespace: "local", label: "No picture", enabled: false, fire_criteria: "x", fire_sustain_seconds: 30,
-      clear_sustain_seconds: 0, compile_error: "slot gone", fields: {}, bound_via: ["standard"], official: false, reads: [], explains: [], fire_event_type: "rule-fired",
+      rule: "no-picture", rule_namespace: "local", label: "No picture", enabled: false, fire_criteria: { expr: "x" }, fire_sustain: "30s",
+      clear_sustain: "0s", criteria_error: { message: "slot gone" }, fields: {}, bound_via: ["standard"], official: false, reads: [], explains: [], fire_event_type: "rule-fired",
     });
-    expect(e.values).toMatchObject({ enabled: "false", fire_sustain: "30", clear_sustain: "0", severity: "" });
+    expect(e.values).toMatchObject({ enabled: "false", fire_criteria: "x", fire_sustain: "30s", clear_sustain: "0s", severity: "" });
     expect(e.label).toBe("No picture");
     expect(e.problem).toBe("slot gone");
   });
@@ -103,21 +103,22 @@ describe("normalizeBinding", () => {
     expect(b.overrides).toEqual({ severity: "high", fire_sustain: "1m0s", fire_criteria: "value > 50" });
   });
 
-  it("reads a system binding's standard and its seconds", () => {
+  it("reads a system binding's standard and its overrides in the one shape", () => {
     const b = normalizeBinding({ actions: [], binding: {
       id: uuidFor("b2"), rule: "r", rule_namespace: "local", point: "standard", standard: "meeting-room", point_id: uuidFor("std"), point_name: "meeting-room",
-      address: "standard:meeting-room", overrides: { enabled: false, clear_sustain_seconds: 60 }, created_at: "", updated_at: "",
+      address: "standard:meeting-room", official: true, overrides: { enabled: false, clear_sustain: "1m0s", fire_criteria: { expr: "x" } }, created_at: "", updated_at: "",
     } });
-    expect(b).toMatchObject({ point: "standard", pointId: uuidFor("std"), name: "meeting-room", official: false, actions: [] });
-    expect(b.overrides).toEqual({ enabled: "false", clear_sustain: "60" });
+    // Every kind's binding says whether it shipped (#3329), a system one too.
+    expect(b).toMatchObject({ point: "standard", pointId: uuidFor("std"), name: "meeting-room", official: true, actions: [] });
+    expect(b.overrides).toEqual({ enabled: "false", clear_sustain: "1m0s", fire_criteria: "x" });
   });
 
   it("reads a calc binding's point and reduce", () => {
     const b = normalizeBinding({ actions: ["update", "delete"], binding: {
       id: uuidFor("b3"), rule: "r", rule_namespace: "local", point: "system", point_name: "boardroom", point_id: uuidFor("sys"), address: "system:boardroom",
-      overrides: { reduce: { expr: "sum(x)" } }, created_at: "", updated_at: "",
+      official: true, overrides: { reduce: { expr: "sum(x)" } }, created_at: "", updated_at: "",
     } });
-    expect(b).toMatchObject({ point: "system", pointId: uuidFor("sys"), name: "boardroom" });
+    expect(b).toMatchObject({ point: "system", pointId: uuidFor("sys"), name: "boardroom", official: true });
     expect(b.overrides).toEqual({ reduce: "sum(x)" });
   });
 });
@@ -153,9 +154,9 @@ describe("overrideBody and clearBody", () => {
     expect(overrideBody("component-event", "fire_sustain", "30s")).toEqual({ fire_sustain: "30s" });
   });
 
-  it("writes a system event rule's criteria as text and its sustains as seconds", () => {
-    expect(overrideBody("system-event", "clear_criteria", "a == 1")).toEqual({ clear_criteria: "a == 1" });
-    expect(overrideBody("system-event", "fire_sustain", "45")).toEqual({ fire_sustain_seconds: 45 });
+  it("writes a system event rule's fields in the same shape as a component's (#3329)", () => {
+    expect(overrideBody("system-event", "clear_criteria", "a == 1")).toEqual({ clear_criteria: { expr: "a == 1" } });
+    expect(overrideBody("system-event", "fire_sustain", "45s")).toEqual({ fire_sustain: "45s" });
   });
 
   it("writes a calc reduce as an expression", () => {
@@ -165,19 +166,19 @@ describe("overrideBody and clearBody", () => {
   it("inherits again with null, or an empty object for an expression object", () => {
     expect(clearBody("component-event", "severity")).toEqual({ severity: null });
     expect(clearBody("component-event", "fire_criteria")).toEqual({ fire_criteria: {} });
-    expect(clearBody("system-event", "fire_criteria")).toEqual({ fire_criteria: null });
-    expect(clearBody("system-event", "clear_sustain")).toEqual({ clear_sustain_seconds: null });
+    expect(clearBody("system-event", "fire_criteria")).toEqual({ fire_criteria: {} });
+    expect(clearBody("system-event", "clear_sustain")).toEqual({ clear_sustain: null });
     expect(clearBody("system-calc", "reduce")).toEqual({ reduce: {} });
     expect(clearBody("component-calc", "enabled")).toEqual({ enabled: null });
   });
 });
 
 describe("overrideError", () => {
-  it("takes a Go duration for a component sustain and whole seconds for a system one", () => {
+  it("takes a Go duration for a sustain on either event kind", () => {
     expect(overrideError("component-event", "fire_sustain", "30s")).toBeUndefined();
     expect(overrideError("component-event", "fire_sustain", "30")).toMatch(/duration/);
-    expect(overrideError("system-event", "fire_sustain", "30")).toBeUndefined();
-    expect(overrideError("system-event", "fire_sustain", "1.5")).toMatch(/whole number/);
+    expect(overrideError("system-event", "fire_sustain", "1m30s")).toBeUndefined();
+    expect(overrideError("system-event", "fire_sustain", "30")).toMatch(/duration/);
   });
 
   it("needs an expression and a severity to say something", () => {
@@ -208,18 +209,17 @@ describe("words", () => {
   });
 
   it("summarizes a binding's overrides, or says it inherits everything", () => {
-    expect(bindingWords("component-event", {})).toBe("inherits every field");
-    expect(bindingWords("component-event", { enabled: "false" })).toBe("disabled here");
-    expect(bindingWords("component-event", { severity: "high", fire_sustain: "1m0s" })).toBe("severity high, fire after 1m0s");
-    expect(bindingWords("system-event", { clear_sustain: "60" })).toBe("clear after 60s");
-    expect(bindingWords("component-calc", { reduce: "max(x)" })).toBe("reduce max(x)");
+    expect(bindingWords({})).toBe("inherits every field");
+    expect(bindingWords({ enabled: "false" })).toBe("disabled here");
+    expect(bindingWords({ severity: "high", fire_sustain: "1m0s" })).toBe("severity high, fire after 1m0s");
+    expect(bindingWords({ clear_sustain: "1m0s" })).toBe("clear after 1m0s");
+    expect(bindingWords({ reduce: "max(x)" })).toBe("reduce max(x)");
   });
 
-  it("says a sustain by its control, never by the kind", () => {
-    expect(sustainText("seconds", "45")).toBe("45s");
-    expect(sustainText("duration", "1m0s")).toBe("1m0s");
-    expect(sustainText("seconds", "0")).toBe("at once");
-    expect(sustainText("duration", "0s")).toBe("at once");
+  it("says a sustain as written, nothing at all at once", () => {
+    expect(sustainText("1m0s")).toBe("1m0s");
+    expect(sustainText("0")).toBe("at once");
+    expect(sustainText("0s")).toBe("at once");
   });
 
   it("says a rule bound nowhere in its kind's points, from the entity table", () => {
@@ -234,11 +234,11 @@ describe("words", () => {
     expect([ENTITIES.product.choice, ENTITIES.component.choice, ENTITIES.standard.choice, ENTITIES.system.choice, ENTITIES.transport.choice]).toEqual(["A product", "One component", "A standard", "One system", "A transport"]);
   });
 
-  it("links a kind's rule to its catalog page, and a system event rule to none", () => {
+  it("links every kind's rule to its catalog page, a system event rule's too (#3329)", () => {
     expect(KINDS["component-event"].page).toBe("event_rule");
     expect(KINDS["component-calc"].page).toBe("calc_rule");
     expect(KINDS["system-calc"].page).toBe("system_calc_rule");
-    expect(KINDS["system-event"].page).toBeUndefined();
+    expect(KINDS["system-event"].page).toBe("system_event_rule");
   });
 
   it("counts the fields overridden at a point", () => {

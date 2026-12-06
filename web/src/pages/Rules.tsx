@@ -12,14 +12,13 @@ import InfoTip from "../components/InfoTip";
 import ExpressionField from "../components/ExpressionField";
 import ExpressionNotes from "../components/ExpressionNotes";
 import Button from "../components/Button";
-import Picker, { PICKER_CLASS } from "../components/ui/Picker";
+import Picker, { PICKER_CLASS, type PickerOption } from "../components/ui/Picker";
 import Collapsible from "../components/ui/Collapsible";
 import AlarmTimeline, { createTimelineToggles } from "../components/AlarmTimeline";
 import { EVENT_TYPES_KEY, listEventTypes } from "../lib/event_types";
 import SeverityBadge from "../components/SeverityBadge";
 import CatalogRef from "../components/CatalogRef";
 import EntityLink from "../components/EntityLink";
-import ComponentTypeSelect from "../components/ComponentTypeSelect";
 import { identityColumn } from "../components/IdentityCell";
 import { Ban, Pencil, Plus, RotateCcw, Save, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
@@ -37,7 +36,6 @@ import { type BladeDef, createBladeController, useBlades, useBladeEdit } from ".
 import { useSeverity } from "../lib/severity";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
 import { METRICS_KEY, listMetricTypes, type MetricRow } from "../lib/metric_types";
-import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
 import { COMPONENTS_KEY, listComponents } from "../lib/components";
 import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
 import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
@@ -46,7 +44,7 @@ import { componentInstances, componentInstancesKey } from "../lib/component_inst
 import { nounWords, rowNoun } from "../lib/instance_groups";
 import { componentOptions, humanizeName, placeOf, readsKeyFromParam, readsOptions, readsValue, ruleFormPrefill, type RuleFormPrefill } from "../lib/rule_form";
 import { createFieldFocus, formProblems } from "../lib/form_problems";
-import { previewWords, seriesLabel } from "../lib/rule_preview";
+import { PREVIEW_WINDOW, previewWords, seriesLabel } from "../lib/rule_preview";
 import {
   type DraftErrors,
   type EventRule,
@@ -109,8 +107,8 @@ export const RULE_HINTS = {
     "Which value of the key the rule watches, when the component has several: an outlet, a port, one row of a table its endpoint reads. Every instance judges each value on its own; naming one stores the criteria as instance == \"N\" && (...). A missing instance holds its alarm until it returns or ends.",
   reads:
     "A rule reads one sample key: a property (text, compared with is or is not) or a metric (a number, compared any way). The lane follows the catalog the key is in.",
-  selector:
-    "The components the preview judges the rule on: those whose type falls within a listed component type, and those listed by name; both empty previews every component. The preview binds nothing: the rule applies where it is bound, on its blade or on a product's or component's rules.",
+  previewAt:
+    "Where the preview judges the draft: every component built from a product, or one component. Left empty, a saved rule is judged where it is bound and a new one on every component you can read. The preview binds nothing: the rule applies where it is bound, on its blade or on a product's or component's rules.",
   criteria:
     "The fire criteria open an alarm; the clear criteria close it. A rule with no clear criteria of its own clears on the opposite of its fire criteria.",
   expression:
@@ -699,17 +697,6 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
 
 // ---- the form ----------------------------------------------------------------
 
-// DeletedMark rides a selector chip whose entry no longer exists: the word, and
-// the (i) saying what that means for the rule.
-function DeletedMark(p: { what: string }): JSX.Element {
-  return (
-    <span class="inline-flex items-center gap-0.5 text-[10px] italic">
-      deleted
-      <InfoTip label={`deleted ${p.what}`} text={RULE_HINTS.deleted} />
-    </span>
-  );
-}
-
 // RuleForm authors a rule, on create and on edit alike; a Drawer hosts it and
 // draws its action rail. An edit may rename (#977), on the entity forms' save
 // model: the PATCH first, the :rename LAST, so a refused rename (a taken name)
@@ -730,10 +717,9 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const severity = useSeverity();
   const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
   const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
-  const componentTypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: !!p.prefill?.component }));
+  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
   // Where a rule started from a component ("Alarm on this") applies once
   // saved (#3257): on that component, on every component of its product, or
   // nowhere yet. Saving binds it there in the same flow.
@@ -765,7 +751,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const [applyTo, setApplyTo] = createSignal<ApplyTo | null>(null);
   const applied = (): ApplyTo => applyTo() ?? applyChoices()[0]?.value ?? "none";
   const [d, setD] = createStore<RuleDraft>(
-    p.rule ? draftFromRule(p.rule) : { ...emptyDraft(), components: p.prefill?.component ? [p.prefill.component] : [] },
+    p.rule ? draftFromRule(p.rule) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null },
   );
   const focus = createFieldFocus();
   let formEl: HTMLFormElement | undefined;
@@ -823,7 +809,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const componentById = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, c])));
   // When the rule watches exactly one component, that component's own metrics
   // and properties head the Reads list: the question is usually about them.
-  const watched = createMemo(() => (d.components.length === 1 ? componentById().get(d.components[0]) : undefined));
+  const watched = createMemo(() => (d.previewAt?.kind === "component" ? componentById().get(d.previewAt.id) : undefined));
   // Both read by id (#2909, ADR-0062): a component's name is unique only
   // within its location, and two of the same name answer 409.
   const ownMetrics = useQuery(() => ({ queryKey: effectiveMetricsKey(watched()?.id ?? ""), queryFn: () => effectiveMetrics(watched()!.id), enabled: !!watched() }));
@@ -854,16 +840,22 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     if (d.instance && !out.some((o) => o.value === d.instance)) out.push({ value: d.instance, label: d.instance });
     return out;
   });
-  const componentChoices = createMemo(() => componentOptions((components.data ?? []).filter((c) => !d.components.includes(c.id))));
+  // The preview's point picker (#3329): a product (every component built
+  // from it) or one component, the points every rule kind previews at.
+  const pointChoices = createMemo<PickerOption[]>(() => [
+    ...[...(products.data ?? [])].sort((a, b) => entityLabel(a).localeCompare(entityLabel(b)))
+      .map((x) => ({ value: `product:${x.id}`, label: entityLabel(x), detail: "every component built from it", group: "Products" })),
+    ...componentOptions(components.data ?? []).map((o) => ({ ...o, value: `component:${o.value}`, group: "Components" })),
+  ]);
+  const pointValue = () => (d.previewAt ? `${d.previewAt.kind}:${d.previewAt.id}` : null);
+  const setPoint = (v: string | null) => {
+    if (!v) return setD("previewAt", null);
+    const [kind, id] = v.split(":") as ["product" | "component", string];
+    setD("previewAt", { kind, id });
+  };
   const readsMeta = createMemo(() => (d.lane === "metric" ? metrics.data?.find((m) => m.name === d.sampleKey) : properties.data?.find((x) => x.name === d.sampleKey)));
   const readsLabel = () => (readsMeta() ? entityLabel(readsMeta()!) : d.sampleKey);
   const readsUnit = () => (d.lane === "metric" ? metrics.data?.find((m) => m.name === d.sampleKey)?.unit || undefined : undefined);
-  // A selector entry the catalogs no longer hold (deleted after the rule was
-  // written) is judged only once its list has landed, so nothing reads as
-  // deleted while loading.
-  const typeNames = createMemo(() => (componentTypes.data ? new Set(componentTypes.data.map((t) => t.name)) : undefined));
-  const typeGone = (t: string) => !!typeNames() && !typeNames()!.has(t);
-  const componentGone = (id: string) => !!components.data && !componentById().has(id);
   const keyValue = () => (d.sampleKey ? `${d.lane}:${d.sampleKey}` : "");
   // A property's data type types its value (a bool property compares true or
   // false), which is how the builder's comparison lowers.
@@ -916,7 +908,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     if (sep < 0) return;
     // Another key's instances are its own: a named one does not carry over.
     const key = v.slice(sep + 1);
-    setD(withLane({ ...d, componentTypes: [...d.componentTypes], components: [...d.components], instance: key === d.sampleKey ? d.instance : "" }, key, v.slice(0, sep) as RuleLane));
+    setD(withLane({ ...d, instance: key === d.sampleKey ? d.instance : "" }, key, v.slice(0, sep) as RuleLane));
   }
 
   const actions = useFormActions();
@@ -1189,49 +1181,22 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </select>
       </FieldRow>
 
-      <FieldRow label="Preview on component types" info={RULE_HINTS.selector}>
-        <ComponentTypeSelect
-          types={componentTypes.data ?? []}
-          value=""
-          emptyLabel={d.componentTypes.length ? "Add another component type…" : "Add a component type…"}
-          onChange={(v) => { if (v && !d.componentTypes.includes(v)) setD("componentTypes", [...d.componentTypes, v]); }}
-        />
+      <FieldRow label="Preview at" info={RULE_HINTS.previewAt}>
+        <div class="flex items-center gap-1.5">
+          <div class="min-w-0 flex-1">
+            <Picker
+              options={pointChoices()}
+              value={pointValue()}
+              onChange={setPoint}
+              aria-label="Preview at"
+              placeholder={p.rule ? "Where it is bound, or pick a product or component…" : "Every component, or pick a product or component…"}
+            />
+          </div>
+          <Show when={d.previewAt}>
+            <Button square size="xs" icon={X} label="Clear the preview point" title="Clear" onClick={() => setPoint(null)} />
+          </Show>
+        </div>
       </FieldRow>
-      <FieldRow label="Preview on components" hint="Labels repeat across a fleet; each option shows where the component sits.">
-        <Picker
-          options={componentChoices()}
-          value={null}
-          onChange={(v) => { if (v && !d.components.includes(v)) setD("components", [...d.components, v]); }}
-          placeholder={d.components.length ? "Add another component…" : "Type to find a component…"}
-        />
-      </FieldRow>
-      <div class="-mt-2 flex flex-wrap items-center gap-1.5" aria-label="Selected">
-        <Show when={d.componentTypes.length + d.components.length > 0} fallback={<span class="text-[12px] text-faint">Every component</span>}>
-          <For each={d.componentTypes}>
-            {(t) => (
-              <span class="badge badge-ghost badge-sm gap-1 font-data" classList={{ "text-faint": typeGone(t) }}>
-                {t}
-                <Show when={typeGone(t)}><DeletedMark what={`component type ${t}`} /></Show>
-                <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop watching ${t}`} onClick={() => setD("componentTypes", d.componentTypes.filter((x) => x !== t))}>
-                  <X size={11} />
-                </button>
-              </span>
-            )}
-          </For>
-          <For each={d.components}>
-            {(id) => (
-              <span class="badge badge-outline badge-sm gap-1" classList={{ "badge-ghost font-data text-faint": componentGone(id) }}>
-                {componentById().get(id) ? entityLabel(componentById().get(id)!) : id}
-                <Show when={componentById().get(id)}>{(c) => <span class="text-[10px] font-normal text-faint">{placeOf(c())}</span>}</Show>
-                <Show when={componentGone(id)}><DeletedMark what={`component ${id}`} /></Show>
-                <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop watching ${componentById().get(id)?.name ?? id}`} onClick={() => setD("components", d.components.filter((x) => x !== id))}>
-                  <X size={11} />
-                </button>
-              </span>
-            )}
-          </For>
-        </Show>
-      </div>
 
       <Show when={instanceChoices().length > 0}>
         <FieldRow label={instanceWords().title} info={RULE_HINTS.instance}>
@@ -1262,6 +1227,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         reads={readsLabel()}
         condition={conditionWords(d, readsLabel(), readsUnit(), instanceKey() ? rowNoun(instanceKey()!) : "")}
         whereIs={(id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; }}
+        saved={p.rule?.name}
       />
     </form>
   );
@@ -1281,18 +1247,20 @@ function RulePreviewPanel(p: {
   reads: string;
   condition: string;
   whereIs: (componentId: string) => string;
+  // The saved rule the draft edits: with no point, judged where it is bound.
+  saved?: string;
 }): JSX.Element {
   const [result, setResult] = createSignal<RulePreview | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [failed, setFailed] = createSignal<string | null>(null);
   let section: HTMLElement | undefined;
   // An answer is to the draft it was asked about: once that changes, it goes.
-  createEffect(on(() => JSON.stringify(previewBody(p.draft, p.dataType)), () => setResult(null), { defer: true }));
+  createEffect(on(() => JSON.stringify(previewBody(p.draft, p.dataType, p.saved)), () => setResult(null), { defer: true }));
   async function run() {
     setBusy(true);
     setFailed(null);
     try {
-      setResult(await previewEventRule(previewBody(p.draft, p.dataType)));
+      setResult(await previewEventRule(previewBody(p.draft, p.dataType, p.saved)));
       // The answer lands at the foot of a long drawer: bring the panel up so
       // it is read, not scrolled for.
       section?.scrollIntoView?.({ block: "start", behavior: "smooth" });
@@ -1354,7 +1322,7 @@ function RulePreviewPanel(p: {
                   </For>
                 </ul>
               </Show>
-              <Eyebrow label={`Edges in the last ${r().window === "24h0m0s" ? "24h" : r().window} (${r().edges?.length ?? 0})`} />
+              <Eyebrow label={`Edges in the last ${PREVIEW_WINDOW} (${r().edges?.length ?? 0})`} />
               <Show when={(r().edges ?? []).length > 0} fallback={<span class="text-[12px] text-faint">No edge.</span>}>
                 <ul class="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
                   <For each={r().edges ?? []}>

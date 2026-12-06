@@ -53,9 +53,9 @@ import { groupByRoot, rootWords } from "../lib/consequence";
 // its slots together, has no component: its row links the system, names the
 // slots it is about with the member evaluated in each (a member outside the
 // reader's component:read unnamed), and its Acknowledge and Snooze write to
-// the system's routes. Only a component event rule's alarm links to the event
-// rule; a system event rule has no catalog page of its own, so it is named in
-// plain text (its standard's and its system's rules show it, with its bindings).
+// the system's routes. An alarm links to the rule that raised it on that
+// rule's catalog page (#3329): a component event rule's on Event rules, a
+// system event rule's on System event rules, by the catalog its kind names.
 //
 // Live means a poll: no alarm stream exists and the ingest tail does not carry
 // rule-derived transitions, so the queue refetches at the leaf cadence, and an
@@ -68,9 +68,12 @@ const ROW_ACTIONS = { ack: true, snooze: true, troubleshoot: true, command: true
 // it is stored on the component and dedup key and quiets a flapping one.
 const CLEARED_ACTIONS = { snooze: true, troubleshoot: true };
 const actionsFor = (a: Alarm) => (a.cleared_at ? CLEARED_ACTIONS : ROW_ACTIONS);
-const STANDARD_RULE_TIP = "A system event rule raised this: an evaluation over the system's slots together, bound to its standard or to the system";
-// An alarm from before rule kinds were recorded is an event rule's.
-const isEventRule = (a: Alarm) => !!a.raised_by_rule && a.raised_by_rule_kind !== "standard";
+// ruleHrefOf is where the rule that raised an alarm opens: its catalog's
+// page, by the rule's uuid when the alarm carries it, else its name.
+const ruleHrefOf = (a: Alarm, name: string) =>
+  drawerHref(a.raised_by_rule_kind === "system_event_rule" ? "system_event_rule" : "event_rule", a.raised_by_rule_id || name);
+const ruleTip = (a: Alarm) =>
+  a.raised_by_rule_kind === "system_event_rule" ? "The system event rule that raised this alarm, an evaluation over the system's slots together" : "The rule that raised this alarm";
 const systemOf = (a: Alarm) => (isSystemAlarm(a) && a.system ? { names: [a.system], ids: a.system_id ? [a.system_id] : [] } : { names: a.systems ?? [], ids: a.system_ids ?? [] });
 
 const STATE_OPTIONS: { value: AlarmState; label: string }[] = [
@@ -177,12 +180,7 @@ export default function Alarms() {
             <Tooltip as="span" class="min-w-0 truncate" content={a.instance ? `${a.message} on ${a.instance}` : a.message}>{a.message}<AlarmInstance instance={a.instance} /></Tooltip>
             <Show when={a.raised_by_rule}>
               {(rule) => (
-                <Show
-                  when={isEventRule(a)}
-                  fallback={<Tooltip as="span" tabIndex={0} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint" content={STANDARD_RULE_TIP}>{rule()}</Tooltip>}
-                >
-                  <Tooltip as={A} href={drawerHref("event_rule", rule())} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint hover:text-base-content hover:underline" content="The rule that raised this alarm" onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
-                </Show>
+                <Tooltip as={A} href={ruleHrefOf(a, rule())} class="min-w-0 shrink-[4] truncate font-data text-[11px] text-faint hover:text-base-content hover:underline" content={ruleTip(a)} onClick={(e) => e.stopPropagation()}>{rule()}</Tooltip>
               )}
             </Show>
           </span>
@@ -310,12 +308,10 @@ export default function Alarms() {
                   </Show>
                   <Show when={a.raised_by_rule}>
                     {(rule) => (
-                      <Show
-                        when={isEventRule(a)}
-                        fallback={<KVStacked label="Raised by system rule" value={<Tooltip as="span" tabIndex={0} class="font-data text-xs" content={STANDARD_RULE_TIP}>{rule()}</Tooltip>} />}
-                      >
-                        <KVStacked label="Raised by rule" value={<A href={drawerHref("event_rule", rule())} class="link font-data text-xs">{rule()}</A>} />
-                      </Show>
+                      <KVStacked
+                        label={a.raised_by_rule_kind === "system_event_rule" ? "Raised by system rule" : "Raised by rule"}
+                        value={<A href={ruleHrefOf(a, rule())} class="link font-data text-xs">{rule()}</A>}
+                      />
                     )}
                   </Show>
                   <Show when={a.consequential}>

@@ -41,26 +41,39 @@ export async function listSystemRules(system: string): Promise<StandardRule[]> {
   return (data?.system_event_rules ?? []).map(withName);
 }
 
-// The fields an author writes.
+// The fields an author writes, as text: criteria as their expression ("" for
+// a clear that negates fire), sustains as Go durations.
 export type StandardRuleSpec = {
   label?: string;
   description?: string;
   fire_criteria?: string;
   clear_criteria?: string;
-  fire_sustain_seconds?: number;
-  clear_sustain_seconds?: number;
+  fire_sustain?: string;
+  clear_sustain?: string;
   severity?: string;
   message?: string;
   enabled?: boolean;
 };
 
+// wireOf turns a spec into the rule's body, the shape every rule kind takes
+// (#3329): a criterion an {expr} object, a sustain a duration. An emptied
+// clear criteria on an edit drops it (clear_negates); on a create it is left
+// out.
+export function wireOf(spec: StandardRuleSpec, update: boolean): Record<string, unknown> {
+  const { fire_criteria, clear_criteria, ...rest } = spec;
+  const out: Record<string, unknown> = { ...rest };
+  if (fire_criteria !== undefined) out.fire_criteria = { expr: fire_criteria };
+  if (clear_criteria) out.clear_criteria = { expr: clear_criteria };
+  else if (clear_criteria === "" && update) out.clear_negates = true;
+  return out;
+}
+
 // createStandardRule writes a rule into the catalog, with the generic event
-// pair, bound to the standard in the same write: a bind the standard refuses
-// leaves no rule behind.
-export async function createStandardRule(ref: CatalogIdRef, name: string, spec: StandardRuleSpec): Promise<void> {
-  const { error } = await api.POST("/system-event-rules", {
-    body: { name, standard: ref.id, fire_event_type: "rule-fired", clear_event_type: "rule-cleared", ...spec } as { name: string },
-  });
+// pair, bound to the standard in the same write when one is given: a bind the
+// standard refuses leaves no rule behind.
+export async function createStandardRule(ref: CatalogIdRef | null, name: string, spec: StandardRuleSpec): Promise<void> {
+  const body = { name, ...(ref ? { standard: ref.id } : {}), fire_event_type: "rule-fired", clear_event_type: "rule-cleared", ...wireOf(spec, false) };
+  const { error } = await api.POST("/system-event-rules", { body: body as { name: string } });
   if (error) throw error;
 }
 
@@ -80,8 +93,8 @@ export async function getCatalogRule(rule: Pick<StandardRule, "name" | "rule_nam
 export function changedFields(spec: StandardRuleSpec, from: CatalogRule): StandardRuleSpec {
   const out: Record<string, unknown> = {};
   const was: Record<string, unknown> = {
-    label: from.label ?? "", description: from.description ?? "", fire_criteria: from.fire_criteria, clear_criteria: from.clear_criteria ?? "",
-    fire_sustain_seconds: from.fire_sustain_seconds, clear_sustain_seconds: from.clear_sustain_seconds, severity: from.severity ?? "",
+    label: from.label ?? "", description: from.description ?? "", fire_criteria: from.fire_criteria.expr, clear_criteria: from.clear_criteria?.expr ?? "",
+    fire_sustain: from.fire_sustain, clear_sustain: from.clear_sustain, severity: from.severity ?? "",
     message: from.message ?? "", enabled: from.enabled,
   };
   for (const [k, v] of Object.entries(spec)) if (v !== undefined && v !== was[k]) out[k] = v;
@@ -93,7 +106,7 @@ export function changedFields(spec: StandardRuleSpec, from: CatalogRule): Standa
 export async function updateStandardRule(rule: Pick<StandardRule, "name" | "rule_namespace">, spec: StandardRuleSpec): Promise<void> {
   const { error } = await api.PATCH("/system-event-rules/{namespace}/{name}", {
     params: { path: { namespace: rule.rule_namespace, name: rule.name } },
-    body: spec as Record<string, never>,
+    body: wireOf(spec, true) as Record<string, never>,
   });
   if (error) throw error;
 }
@@ -102,13 +115,11 @@ export async function updateStandardRule(rule: Pick<StandardRule, "name" | "rule
 export async function previewStandardRules(rules: Pick<StandardRule, "name" | "rule_namespace">[], system: string): Promise<StandardRulePreview[]> {
   return Promise.all(
     rules.map(async (r) => {
-      const { data, error } = await api.POST("/system-event-rules/{namespace}/{name}:preview", {
-        params: { path: { namespace: r.rule_namespace, name: r.name } },
-        body: { system },
-      });
+      // The preview every rule kind takes (#3329): the saved rule, at a point.
+      const { data, error } = await api.POST("/system-event-rules:preview", { body: { name: r.name, system } });
       if (error) throw error;
-      const d = data as PreviewSystemEventRuleOutputBody;
-      return { rule: r.name, namespace: r.rule_namespace, error: d.error, fills: d.fills ?? [] };
+      const owner = (data as PreviewSystemEventRuleOutputBody).owners?.[0];
+      return { rule: r.name, namespace: r.rule_namespace, error: owner?.error, fills: owner?.fills ?? [] };
     }),
   );
 }

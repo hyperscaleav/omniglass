@@ -61,7 +61,7 @@ func TestPreviewSeedsFromTheNewestDecisiveSample(t *testing.T) {
 	metricAt(t, f, "hy-1", 75, now.Add(-26*time.Hour))
 	metricAt(t, f, "hy-1", 60, now.Add(-2*time.Hour))
 	p, err := f.gw.PreviewEventRule(ctx, storage.RulePreviewSpec{SampleKey: "room-temperature", Fire: rules.Criteria{Expr: "value > 80"},
-		Clear: &rules.Criteria{Expr: "value < 70"}, Selector: storage.EventRuleSelector{Components: []string{"hy-1"}}}, f.all)
+		Clear: &rules.Criteria{Expr: "value < 70"}, Component: "hy-1"}, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestPreviewStateUnknown(t *testing.T) {
 	propAt(t, f, "un-1", "down", now.Add(-3*time.Hour))
 	propAt(t, f, "un-1", "up", now.Add(-2*time.Hour))
 	p, err := f.gw.PreviewEventRule(ctx, storage.RulePreviewSpec{SampleKey: "endpoint-reachable", Fire: rules.Criteria{Expr: `value == "down"`},
-		Selector: storage.EventRuleSelector{Components: []string{"un-1"}}}, f.all)
+		Component: "un-1"}, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestPreviewSkipsLateSamples(t *testing.T) {
 	propAt(t, f, "late-1", "up", base.Add(20*time.Second))
 	propAt(t, f, "late-1", "down", base.Add(10*time.Second)) // late
 	p, err := f.gw.PreviewEventRule(ctx, storage.RulePreviewSpec{SampleKey: "endpoint-reachable", Fire: rules.Criteria{Expr: `value == "down"`},
-		Selector: storage.EventRuleSelector{Components: []string{"late-1"}}}, f.all)
+		Component: "late-1"}, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,20 +135,22 @@ func TestPreviewSelectsAndCapsWholeSeries(t *testing.T) {
 	}
 	defer storage.SetRulePreviewRowCap(3)()
 	one, err := f.gw.PreviewEventRule(ctx, storage.RulePreviewSpec{SampleKey: "endpoint-reachable", Fire: rules.Criteria{Expr: `value == "down"`},
-		Selector: storage.EventRuleSelector{Components: []string{"fl-5"}}}, f.all)
+		Component: "fl-5"}, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if one.Truncated || one.SeriesJudged != 1 || one.SeriesTotal != 1 || len(one.StateUnknown) != 1 {
 		t.Fatalf("one component on a big fleet: truncated %v judged %d/%d", one.Truncated, one.SeriesJudged, one.SeriesTotal)
 	}
-	two, err := f.gw.PreviewEventRule(ctx, storage.RulePreviewSpec{SampleKey: "endpoint-reachable", Fire: rules.Criteria{Expr: `value == "down"`},
-		Selector: storage.EventRuleSelector{Components: []string{"fl-1", "fl-2"}}}, f.all)
+	// With no point it judges every component: six series of 2 rows at a
+	// cap of 3 judge one whole, and its component alone is judged.
+	two, err := f.gw.PreviewEventRule(ctx, storage.RulePreviewSpec{SampleKey: "endpoint-reachable", Fire: rules.Criteria{Expr: `value == "down"`}}, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !two.Truncated || two.SeriesJudged != 1 || two.SeriesTotal != 2 {
-		t.Fatalf("two series of 2 rows at a cap of 3: truncated %v judged %d/%d, want 1 of 2 judged whole", two.Truncated, two.SeriesJudged, two.SeriesTotal)
+	if !two.Truncated || two.SeriesJudged != 1 || two.SeriesTotal < 6 || two.OwnersJudged != 1 || two.OwnersTotal < 6 {
+		t.Fatalf("six series of 2 rows at a cap of 3: truncated %v judged %d/%d series, %d/%d owners, want 1 judged whole",
+			two.Truncated, two.SeriesJudged, two.SeriesTotal, two.OwnersJudged, two.OwnersTotal)
 	}
 	for _, e := range two.Edges {
 		if e.ComponentName != two.Edges[0].ComponentName {

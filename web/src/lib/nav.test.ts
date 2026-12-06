@@ -347,6 +347,7 @@ describe("Catalog single entry", () => {
       "/tags": ["tag", "read"],
       "/event-rules": ["rule", "read"],
       "/calc-rules": ["rule", "read"],
+      "/system-event-rules": ["rule", "read"],
       "/severity-levels": ["severity_level", "read"],
       "/notifications": ["notification_type", "read"],
       "/action-rules": ["rule", "read"],

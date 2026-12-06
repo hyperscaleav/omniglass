@@ -26,6 +26,7 @@ import NotificationTargets from "./pages/NotificationTargets";
 import ActionRules from "./pages/ActionRules";
 import Rules from "./pages/Rules";
 import CalcRules from "./pages/CalcRules";
+import SystemEventRules from "./pages/SystemEventRules";
 import SeverityLevels from "./pages/SeverityLevels";
 import Tags from "./pages/Tags";
 import CatalogOverview from "./pages/CatalogOverview";
@@ -79,6 +80,7 @@ export const PAGES: Record<string, Component> = {
   ActionRules,
   Rules,
   CalcRules,
+  SystemEventRules,
   SeverityLevels,
   Tags,
   CatalogOverview,

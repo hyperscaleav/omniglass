@@ -69,8 +69,8 @@ func TestABindAndABatchJudgingByItsRuleNeverDeadlock(t *testing.T) {
 		bound <- r.f.gw.AddMember(r.ctx, "", "hq-huddle", "w-1", r.f.all, r.f.all, r.f.all, r.f.all)
 	}()
 	waitFor(1, "the bind")
-	_, berr := batch.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, owner_kind, component_id)
-		values ($1::uuid, 'component', $2::uuid)
+	_, berr := batch.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id)
+		values ($1::uuid, $2::uuid)
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at`,
 		calc.ID, w1.ID)
 	if berr == nil {

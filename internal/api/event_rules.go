@@ -30,11 +30,6 @@ type criteriaInput struct {
 	Value any    `json:"value,omitempty" required:"false" doc:"The short form's threshold: text for a property, a number for a metric"`
 }
 
-type selectorBody struct {
-	ComponentTypes []string `json:"component_types,omitempty" required:"false" doc:"Components whose type falls within one of these component types"`
-	Components     []string `json:"components,omitempty" required:"false" doc:"These components, by name or id"`
-}
-
 type eventRuleBody struct {
 	ID               string              `json:"id" doc:"The rule's uuid, the stable form of name"`
 	Name             string              `json:"name"`
@@ -66,7 +61,7 @@ type eventRuleBody struct {
 
 // criteriaErrorBody is a stored rule's criteria compile error.
 type criteriaErrorBody struct {
-	Field   string `json:"field" enum:"fire_criteria,clear_criteria" doc:"Which criteria"`
+	Field   string `json:"field,omitempty" required:"false" enum:"fire_criteria,clear_criteria" doc:"Which criteria, when the fault is in one"`
 	Line    int    `json:"line,omitempty" required:"false" doc:"The 1-based line of the fault, when it has one"`
 	Column  int    `json:"column,omitempty" required:"false" doc:"The 1-based column of the fault, when it has one"`
 	Message string `json:"message"`

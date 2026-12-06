@@ -126,7 +126,11 @@ function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total:
       return json({ owners: [...state.owners, { ...state.owners[1], owner: "sys-n", owner_id: uuidFor("sys-n") }], total: 14, pending_depth: 1 });
     }
     if (req.method === "POST" || req.method === "PATCH") return json({ ...mean, ...(body as object) });
-    return json({ calc_rules: [mean, busy] });
+    // Each catalog lists its own tier: the route says the tier, the wire
+    // names none (the console's rows carry it once read).
+    const wire = ({ owner_kind: _tier, ...r }: CalcRule) => r;
+    if (new URL(req.url).pathname.endsWith("/system-calc-rules")) return json({ calc_rules: [wire(mean)] });
+    return json({ calc_rules: [wire(busy)] });
   });
   return reqs;
 }

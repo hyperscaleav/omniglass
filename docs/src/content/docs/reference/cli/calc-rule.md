@@ -48,7 +48,7 @@ Unbind a calc rule
 omniglass calc-rule binding delete <name> <binding>
 ```
 
-Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.
+Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.
 
 Example:
 
@@ -176,23 +176,21 @@ Preview a calc rule
 omniglass calc-rule preview [flags]
 ```
 
-Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
+Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--component` | string | (none) | A component rule: compute on this component, by name |
-| `--inputs` | string | (none) | The keys the rule reads, each by a unique alias its reduce uses |
-| `--name` | string | (none) | A saved rule's name, to preview an edit of it (computed where its bindings reach, unless a point is given); absent for a new rule |
-| `--output-key` | string | (none) | The property or metric the rule would write |
-| `--product` | string | (none) | A component rule: compute on the components of this product, by name or uuid |
-| `--reduce` | string | (none) | An expression over the inputs by alias |
-| `--standard` | string | (none) | A system rule: compute on the systems built to this standard, by name or uuid |
-| `--system` | string | (none) | A system rule: compute on this system, by name |
+| `--component` | string | (none) | Compute on this component, by name |
+| `--inputs` | string | (none) | The keys the rule reads, each by a unique alias its reduce uses; required for a new rule |
+| `--name` | string | (none) | A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule |
+| `--output-key` | string | (none) | The property or metric the rule would write; required for a new rule |
+| `--product` | string | (none) | Compute on the components of this product, by name or uuid |
+| `--reduce` | string | (none) | An expression over the inputs by alias; required for a new rule |
 
 Example:
 
 ```sh
-omniglass calc-rule preview --inputs <json> --output-key output_key --reduce <json>
+omniglass calc-rule preview
 ```
 
 ### `omniglass calc-rule rename`

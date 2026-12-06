@@ -798,10 +798,10 @@
             "type": "string"
           },
           "raised_by_rule_kind": {
-            "description": "Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a system event rule, on a system's); absent when an operator raised it",
+            "description": "The catalog the raising rule is in: component_event_rule (on a component's alarm) or system_event_rule (on a system's); absent when an operator raised it",
             "enum": [
-              "event",
-              "standard"
+              "component_event_rule",
+              "system_event_rule"
             ],
             "type": "string"
           },
@@ -2141,14 +2141,6 @@
             "description": "The owner's uuid",
             "type": "string"
           },
-          "owner_kind": {
-            "description": "What the owner is",
-            "enum": [
-              "component",
-              "system"
-            ],
-            "type": "string"
-          },
           "pending": {
             "description": "The owner is marked for the next tick",
             "type": "boolean"
@@ -2203,7 +2195,6 @@
           }
         },
         "required": [
-          "owner_kind",
           "owner",
           "owner_id",
           "missing",
@@ -2212,67 +2203,6 @@
           "stale",
           "stale_hidden",
           "pending"
-        ],
-        "type": "object"
-      },
-      "CalcPreviewInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/CalcPreviewInputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "component": {
-            "description": "A component rule: compute on this component, by name",
-            "type": "string"
-          },
-          "inputs": {
-            "description": "The keys the rule reads, each by a unique alias its reduce uses",
-            "items": {
-              "$ref": "#/components/schemas/CalcInputBody"
-            },
-            "maxItems": 16,
-            "minItems": 1,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "A saved rule's name, to preview an edit of it (computed where its bindings reach, unless a point is given); absent for a new rule",
-            "type": "string"
-          },
-          "output_key": {
-            "description": "The property or metric the rule would write",
-            "minLength": 1,
-            "type": "string"
-          },
-          "product": {
-            "description": "A component rule: compute on the components of this product, by name or uuid",
-            "type": "string"
-          },
-          "reduce": {
-            "$ref": "#/components/schemas/CalcReduceBody",
-            "description": "An expression over the inputs by alias"
-          },
-          "standard": {
-            "description": "A system rule: compute on the systems built to this standard, by name or uuid",
-            "type": "string"
-          },
-          "system": {
-            "description": "A system rule: compute on this system, by name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "inputs",
-          "reduce",
-          "output_key"
         ],
         "type": "object"
       },
@@ -2289,12 +2219,12 @@
             "type": "string"
           },
           "owner_cap": {
-            "description": "The most owners one preview computes",
+            "description": "The most owners one preview judges",
             "format": "int64",
             "type": "integer"
           },
           "owners": {
-            "description": "What the rule would do on each owner it selects that the caller may read, by owner id",
+            "description": "What the rule would do on each owner it selects that the caller may read, holders of a value first, then by name",
             "items": {
               "$ref": "#/components/schemas/CalcPreviewOwnerBody"
             },
@@ -2304,17 +2234,21 @@
             ]
           },
           "owners_judged": {
-            "description": "How many owners were computed",
+            "description": "How many owners were judged whole",
             "format": "int64",
             "type": "integer"
           },
           "owners_total": {
-            "description": "How many owners the rule selects that the caller may read",
+            "description": "How many owners the preview reaches that the caller may read",
             "format": "int64",
             "type": "integer"
           },
+          "rule": {
+            "description": "The saved rule previewed, by name; absent for a new rule",
+            "type": "string"
+          },
           "truncated": {
-            "description": "The cap stopped the preview short of every owner",
+            "description": "A cap stopped the preview short of every owner: owners_judged of owners_total were judged",
             "type": "boolean"
           }
         },
@@ -2363,14 +2297,6 @@
             "description": "The owner's uuid",
             "type": "string"
           },
-          "owner_kind": {
-            "description": "What the owner is",
-            "enum": [
-              "component",
-              "system"
-            ],
-            "type": "string"
-          },
           "skipped": {
             "description": "A system rule's members that held no value of an input, those the caller may read",
             "items": {
@@ -2406,7 +2332,6 @@
           }
         },
         "required": [
-          "owner_kind",
           "owner",
           "owner_id",
           "differs",
@@ -2467,6 +2392,10 @@
             "description": "The binding's uuid",
             "type": "string"
           },
+          "official": {
+            "description": "Shipped with the platform: it takes overrides, and is disabled rather than deleted",
+            "type": "boolean"
+          },
           "overrides": {
             "$ref": "#/components/schemas/CalcOverridesBody",
             "description": "What the binding overrides of its rule; an absent field inherits"
@@ -2509,6 +2438,7 @@
           "point",
           "point_name",
           "address",
+          "official",
           "overrides",
           "created_at",
           "updated_at"
@@ -2597,14 +2527,6 @@
             ],
             "type": "string"
           },
-          "owner_kind": {
-            "description": "The tier the rule computes on: each component a binding of it reaches (its catalog is /calc-rules), or each system (read from the system's slot-bound members; /system-calc-rules)",
-            "enum": [
-              "component",
-              "system"
-            ],
-            "type": "string"
-          },
           "owners_computed": {
             "description": "How many owners the caller may read hold a value the rule computed (on the list; 0 on a single read)",
             "format": "int64",
@@ -2643,7 +2565,6 @@
         "required": [
           "id",
           "name",
-          "owner_kind",
           "inputs",
           "reduce",
           "output_key",
@@ -3359,6 +3280,52 @@
           "name_generated",
           "label_generated"
         ],
+        "type": "object"
+      },
+      "ComponentCalcPreviewInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/ComponentCalcPreviewInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "component": {
+            "description": "Compute on this component, by name",
+            "type": "string"
+          },
+          "inputs": {
+            "description": "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule",
+            "items": {
+              "$ref": "#/components/schemas/CalcInputBody"
+            },
+            "maxItems": 16,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule",
+            "type": "string"
+          },
+          "output_key": {
+            "description": "The property or metric the rule would write; required for a new rule",
+            "type": "string"
+          },
+          "product": {
+            "description": "Compute on the components of this product, by name or uuid",
+            "type": "string"
+          },
+          "reduce": {
+            "$ref": "#/components/schemas/CalcReduceBody",
+            "description": "An expression over the inputs by alias; required for a new rule"
+          }
+        },
         "type": "object"
       },
       "ComponentDependencyBody": {
@@ -5657,28 +5624,24 @@
             "type": "string"
           },
           "clear_criteria": {
-            "description": "Override the clear criteria here",
-            "type": "string"
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "Override the clear criteria here, {expr}"
           },
-          "clear_sustain_seconds": {
-            "description": "Override the clear sustain here, in seconds",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
+          "clear_sustain": {
+            "description": "Override the clear sustain here, a Go duration",
+            "type": "string"
           },
           "enabled": {
             "description": "Override whether the rule evaluates here",
             "type": "boolean"
           },
           "fire_criteria": {
-            "description": "Override the fire criteria here",
-            "type": "string"
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "Override the fire criteria here, {expr}"
           },
-          "fire_sustain_seconds": {
-            "description": "Override the fire sustain here, in seconds",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
+          "fire_sustain": {
+            "description": "Override the fire sustain here, a Go duration",
+            "type": "string"
           },
           "severity": {
             "description": "Override the severity level the system's alarm opens at here, by name",
@@ -5708,18 +5671,16 @@
             "type": "string"
           },
           "clear_criteria": {
-            "description": "When a firing rule clears; empty clears on the negation of fire",
-            "type": "string"
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "When a firing rule clears, {expr}; absent on create clears on the negation of fire"
           },
           "clear_event_type": {
             "description": "The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none",
             "type": "string"
           },
-          "clear_sustain_seconds": {
-            "description": "How long clear must hold before the rule clears; 0 on create",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
+          "clear_sustain": {
+            "description": "How long clear must hold before the rule clears, a Go duration; empty is 0s",
+            "type": "string"
           },
           "description": {
             "description": "What the rule says about a room, in a sentence",
@@ -5740,18 +5701,16 @@
             ]
           },
           "fire_criteria": {
-            "description": "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column",
-            "type": "string"
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"
           },
           "fire_event_type": {
             "description": "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)",
             "type": "string"
           },
-          "fire_sustain_seconds": {
-            "description": "How long fire must hold before the rule fires; 0 on create",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
+          "fire_sustain": {
+            "description": "How long fire must hold before the rule fires, a Go duration; empty is 0s",
+            "type": "string"
           },
           "label": {
             "description": "The rule's label",
@@ -6177,7 +6136,7 @@
             "type": "integer"
           },
           "field": {
-            "description": "Which criteria",
+            "description": "Which criteria, when the fault is in one",
             "enum": [
               "fire_criteria",
               "clear_criteria"
@@ -6194,7 +6153,6 @@
           }
         },
         "required": [
-          "field",
           "message"
         ],
         "type": "object"
@@ -7239,19 +7197,19 @@
             ]
           },
           "clear_criteria": {
-            "description": "Absent, the negation of fire_criteria",
-            "type": "string"
+            "$ref": "#/components/schemas/CriteriaBody",
+            "description": "Absent, the negation of fire_criteria"
           },
           "clear_event_type": {
             "type": "string"
           },
-          "clear_sustain_seconds": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "compile_error": {
-            "description": "Why the criteria in force here do not compile against the standard (a slot it reads withdrawn); absent when they compile. While present the rule evaluates nothing here",
+          "clear_sustain": {
+            "description": "How long the clear criteria must hold here, a Go duration",
             "type": "string"
+          },
+          "criteria_error": {
+            "$ref": "#/components/schemas/CriteriaErrorBody",
+            "description": "Why the criteria in force here do not compile against the standard (a slot it reads withdrawn), with the criteria, line and column when it has them; absent when they compile. While present the rule evaluates nothing here"
           },
           "description": {
             "type": "string"
@@ -7277,14 +7235,14 @@
             "type": "object"
           },
           "fire_criteria": {
-            "type": "string"
+            "$ref": "#/components/schemas/CriteriaBody"
           },
           "fire_event_type": {
             "type": "string"
           },
-          "fire_sustain_seconds": {
-            "format": "int64",
-            "type": "integer"
+          "fire_sustain": {
+            "description": "How long the fire criteria must hold here, a Go duration",
+            "type": "string"
           },
           "here_binding_id": {
             "description": "The binding at the point read (the standard, or the system), when the rule has one there: the binding an override here writes to",
@@ -7332,8 +7290,8 @@
           "official",
           "enabled",
           "fire_criteria",
-          "fire_sustain_seconds",
-          "clear_sustain_seconds",
+          "fire_sustain",
+          "clear_sustain",
           "fire_event_type",
           "explains",
           "reads",
@@ -8297,6 +8255,16 @@
           "component",
           "events"
         ],
+        "type": "object"
+      },
+      "ExprInput": {
+        "additionalProperties": false,
+        "properties": {
+          "expr": {
+            "description": "The criterion, an expression over the standard's slots yielding true or false; an empty object names none",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ExpressionBinding": {
@@ -15136,14 +15104,6 @@
             "format": "date-time",
             "type": "string"
           },
-          "component": {
-            "description": "The component, by name",
-            "type": "string"
-          },
-          "component_id": {
-            "description": "The component's uuid",
-            "type": "string"
-          },
           "instance": {
             "description": "The sample instance (an endpoint)",
             "type": "string"
@@ -15158,10 +15118,64 @@
           }
         },
         "required": [
-          "component",
-          "component_id",
           "at",
           "kind"
+        ],
+        "type": "object"
+      },
+      "PreviewEventOwnerBody": {
+        "additionalProperties": false,
+        "properties": {
+          "edges": {
+            "description": "The edges it would have written on them over the last 24 hours, in series and time order",
+            "items": {
+              "$ref": "#/components/schemas/PreviewEdgeBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "in_force": {
+            "description": "Its series the candidate would hold in force now",
+            "items": {
+              "$ref": "#/components/schemas/PreviewSeriesBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "judged": {
+            "description": "Whether every series of the component was judged; false when a cap stopped the preview first",
+            "type": "boolean"
+          },
+          "owner": {
+            "description": "The component, by name",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "The component's uuid",
+            "type": "string"
+          },
+          "state_unknown": {
+            "description": "Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge",
+            "items": {
+              "$ref": "#/components/schemas/PreviewSeriesBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "owner",
+          "owner_id",
+          "judged",
+          "in_force",
+          "edges",
+          "state_unknown"
         ],
         "type": "object"
       },
@@ -15179,34 +15193,37 @@
           },
           "clear_criteria": {
             "$ref": "#/components/schemas/CriteriaInput",
-            "description": "The criteria it clears on; absent, the negation of fire_criteria"
+            "description": "The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria"
           },
           "clear_sustain": {
             "description": "Accepted and ignored, like fire_sustain",
             "type": "string"
           },
+          "component": {
+            "description": "Judge it on this component, by name",
+            "type": "string"
+          },
           "fire_criteria": {
             "$ref": "#/components/schemas/CriteriaInput",
-            "description": "The criteria it fires on: {expr}, or the short form {op, value}"
+            "description": "The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule"
           },
           "fire_sustain": {
             "description": "Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone",
             "type": "string"
           },
-          "sample_key": {
-            "description": "The property or metric the candidate rule reads",
-            "minLength": 1,
+          "name": {
+            "description": "A saved rule to preview, by name or uuid: judged where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule",
             "type": "string"
           },
-          "selector": {
-            "$ref": "#/components/schemas/SelectorBody",
-            "description": "The components the preview judges it on; absent or empty, every component. A rule's own reach is its bindings, never this"
+          "product": {
+            "description": "Judge it on the components of this product, by name or uuid",
+            "type": "string"
+          },
+          "sample_key": {
+            "description": "The property or metric the candidate reads; required for a new rule",
+            "type": "string"
           }
         },
-        "required": [
-          "sample_key",
-          "fire_criteria"
-        ],
         "type": "object"
       },
       "PreviewEventRuleOutputBody": {
@@ -15221,84 +15238,46 @@
             "readOnly": true,
             "type": "string"
           },
-          "edges": {
-            "description": "The edges it would have written over the window, in series and time order",
+          "owner_cap": {
+            "description": "The most owners one preview judges",
+            "format": "int64",
+            "type": "integer"
+          },
+          "owners": {
+            "description": "The components holding a series of the key, by id, at most owner_cap of them",
             "items": {
-              "$ref": "#/components/schemas/PreviewEdgeBody"
+              "$ref": "#/components/schemas/PreviewEventOwnerBody"
             },
             "type": [
               "array",
               "null"
             ]
           },
-          "in_force_now": {
-            "description": "The series the candidate would hold in force now",
-            "items": {
-              "$ref": "#/components/schemas/PreviewSeriesBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "row_cap": {
-            "description": "The most window samples it reads, a whole series at a time",
+          "owners_judged": {
+            "description": "How many owners were judged whole",
             "format": "int64",
             "type": "integer"
           },
-          "series_judged": {
-            "description": "How many of the selected series it judged whole",
+          "owners_total": {
+            "description": "How many owners the preview reaches that the caller may read",
             "format": "int64",
             "type": "integer"
           },
-          "series_total": {
-            "description": "How many series the candidate selects, on components the caller may read",
-            "format": "int64",
-            "type": "integer"
-          },
-          "state_unknown": {
-            "description": "The series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge, since whether it moved anything is not known",
-            "items": {
-              "$ref": "#/components/schemas/PreviewSeriesBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "sustains_ignored": {
-            "description": "Always true: each sample is judged alone, so a sustain that would have held an edge back is not applied",
-            "type": "boolean"
+          "rule": {
+            "description": "The saved rule previewed, by name; absent for a new rule",
+            "type": "string"
           },
           "truncated": {
-            "description": "The row cap stopped it before every series: series_judged of series_total were judged",
+            "description": "A cap stopped the preview short of every owner: owners_judged of owners_total were judged",
             "type": "boolean"
-          },
-          "window": {
-            "description": "How far back it judged, a Go duration",
-            "type": "string"
-          },
-          "window_since": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "window_until": {
-            "format": "date-time",
-            "type": "string"
           }
         },
         "required": [
-          "in_force_now",
-          "edges",
-          "window",
-          "window_since",
-          "window_until",
-          "state_unknown",
-          "row_cap",
-          "series_judged",
-          "series_total",
-          "truncated",
-          "sustains_ignored"
+          "owners",
+          "owners_judged",
+          "owners_total",
+          "owner_cap",
+          "truncated"
         ],
         "type": "object"
       },
@@ -15395,16 +15374,8 @@
       "PreviewSeriesBody": {
         "additionalProperties": false,
         "properties": {
-          "component": {
-            "description": "The component, by name",
-            "type": "string"
-          },
-          "component_id": {
-            "description": "The component's uuid",
-            "type": "string"
-          },
           "instance": {
-            "description": "The sample instance (an endpoint)",
+            "description": "The sample instance (an endpoint); absent for the component's own series",
             "type": "string"
           },
           "since": {
@@ -15413,9 +15384,43 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "PreviewSystemEventOwnerBody": {
+        "additionalProperties": false,
+        "properties": {
+          "bound": {
+            "description": "Whether a binding of the saved rule reaches the system; when none does, the rule's own fields are previewed there",
+            "type": "boolean"
+          },
+          "error": {
+            "description": "Why the criteria in force there do not compile against the system's standard, or read a variable the caller may not read there",
+            "type": "string"
+          },
+          "fills": {
+            "description": "One per way the rule's read slots are filled: a multi-member slot gives one per member",
+            "items": {
+              "$ref": "#/components/schemas/SystemEventRuleFillBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "owner": {
+            "description": "The system, by name",
+            "type": "string"
+          },
+          "owner_id": {
+            "description": "The system's uuid",
+            "type": "string"
+          }
+        },
         "required": [
-          "component",
-          "component_id"
+          "owner",
+          "owner_id",
+          "bound",
+          "fills"
         ],
         "type": "object"
       },
@@ -15432,21 +15437,26 @@
             "type": "string"
           },
           "clear_criteria": {
-            "description": "Draft clear criteria, previewed unsaved",
-            "type": "string"
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "Draft clear criteria, {expr}, previewed unsaved"
           },
           "fire_criteria": {
-            "description": "Draft fire criteria, previewed unsaved in place of those in force on the system",
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule"
+          },
+          "name": {
+            "description": "A saved rule to preview, by name: judged where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule",
+            "type": "string"
+          },
+          "standard": {
+            "description": "Judge it on the systems built to this standard, by name or uuid",
             "type": "string"
           },
           "system": {
-            "description": "The system to evaluate against, by name or dotted address; it must be built to a standard",
+            "description": "Judge it on this system, by name or dotted address; it must be built to a standard",
             "type": "string"
           }
         },
-        "required": [
-          "system"
-        ],
         "type": "object"
       },
       "PreviewSystemEventRuleOutputBody": {
@@ -15461,36 +15471,46 @@
             "readOnly": true,
             "type": "string"
           },
-          "bound": {
-            "description": "Whether a binding reaches the system; when none does, the rule's own fields are previewed there",
-            "type": "boolean"
+          "owner_cap": {
+            "description": "The most owners one preview judges",
+            "format": "int64",
+            "type": "integer"
           },
-          "error": {
-            "description": "Why the criteria in force there do not compile against the system's standard",
-            "type": "string"
-          },
-          "fills": {
-            "description": "One per way the rule's read slots are filled: a multi-member slot gives one per member",
+          "owners": {
+            "description": "The systems judged, by name, at most owner_cap of them",
             "items": {
-              "$ref": "#/components/schemas/SystemEventRuleFillBody"
+              "$ref": "#/components/schemas/PreviewSystemEventOwnerBody"
             },
             "type": [
               "array",
               "null"
             ]
           },
+          "owners_judged": {
+            "description": "How many owners were judged whole",
+            "format": "int64",
+            "type": "integer"
+          },
+          "owners_total": {
+            "description": "How many owners the preview reaches that the caller may read",
+            "format": "int64",
+            "type": "integer"
+          },
           "rule": {
+            "description": "The saved rule previewed, by name; absent for a new rule",
             "type": "string"
           },
-          "system": {
-            "type": "string"
+          "truncated": {
+            "description": "A cap stopped the preview short of every owner: owners_judged of owners_total were judged",
+            "type": "boolean"
           }
         },
         "required": [
-          "rule",
-          "system",
-          "bound",
-          "fills"
+          "owners",
+          "owners_judged",
+          "owners_total",
+          "owner_cap",
+          "truncated"
         ],
         "type": "object"
       },
@@ -18049,6 +18069,7 @@
               "calc_rule",
               "system_calc_rule",
               "event_rule",
+              "system_event_rule",
               "metric"
             ],
             "type": "string"
@@ -18133,7 +18154,7 @@
             "type": "string"
           },
           "catalog": {
-            "description": "Catalog hits across products, drivers, calc rules, event rules and metrics, best match first, at most limit of each kind",
+            "description": "Catalog hits across products, drivers, calc rules, event rules (component and system) and metrics, best match first, at most limit of each kind",
             "items": {
               "$ref": "#/components/schemas/SearchCatalogBody"
             },
@@ -18349,32 +18370,6 @@
           "secret",
           "origin"
         ],
-        "type": "object"
-      },
-      "SelectorBody": {
-        "additionalProperties": false,
-        "properties": {
-          "component_types": {
-            "description": "Components whose type falls within one of these component types",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "components": {
-            "description": "These components, by name or id",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
         "type": "object"
       },
       "SessionBody": {
@@ -20475,6 +20470,52 @@
         ],
         "type": "object"
       },
+      "SystemCalcPreviewInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/SystemCalcPreviewInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "inputs": {
+            "description": "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule",
+            "items": {
+              "$ref": "#/components/schemas/CalcInputBody"
+            },
+            "maxItems": 16,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule",
+            "type": "string"
+          },
+          "output_key": {
+            "description": "The property or metric the rule would write; required for a new rule",
+            "type": "string"
+          },
+          "reduce": {
+            "$ref": "#/components/schemas/CalcReduceBody",
+            "description": "An expression over the inputs by alias; required for a new rule"
+          },
+          "standard": {
+            "description": "Compute on the systems built to this standard, by name or uuid",
+            "type": "string"
+          },
+          "system": {
+            "description": "Compute on this system, by name",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SystemEventBody": {
         "additionalProperties": false,
         "properties": {
@@ -20580,6 +20621,10 @@
             "description": "The binding's uuid",
             "type": "string"
           },
+          "official": {
+            "description": "Shipped with the platform: it takes overrides, and is disabled rather than deleted",
+            "type": "boolean"
+          },
           "overrides": {
             "$ref": "#/components/schemas/SystemOverridesBody",
             "description": "What the binding overrides of its rule; an absent field inherits"
@@ -20633,6 +20678,7 @@
           "point_id",
           "point_name",
           "address",
+          "official",
           "overrides",
           "created_at",
           "updated_at"
@@ -20653,25 +20699,24 @@
             "type": "string"
           },
           "clear_criteria": {
-            "description": "When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls",
-            "type": "string"
+            "$ref": "#/components/schemas/CriteriaBody",
+            "description": "When a firing rule clears, {expr}; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls"
           },
           "clear_event_type": {
             "description": "The event type the rule writes on the system when it clears, by name; absent, it writes none",
             "type": "string"
           },
-          "clear_sustain_seconds": {
-            "description": "How long clear must hold before the rule clears",
-            "format": "int64",
-            "type": "integer"
-          },
-          "compile_error": {
-            "description": "Why the rule's criteria no longer compile against the catalog (a key retired); absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted",
+          "clear_sustain": {
+            "description": "How long clear must hold before the rule clears, a Go duration",
             "type": "string"
           },
           "created_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "criteria_error": {
+            "$ref": "#/components/schemas/CriteriaErrorBody",
+            "description": "Why the rule's criteria no longer compile against the catalog (a key retired), with the criteria, line and column; absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted"
           },
           "description": {
             "type": "string"
@@ -20691,17 +20736,16 @@
             ]
           },
           "fire_criteria": {
-            "description": "When the rule fires: an expression over a standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member",
-            "type": "string"
+            "$ref": "#/components/schemas/CriteriaBody",
+            "description": "When the rule fires, {expr}: an expression over a standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"
           },
           "fire_event_type": {
             "description": "The event type the rule writes on the system when it fires, by name",
             "type": "string"
           },
-          "fire_sustain_seconds": {
-            "description": "How long fire must hold before the rule fires",
-            "format": "int64",
-            "type": "integer"
+          "fire_sustain": {
+            "description": "How long fire must hold before the rule fires, a Go duration (0s fires at once)",
+            "type": "string"
           },
           "id": {
             "description": "The rule's uuid, the stable form of name",
@@ -20771,8 +20815,8 @@
           "namespace",
           "official",
           "fire_criteria",
-          "fire_sustain_seconds",
-          "clear_sustain_seconds",
+          "fire_sustain",
+          "clear_sustain",
           "fire_event_type",
           "enabled",
           "explains",
@@ -20882,79 +20926,6 @@
         "required": [
           "slot"
         ],
-        "type": "object"
-      },
-      "SystemEventRuleSpecBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/SystemEventRuleSpecBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "clear_criteria": {
-            "description": "When a firing rule clears; empty clears on the negation of fire",
-            "type": "string"
-          },
-          "clear_event_type": {
-            "description": "The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none",
-            "type": "string"
-          },
-          "clear_sustain_seconds": {
-            "description": "How long clear must hold before the rule clears; 0 on create",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "description": {
-            "description": "What the rule says about a room, in a sentence",
-            "type": "string"
-          },
-          "enabled": {
-            "description": "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds",
-            "type": "boolean"
-          },
-          "explains": {
-            "description": "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "fire_criteria": {
-            "description": "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column",
-            "type": "string"
-          },
-          "fire_event_type": {
-            "description": "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)",
-            "type": "string"
-          },
-          "fire_sustain_seconds": {
-            "description": "How long fire must hold before the rule fires; 0 on create",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "label": {
-            "description": "The rule's label",
-            "type": "string"
-          },
-          "message": {
-            "description": "The message its events and alarm carry",
-            "type": "string"
-          },
-          "severity": {
-            "description": "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone",
-            "type": "string"
-          }
-        },
         "type": "object"
       },
       "SystemEventsOutputBody": {
@@ -21286,26 +21257,24 @@
         "additionalProperties": false,
         "properties": {
           "clear_criteria": {
-            "description": "The clear criteria here; absent inherits",
-            "type": "string"
+            "$ref": "#/components/schemas/CriteriaBody",
+            "description": "The clear criteria here, {expr}; absent inherits"
           },
-          "clear_sustain_seconds": {
-            "description": "The clear sustain here, in seconds; absent inherits",
-            "format": "int64",
-            "type": "integer"
+          "clear_sustain": {
+            "description": "The clear sustain here, a Go duration; absent inherits",
+            "type": "string"
           },
           "enabled": {
             "description": "Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch)",
             "type": "boolean"
           },
           "fire_criteria": {
-            "description": "The fire criteria here; absent inherits",
-            "type": "string"
+            "$ref": "#/components/schemas/CriteriaBody",
+            "description": "The fire criteria here, {expr}; absent inherits"
           },
-          "fire_sustain_seconds": {
-            "description": "The fire sustain here, in seconds; absent inherits",
-            "format": "int64",
-            "type": "integer"
+          "fire_sustain": {
+            "description": "The fire sustain here, a Go duration; absent inherits",
+            "type": "string"
           },
           "severity": {
             "description": "The severity level the system's alarm opens at here, by name; absent inherits",
@@ -23428,18 +23397,13 @@
             "type": "string"
           },
           "clear_criteria": {
-            "description": "The clear criteria here; null inherits again",
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "The clear criteria here, {expr}; an empty object {} inherits again"
+          },
+          "clear_sustain": {
+            "description": "The clear sustain here, a Go duration; null inherits again",
             "type": [
               "string",
-              "null"
-            ]
-          },
-          "clear_sustain_seconds": {
-            "description": "The clear sustain here, in seconds; null inherits again",
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
               "null"
             ]
           },
@@ -23451,18 +23415,13 @@
             ]
           },
           "fire_criteria": {
-            "description": "The fire criteria here; null inherits again",
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "The fire criteria here, {expr}; an empty object {} inherits again"
+          },
+          "fire_sustain": {
+            "description": "The fire sustain here, a Go duration; null inherits again",
             "type": [
               "string",
-              "null"
-            ]
-          },
-          "fire_sustain_seconds": {
-            "description": "The fire sustain here, in seconds; null inherits again",
-            "format": "int64",
-            "minimum": 0,
-            "type": [
-              "integer",
               "null"
             ]
           },
@@ -23472,6 +23431,79 @@
               "string",
               "null"
             ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdateSystemEventRuleInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/UpdateSystemEventRuleInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "clear_criteria": {
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "When a firing rule clears, {expr}; absent on create clears on the negation of fire"
+          },
+          "clear_event_type": {
+            "description": "The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none",
+            "type": "string"
+          },
+          "clear_negates": {
+            "description": "Drop the clear criteria, so the rule clears on the negation of its fire criteria",
+            "type": "boolean"
+          },
+          "clear_sustain": {
+            "description": "How long clear must hold before the rule clears, a Go duration; empty is 0s",
+            "type": "string"
+          },
+          "description": {
+            "description": "What the rule says about a room, in a sentence",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds",
+            "type": "boolean"
+          },
+          "explains": {
+            "description": "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fire_criteria": {
+            "$ref": "#/components/schemas/ExprInput",
+            "description": "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"
+          },
+          "fire_event_type": {
+            "description": "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)",
+            "type": "string"
+          },
+          "fire_sustain": {
+            "description": "How long fire must hold before the rule fires, a Go duration; empty is 0s",
+            "type": "string"
+          },
+          "label": {
+            "description": "The rule's label",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message its events and alarm carry",
+            "type": "string"
+          },
+          "severity": {
+            "description": "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone",
+            "type": "string"
           }
         },
         "type": "object"
@@ -27571,7 +27603,7 @@
     },
     "/calc-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
         "operationId": "delete-calc-rule-binding",
         "parameters": [
           {
@@ -27834,13 +27866,13 @@
     },
     "/calc-rules:preview": {
       "post": {
-        "description": "Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.",
+        "description": "Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.",
         "operationId": "preview-calc-rule",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CalcPreviewInputBody"
+                "$ref": "#/components/schemas/ComponentCalcPreviewInputBody"
               }
             }
           },
@@ -33077,7 +33109,7 @@
     },
     "/event-rules:preview": {
       "post": {
-        "description": "Judges a candidate rule (sample key, selector, criteria) without writing anything, as the ingest would have with no sustains (the answer says they are ignored): over each series it selects on components the caller may read, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing). Answers the edges it would have written and the series it would hold in force now. Its reads are index probes per series, capped at row_cap window samples taken a whole series at a time: series_judged of series_total, and truncated when the cap stopped it. A selector naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.",
+        "description": "Judges a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is judged at the point given (product, component), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are judged, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.",
         "operationId": "preview-event-rule",
         "requestBody": {
           "content": {
@@ -38390,7 +38422,7 @@
     },
     "/search": {
       "get": {
-        "description": "The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.",
+        "description": "The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules of both tiers (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.",
         "operationId": "search",
         "parameters": [
           {
@@ -40640,7 +40672,7 @@
     },
     "/system-calc-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
         "operationId": "delete-system-calc-rule-binding",
         "parameters": [
           {
@@ -40903,13 +40935,13 @@
     },
     "/system-calc-rules:preview": {
       "post": {
-        "description": "Computes a candidate system calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each system the caller may read that it would compute on: those a standard or system given in the body reaches, else those a saved rule's bindings reach (name), else every system. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.",
+        "description": "Computes a candidate system calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each system the caller may read that it would compute on: those a standard or system given in the body reaches, else those a saved rule's bindings reach (name), else every system; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.",
         "operationId": "preview-system-calc-rule",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CalcPreviewInputBody"
+                "$ref": "#/components/schemas/SystemCalcPreviewInputBody"
               }
             }
           },
@@ -41145,7 +41177,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SystemEventRuleSpecBody"
+                "$ref": "#/components/schemas/UpdateSystemEventRuleInputBody"
               }
             }
           },
@@ -41299,7 +41331,7 @@
     },
     "/system-event-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
         "operationId": "delete-system-event-rule-binding",
         "parameters": [
           {
@@ -41437,35 +41469,10 @@
         "x-omniglass-permission": "system:update"
       }
     },
-    "/system-event-rules/{namespace}/{name}:preview": {
+    "/system-event-rules:preview": {
       "post": {
-        "description": "Evaluates the rule against a system as it reads now, writing nothing: the rule as the bindings reaching the system make it (its own fields when none does), or unsaved draft criteria in its place, compiled against the system's standard. For each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and built to a standard (else a 422); a member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by rule:read.",
+        "description": "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is judged at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are judged, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
         "operationId": "preview-system-event-rule",
-        "parameters": [
-          {
-            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
-            "in": "path",
-            "name": "namespace",
-            "required": true,
-            "schema": {
-              "pattern": "^[a-z0-9][a-z0-9-]*$",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The rule's name",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The rule's name",
-              "examples": [
-                "no-picture-main-display"
-              ],
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -41498,7 +41505,8 @@
             "description": "Error"
           }
         },
-        "summary": "Preview a system event rule against a system",
+        "summary": "Preview a system event rule",
+        "x-omniglass-mcp": {},
         "x-omniglass-permission": "rule:read"
       }
     },

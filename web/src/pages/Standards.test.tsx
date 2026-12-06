@@ -64,7 +64,7 @@ function mount(me: Me = admin, path = "/standards") {
   qc.setQueryData([...standardSlotsKey(uuidFor("std-meeting-room"))], []);
   // The rules panel (#3211, #3257): the standard's effective rules, keyed on its uuid.
   qc.setQueryData([...effectiveKey("system-event", "standard", uuidFor("std-huddle-space"))], { actions: ["bind"], rules: [
-    normalizeEffective("system-event", { rule: "no-picture", rule_namespace: "local", official: false, label: "No picture on the display", severity: "high", enabled: true, fire_criteria: 'slot.display["power"] == "on"', fire_sustain_seconds: 0, clear_sustain_seconds: 0, fire_event_type: "rule-fired", explains: [], reads: [{ slot: "display", key: "power" }], fields: {}, bound_via: ["standard"] }),
+    normalizeEffective("system-event", { rule: "no-picture", rule_namespace: "local", official: false, label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: 'slot.display["power"] == "on"' }, fire_sustain: "0s", clear_sustain: "0s", fire_event_type: "rule-fired", explains: [], reads: [{ slot: "display", key: "power" }], fields: {}, bound_via: ["standard"] }),
   ] });
   for (const id of ["std-huddle-space", "std-meeting-room"]) {
     qc.setQueryData([...effectiveKey("system-calc", "standard", uuidFor(id))], { rules: [], actions: [] });

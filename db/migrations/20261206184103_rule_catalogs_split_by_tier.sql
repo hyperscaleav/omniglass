@@ -112,8 +112,9 @@ CREATE TABLE IF NOT EXISTS public.system_event_rule_binding (
     severity text REFERENCES public.severity_level(name) ON UPDATE CASCADE,
     fire_criteria text,
     clear_criteria text,
-    fire_sustain_seconds integer CHECK (fire_sustain_seconds >= 0),
-    clear_sustain_seconds integer CHECK (clear_sustain_seconds >= 0),
+    fire_sustain interval CHECK (fire_sustain >= '0'::interval),
+    clear_sustain interval CHECK (clear_sustain >= '0'::interval),
+    official boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT system_event_rule_binding_point_check CHECK (num_nonnulls(standard_id, system_id) = 1)

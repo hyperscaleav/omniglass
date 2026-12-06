@@ -88,6 +88,9 @@ export const ROUTE_MANIFEST: RouteEntry[] = [
   { path: "/event-rules", shell: "catalog", page: "Rules", smoke: "/event-rules" },
   // The calc rule catalog (#999, epic #525), the event rules' sibling.
   { path: "/calc-rules", shell: "catalog", page: "CalcRules", smoke: "/calc-rules" },
+  // The system event rule catalog (#3329): the evaluations over a standard's
+  // slots together, a catalog of its own as the other rule kinds have.
+  { path: "/system-event-rules", shell: "catalog", page: "SystemEventRules", smoke: "/system-event-rules" },
   // The severity catalog the rules raise at (#917, read view #921).
   { path: "/severity-levels", shell: "catalog", page: "SeverityLevels", smoke: "/severity-levels" },
   { path: "/vendors", shell: "catalog", page: "Vendors", smoke: "/vendors" },

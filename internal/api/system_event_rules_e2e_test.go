@@ -69,8 +69,8 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	scopedAdmin := setupScopedUser(t, ctx, dsn, "ser-admin", grantSpec{role: "admin", scopeKind: "system", scopeID: roomA})
 
 	// The catalog: rule:create with an all-scope grant; a viewer reads it.
-	rule := map[string]any{"name": "ser-dark", "label": "Dark", "fire_criteria": `slot.projection["signal-state"] == "absent"`,
-		"fire_sustain_seconds": 30, "severity": "high", "fire_event_type": "rule-fired", "clear_event_type": "rule-cleared"}
+	rule := map[string]any{"name": "ser-dark", "label": "Dark", "fire_criteria": map[string]any{"expr": `slot.projection["signal-state"] == "absent"`},
+		"fire_sustain": "30s", "severity": "high", "fire_event_type": "rule-fired", "clear_event_type": "rule-cleared"}
 	c.do(viewer, http.MethodPost, "/system-event-rules", rule, http.StatusForbidden)
 	c.do(scopedAdmin, http.MethodPost, "/system-event-rules", rule, http.StatusForbidden)
 	var created struct {
@@ -133,8 +133,8 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	c.do(deployer, http.MethodPatch, bindings+"/standard:ser-std", map[string]any{"enabled": false}, http.StatusForbidden)
 	c.do(scopedAdmin, http.MethodPatch, bindings+"/standard:ser-std", map[string]any{"enabled": false}, http.StatusForbidden)
 	c.do(scopedAdmin, http.MethodDelete, bindings+"/standard:ser-std", nil, http.StatusForbidden)
-	c.do(deployer, http.MethodPatch, bindings+"/system:ser-room-a", map[string]any{"severity": nil, "fire_sustain_seconds": 5}, http.StatusOK)
-	c.do(deployer, http.MethodPatch, bindings+"/system:ser-room-a", map[string]any{"fire_criteria": `slot.display["power-state"] == "on"`},
+	c.do(deployer, http.MethodPatch, bindings+"/system:ser-room-a", map[string]any{"severity": nil, "fire_sustain": "5s"}, http.StatusOK)
+	c.do(deployer, http.MethodPatch, bindings+"/system:ser-room-a", map[string]any{"fire_criteria": map[string]any{"expr": `slot.display["power-state"] == "on"`}},
 		http.StatusUnprocessableEntity)
 
 	// The effective reads mark each field's source.
@@ -159,11 +159,11 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	c.do(viewer, http.MethodGet, "/standards/local/ser-std/system-event-rules", nil, http.StatusOK)
 
 	// A preview needs the system in the caller's read.
-	c.do(viewer, http.MethodPost, "/system-event-rules/local/ser-dark:preview", map[string]any{"system": "ser-room-b"}, http.StatusOK)
-	c.do(deployer, http.MethodPost, "/system-event-rules/local/ser-dark:preview", map[string]any{"system": "ser-room-b"}, http.StatusNotFound)
+	c.do(viewer, http.MethodPost, "/system-event-rules:preview", map[string]any{"name": "ser-dark", "system": "ser-room-b"}, http.StatusOK)
+	c.do(deployer, http.MethodPost, "/system-event-rules:preview", map[string]any{"name": "ser-dark", "system": "ser-room-b"}, http.StatusNotFound)
 
 	// A rule edit its bindings no longer fit is refused, naming the binding.
-	if body := c.do(ownerTok, http.MethodPatch, "/system-event-rules/local/ser-dark", map[string]any{"fire_criteria": `slot.display["power-state"] == "on"`},
+	if body := c.do(ownerTok, http.MethodPatch, "/system-event-rules/local/ser-dark", map[string]any{"fire_criteria": map[string]any{"expr": `slot.display["power-state"] == "on"`}},
 		http.StatusUnprocessableEntity); !strings.Contains(string(body), "ser-room-a") || !strings.Contains(string(body), `\"display\"`) {
 		t.Errorf("a rule edit a binding no longer fits: %s, want the binding named", body)
 	}
@@ -224,15 +224,15 @@ func TestASystemBindingCriteriaOverrideTakesTheMembersRead(t *testing.T) {
 	// Update over the room alone: its member is outside the caller's read.
 	deployer := userWithGrants(t, f.ctx, f.dsn, "blind-deployer", []grant{{role: "deploy", scopeKind: "system", scopeID: sys.ID}})
 	const bindings = "/system-event-rules/local/blind-rule/bindings"
-	f.c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "blind-room", "fire_criteria": `slot.projection["signal-state"] == "absent"`},
+	f.c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "blind-room", "fire_criteria": map[string]any{"expr": `slot.projection["signal-state"] == "absent"`}},
 		http.StatusForbidden)
-	f.c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "blind-room", "severity": "warning", "enabled": false, "fire_sustain_seconds": 5},
+	f.c.do(deployer, http.MethodPost, bindings, map[string]any{"system": "blind-room", "severity": "warning", "enabled": false, "fire_sustain": "5s"},
 		http.StatusCreated)
-	f.c.do(deployer, http.MethodPatch, bindings+"/system:blind-room", map[string]any{"clear_criteria": `slot.projection["signal-state"] == "present"`},
+	f.c.do(deployer, http.MethodPatch, bindings+"/system:blind-room", map[string]any{"clear_criteria": map[string]any{"expr": `slot.projection["signal-state"] == "present"`}},
 		http.StatusForbidden)
 	f.c.do(deployer, http.MethodPatch, bindings+"/system:blind-room", map[string]any{"severity": "high"}, http.StatusOK)
 	// The owner reads every member: the same override is taken.
-	f.c.do(f.owner, http.MethodPatch, bindings+"/system:blind-room", map[string]any{"clear_criteria": `slot.projection["signal-state"] == "present"`},
+	f.c.do(f.owner, http.MethodPatch, bindings+"/system:blind-room", map[string]any{"clear_criteria": map[string]any{"expr": `slot.projection["signal-state"] == "present"`}},
 		http.StatusOK)
 }
 
@@ -250,7 +250,7 @@ func TestARuleCreatedBoundToAStandardIsOneWrite(t *testing.T) {
 	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "atomic-std", storage.SystemSlotSpec{Name: "projection", Quorum: 1}); err != nil {
 		t.Fatal(err)
 	}
-	rule := map[string]any{"name": "atomic-dark", "fire_criteria": `slot.projection["signal-state"] == "absent"`, "fire_event_type": "rule-fired",
+	rule := map[string]any{"name": "atomic-dark", "fire_criteria": map[string]any{"expr": `slot.projection["signal-state"] == "absent"`}, "fire_event_type": "rule-fired",
 		"standard": "atomic-bare"}
 	if body := f.c.do(f.owner, http.MethodPost, "/system-event-rules", rule, http.StatusUnprocessableEntity); !strings.Contains(string(body), "projection") {
 		t.Errorf("an unfit bind at create: %s, want the slot named", body)

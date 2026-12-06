@@ -157,7 +157,7 @@ func (r *blockRig) ruleReads() map[string]string {
 	all := scope.Set{All: true}
 	out := map[string]string{}
 	replay := storage.RulePreviewSpec{SampleKey: "prune-rtt", Fire: criteria("gt", 3),
-		Selector: storage.EventRuleSelector{Components: []string{"prune-c1"}}}
+		Component: "prune-c1"}
 	calcs := map[string]storage.CalcRuleSpec{}
 	for name, in := range map[string]rules.CalcInput{
 		"the windowed calc": {Alias: "x", Key: "prune-rtt", Window: int(rules.MaxCalcWindow / time.Second)},

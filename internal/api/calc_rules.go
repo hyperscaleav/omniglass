@@ -50,7 +50,6 @@ type calcRuleBody struct {
 	Name         string              `json:"name" doc:"The rule's name, the address an operator types; renameable"`
 	Label        string              `json:"label,omitempty" doc:"A human label"`
 	Description  string              `json:"description,omitempty" doc:"What the rule derives and why"`
-	OwnerKind    string              `json:"owner_kind" enum:"component,system" doc:"The tier the rule computes on: each component a binding of it reaches (its catalog is /calc-rules), or each system (read from the system's slot-bound members; /system-calc-rules)"`
 	Inputs       []calcInputReadBody `json:"inputs" doc:"The keys the rule reads, each by the alias its reduce uses"`
 	Reduce       calcReduceBody      `json:"reduce" doc:"How the inputs reduce into the output: an expression over their aliases"`
 	OutputKey    string              `json:"output_key" doc:"The property or metric the rule writes"`
@@ -79,7 +78,7 @@ type calcErrorBody struct {
 }
 
 func toCalcRuleBody(r *storage.CalcRule) calcRuleBody {
-	b := calcRuleBody{ID: r.ID, Name: r.Name, Label: r.Label, Description: r.Description, OwnerKind: r.OwnerKind,
+	b := calcRuleBody{ID: r.ID, Name: r.Name, Label: r.Label, Description: r.Description,
 		Reduce:    calcReduceBody{Expr: r.Reduce.Expr},
 		OutputKey: r.OutputKey, OutputLane: string(r.OutputLane), Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official), Version: r.Version,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}

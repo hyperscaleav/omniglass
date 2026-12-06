@@ -51,7 +51,7 @@ func TestRuleVariablesAPI(t *testing.T) {
 		t.Fatalf("the rule reads %v, want [max-temperature]", made.Variables)
 	}
 	raw = c.do(ownerTok, http.MethodPost, "/system-event-rules", map[string]any{"name": "room-too-hot",
-		"fire_criteria": `slot.display["room-temperature"] > var["max-temperature"]`, "fire_event_type": "rule-fired"}, http.StatusCreated)
+		"fire_criteria": map[string]any{"expr": `slot.display["room-temperature"] > var["max-temperature"]`}, "fire_event_type": "rule-fired"}, http.StatusCreated)
 	made.Variables = nil
 	if err := json.Unmarshal(raw, &made); err != nil {
 		t.Fatal(err)

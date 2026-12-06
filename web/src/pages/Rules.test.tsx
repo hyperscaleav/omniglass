@@ -394,7 +394,7 @@ describe("Rules page", () => {
   });
 
   // Answers the expression and preview routes, records every request.
-  function exprRoutes(preview: unknown = { in_force_now: [], edges: [], state_unknown: [], window: "24h0m0s", row_cap: 5000, series_judged: 0, series_total: 0, truncated: false, sustains_ignored: true }) {
+  function exprRoutes(preview: unknown = { owners: [], owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false }) {
     const reqs: { method: string; url: string; body: unknown }[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const req = input as Request;
@@ -503,15 +503,19 @@ describe("Rules page", () => {
   });
 
   it("previews the draft against recent samples: in force now, the edges, sustains ignored", async () => {
+    // One row per component, as every rule kind's preview answers (#3329).
     const reqs = exprRoutes({
-      in_force_now: [{ component: "display-1", component_id: display, instance: "tcp", since: new Date(Date.now() - 3_600_000).toISOString() }],
-      edges: [
-        { component: "display-1", component_id: display, instance: "tcp", at: new Date(Date.now() - 7_200_000).toISOString(), kind: "fire" },
-        { component: "display-1", component_id: display, instance: "tcp", at: new Date(Date.now() - 5_400_000).toISOString(), kind: "clear" },
+      owners: [
+        { owner: "display-1", owner_id: display, judged: true,
+          in_force: [{ instance: "tcp", since: new Date(Date.now() - 3_600_000).toISOString() }],
+          edges: [
+            { instance: "tcp", at: new Date(Date.now() - 7_200_000).toISOString(), kind: "fire" },
+            { instance: "tcp", at: new Date(Date.now() - 5_400_000).toISOString(), kind: "clear" },
+          ],
+          state_unknown: [] },
+        { owner: "codec-1", owner_id: uuidFor("comp-codec-1"), judged: false, in_force: [], edges: [], state_unknown: [{ instance: "tcp" }] },
       ],
-      window: "24h0m0s", row_cap: 5000, truncated: true, sustains_ignored: true,
-      series_judged: 1, series_total: 3,
-      state_unknown: [{ component: "codec-1", component_id: uuidFor("comp-codec-1"), instance: "tcp" }],
+      owners_judged: 1, owners_total: 3, owner_cap: 200, truncated: true,
     });
     mount();
     fireEvent.click(screen.getByText("New rule"));
@@ -532,10 +536,11 @@ describe("Rules page", () => {
     // The 15s typed in the form is named, and why the preview cannot hold it.
     expect(within(panel).getByTestId("preview-sustain").textContent).toContain("at least 15s");
     expect(within(panel).getByTestId("preview-sustain").textContent).toContain("cannot apply");
-    expect(within(panel).getByTestId("preview-truncated").textContent).toContain("Judged 1 of 3 series");
+    expect(within(panel).getByTestId("preview-truncated").textContent).toContain("Judged 1 of 3 components");
     expect(within(panel).getByTestId("preview-unknown").textContent).toContain("had no sample in the week before the window");
     const sent = reqs.find((r) => r.url.endsWith("/event-rules:preview"))!;
-    expect(sent.body).toEqual({ sample_key: "endpoint-reachable", selector: { component_types: [], components: [] }, fire_criteria: { op: "eq", value: "down" } });
+    // A new rule with no point picked previews on every component: no selector.
+    expect(sent.body).toEqual({ sample_key: "endpoint-reachable", fire_criteria: { op: "eq", value: "down" } });
   });
 
   it("offers a metric all six comparisons and refuses a value that is no number", async () => {
@@ -554,7 +559,10 @@ describe("Rules page", () => {
     expect((await screen.findByTestId("form-problems")).textContent).toContain("Fires when it reads");
     fireEvent.input(screen.getByLabelText("For at least"), { target: { value: "ninety" } });
     expect(screen.getByText(/A duration like 30s/)).toBeTruthy();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    // Nothing is checked or written; the one read is the products the
+    // preview's point picker lists (#3329).
+    const urls = fetchSpy.mock.calls.map((c) => new URL((c[0] as Request).url).pathname);
+    expect(urls.filter((u) => !u.endsWith("/products"))).toEqual([]);
   });
 
   it("edits a custom rule in a Drawer, dropping its clear criterion with clear_negates alone", async () => {
@@ -911,20 +919,15 @@ describe("the rule form, found and explained (#2432)", () => {
   it("tells same-named components apart by their place", async () => {
     mount(admin, [reach, hot], opts);
     fireEvent.click(screen.getByText("New rule"));
-    const watches = await waitFor(() => screen.getByLabelText("Preview on components"));
-    expect(await typeInPicker(watches, "display")).toEqual(["Display 1Room A · Teaching A", "Display 1Room B"]);
-    expect(await typeInPicker(watches, "room b")).toEqual(["Display 1Room B"]);
-    fireEvent.click(within(screen.getByRole("listbox")).getByRole("option"));
-    // The chip names the place too, so a second "Display 1" is not mistaken for it.
-    const chips = await waitFor(() => screen.getByLabelText("Selected"));
-    expect(chips.textContent).toContain("Display 1");
-    expect(chips.textContent).toContain("Room B");
+    const at = await waitFor(() => screen.getByLabelText("Preview at"));
+    expect(await typeInPicker(at, "display")).toEqual(["Display 1Room A · Teaching A", "Display 1Room B"]);
+    expect(await typeInPicker(at, "room b")).toEqual(["Display 1Room B"]);
   });
 
   it("lists a watched component's own metrics and properties first", async () => {
     mount(admin, [reach, hot], { ...opts, own: { [uuidFor("d1a")]: { metrics: own[uuidFor("d1a")].metrics, properties: [] } } });
     fireEvent.click(screen.getByText("New rule"));
-    const watches = await waitFor(() => screen.getByLabelText("Preview on components"));
+    const watches = await waitFor(() => screen.getByLabelText("Preview at"));
     await pickInPicker(watches, "Display 1");
     const reads = screen.getByLabelText("Reads");
     await typeInPicker(reads, "");
@@ -965,9 +968,10 @@ describe("the rule form, found and explained (#2432)", () => {
 
   it("previews in words that match what was entered, naming the series and the sustain", async () => {
     exprRoutesFor({
-      in_force_now: [{ component: "display-1", component_id: uuidFor("d1a"), instance: "", since: new Date(Date.now() - 3_600_000).toISOString() }],
-      edges: [{ component: "display-1", component_id: uuidFor("d1a"), instance: "", at: new Date(Date.now() - 7_200_000).toISOString(), kind: "fire" }],
-      window: "24h0m0s", row_cap: 5000, truncated: false, sustains_ignored: true, series_judged: 2, series_total: 2, state_unknown: [],
+      owners: [{ owner: "display-1", owner_id: uuidFor("d1a"), judged: true,
+        in_force: [{ since: new Date(Date.now() - 3_600_000).toISOString() }],
+        edges: [{ at: new Date(Date.now() - 7_200_000).toISOString(), kind: "fire" }], state_unknown: [] }],
+      owners_judged: 2, owners_total: 2, owner_cap: 200, truncated: false,
     });
     mount(admin, [reach, hot], opts);
     fireEvent.click(screen.getByText("New rule"));
@@ -979,7 +983,7 @@ describe("the rule form, found and explained (#2432)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     const panel = await screen.findByRole("region", { name: "Preview" });
     const sentence = await within(panel).findByTestId("preview-sentence");
-    expect(sentence.textContent).toBe("In the last 24h, Temperature above 40 °C would have fired once on 1 of 2 series (display-1). Right now 1 series (display-1) would be in force.");
+    expect(sentence.textContent).toBe("In the last 24h, Temperature above 40 °C would have fired once on 1 series across 2 components (display-1). Right now 1 series (display-1) would be in force.");
     expect(within(panel).getByTestId("preview-sustain").textContent).toContain("hold for at least 30s before firing");
     expect(within(panel).queryByText(/Sustains are ignored/)).toBeNull();
     expect(within(panel).getAllByTestId("preview-series").map((e) => e.textContent)).toEqual(
@@ -1005,7 +1009,7 @@ describe("the rule form, found and explained (#2432)", () => {
     // No instance to name until the rule watches one component.
     await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
     expect(screen.queryByLabelText("Instance")).toBeNull();
-    await pickInPicker(screen.getByLabelText("Preview on components"), "Display 1");
+    await pickInPicker(screen.getByLabelText("Preview at"), "Display 1");
     const instance = (await waitFor(() => screen.getByLabelText("Instance"))) as HTMLSelectElement;
     expect([...instance.options].map((o) => o.textContent)).toEqual(["Every instance", "1", "2 (missing)"]);
     fireEvent.change(instance, { target: { value: "2" } });
@@ -1029,7 +1033,7 @@ describe("the rule form, found and explained (#2432)", () => {
     }]);
     fireEvent.click(screen.getByText("New rule"));
     await pickInPicker(await waitFor(() => screen.getByLabelText("Reads")), "Endpoint reachable");
-    await pickInPicker(screen.getByLabelText("Preview on components"), "Display 1");
+    await pickInPicker(screen.getByLabelText("Preview at"), "Display 1");
     const outlet = (await waitFor(() => screen.getByLabelText("Outlet"))) as HTMLSelectElement;
     expect([...outlet.options].map((o) => o.textContent)).toEqual(["Every outlet", "1", "2 (missing)"]);
     expect(screen.queryByLabelText("Instance")).toBeNull();
@@ -1049,7 +1053,7 @@ describe("the rule form, found and explained (#2432)", () => {
     });
     mount(admin, [reach, hot], { components: fleet });
     fireEvent.click(screen.getByText("New rule"));
-    await pickInPicker(await waitFor(() => screen.getByLabelText("Preview on components")), "Display 1");
+    await pickInPicker(await waitFor(() => screen.getByLabelText("Preview at")), "Display 1");
     const reads = await waitFor(() => screen.getByLabelText("Reads"));
     await waitFor(async () => expect((await typeInPicker(reads, "")).some((o) => o.startsWith("Temperature"))).toBe(true));
     const own_ = gets.filter((p) => /\/components\/[^/]+\/(metrics|properties)$/.test(p));
@@ -1063,7 +1067,8 @@ describe("the rule form, found and explained (#2432)", () => {
     mount(admin, [reach, hot], opts);
     const reads = (await waitFor(() => screen.getByLabelText("Reads"))) as HTMLInputElement;
     await waitFor(() => expect(reads.value).toBe("Temperature"));
-    expect((await waitFor(() => screen.getByLabelText("Selected"))).textContent).toContain("Room A");
+    // The preview starts at the component the operator came from.
+    expect(((await waitFor(() => screen.getByLabelText("Preview at"))) as HTMLInputElement).value).toBe("Display 1");
     // The metric's own unit leads the comparison words once chosen.
     expect((screen.getByLabelText("Fire value") as HTMLInputElement).placeholder).toBe("40");
   });

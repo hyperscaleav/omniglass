@@ -40,6 +40,7 @@ export const DRAWER_PAGES = {
   event_rule: "/event-rules",
   calc_rule: "/calc-rules",
   system_calc_rule: "/calc-rules",
+  system_event_rule: "/system-event-rules",
   severity_level: "/severity-levels",
   vendor: "/vendors",
   product: "/products",

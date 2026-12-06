@@ -390,7 +390,7 @@ describe("alarmRows, the system's own alarms", () => {
   const sysAlarm = (over: Record<string, unknown>) => ({
     id: "sa-1", owner_kind: "system", component: "", component_id: "", system: "sz", system_id: "sys-1",
     severity: "high", message: "No picture", dedup_key: "no-picture", raised_at: "2026-08-15T16:30:00Z",
-    active: true, acknowledged: false, raised_by_rule: "no-picture", raised_by_rule_kind: "standard",
+    active: true, acknowledged: false, raised_by_rule: "no-picture", raised_by_rule_kind: "system_event_rule",
     slots: [{ slot: "display", component: "proj-1", component_id: "c-proj" }, { slot: "source" }],
     ...over,
   });

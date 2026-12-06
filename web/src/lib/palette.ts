@@ -42,6 +42,7 @@ const CATALOG_KINDS: Record<string, { drawer: DrawerKind; noun: string }> = {
   calc_rule: { drawer: "calc_rule", noun: "Calc rule" },
   system_calc_rule: { drawer: "system_calc_rule", noun: "Calc rule" },
   event_rule: { drawer: "event_rule", noun: "Event rule" },
+  system_event_rule: { drawer: "system_event_rule", noun: "System event rule" },
   metric: { drawer: "metric", noun: "Metric" },
 };
 

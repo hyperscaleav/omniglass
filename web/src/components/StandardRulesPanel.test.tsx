@@ -25,14 +25,14 @@ const SB1 = uuidFor("binding-standard-no-picture");
 const SB2 = uuidFor("binding-standard-routing");
 const rule = (over: Partial<StandardRule>): StandardRule => ({
   name: "no-picture", rule: "no-picture", rule_namespace: "local", official: false, label: "No picture on the display", severity: "high", enabled: true,
-  fire_criteria: 'slot.display["power"] == "on" && !slot.display["input-signal"]', fire_sustain_seconds: 30, clear_sustain_seconds: 0,
+  fire_criteria: { expr: 'slot.display["power"] == "on" && !slot.display["input-signal"]' }, fire_sustain: "30s", clear_sustain: "0s",
   fire_event_type: "rule-fired", explains: [], reads: [{ slot: "display", key: "power" }, { slot: "display", key: "input-signal" }],
   fields: {}, bound_via: ["standard"], here_binding_id: SB1,
   ...over,
 });
 const rules: StandardRule[] = [
   rule({}),
-  rule({ name: "routing-mismatch", rule: "routing-mismatch", label: "Routing mismatch", severity: "warning", enabled: false, reads: [{ slot: "switcher", key: "route" }], compile_error: "slot switcher is not declared", fields: { enabled: { from: "standard", binding_id: SB2 } }, here_binding_id: SB2 }),
+  rule({ name: "routing-mismatch", rule: "routing-mismatch", label: "Routing mismatch", severity: "warning", enabled: false, reads: [{ slot: "switcher", key: "route" }], criteria_error: { message: "slot switcher is not declared" }, fields: { enabled: { from: "standard", binding_id: SB2 } }, here_binding_id: SB2 }),
 ];
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["*:read"], grants: [] };
@@ -47,7 +47,12 @@ function stub(preview: Record<string, unknown> = {}) {
     const path = decodeURIComponent(new URL(req.url).pathname);
     calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
     const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { "Content-Type": "application/json" } });
-    if (path.endsWith(":preview")) return json(preview[path.split("/").at(-1)!.replace(":preview", "")] ?? { fills: [] });
+    // The preview every rule kind takes (#3329): the rule by name in the body,
+    // answered with one row per system.
+    if (path.endsWith(":preview")) {
+      const name = (JSON.parse(text) as { name: string }).name;
+      return json({ owners_judged: 1, owners_total: 1, owner_cap: 200, truncated: false, owners: [{ owner: "hq.boardroom", owner_id: "s1", fills: [], ...(preview[name] as object ?? {}) }] });
+    }
     if (req.method === "DELETE") return new Response(null, { status: 204 });
     // Each rule's binding to the standard.
     if (req.method === "GET" && path.endsWith("/bindings")) {
@@ -146,16 +151,16 @@ describe("a standard's rules (#3211)", () => {
 
   it("previews the rules against a chosen conforming system: the members, the values read, and what each would do", async () => {
     stub({
-      "no-picture": { rule: "no-picture", system: "hq.boardroom", bound: true, fills: [
+      "no-picture": { bound: true, fills: [
         { applies: true, would: "fire", slots: [{ slot: "display", component: "proj-1", values: { power: "on" }, instances: { "input-signal": { hdmi1: "false" } } }] },
         { applies: false, would: "hold", missing: "slot source has no member", slots: [{ slot: "source" }] },
       ] },
-      "routing-mismatch": { rule: "routing-mismatch", system: "hq.boardroom", bound: true, error: "slot switcher is not declared", fills: [] },
+      "routing-mismatch": { bound: true, error: "slot switcher is not declared", fills: [] },
     });
     mount();
     await pickInPicker(screen.getByLabelText("Preview against system"), "Boardroom");
-    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/system-event-rules/local/no-picture:preview"))).toBe(true));
-    expect(calls.find((c) => c.path.endsWith(":preview"))!.body).toEqual({ system: "hq.boardroom" });
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/system-event-rules:preview"))).toBe(true));
+    expect(calls.find((c) => c.path.endsWith(":preview"))!.body).toEqual({ name: "no-picture", system: "hq.boardroom" });
     const out = await screen.findByTestId("rule-preview");
     const bindings = await within(out).findAllByTestId("rule-fill");
     expect(bindings[0]).toHaveTextContent("display: proj-1");
@@ -182,12 +187,14 @@ describe("a standard's rules (#3211)", () => {
     fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "no-sound" } });
     fireEvent.input(await screen.findByLabelText("Fire criteria for the new rule"), { target: { value: 'slot.speaker["muted"] == "true"' } });
     fireEvent.change(screen.getByLabelText("Severity for the new rule"), { target: { value: "warning" } });
+    fireEvent.input(screen.getByLabelText("Fire sustain for the new rule"), { target: { value: "1m30s" } });
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path.endsWith("/system-event-rules"))).toBe(true));
     // One write: the rule and its binding to the standard together.
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
     expect(calls.find((c) => c.method === "POST")!.body).toMatchObject({
-      name: "no-sound", standard: "meeting-room", fire_criteria: 'slot.speaker["muted"] == "true"', severity: "warning", fire_event_type: "rule-fired",
+      // The one shape every rule kind takes (#3329): {expr} and a duration.
+      name: "no-sound", standard: "meeting-room", fire_criteria: { expr: 'slot.speaker["muted"] == "true"' }, fire_sustain: "1m30s", severity: "warning", fire_event_type: "rule-fired",
     });
   });
 

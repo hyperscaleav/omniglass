@@ -215,8 +215,10 @@ export type RuleDraft = {
   clearEventType: string;
   message: string;
   enabled: boolean;
-  componentTypes: string[];
-  components: string[];
+  // previewAt is where the preview judges the draft (#3329): a product's
+  // components or one component, by uuid; null judges a saved rule where it
+  // is bound and a new one on every component. It binds nothing.
+  previewAt: PreviewPoint | null;
   // instance names the one value of the key the rule watches (an outlet, a
   // port; #2889, ADR-2877), "" for every instance. Its criteria are then
   // stored wrapped, `instance == "3" && (...)`, and the form holds the
@@ -246,9 +248,13 @@ export function emptyDraft(severity = ""): RuleDraft {
     fireBroken: false, clearBroken: false, fireKept: null, clearKept: null,
     fireSustain: "", clearSustain: "", severity, fireEventType: GENERIC_FIRE_EVENT_TYPE,
     clearEventType: GENERIC_CLEAR_EVENT_TYPE, message: "", enabled: true,
-    componentTypes: [], components: [], instance: "",
+    previewAt: null, instance: "",
   };
 }
+
+// A point a preview judges at: a product (every component built from it) or
+// one component, by uuid.
+export type PreviewPoint = { kind: "product" | "component"; id: string };
 
 // A criterion on one instance is stored as `instance == "N" && (<criterion>)`
 // (the spelling the outlet migration, 20261129154749, writes). splitInstance
@@ -324,10 +330,9 @@ export function draftFromRule(r: EventRule): RuleDraft {
     clearEventType: r.clear_event_type ?? "",
     message: r.message ?? "",
     enabled: r.enabled,
-    // A rule applies where it is bound (#3252), so the components a draft
-    // names scope only its preview, and a stored rule opens with none.
-    componentTypes: [],
-    components: [],
+    // A rule applies where it is bound (#3252): a stored rule's preview
+    // judges it there until a point is picked.
+    previewAt: null,
     instance,
   };
 }
@@ -576,12 +581,15 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
   return { ...d, clearExpr: null, clearKept: kept, ...(sf ? { clearOp: sf.op, clearValue: valueText(sf.value) } : {}) };
 }
 
-// previewBody is the draft as a candidate rule for POST /event-rules:preview:
-// what it reads, what it watches and its criteria, as a save would send them.
-export function previewBody(d: RuleDraft, dataType?: string): PreviewEventRule {
+// previewBody is the draft as a candidate rule for POST /event-rules:preview,
+// the request every rule kind's preview takes (#3329): the saved rule it
+// edits (judged where it is bound when no point is picked), the point, and
+// what it reads and its criteria, as a save would send them.
+export function previewBody(d: RuleDraft, dataType?: string, saved?: string): PreviewEventRule {
   return {
+    ...(saved ? { name: saved } : {}),
+    ...(d.previewAt ? { [d.previewAt.kind]: d.previewAt.id } : {}),
     sample_key: d.sampleKey,
-    selector: { component_types: d.componentTypes, components: d.components },
     fire_criteria: fireOut(d, dataType),
     clear_criteria: d.clearMode === "custom" ? clearOut(d, dataType) : undefined,
   };

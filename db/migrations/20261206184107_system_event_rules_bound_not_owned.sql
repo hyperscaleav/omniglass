@@ -74,6 +74,27 @@ BEGIN
   ON CONFLICT (rule_id, standard_id) WHERE standard_id IS NOT NULL DO NOTHING;
 END $$;
 
+-- A sustain is a duration, as on every rule kind (#3329): the whole seconds
+-- a rule held become an interval of the same length.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'system_event_rule' AND column_name = 'fire_sustain_seconds') THEN
+    ALTER TABLE public.system_event_rule DROP CONSTRAINT IF EXISTS system_event_rule_fire_sustain_seconds_check;
+    ALTER TABLE public.system_event_rule DROP CONSTRAINT IF EXISTS system_event_rule_clear_sustain_seconds_check;
+    ALTER TABLE public.system_event_rule ALTER COLUMN fire_sustain_seconds DROP DEFAULT;
+    ALTER TABLE public.system_event_rule ALTER COLUMN clear_sustain_seconds DROP DEFAULT;
+    ALTER TABLE public.system_event_rule ALTER COLUMN fire_sustain_seconds TYPE interval USING make_interval(secs => fire_sustain_seconds);
+    ALTER TABLE public.system_event_rule ALTER COLUMN clear_sustain_seconds TYPE interval USING make_interval(secs => clear_sustain_seconds);
+    ALTER TABLE public.system_event_rule RENAME COLUMN fire_sustain_seconds TO fire_sustain;
+    ALTER TABLE public.system_event_rule RENAME COLUMN clear_sustain_seconds TO clear_sustain;
+    ALTER TABLE public.system_event_rule ALTER COLUMN fire_sustain SET DEFAULT '0'::interval;
+    ALTER TABLE public.system_event_rule ALTER COLUMN clear_sustain SET DEFAULT '0'::interval;
+    ALTER TABLE public.system_event_rule ADD CONSTRAINT system_event_rule_fire_sustain_check CHECK (fire_sustain >= '0'::interval);
+    ALTER TABLE public.system_event_rule ADD CONSTRAINT system_event_rule_clear_sustain_check CHECK (clear_sustain >= '0'::interval);
+  END IF;
+END $$;
+
 -- The catalog columns.
 ALTER TABLE public.system_event_rule ADD COLUMN IF NOT EXISTS namespace text NOT NULL DEFAULT 'local';
 ALTER TABLE public.system_event_rule ADD COLUMN IF NOT EXISTS official boolean NOT NULL DEFAULT false;
@@ -162,6 +183,24 @@ ON CONFLICT DO NOTHING;
 -- rule with no standard cannot be held), its own reads to that standard. A
 -- rule that opens no alarm takes the least severe level and is disabled, so
 -- the restored NOT NULL holds and nothing starts paging.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'system_event_rule' AND column_name = 'fire_sustain') THEN
+    ALTER TABLE public.system_event_rule DROP CONSTRAINT IF EXISTS system_event_rule_fire_sustain_check;
+    ALTER TABLE public.system_event_rule DROP CONSTRAINT IF EXISTS system_event_rule_clear_sustain_check;
+    ALTER TABLE public.system_event_rule ALTER COLUMN fire_sustain DROP DEFAULT;
+    ALTER TABLE public.system_event_rule ALTER COLUMN clear_sustain DROP DEFAULT;
+    ALTER TABLE public.system_event_rule ALTER COLUMN fire_sustain TYPE integer USING ceil(extract(epoch from fire_sustain))::integer;
+    ALTER TABLE public.system_event_rule ALTER COLUMN clear_sustain TYPE integer USING ceil(extract(epoch from clear_sustain))::integer;
+    ALTER TABLE public.system_event_rule RENAME COLUMN fire_sustain TO fire_sustain_seconds;
+    ALTER TABLE public.system_event_rule RENAME COLUMN clear_sustain TO clear_sustain_seconds;
+    ALTER TABLE public.system_event_rule ALTER COLUMN fire_sustain_seconds SET DEFAULT 0;
+    ALTER TABLE public.system_event_rule ALTER COLUMN clear_sustain_seconds SET DEFAULT 0;
+    ALTER TABLE public.system_event_rule ADD CONSTRAINT system_event_rule_fire_sustain_seconds_check CHECK (fire_sustain_seconds >= 0);
+    ALTER TABLE public.system_event_rule ADD CONSTRAINT system_event_rule_clear_sustain_seconds_check CHECK (clear_sustain_seconds >= 0);
+  END IF;
+END $$;
 DROP TABLE IF EXISTS public.system_event_rule_firing;
 DROP TRIGGER IF EXISTS system_event_rule_local_name_free ON public.system_event_rule;
 DROP FUNCTION IF EXISTS public.system_event_rule_in_effect();

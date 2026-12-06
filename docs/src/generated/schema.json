@@ -5475,6 +5475,12 @@
       "nullable": true
      },
      {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
       "name": "created_at",
       "type": "timestamp with time zone",
       "nullable": false,
@@ -5746,11 +5752,6 @@
       "fk_target": "component_calc_rule.id"
      },
      {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
       "name": "component_id",
       "type": "uuid",
       "nullable": true,
@@ -5774,13 +5775,13 @@
     "checks": [
      {
       "name": "component_calc_rule_pending_owner_check",
-      "expr": "CHECK (((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)))"
+      "expr": "CHECK (((component_id IS NOT NULL) AND (system_id IS NULL)))"
      }
     ],
     "uniques": [
      {
       "name": "component_calc_rule_pending_key",
-      "definition": "CREATE UNIQUE INDEX component_calc_rule_pending_key ON public.component_calc_rule_pending USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_pending_key ON public.component_calc_rule_pending USING btree (rule_id, component_id, system_id) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -5792,11 +5793,6 @@
       "nullable": false,
       "fk": true,
       "fk_target": "component_calc_rule.id"
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
      },
      {
       "name": "component_id",
@@ -5885,13 +5881,13 @@
     "checks": [
      {
       "name": "component_calc_rule_state_owner_check",
-      "expr": "CHECK (((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)))"
+      "expr": "CHECK (((component_id IS NOT NULL) AND (system_id IS NULL)))"
      }
     ],
     "uniques": [
      {
       "name": "component_calc_rule_state_key",
-      "definition": "CREATE UNIQUE INDEX component_calc_rule_state_key ON public.component_calc_rule_state USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_state_key ON public.component_calc_rule_state USING btree (rule_id, component_id, system_id) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -8248,6 +8244,12 @@
       "nullable": true
      },
      {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
       "name": "created_at",
       "type": "timestamp with time zone",
       "nullable": false,
@@ -8519,11 +8521,6 @@
       "fk_target": "system_calc_rule.id"
      },
      {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
       "name": "component_id",
       "type": "uuid",
       "nullable": true,
@@ -8547,13 +8544,13 @@
     "checks": [
      {
       "name": "system_calc_rule_pending_owner_check",
-      "expr": "CHECK (((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL)))"
+      "expr": "CHECK (((system_id IS NOT NULL) AND (component_id IS NULL)))"
      }
     ],
     "uniques": [
      {
       "name": "system_calc_rule_pending_key",
-      "definition": "CREATE UNIQUE INDEX system_calc_rule_pending_key ON public.system_calc_rule_pending USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_pending_key ON public.system_calc_rule_pending USING btree (rule_id, component_id, system_id) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -8565,11 +8562,6 @@
       "nullable": false,
       "fk": true,
       "fk_target": "system_calc_rule.id"
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
      },
      {
       "name": "component_id",
@@ -8658,13 +8650,13 @@
     "checks": [
      {
       "name": "system_calc_rule_state_owner_check",
-      "expr": "CHECK (((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL)))"
+      "expr": "CHECK (((system_id IS NOT NULL) AND (component_id IS NULL)))"
      }
     ],
     "uniques": [
      {
       "name": "system_calc_rule_state_key",
-      "definition": "CREATE UNIQUE INDEX system_calc_rule_state_key ON public.system_calc_rule_state USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_state_key ON public.system_calc_rule_state USING btree (rule_id, component_id, system_id) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -8733,16 +8725,16 @@
       "nullable": true
      },
      {
-      "name": "fire_sustain_seconds",
-      "type": "integer",
+      "name": "fire_sustain",
+      "type": "interval",
       "nullable": false,
-      "default": "0"
+      "default": "'00:00:00'::interval"
      },
      {
-      "name": "clear_sustain_seconds",
-      "type": "integer",
+      "name": "clear_sustain",
+      "type": "interval",
       "nullable": false,
-      "default": "0"
+      "default": "'00:00:00'::interval"
      },
      {
       "name": "severity",
@@ -8814,12 +8806,12 @@
       "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "system_event_rule_clear_sustain_seconds_check",
-      "expr": "CHECK ((clear_sustain_seconds \u003e= 0))"
+      "name": "system_event_rule_clear_sustain_check",
+      "expr": "CHECK ((clear_sustain \u003e= '00:00:00'::interval))"
      },
      {
-      "name": "system_event_rule_fire_sustain_seconds_check",
-      "expr": "CHECK ((fire_sustain_seconds \u003e= 0))"
+      "name": "system_event_rule_fire_sustain_check",
+      "expr": "CHECK ((fire_sustain \u003e= '00:00:00'::interval))"
      },
      {
       "name": "system_event_rule_namespace_check",
@@ -8891,14 +8883,20 @@
       "nullable": true
      },
      {
-      "name": "fire_sustain_seconds",
-      "type": "integer",
+      "name": "fire_sustain",
+      "type": "interval",
       "nullable": true
      },
      {
-      "name": "clear_sustain_seconds",
-      "type": "integer",
+      "name": "clear_sustain",
+      "type": "interval",
       "nullable": true
+     },
+     {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      },
      {
       "name": "created_at",
@@ -8915,12 +8913,12 @@
     ],
     "checks": [
      {
-      "name": "system_event_rule_binding_clear_sustain_seconds_check",
-      "expr": "CHECK ((clear_sustain_seconds \u003e= 0))"
+      "name": "system_event_rule_binding_clear_sustain_check",
+      "expr": "CHECK ((clear_sustain \u003e= '00:00:00'::interval))"
      },
      {
-      "name": "system_event_rule_binding_fire_sustain_seconds_check",
-      "expr": "CHECK ((fire_sustain_seconds \u003e= 0))"
+      "name": "system_event_rule_binding_fire_sustain_check",
+      "expr": "CHECK ((fire_sustain \u003e= '00:00:00'::interval))"
      },
      {
       "name": "system_event_rule_binding_point_check",

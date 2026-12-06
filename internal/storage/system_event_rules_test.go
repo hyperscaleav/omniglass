@@ -123,27 +123,36 @@ func TestASystemEventRuleIsPreviewedAgainstASystem(t *testing.T) {
 		FireCriteria: sp(`slot.projection["video-input"] == "never"`)}, f.all); err != nil {
 		t.Fatal(err)
 	}
-	draft := &storage.SystemEventRuleDraft{FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear)}
-	pv, err := f.gw.PreviewSystemEventRule(f.ctx, "routing", "room-101", draft, f.all, f.all, f.all)
+	draft := storage.SystemEventRulePreviewSpec{Name: "routing", System: "room-101", FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear)}
+	set, err := f.gw.PreviewSystemEventRule(f.ctx, draft, f.all, f.all, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pv.Bound || len(pv.Fills) != 1 || pv.Fills[0].Would != "fire" {
+	if set.Rule != "routing" || len(set.Owners) != 1 || set.OwnersTotal != 1 || set.OwnersJudged != 1 {
+		t.Fatalf("preview at room-101 = %+v, want the one system", set)
+	}
+	pv := set.Owners[0]
+	if pv.System != "room-101" || pv.Bound || len(pv.Fills) != 1 || pv.Fills[0].Would != "fire" {
 		t.Fatalf("preview = %+v, want one unbound fill that would fire", pv)
 	}
 	b := pv.Fills[0]
 	if b.Slots[0].Slot != "control-system" || b.Slots[0].Instances["selected-source"]["out1"] != "hdmi1" || b.Slots[1].Values["video-input"] != "hdmi3" {
 		t.Fatalf("preview readings = %+v", b.Slots)
 	}
-	hidden, err := f.gw.PreviewSystemEventRule(f.ctx, "routing", "room-101", draft, f.all, scope.Set{}, f.all)
+	hidden, err := f.gw.PreviewSystemEventRule(f.ctx, draft, f.all, scope.Set{}, f.all)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := hidden.Fills[0].Slots[1]; s.Component != "" || s.Values != nil {
+	if s := hidden.Owners[0].Fills[0].Slots[1]; s.Component != "" || s.Values != nil {
 		t.Fatalf("a member outside component read reads %+v, want unnamed and its values withheld", s)
 	}
-	if _, err := f.gw.PreviewSystemEventRule(f.ctx, "routing", "room-101", draft, scope.Set{}, f.all, f.all); !errors.Is(err, storage.ErrSystemNotFound) {
+	if _, err := f.gw.PreviewSystemEventRule(f.ctx, draft, scope.Set{}, f.all, f.all); !errors.Is(err, storage.ErrSystemNotFound) {
 		t.Fatalf("a preview outside system read = %v, want not found", err)
+	}
+	// With no point it judges where the rule is bound: nowhere yet (#3329).
+	draft.System = ""
+	if nowhere, err := f.gw.PreviewSystemEventRule(f.ctx, draft, f.all, f.all, f.all); err != nil || nowhere.OwnersTotal != 0 {
+		t.Fatalf("an unbound rule's preview by its bindings = %+v (%v), want no system", nowhere, err)
 	}
 	// Nothing was raised.
 	if rep := f.healthReport(t, f.all); len(rep.Alarms) != 0 {
@@ -171,7 +180,7 @@ func TestARuleBrokenByASlotWithdrawalCanBeDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || !strings.Contains(got[0].Rule.CompileError, "control-system") {
+	if len(got) != 1 || got[0].Rule.CriteriaError == nil || !strings.Contains(got[0].Rule.CriteriaError.Message, "control-system") {
 		t.Fatalf("a broken rule reads %+v, want a compile error naming the withdrawn slot", got)
 	}
 	off := false

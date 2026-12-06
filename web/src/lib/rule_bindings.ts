@@ -39,7 +39,7 @@ export type RuleKind = "component-event" | "system-event" | "component-calc" | "
 export type EntityKind = "product" | "component" | "standard" | "system";
 export type PointKind = EntityKind | "transport";
 export type FieldKey = "enabled" | "severity" | "fire_criteria" | "fire_sustain" | "clear_criteria" | "clear_sustain" | "reduce";
-export type FieldControl = "toggle" | "severity" | "expression" | "duration" | "seconds";
+export type FieldControl = "toggle" | "severity" | "expression" | "duration";
 export type FieldSpec = { key: FieldKey; label: string; control: FieldControl };
 export type FieldSource = { from: string; bindingId?: string };
 
@@ -55,17 +55,19 @@ export type KindConfig = {
   page?: DrawerKind;
   // What a rule of the kind reads or writes, as the row says it.
   subjectVerb: "reads" | "writes";
-  // An expression's wire shape: {expr} (an empty object to inherit), or bare text.
-  exprObject: boolean;
 };
 
-const EVENT_FIELDS = (sustain: FieldControl): FieldSpec[] => [
+// Every kind speaks one wire shape (#3329): an expression is {expr} (an
+// empty object inherits on a binding) and a sustain a Go duration (null
+// inherits), so the two event kinds share their fields, and the calc kinds
+// theirs.
+const EVENT_FIELDS: FieldSpec[] = [
   { key: "enabled", label: "Enabled", control: "toggle" },
   { key: "severity", label: "Severity", control: "severity" },
   { key: "fire_criteria", label: "Fires when", control: "expression" },
-  { key: "fire_sustain", label: "Fire after", control: sustain },
+  { key: "fire_sustain", label: "Fire after", control: "duration" },
   { key: "clear_criteria", label: "Clears when", control: "expression" },
-  { key: "clear_sustain", label: "Clear after", control: sustain },
+  { key: "clear_sustain", label: "Clear after", control: "duration" },
 ];
 const CALC_FIELDS: FieldSpec[] = [
   { key: "enabled", label: "Enabled", control: "toggle" },
@@ -73,10 +75,10 @@ const CALC_FIELDS: FieldSpec[] = [
 ];
 
 export const KINDS: Record<RuleKind, KindConfig> = {
-  "component-event": { noun: "event rule", title: "Event rules", points: ["product", "component", "transport"], fields: EVENT_FIELDS("duration"), page: "event_rule", subjectVerb: "reads", exprObject: true },
-  "component-calc": { noun: "calc rule", title: "Calc rules", points: ["product", "component"], fields: CALC_FIELDS, page: "calc_rule", subjectVerb: "writes", exprObject: true },
-  "system-event": { noun: "system event rule", title: "Event rules", points: ["standard", "system"], fields: EVENT_FIELDS("seconds"), subjectVerb: "reads", exprObject: false },
-  "system-calc": { noun: "system calc rule", title: "Calc rules", points: ["standard", "system"], fields: CALC_FIELDS, page: "system_calc_rule", subjectVerb: "writes", exprObject: true },
+  "component-event": { noun: "event rule", title: "Event rules", points: ["product", "component", "transport"], fields: EVENT_FIELDS, page: "event_rule", subjectVerb: "reads" },
+  "component-calc": { noun: "calc rule", title: "Calc rules", points: ["product", "component"], fields: CALC_FIELDS, page: "calc_rule", subjectVerb: "writes" },
+  "system-event": { noun: "system event rule", title: "Event rules", points: ["standard", "system"], fields: EVENT_FIELDS, page: "system_event_rule", subjectVerb: "reads" },
+  "system-calc": { noun: "system calc rule", title: "Calc rules", points: ["standard", "system"], fields: CALC_FIELDS, page: "system_calc_rule", subjectVerb: "writes" },
 };
 
 export type EntityConfig = {
@@ -185,22 +187,18 @@ export function normalizeEffective(kind: RuleKind, body: EffectiveEventRuleBody 
     kind, rule: body.rule, namespace: body.rule_namespace, enabled: body.enabled, boundVia: body.bound_via ?? [], from: sources(body.fields, keys),
     hereId: body.here_binding_id || undefined, hereOfficial: !!body.here_binding_official, raw: body,
   };
-  if (kind === "component-event") {
-    const b = body as EffectiveEventRuleBody;
-    return {
-      ...base, severity: b.severity, subject: b.sample_key, problem: b.criteria_error?.message,
-      values: { enabled: String(b.enabled), severity: b.severity ?? "", fire_criteria: b.fire_criteria.expr, fire_sustain: b.fire_sustain, clear_criteria: b.clear_criteria?.expr ?? "", clear_sustain: b.clear_sustain },
-    };
+  if (kind === "component-calc" || kind === "system-calc") {
+    const b = body as EffectiveCalcRuleBody;
+    return { ...base, subject: b.output_key, problem: b.calc_error?.message, values: { enabled: String(b.enabled), reduce: b.reduce.expr } };
   }
-  if (kind === "system-event") {
-    const b = body as EffectiveSystemEventRuleBody;
-    return {
-      ...base, label: b.label, severity: b.severity, subject: (b.reads ?? []).map((r) => `${r.slot}.${r.key}`).join(", "), problem: b.compile_error,
-      values: { enabled: String(b.enabled), severity: b.severity ?? "", fire_criteria: b.fire_criteria, fire_sustain: String(b.fire_sustain_seconds), clear_criteria: b.clear_criteria ?? "", clear_sustain: String(b.clear_sustain_seconds) },
-    };
-  }
-  const b = body as EffectiveCalcRuleBody;
-  return { ...base, subject: b.output_key, problem: b.calc_error?.message, values: { enabled: String(b.enabled), reduce: b.reduce.expr } };
+  // Both event kinds: one shape, differing only in what they read (a
+  // component rule its sample key, a system rule the keys on its slots).
+  const b = body as EffectiveEventRuleBody | EffectiveSystemEventRuleBody;
+  const subject = "sample_key" in b ? b.sample_key : (b.reads ?? []).map((r) => `${r.slot}.${r.key}`).join(", ");
+  return {
+    ...base, label: "label" in b ? b.label : undefined, severity: b.severity, subject, problem: b.criteria_error?.message,
+    values: { enabled: String(b.enabled), severity: b.severity ?? "", fire_criteria: b.fire_criteria.expr, fire_sustain: b.fire_sustain, clear_criteria: b.clear_criteria?.expr ?? "", clear_sustain: b.clear_sustain },
+  };
 }
 
 type AnyBindingRow = EventBindingViewRow | SystemBindingViewRow | CalcBindingViewRow;
@@ -214,18 +212,17 @@ export function normalizeBinding(row: AnyBindingRow): RuleBinding {
   const ov = body.overrides as Record<string, unknown>;
   if (ov.enabled !== undefined && ov.enabled !== null) o.enabled = String(ov.enabled);
   if (typeof ov.severity === "string") o.severity = ov.severity;
-  const expr = (v: unknown) => (typeof v === "string" ? v : (v as { expr?: string } | undefined)?.expr);
   for (const k of ["fire_criteria", "clear_criteria", "reduce"] as const) {
-    const v = expr(ov[k]);
+    const v = (ov[k] as { expr?: string } | undefined)?.expr;
     if (v !== undefined) o[k] = v;
   }
   for (const k of ["fire_sustain", "clear_sustain"] as const) {
-    const v = ov[k] ?? ov[`${k}_seconds`];
-    if (v !== undefined && v !== null && v !== "") o[k] = String(v);
+    const v = ov[k];
+    if (typeof v === "string" && v !== "") o[k] = v;
   }
   return {
     id: body.id, address: body.address, point: body.point as PointKind, pointId: body.point_id || undefined, name: body.point_name,
-    official: "official" in body ? !!body.official : false, overrides: o, actions: row.actions ?? [],
+    official: body.official, overrides: o, actions: row.actions ?? [],
   };
 }
 
@@ -269,16 +266,15 @@ export const transportOf = (via: string[]): string | undefined => via.find((v) =
 
 export const controlOf = (kind: RuleKind, key: FieldKey): FieldControl | undefined => KINDS[kind].fields.find((f) => f.key === key)?.control;
 
-// sustainText is a sustain as an operator reads it, by its control: a
-// duration as written, whole seconds with an s, nothing at all "at once".
-export function sustainText(control: FieldControl | undefined, v: string): string {
-  if (v === "0" || v === "0s") return "at once";
-  return control === "seconds" ? `${v}s` : v;
+// sustainText is a sustain as an operator reads it: a duration as written,
+// nothing at all "at once".
+export function sustainText(v: string): string {
+  return v === "0" || v === "0s" ? "at once" : v;
 }
 
 // bindingWords summarizes what a binding overrides, in a line.
-export function bindingWords(kind: RuleKind, o: Partial<Record<FieldKey, string>>): string {
-  const sustain = (k: FieldKey) => sustainText(controlOf(kind, k), o[k]!);
+export function bindingWords(o: Partial<Record<FieldKey, string>>): string {
+  const sustain = (k: FieldKey) => sustainText(o[k]!);
   const parts: string[] = [];
   if (o.enabled === "false") parts.push("disabled here");
   if (o.enabled === "true") parts.push("enabled here");
@@ -295,6 +291,9 @@ export function bindingWords(kind: RuleKind, o: Partial<Record<FieldKey, string>
 
 const GO_DURATION = /^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/;
 
+// isDuration says whether text is a Go duration a sustain takes ("0" too).
+export const isDuration = (t: string): boolean => t === "0" || GO_DURATION.test(t);
+
 // overrideError checks an override's text before it is written: a sentence, or
 // undefined when it may be sent.
 export function overrideError(kind: RuleKind, key: FieldKey, text: string): string | undefined {
@@ -302,8 +301,7 @@ export function overrideError(kind: RuleKind, key: FieldKey, text: string): stri
   const control = controlOf(kind, key);
   if (control === "expression" && !t) return "Write an expression, or inherit the rule's.";
   if (control === "severity" && !t) return "Pick a level, or inherit the rule's.";
-  if (control === "duration" && !(t === "0" || GO_DURATION.test(t))) return "A duration, e.g. 30s or 5m.";
-  if (control === "seconds" && !/^\d+$/.test(t)) return "A whole number of seconds, 0 or more.";
+  if (control === "duration" && !isDuration(t)) return "A duration, e.g. 30s or 5m.";
   return undefined;
 }
 
@@ -313,18 +311,14 @@ export function overrideBody(kind: RuleKind, key: FieldKey, text: string): Recor
   const control = controlOf(kind, key);
   if (control === "toggle") return { [key]: t === "true" };
   if (control === "severity") return { [key]: t };
-  if (control === "expression") return { [key]: KINDS[kind].exprObject ? { expr: t } : t };
-  if (control === "seconds") return { [`${key}_seconds`]: Number(t) };
+  if (control === "expression") return { [key]: { expr: t } };
   return { [key]: t === "0" ? "0s" : t };
 }
 
-// clearBody is the write that returns one field to inheriting: null, or an
-// empty object where the field is an expression object.
+// clearBody is the write that returns one field to inheriting: an empty
+// object for an expression, null for anything else.
 export function clearBody(kind: RuleKind, key: FieldKey): Record<string, unknown> {
-  const control = controlOf(kind, key);
-  if (control === "expression" && KINDS[kind].exprObject) return { [key]: {} };
-  if (control === "seconds") return { [`${key}_seconds`]: null };
-  return { [key]: null };
+  return controlOf(kind, key) === "expression" ? { [key]: {} } : { [key]: null };
 }
 
 // bindBody is a create's body: the point it binds, by uuid (a transport by

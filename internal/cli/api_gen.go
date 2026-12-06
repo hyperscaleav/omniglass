@@ -1416,7 +1416,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a calc rule",
-						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
 						Example: "  omniglass calc-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -1616,13 +1616,11 @@ func generatedCommands() []*cobra.Command {
 				var fOutputKey string
 				var fProduct string
 				var fReduce string
-				var fStandard string
-				var fSystem string
 				cmd := &cobra.Command{
 					Use:     "preview",
 					Short:   "Preview a calc rule",
-					Long:    "Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.",
-					Example: "  omniglass calc-rule preview --inputs <json> --output-key output_key --reduce <json>",
+					Long:    "Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.",
+					Example: "  omniglass calc-rule preview",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/calc-rules:preview")
@@ -1645,26 +1643,15 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("reduce") {
 							body["reduce"] = jsonOrString(fReduce)
 						}
-						if cmd.Flags().Changed("standard") {
-							body["standard"] = fStandard
-						}
-						if cmd.Flags().Changed("system") {
-							body["system"] = fSystem
-						}
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fComponent, "component", "", "A component rule: compute on this component, by name")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses")
-				_ = cmd.MarkFlagRequired("inputs")
-				cmd.Flags().StringVar(&fName, "name", "", "A saved rule's name, to preview an edit of it (computed where its bindings reach, unless a point is given); absent for a new rule")
-				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule would write")
-				_ = cmd.MarkFlagRequired("output-key")
-				cmd.Flags().StringVar(&fProduct, "product", "", "A component rule: compute on the components of this product, by name or uuid")
-				cmd.Flags().StringVar(&fReduce, "reduce", "", "An expression over the inputs by alias")
-				_ = cmd.MarkFlagRequired("reduce")
-				cmd.Flags().StringVar(&fStandard, "standard", "", "A system rule: compute on the systems built to this standard, by name or uuid")
-				cmd.Flags().StringVar(&fSystem, "system", "", "A system rule: compute on this system, by name")
+				cmd.Flags().StringVar(&fComponent, "component", "", "Compute on this component, by name")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule")
+				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule")
+				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule would write; required for a new rule")
+				cmd.Flags().StringVar(&fProduct, "product", "", "Compute on the components of this product, by name or uuid")
+				cmd.Flags().StringVar(&fReduce, "reduce", "", "An expression over the inputs by alias; required for a new rule")
 				return cmd
 			}()
 			return cmd
@@ -4844,15 +4831,17 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fClearCriteria string
 				var fClearSustain string
+				var fComponent string
 				var fFireCriteria string
 				var fFireSustain string
+				var fName string
+				var fProduct string
 				var fSampleKey string
-				var fSelector string
 				cmd := &cobra.Command{
 					Use:     "preview",
 					Short:   "Preview an event rule",
-					Long:    "Judges a candidate rule (sample key, selector, criteria) without writing anything, as the ingest would have with no sustains (the answer says they are ignored): over each series it selects on components the caller may read, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing). Answers the edges it would have written and the series it would hold in force now. Its reads are index probes per series, capped at row_cap window samples taken a whole series at a time: series_judged of series_total, and truncated when the cap stopped it. A selector naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.",
-					Example: "  omniglass event-rule preview --fire-criteria <json> --sample-key sample_key",
+					Long:    "Judges a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is judged at the point given (product, component), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are judged, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.",
+					Example: "  omniglass event-rule preview",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/event-rules:preview")
@@ -4863,29 +4852,35 @@ func generatedCommands() []*cobra.Command {
 						if cmd.Flags().Changed("clear-sustain") {
 							body["clear_sustain"] = fClearSustain
 						}
+						if cmd.Flags().Changed("component") {
+							body["component"] = fComponent
+						}
 						if cmd.Flags().Changed("fire-criteria") {
 							body["fire_criteria"] = jsonOrString(fFireCriteria)
 						}
 						if cmd.Flags().Changed("fire-sustain") {
 							body["fire_sustain"] = fFireSustain
 						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("product") {
+							body["product"] = fProduct
+						}
 						if cmd.Flags().Changed("sample-key") {
 							body["sample_key"] = fSampleKey
-						}
-						if cmd.Flags().Changed("selector") {
-							body["selector"] = jsonOrString(fSelector)
 						}
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "The criteria it clears on; absent, the negation of fire_criteria")
+				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria")
 				cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "Accepted and ignored, like fire_sustain")
-				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "The criteria it fires on: {expr}, or the short form {op, value}")
-				_ = cmd.MarkFlagRequired("fire-criteria")
+				cmd.Flags().StringVar(&fComponent, "component", "", "Judge it on this component, by name")
+				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule")
 				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone")
-				cmd.Flags().StringVar(&fSampleKey, "sample-key", "", "The property or metric the candidate rule reads")
-				_ = cmd.MarkFlagRequired("sample-key")
-				cmd.Flags().StringVar(&fSelector, "selector", "", "The components the preview judges it on; absent or empty, every component. A rule's own reach is its bindings, never this")
+				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name or uuid: judged where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule")
+				cmd.Flags().StringVar(&fProduct, "product", "", "Judge it on the components of this product, by name or uuid")
+				cmd.Flags().StringVar(&fSampleKey, "sample-key", "", "The property or metric the candidate reads; required for a new rule")
 				return cmd
 			}()
 			return cmd
@@ -8111,7 +8106,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "Find locations, systems, components and catalog entries by name",
-					Long:    "The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.",
+					Long:    "The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules of both tiers (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.",
 					Example: "  omniglass search list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -10724,7 +10719,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a system calc rule",
-						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
 						Example: "  omniglass system-calc-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10918,26 +10913,21 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
-				var fComponent string
 				var fInputs string
 				var fName string
 				var fOutputKey string
-				var fProduct string
 				var fReduce string
 				var fStandard string
 				var fSystem string
 				cmd := &cobra.Command{
 					Use:     "preview",
 					Short:   "Preview a system calc rule",
-					Long:    "Computes a candidate system calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each system the caller may read that it would compute on: those a standard or system given in the body reaches, else those a saved rule's bindings reach (name), else every system. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.",
-					Example: "  omniglass system-calc-rule preview --inputs <json> --output-key output_key --reduce <json>",
+					Long:    "Computes a candidate system calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each system the caller may read that it would compute on: those a standard or system given in the body reaches, else those a saved rule's bindings reach (name), else every system; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.",
+					Example: "  omniglass system-calc-rule preview",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
 						path := fmt.Sprintf("/api/v1/system-calc-rules:preview")
 						body := map[string]any{}
-						if cmd.Flags().Changed("component") {
-							body["component"] = fComponent
-						}
 						if cmd.Flags().Changed("inputs") {
 							body["inputs"] = jsonOrString(fInputs)
 						}
@@ -10946,9 +10936,6 @@ func generatedCommands() []*cobra.Command {
 						}
 						if cmd.Flags().Changed("output-key") {
 							body["output_key"] = fOutputKey
-						}
-						if cmd.Flags().Changed("product") {
-							body["product"] = fProduct
 						}
 						if cmd.Flags().Changed("reduce") {
 							body["reduce"] = jsonOrString(fReduce)
@@ -10962,17 +10949,12 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fComponent, "component", "", "A component rule: compute on this component, by name")
-				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses")
-				_ = cmd.MarkFlagRequired("inputs")
-				cmd.Flags().StringVar(&fName, "name", "", "A saved rule's name, to preview an edit of it (computed where its bindings reach, unless a point is given); absent for a new rule")
-				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule would write")
-				_ = cmd.MarkFlagRequired("output-key")
-				cmd.Flags().StringVar(&fProduct, "product", "", "A component rule: compute on the components of this product, by name or uuid")
-				cmd.Flags().StringVar(&fReduce, "reduce", "", "An expression over the inputs by alias")
-				_ = cmd.MarkFlagRequired("reduce")
-				cmd.Flags().StringVar(&fStandard, "standard", "", "A system rule: compute on the systems built to this standard, by name or uuid")
-				cmd.Flags().StringVar(&fSystem, "system", "", "A system rule: compute on this system, by name")
+				cmd.Flags().StringVar(&fInputs, "inputs", "", "The keys the rule reads, each by a unique alias its reduce uses; required for a new rule")
+				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule")
+				cmd.Flags().StringVar(&fOutputKey, "output-key", "", "The property or metric the rule would write; required for a new rule")
+				cmd.Flags().StringVar(&fReduce, "reduce", "", "An expression over the inputs by alias; required for a new rule")
+				cmd.Flags().StringVar(&fStandard, "standard", "", "Compute on the systems built to this standard, by name or uuid")
+				cmd.Flags().StringVar(&fSystem, "system", "", "Compute on this system, by name")
 				return cmd
 			}()
 			return cmd
@@ -11109,10 +11091,10 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					var fClearCriteria string
-					var fClearSustainSeconds int
+					var fClearSustain string
 					var fEnabled bool
 					var fFireCriteria string
-					var fFireSustainSeconds int
+					var fFireSustain string
 					var fSeverity string
 					var fStandard string
 					var fSystem string
@@ -11130,19 +11112,19 @@ func generatedCommands() []*cobra.Command {
 							path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s/bindings", ns0, key0)
 							body := map[string]any{}
 							if cmd.Flags().Changed("clear-criteria") {
-								body["clear_criteria"] = fClearCriteria
+								body["clear_criteria"] = jsonOrString(fClearCriteria)
 							}
-							if cmd.Flags().Changed("clear-sustain-seconds") {
-								body["clear_sustain_seconds"] = fClearSustainSeconds
+							if cmd.Flags().Changed("clear-sustain") {
+								body["clear_sustain"] = fClearSustain
 							}
 							if cmd.Flags().Changed("enabled") {
 								body["enabled"] = fEnabled
 							}
 							if cmd.Flags().Changed("fire-criteria") {
-								body["fire_criteria"] = fFireCriteria
+								body["fire_criteria"] = jsonOrString(fFireCriteria)
 							}
-							if cmd.Flags().Changed("fire-sustain-seconds") {
-								body["fire_sustain_seconds"] = fFireSustainSeconds
+							if cmd.Flags().Changed("fire-sustain") {
+								body["fire_sustain"] = fFireSustain
 							}
 							if cmd.Flags().Changed("severity") {
 								body["severity"] = fSeverity
@@ -11156,11 +11138,11 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "POST", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Override the clear criteria here")
-					cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "Override the clear sustain here, in seconds")
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Override the clear criteria here, {expr}")
+					cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "Override the clear sustain here, a Go duration")
 					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Override whether the rule evaluates here")
-					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Override the fire criteria here")
-					cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "Override the fire sustain here, in seconds")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Override the fire criteria here, {expr}")
+					cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "Override the fire sustain here, a Go duration")
 					cmd.Flags().StringVar(&fSeverity, "severity", "", "Override the severity level the system's alarm opens at here, by name")
 					cmd.Flags().StringVar(&fStandard, "standard", "", "Bind every system built to this standard, by name or uuid; give exactly one of standard and system")
 					cmd.Flags().StringVar(&fSystem, "system", "", "Bind this system, by name")
@@ -11173,7 +11155,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a system event rule",
-						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
 						Example: "  omniglass system-event-rule binding delete no-picture-main-display standard:meeting-room",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11213,10 +11195,10 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					var fClearCriteria string
-					var fClearSustainSeconds string
+					var fClearSustain string
 					var fEnabled string
 					var fFireCriteria string
-					var fFireSustainSeconds string
+					var fFireSustain string
 					var fSeverity string
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
@@ -11232,19 +11214,19 @@ func generatedCommands() []*cobra.Command {
 							path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s/bindings/%s", ns0, key0, pathSegment(args[1]))
 							body := map[string]any{}
 							if cmd.Flags().Changed("clear-criteria") {
-								body["clear_criteria"] = fClearCriteria
+								body["clear_criteria"] = jsonOrString(fClearCriteria)
 							}
-							if cmd.Flags().Changed("clear-sustain-seconds") {
-								body["clear_sustain_seconds"] = jsonOrString(fClearSustainSeconds)
+							if cmd.Flags().Changed("clear-sustain") {
+								body["clear_sustain"] = fClearSustain
 							}
 							if cmd.Flags().Changed("enabled") {
 								body["enabled"] = jsonOrString(fEnabled)
 							}
 							if cmd.Flags().Changed("fire-criteria") {
-								body["fire_criteria"] = fFireCriteria
+								body["fire_criteria"] = jsonOrString(fFireCriteria)
 							}
-							if cmd.Flags().Changed("fire-sustain-seconds") {
-								body["fire_sustain_seconds"] = jsonOrString(fFireSustainSeconds)
+							if cmd.Flags().Changed("fire-sustain") {
+								body["fire_sustain"] = fFireSustain
 							}
 							if cmd.Flags().Changed("severity") {
 								body["severity"] = fSeverity
@@ -11252,11 +11234,11 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PATCH", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "The clear criteria here; null inherits again")
-					cmd.Flags().StringVar(&fClearSustainSeconds, "clear-sustain-seconds", "", "The clear sustain here, in seconds; null inherits again")
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "The clear criteria here, {expr}; an empty object {} inherits again")
+					cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "The clear sustain here, a Go duration; null inherits again")
 					cmd.Flags().StringVar(&fEnabled, "enabled", "", "Whether the rule evaluates here; null inherits again")
-					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "The fire criteria here; null inherits again")
-					cmd.Flags().StringVar(&fFireSustainSeconds, "fire-sustain-seconds", "", "The fire sustain here, in seconds; null inherits again")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "The fire criteria here, {expr}; an empty object {} inherits again")
+					cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "The fire sustain here, a Go duration; null inherits again")
 					cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at here, by name; null inherits again")
 					return cmd
 				}()
@@ -11268,13 +11250,13 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fClearCriteria string
 				var fClearEventType string
-				var fClearSustainSeconds int
+				var fClearSustain string
 				var fDescription string
 				var fEnabled bool
 				var fExplains string
 				var fFireCriteria string
 				var fFireEventType string
-				var fFireSustainSeconds int
+				var fFireSustain string
 				var fLabel string
 				var fMessage string
 				var fName string
@@ -11291,13 +11273,13 @@ func generatedCommands() []*cobra.Command {
 						path := fmt.Sprintf("/api/v1/system-event-rules")
 						body := map[string]any{}
 						if cmd.Flags().Changed("clear-criteria") {
-							body["clear_criteria"] = fClearCriteria
+							body["clear_criteria"] = jsonOrString(fClearCriteria)
 						}
 						if cmd.Flags().Changed("clear-event-type") {
 							body["clear_event_type"] = fClearEventType
 						}
-						if cmd.Flags().Changed("clear-sustain-seconds") {
-							body["clear_sustain_seconds"] = fClearSustainSeconds
+						if cmd.Flags().Changed("clear-sustain") {
+							body["clear_sustain"] = fClearSustain
 						}
 						if cmd.Flags().Changed("description") {
 							body["description"] = fDescription
@@ -11309,13 +11291,13 @@ func generatedCommands() []*cobra.Command {
 							body["explains"] = jsonOrString(fExplains)
 						}
 						if cmd.Flags().Changed("fire-criteria") {
-							body["fire_criteria"] = fFireCriteria
+							body["fire_criteria"] = jsonOrString(fFireCriteria)
 						}
 						if cmd.Flags().Changed("fire-event-type") {
 							body["fire_event_type"] = fFireEventType
 						}
-						if cmd.Flags().Changed("fire-sustain-seconds") {
-							body["fire_sustain_seconds"] = fFireSustainSeconds
+						if cmd.Flags().Changed("fire-sustain") {
+							body["fire_sustain"] = fFireSustain
 						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
@@ -11338,15 +11320,15 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
+				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears, {expr}; absent on create clears on the negation of fire")
 				cmd.Flags().StringVar(&fClearEventType, "clear-event-type", "", "The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none")
-				cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the rule clears; 0 on create")
+				cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "How long clear must hold before the rule clears, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
 				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
-				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
+				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
 				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
-				cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the rule fires; 0 on create")
+				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
 				cmd.Flags().StringVar(&fMessage, "message", "", "The message its events and alarm carry")
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab)")
@@ -11421,25 +11403,29 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fClearCriteria string
 				var fFireCriteria string
+				var fName string
+				var fStandard string
 				var fSystem string
 				cmd := &cobra.Command{
-					Use:     "preview <name>",
-					Short:   "Preview a system event rule against a system",
-					Long:    "Evaluates the rule against a system as it reads now, writing nothing: the rule as the bindings reaching the system make it (its own fields when none does), or unsaved draft criteria in its place, compiled against the system's standard. For each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and built to a standard (else a 422); a member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by rule:read.",
-					Example: "  omniglass system-event-rule preview no-picture-main-display --system system",
-					Args:    pathArgs(1),
+					Use:     "preview",
+					Short:   "Preview a system event rule",
+					Long:    "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is judged at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are judged, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
+					Example: "  omniglass system-event-rule preview",
+					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
-						ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
-						if err != nil {
-							return err
-						}
-						path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s:preview", ns0, key0)
+						path := fmt.Sprintf("/api/v1/system-event-rules:preview")
 						body := map[string]any{}
 						if cmd.Flags().Changed("clear-criteria") {
-							body["clear_criteria"] = fClearCriteria
+							body["clear_criteria"] = jsonOrString(fClearCriteria)
 						}
 						if cmd.Flags().Changed("fire-criteria") {
-							body["fire_criteria"] = fFireCriteria
+							body["fire_criteria"] = jsonOrString(fFireCriteria)
+						}
+						if cmd.Flags().Changed("name") {
+							body["name"] = fName
+						}
+						if cmd.Flags().Changed("standard") {
+							body["standard"] = fStandard
 						}
 						if cmd.Flags().Changed("system") {
 							body["system"] = fSystem
@@ -11447,10 +11433,11 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Draft clear criteria, previewed unsaved")
-				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Draft fire criteria, previewed unsaved in place of those in force on the system")
-				cmd.Flags().StringVar(&fSystem, "system", "", "The system to evaluate against, by name or dotted address; it must be built to a standard")
-				_ = cmd.MarkFlagRequired("system")
+				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Draft clear criteria, {expr}, previewed unsaved")
+				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule")
+				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: judged where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule")
+				cmd.Flags().StringVar(&fStandard, "standard", "", "Judge it on the systems built to this standard, by name or uuid")
+				cmd.Flags().StringVar(&fSystem, "system", "", "Judge it on this system, by name or dotted address; it must be built to a standard")
 				return cmd
 			}()
 			return cmd
@@ -11459,13 +11446,14 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fClearCriteria string
 				var fClearEventType string
-				var fClearSustainSeconds int
+				var fClearNegates bool
+				var fClearSustain string
 				var fDescription string
 				var fEnabled bool
 				var fExplains string
 				var fFireCriteria string
 				var fFireEventType string
-				var fFireSustainSeconds int
+				var fFireSustain string
 				var fLabel string
 				var fMessage string
 				var fSeverity string
@@ -11483,13 +11471,16 @@ func generatedCommands() []*cobra.Command {
 						path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s", ns0, key0)
 						body := map[string]any{}
 						if cmd.Flags().Changed("clear-criteria") {
-							body["clear_criteria"] = fClearCriteria
+							body["clear_criteria"] = jsonOrString(fClearCriteria)
 						}
 						if cmd.Flags().Changed("clear-event-type") {
 							body["clear_event_type"] = fClearEventType
 						}
-						if cmd.Flags().Changed("clear-sustain-seconds") {
-							body["clear_sustain_seconds"] = fClearSustainSeconds
+						if cmd.Flags().Changed("clear-negates") {
+							body["clear_negates"] = fClearNegates
+						}
+						if cmd.Flags().Changed("clear-sustain") {
+							body["clear_sustain"] = fClearSustain
 						}
 						if cmd.Flags().Changed("description") {
 							body["description"] = fDescription
@@ -11501,13 +11492,13 @@ func generatedCommands() []*cobra.Command {
 							body["explains"] = jsonOrString(fExplains)
 						}
 						if cmd.Flags().Changed("fire-criteria") {
-							body["fire_criteria"] = fFireCriteria
+							body["fire_criteria"] = jsonOrString(fFireCriteria)
 						}
 						if cmd.Flags().Changed("fire-event-type") {
 							body["fire_event_type"] = fFireEventType
 						}
-						if cmd.Flags().Changed("fire-sustain-seconds") {
-							body["fire_sustain_seconds"] = fFireSustainSeconds
+						if cmd.Flags().Changed("fire-sustain") {
+							body["fire_sustain"] = fFireSustain
 						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
@@ -11521,15 +11512,16 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
+				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears, {expr}; absent on create clears on the negation of fire")
 				cmd.Flags().StringVar(&fClearEventType, "clear-event-type", "", "The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none")
-				cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the rule clears; 0 on create")
+				cmd.Flags().BoolVar(&fClearNegates, "clear-negates", false, "Drop the clear criteria, so the rule clears on the negation of its fire criteria")
+				cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "How long clear must hold before the rule clears, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
 				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
-				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
+				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
 				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
-				cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the rule fires; 0 on create")
+				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
 				cmd.Flags().StringVar(&fMessage, "message", "", "The message its events and alarm carry")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")

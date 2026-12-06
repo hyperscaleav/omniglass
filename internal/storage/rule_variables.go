@@ -433,11 +433,11 @@ func markCalcVariableReaders(ctx context.Context, tx pgx.Tx, name, comps string,
 		if t.kind == rules.OwnerSystem {
 			alias, where, args = "s", systems, sysArgs
 		}
-		if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, owner_kind, `+t.ownerCol+`)
-			select distinct r.id, '`+t.kind+`', `+alias+`.id from `+t.rule+` r, `+string(t.ownerTable)+` `+alias+`
+		if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+`)
+			select distinct r.id, `+alias+`.id from `+t.rule+` r, `+string(t.ownerTable)+` `+alias+`
 			where r.enabled and r.id in (select rule_id from `+t.varRead+` where $1 = '' or variable_name = $1)
 			  and `+where+` and `+t.boundSQL("r.id", alias)+`
-			order by 1, 3
+			order by 1, 2
 			on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`,
 			append([]any{name}, args...)...); err != nil {
 			return fmt.Errorf("storage: mark calc rules reading variable %s: %w", name, err)

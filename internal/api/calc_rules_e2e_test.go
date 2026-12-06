@@ -16,10 +16,9 @@ import (
 )
 
 type calcRuleBody struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	OwnerKind string `json:"owner_kind"`
-	Inputs    []struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Inputs []struct {
 		Alias string `json:"alias"`
 		Key   string `json:"key"`
 		KeyID string `json:"key_id"`
@@ -89,6 +88,18 @@ func TestCalcRuleAPI(t *testing.T) {
 	}
 	// A new rule is bound nowhere: it computes nothing until a binding says where.
 	c.do(ownerTok, http.MethodPost, "/calc-rules/local/temp-mean/bindings", map[string]any{"product": "calc-dev"}, http.StatusCreated)
+	// The tier is the catalog's route, never a field (#3329): neither the rule,
+	// its state nor its preview names an owner_kind.
+	for what, raw := range map[string][]byte{
+		"rule":  c.do(ownerTok, http.MethodGet, "/calc-rules/local/temp-mean", nil, http.StatusOK),
+		"state": c.do(ownerTok, http.MethodGet, "/calc-rules/local/temp-mean/state", nil, http.StatusOK),
+		"preview": c.do(ownerTok, http.MethodPost, "/calc-rules:preview", map[string]any{"name": "temp-mean", "inputs": rule["inputs"],
+			"reduce": rule["reduce"], "output_key": "avg-temp"}, http.StatusOK),
+	} {
+		if strings.Contains(string(raw), `"owner_kind"`) {
+			t.Errorf("the calc rule's %s names an owner_kind: %s", what, raw)
+		}
+	}
 	// The metric it writes names it (#1019), on the get and the list.
 	var mt struct {
 		WrittenBy *struct {
