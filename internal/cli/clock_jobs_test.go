@@ -12,7 +12,7 @@ import (
 // (#3268): the heartbeat and the single sign-on re-check are registered as
 // clock jobs, not started as goroutines of each server.
 func TestTheServerHandsItsSingletonLoopsToTheClock(t *testing.T) {
-	jobs := clockJobs(nil, nil, "", "omniglass-a", "v1", notifier.New(nil, egress.Options{}))(nil)
+	jobs := clockJobs(nil, nil, "omniglass-a", "v1", notifier.New(nil, egress.Options{}))(nil)
 	var names []string
 	for _, j := range jobs {
 		names = append(names, j.Name)

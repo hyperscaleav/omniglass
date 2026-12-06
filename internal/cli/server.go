@@ -368,7 +368,7 @@ func startBus(c config.Config, gw *storage.PG, partitions int, componentID strin
 		Host: host, Port: port, StoreDir: c.NatsStoreDir, IngestPartitions: partitions,
 		DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
 		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise, Replicas: replicas,
-		ClockJobs: clockJobs(gw, log, componentID, c.ServerName, version, notif),
+		ClockJobs: clockJobs(gw, log, c.ServerName, version, notif),
 	}, gw)
 }
 
@@ -393,7 +393,7 @@ func databaseWriteProbe(db writeProber) heartbeat.Probe {
 
 // clockJobs is the periodic jobs outside the bus that run on one server at a
 // time, on the clock the bus holds (ADR-0419, #3268).
-func clockJobs(gw *storage.PG, log *slog.Logger, serverComponentID, serverName, version string, notif *notifier.Notifier) func(*bus.Server) []clock.Job {
+func clockJobs(gw *storage.PG, log *slog.Logger, serverName, version string, notif *notifier.Notifier) func(*bus.Server) []clock.Job {
 	return func(b *bus.Server) []clock.Job {
 		started := time.Now()
 		// The heartbeat (#1986): off until the heartbeat settings name a

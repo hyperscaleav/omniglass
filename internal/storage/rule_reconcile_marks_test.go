@@ -47,41 +47,66 @@ func TestReconcileClampsStoredMetricMarkPastTheNewestSample(t *testing.T) {
 	}
 }
 
-// TestReconcileResumeIsBoundedByTheLookback (#3268): marks stored far behind
-// (a long outage) are floored at the lookback, so a pass never scans more of
-// either lane than a fresh start would, and a timeout cannot rescan the same
-// unbounded range every minute.
-func TestReconcileResumeIsBoundedByTheLookback(t *testing.T) {
+// TestReconcileCatchesUpFromFarBehindInBoundedSpans (#3268): marks stored
+// more than three lookbacks behind (a long outage) are caught up a span at a
+// time: each pass reads at most one lookback past the newer mark, the saved
+// mark only advances, and after enough passes the drift is read.
+func TestReconcileCatchesUpFromFarBehindInBoundedSpans(t *testing.T) {
 	t.Parallel()
-	r := newStreakRig(t, "bounded", 10*time.Second)
+	r := newStreakRig(t, "chunked", 10*time.Second)
 	ctx := context.Background()
 	reconcile(t, r.f, &storage.RuleReconcileState{Durable: true})
-	for _, table := range []string{"property", "metric"} {
-		if _, err := r.f.conn.Exec(ctx, `select setval(pg_get_serial_sequence('public.`+table+`', 'id'), $1)`,
-			maxSampleID(t, r.f, table)+3*storage.RuleReconcileLookback); err != nil {
-			t.Fatal(err)
+	bump := func(to int64) {
+		t.Helper()
+		for _, table := range []string{"property", "metric"} {
+			if _, err := r.f.conn.Exec(ctx, `select setval(pg_get_serial_sequence('public.`+table+`', 'id'), $1)`, to); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	r.observe(t, "tcp", "down", time.Now().UTC())
-	if err := insertMetrics(ctx, r.f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
-		Key: "http-response-time", Instance: "http", Value: 1, TS: time.Now()}}); err != nil {
+	span := int64(storage.RuleReconcileLookback)
+	bump(3 * span / 2)
+	r.observe(t, "tcp", "down", time.Now().UTC()) // drift one and a half lookbacks in
+	if _, err := r.f.conn.Exec(ctx, `delete from event_rule_state s using event_rule e where e.id = s.rule_id and e.name = 'chunked'`); err != nil {
 		t.Fatal(err)
 	}
+	bump(7 * span / 2)
+	r.observe(t, "icmp", "up", time.Now().UTC())
 	if _, err := r.f.conn.Exec(ctx, `update rule_reconcile_mark set older_property_id = 0, older_metric_id = 0,
 		newer_property_id = 0, newer_metric_id = 0`); err != nil {
 		t.Fatal(err)
 	}
+	held := func() bool {
+		t.Helper()
+		var n int
+		if err := r.f.conn.QueryRow(ctx, `select count(*) from event_rule_state s join event_rule e on e.id = s.rule_id
+			where e.name = 'chunked' and s.instance = 'tcp'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	newest := maxSampleID(t, r.f, "property")
 	st := &storage.RuleReconcileState{Durable: true}
-	reconcile(t, r.f, st)
-	marks := storage.ExportRuleMarks(st)
-	for lane, newest := range map[string]int64{"property": maxSampleID(t, r.f, "property"), "metric": maxSampleID(t, r.f, "metric")} {
-		got := marks[0].Property
-		if lane == "metric" {
-			got = marks[0].Metric
+	var prev int64
+	for pass := 1; pass <= 6; pass++ {
+		reconcile(t, r.f, st)
+		got := storage.ExportRuleMarks(st)[1].Property
+		if got < prev {
+			t.Fatalf("pass %d moved the mark back, %d to %d", pass, prev, got)
 		}
-		if got < newest-storage.RuleReconcileLookback {
-			t.Errorf("the %s lane resumed from %d, more than the lookback %d behind the newest id %d", lane, got, storage.RuleReconcileLookback, newest)
+		if got-prev > span {
+			t.Fatalf("pass %d read %d ids past the mark, more than one lookback (%d)", pass, got-prev, span)
 		}
+		if pass == 1 && held() {
+			t.Fatal("the first pass already read past one lookback of a mark stored at the start")
+		}
+		prev = got
+	}
+	if prev != newest {
+		t.Fatalf("after six passes the mark is %d, want the newest id %d", prev, newest)
+	}
+	if !held() {
+		t.Fatal("the drift past the stored mark was never read")
 	}
 }
 
