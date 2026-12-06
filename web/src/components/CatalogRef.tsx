@@ -43,6 +43,7 @@ const CATALOGS: Partial<Record<DrawerKind, Catalog>> = {
   notification_type: { key: NOTIFICATION_TYPES_KEY, list: listNotificationTypes },
   event_rule: { key: EVENT_RULES_KEY, list: listEventRules },
   calc_rule: { key: CALC_RULES_KEY, list: listCalcRules },
+  system_calc_rule: { key: CALC_RULES_KEY, list: listCalcRules },
   action_rule: { key: ACTION_RULES_KEY, list: listActionRules },
   metric: { key: METRICS_KEY, list: listMetricTypes },
   property: { key: PROPERTIES_KEY, list: listProperties },

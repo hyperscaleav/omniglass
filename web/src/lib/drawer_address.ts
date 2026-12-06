@@ -39,6 +39,7 @@ export const DRAWER_PAGES = {
   command_type: "/command-types",
   event_rule: "/event-rules",
   calc_rule: "/calc-rules",
+  system_calc_rule: "/calc-rules",
   severity_level: "/severity-levels",
   vendor: "/vendors",
   product: "/products",

@@ -13,7 +13,6 @@ import InfoTip from "../components/InfoTip";
 import ExpressionField from "../components/ExpressionField";
 import ExpressionNotes from "../components/ExpressionNotes";
 import Button from "../components/Button";
-import ComponentTypeSelect from "../components/ComponentTypeSelect";
 import { identityColumn } from "../components/IdentityCell";
 import { Pencil, Plus, Save, Trash, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
@@ -25,10 +24,6 @@ import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { PROPERTIES_KEY, PROPERTY_DATA_TYPES, type PropertyDataType, type PropertyRow, createProperty, listProperties } from "../lib/properties";
 import { METRICS_KEY, type MetricRow, createMetricType, listMetricTypes } from "../lib/metric_types";
-import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
 import {
   type CalcDraft,
   type CalcOwnerState,
@@ -82,9 +77,7 @@ import CatalogKey from "../components/CatalogKey";
 
 export const CALC_HINTS = {
   owner:
-    "What the rule derives a value on: each component it selects, or each system, reading the system's slot-bound members (the components assigned to its slots). Fixed when the rule is created.",
-  selector:
-    "The owners the rule derives on: those whose type falls within a listed type (subtypes included), and those listed by name. Leave both empty for every owner of its kind.",
+    "What the rule derives a value on: each component, or each system, reading the system's slot-bound members (the components assigned to its slots). It computes where it is bound. Fixed when the rule is created.",
   inputs:
     "The keys the rule reads, each by an alias its expression uses: picking a key fills the alias from its name, and you may shorten it (t, call, people). A key is a property or a metric, held by its id, so renaming it changes nothing here; health is never an input.",
   instance:
@@ -96,8 +89,8 @@ export const CALC_HINTS = {
   state:
     "What the rule last did on each owner you can read: the value it wrote, what it found no value of, the members it skipped, and whether the owner is waiting for the next tick (about a second).",
   preview:
-    "Computes this draft now on the owners it selects that you can read, with the same reduce the server runs, without saving or writing anything: the value it would write, and whether that differs from what the owner holds.",
-  enabled: "A disabled rule computes nothing and keeps nothing pending; its last values stay on its owners. Enabling it recomputes every owner it selects.",
+    "Computes this draft now on the owners you can read, with the same reduce the server runs, without saving or writing anything: the value it would write, and whether that differs from what the owner holds.",
+  enabled: "A disabled rule computes nothing and keeps nothing pending; its last values stay on its owners. Enabling it recomputes every owner it is bound to.",
   official: "Official rules ship with Omniglass and update with it, so they are read-only. Author your own beside them.",
   name:
     "A lowercase kebab name, e.g. busy-flag: the address an operator types and a link carries. Renaming it breaks bookmarks and external references; inside the platform nothing moves, and past samples keep the name they were written under.",
@@ -285,30 +278,6 @@ export const calcRuleBlade: BladeDef = {
   Body: (p) => <CalcBladeBody name={p.id} />,
 };
 
-// The selector in words: every owner of its kind, or the types and owners it
-// lists.
-function SelectorFacts(p: { rule: CalcRule }): JSX.Element {
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
-  const sys = () => p.rule.owner_kind === "system";
-  const types = () => (sys() ? p.rule.selector?.system_types : p.rule.selector?.component_types) ?? [];
-  const ids = () => (sys() ? p.rule.selector?.systems : p.rule.selector?.components) ?? [];
-  const nameOf = (id: string) => {
-    const hit = sys() ? (systems.data ?? []).find((s) => s.id === id) : (components.data ?? []).find((c) => c.id === id);
-    return hit ? entityLabel(hit) : id;
-  };
-  return (
-    <Show when={types().length + ids().length > 0} fallback={<span class="text-sm text-muted">{sys() ? "Every system" : "Every component"}</span>}>
-      <div class="flex flex-wrap gap-1.5">
-        <For each={types()}>{(t) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content={sys() ? "System type" : "Component type"}><CatalogRef kind={sys() ? "system_type" : "component_type"} name={t} /></Tooltip>}</For>
-        <For each={ids()}>
-          {(id) => <A href={`/${sys() ? "systems" : "components"}/${id}`} class="badge badge-outline badge-sm hover:underline">{nameOf(id)}</A>}
-        </For>
-      </div>
-    </Show>
-  );
-}
-
 // The most skipped members named per key on a state row; the rest counted.
 const SKIPPED_NAMES = 4;
 // The owners a blade lists at first, in the server's order (failing,
@@ -410,7 +379,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   const [stateLimit, setStateLimit] = createSignal(STATE_ROWS);
   const state = useQuery(() => ({
     queryKey: calcStateKey(stateRef(), stateLimit()),
-    queryFn: () => getCalcState(stateRef(), stateLimit()),
+    queryFn: () => getCalcState(stateRef(), stateLimit(), row()?.owner_kind),
     refetchInterval: DETAIL_POLL_MS,
     enabled: !!row(),
     // Asking for more keeps the owners shown until the longer answer lands.
@@ -530,8 +499,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
                 )}
               </For>
             </div>
-            <Eyebrow label="Derives on" hint={CALC_HINTS.selector} class="mt-1" />
-            <SelectorFacts rule={r()} />
+            <p class="mt-1 text-sm text-muted">Computes where it is bound.</p>
           </section>
 
           <section class="flex flex-col gap-2">
@@ -722,10 +690,6 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
   const qc = useQueryClient();
   const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
   const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
-  const componentTypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  const systemTypes = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
   const [d, setD] = createStore<CalcDraft>(p.rule ? draftFromCalcRule(p.rule) : emptyCalcDraft());
   const [touched, setTouched] = createSignal(false);
   // Leaving the name says what is wrong with the name alone: revealing every
@@ -770,7 +734,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
     setFormErr(null);
     try {
       if (p.mode === "create") {
-        const saved = await createCalcRule(createCalcBody(d));
+        const saved = await createCalcRule(createCalcBody(d), d.ownerKind);
         await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
         p.onSaved(saved);
         return;
@@ -818,16 +782,6 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
   );
 
   const sys = () => d.ownerKind === "system";
-  const typeChoices = () => (sys() ? d.systemTypes : d.componentTypes);
-  const idChoices = () => (sys() ? d.systems : d.components);
-  const ownerOptions = createMemo(() =>
-    (sys() ? (systems.data ?? []) : (components.data ?? [])).filter((o) => !idChoices().includes(o.id)).sort(byLabel),
-  );
-  const ownerName = (id: string) => {
-    const hit = (sys() ? (systems.data ?? []) : (components.data ?? [])).find((o: { id: string }) => o.id === id);
-    return hit ? entityLabel(hit) : id;
-  };
-
   return (
     <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Show when={formErr()}>
@@ -854,73 +808,12 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           ref={bindSelectValue(() => d.ownerKind, () => true)}
           class="select select-bordered w-full"
           disabled={p.mode === "edit"}
-          onChange={(e) => setD({ ownerKind: e.currentTarget.value as OwnerKind, componentTypes: [], components: [], systemTypes: [], systems: [] })}
+          onChange={(e) => setD({ ownerKind: e.currentTarget.value as OwnerKind })}
         >
           <option value="component">Each component</option>
           <option value="system">Each system, from its members</option>
         </select>
       </FieldRow>
-
-      <FieldRow label={sys() ? "Of system types" : "Of component types"} info={CALC_HINTS.selector}>
-        <Show
-          when={sys()}
-          fallback={
-            <ComponentTypeSelect
-              types={componentTypes.data ?? []}
-              value=""
-              emptyLabel={d.componentTypes.length ? "Add another component type…" : "Add a component type…"}
-              onChange={(v) => { if (v && !d.componentTypes.includes(v)) setD("componentTypes", [...d.componentTypes, v]); }}
-            />
-          }
-        >
-          <select
-            ref={bindSelectValue(() => "", () => systemTypes.data)}
-            class="select select-bordered w-full"
-            onChange={(e) => { const v = e.currentTarget.value; if (v && !d.systemTypes.includes(v)) setD("systemTypes", [...d.systemTypes, v]); e.currentTarget.value = ""; }}
-          >
-            <option value="">{d.systemTypes.length ? "Add another system type…" : "Add a system type…"}</option>
-            <For each={[...(systemTypes.data ?? [])].sort(byLabel)}>{(t) => <option value={t.name}>{entityLabel(t)}</option>}</For>
-          </select>
-        </Show>
-      </FieldRow>
-      <FieldRow label={sys() ? "Or systems" : "Or components"}>
-        <select
-          ref={bindSelectValue(() => "", ownerOptions)}
-          class="select select-bordered w-full"
-          onChange={(e) => {
-            const v = e.currentTarget.value;
-            if (v) setD(sys() ? "systems" : "components", [...idChoices(), v]);
-            e.currentTarget.value = "";
-          }}
-        >
-          <option value="">{sys() ? "Add a system…" : "Add a component…"}</option>
-          <For each={ownerOptions()}>{(o) => <option value={o.id}>{entityLabel(o)}</option>}</For>
-        </select>
-      </FieldRow>
-      <div class="-mt-2 flex flex-wrap items-center gap-1.5" aria-label="Selected">
-        <Show when={typeChoices().length + idChoices().length > 0} fallback={<span class="text-[12px] text-faint">{sys() ? "Every system" : "Every component"}</span>}>
-          <For each={typeChoices()}>
-            {(t) => (
-              <span class="badge badge-ghost badge-sm gap-1 font-data">
-                {t}
-                <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop deriving on ${t}`} onClick={() => setD(sys() ? "systemTypes" : "componentTypes", typeChoices().filter((x) => x !== t))}>
-                  <X size={11} />
-                </button>
-              </span>
-            )}
-          </For>
-          <For each={idChoices()}>
-            {(id) => (
-              <span class="badge badge-outline badge-sm gap-1">
-                {ownerName(id)}
-                <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop deriving on ${ownerName(id)}`} onClick={() => setD(sys() ? "systems" : "components", idChoices().filter((x) => x !== id))}>
-                  <X size={11} />
-                </button>
-              </span>
-            )}
-          </For>
-        </Show>
-      </div>
 
       <section class="flex flex-col gap-2" aria-label="Inputs">
         <Eyebrow label="Reads" hint={CALC_HINTS.inputs} />
@@ -1044,7 +937,7 @@ function CalcPreviewPanel(p: { draft: CalcDraft; editing?: string; ready: boolea
     setBusy(true);
     setFailed(null);
     try {
-      setResult(await previewCalcRule(previewCalcBody(p.draft, p.editing)));
+      setResult(await previewCalcRule(previewCalcBody(p.draft, p.editing), p.draft.ownerKind));
       // The answer lands at the foot of a long drawer: bring it up to be read.
       section?.scrollIntoView?.({ block: "start", behavior: "smooth" });
     } catch (e) {

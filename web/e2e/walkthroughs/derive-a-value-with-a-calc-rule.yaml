@@ -1,13 +1,14 @@
 # Derive a value with a calc rule (#999, #1018, #1019): in one drawer, author
 # a component rule that reads every endpoint's TCP connect time, register the
 # metric it writes inline, write the expression that takes the slowest,
-# preview it, save it, and follow one owner to its component, where the
-# derived value is listed on Telemetry, its menu leading to the rule. Picking the key
-# fills its alias, the name the expression uses for the input's list of
-# values. The simulated fleet answers TCP on every component, so
-# tcp-connect-time has current values on the lab.
+# preview it and save it. Picking the key fills its alias, the name the
+# expression uses for the input's list of values. The simulated fleet answers
+# TCP on every component, so tcp-connect-time has current values on the lab.
+# A saved rule computes where it is bound (#3256); binding it from the console
+# is #3257, so the flow ends at the save, and the steps that followed the
+# derived value to a component return with the binding step.
 title: Derive a value with a calc rule
-description: Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview and save it, and find the derived value on a component, linked to its rule.
+description: Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it and save it.
 steps:
   - goto: /calc-rules
     caption: Calc rules derive a value from others, on each component or each system.
@@ -35,10 +36,4 @@ steps:
     caption: The value it would write on each component.
     poster: true
   - click: { role: button, name: Create rule }
-    caption: Save it. The rule computes again whenever an input changes.
-  - click: 'section[aria-label="State"] li a >> nth=0'
-    caption: Its blade lists the value it last computed on each component. Open one.
-  - click: '[data-testid="key-row-tcp-worst"] [data-testid=row-menu]'
-    caption: It opens on Telemetry, every value the component holds. The derived one's menu says where it came from.
-  - wait: { selector: '[data-testid=menu-rule]', timeout: 15000 }
-    caption: And leads to the calc rule that wrote it.
+    caption: Save it. The rule computes on the products and components it is bound to.

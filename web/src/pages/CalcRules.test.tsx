@@ -24,7 +24,7 @@ import { expressionText, typeExpression, warmExpressionEditor } from "../compone
 
 const mean: CalcRule = {
   id: uuidFor("calc-room-mean"), name: "room-mean", label: "Room mean", owner_kind: "system",
-  selector: { system_types: ["av"] }, inputs: [{ alias: "t", key: "room-temperature", key_id: uuidFor("mt-room-temperature"), lane: "metric" }],
+  inputs: [{ alias: "t", key: "room-temperature", key_id: uuidFor("mt-room-temperature"), lane: "metric" }],
   reduce: { expr: "avg(t)" },
   output_key: "avg-temp", output_lane: "metric", enabled: true, namespace: "local", official: false, version: 2,
   created_at: "2026-10-21T00:00:00Z", updated_at: "2026-10-21T00:00:00Z",
@@ -32,7 +32,6 @@ const mean: CalcRule = {
 };
 const busy: CalcRule = {
   id: uuidFor("calc-busy"), name: "busy", label: "Busy", owner_kind: "component",
-  selector: { component_types: [], components: [] },
   inputs: [{ alias: "call", key: "in-call", key_id: uuidFor("pt-in-call"), lane: "property" }, { alias: "n", key: "occupancy-count", key_id: uuidFor("mt-occupancy-count"), lane: "metric" }],
   reduce: { expr: "any(call) || max(n) > 0" }, output_key: "busy-flag", output_lane: "property", enabled: false, namespace: "local", official: false, version: 1,
   created_at: "2026-10-21T00:00:00Z", updated_at: "2026-10-21T00:00:00Z",
@@ -175,7 +174,7 @@ describe("Calc rules page", () => {
     // The rest are a click away: the route is asked for more.
     const more = within(region).getByRole("button", { name: "and 12 more" });
     fireEvent.click(more);
-    await waitFor(() => expect(reqs.some((r) => r.url.includes("/calc-rules/local/room-mean/state?limit=1000"))).toBe(true));
+    await waitFor(() => expect(reqs.some((r) => r.url.includes("/system-calc-rules/local/room-mean/state?limit=1000"))).toBe(true));
     await waitFor(() => expect(region.querySelector('li[data-owner="sys-n"]')).toBeTruthy());
   });
 
@@ -235,7 +234,7 @@ describe("Calc rules page", () => {
     fireEvent.click(submit);
     await waitFor(() => expect(reqs.filter((r) => r.method === "POST" && r.url.endsWith("/calc-rules"))).toHaveLength(1));
     expect(reqs.find((r) => r.method === "POST" && r.url.endsWith("/calc-rules"))!.body).toEqual({
-      name: "temp-peak", owner_kind: "component", selector: { component_types: [], components: [] },
+      name: "temp-peak",
       inputs: [{ alias: "room_temperature", key: "room-temperature" }], reduce: { expr: "max(room_temperature)" }, output_key: "avg-temp", enabled: true,
     });
   });
@@ -392,7 +391,7 @@ describe("Calc rules page", () => {
     const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
     await waitFor(() => expect(submit.disabled).toBe(false));
     fireEvent.click(submit);
-    await waitFor(() => expect(reqs.some((r) => r.url.endsWith("/calc-rules/local/room-mean:rename"))).toBe(true));
+    await waitFor(() => expect(reqs.some((r) => r.url.endsWith("/system-calc-rules/local/room-mean:rename"))).toBe(true));
     const writes = reqs.filter((r) => r.method !== "GET" && !r.url.endsWith("/expressions:validate"));
     expect(writes[0]).toMatchObject({ method: "PATCH", body: { label: "Room average" } });
     expect(writes[1]).toMatchObject({ method: "POST", body: { name: "room-avg" } });

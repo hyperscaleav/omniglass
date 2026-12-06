@@ -1497,6 +1497,21 @@ export type CalcMemberBody = {
   key: string;
 };
 
+export type CalcReduceBody = {
+  /**
+     * An expression over the inputs by alias, each bound as the list of its current values (one per instance on a component, every member's on a system), yielding the output key's type: max(tcp), avg(temp), any(call) || max(people) > 0
+     * @minLength 1
+     */
+  expr: string;
+};
+
+export type CalcOverridesBody = {
+  /** Whether the rule computes here; absent inherits (the rule's own enabled is still the global switch) */
+  enabled?: boolean;
+  /** The reduce here, the rule's whole expression over its own inputs for these owners; absent inherits */
+  reduce?: CalcReduceBody;
+};
+
 /**
  * What the owner is
  */
@@ -1569,51 +1584,11 @@ export type CalcOwnerStateBody = {
   window_start?: string;
 };
 
-/**
- * What the rule derives a value on
- */
-export type CalcPreviewInputBodyOwnerKind = typeof CalcPreviewInputBodyOwnerKind[keyof typeof CalcPreviewInputBodyOwnerKind];
-
-
-export const CalcPreviewInputBodyOwnerKind = {
-  component: 'component',
-  system: 'system',
-} as const;
-
-export type CalcReduceBody = {
-  /**
-     * An expression over the inputs by alias, each bound as the list of its current values (one per instance on a component, every member's on a system), yielding the output key's type: max(tcp), avg(temp), any(call) || max(people) > 0
-     * @minLength 1
-     */
-  expr: string;
-};
-
-export type CalcSelectorBody = {
-  /**
-     * A component rule: derive on components whose type falls within one of these component types
-     * @nullable
-     */
-  component_types?: string[] | null;
-  /**
-     * A component rule: derive on these components (by name or id on write; ids on read)
-     * @nullable
-     */
-  components?: string[] | null;
-  /**
-     * A system rule: derive on systems whose type falls within one of these system types (subtypes included)
-     * @nullable
-     */
-  system_types?: string[] | null;
-  /**
-     * A system rule: derive on these systems (by name or id on write; ids on read)
-     * @nullable
-     */
-  systems?: string[] | null;
-};
-
 export type CalcPreviewInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** A component rule: compute on this component, by name */
+  component?: string;
   /**
      * The keys the rule reads, each by a unique alias its reduce uses
      * @minItems 1
@@ -1621,19 +1596,21 @@ export type CalcPreviewInputBody = {
      * @nullable
      */
   inputs: CalcInputBody[] | null;
-  /** A saved rule's name, to preview an edit of it (its stored version is then not a second writer of its key); absent for a new rule */
+  /** A saved rule's name, to preview an edit of it (computed where its bindings reach, unless a point is given); absent for a new rule */
   name?: string;
   /**
      * The property or metric the rule would write
      * @minLength 1
      */
   output_key: string;
-  /** What the rule derives a value on */
-  owner_kind: CalcPreviewInputBodyOwnerKind;
+  /** A component rule: compute on the components of this product, by name or uuid */
+  product?: string;
   /** An expression over the inputs by alias */
   reduce: CalcReduceBody;
-  /** The owners the rule derives for; absent is every owner of its kind */
-  selector?: CalcSelectorBody;
+  /** A system rule: compute on the systems built to this standard, by name or uuid */
+  standard?: string;
+  /** A system rule: compute on this system, by name */
+  system?: string;
 };
 
 /**
@@ -1704,6 +1681,40 @@ export type CalcPreviewOutputBody = {
 };
 
 /**
+ * What the binding names: a product (every component built from it) or a component for a component rule; a standard (every system built to it) or a system for a system rule
+ */
+export type CalcRuleBindingBodyPoint = typeof CalcRuleBindingBodyPoint[keyof typeof CalcRuleBindingBodyPoint];
+
+
+export const CalcRuleBindingBodyPoint = {
+  product: 'product',
+  component: 'component',
+  standard: 'standard',
+  system: 'system',
+} as const;
+
+export type CalcRuleBindingBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The binding's address in the bindings routes: its point and name (product:<name>, component:<name>, standard:<name>, system:<name>) */
+  address: string;
+  created_at: string;
+  /** The binding's uuid */
+  id: string;
+  /** What the binding overrides of its rule; an absent field inherits */
+  overrides: CalcOverridesBody;
+  /** What the binding names: a product (every component built from it) or a component for a component rule; a standard (every system built to it) or a system for a system rule */
+  point: CalcRuleBindingBodyPoint;
+  /** The point, by name */
+  point_name: string;
+  /** The rule it binds, by name */
+  rule: string;
+  /** The rule's namespace */
+  rule_namespace: string;
+  updated_at: string;
+};
+
+/**
  * Which lane the output key is on, derived from the catalogs
  */
 export type CalcRuleBodyOutputLane = typeof CalcRuleBodyOutputLane[keyof typeof CalcRuleBodyOutputLane];
@@ -1715,7 +1726,7 @@ export const CalcRuleBodyOutputLane = {
 } as const;
 
 /**
- * What the rule derives a value on: each component its selector picks, or each system its selector picks (read from the system's slot-bound members)
+ * The tier the rule computes on: each component a binding of it reaches (its catalog is /calc-rules), or each system (read from the system's slot-bound members; /system-calc-rules)
  */
 export type CalcRuleBodyOwnerKind = typeof CalcRuleBodyOwnerKind[keyof typeof CalcRuleBodyOwnerKind];
 
@@ -1763,7 +1774,7 @@ export type CalcRuleBody = {
   output_key: string;
   /** Which lane the output key is on, derived from the catalogs */
   output_lane: CalcRuleBodyOutputLane;
-  /** What the rule derives a value on: each component its selector picks, or each system its selector picks (read from the system's slot-bound members) */
+  /** The tier the rule computes on: each component a binding of it reaches (its catalog is /calc-rules), or each system (read from the system's slot-bound members; /system-calc-rules) */
   owner_kind: CalcRuleBodyOwnerKind;
   /** How many owners the caller may read hold a value the rule computed (on the list; 0 on a single read) */
   owners_computed: number;
@@ -1775,8 +1786,6 @@ export type CalcRuleBody = {
   owners_unsupported: number;
   /** How the inputs reduce into the output: an expression over their aliases */
   reduce: CalcReduceBody;
-  /** The owners the rule derives for: a component rule's components or a system rule's systems; empty is every owner of its kind */
-  selector: CalcSelectorBody;
   /** When the rule was last written */
   updated_at: string;
   /** Bumps on every update */
@@ -2812,16 +2821,22 @@ export type CreateAssistantConversationInputBody = {
   name?: string;
 };
 
-/**
- * What the rule derives a value on: each component its selector picks, or each system its selector picks (read from the system's slot-bound members). Fixed at create
- */
-export type CreateCalcRuleInputBodyOwnerKind = typeof CreateCalcRuleInputBodyOwnerKind[keyof typeof CreateCalcRuleInputBodyOwnerKind];
-
-
-export const CreateCalcRuleInputBodyOwnerKind = {
-  component: 'component',
-  system: 'system',
-} as const;
+export type CreateCalcRuleBindingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** A component rule: bind this component, by name */
+  component?: string;
+  /** Override whether the rule computes here */
+  enabled?: boolean;
+  /** A component rule: bind every component built from this product, by name or uuid; give exactly one point */
+  product?: string;
+  /** Override the reduce here: an expression over the rule's own inputs yielding its output's type */
+  reduce?: CalcReduceBody;
+  /** A system rule: bind every system built to this standard, by name or uuid */
+  standard?: string;
+  /** A system rule: bind this system, by name */
+  system?: string;
+};
 
 export type CreateCalcRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
@@ -2852,16 +2867,12 @@ export type CreateCalcRuleInputBody = {
      */
   namespace?: string;
   /**
-     * The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), not a key a driver's emits or a command type write, and not one another enabled rule writes
+     * The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), and not a key a driver's emits or a command type write
      * @minLength 1
      */
   output_key: string;
-  /** What the rule derives a value on: each component its selector picks, or each system its selector picks (read from the system's slot-bound members). Fixed at create */
-  owner_kind: CreateCalcRuleInputBodyOwnerKind;
   /** An expression over the inputs by alias */
   reduce: CalcReduceBody;
-  /** The owners the rule derives for: a component rule's component_types and components, or a system rule's system_types and systems; absent is every owner of its kind */
-  selector?: CalcSelectorBody;
 };
 
 export type ValueMapEntryBody = {
@@ -4454,6 +4465,53 @@ export type DriverBody = {
 /**
  * The rule's own value (rule), or the binding at that point that overrides it
  */
+export type EffectiveCalcFieldBodyFrom = typeof EffectiveCalcFieldBodyFrom[keyof typeof EffectiveCalcFieldBodyFrom];
+
+
+export const EffectiveCalcFieldBodyFrom = {
+  rule: 'rule',
+  product: 'product',
+  component: 'component',
+  standard: 'standard',
+  system: 'system',
+} as const;
+
+export type EffectiveCalcFieldBody = {
+  /** The overriding binding's uuid */
+  binding_id?: string;
+  /** The rule's own value (rule), or the binding at that point that overrides it */
+  from: EffectiveCalcFieldBodyFrom;
+};
+
+/**
+ * Where each overridable field (enabled, reduce) came from: inherited from the rule, or overridden by a binding
+ */
+export type EffectiveCalcRuleBodyFields = {[key: string]: EffectiveCalcFieldBody};
+
+export type EffectiveCalcRuleBody = {
+  /**
+     * The points binding the rule here: product, component, standard, system
+     * @nullable
+     */
+  bound_via: string[] | null;
+  /** Why the reduce in force here does not compile against the catalogs as they are now; absent when it compiles */
+  calc_error?: CalcErrorBody;
+  /** Whether the rule computes here: the rule enabled and no override disabling it */
+  enabled: boolean;
+  /** Where each overridable field (enabled, reduce) came from: inherited from the rule, or overridden by a binding */
+  fields: EffectiveCalcRuleBodyFields;
+  /** The key the rule writes */
+  output_key: string;
+  /** The reduce in force here */
+  reduce: CalcReduceBody;
+  /** The rule, by name */
+  rule: string;
+  rule_namespace: string;
+};
+
+/**
+ * The rule's own value (rule), or the binding at that point that overrides it
+ */
 export type EffectiveFieldBodyFrom = typeof EffectiveFieldBodyFrom[keyof typeof EffectiveFieldBodyFrom];
 
 
@@ -5890,11 +5948,18 @@ export type ListAssistantConversationsOutputBody = {
   omnibot: AssistantOmnibotFacts;
 };
 
+export type ListCalcRuleBindingsOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  bindings: CalcRuleBindingBody[] | null;
+};
+
 export type ListCalcRulesOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * Every calc rule, by name
+     * Every calc rule of the catalog, by name
      * @nullable
      */
   calc_rules: CalcRuleBody[] | null;
@@ -5996,6 +6061,13 @@ export type ListDriversOutputBody = {
   readonly $schema?: string;
   /** @nullable */
   drivers: DriverBody[] | null;
+};
+
+export type ListEffectiveCalcRulesOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @nullable */
+  calc_rules: EffectiveCalcRuleBody[] | null;
 };
 
 export type ListEffectiveEventRulesOutputBody = {
@@ -9904,6 +9976,7 @@ export const SearchCatalogBodyKind = {
   product: 'product',
   driver: 'driver',
   calc_rule: 'calc_rule',
+  system_calc_rule: 'system_calc_rule',
   event_rule: 'event_rule',
   metric: 'metric',
 } as const;
@@ -10657,6 +10730,18 @@ export type UpdateActionRuleInputBody = {
   when?: string;
 };
 
+export type UpdateCalcRuleBindingInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * Whether the rule computes here; null inherits again
+     * @nullable
+     */
+  enabled?: boolean | null;
+  /** The reduce here; an empty object {} inherits again */
+  reduce?: CalcReduceBody;
+};
+
 export type UpdateCalcRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -10676,8 +10761,6 @@ export type UpdateCalcRuleInputBody = {
   output_key?: string;
   /** Replace the reduce's expression */
   reduce?: CalcReduceBody;
-  /** Replace the owners the rule derives for; an empty selector is every owner of its kind */
-  selector?: CalcSelectorBody;
 };
 
 /**
@@ -11917,6 +12000,15 @@ export type SearchParams = {
  * an RFC 7386 JSON Merge Patch for the namespace; null on a key restores it
  */
 export type PatchSettingsNamespaceBody = {[key: string]: unknown};
+
+export type GetSystemCalcRuleStateParams = {
+  /**
+   * The most owners to list, in state order: failing, pending, missing an input (or with no members), valued, each by name
+   * @minimum 1
+   * @maximum 1000
+   */
+  limit?: number;
+};
 
 export type ListSystemsParams = {
   /** Only systems built to this standard (name or uuid) */
@@ -14390,7 +14482,7 @@ export const getListCalcRuleUrl = () => {
 }
 
 /**
- * Lists the calc rules, by name: the authored config that derives an output key on each owner from aliased inputs, each with its live state as counts (owners_computed, owners_pending, owners_unsupported, owners_failed) over the owners the caller may read. Rules read like a catalog, so every rule is listed whatever the caller's scope. Gated by rule:read.
+ * Lists the calc rules, by name: the authored config that derives an output key on each component a binding of it reaches from aliased inputs, each with its live state as counts (owners_computed, owners_pending, owners_unsupported, owners_failed) over the owners the caller may read. Rules read like a catalog, so every rule is listed whatever the caller's scope. Gated by rule:read.
  * @summary List calc rules
  */
 export const listCalcRule = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listCalcRuleResponse> => {
@@ -14434,7 +14526,7 @@ export const getCreateCalcRuleUrl = () => {
 }
 
 /**
- * Authors a rule that derives its output key on each owner (each component its selector picks, or each system) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance on a component, every member's on a system, with members records beside it). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key (a 422 naming the chain of keys), nor write a key another enabled rule writes (a 422 naming that rule). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken is a 409. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a catalog rule that derives its output key on each component a binding of it reaches (bind it at /calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create a calc rule
  */
 export const createCalcRule = async (createCalcRuleInputBody: NonReadonly<CreateCalcRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCalcRuleResponse> => {
@@ -14479,7 +14571,7 @@ export const getDeleteCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Removes an operator rule; an official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
+ * Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
  * @summary Delete a calc rule
  */
 export const deleteCalcRule = async (namespace: string,
@@ -14571,7 +14663,7 @@ export const getUpdateCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle or share its output with another enabled rule. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). The owner kind is fixed at create. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+ * Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one component (a 422 naming that rule). A changed rule must still fit every binding overriding its reduce: an edit that would leave an override failing to compile is a 422 naming the binding. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every component its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
  * @summary Update a calc rule
  */
 export const updateCalcRule = async (namespace: string,
@@ -14584,6 +14676,196 @@ export const updateCalcRule = async (namespace: string,
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateCalcRuleInputBody)
+  }
+);}
+
+
+
+export type listCalcRuleBindingResponse200 = {
+  data: ListCalcRuleBindingsOutputBody
+  status: 200
+}
+
+export type listCalcRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listCalcRuleBindingResponseSuccess = (listCalcRuleBindingResponse200) & {
+  headers: Headers;
+};
+export type listCalcRuleBindingResponseError = (listCalcRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type listCalcRuleBindingResponse = (listCalcRuleBindingResponseSuccess | listCalcRuleBindingResponseError)
+
+export const getListCalcRuleBindingUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/calc-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * Lists where a rule is bound: its product bindings (every component of the product) and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
+ * @summary List a calc rule's bindings
+ */
+export const listCalcRuleBinding = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listCalcRuleBindingResponse> => {
+
+  return ogFetch<listCalcRuleBindingResponse>(getListCalcRuleBindingUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createCalcRuleBindingResponse201 = {
+  data: CalcRuleBindingBody
+  status: 201
+}
+
+export type createCalcRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createCalcRuleBindingResponseSuccess = (createCalcRuleBindingResponse201) & {
+  headers: Headers;
+};
+export type createCalcRuleBindingResponseError = (createCalcRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type createCalcRuleBindingResponse = (createCalcRuleBindingResponseSuccess | createCalcRuleBindingResponseError)
+
+export const getCreateCalcRuleBindingUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/calc-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes an all-scope grant.
+ * @summary Bind a calc rule
+ */
+export const createCalcRuleBinding = async (namespace: string,
+    name: string,
+    createCalcRuleBindingInputBody: NonReadonly<CreateCalcRuleBindingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCalcRuleBindingResponse> => {
+
+  return ogFetch<createCalcRuleBindingResponse>(getCreateCalcRuleBindingUrl(namespace,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createCalcRuleBindingInputBody)
+  }
+);}
+
+
+
+export type deleteCalcRuleBindingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteCalcRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteCalcRuleBindingResponseSuccess = (deleteCalcRuleBindingResponse204) & {
+  headers: Headers;
+};
+export type deleteCalcRuleBindingResponseError = (deleteCalcRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteCalcRuleBindingResponse = (deleteCalcRuleBindingResponseSuccess | deleteCalcRuleBindingResponseError)
+
+export const getDeleteCalcRuleBindingUrl = (namespace: string,
+    name: string,
+    binding: string,) => {
+
+
+
+
+  return `/calc-rules/${namespace}/${name}/bindings/${binding}`
+}
+
+/**
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant. Hard delete: the row is removed.
+ * @summary Unbind a calc rule
+ */
+export const deleteCalcRuleBinding = async (namespace: string,
+    name: string,
+    binding: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteCalcRuleBindingResponse> => {
+
+  return ogFetch<deleteCalcRuleBindingResponse>(getDeleteCalcRuleBindingUrl(namespace,name,binding),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type updateCalcRuleBindingResponse200 = {
+  data: CalcRuleBindingBody
+  status: 200
+}
+
+export type updateCalcRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateCalcRuleBindingResponseSuccess = (updateCalcRuleBindingResponse200) & {
+  headers: Headers;
+};
+export type updateCalcRuleBindingResponseError = (updateCalcRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateCalcRuleBindingResponse = (updateCalcRuleBindingResponseSuccess | updateCalcRuleBindingResponseError)
+
+export const getUpdateCalcRuleBindingUrl = (namespace: string,
+    name: string,
+    binding: string,) => {
+
+
+
+
+  return `/calc-rules/${namespace}/${name}/bindings/${binding}`
+}
+
+/**
+ * Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant.
+ * @summary Override a calc rule where it is bound
+ */
+export const updateCalcRuleBinding = async (namespace: string,
+    name: string,
+    binding: string,
+    updateCalcRuleBindingInputBody: NonReadonly<UpdateCalcRuleBindingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateCalcRuleBindingResponse> => {
+
+  return ogFetch<updateCalcRuleBindingResponse>(getUpdateCalcRuleBindingUrl(namespace,name,binding),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateCalcRuleBindingInputBody)
   }
 );}
 
@@ -14626,7 +14908,7 @@ export const getGetCalcRuleStateUrl = (namespace: string,
 }
 
 /**
- * What a calc rule last did on each owner the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.
+ * What a calc rule last did on each component the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.
  * @summary Get a calc rule's live state
  */
 export const getCalcRuleState = async (namespace: string,
@@ -14673,7 +14955,7 @@ export const getRenameCalcRuleUrl = (namespace: string,
 }
 
 /**
- * Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
+ * Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
  * @summary Rename a calc rule
  */
 export const renameCalcRule = async (namespace: string,
@@ -14719,7 +15001,7 @@ export const getPreviewCalcRuleUrl = () => {
 }
 
 /**
- * Computes a candidate calc rule now, on each owner it selects that the caller may read, with the reduce the tick runs, and writes nothing (a read-only transaction). For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the selected components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output another enabled rule or a collection writes, or health are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. The selector's names resolve in the caller's read scope: a name that does not exist and one the caller may not read are the same 422, and a name shared in and out of scope means the one in scope. A preview takes no lock a save waits on. Gated by rule:read.
+ * Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, or health are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
  * @summary Preview a calc rule
  */
 export const previewCalcRule = async (calcPreviewInputBody: NonReadonly<CalcPreviewInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewCalcRuleResponse> => {
@@ -15791,6 +16073,50 @@ export const unsnoozeComponentAlarm = async (name: string,
   {
     ...options,
     method: 'POST'
+
+
+  }
+);}
+
+
+
+export type listComponentCalcRulesResponse200 = {
+  data: ListEffectiveCalcRulesOutputBody
+  status: 200
+}
+
+export type listComponentCalcRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listComponentCalcRulesResponseSuccess = (listComponentCalcRulesResponse200) & {
+  headers: Headers;
+};
+export type listComponentCalcRulesResponseError = (listComponentCalcRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listComponentCalcRulesResponse = (listComponentCalcRulesResponseSuccess | listComponentCalcRulesResponseError)
+
+export const getListComponentCalcRulesUrl = (name: string,) => {
+
+
+
+
+  return `/components/${name}/calc-rules`
+}
+
+/**
+ * Lists every rule bound to the component (through its own binding or its product's) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The component is read within the caller's component read scope (out of scope is a 404). Gated by component:read.
+ * @summary List the calc rules bound to a component
+ */
+export const listComponentCalcRules = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listComponentCalcRulesResponse> => {
+
+  return ogFetch<listComponentCalcRulesResponse>(getListComponentCalcRulesUrl(name),
+  {
+    ...options,
+    method: 'GET'
 
 
   }
@@ -23442,6 +23768,52 @@ export const updateProduct = async (namespace: string,
 
 
 
+export type listProductCalcRulesResponse200 = {
+  data: ListEffectiveCalcRulesOutputBody
+  status: 200
+}
+
+export type listProductCalcRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listProductCalcRulesResponseSuccess = (listProductCalcRulesResponse200) & {
+  headers: Headers;
+};
+export type listProductCalcRulesResponseError = (listProductCalcRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listProductCalcRulesResponse = (listProductCalcRulesResponseSuccess | listProductCalcRulesResponseError)
+
+export const getListProductCalcRulesUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/products/${namespace}/${id}/calc-rules`
+}
+
+/**
+ * Lists every rule bound to the product as its product binding makes it: each overridable field's value (enabled, reduce), and whether it is inherited from the rule or overridden by the binding. Gated by product:read.
+ * @summary List the calc rules bound to a product
+ */
+export const listProductCalcRules = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<listProductCalcRulesResponse> => {
+
+  return ogFetch<listProductCalcRulesResponse>(getListProductCalcRulesUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type listProductEventRulesResponse200 = {
   data: ListEffectiveEventRulesOutputBody
   status: 200
@@ -25751,6 +26123,52 @@ export const setStandardSlot = async (namespace: string,
 
 
 
+export type listStandardSystemCalcRulesResponse200 = {
+  data: ListEffectiveCalcRulesOutputBody
+  status: 200
+}
+
+export type listStandardSystemCalcRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listStandardSystemCalcRulesResponseSuccess = (listStandardSystemCalcRulesResponse200) & {
+  headers: Headers;
+};
+export type listStandardSystemCalcRulesResponseError = (listStandardSystemCalcRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listStandardSystemCalcRulesResponse = (listStandardSystemCalcRulesResponseSuccess | listStandardSystemCalcRulesResponseError)
+
+export const getListStandardSystemCalcRulesUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/standards/${namespace}/${id}/system-calc-rules`
+}
+
+/**
+ * Lists every rule bound to the standard as its standard binding makes it: each overridable field's value (enabled, reduce), and whether it is inherited from the rule or overridden by the binding. Gated by standard:read.
+ * @summary List the system calc rules bound to a standard
+ */
+export const listStandardSystemCalcRules = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<listStandardSystemCalcRulesResponse> => {
+
+  return ogFetch<listStandardSystemCalcRulesResponse>(getListStandardSystemCalcRulesUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type listStandardSystemEventRulesResponse200 = {
   data: ListEffectiveSystemEventRulesOutputBody
   status: 200
@@ -25883,6 +26301,569 @@ export const createStandardFromTemplate = async (createStandardFromTemplateInput
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createStandardFromTemplateInputBody)
+  }
+);}
+
+
+
+export type listSystemCalcRuleResponse200 = {
+  data: ListCalcRulesOutputBody
+  status: 200
+}
+
+export type listSystemCalcRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSystemCalcRuleResponseSuccess = (listSystemCalcRuleResponse200) & {
+  headers: Headers;
+};
+export type listSystemCalcRuleResponseError = (listSystemCalcRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSystemCalcRuleResponse = (listSystemCalcRuleResponseSuccess | listSystemCalcRuleResponseError)
+
+export const getListSystemCalcRuleUrl = () => {
+
+
+
+
+  return `/system-calc-rules`
+}
+
+/**
+ * Lists the system calc rules, by name: the authored config that derives an output key on each system a binding of it reaches from aliased inputs, each with its live state as counts (owners_computed, owners_pending, owners_unsupported, owners_failed) over the owners the caller may read. Rules read like a catalog, so every rule is listed whatever the caller's scope. Gated by rule:read.
+ * @summary List system calc rules
+ */
+export const listSystemCalcRule = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listSystemCalcRuleResponse> => {
+
+  return ogFetch<listSystemCalcRuleResponse>(getListSystemCalcRuleUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createSystemCalcRuleResponse201 = {
+  data: CalcRuleBody
+  status: 201
+}
+
+export type createSystemCalcRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createSystemCalcRuleResponseSuccess = (createSystemCalcRuleResponse201) & {
+  headers: Headers;
+};
+export type createSystemCalcRuleResponseError = (createSystemCalcRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type createSystemCalcRuleResponse = (createSystemCalcRuleResponseSuccess | createSystemCalcRuleResponseError)
+
+export const getCreateSystemCalcRuleUrl = () => {
+
+
+
+
+  return `/system-calc-rules`
+}
+
+/**
+ * Authors a catalog rule that derives its output key on each system a binding of it reaches (bind it at /system-calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as every slot-bound member's current values, with members records beside them. Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
+ * @summary Create a system calc rule
+ */
+export const createSystemCalcRule = async (createCalcRuleInputBody: NonReadonly<CreateCalcRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemCalcRuleResponse> => {
+
+  return ogFetch<createSystemCalcRuleResponse>(getCreateSystemCalcRuleUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createCalcRuleInputBody)
+  }
+);}
+
+
+
+export type deleteSystemCalcRuleResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteSystemCalcRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteSystemCalcRuleResponseSuccess = (deleteSystemCalcRuleResponse204) & {
+  headers: Headers;
+};
+export type deleteSystemCalcRuleResponseError = (deleteSystemCalcRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteSystemCalcRuleResponse = (deleteSystemCalcRuleResponseSuccess | deleteSystemCalcRuleResponseError)
+
+export const getDeleteSystemCalcRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-calc-rules/${namespace}/${name}`
+}
+
+/**
+ * Removes an operator rule with its bindings and its pending work; the samples it wrote keep its name and version in their lineage. An official rule is read-only (409). Audited. Gated by rule:delete, with an all-scope grant. Hard delete: the row is removed.
+ * @summary Delete a system calc rule
+ */
+export const deleteSystemCalcRule = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemCalcRuleResponse> => {
+
+  return ogFetch<deleteSystemCalcRuleResponse>(getDeleteSystemCalcRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type getSystemCalcRuleResponse200 = {
+  data: CalcRuleBody
+  status: 200
+}
+
+export type getSystemCalcRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemCalcRuleResponseSuccess = (getSystemCalcRuleResponse200) & {
+  headers: Headers;
+};
+export type getSystemCalcRuleResponseError = (getSystemCalcRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemCalcRuleResponse = (getSystemCalcRuleResponseSuccess | getSystemCalcRuleResponseError)
+
+export const getGetSystemCalcRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-calc-rules/${namespace}/${name}`
+}
+
+/**
+ * Returns one system calc rule by name (or uuid). Gated by rule:read.
+ * @summary Get a system calc rule
+ */
+export const getSystemCalcRule = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemCalcRuleResponse> => {
+
+  return ogFetch<getSystemCalcRuleResponse>(getGetSystemCalcRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type updateSystemCalcRuleResponse200 = {
+  data: CalcRuleBody
+  status: 200
+}
+
+export type updateSystemCalcRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateSystemCalcRuleResponseSuccess = (updateSystemCalcRuleResponse200) & {
+  headers: Headers;
+};
+export type updateSystemCalcRuleResponseError = (updateSystemCalcRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateSystemCalcRuleResponse = (updateSystemCalcRuleResponseSuccess | updateSystemCalcRuleResponseError)
+
+export const getUpdateSystemCalcRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-calc-rules/${namespace}/${name}`
+}
+
+/**
+ * Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one system (a 422 naming that rule). A changed rule must still fit every binding overriding its reduce: an edit that would leave an override failing to compile is a 422 naming the binding. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every system its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+ * @summary Update a system calc rule
+ */
+export const updateSystemCalcRule = async (namespace: string,
+    name: string,
+    updateCalcRuleInputBody: NonReadonly<UpdateCalcRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateSystemCalcRuleResponse> => {
+
+  return ogFetch<updateSystemCalcRuleResponse>(getUpdateSystemCalcRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateCalcRuleInputBody)
+  }
+);}
+
+
+
+export type listSystemCalcRuleBindingResponse200 = {
+  data: ListCalcRuleBindingsOutputBody
+  status: 200
+}
+
+export type listSystemCalcRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSystemCalcRuleBindingResponseSuccess = (listSystemCalcRuleBindingResponse200) & {
+  headers: Headers;
+};
+export type listSystemCalcRuleBindingResponseError = (listSystemCalcRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSystemCalcRuleBindingResponse = (listSystemCalcRuleBindingResponseSuccess | listSystemCalcRuleBindingResponseError)
+
+export const getListSystemCalcRuleBindingUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-calc-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * Lists where a rule is bound: its standard bindings (every system of the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.
+ * @summary List a system calc rule's bindings
+ */
+export const listSystemCalcRuleBinding = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemCalcRuleBindingResponse> => {
+
+  return ogFetch<listSystemCalcRuleBindingResponse>(getListSystemCalcRuleBindingUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type createSystemCalcRuleBindingResponse201 = {
+  data: CalcRuleBindingBody
+  status: 201
+}
+
+export type createSystemCalcRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 201>
+}
+
+export type createSystemCalcRuleBindingResponseSuccess = (createSystemCalcRuleBindingResponse201) & {
+  headers: Headers;
+};
+export type createSystemCalcRuleBindingResponseError = (createSystemCalcRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type createSystemCalcRuleBindingResponse = (createSystemCalcRuleBindingResponseSuccess | createSystemCalcRuleBindingResponseError)
+
+export const getCreateSystemCalcRuleBindingUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-calc-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce on a system binding reads every member's keys, so it also takes component:read over every member of the system, else a 403. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant.
+ * @summary Bind a system calc rule
+ */
+export const createSystemCalcRuleBinding = async (namespace: string,
+    name: string,
+    createCalcRuleBindingInputBody: NonReadonly<CreateCalcRuleBindingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemCalcRuleBindingResponse> => {
+
+  return ogFetch<createSystemCalcRuleBindingResponse>(getCreateSystemCalcRuleBindingUrl(namespace,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createCalcRuleBindingInputBody)
+  }
+);}
+
+
+
+export type deleteSystemCalcRuleBindingResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteSystemCalcRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 204>
+}
+
+export type deleteSystemCalcRuleBindingResponseSuccess = (deleteSystemCalcRuleBindingResponse204) & {
+  headers: Headers;
+};
+export type deleteSystemCalcRuleBindingResponseError = (deleteSystemCalcRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type deleteSystemCalcRuleBindingResponse = (deleteSystemCalcRuleBindingResponseSuccess | deleteSystemCalcRuleBindingResponseError)
+
+export const getDeleteSystemCalcRuleBindingUrl = (namespace: string,
+    name: string,
+    binding: string,) => {
+
+
+
+
+  return `/system-calc-rules/${namespace}/${name}/bindings/${binding}`
+}
+
+/**
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a standard binding with an all-scope grant. Hard delete: the row is removed.
+ * @summary Unbind a system calc rule
+ */
+export const deleteSystemCalcRuleBinding = async (namespace: string,
+    name: string,
+    binding: string, options?: Parameters<typeof ogFetch>[1]): Promise<deleteSystemCalcRuleBindingResponse> => {
+
+  return ogFetch<deleteSystemCalcRuleBindingResponse>(getDeleteSystemCalcRuleBindingUrl(namespace,name,binding),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+export type updateSystemCalcRuleBindingResponse200 = {
+  data: CalcRuleBindingBody
+  status: 200
+}
+
+export type updateSystemCalcRuleBindingResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type updateSystemCalcRuleBindingResponseSuccess = (updateSystemCalcRuleBindingResponse200) & {
+  headers: Headers;
+};
+export type updateSystemCalcRuleBindingResponseError = (updateSystemCalcRuleBindingResponseDefault) & {
+  headers: Headers;
+};
+
+export type updateSystemCalcRuleBindingResponse = (updateSystemCalcRuleBindingResponseSuccess | updateSystemCalcRuleBindingResponseError)
+
+export const getUpdateSystemCalcRuleBindingUrl = (namespace: string,
+    name: string,
+    binding: string,) => {
+
+
+
+
+  return `/system-calc-rules/${namespace}/${name}/bindings/${binding}`
+}
+
+/**
+ * Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce on a system binding reads every member's keys, so it also takes component:read over every member of the system, else a 403. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a standard binding with an all-scope grant.
+ * @summary Override a system calc rule where it is bound
+ */
+export const updateSystemCalcRuleBinding = async (namespace: string,
+    name: string,
+    binding: string,
+    updateCalcRuleBindingInputBody: NonReadonly<UpdateCalcRuleBindingInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateSystemCalcRuleBindingResponse> => {
+
+  return ogFetch<updateSystemCalcRuleBindingResponse>(getUpdateSystemCalcRuleBindingUrl(namespace,name,binding),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateCalcRuleBindingInputBody)
+  }
+);}
+
+
+
+export type getSystemCalcRuleStateResponse200 = {
+  data: CalcRuleStateOutputBody
+  status: 200
+}
+
+export type getSystemCalcRuleStateResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemCalcRuleStateResponseSuccess = (getSystemCalcRuleStateResponse200) & {
+  headers: Headers;
+};
+export type getSystemCalcRuleStateResponseError = (getSystemCalcRuleStateResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemCalcRuleStateResponse = (getSystemCalcRuleStateResponseSuccess | getSystemCalcRuleStateResponseError)
+
+export const getGetSystemCalcRuleStateUrl = (namespace: string,
+    name: string,
+    params?: GetSystemCalcRuleStateParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/system-calc-rules/${namespace}/${name}/state?${stringifiedParams}` : `/system-calc-rules/${namespace}/${name}/state`
+}
+
+/**
+ * What a system calc rule last did on each system the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.
+ * @summary Get a system calc rule's live state
+ */
+export const getSystemCalcRuleState = async (namespace: string,
+    name: string,
+    params?: GetSystemCalcRuleStateParams, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemCalcRuleStateResponse> => {
+
+  return ogFetch<getSystemCalcRuleStateResponse>(getGetSystemCalcRuleStateUrl(namespace,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type renameSystemCalcRuleResponse200 = {
+  data: CalcRuleBody
+  status: 200
+}
+
+export type renameSystemCalcRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type renameSystemCalcRuleResponseSuccess = (renameSystemCalcRuleResponse200) & {
+  headers: Headers;
+};
+export type renameSystemCalcRuleResponseError = (renameSystemCalcRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type renameSystemCalcRuleResponse = (renameSystemCalcRuleResponseSuccess | renameSystemCalcRuleResponseError)
+
+export const getRenameSystemCalcRuleUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/system-calc-rules/${namespace}/${name}:rename`
+}
+
+/**
+ * Moves an operator rule's name, the address an operator types. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since the audit rows and the bindings hold the rule's uuid and the key graph is of keys, not rule names. Not a material change: no version bump. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
+ * @summary Rename a system calc rule
+ */
+export const renameSystemCalcRule = async (namespace: string,
+    name: string,
+    renameCalcRuleInputBody: NonReadonly<RenameCalcRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<renameSystemCalcRuleResponse> => {
+
+  return ogFetch<renameSystemCalcRuleResponse>(getRenameSystemCalcRuleUrl(namespace,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(renameCalcRuleInputBody)
+  }
+);}
+
+
+
+export type previewSystemCalcRuleResponse200 = {
+  data: CalcPreviewOutputBody
+  status: 200
+}
+
+export type previewSystemCalcRuleResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type previewSystemCalcRuleResponseSuccess = (previewSystemCalcRuleResponse200) & {
+  headers: Headers;
+};
+export type previewSystemCalcRuleResponseError = (previewSystemCalcRuleResponseDefault) & {
+  headers: Headers;
+};
+
+export type previewSystemCalcRuleResponse = (previewSystemCalcRuleResponseSuccess | previewSystemCalcRuleResponseError)
+
+export const getPreviewSystemCalcRuleUrl = () => {
+
+
+
+
+  return `/system-calc-rules:preview`
+}
+
+/**
+ * Computes a candidate system calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each system the caller may read that it would compute on: those a standard or system given in the body reaches, else those a saved rule's bindings reach (name), else every system. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, or health are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
+ * @summary Preview a system calc rule
+ */
+export const previewSystemCalcRule = async (calcPreviewInputBody: NonReadonly<CalcPreviewInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemCalcRuleResponse> => {
+
+  return ogFetch<previewSystemCalcRuleResponse>(getPreviewSystemCalcRuleUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(calcPreviewInputBody)
   }
 );}
 
@@ -27961,6 +28942,50 @@ export const swapSlotPositions = async (name: string,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(swapSlotPositionsInputBody)
+  }
+);}
+
+
+
+export type listSystemSystemCalcRulesResponse200 = {
+  data: ListEffectiveCalcRulesOutputBody
+  status: 200
+}
+
+export type listSystemSystemCalcRulesResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type listSystemSystemCalcRulesResponseSuccess = (listSystemSystemCalcRulesResponse200) & {
+  headers: Headers;
+};
+export type listSystemSystemCalcRulesResponseError = (listSystemSystemCalcRulesResponseDefault) & {
+  headers: Headers;
+};
+
+export type listSystemSystemCalcRulesResponse = (listSystemSystemCalcRulesResponseSuccess | listSystemSystemCalcRulesResponseError)
+
+export const getListSystemSystemCalcRulesUrl = (name: string,) => {
+
+
+
+
+  return `/systems/${name}/system-calc-rules`
+}
+
+/**
+ * Lists every rule bound to the system (through its own binding or its standard's) as those bindings make it: each overridable field's value, and whether it is inherited from the rule or overridden by a binding, and which. The system is read within the caller's system read scope (out of scope is a 404). Gated by system:read.
+ * @summary List the system calc rules bound to a system
+ */
+export const listSystemSystemCalcRules = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<listSystemSystemCalcRulesResponse> => {
+
+  return ogFetch<listSystemSystemCalcRulesResponse>(getListSystemSystemCalcRulesUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
   }
 );}
 

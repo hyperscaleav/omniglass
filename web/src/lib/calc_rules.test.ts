@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   type CalcRule,
   calcOwnerHref,
@@ -6,6 +6,10 @@ import {
   boundInputs,
   calcStarters,
   createCalcBody,
+  createCalcRule,
+  deleteCalcRule,
+  getCalcState,
+  updateCalcRule,
   draftFromCalcRule,
   emptyCalcDraft,
   hasErrors,
@@ -21,7 +25,6 @@ import {
 
 const rule: CalcRule = {
   id: "11111111-1111-7111-8111-111111111111", name: "room-mean", owner_kind: "system",
-  selector: { system_types: ["meeting"] },
   inputs: [{ alias: "t", key: "room-temperature", key_id: "22222222-2222-7222-8222-222222222222", lane: "metric" }],
   reduce: { expr: "avg(t)" },
   output_key: "avg-temp", output_lane: "metric", enabled: true, namespace: "local", official: false, version: 2,
@@ -110,7 +113,7 @@ describe("calc rules", () => {
     const d = draftFromCalcRule(rule);
     expect(d.inputs).toEqual([{ alias: "t", key: "room-temperature", aliasEdited: true }]);
     expect(createCalcBody({ ...d, name: "copy" })).toEqual({
-      name: "copy", owner_kind: "system", selector: { system_types: ["meeting"], systems: [] },
+      name: "copy",
       inputs: [{ alias: "t", key: "room-temperature" }], reduce: { expr: "avg(t)" }, output_key: "avg-temp", enabled: true,
     });
     expect(updateCalcBody(d, rule)).toEqual({});
@@ -118,11 +121,12 @@ describe("calc rules", () => {
     expect(updateCalcBody({ ...d, inputs: [{ alias: "temp", key: "room-temperature", aliasEdited: true }], expr: "avg(temp)" }, rule)).toEqual({
       inputs: [{ alias: "temp", key: "room-temperature" }], reduce: { expr: "avg(temp)" },
     });
-    expect(updateCalcBody({ ...d, enabled: false, systems: ["sys-1"] }, rule)).toEqual({
-      enabled: false, selector: { system_types: ["meeting"], systems: ["sys-1"] },
-    });
-    expect(previewCalcBody(d, "room-mean")).toMatchObject({ name: "room-mean", owner_kind: "system", output_key: "avg-temp", reduce: { expr: "avg(t)" } });
+    expect(updateCalcBody({ ...d, enabled: false }, rule)).toEqual({ enabled: false });
+    expect(previewCalcBody(d, "room-mean")).toMatchObject({ name: "room-mean", output_key: "avg-temp", reduce: { expr: "avg(t)" } });
     expect(previewCalcBody(d).name).toBeUndefined();
+    expect(previewCalcBody(d, "room-mean")).not.toHaveProperty("owner_kind");
+    expect(previewCalcBody(d, "room-mean")).not.toHaveProperty("selector");
+    expect(createCalcBody(d)).not.toHaveProperty("owner_kind");
   });
 
   // An input held to an instance (#2905): the draft keeps the instance, so
@@ -130,7 +134,7 @@ describe("calc rules", () => {
   // instances is two inputs, and the same instance twice is a key read twice.
   it("keeps an input's instance through the draft", () => {
     const held: CalcRule = {
-      ...rule, owner_kind: "component", selector: {},
+      ...rule, owner_kind: "component",
       inputs: [
         { alias: "video", key: "outlet-state", key_id: "33333333-3333-7333-8333-333333333333", lane: "property", instance: "1" },
         { alias: "amp", key: "outlet-state", key_id: "33333333-3333-7333-8333-333333333333", lane: "property", instance: "3" },
@@ -161,7 +165,7 @@ describe("calc rules", () => {
   // read.
   it("keeps an input's window through an edit of its inputs", () => {
     const windowed: CalcRule = {
-      ...rule, owner_kind: "component", selector: {},
+      ...rule, owner_kind: "component",
       inputs: [{ alias: "t", key: "room-temperature", key_id: "22222222-2222-7222-8222-222222222222", lane: "metric", window_seconds: 300 }],
     };
     const d = draftFromCalcRule(windowed);
@@ -191,5 +195,36 @@ describe("calcOwnerHref", () => {
   it("lands a component on Telemetry and a system on its page", () => {
     expect(calcOwnerHref("component", "c-1")).toBe("/components/c-1?tab=telemetry");
     expect(calcOwnerHref("system", "s-1")).toBe("/systems/s-1");
+  });
+});
+
+// A rule is read and written through its own tier's catalog: a system rule at
+// /system-calc-rules, a component rule at /calc-rules.
+describe("calc rule tiers", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const ref = { namespace: "local", name: "r" };
+  function spy() {
+    const urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      urls.push(`${req.method} ${new URL(req.url).pathname.replace("/api/v1", "")}`);
+      return new Response(req.method === "DELETE" ? null : JSON.stringify({ ...rule, owners: [], total: 0, pending_depth: 0 }), { status: req.method === "DELETE" ? 204 : 200, headers: { "Content-Type": "application/json" } });
+    });
+    return urls;
+  }
+  it("sends a system rule to /system-calc-rules and a component rule to /calc-rules", async () => {
+    const urls = spy();
+    await updateCalcRule({ ...ref, owner_kind: "system" }, { enabled: false });
+    await deleteCalcRule({ ...ref, owner_kind: "system" });
+    await getCalcState(ref, 5, "system");
+    await createCalcRule({ name: "r", inputs: [], reduce: { expr: "1" }, output_key: "k" }, "system");
+    await updateCalcRule({ ...ref, owner_kind: "component" }, { enabled: false });
+    await deleteCalcRule({ ...ref, owner_kind: "component" });
+    await getCalcState(ref, 5, "component");
+    await createCalcRule({ name: "r", inputs: [], reduce: { expr: "1" }, output_key: "k" }, "component");
+    expect(urls).toEqual([
+      "PATCH /system-calc-rules/local/r", "DELETE /system-calc-rules/local/r", "GET /system-calc-rules/local/r/state", "POST /system-calc-rules",
+      "PATCH /calc-rules/local/r", "DELETE /calc-rules/local/r", "GET /calc-rules/local/r/state", "POST /calc-rules",
+    ]);
   });
 });

@@ -40,6 +40,7 @@ const CATALOG_KINDS: Record<string, { drawer: DrawerKind; noun: string }> = {
   product: { drawer: "product", noun: "Product" },
   driver: { drawer: "driver", noun: "Driver" },
   calc_rule: { drawer: "calc_rule", noun: "Calc rule" },
+  system_calc_rule: { drawer: "system_calc_rule", noun: "Calc rule" },
   event_rule: { drawer: "event_rule", noun: "Event rule" },
   metric: { drawer: "metric", noun: "Metric" },
 };
