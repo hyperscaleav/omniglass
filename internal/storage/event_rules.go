@@ -15,11 +15,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
-// EventRuleSelector picks the components a calc rule derives for, and the
-// components a rule preview judges: those whose component type falls within
-// one of ComponentTypes (by name), and those listed in Components (by id once
-// stored); both empty is every component. An event rule has none: it applies
-// where it is bound (EventRuleBinding, #3252).
+// EventRuleSelector picks the components a rule preview judges: those whose
+// component type falls within one of ComponentTypes (by name), and those
+// listed in Components (by id once stored); both empty is every component. No
+// rule has one: a rule applies where it is bound (EventRuleBinding, #3252;
+// CalcRuleBinding, #3256).
 type EventRuleSelector struct {
 	ComponentTypes []string `json:"component_types,omitempty"`
 	Components     []string `json:"components,omitempty"`
@@ -399,53 +399,6 @@ func lowerStored(r *EventRule) {
 			r.ClearCriteria = &low
 		}
 	}
-}
-
-// selectorError is a selector naming a component type or a component that
-// does not exist.
-type selectorError struct{ msg string }
-
-func (e selectorError) Error() string { return e.msg }
-
-// resolveSelector checks a calc rule's selector against the catalogs and
-// resolves its components to ids. An entry kept already holds is carried over
-// unresolved; only an entry new to the rule must exist (a selectorError when
-// it does not).
-func resolveSelector(ctx context.Context, q querier, sel *EventRuleSelector, kept EventRuleSelector) error {
-	keptTypes := make(map[string]bool, len(kept.ComponentTypes))
-	for _, t := range kept.ComponentTypes {
-		keptTypes[t] = true
-	}
-	keptIDs := make(map[string]bool, len(kept.Components))
-	for _, id := range kept.Components {
-		keptIDs[id] = true
-	}
-	for _, t := range sel.ComponentTypes {
-		if keptTypes[t] {
-			continue
-		}
-		var ok bool
-		if err := q.QueryRow(ctx, `select exists (select 1 from `+refRows("component_type", t)+` component_type where `+catalogRefCol(t)+` = $1)`, t).Scan(&ok); err != nil {
-			return fmt.Errorf("storage: check rule component type: %w", err)
-		}
-		if !ok {
-			return selectorError{fmt.Sprintf("component type %q does not exist", t)}
-		}
-	}
-	ids := make([]string, 0, len(sel.Components))
-	for _, ref := range sel.Components {
-		if keptIDs[ref] {
-			ids = append(ids, ref)
-			continue
-		}
-		c, err := scopedByName(ctx, q, componentConfig, ref)
-		if err != nil {
-			return selectorError{fmt.Sprintf("component %q: %v", ref, err)}
-		}
-		ids = append(ids, c.ID)
-	}
-	sel.Components = ids
-	return nil
 }
 
 // mapRuleWriteErr turns a write's constraint violation into a sentinel.

@@ -36,7 +36,13 @@ var Subsystems = []Cluster{
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
 		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "component_event_rule", "component_event_rule_state", "component_event_rule_live", "health_recompute_due",
-		"component_event_rule_firing", "component_event_rule_binding", "component_event_rule_variable_read", "calc_rule", "calc_rule_input", "calc_pending", "calc_rule_state", "calc_fold_hour", "calc_fold_dirty",
+		"component_event_rule_firing", "component_event_rule_binding", "component_event_rule_variable_read", "calc_fold_dirty",
+		// Calc rules by tier (#3256): each catalog with its inputs, pending
+		// marks, state, kept fold hours, bindings and variable reads.
+		"component_calc_rule", "component_calc_rule_input", "component_calc_rule_pending", "component_calc_rule_state", "component_calc_rule_fold_hour",
+		"component_calc_rule_binding", "component_calc_rule_variable_read",
+		"system_calc_rule", "system_calc_rule_input", "system_calc_rule_pending", "system_calc_rule_state", "system_calc_rule_fold_hour",
+		"system_calc_rule_binding", "system_calc_rule_variable_read",
 		// A system event rule over a standard's slots (#3200, #3224): the rule, the keys it
 		// reads, each binding's pending streak, the systems due an
 		// evaluation, and the slots and members a system alarm names.

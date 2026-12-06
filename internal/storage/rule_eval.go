@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
@@ -29,10 +28,6 @@ type ruleEvaluator struct {
 	p     *PG
 	byKey map[string][]EventRule
 	owner map[string]*ruleOwner
-	types map[string]uuid.UUID
-	// picks caches whether a calc rule's selector selects an owner, per
-	// batch.
-	picks map[[2]string]bool
 	// now is the transaction's clock: the receipt time a streak starts at.
 	now time.Time
 	// judged is the rules the batch judged a sample by, stamped once at the
@@ -48,13 +43,10 @@ type ruleEvaluator struct {
 // deleted under it and first sight needs no owner check.
 var ruleLive = liveStamp{table: "component_event_rule_live", key: "rule_id", at: "last_judged_at"}
 
-// ruleOwner is what a rule needs to know about a component: its type (a calc
-// rule's selector reads it), what the criteria read of it, and the event rule
-// bindings reaching it.
+// ruleOwner is what a rule needs to know about a component: what the
+// criteria read of it, and the event rule bindings reaching it.
 type ruleOwner struct {
-	comp   Component
-	typeID uuid.UUID
-	hasTyp bool
+	comp Component
 	// typeName is the component's type by name, "" when its product names
 	// none: the criteria's component.type (#957).
 	typeName string
@@ -161,7 +153,7 @@ func loadEventRules(ctx context.Context, tx pgx.Tx, keys []string) (map[string][
 // newRuleMatcher is an evaluator's binding and selector machinery, usable on
 // its own to ask which components a rule is bound to.
 func newRuleMatcher(p *PG, byKey map[string][]EventRule) *ruleEvaluator {
-	return &ruleEvaluator{p: p, byKey: byKey, owner: map[string]*ruleOwner{}, types: map[string]uuid.UUID{}, picks: map[[2]string]bool{},
+	return &ruleEvaluator{p: p, byKey: byKey, owner: map[string]*ruleOwner{},
 		judged: map[string]bool{}}
 }
 
@@ -170,41 +162,19 @@ func (e *ruleEvaluator) ownerFacts(ctx context.Context, tx pgx.Tx, componentID s
 		return o, nil
 	}
 	o := &ruleOwner{comp: Component{ID: componentID}}
-	var typeID *string
 	var bound []byte
-	if err := tx.QueryRow(ctx, `select c.name, p.component_type_id::text, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
+	if err := tx.QueryRow(ctx, `select c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
 			`+componentBindingsSQL("c.id", "")+` from component c
 		left join product p on p.id = c.product_id left join component_type ct on ct.id = p.component_type_id
-		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &typeID, &o.typeName, &o.ports, &bound); err != nil {
+		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &o.typeName, &o.ports, &bound); err != nil {
 		return nil, fmt.Errorf("storage: rule owner %s: %w", componentID, err)
 	}
 	var err error
 	if o.bindings, err = decodeBindings(bound); err != nil {
 		return nil, err
 	}
-	if typeID != nil {
-		if id, err := uuid.Parse(*typeID); err == nil {
-			o.typeID, o.hasTyp = id, true
-		}
-	}
 	e.owner[componentID] = o
 	return o, nil
-}
-
-func (e *ruleEvaluator) typeID(ctx context.Context, tx pgx.Tx, name string) (uuid.UUID, bool) {
-	if id, ok := e.types[name]; ok {
-		return id, true
-	}
-	var s string
-	if err := tx.QueryRow(ctx, `select id::text from `+refRows("component_type", name)+` component_type where `+catalogRefCol(name)+` = $1`, name).Scan(&s); err != nil {
-		return uuid.UUID{}, false
-	}
-	id, err := uuid.Parse(s)
-	if err != nil {
-		return uuid.UUID{}, false
-	}
-	e.types[name] = id
-	return id, true
 }
 
 // bound is an event rule as it applies to a sample of instance on a
@@ -213,57 +183,6 @@ func (e *ruleEvaluator) typeID(ctx context.Context, tx pgx.Tx, name string) (uui
 // evaluation, so one alarm (#3252).
 func (e *ruleEvaluator) bound(r EventRule, o *ruleOwner, instance string) (EventRule, bool) {
 	return effectiveRule(r, levelsFor(o.bindings, r, instance))
-}
-
-// selectsBy reports whether a calc rule's selector (id names the rule) takes
-// a component: every component when it is empty, else one it names or one
-// whose type falls within a type it names. Cached per batch; the type walk
-// runs in the transaction and its error is returned, so a fault never
-// silently skips a derivation.
-func (e *ruleEvaluator) selectsBy(ctx context.Context, tx pgx.Tx, id string, sel EventRuleSelector, o *ruleOwner) (bool, error) {
-	key := [2]string{id, o.comp.ID}
-	if v, ok := e.picks[key]; ok {
-		return v, nil
-	}
-	v, err := e.pick(ctx, tx, sel, o)
-	if err != nil {
-		return false, err
-	}
-	e.picks[key] = v
-	return v, nil
-}
-
-func (e *ruleEvaluator) pick(ctx context.Context, tx pgx.Tx, sel EventRuleSelector, o *ruleOwner) (bool, error) {
-	if len(sel.Components) == 0 && len(sel.ComponentTypes) == 0 {
-		return true, nil
-	}
-	for _, id := range sel.Components {
-		if id == o.comp.ID {
-			return true, nil
-		}
-	}
-	if !o.hasTyp {
-		return false, nil
-	}
-	for _, name := range sel.ComponentTypes {
-		accepted, ok := e.typeID(ctx, tx, name)
-		if !ok {
-			continue // the type was deleted: the rule matches nothing by it
-		}
-		var within bool
-		if err := tx.QueryRow(ctx, `with recursive up(id, parent_id) as (
-				select id, parent_id from component_type where id = $1
-				union all
-				select ct.id, ct.parent_id from component_type ct join up on ct.id = up.parent_id
-			) cycle id set is_cycle using path
-			select exists (select 1 from up where id = $2)`, o.typeID, accepted).Scan(&within); err != nil {
-			return false, fmt.Errorf("storage: rule type match: %w", err)
-		}
-		if within {
-			return true, nil
-		}
-	}
-	return false, nil
 }
 
 // ruleDedupKey is what a rule's alarm is about on its owner: the

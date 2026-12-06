@@ -127,14 +127,11 @@ func seedEventRules(ctx context.Context, gw storage.Gateway, actorID string, doc
 			}
 			bindTo = products
 		}
-		for _, p := range bindTo {
+		if err := bindWhereItFits(bindTo, every, storage.ErrEventRuleBindingExists, storage.ErrEventRuleBindingUnfit, func(p string) error {
 			_, err := gw.CreateEventRuleBinding(ctx, actorID, r.Name, storage.EventRuleBindingSpec{Product: p}, scope.Set{All: true}, scope.Set{All: true})
-			switch {
-			case err == nil, errors.Is(err, storage.ErrEventRuleBindingExists):
-			case every && errors.Is(err, storage.ErrEventRuleBindingUnfit):
-			default:
-				return fmt.Errorf("devseed: bind event rule %s to %s: %w", r.Name, p, err)
-			}
+			return err
+		}); err != nil {
+			return fmt.Errorf("devseed: bind event rule %s: %w", r.Name, err)
 		}
 	}
 	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceLocal); err != nil {
@@ -308,4 +305,72 @@ func seedSubscriptions(ctx context.Context, gw storage.Gateway, actorID string, 
 		}
 	}
 	return nil
+}
+
+// bindWhereItFits binds a rule (bind) to each of points, one kind of rule or
+// another: a point already bound (exists) is left as it is, and, when every
+// is set (the rule names no points, so it goes everywhere it fits), a point
+// it does not fit (unfit) is passed over. Any other refusal is the seed's.
+func bindWhereItFits(points []string, every bool, exists, unfit error, bind func(point string) error) error {
+	for _, p := range points {
+		err := bind(p)
+		switch {
+		case err == nil, errors.Is(err, exists):
+		case every && errors.Is(err, unfit):
+		default:
+			return fmt.Errorf("to %s: %w", p, err)
+		}
+	}
+	return nil
+}
+
+// bindCalcRuleWhereItFits binds a lab calc rule where an empty selector
+// reached before bindings (#3256), as far as it fits: a component rule on
+// every product reporting its inputs, a system rule on every standard
+// declaring slots and every system built to none.
+func bindCalcRuleWhereItFits(ctx context.Context, gw storage.Gateway, actorID, kind, name string) error {
+	all := scope.Set{All: true}
+	bind := func(pt storage.CalcRulePoint) error {
+		_, err := gw.CreateCalcRuleBinding(ctx, actorID, kind, name, storage.CalcRuleBindingSpec{CalcRulePoint: pt, VariableRead: all}, all, all, all)
+		return err
+	}
+	if kind != rules.OwnerSystem {
+		ps, err := gw.ListProducts(ctx)
+		if err != nil {
+			return fmt.Errorf("devseed: list products: %w", err)
+		}
+		names := make([]string, 0, len(ps))
+		for _, p := range ps {
+			names = append(names, p.ID)
+		}
+		return bindWhereItFits(names, true, storage.ErrCalcRuleBindingExists, storage.ErrCalcRuleBindingUnfit, func(p string) error {
+			return bind(storage.CalcRulePoint{Product: p})
+		})
+	}
+	stds, err := gw.ListStandards(ctx)
+	if err != nil {
+		return fmt.Errorf("devseed: list standards: %w", err)
+	}
+	ids := make([]string, 0, len(stds))
+	for _, s := range stds {
+		ids = append(ids, s.ID)
+	}
+	if err := bindWhereItFits(ids, true, storage.ErrCalcRuleBindingExists, storage.ErrCalcRuleBindingUnfit, func(id string) error {
+		return bind(storage.CalcRulePoint{Standard: id})
+	}); err != nil {
+		return err
+	}
+	systems, err := gw.ListSystems(ctx, all)
+	if err != nil {
+		return fmt.Errorf("devseed: list systems: %w", err)
+	}
+	var loose []string
+	for _, s := range systems {
+		if s.StandardID == nil {
+			loose = append(loose, s.Name)
+		}
+	}
+	return bindWhereItFits(loose, true, storage.ErrCalcRuleBindingExists, storage.ErrCalcRuleBindingUnfit, func(n string) error {
+		return bind(storage.CalcRulePoint{System: n})
+	})
 }

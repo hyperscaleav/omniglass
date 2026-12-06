@@ -184,8 +184,8 @@ const (
 
 // calcOwnedNamesSQL lists every metric and property name a calc rule outputs,
 // enabled or not: the keys of the calc writer class.
-const calcOwnedNamesSQL = `select t.name from calc_rule c join metric_type t on t.id = c.output_metric_type_id
-	union select t.name from calc_rule c join property_type t on t.id = c.output_property_type_id`
+const calcOwnedNamesSQL = `select t.name from ` + allCalcRulesSQL + ` c join metric_type t on t.id = c.output_metric_type_id
+	union select t.name from ` + allCalcRulesSQL + ` c join property_type t on t.id = c.output_property_type_id`
 
 // keyWriterOf is a key's resolved writer: its class, and for a calc key the
 // rules that output it (id to name; one enabled rule writes a key, a disabled
@@ -247,7 +247,7 @@ func keyWriters(ctx context.Context, q querier, lane writeLane, rows []keyedWrit
 	}
 	for _, ns := range namespaces {
 		keys := lookup[ns]
-		rows, err := q.Query(ctx, `select t.name, c.id::text, c.name from calc_rule c join `+catalogRows(table, ns)+` t on t.id = c.`+col+`
+		rows, err := q.Query(ctx, `select t.name, c.id::text, c.name from `+allCalcRulesSQL+` c join `+catalogRows(table, ns)+` t on t.id = c.`+col+`
 		where t.name = any($1)`, keys)
 		if err != nil {
 			return nil, fmt.Errorf("storage: read the writers of %v: %w", keys, err)

@@ -30,7 +30,7 @@ var catalogListSQL = []string{metricTypeListSQL, propertyTypeListSQL, eventTypeL
 // the command types whose targets settlement watches.
 // TestCatalogFingerprintCoversTheCatalogReads fails when a list statement
 // reads a table missing here.
-var catalogTables = []string{"metric_type", "property_type", "event_type", "calc_rule", "command_type"}
+var catalogTables = []string{"metric_type", "property_type", "event_type", "component_calc_rule", "system_calc_rule", "command_type"}
 
 // catalogFingerprintSQL folds every row version (xmin) of every catalog
 // table, in id order, into one SHA-256 digest (not md5, which a FIPS-mode

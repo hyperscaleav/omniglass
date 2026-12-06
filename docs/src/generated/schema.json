@@ -4910,531 +4910,6 @@
      }
     ]
    },
-   "calc_fold_hour": {
-    "columns": [
-     {
-      "name": "rule_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "calc_rule_input.rule_id"
-     },
-     {
-      "name": "position",
-      "type": "integer",
-      "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "calc_rule_input.position"
-     },
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "system_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "system.id"
-     },
-     {
-      "name": "owner_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "hour",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "rows_read",
-      "type": "bigint",
-      "nullable": false
-     },
-     {
-      "name": "n",
-      "type": "bigint",
-      "nullable": true
-     },
-     {
-      "name": "sm",
-      "type": "double precision",
-      "nullable": true
-     },
-     {
-      "name": "mn",
-      "type": "double precision",
-      "nullable": true
-     },
-     {
-      "name": "mx",
-      "type": "double precision",
-      "nullable": true
-     },
-     {
-      "name": "fv",
-      "type": "double precision",
-      "nullable": true
-     },
-     {
-      "name": "first_at",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "lv",
-      "type": "double precision",
-      "nullable": true
-     },
-     {
-      "name": "last_at",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "covered_from",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "series_gen",
-      "type": "bigint",
-      "nullable": false,
-      "default": "0"
-     },
-     {
-      "name": "span_hours",
-      "type": "smallint",
-      "nullable": false,
-      "default": "1"
-     },
-     {
-      "name": "gens",
-      "type": "ARRAY",
-      "nullable": false,
-      "default": "'{}'::bigint[]"
-     }
-    ],
-    "checks": [
-     {
-      "name": "calc_fold_hour_owner_arc_check",
-      "expr": "CHECK ((num_nonnulls(component_id, system_id) = 1))"
-     },
-     {
-      "name": "calc_fold_hour_span_check",
-      "expr": "CHECK ((span_hours = ANY (ARRAY[1, 24])))"
-     }
-    ]
-   },
-   "calc_pending": {
-    "columns": [
-     {
-      "name": "rule_id",
-      "type": "uuid",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "calc_rule.id"
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "system_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "system.id"
-     },
-     {
-      "name": "marked_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     }
-    ],
-    "checks": [
-     {
-      "name": "calc_pending_owner_check",
-      "expr": "CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL))))"
-     },
-     {
-      "name": "calc_pending_owner_kind_check",
-      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text])))"
-     }
-    ],
-    "uniques": [
-     {
-      "name": "calc_pending_key",
-      "definition": "CREATE UNIQUE INDEX calc_pending_key ON public.calc_pending USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
-     }
-    ]
-   },
-   "calc_rule": {
-    "columns": [
-     {
-      "name": "id",
-      "type": "uuid",
-      "nullable": false,
-      "default": "uuidv7()",
-      "pk": true
-     },
-     {
-      "name": "name",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "label",
-      "type": "text",
-      "nullable": true
-     },
-     {
-      "name": "description",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "selector",
-      "type": "jsonb",
-      "nullable": false,
-      "default": "'{}'::jsonb"
-     },
-     {
-      "name": "reduce",
-      "type": "jsonb",
-      "nullable": false
-     },
-     {
-      "name": "output_lane",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "output_property_type_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "property_type.id"
-     },
-     {
-      "name": "output_metric_type_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "metric_type.id"
-     },
-     {
-      "name": "enabled",
-      "type": "boolean",
-      "nullable": false,
-      "default": "true"
-     },
-     {
-      "name": "official",
-      "type": "boolean",
-      "nullable": false,
-      "default": "false"
-     },
-     {
-      "name": "version",
-      "type": "integer",
-      "nullable": false,
-      "default": "1"
-     },
-     {
-      "name": "created_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     },
-     {
-      "name": "updated_at",
-      "type": "timestamp with time zone",
-      "nullable": false,
-      "default": "now()"
-     },
-     {
-      "name": "namespace",
-      "type": "text",
-      "nullable": false,
-      "default": "'local'::text"
-     }
-    ],
-    "checks": [
-     {
-      "name": "calc_rule_builtin_official_check",
-      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
-     },
-     {
-      "name": "calc_rule_namespace_check",
-      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
-     },
-     {
-      "name": "calc_rule_output_check",
-      "expr": "CHECK ((((output_lane = 'property'::text) AND (output_property_type_id IS NOT NULL) AND (output_metric_type_id IS NULL)) OR ((output_lane = 'metric'::text) AND (output_metric_type_id IS NOT NULL) AND (output_property_type_id IS NULL))))"
-     },
-     {
-      "name": "calc_rule_output_lane_check",
-      "expr": "CHECK ((output_lane = ANY (ARRAY['property'::text, 'metric'::text])))"
-     },
-     {
-      "name": "calc_rule_owner_kind_check",
-      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text])))"
-     },
-     {
-      "name": "calc_rule_reduce_check",
-      "expr": "CHECK (((jsonb_typeof(reduce) = 'object'::text) AND (jsonb_typeof((reduce -\u003e 'expr'::text)) = 'string'::text) AND (NOT (reduce ? 'reducer'::text))))"
-     }
-    ],
-    "uniques": [
-     {
-      "name": "calc_rule_namespace_name_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_namespace_name_key ON public.calc_rule USING btree (namespace, name)"
-     }
-    ]
-   },
-   "calc_rule_input": {
-    "columns": [
-     {
-      "name": "rule_id",
-      "type": "uuid",
-      "nullable": false,
-      "pk": true,
-      "fk": true,
-      "fk_target": "calc_rule.id"
-     },
-     {
-      "name": "position",
-      "type": "integer",
-      "nullable": false,
-      "pk": true
-     },
-     {
-      "name": "alias",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "lane",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "property_type_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "property_type.id"
-     },
-     {
-      "name": "metric_type_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "metric_type.id"
-     },
-     {
-      "name": "window_seconds",
-      "type": "integer",
-      "nullable": true
-     },
-     {
-      "name": "instance",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "window",
-      "type": "text",
-      "nullable": true
-     },
-     {
-      "name": "window_zone",
-      "type": "text",
-      "nullable": true
-     },
-     {
-      "name": "fold",
-      "type": "text",
-      "nullable": true
-     }
-    ],
-    "checks": [
-     {
-      "name": "calc_rule_input_fold_check",
-      "expr": "CHECK ((((\"window\" IS NULL) = (fold IS NULL)) AND ((\"window\" IS NULL) OR (window_seconds IS NULL)) AND ((window_zone IS NULL) OR (\"window\" IS NOT NULL))))"
-     },
-     {
-      "name": "calc_rule_input_key_check",
-      "expr": "CHECK ((((lane = 'property'::text) AND (property_type_id IS NOT NULL) AND (metric_type_id IS NULL)) OR ((lane = 'metric'::text) AND (metric_type_id IS NOT NULL) AND (property_type_id IS NULL))))"
-     },
-     {
-      "name": "calc_rule_input_lane_check",
-      "expr": "CHECK ((lane = ANY (ARRAY['property'::text, 'metric'::text])))"
-     },
-     {
-      "name": "calc_rule_input_position_check",
-      "expr": "CHECK ((\"position\" \u003e= 0))"
-     },
-     {
-      "name": "calc_rule_input_window_seconds_check",
-      "expr": "CHECK (((window_seconds IS NULL) OR ((window_seconds \u003e= 1) AND (window_seconds \u003c= 3600))))"
-     }
-    ],
-    "uniques": [
-     {
-      "name": "calc_rule_input_alias_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_input_alias_key ON public.calc_rule_input USING btree (rule_id, alias)"
-     },
-     {
-      "name": "calc_rule_input_metric_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_input_metric_key ON public.calc_rule_input USING btree (metric_type_id, rule_id, instance, COALESCE(fold, ''::text), COALESCE(\"window\", ''::text), COALESCE(window_zone, ''::text)) WHERE (metric_type_id IS NOT NULL)"
-     },
-     {
-      "name": "calc_rule_input_property_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_input_property_key ON public.calc_rule_input USING btree (property_type_id, rule_id, instance, COALESCE(fold, ''::text), COALESCE(\"window\", ''::text), COALESCE(window_zone, ''::text)) WHERE (property_type_id IS NOT NULL)"
-     }
-    ]
-   },
-   "calc_rule_state": {
-    "columns": [
-     {
-      "name": "rule_id",
-      "type": "uuid",
-      "nullable": false,
-      "fk": true,
-      "fk_target": "calc_rule.id"
-     },
-     {
-      "name": "owner_kind",
-      "type": "text",
-      "nullable": false
-     },
-     {
-      "name": "component_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "component.id"
-     },
-     {
-      "name": "system_id",
-      "type": "uuid",
-      "nullable": true,
-      "fk": true,
-      "fk_target": "system.id"
-     },
-     {
-      "name": "computed_at",
-      "type": "timestamp with time zone",
-      "nullable": false
-     },
-     {
-      "name": "rule_version",
-      "type": "integer",
-      "nullable": false
-     },
-     {
-      "name": "value",
-      "type": "jsonb",
-      "nullable": true
-     },
-     {
-      "name": "missing",
-      "type": "jsonb",
-      "nullable": false,
-      "default": "'[]'::jsonb"
-     },
-     {
-      "name": "error",
-      "type": "text",
-      "nullable": false,
-      "default": "''::text"
-     },
-     {
-      "name": "stale",
-      "type": "jsonb",
-      "nullable": false,
-      "default": "'[]'::jsonb"
-     },
-     {
-      "name": "skipped",
-      "type": "jsonb",
-      "nullable": false,
-      "default": "'[]'::jsonb"
-     },
-     {
-      "name": "no_members_since",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "window_due_at",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "window_start",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "window_end",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "covered_from",
-      "type": "timestamp with time zone",
-      "nullable": true
-     },
-     {
-      "name": "covered_through",
-      "type": "timestamp with time zone",
-      "nullable": true
-     }
-    ],
-    "checks": [
-     {
-      "name": "calc_rule_state_owner_check",
-      "expr": "CHECK ((((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)) OR ((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL))))"
-     },
-     {
-      "name": "calc_rule_state_owner_kind_check",
-      "expr": "CHECK ((owner_kind = ANY (ARRAY['component'::text, 'system'::text])))"
-     }
-    ],
-    "uniques": [
-     {
-      "name": "calc_rule_state_key",
-      "definition": "CREATE UNIQUE INDEX calc_rule_state_key ON public.calc_rule_state USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
-     }
-    ]
-   },
    "command": {
     "columns": [
      {
@@ -5794,6 +5269,616 @@
      {
       "name": "command_type_namespace_name_key",
       "definition": "CREATE UNIQUE INDEX command_type_namespace_name_key ON public.command_type USING btree (namespace, name)"
+     }
+    ]
+   },
+   "component_calc_rule": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "label",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "description",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "reduce",
+      "type": "jsonb",
+      "nullable": false
+     },
+     {
+      "name": "output_lane",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "output_property_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "output_metric_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "metric_type.id"
+     },
+     {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true"
+     },
+     {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "version",
+      "type": "integer",
+      "nullable": false,
+      "default": "1"
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "namespace",
+      "type": "text",
+      "nullable": false,
+      "default": "'local'::text"
+     }
+    ],
+    "checks": [
+     {
+      "name": "component_calc_rule_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
+      "name": "component_calc_rule_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+     },
+     {
+      "name": "component_calc_rule_output_check",
+      "expr": "CHECK ((((output_lane = 'property'::text) AND (output_property_type_id IS NOT NULL) AND (output_metric_type_id IS NULL)) OR ((output_lane = 'metric'::text) AND (output_metric_type_id IS NOT NULL) AND (output_property_type_id IS NULL))))"
+     },
+     {
+      "name": "component_calc_rule_output_lane_check",
+      "expr": "CHECK ((output_lane = ANY (ARRAY['property'::text, 'metric'::text])))"
+     },
+     {
+      "name": "component_calc_rule_reduce_check",
+      "expr": "CHECK (((jsonb_typeof(reduce) = 'object'::text) AND (jsonb_typeof((reduce -\u003e 'expr'::text)) = 'string'::text) AND (NOT (reduce ? 'reducer'::text))))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "component_calc_rule_namespace_name_key",
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_namespace_name_key ON public.component_calc_rule USING btree (namespace, name)"
+     }
+    ]
+   },
+   "component_calc_rule_binding": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component_calc_rule.id"
+     },
+     {
+      "name": "product_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "product.id"
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "rule_revision_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": true
+     },
+     {
+      "name": "reduce",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "component_calc_rule_binding_point_check",
+      "expr": "CHECK ((num_nonnulls(product_id, component_id) = 1))"
+     },
+     {
+      "name": "component_calc_rule_binding_reduce_check",
+      "expr": "CHECK (((reduce IS NULL) OR ((jsonb_typeof(reduce) = 'object'::text) AND (jsonb_typeof((reduce -\u003e 'expr'::text)) = 'string'::text))))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "component_calc_rule_binding_component_key",
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_binding_component_key ON public.component_calc_rule_binding USING btree (rule_id, component_id) WHERE (component_id IS NOT NULL)"
+     },
+     {
+      "name": "component_calc_rule_binding_product_key",
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_binding_product_key ON public.component_calc_rule_binding USING btree (rule_id, product_id) WHERE (product_id IS NOT NULL)"
+     }
+    ]
+   },
+   "component_calc_rule_fold_hour": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component_calc_rule_input.rule_id"
+     },
+     {
+      "name": "position",
+      "type": "integer",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component_calc_rule_input.position"
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "rows_read",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "n",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "sm",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "mn",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "mx",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "fv",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "first_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "lv",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "last_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_from",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "series_gen",
+      "type": "bigint",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "span_hours",
+      "type": "smallint",
+      "nullable": false,
+      "default": "1"
+     },
+     {
+      "name": "gens",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::bigint[]"
+     }
+    ],
+    "checks": [
+     {
+      "name": "component_calc_rule_fold_hour_owner_arc_check",
+      "expr": "CHECK (((component_id IS NOT NULL) AND (system_id IS NULL)))"
+     },
+     {
+      "name": "component_calc_rule_fold_hour_span_check",
+      "expr": "CHECK ((span_hours = ANY (ARRAY[1, 24])))"
+     }
+    ]
+   },
+   "component_calc_rule_input": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component_calc_rule.id"
+     },
+     {
+      "name": "position",
+      "type": "integer",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "alias",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "lane",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "metric_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "metric_type.id"
+     },
+     {
+      "name": "window_seconds",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "window",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "window_zone",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "fold",
+      "type": "text",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "component_calc_rule_input_fold_check",
+      "expr": "CHECK ((((\"window\" IS NULL) = (fold IS NULL)) AND ((\"window\" IS NULL) OR (window_seconds IS NULL)) AND ((window_zone IS NULL) OR (\"window\" IS NOT NULL))))"
+     },
+     {
+      "name": "component_calc_rule_input_key_check",
+      "expr": "CHECK ((((lane = 'property'::text) AND (property_type_id IS NOT NULL) AND (metric_type_id IS NULL)) OR ((lane = 'metric'::text) AND (metric_type_id IS NOT NULL) AND (property_type_id IS NULL))))"
+     },
+     {
+      "name": "component_calc_rule_input_lane_check",
+      "expr": "CHECK ((lane = ANY (ARRAY['property'::text, 'metric'::text])))"
+     },
+     {
+      "name": "component_calc_rule_input_position_check",
+      "expr": "CHECK ((\"position\" \u003e= 0))"
+     },
+     {
+      "name": "component_calc_rule_input_window_seconds_check",
+      "expr": "CHECK (((window_seconds IS NULL) OR ((window_seconds \u003e= 1) AND (window_seconds \u003c= 3600))))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "component_calc_rule_input_alias_key",
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_input_alias_key ON public.component_calc_rule_input USING btree (rule_id, alias)"
+     },
+     {
+      "name": "component_calc_rule_input_metric_key",
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_input_metric_key ON public.component_calc_rule_input USING btree (metric_type_id, rule_id, instance, COALESCE(fold, ''::text), COALESCE(\"window\", ''::text), COALESCE(window_zone, ''::text)) WHERE (metric_type_id IS NOT NULL)"
+     },
+     {
+      "name": "component_calc_rule_input_property_key",
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_input_property_key ON public.component_calc_rule_input USING btree (property_type_id, rule_id, instance, COALESCE(fold, ''::text), COALESCE(\"window\", ''::text), COALESCE(window_zone, ''::text)) WHERE (property_type_id IS NOT NULL)"
+     }
+    ]
+   },
+   "component_calc_rule_pending": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component_calc_rule.id"
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "component_calc_rule_pending_owner_check",
+      "expr": "CHECK (((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "component_calc_rule_pending_key",
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_pending_key ON public.component_calc_rule_pending USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+     }
+    ]
+   },
+   "component_calc_rule_state": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component_calc_rule.id"
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "computed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "rule_version",
+      "type": "integer",
+      "nullable": false
+     },
+     {
+      "name": "value",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "missing",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "error",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "stale",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "skipped",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "no_members_since",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "window_due_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "window_start",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "window_end",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_from",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_through",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "component_calc_rule_state_owner_check",
+      "expr": "CHECK (((owner_kind = 'component'::text) AND (component_id IS NOT NULL) AND (system_id IS NULL)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "component_calc_rule_state_key",
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_state_key ON public.component_calc_rule_state USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+     }
+    ]
+   },
+   "component_calc_rule_variable_read": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "component_calc_rule.id"
+     },
+     {
+      "name": "binding_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component_calc_rule_binding.id"
+     },
+     {
+      "name": "variable_name",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "uniques": [
+     {
+      "name": "component_calc_rule_variable_read_entry_key",
+      "definition": "CREATE UNIQUE INDEX component_calc_rule_variable_read_entry_key ON public.component_calc_rule_variable_read USING btree (rule_id, binding_id, variable_name) NULLS NOT DISTINCT"
      }
     ]
    },
@@ -7914,6 +7999,616 @@
      {
       "name": "severity_level_rank_key",
       "definition": "CREATE UNIQUE INDEX severity_level_rank_key ON public.severity_level USING btree (rank)"
+     }
+    ]
+   },
+   "system_calc_rule": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "label",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "description",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "reduce",
+      "type": "jsonb",
+      "nullable": false
+     },
+     {
+      "name": "output_lane",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "output_property_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "output_metric_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "metric_type.id"
+     },
+     {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true"
+     },
+     {
+      "name": "official",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
+     },
+     {
+      "name": "version",
+      "type": "integer",
+      "nullable": false,
+      "default": "1"
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "namespace",
+      "type": "text",
+      "nullable": false,
+      "default": "'local'::text"
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_calc_rule_builtin_official_check",
+      "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
+     },
+     {
+      "name": "system_calc_rule_namespace_check",
+      "expr": "CHECK ((namespace ~ '^[a-z0-9][a-z0-9-]*$'::text))"
+     },
+     {
+      "name": "system_calc_rule_output_check",
+      "expr": "CHECK ((((output_lane = 'property'::text) AND (output_property_type_id IS NOT NULL) AND (output_metric_type_id IS NULL)) OR ((output_lane = 'metric'::text) AND (output_metric_type_id IS NOT NULL) AND (output_property_type_id IS NULL))))"
+     },
+     {
+      "name": "system_calc_rule_output_lane_check",
+      "expr": "CHECK ((output_lane = ANY (ARRAY['property'::text, 'metric'::text])))"
+     },
+     {
+      "name": "system_calc_rule_reduce_check",
+      "expr": "CHECK (((jsonb_typeof(reduce) = 'object'::text) AND (jsonb_typeof((reduce -\u003e 'expr'::text)) = 'string'::text) AND (NOT (reduce ? 'reducer'::text))))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "system_calc_rule_namespace_name_key",
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_namespace_name_key ON public.system_calc_rule USING btree (namespace, name)"
+     }
+    ]
+   },
+   "system_calc_rule_binding": {
+    "columns": [
+     {
+      "name": "id",
+      "type": "uuid",
+      "nullable": false,
+      "default": "uuidv7()",
+      "pk": true
+     },
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system_calc_rule.id"
+     },
+     {
+      "name": "standard_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "standard.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "rule_revision_id",
+      "type": "uuid",
+      "nullable": true
+     },
+     {
+      "name": "enabled",
+      "type": "boolean",
+      "nullable": true
+     },
+     {
+      "name": "reduce",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_calc_rule_binding_point_check",
+      "expr": "CHECK ((num_nonnulls(standard_id, system_id) = 1))"
+     },
+     {
+      "name": "system_calc_rule_binding_reduce_check",
+      "expr": "CHECK (((reduce IS NULL) OR ((jsonb_typeof(reduce) = 'object'::text) AND (jsonb_typeof((reduce -\u003e 'expr'::text)) = 'string'::text))))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "system_calc_rule_binding_standard_key",
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_binding_standard_key ON public.system_calc_rule_binding USING btree (rule_id, standard_id) WHERE (standard_id IS NOT NULL)"
+     },
+     {
+      "name": "system_calc_rule_binding_system_key",
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_binding_system_key ON public.system_calc_rule_binding USING btree (rule_id, system_id) WHERE (system_id IS NOT NULL)"
+     }
+    ]
+   },
+   "system_calc_rule_fold_hour": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system_calc_rule_input.rule_id"
+     },
+     {
+      "name": "position",
+      "type": "integer",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system_calc_rule_input.position"
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "owner_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "hour",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "rows_read",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "n",
+      "type": "bigint",
+      "nullable": true
+     },
+     {
+      "name": "sm",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "mn",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "mx",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "fv",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "first_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "lv",
+      "type": "double precision",
+      "nullable": true
+     },
+     {
+      "name": "last_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_from",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "series_gen",
+      "type": "bigint",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "span_hours",
+      "type": "smallint",
+      "nullable": false,
+      "default": "1"
+     },
+     {
+      "name": "gens",
+      "type": "ARRAY",
+      "nullable": false,
+      "default": "'{}'::bigint[]"
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_calc_rule_fold_hour_owner_arc_check",
+      "expr": "CHECK (((system_id IS NOT NULL) AND (component_id IS NULL)))"
+     },
+     {
+      "name": "system_calc_rule_fold_hour_span_check",
+      "expr": "CHECK ((span_hours = ANY (ARRAY[1, 24])))"
+     }
+    ]
+   },
+   "system_calc_rule_input": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "system_calc_rule.id"
+     },
+     {
+      "name": "position",
+      "type": "integer",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "alias",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "lane",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "property_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "property_type.id"
+     },
+     {
+      "name": "metric_type_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "metric_type.id"
+     },
+     {
+      "name": "window_seconds",
+      "type": "integer",
+      "nullable": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "window",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "window_zone",
+      "type": "text",
+      "nullable": true
+     },
+     {
+      "name": "fold",
+      "type": "text",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_calc_rule_input_fold_check",
+      "expr": "CHECK ((((\"window\" IS NULL) = (fold IS NULL)) AND ((\"window\" IS NULL) OR (window_seconds IS NULL)) AND ((window_zone IS NULL) OR (\"window\" IS NOT NULL))))"
+     },
+     {
+      "name": "system_calc_rule_input_key_check",
+      "expr": "CHECK ((((lane = 'property'::text) AND (property_type_id IS NOT NULL) AND (metric_type_id IS NULL)) OR ((lane = 'metric'::text) AND (metric_type_id IS NOT NULL) AND (property_type_id IS NULL))))"
+     },
+     {
+      "name": "system_calc_rule_input_lane_check",
+      "expr": "CHECK ((lane = ANY (ARRAY['property'::text, 'metric'::text])))"
+     },
+     {
+      "name": "system_calc_rule_input_position_check",
+      "expr": "CHECK ((\"position\" \u003e= 0))"
+     },
+     {
+      "name": "system_calc_rule_input_window_seconds_check",
+      "expr": "CHECK (((window_seconds IS NULL) OR ((window_seconds \u003e= 1) AND (window_seconds \u003c= 3600))))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "system_calc_rule_input_alias_key",
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_input_alias_key ON public.system_calc_rule_input USING btree (rule_id, alias)"
+     },
+     {
+      "name": "system_calc_rule_input_metric_key",
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_input_metric_key ON public.system_calc_rule_input USING btree (metric_type_id, rule_id, instance, COALESCE(fold, ''::text), COALESCE(\"window\", ''::text), COALESCE(window_zone, ''::text)) WHERE (metric_type_id IS NOT NULL)"
+     },
+     {
+      "name": "system_calc_rule_input_property_key",
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_input_property_key ON public.system_calc_rule_input USING btree (property_type_id, rule_id, instance, COALESCE(fold, ''::text), COALESCE(\"window\", ''::text), COALESCE(window_zone, ''::text)) WHERE (property_type_id IS NOT NULL)"
+     }
+    ]
+   },
+   "system_calc_rule_pending": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system_calc_rule.id"
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_calc_rule_pending_owner_check",
+      "expr": "CHECK (((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "system_calc_rule_pending_key",
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_pending_key ON public.system_calc_rule_pending USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+     }
+    ]
+   },
+   "system_calc_rule_state": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system_calc_rule.id"
+     },
+     {
+      "name": "owner_kind",
+      "type": "text",
+      "nullable": false
+     },
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "system_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system.id"
+     },
+     {
+      "name": "computed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "rule_version",
+      "type": "integer",
+      "nullable": false
+     },
+     {
+      "name": "value",
+      "type": "jsonb",
+      "nullable": true
+     },
+     {
+      "name": "missing",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "error",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "stale",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "skipped",
+      "type": "jsonb",
+      "nullable": false,
+      "default": "'[]'::jsonb"
+     },
+     {
+      "name": "no_members_since",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "window_due_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "window_start",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "window_end",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_from",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "covered_through",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ],
+    "checks": [
+     {
+      "name": "system_calc_rule_state_owner_check",
+      "expr": "CHECK (((owner_kind = 'system'::text) AND (system_id IS NOT NULL) AND (component_id IS NULL)))"
+     }
+    ],
+    "uniques": [
+     {
+      "name": "system_calc_rule_state_key",
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_state_key ON public.system_calc_rule_state USING btree (rule_id, owner_kind, component_id, system_id) NULLS NOT DISTINCT"
+     }
+    ]
+   },
+   "system_calc_rule_variable_read": {
+    "columns": [
+     {
+      "name": "rule_id",
+      "type": "uuid",
+      "nullable": false,
+      "fk": true,
+      "fk_target": "system_calc_rule.id"
+     },
+     {
+      "name": "binding_id",
+      "type": "uuid",
+      "nullable": true,
+      "fk": true,
+      "fk_target": "system_calc_rule_binding.id"
+     },
+     {
+      "name": "variable_name",
+      "type": "text",
+      "nullable": false
+     }
+    ],
+    "uniques": [
+     {
+      "name": "system_calc_rule_variable_read_entry_key",
+      "definition": "CREATE UNIQUE INDEX system_calc_rule_variable_read_entry_key ON public.system_calc_rule_variable_read USING btree (rule_id, binding_id, variable_name) NULLS NOT DISTINCT"
      }
     ]
    },

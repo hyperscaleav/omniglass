@@ -67,36 +67,6 @@
       "labelled": false
     },
     {
-      "table": "calc_fold_hour",
-      "shape": "id only",
-      "reason": "a calc fold's kept partial of one closed hour (#3103), keyed by rule, input, owner and hour; nothing addresses it by name",
-      "labelled": false
-    },
-    {
-      "table": "calc_pending",
-      "shape": "id only",
-      "reason": "a calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name",
-      "labelled": false
-    },
-    {
-      "table": "calc_rule",
-      "shape": "key-bearing",
-      "reason": "temp-mean, a rule a calculated sample names as its producer",
-      "labelled": true
-    },
-    {
-      "table": "calc_rule_input",
-      "shape": "id only",
-      "reason": "one input of a calc rule, keyed by rule and position; its alias is an expression's binding, not an address",
-      "labelled": false
-    },
-    {
-      "table": "calc_rule_state",
-      "shape": "id only",
-      "reason": "a calc rule's last outcome on an owner, keyed by rule and owner; nothing addresses it by name",
-      "labelled": false
-    },
-    {
       "table": "catalog_shadow",
       "shape": "id only",
       "reason": "addressed by the catalog row it shadows, never named",
@@ -123,6 +93,48 @@
       "table": "component",
       "shape": "key-bearing",
       "labelled": true
+    },
+    {
+      "table": "component_calc_rule",
+      "shape": "key-bearing",
+      "reason": "temp-mean, a rule a calculated sample names as its producer",
+      "labelled": true
+    },
+    {
+      "table": "component_calc_rule_binding",
+      "shape": "id only",
+      "reason": "where a component calc rule computes, with its overrides (#3256); keyed by rule and point",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_fold_hour",
+      "shape": "id only",
+      "reason": "a component calc rule fold's kept partial of one closed hour (#3103), keyed by rule, input, owner and hour; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_input",
+      "shape": "id only",
+      "reason": "one input of a component calc rule, keyed by rule and position; its alias is an expression's binding, not an address",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_pending",
+      "shape": "id only",
+      "reason": "a component calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_state",
+      "shape": "id only",
+      "reason": "a component calc rule's last outcome on an owner, keyed by rule and owner; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_variable_read",
+      "shape": "id only",
+      "reason": "a variable a component calc rule or an overriding binding reads (#3256), derived from the reduce at save; what a variable write marks again, never named",
+      "labelled": false
     },
     {
       "table": "component_dependency",
@@ -530,6 +542,48 @@
       "table": "system",
       "shape": "key-bearing",
       "labelled": true
+    },
+    {
+      "table": "system_calc_rule",
+      "shape": "key-bearing",
+      "reason": "room-occupancy, a rule a system's calculated sample names as its producer",
+      "labelled": true
+    },
+    {
+      "table": "system_calc_rule_binding",
+      "shape": "id only",
+      "reason": "where a system calc rule computes, with its overrides (#3256); keyed by rule and point",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_fold_hour",
+      "shape": "id only",
+      "reason": "a system calc rule fold's kept partial of one closed hour (#3103), keyed by rule, input, owner and hour; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_input",
+      "shape": "id only",
+      "reason": "one input of a system calc rule, keyed by rule and position; its alias is an expression's binding, not an address",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_pending",
+      "shape": "id only",
+      "reason": "a system calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_state",
+      "shape": "id only",
+      "reason": "a system calc rule's last outcome on an owner, keyed by rule and owner; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_variable_read",
+      "shape": "id only",
+      "reason": "a variable a system calc rule or an overriding binding reads (#3256), derived from the reduce at save; what a variable write marks again, never named",
+      "labelled": false
     },
     {
       "table": "system_event_rule",

@@ -1,0 +1,150 @@
+package storage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/scope"
+)
+
+// The binding points every rule kind shares (#3224, #3252, #3253, #3256): a
+// component rule, event or calc, binds to a product (every component built
+// from it) or a component; a system rule, event or calc, to a standard (every
+// system built to it) or a system. Resolving a point, its scope check and its
+// lock are one thing whatever the rule kind; what a rule needs of the point to
+// fit it (a key the product reports, a slot the standard declares) is the
+// kind's own.
+
+// bindingErrs are the sentinels a rule kind refuses a point with: forbidden
+// for a broad point (a product or standard) written without an all-scope
+// grant, invalid for a point that does not resolve.
+type bindingErrs struct {
+	forbidden, invalid error
+}
+
+var (
+	eventBindingErrs       = bindingErrs{forbidden: ErrEventRuleForbidden, invalid: ErrEventRuleBindingInvalid}
+	systemEventBindingErrs = bindingErrs{forbidden: ErrSystemEventRuleForbidden, invalid: ErrSystemEventRuleBindingInvalid}
+	calcBindingErrs        = bindingErrs{forbidden: ErrCalcRuleForbidden, invalid: ErrCalcRuleBindingInvalid}
+)
+
+func (e bindingErrs) refuse(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", e.invalid, fmt.Sprintf(format, a...))
+}
+
+// resolvedPoint is a component rule binding's point, resolved in the write's
+// transaction.
+type resolvedPoint struct {
+	kind                    string
+	productID, componentID  string
+	transport, display      string
+	componentName, prodName string
+}
+
+// resolveComponentPoint resolves a product (a name or namespace/name) or a
+// component (a name), exactly one: a product binding reaches every component
+// of the product wherever it sits, so it takes an all-scope grant, as a rule
+// write does; a component binding the caller's update scope on the component
+// (read decides a refusal's kind).
+func resolveComponentPoint(ctx context.Context, tx pgx.Tx, product, component string, read, action scope.Set, errs bindingErrs) (resolvedPoint, error) {
+	var pt resolvedPoint
+	if (product == "") == (component == "") {
+		return pt, errs.refuse("a binding names exactly one of product and component")
+	}
+	if component != "" {
+		c, err := resolveScoped(ctx, tx, componentConfig, component, read, action)
+		if err != nil {
+			return pt, err
+		}
+		pt = resolvedPoint{kind: bindComponent, componentID: c.ID, componentName: c.Name, display: "component " + c.Name}
+		if c.ProductID != nil {
+			pt.productID = *c.ProductID
+		}
+		return pt, nil
+	}
+	if !action.All {
+		return pt, errs.forbidden
+	}
+	err := tx.QueryRow(ctx, `select p.id::text, p.name from `+refRows("product", product)+` p where p.`+catalogRefCol(product)+` = $1`,
+		product).Scan(&pt.productID, &pt.prodName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pt, errs.refuse("product %q does not exist", product)
+	}
+	if err != nil {
+		return pt, fmt.Errorf("storage: resolve product %q: %w", product, err)
+	}
+	pt.kind, pt.display = bindProduct, "product "+pt.prodName
+	return pt, nil
+}
+
+// pointReports is whether a key is one the components a product or component
+// point reaches report: a key the product's contract declares or its driver
+// emits, a probe key, or a key a component calc rule derives (fitsProduct);
+// a component also reports a key its own endpoints' drivers emit, whatever
+// its product's driver. The fit check every component rule kind binds by.
+func pointReports(ctx context.Context, q querier, pt resolvedPoint, key string) (bool, error) {
+	ok, err := fitsProduct(ctx, q, pt.productID, key)
+	if err != nil || ok || pt.kind != bindComponent {
+		return ok, err
+	}
+	if err := q.QueryRow(ctx, `select exists (select 1 from endpoint e join driver d on d.id = e.driver_id
+		cross join lateral jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
+		cross join lateral jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) x
+		where e.component = $1::uuid and (x->>'name' = $2 or left(x->>'name', length($2) + 1) = $2 || '['))`,
+		pt.componentID, key).Scan(&ok); err != nil {
+		return false, fmt.Errorf("storage: whether a component reports %q: %w", key, err)
+	}
+	return ok, nil
+}
+
+// lockSystemPoint resolves a system rule binding's point and takes its rows
+// first, in the lock order evaluateSystemRules documents: a standard's row FOR
+// UPDATE (a system moving on or off it holds it FOR SHARE), or a system's row
+// FOR NO KEY UPDATE (its standard change holds the same) and then its
+// standard's, if it has one, FOR SHARE. A standard binding takes an
+// all-scope grant (errs.forbidden), since it reaches every system built to
+// the standard wherever it sits; a system binding the caller's update scope
+// on the system (read picks the refusal).
+func lockSystemPoint(ctx context.Context, tx pgx.Tx, standard, system string, read, action scope.Set, errs bindingErrs) (systemPoint, error) {
+	if (standard == "") == (system == "") {
+		return systemPoint{}, errs.refuse("a binding names exactly one of standard and system")
+	}
+	if standard != "" {
+		if !action.All {
+			return systemPoint{}, errs.forbidden
+		}
+		id, name, err := standardRef(ctx, tx, standard)
+		if errors.Is(err, ErrUnknownStandard) {
+			return systemPoint{}, errs.refuse("standard %q does not exist", standard)
+		}
+		if err != nil {
+			return systemPoint{}, err
+		}
+		if err := lockStandardRows(ctx, tx, "update", id); err != nil {
+			return systemPoint{}, err
+		}
+		return systemPoint{kind: bindStandard, standardID: id, display: "standard " + name}, nil
+	}
+	s, err := resolveScoped(ctx, tx, systemConfig, system, read, action)
+	if err != nil {
+		return systemPoint{}, err
+	}
+	var std *string
+	if err := tx.QueryRow(ctx, `select standard_id::text from system where id = $1::uuid for no key update`, s.ID).Scan(&std); err != nil {
+		return systemPoint{}, fmt.Errorf("storage: lock system %s: %w", s.Name, err)
+	}
+	if std == nil {
+		return systemPoint{kind: bindSystem, systemID: s.ID, display: "system " + s.Name}, nil
+	}
+	if err := lockStandardRows(ctx, tx, "share", *std); err != nil {
+		return systemPoint{}, err
+	}
+	display, err := standardDisplay(ctx, tx, *std, s.Name)
+	if err != nil {
+		return systemPoint{}, err
+	}
+	return systemPoint{kind: bindSystem, standardID: *std, systemID: s.ID, display: display}, nil
+}

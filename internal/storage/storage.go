@@ -600,14 +600,26 @@ type Gateway interface {
 	BindOfficialEventRules(ctx context.Context, namespace string) error
 	// UnboundOfficialEventRules names the official rules no binding reaches.
 	UnboundOfficialEventRules(ctx context.Context) ([]string, error)
-	// Calc rules (#995): read like a catalog, written with an all-scope
-	// grant; official rules read-only. A ref is a rule's name or uuid.
-	ListCalcRules(ctx context.Context) ([]CalcRule, error)
-	GetCalcRule(ctx context.Context, ref string) (*CalcRule, error)
+	// Calc rules (#995, #3256): two catalogs by the tier they compute on
+	// (kind: component or system), read like a catalog, written with an
+	// all-scope grant; official rules read-only. A ref is a rule's name or
+	// uuid.
+	ListCalcRules(ctx context.Context, kind string) ([]CalcRule, error)
+	GetCalcRule(ctx context.Context, kind, ref string) (*CalcRule, error)
 	CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSpec, create scope.Set) (*CalcRule, error)
-	UpdateCalcRule(ctx context.Context, actorID, ref string, patch CalcRulePatch, action scope.Set) (*CalcRule, error)
-	RenameCalcRule(ctx context.Context, actorID, ref, newName string, action scope.Set) (*CalcRule, error)
-	DeleteCalcRule(ctx context.Context, actorID, ref string, action scope.Set) error
+	UpdateCalcRule(ctx context.Context, actorID, kind, ref string, patch CalcRulePatch, action scope.Set) (*CalcRule, error)
+	RenameCalcRule(ctx context.Context, actorID, kind, ref, newName string, action scope.Set) (*CalcRule, error)
+	DeleteCalcRule(ctx context.Context, actorID, kind, ref string, action scope.Set) error
+	// Calc rule bindings (#3256): where a rule computes, a product or
+	// component for a component rule, a standard or system for a system
+	// rule, with overrides; and the effective rules at a point or an owner.
+	ListCalcRuleBindings(ctx context.Context, kind, rule string, visible scope.Set) ([]CalcRuleBinding, error)
+	GetCalcRuleBinding(ctx context.Context, kind, rule, ref string, visible scope.Set) (*CalcRuleBinding, error)
+	CreateCalcRuleBinding(ctx context.Context, actorID, kind, rule string, spec CalcRuleBindingSpec, read, action, compRead scope.Set) (*CalcRuleBinding, error)
+	UpdateCalcRuleBinding(ctx context.Context, actorID, kind, rule, binding string, patch CalcRuleBindingPatch, read, action, compRead scope.Set) (*CalcRuleBinding, error)
+	DeleteCalcRuleBinding(ctx context.Context, actorID, kind, rule, binding string, read, action scope.Set) error
+	EffectiveCalcRulesForPoint(ctx context.Context, kind, point string) ([]EffectiveCalcRule, error)
+	EffectiveCalcRulesForOwner(ctx context.Context, kind, owner string, read scope.Set) ([]EffectiveCalcRule, error)
 	// DrainCalcPending serves up to limit pending calc rule marks (#996):
 	// reduce each rule's inputs on its owner and write the output.
 	DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
@@ -616,9 +628,9 @@ type Gateway interface {
 	CalcRuleCounts(ctx context.Context, components, systems scope.Set) (map[string]CalcCounts, error)
 	// CalcRuleState reads a calc rule's live state on the owners the
 	// component and system read scopes admit (#998).
-	CalcRuleState(ctx context.Context, ref string, components, systems scope.Set, limit int) (*CalcRuleLive, error)
-	// PreviewCalcRule computes a candidate calc rule on the owners it
-	// selects in scope, writing nothing (#998).
+	CalcRuleState(ctx context.Context, kind, ref string, components, systems scope.Set, limit int) (*CalcRuleLive, error)
+	// PreviewCalcRule computes a candidate calc rule on the owners it would
+	// compute on in scope, writing nothing (#998).
 	PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components, systems scope.Set) (*CalcPreview, error)
 	// SampleKeyType reads which lane a sample key reads and, for a property,
 	// its data type: what types an expression's value (#958).

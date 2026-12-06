@@ -230,29 +230,20 @@ func fitsProduct(ctx context.Context, q querier, productID, key string) (bool, e
 	}
 	var ok bool
 	if err := q.QueryRow(ctx, `select exists (select 1 from product p where p.id = $1::uuid and `+reportedBySQL("$2")+`)
-		or exists (select 1 from calc_rule c left join property_type pt on pt.id = c.output_property_type_id
+		or exists (select 1 from component_calc_rule c left join property_type pt on pt.id = c.output_property_type_id
 			left join metric_type mt on mt.id = c.output_metric_type_id
-			where c.owner_kind = 'component' and coalesce(pt.name, mt.name) = $2)`, productID, key).Scan(&ok); err != nil {
+			where coalesce(pt.name, mt.name) = $2)`, productID, key).Scan(&ok); err != nil {
 		return false, fmt.Errorf("storage: whether a product reports %q: %w", key, err)
 	}
 	return ok, nil
 }
 
-// resolvedPoint is a binding's point, resolved in the write's transaction.
-type resolvedPoint struct {
-	kind                    string
-	productID, componentID  string
-	transport, display      string
-	componentName, prodName string
-}
-
-// resolvePoint resolves a spec's one point and checks the rule fits it: a
-// product must report the rule's key, a component likewise through its
-// product or a driver one of its endpoints runs, and only an official rule on
-// a probe key binds to a transport. A component
-// takes the caller's update scope on it (read decides a refusal's kind).
+// resolvePoint resolves a spec's one point (resolveComponentPoint, or a
+// transport) and checks the rule fits it: a product must report the rule's
+// key, a component likewise through its product or a driver one of its
+// endpoints runs (pointReports), and only an official rule on a probe key
+// binds to a transport.
 func resolvePoint(ctx context.Context, tx pgx.Tx, r EventRule, spec EventRuleBindingSpec, read, action scope.Set, fit bool) (resolvedPoint, error) {
-	var pt resolvedPoint
 	n := 0
 	for _, s := range []string{spec.Product, spec.Component, spec.Transport} {
 		if s != "" {
@@ -260,69 +251,33 @@ func resolvePoint(ctx context.Context, tx pgx.Tx, r EventRule, spec EventRuleBin
 		}
 	}
 	if n != 1 {
-		return pt, invalidBinding("a binding names exactly one of product, component and transport")
+		return resolvedPoint{}, invalidBinding("a binding names exactly one of product, component and transport")
 	}
-	switch {
-	case spec.Component != "":
-		c, err := resolveScoped(ctx, tx, componentConfig, spec.Component, read, action)
-		if err != nil {
-			return pt, err
-		}
-		pt = resolvedPoint{kind: bindComponent, componentID: c.ID, componentName: c.Name, display: "component " + c.Name}
-		if c.ProductID != nil {
-			pt.productID = *c.ProductID
-		}
-	case spec.Product != "":
-		// A product binding reaches every component of the product,
-		// wherever it sits, so it takes an all-scope grant, as a rule write
-		// does.
-		if !action.All {
-			return pt, ErrEventRuleForbidden
-		}
-		err := tx.QueryRow(ctx, `select p.id::text, p.name from `+refRows("product", spec.Product)+` p where p.`+catalogRefCol(spec.Product)+` = $1`,
-			spec.Product).Scan(&pt.productID, &pt.prodName)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return pt, invalidBinding("product %q does not exist", spec.Product)
-		}
-		if err != nil {
-			return pt, fmt.Errorf("storage: resolve product %q: %w", spec.Product, err)
-		}
-		pt.kind, pt.display = bindProduct, "product "+pt.prodName
-	default:
+	if spec.Transport != "" {
 		// A transport binding reaches every endpoint on it, fleet-wide.
 		if !action.All {
-			return pt, ErrEventRuleForbidden
+			return resolvedPoint{}, ErrEventRuleForbidden
 		}
 		if !r.Official {
-			return pt, invalidBinding("only an official rule binds to a transport; bind %s to products or components", r.Name)
+			return resolvedPoint{}, invalidBinding("only an official rule binds to a transport; bind %s to products or components", r.Name)
 		}
 		tr, ok := transport.ByName(spec.Transport)
 		if !ok {
-			return pt, invalidBinding("transport %q is not one this server speaks", spec.Transport)
+			return resolvedPoint{}, invalidBinding("transport %q is not one this server speaks", spec.Transport)
 		}
 		if fit && !slices.Contains(tr.ProbeKeys, r.SampleKey) {
-			return pt, fmt.Errorf("%w: the %s probe does not report %q; bind the rule to the transports or products that do",
+			return resolvedPoint{}, fmt.Errorf("%w: the %s probe does not report %q; bind the rule to the transports or products that do",
 				ErrEventRuleBindingUnfit, spec.Transport, r.SampleKey)
 		}
 		return resolvedPoint{kind: bindTransport, transport: spec.Transport, display: "transport " + spec.Transport}, nil
 	}
-	if !fit {
-		return pt, nil
-	}
-	ok, err := fitsProduct(ctx, tx, pt.productID, r.SampleKey)
-	if err != nil {
+	pt, err := resolveComponentPoint(ctx, tx, spec.Product, spec.Component, read, action, eventBindingErrs)
+	if err != nil || !fit {
 		return pt, err
 	}
-	if !ok && pt.kind == bindComponent {
-		// A component reports a key its own endpoints' drivers emit too,
-		// whatever its product's driver.
-		if err := tx.QueryRow(ctx, `select exists (select 1 from endpoint e join driver d on d.id = e.driver_id
-			cross join lateral jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
-			cross join lateral jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) x
-			where e.component = $1::uuid and (x->>'name' = $2 or left(x->>'name', length($2) + 1) = $2 || '['))`,
-			pt.componentID, r.SampleKey).Scan(&ok); err != nil {
-			return pt, fmt.Errorf("storage: whether a component reports %q: %w", r.SampleKey, err)
-		}
+	ok, err := pointReports(ctx, tx, pt, r.SampleKey)
+	if err != nil {
+		return pt, err
 	}
 	if !ok {
 		return pt, fmt.Errorf("%w: %s does not report %q (no contract declares it and no driver of it emits it)",

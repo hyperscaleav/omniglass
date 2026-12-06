@@ -380,55 +380,16 @@ func lockStandardRows(ctx context.Context, tx pgx.Tx, mode string, ids ...string
 	return nil
 }
 
-// lockSystemPoint resolves a binding's point and takes its rows first, in
-// the lock order evaluateSystemRules documents: a standard's row FOR UPDATE
-// (a system moving on or off it holds it FOR SHARE), or a system's row FOR
-// NO KEY UPDATE (its standard change holds the same) and then its standard's
-// FOR SHARE. A standard binding takes an all-scope grant
-// (ErrSystemEventRuleForbidden), since it reaches every system built to the
-// standard wherever it sits; a system binding the caller's update scope on
-// the system (read picks the refusal). A system built to no standard has no
-// slots for a rule to read (ErrSystemEventRuleBindingUnfit).
-func lockSystemPoint(ctx context.Context, tx pgx.Tx, standard, system string, read, action scope.Set) (systemPoint, error) {
-	if (standard == "") == (system == "") {
-		return systemPoint{}, invalidSystemBinding("a binding names exactly one of standard and system")
+// lockEventSystemPoint is lockSystemPoint for a system event rule, whose
+// criteria read slots a standard declares: a system built to no standard has
+// none for a rule to read (ErrSystemEventRuleBindingUnfit).
+func lockEventSystemPoint(ctx context.Context, tx pgx.Tx, standard, system string, read, action scope.Set) (systemPoint, error) {
+	pt, err := lockSystemPoint(ctx, tx, standard, system, read, action, systemEventBindingErrs)
+	if err == nil && pt.kind == bindSystem && pt.standardID == "" {
+		return pt, fmt.Errorf("%w: %s is built to no standard, so it has no slots for a system event rule to read",
+			ErrSystemEventRuleBindingUnfit, pt.display)
 	}
-	if standard != "" {
-		if !action.All {
-			return systemPoint{}, ErrSystemEventRuleForbidden
-		}
-		id, name, err := standardRef(ctx, tx, standard)
-		if errors.Is(err, ErrUnknownStandard) {
-			return systemPoint{}, invalidSystemBinding("standard %q does not exist", standard)
-		}
-		if err != nil {
-			return systemPoint{}, err
-		}
-		if err := lockStandardRows(ctx, tx, "update", id); err != nil {
-			return systemPoint{}, err
-		}
-		return systemPoint{kind: bindStandard, standardID: id, display: "standard " + name}, nil
-	}
-	s, err := resolveScoped(ctx, tx, systemConfig, system, read, action)
-	if err != nil {
-		return systemPoint{}, err
-	}
-	var std *string
-	if err := tx.QueryRow(ctx, `select standard_id::text from system where id = $1::uuid for no key update`, s.ID).Scan(&std); err != nil {
-		return systemPoint{}, fmt.Errorf("storage: lock system %s: %w", s.Name, err)
-	}
-	if std == nil {
-		return systemPoint{}, fmt.Errorf("%w: system %s is built to no standard, so it has no slots for a system event rule to read",
-			ErrSystemEventRuleBindingUnfit, s.Name)
-	}
-	if err := lockStandardRows(ctx, tx, "share", *std); err != nil {
-		return systemPoint{}, err
-	}
-	display, err := standardDisplay(ctx, tx, *std, s.Name)
-	if err != nil {
-		return systemPoint{}, err
-	}
-	return systemPoint{kind: bindSystem, standardID: *std, systemID: s.ID, display: display}, nil
+	return pt, err
 }
 
 // prepareSystemOverrides checks a binding's overrides on their own: each
@@ -697,7 +658,7 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 	if err := lockVariableNames(ctx, tx, overrideValue("", spec.Overrides.FireCriteria), overrideValue("", spec.Overrides.ClearCriteria)); err != nil {
 		return nil, err
 	}
-	pt, err := lockSystemPoint(ctx, tx, spec.Standard, spec.System, read, action)
+	pt, err := lockEventSystemPoint(ctx, tx, spec.Standard, spec.System, read, action)
 	if err != nil {
 		return nil, err
 	}

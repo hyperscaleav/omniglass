@@ -606,7 +606,7 @@ func (p *PG) foldTierOf(ctx context.Context, q querier, in rules.CalcInput, f ru
 		raw := foldTier{what: "metric samples", days: s.Retention.MetricDays, setting: "retention.metric_days"}
 		var own *int
 		var calculated bool
-		err := q.QueryRow(ctx, `select t.retention_days, exists (select 1 from calc_rule c where c.output_metric_type_id = t.id)
+		err := q.QueryRow(ctx, `select t.retention_days, exists (select 1 from `+allCalcRulesSQL+` c where c.output_metric_type_id = t.id)
 			from metric_type t where t.id = $1::uuid`, in.KeyID).Scan(&own, &calculated)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return foldTier{}, fmt.Errorf("storage: fold tier of %s: %w", in.Key, err)

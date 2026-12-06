@@ -306,40 +306,6 @@ telemetry: {
     owner_id: uuid {constraint: primary_key}
     type_id: uuid {constraint: primary_key}
   }
-  calc_fold_hour: {
-    shape: sql_table
-    hour: timestamp with time zone {constraint: primary_key}
-    owner_id: uuid {constraint: primary_key}
-    position: integer {constraint: primary_key}
-    rule_id: uuid {constraint: primary_key}
-    component_id: uuid {constraint: foreign_key}
-    system_id: uuid {constraint: foreign_key}
-  }
-  calc_pending: {
-    shape: sql_table
-    component_id: uuid {constraint: foreign_key}
-    rule_id: uuid {constraint: foreign_key}
-    system_id: uuid {constraint: foreign_key}
-  }
-  calc_rule: {
-    shape: sql_table
-    id: uuid {constraint: primary_key}
-    output_metric_type_id: uuid {constraint: foreign_key}
-    output_property_type_id: uuid {constraint: foreign_key}
-  }
-  calc_rule_input: {
-    shape: sql_table
-    position: integer {constraint: primary_key}
-    rule_id: uuid {constraint: primary_key}
-    metric_type_id: uuid {constraint: foreign_key}
-    property_type_id: uuid {constraint: foreign_key}
-  }
-  calc_rule_state: {
-    shape: sql_table
-    component_id: uuid {constraint: foreign_key}
-    rule_id: uuid {constraint: foreign_key}
-    system_id: uuid {constraint: foreign_key}
-  }
   command: {
     shape: sql_table
     id: bigint {constraint: primary_key}
@@ -357,6 +323,52 @@ telemetry: {
     id: uuid {constraint: primary_key}
     target_metric_type_id: uuid {constraint: foreign_key}
     target_property_type_id: uuid {constraint: foreign_key}
+  }
+  component_calc_rule: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    output_metric_type_id: uuid {constraint: foreign_key}
+    output_property_type_id: uuid {constraint: foreign_key}
+  }
+  component_calc_rule_binding: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    product_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
+  }
+  component_calc_rule_fold_hour: {
+    shape: sql_table
+    hour: timestamp with time zone {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    position: integer {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  component_calc_rule_input: {
+    shape: sql_table
+    position: integer {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    metric_type_id: uuid {constraint: foreign_key}
+    property_type_id: uuid {constraint: foreign_key}
+  }
+  component_calc_rule_pending: {
+    shape: sql_table
+    component_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  component_calc_rule_state: {
+    shape: sql_table
+    component_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  component_calc_rule_variable_read: {
+    shape: sql_table
+    binding_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
   }
   component_event_rule: {
     shape: sql_table
@@ -539,6 +551,52 @@ telemetry: {
   severity_level: {
     shape: sql_table
     id: uuid {constraint: primary_key}
+  }
+  system_calc_rule: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    output_metric_type_id: uuid {constraint: foreign_key}
+    output_property_type_id: uuid {constraint: foreign_key}
+  }
+  system_calc_rule_binding: {
+    shape: sql_table
+    id: uuid {constraint: primary_key}
+    rule_id: uuid {constraint: foreign_key}
+    standard_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  system_calc_rule_fold_hour: {
+    shape: sql_table
+    hour: timestamp with time zone {constraint: primary_key}
+    owner_id: uuid {constraint: primary_key}
+    position: integer {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    component_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  system_calc_rule_input: {
+    shape: sql_table
+    position: integer {constraint: primary_key}
+    rule_id: uuid {constraint: primary_key}
+    metric_type_id: uuid {constraint: foreign_key}
+    property_type_id: uuid {constraint: foreign_key}
+  }
+  system_calc_rule_pending: {
+    shape: sql_table
+    component_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  system_calc_rule_state: {
+    shape: sql_table
+    component_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
+    system_id: uuid {constraint: foreign_key}
+  }
+  system_calc_rule_variable_read: {
+    shape: sql_table
+    binding_id: uuid {constraint: foreign_key}
+    rule_id: uuid {constraint: foreign_key}
   }
   system_event_rule: {
     shape: sql_table
@@ -912,21 +970,6 @@ telemetry.alarm_slot.component_id -> fleet.component.id
 telemetry.alarm_snooze.component_id -> fleet.component.id
 telemetry.alarm_snooze.snoozed_by -> identity.users.id
 telemetry.alarm_snooze.system_id -> fleet.system.id
-telemetry.calc_fold_hour.component_id -> fleet.component.id
-telemetry.calc_fold_hour.position -> telemetry.calc_rule_input.position
-telemetry.calc_fold_hour.rule_id -> telemetry.calc_rule_input.rule_id
-telemetry.calc_fold_hour.system_id -> fleet.system.id
-telemetry.calc_pending.component_id -> fleet.component.id
-telemetry.calc_pending.rule_id -> telemetry.calc_rule.id
-telemetry.calc_pending.system_id -> fleet.system.id
-telemetry.calc_rule.output_metric_type_id -> telemetry.metric_type.id
-telemetry.calc_rule.output_property_type_id -> telemetry.property_type.id
-telemetry.calc_rule_input.metric_type_id -> telemetry.metric_type.id
-telemetry.calc_rule_input.property_type_id -> telemetry.property_type.id
-telemetry.calc_rule_input.rule_id -> telemetry.calc_rule.id
-telemetry.calc_rule_state.component_id -> fleet.component.id
-telemetry.calc_rule_state.rule_id -> telemetry.calc_rule.id
-telemetry.calc_rule_state.system_id -> fleet.system.id
 telemetry.command.caused_event_id -> telemetry.event.id
 telemetry.command.command_type_id -> telemetry.command_type.id
 telemetry.command.component_id -> fleet.component.id
@@ -937,6 +980,26 @@ telemetry.command.settled_event_id -> telemetry.event.id
 telemetry.command.system_id -> fleet.system.id
 telemetry.command_type.target_metric_type_id -> telemetry.metric_type.id
 telemetry.command_type.target_property_type_id -> telemetry.property_type.id
+telemetry.component_calc_rule.output_metric_type_id -> telemetry.metric_type.id
+telemetry.component_calc_rule.output_property_type_id -> telemetry.property_type.id
+telemetry.component_calc_rule_binding.component_id -> fleet.component.id
+telemetry.component_calc_rule_binding.product_id -> catalog.product.id
+telemetry.component_calc_rule_binding.rule_id -> telemetry.component_calc_rule.id
+telemetry.component_calc_rule_fold_hour.component_id -> fleet.component.id
+telemetry.component_calc_rule_fold_hour.position -> telemetry.component_calc_rule_input.position
+telemetry.component_calc_rule_fold_hour.rule_id -> telemetry.component_calc_rule_input.rule_id
+telemetry.component_calc_rule_fold_hour.system_id -> fleet.system.id
+telemetry.component_calc_rule_input.metric_type_id -> telemetry.metric_type.id
+telemetry.component_calc_rule_input.property_type_id -> telemetry.property_type.id
+telemetry.component_calc_rule_input.rule_id -> telemetry.component_calc_rule.id
+telemetry.component_calc_rule_pending.component_id -> fleet.component.id
+telemetry.component_calc_rule_pending.rule_id -> telemetry.component_calc_rule.id
+telemetry.component_calc_rule_pending.system_id -> fleet.system.id
+telemetry.component_calc_rule_state.component_id -> fleet.component.id
+telemetry.component_calc_rule_state.rule_id -> telemetry.component_calc_rule.id
+telemetry.component_calc_rule_state.system_id -> fleet.system.id
+telemetry.component_calc_rule_variable_read.binding_id -> telemetry.component_calc_rule_binding.id
+telemetry.component_calc_rule_variable_read.rule_id -> telemetry.component_calc_rule.id
 telemetry.component_event_rule.clear_event_type_id -> telemetry.event_type.id
 telemetry.component_event_rule.fire_event_type_id -> telemetry.event_type.id
 telemetry.component_event_rule.severity -> telemetry.severity_level.name
@@ -994,6 +1057,26 @@ telemetry.property_state_trend.location_id -> fleet.location.id
 telemetry.property_state_trend.outpost_id -> collection.outpost.user_id
 telemetry.property_state_trend.property_type_id -> telemetry.property_type.id
 telemetry.property_state_trend.system_id -> fleet.system.id
+telemetry.system_calc_rule.output_metric_type_id -> telemetry.metric_type.id
+telemetry.system_calc_rule.output_property_type_id -> telemetry.property_type.id
+telemetry.system_calc_rule_binding.rule_id -> telemetry.system_calc_rule.id
+telemetry.system_calc_rule_binding.standard_id -> catalog.standard.id
+telemetry.system_calc_rule_binding.system_id -> fleet.system.id
+telemetry.system_calc_rule_fold_hour.component_id -> fleet.component.id
+telemetry.system_calc_rule_fold_hour.position -> telemetry.system_calc_rule_input.position
+telemetry.system_calc_rule_fold_hour.rule_id -> telemetry.system_calc_rule_input.rule_id
+telemetry.system_calc_rule_fold_hour.system_id -> fleet.system.id
+telemetry.system_calc_rule_input.metric_type_id -> telemetry.metric_type.id
+telemetry.system_calc_rule_input.property_type_id -> telemetry.property_type.id
+telemetry.system_calc_rule_input.rule_id -> telemetry.system_calc_rule.id
+telemetry.system_calc_rule_pending.component_id -> fleet.component.id
+telemetry.system_calc_rule_pending.rule_id -> telemetry.system_calc_rule.id
+telemetry.system_calc_rule_pending.system_id -> fleet.system.id
+telemetry.system_calc_rule_state.component_id -> fleet.component.id
+telemetry.system_calc_rule_state.rule_id -> telemetry.system_calc_rule.id
+telemetry.system_calc_rule_state.system_id -> fleet.system.id
+telemetry.system_calc_rule_variable_read.binding_id -> telemetry.system_calc_rule_binding.id
+telemetry.system_calc_rule_variable_read.rule_id -> telemetry.system_calc_rule.id
 telemetry.system_event_rule.clear_event_type_id -> telemetry.event_type.id
 telemetry.system_event_rule.fire_event_type_id -> telemetry.event_type.id
 telemetry.system_event_rule.severity -> telemetry.severity_level.name

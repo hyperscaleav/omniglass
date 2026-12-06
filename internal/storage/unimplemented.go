@@ -1244,17 +1244,19 @@ func (UnimplementedGateway) BindOfficialEventRules(context.Context, string) erro
 func (UnimplementedGateway) UnboundOfficialEventRules(context.Context) ([]string, error) {
 	return nil, nil
 }
-func (UnimplementedGateway) ListCalcRules(context.Context) ([]CalcRule, error) { return nil, nil }
-func (UnimplementedGateway) GetCalcRule(context.Context, string) (*CalcRule, error) {
+func (UnimplementedGateway) ListCalcRules(context.Context, string) ([]CalcRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) GetCalcRule(context.Context, string, string) (*CalcRule, error) {
 	return nil, ErrCalcRuleNotFound
 }
 func (UnimplementedGateway) CreateCalcRule(context.Context, string, CalcRuleSpec, scope.Set) (*CalcRule, error) {
 	return nil, ErrCalcRuleInvalid
 }
-func (UnimplementedGateway) UpdateCalcRule(context.Context, string, string, CalcRulePatch, scope.Set) (*CalcRule, error) {
+func (UnimplementedGateway) UpdateCalcRule(context.Context, string, string, string, CalcRulePatch, scope.Set) (*CalcRule, error) {
 	return nil, ErrCalcRuleNotFound
 }
-func (UnimplementedGateway) RenameCalcRule(context.Context, string, string, string, scope.Set) (*CalcRule, error) {
+func (UnimplementedGateway) RenameCalcRule(context.Context, string, string, string, string, scope.Set) (*CalcRule, error) {
 	return nil, ErrCalcRuleNotFound
 }
 func (UnimplementedGateway) DrainCalcPending(context.Context, int) (CalcDrain, error) {
@@ -1263,14 +1265,35 @@ func (UnimplementedGateway) DrainCalcPending(context.Context, int) (CalcDrain, e
 func (UnimplementedGateway) CalcRuleCounts(context.Context, scope.Set, scope.Set) (map[string]CalcCounts, error) {
 	return map[string]CalcCounts{}, nil
 }
-func (UnimplementedGateway) CalcRuleState(context.Context, string, scope.Set, scope.Set, int) (*CalcRuleLive, error) {
+func (UnimplementedGateway) CalcRuleState(context.Context, string, string, scope.Set, scope.Set, int) (*CalcRuleLive, error) {
 	return nil, ErrCalcRuleNotFound
 }
 func (UnimplementedGateway) PreviewCalcRule(context.Context, CalcRuleSpec, scope.Set, scope.Set) (*CalcPreview, error) {
 	return nil, ErrCalcRuleInvalid
 }
-func (UnimplementedGateway) DeleteCalcRule(context.Context, string, string, scope.Set) error {
+func (UnimplementedGateway) DeleteCalcRule(context.Context, string, string, string, scope.Set) error {
 	return ErrCalcRuleNotFound
+}
+func (UnimplementedGateway) ListCalcRuleBindings(context.Context, string, string, scope.Set) ([]CalcRuleBinding, error) {
+	return nil, ErrCalcRuleNotFound
+}
+func (UnimplementedGateway) GetCalcRuleBinding(context.Context, string, string, string, scope.Set) (*CalcRuleBinding, error) {
+	return nil, ErrCalcRuleBindingNotFound
+}
+func (UnimplementedGateway) CreateCalcRuleBinding(context.Context, string, string, string, CalcRuleBindingSpec, scope.Set, scope.Set, scope.Set) (*CalcRuleBinding, error) {
+	return nil, ErrCalcRuleNotFound
+}
+func (UnimplementedGateway) UpdateCalcRuleBinding(context.Context, string, string, string, string, CalcRuleBindingPatch, scope.Set, scope.Set, scope.Set) (*CalcRuleBinding, error) {
+	return nil, ErrCalcRuleBindingNotFound
+}
+func (UnimplementedGateway) DeleteCalcRuleBinding(context.Context, string, string, string, string, scope.Set, scope.Set) error {
+	return ErrCalcRuleBindingNotFound
+}
+func (UnimplementedGateway) EffectiveCalcRulesForPoint(context.Context, string, string) ([]EffectiveCalcRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) EffectiveCalcRulesForOwner(context.Context, string, string, scope.Set) ([]EffectiveCalcRule, error) {
+	return nil, nil
 }
 func (UnimplementedGateway) SweepEventRules(context.Context, time.Time) error { return nil }
 func (UnimplementedGateway) ReconcileEventRules(context.Context, *RuleReconcileState) error {

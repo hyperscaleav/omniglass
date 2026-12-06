@@ -21,16 +21,18 @@ import (
 // from aliased inputs (#995, epic #525): a sibling of EventRule (ADR-0144
 // ruling 1). It reads Inputs (sample keys held by id, each bound by its
 // Alias, #1018), reduces them with Reduce (an expression over the aliases),
-// and writes OutputKey on each owner of OwnerKind its Selector picks. Version bumps on
-// every update. Official rules would ship with the boot seed and are
-// read-only; none ships yet.
+// and writes OutputKey on each owner a binding of it reaches (#3256): a
+// component rule (OwnerKind component, the component_calc_rule catalog) on
+// the components of a product it is bound to and the components it is bound
+// to, a system rule (system_calc_rule) on the systems of a standard and the
+// systems. Version bumps on every update. Official rules would ship with the
+// boot seed and are read-only; none ships yet.
 type CalcRule struct {
 	ID          string
 	Name        string
 	Label       string
 	Description string
 	OwnerKind   string
-	Selector    CalcRuleSelector
 	Inputs      []rules.CalcInput
 	Reduce      rules.CalcReduce
 	OutputKey   string
@@ -59,6 +61,10 @@ type CalcRule struct {
 	// candidate is a preview's unsaved rule: compiled each time, never
 	// cached under an id and version it does not have.
 	candidate bool
+	// reduceFrom names the binding an overriding reduce came from (its id and
+	// when it was written), so it compiles once per binding version; "" for
+	// the rule's own.
+	reduceFrom string
 }
 
 // CalcFault is a stored rule's compile error, or a warning, as a reader
@@ -73,35 +79,23 @@ type CalcFault struct {
 	Code    string
 }
 
-// CalcRuleSelector picks a rule's owners. A component rule's is the event
-// rule's shape: component types (a component whose type falls within one)
-// and components; a system rule's mirrors it over systems: system types (a
-// system whose type falls within one, subtypes included) and systems. Names
-// or ids on write, ids on read for the entities; both lists empty is every
-// owner of the rule's kind. A rule fills only its own kind's pair.
-type CalcRuleSelector struct {
-	ComponentTypes []string `json:"component_types,omitempty"`
-	Components     []string `json:"components,omitempty"`
-	SystemTypes    []string `json:"system_types,omitempty"`
-	Systems        []string `json:"systems,omitempty"`
-}
-
-func (s CalcRuleSelector) components() EventRuleSelector {
-	return EventRuleSelector{ComponentTypes: s.ComponentTypes, Components: s.Components}
-}
-
-// CalcRuleSpec is a rule to create; its selector's components may be given
-// by name or id.
+// CalcRuleSpec is a rule to create, in the catalog of its OwnerKind.
 type CalcRuleSpec struct {
 	Name        string
 	Label       string
 	Description string
 	OwnerKind   string
-	Selector    CalcRuleSelector
 	Inputs      []rules.CalcInput
 	Reduce      rules.CalcReduce
 	OutputKey   string
 	Enabled     *bool
+	// VariableRead is the caller's variable read scope (#3255): a reduce
+	// reading a variable needs it over every owner the rule evaluates on,
+	// which for a catalog rule is all of them (ErrCriteriaVariableForbidden).
+	VariableRead scope.Set
+	// Point is, on a preview, the binding point to compute over (empty: the
+	// saved rule's bindings, else every owner in scope); never stored.
+	Point CalcRulePoint
 }
 
 // CalcRulePatch carries an update; nil is unchanged. The owner kind is fixed
@@ -110,11 +104,12 @@ type CalcRuleSpec struct {
 type CalcRulePatch struct {
 	Label       *string
 	Description *string
-	Selector    *CalcRuleSelector
 	Inputs      *[]rules.CalcInput
 	Reduce      *rules.CalcReduce
 	OutputKey   *string
 	Enabled     *bool
+	// VariableRead is the caller's variable read scope (CalcRuleSpec's).
+	VariableRead scope.Set
 }
 
 // Calc rule sentinels.
@@ -144,36 +139,35 @@ func invalidCalc(field, format string, a ...any) error {
 	return fmt.Errorf("%w: %w", ErrCalcRuleInvalid, &rules.CalcError{Field: field, Err: fmt.Errorf(format, a...)})
 }
 
-// calcRuleSelect reads a rule with its inputs (each key's name, id, lane and
-// data type, read now from the row the input holds by id) and its output
-// key's name and id, from whichever catalog its lane names.
-const calcRuleSelect = `select c.id, c.name, coalesce(c.label, ''), c.description, c.owner_kind, c.selector,
+// calcRuleSelect reads a tier's rule (aliased c) with its inputs (each key's
+// name, id, lane and data type, read now from the row the input holds by id)
+// and its output key's name and id, from whichever catalog its lane names.
+func calcRuleSelect(t calcTier) string {
+	return `select c.id, c.name, coalesce(c.label, ''), c.description, '` + t.kind + `',
 	(select coalesce(jsonb_agg(jsonb_build_object('alias', i.alias, 'key', coalesce(ipt.name, imt.name),
 			'key_id', coalesce(i.property_type_id, i.metric_type_id), 'lane', i.lane, 'data_type', coalesce(ipt.data_type, ''),
 			'window_seconds', i.window_seconds, 'instance', i.instance,
 			'window', i."window", 'zone', i.window_zone, 'fold', i.fold)
 			order by i.position), '[]'::jsonb)
-		from calc_rule_input i left join property_type ipt on ipt.id = i.property_type_id
+		from ` + t.input + ` i left join property_type ipt on ipt.id = i.property_type_id
 		left join metric_type imt on imt.id = i.metric_type_id where i.rule_id = c.id),
 	c.reduce, c.output_lane, coalesce(pt.name, mt.name, ''), coalesce(c.output_property_type_id, c.output_metric_type_id)::text,
 	c.enabled, c.official, c.version, c.created_at, c.updated_at,
 	case when c.output_lane = 'metric' then 'number' when pt.data_type = 'bool' then 'bool' else 'text' end
-	from calc_rule c
+	from ` + t.rule + ` c
 	left join property_type pt on pt.id = c.output_property_type_id
 	left join metric_type mt on mt.id = c.output_metric_type_id`
+}
 
 func scanCalcRule(row pgx.Row) (CalcRule, error) {
 	var r CalcRule
-	var sel, inputs, reduce []byte
+	var inputs, reduce []byte
 	var lane string
-	if err := row.Scan(&r.ID, &r.Name, &r.Label, &r.Description, &r.OwnerKind, &sel, &inputs, &reduce, &lane, &r.OutputKey, &r.outputID,
+	if err := row.Scan(&r.ID, &r.Name, &r.Label, &r.Description, &r.OwnerKind, &inputs, &reduce, &lane, &r.OutputKey, &r.outputID,
 		&r.Enabled, &r.Official, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.outputType); err != nil {
 		return r, err
 	}
 	r.OutputLane = rules.Lane(lane)
-	if err := json.Unmarshal(sel, &r.Selector); err != nil {
-		return r, fmt.Errorf("storage: calc rule %q selector: %w", r.Name, err)
-	}
 	var stored []struct {
 		rules.CalcInput
 		DataType string `json:"data_type"`
@@ -193,10 +187,11 @@ func scanCalcRule(row pgx.Row) (CalcRule, error) {
 	return r, nil
 }
 
-// readCalcRule reads one rule by name or uuid (a name is never uuid-shaped),
-// optionally locking it.
-func readCalcRule(ctx context.Context, q querier, ref string, lock bool) (CalcRule, error) {
-	sql := calcRuleSelect + ` where c.id::text = $1 or c.id = (select e.id from calc_rule_in_effect() e where e.name = $1)`
+// readCalcRule reads one rule of a tier by name or uuid (a name is never
+// uuid-shaped), optionally locking it.
+func readCalcRule(ctx context.Context, q querier, kind, ref string, lock bool) (CalcRule, error) {
+	t := calcTierOf(kind)
+	sql := calcRuleSelect(t) + ` where c.id::text = $1 or c.id = (select e.id from ` + t.inEffect + ` e where e.name = $1)`
 	if lock {
 		sql += ` for update of c`
 	}
@@ -214,10 +209,13 @@ func readCalcRuleSQL(ctx context.Context, q querier, sql, ref string) (CalcRule,
 	return r, nil
 }
 
-// ListCalcRules lists every rule, by name. Rules read like a catalog, so
-// every rule is listed whatever the caller's scope.
-func (p *PG) ListCalcRules(ctx context.Context) ([]CalcRule, error) {
-	rows, err := p.pool.Query(ctx, calcRuleSelect+` order by c.name`)
+// ListCalcRules lists every rule of a tier (kind), by name. Rules read like a
+// catalog, so every rule is listed whatever the caller's scope.
+func (p *PG) ListCalcRules(ctx context.Context, kind string) ([]CalcRule, error) {
+	if err := checkCalcKind(kind); err != nil {
+		return nil, err
+	}
+	rows, err := p.pool.Query(ctx, calcRuleSelect(calcTierOf(kind))+` order by c.name`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list calc rules: %w", err)
 	}
@@ -246,9 +244,13 @@ func (p *PG) withCalcFault(_ context.Context, r *CalcRule) (*CalcRule, error) {
 	return r, nil
 }
 
-// GetCalcRule reads one rule by name or uuid, whatever the caller's scope.
-func (p *PG) GetCalcRule(ctx context.Context, ref string) (*CalcRule, error) {
-	r, err := readCalcRule(ctx, p.pool, ref, false)
+// GetCalcRule reads one rule of a tier by name or uuid, whatever the
+// caller's scope.
+func (p *PG) GetCalcRule(ctx context.Context, kind, ref string) (*CalcRule, error) {
+	if err := checkCalcKind(kind); err != nil {
+		return nil, err
+	}
+	r, err := readCalcRule(ctx, p.pool, kind, ref, false)
 	if err != nil {
 		return nil, err
 	}
@@ -366,18 +368,15 @@ func resolveCalcInputs(ctx context.Context, q querier, r *CalcRule) error {
 // create; on update only what changed from the stored rule, so a rule whose
 // input key was since deleted can still be relabelled or disabled.
 type calcChecks struct {
-	compile, output, selector bool
-	kept                      CalcRuleSelector
+	compile, output bool
 }
 
-var calcCheckAll = calcChecks{compile: true, output: true, selector: true}
+var calcCheckAll = calcChecks{compile: true, output: true}
 
-// prepareCalcRule validates a rule, resolving its output key's id and lane
-// and its selector's components to ids. The checks, in order:
+// prepareCalcRule validates a rule, resolving its output key's id and lane.
+// The checks, in order:
 //
-//   - the name, the owner kind, and a selector of the owner's own kind (a
-//     component rule's component types and components, a system rule's
-//     system types and systems);
+//   - the name and the owner kind (the tier);
 //   - every input key is registered, resolved to the row it reads by id
 //     (resolveCalcInputs), and health is neither an input nor the output
 //     (#525 decision 3: an alarm moves health, so a rule reading it could
@@ -387,23 +386,18 @@ var calcCheckAll = calcChecks{compile: true, output: true, selector: true}
 //     type (rules.CompileCalc), and every fold's window reaches no further
 //     back than its tier keeps (checkFoldTiers);
 //   - an enabled rule closes no loop in the graph of every enabled rule's
-//     input keys to its output key (rules.CalcCycle), and is the only
-//     enabled rule writing its output key, both read under a transaction
-//     lock so two writes cannot each close half of a loop or both take a
-//     key (checkCalcGraph);
+//     input keys to its output key, both tiers' (rules.CalcCycle), and
+//     shares its output key with no other enabled rule of its tier where
+//     their bindings could reach one owner (checkCalcWriters), both read
+//     under a transaction lock so two writes cannot each close half of a
+//     loop or both take a key on one owner (checkCalcGraph);
 //   - the output key is one no collection writes (collectedBy).
 func (p *PG) prepareCalcRule(ctx context.Context, q txQuerier, r *CalcRule, check calcChecks, outIDs *[2]any) error {
-	if err := ValidateName("calc_rule", r.Name); err != nil {
+	if err := checkCalcKind(r.OwnerKind); err != nil {
+		return err
+	}
+	if err := ValidateName(calcTierOf(r.OwnerKind).rule, r.Name); err != nil {
 		return fmt.Errorf("%w: %w", ErrCalcRuleInvalid, err)
-	}
-	if r.OwnerKind != rules.OwnerComponent && r.OwnerKind != rules.OwnerSystem {
-		return invalidCalc("owner_kind", "a calc rule derives for a component or a system, not %q", r.OwnerKind)
-	}
-	if r.OwnerKind == rules.OwnerSystem && (len(r.Selector.ComponentTypes) > 0 || len(r.Selector.Components) > 0) {
-		return invalidCalc("selector", "a system rule selects systems (system_types, systems), not components")
-	}
-	if r.OwnerKind == rules.OwnerComponent && (len(r.Selector.SystemTypes) > 0 || len(r.Selector.Systems) > 0) {
-		return invalidCalc("selector", "a component rule selects components (component_types, components), not systems")
 	}
 	if err := resolveCalcInputs(ctx, q, r); err != nil {
 		return err
@@ -446,23 +440,6 @@ func (p *PG) prepareCalcRule(ctx context.Context, q txQuerier, r *CalcRule, chec
 			return err
 		}
 	}
-	if check.selector {
-		var err error
-		if r.OwnerKind == rules.OwnerSystem {
-			err = resolveSystemSelector(ctx, q, &r.Selector, check.kept)
-		} else {
-			sel := r.Selector.components()
-			err = resolveSelector(ctx, q, &sel, check.kept.components())
-			r.Selector.ComponentTypes, r.Selector.Components = sel.ComponentTypes, sel.Components
-		}
-		if err != nil {
-			var bad selectorError
-			if errors.As(err, &bad) {
-				return invalidCalc("selector", "%s", bad.msg)
-			}
-			return err
-		}
-	}
 	return nil
 }
 
@@ -486,9 +463,9 @@ func checkCalcGraph(ctx context.Context, q txQuerier, r CalcRule, outIDs [2]any)
 			c.output_lane || ':' || coalesce(c.output_property_type_id, c.output_metric_type_id)::text, coalesce(pt.name, mt.name, ''),
 			(select coalesce(jsonb_agg(jsonb_build_object('outpost', i.lane || ':' || coalesce(i.property_type_id, i.metric_type_id)::text,
 				'name', coalesce(ipt.name, imt.name)) order by i.position), '[]'::jsonb)
-				from calc_rule_input i left join property_type ipt on ipt.id = i.property_type_id
+				from `+allCalcInputsSQL+` i left join property_type ipt on ipt.id = i.property_type_id
 				left join metric_type imt on imt.id = i.metric_type_id where i.rule_id = c.id)
-		from calc_rule c
+		from `+allCalcRulesSQL+` c
 		left join property_type pt on pt.id = c.output_property_type_id
 		left join metric_type mt on mt.id = c.output_metric_type_id
 		where c.enabled`)
@@ -538,13 +515,37 @@ func checkCalcGraph(ctx context.Context, q txQuerier, r CalcRule, outIDs [2]any)
 		}
 		return &CalcCycleError{Cycle: c}
 	}
+	return checkCalcWriters(ctx, q, r, outIDs, "", "")
+}
+
+// checkCalcWriters holds one writer per key on an owner (ADR-0161; two would
+// mix their values there by newest ts): an enabled rule may share its output
+// key with another enabled rule of its tier only where no owner can be reached
+// by both. Reach is judged on the bindings alone, so it never goes stale as an
+// owner moves: two rules writing one key may split it by product (or
+// standard), or by component (or system), but one bound at a broad point and
+// the other at a narrow one could meet on a component that moves (or a system
+// re-standarded), so that is refused too. A binding's own overrides do not
+// widen or narrow it: to compute one owner differently, override the rule's
+// reduce there. The rule's bindings are read, plus, for a binding being
+// written, its point (broad or narrow id); a refusal names the other rule.
+func checkCalcWriters(ctx context.Context, q querier, r CalcRule, outIDs [2]any, broadID, narrowID string) error {
+	t := calcTierOf(r.OwnerKind)
 	var writer string
-	err = q.QueryRow(ctx, `select name from calc_rule where enabled and id::text <> $1
-		and (output_property_type_id = $2::uuid or output_metric_type_id = $3::uuid) order by name limit 1`,
-		r.ID, outIDs[0], outIDs[1]).Scan(&writer)
+	err := q.QueryRow(ctx, `with mine(broad, narrow) as (
+			select b.`+t.broadCol+`, b.`+t.ownerCol+` from `+t.binding+` b where b.rule_id::text = $1
+			union all select nullif($4, '')::uuid, nullif($5, '')::uuid where $4 <> '' or $5 <> '')
+		select x.name from `+t.rule+` x join `+t.binding+` o on o.rule_id = x.id
+		where x.enabled and x.id::text <> $1
+		  and (x.output_property_type_id = $2::uuid or x.output_metric_type_id = $3::uuid)
+		  and exists (select 1 from mine m where m.broad = o.`+t.broadCol+` or m.narrow = o.`+t.ownerCol+`
+			or (m.broad is not null and o.`+t.ownerCol+` is not null) or (m.narrow is not null and o.`+t.broadCol+` is not null))
+		order by x.name limit 1`,
+		r.ID, outIDs[0], outIDs[1], broadID, narrowID).Scan(&writer)
 	switch {
 	case err == nil:
-		return invalidCalc("output_key", "%q is written by the enabled calc rule %s; one enabled rule writes a key", r.OutputKey, writer)
+		return invalidCalc("output_key", "%q is written by the enabled calc rule %s on owners this rule's bindings could reach; one enabled rule writes a key on an owner (split a key by %s or by %s, or override the reduce on a binding instead)",
+			r.OutputKey, writer, t.broadPoint, t.narrowPoint)
 	case !errors.Is(err, pgx.ErrNoRows):
 		return fmt.Errorf("storage: check calc output %q writers: %w", r.OutputKey, err)
 	}
@@ -591,7 +592,8 @@ func typedInputs(r CalcRule) []rules.TypedInput {
 
 // writeCalcInputs replaces a rule's input rows with its inputs, in order.
 func writeCalcInputs(ctx context.Context, tx pgx.Tx, r CalcRule) error {
-	if _, err := tx.Exec(ctx, `delete from calc_rule_input where rule_id = $1::uuid`, r.ID); err != nil {
+	t := calcTierOf(r.OwnerKind)
+	if _, err := tx.Exec(ctx, `delete from `+t.input+` where rule_id = $1::uuid`, r.ID); err != nil {
 		return fmt.Errorf("storage: clear calc rule %q inputs: %w", r.Name, err)
 	}
 	pos, windows := make([]int, len(r.Inputs)), make([]int, len(r.Inputs))
@@ -602,7 +604,7 @@ func writeCalcInputs(ctx context.Context, tx pgx.Tx, r CalcRule) error {
 		pos[i], aliases[i], lanes[i], ids[i], windows[i], instances[i] = i, in.Alias, string(in.Lane), in.KeyID, in.Window, in.Instance
 		spans[i], zones[i], folds[i] = in.WindowExpr, in.Zone, in.Fold
 	}
-	if _, err := tx.Exec(ctx, `insert into calc_rule_input (rule_id, position, alias, lane, property_type_id, metric_type_id, window_seconds, instance,
+	if _, err := tx.Exec(ctx, `insert into `+t.input+` (rule_id, position, alias, lane, property_type_id, metric_type_id, window_seconds, instance,
 			"window", window_zone, fold)
 		select $1::uuid, p, a, l, case when l = 'property' then k end, case when l = 'metric' then k end, nullif(w, 0), n,
 			nullif(sp, ''), nullif(z, ''), nullif(f, '')
@@ -664,7 +666,7 @@ func mapCalcWriteErr(err error, name string) error {
 	}
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-		if strings.HasPrefix(pgErr.ConstraintName, "calc_rule_input_") {
+		if strings.Contains(pgErr.ConstraintName, "calc_rule_input_") {
 			return invalidCalc("inputs", "a key the rule reads no longer exists")
 		}
 		return invalidCalc("output_key", "the output key does not exist")
@@ -672,22 +674,36 @@ func mapCalcWriteErr(err error, name string) error {
 	return fmt.Errorf("storage: write calc rule %q: %w", name, err)
 }
 
-func calcArgs(r CalcRule) (sel, reduce []byte, err error) {
-	if sel, err = json.Marshal(r.Selector); err != nil {
-		return
-	}
-	reduce, err = json.Marshal(r.Reduce)
-	return
+func calcArgs(r CalcRule) (reduce []byte, err error) {
+	return json.Marshal(r.Reduce)
 }
 
-// CreateCalcRule authors an operator rule, audited; it needs an all-scope
-// create grant, since a rule's selector reaches the whole fleet.
+// calcRuleVariables holds the variables a rule's own reduce reads to the
+// caller and the catalog (#3255, #3256): a catalog rule evaluates wherever it
+// is bound, so the check is the whole catalog's and takes an all-scope
+// variable read. It returns the names, sorted, each once.
+func calcRuleVariables(ctx context.Context, q querier, r CalcRule, varRead scope.Set) ([]string, error) {
+	reads, err := rules.VariableReads("reduce.expr", r.Reduce.Expr)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrCalcRuleInvalid, err)
+	}
+	return criteriaVariables(ctx, q, reads, nil, varRead, calcTierOf(r.OwnerKind).ownerTable, "", ErrCalcRuleInvalid)
+}
+
+// CreateCalcRule authors an operator rule in its tier's catalog, audited; it
+// needs an all-scope create grant, since a catalog rule may be bound across
+// the fleet. A new rule is bound nowhere, so it computes nothing until a
+// binding reaches an owner.
 func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSpec, create scope.Set) (*CalcRule, error) {
 	if !create.All {
 		return nil, ErrCalcRuleForbidden
 	}
+	if err := checkCalcKind(spec.OwnerKind); err != nil {
+		return nil, err
+	}
+	t := calcTierOf(spec.OwnerKind)
 	r := CalcRule{Name: spec.Name, Label: spec.Label, Description: spec.Description, OwnerKind: spec.OwnerKind,
-		Selector: spec.Selector, Inputs: spec.Inputs, Reduce: spec.Reduce, OutputKey: spec.OutputKey, Enabled: true}
+		Inputs: spec.Inputs, Reduce: spec.Reduce, OutputKey: spec.OutputKey, Enabled: true}
 	if spec.Enabled != nil {
 		r.Enabled = *spec.Enabled
 	}
@@ -696,32 +712,39 @@ func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSp
 		return nil, fmt.Errorf("storage: begin create calc rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The names its reduce reads, locked first (rule_variables.go).
+	if err := lockVariableNames(ctx, tx, r.Reduce.Expr); err != nil {
+		return nil, err
+	}
 	var out [2]any
 	if err := p.prepareCalcRule(ctx, tx, &r, calcCheckAll, &out); err != nil {
 		return nil, err
 	}
-	sel, reduce, err := calcArgs(r)
+	vars, err := calcRuleVariables(ctx, tx, r, spec.VariableRead)
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.QueryRow(ctx, `insert into calc_rule (name, label, description, owner_kind, selector, reduce,
+	reduce, err := calcArgs(r)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.QueryRow(ctx, `insert into `+t.rule+` (name, label, description, reduce,
 		output_lane, output_property_type_id, output_metric_type_id, enabled)
-		values ($1, $2, $3, $4, $5, $6, $7, $8::uuid, $9::uuid, $10) returning id::text`,
-		r.Name, labelOrNull(r.Label), r.Description, r.OwnerKind, sel, reduce, string(r.OutputLane), out[0], out[1], r.Enabled).Scan(&r.ID); err != nil {
+		values ($1, $2, $3, $4, $5, $6::uuid, $7::uuid, $8) returning id::text`,
+		r.Name, labelOrNull(r.Label), r.Description, reduce, string(r.OutputLane), out[0], out[1], r.Enabled).Scan(&r.ID); err != nil {
 		return nil, mapCalcWriteErr(err, r.Name)
 	}
 	if err := writeCalcInputs(ctx, tx, r); err != nil {
 		return nil, err
 	}
-	id := r.ID
-	created, err := readCalcRule(ctx, tx, id, false)
+	if err := writeVariableReads(ctx, tx, t.varRead, r.ID, "", vars); err != nil {
+		return nil, err
+	}
+	created, err := readCalcRule(ctx, tx, r.OwnerKind, r.ID, false)
 	if err != nil {
 		return nil, err
 	}
-	if err := resetCalcRuleWork(ctx, tx, created); err != nil {
-		return nil, err
-	}
-	if err := writeAuditRes(ctx, tx, actorID, "create", "calc_rule", created.ID, nil, created); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "create", t.rule, created.ID, nil, created); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -730,8 +753,8 @@ func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSp
 	return p.withCalcFault(ctx, &created)
 }
 
-func lockMutableCalcRule(ctx context.Context, tx pgx.Tx, ref string) (CalcRule, error) {
-	r, err := readCalcRule(ctx, tx, ref, true)
+func lockMutableCalcRule(ctx context.Context, tx pgx.Tx, kind, ref string) (CalcRule, error) {
+	r, err := readCalcRule(ctx, tx, kind, ref, true)
 	if err != nil {
 		return r, err
 	}
@@ -745,30 +768,40 @@ func lockMutableCalcRule(ctx context.Context, tx pgx.Tx, ref string) (CalcRule, 
 func sameAuthoredCalc(a, b CalcRule) bool {
 	type authored struct {
 		Label, Description, OwnerKind, OutputKey string
-		Selector                                 CalcRuleSelector
 		Inputs                                   []rules.CalcInput
 		Reduce                                   rules.CalcReduce
 		Enabled                                  bool
 	}
 	pick := func(r CalcRule) authored {
-		return authored{r.Label, r.Description, r.OwnerKind, r.OutputKey, r.Selector, r.Inputs, r.Reduce, r.Enabled}
+		return authored{r.Label, r.Description, r.OwnerKind, r.OutputKey, r.Inputs, r.Reduce, r.Enabled}
 	}
 	return sameRuleJSON(pick(a), pick(b))
 }
 
-// UpdateCalcRule patches an operator rule, bumping its version, audited; it
-// needs an all-scope update grant. A patch that changes nothing writes
-// nothing.
-func (p *PG) UpdateCalcRule(ctx context.Context, actorID, ref string, patch CalcRulePatch, action scope.Set) (*CalcRule, error) {
+// UpdateCalcRule patches an operator rule of a tier, bumping its version,
+// audited; it needs an all-scope update grant. A patch that changes nothing
+// writes nothing. Every binding overriding the reduce is held to the rule as
+// the patch leaves it (checkCalcOverridesOn), so an edit never leaves an owner
+// computing a reduce that no longer compiles.
+func (p *PG) UpdateCalcRule(ctx context.Context, actorID, kind, ref string, patch CalcRulePatch, action scope.Set) (*CalcRule, error) {
 	if !action.All {
 		return nil, ErrCalcRuleForbidden
 	}
+	if err := checkCalcKind(kind); err != nil {
+		return nil, err
+	}
+	t := calcTierOf(kind)
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin update calc rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	old, err := lockMutableCalcRule(ctx, tx, ref)
+	if patch.Reduce != nil {
+		if err := lockVariableNames(ctx, tx, patch.Reduce.Expr); err != nil {
+			return nil, err
+		}
+	}
+	old, err := lockMutableCalcRule(ctx, tx, kind, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -779,9 +812,6 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, ref string, patch Calc
 	}
 	if patch.Description != nil {
 		r.Description = *patch.Description
-	}
-	if patch.Selector != nil {
-		r.Selector = *patch.Selector
 	}
 	if patch.Inputs != nil {
 		r.Inputs = slices.Clone(*patch.Inputs)
@@ -803,13 +833,8 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, ref string, patch Calc
 	// Judged on what changed from the stored rule: unchanged inputs, reduce
 	// and output compiled when they were written.
 	outputChanged := r.OutputKey != old.OutputKey
-	check := calcChecks{
-		compile: outputChanged || !sameRuleJSON(r.Inputs, old.Inputs) || !sameRuleJSON(r.Reduce, old.Reduce) ||
-			(r.Enabled && !old.Enabled),
-		output:   outputChanged,
-		selector: patch.Selector != nil,
-		kept:     old.Selector,
-	}
+	shapeChanged := outputChanged || !sameRuleJSON(r.Inputs, old.Inputs) || !sameRuleJSON(r.Reduce, old.Reduce)
+	check := calcChecks{compile: shapeChanged || (r.Enabled && !old.Enabled), output: outputChanged}
 	var out [2]any
 	if err := p.prepareCalcRule(ctx, tx, &r, check, &out); err != nil {
 		return nil, err
@@ -817,14 +842,25 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, ref string, patch Calc
 	if sameAuthoredCalc(old, r) {
 		return p.withCalcFault(ctx, &old)
 	}
-	sel, reduce, err := calcArgs(r)
+	var vars []string
+	if patch.Reduce != nil {
+		if vars, err = calcRuleVariables(ctx, tx, r, patch.VariableRead); err != nil {
+			return nil, err
+		}
+	}
+	if shapeChanged {
+		if err := checkCalcOverridesOn(ctx, tx, r); err != nil {
+			return nil, err
+		}
+	}
+	reduce, err := calcArgs(r)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `update calc_rule set label = $2, description = $3, selector = $4, reduce = $5,
-		output_lane = $6, output_property_type_id = $7::uuid, output_metric_type_id = $8::uuid, enabled = $9,
+	if _, err := tx.Exec(ctx, `update `+t.rule+` set label = $2, description = $3, reduce = $4,
+		output_lane = $5, output_property_type_id = $6::uuid, output_metric_type_id = $7::uuid, enabled = $8,
 		version = version + 1, updated_at = now() where id = $1`,
-		old.ID, labelOrNull(r.Label), r.Description, sel, reduce, string(r.OutputLane), out[0], out[1], r.Enabled); err != nil {
+		old.ID, labelOrNull(r.Label), r.Description, reduce, string(r.OutputLane), out[0], out[1], r.Enabled); err != nil {
 		return nil, mapCalcWriteErr(err, old.Name)
 	}
 	if !sameRuleJSON(r.Inputs, old.Inputs) {
@@ -832,14 +868,19 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, ref string, patch Calc
 			return nil, err
 		}
 	}
-	updated, err := readCalcRule(ctx, tx, old.ID, false)
+	if patch.Reduce != nil {
+		if err := writeVariableReads(ctx, tx, t.varRead, old.ID, "", vars); err != nil {
+			return nil, err
+		}
+	}
+	updated, err := readCalcRule(ctx, tx, kind, old.ID, false)
 	if err != nil {
 		return nil, err
 	}
 	if err := resetCalcRuleWork(ctx, tx, updated); err != nil {
 		return nil, err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "calc_rule", old.ID, old, updated); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "update", t.rule, old.ID, old, updated); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -854,11 +895,15 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, ref string, patch Calc
 // hold the uuid, and the key graph is keyed by keys, not names, so a rename
 // is not a material change and bumps no version. An official rule keeps its
 // name.
-func (p *PG) RenameCalcRule(ctx context.Context, actorID, ref, newName string, action scope.Set) (*CalcRule, error) {
+func (p *PG) RenameCalcRule(ctx context.Context, actorID, kind, ref, newName string, action scope.Set) (*CalcRule, error) {
 	if !action.All {
 		return nil, ErrCalcRuleForbidden
 	}
-	if err := ValidateName("calc_rule", newName); err != nil {
+	if err := checkCalcKind(kind); err != nil {
+		return nil, err
+	}
+	t := calcTierOf(kind)
+	if err := ValidateName(t.rule, newName); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCalcRuleInvalid, err)
 	}
 	tx, err := p.pool.Begin(ctx)
@@ -866,21 +911,21 @@ func (p *PG) RenameCalcRule(ctx context.Context, actorID, ref, newName string, a
 		return nil, fmt.Errorf("storage: begin rename calc rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	old, err := lockMutableCalcRule(ctx, tx, ref)
+	old, err := lockMutableCalcRule(ctx, tx, kind, ref)
 	if err != nil {
 		return nil, err
 	}
 	if old.Name == newName {
 		return p.withCalcFault(ctx, &old)
 	}
-	if _, err := tx.Exec(ctx, `update calc_rule set name = $2, updated_at = now() where id = $1`, old.ID, newName); err != nil {
+	if _, err := tx.Exec(ctx, `update `+t.rule+` set name = $2, updated_at = now() where id = $1`, old.ID, newName); err != nil {
 		return nil, mapCalcWriteErr(err, old.Name)
 	}
-	renamed, err := readCalcRule(ctx, tx, old.ID, false)
+	renamed, err := readCalcRule(ctx, tx, kind, old.ID, false)
 	if err != nil {
 		return nil, err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "rename", "calc_rule", old.ID, old, renamed); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "rename", t.rule, old.ID, old, renamed); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -889,60 +934,32 @@ func (p *PG) RenameCalcRule(ctx context.Context, actorID, ref, newName string, a
 	return p.withCalcFault(ctx, &renamed)
 }
 
-// DeleteCalcRule removes an operator rule, audited; it needs an all-scope
-// delete grant. The samples it wrote keep its name and version in their
-// lineage (source_rule, source_rule_version), so its history outlives it.
-func (p *PG) DeleteCalcRule(ctx context.Context, actorID, ref string, action scope.Set) error {
+// DeleteCalcRule removes an operator rule of a tier, audited, its bindings
+// and pending work with it; it needs an all-scope delete grant. The samples
+// it wrote keep its name and version in their lineage (source_rule,
+// source_rule_version), so its history outlives it.
+func (p *PG) DeleteCalcRule(ctx context.Context, actorID, kind, ref string, action scope.Set) error {
 	if !action.All {
 		return ErrCalcRuleForbidden
 	}
+	if err := checkCalcKind(kind); err != nil {
+		return err
+	}
+	t := calcTierOf(kind)
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin delete calc rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	old, err := lockMutableCalcRule(ctx, tx, ref)
+	old, err := lockMutableCalcRule(ctx, tx, kind, ref)
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from calc_rule where id = $1`, old.ID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from `+t.rule+` where id = $1`, old.ID); err != nil {
 		return fmt.Errorf("storage: delete calc rule %q: %w", old.Name, err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "calc_rule", old.ID, old, nil); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "delete", t.rule, old.ID, old, nil); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
-}
-
-// resolveSystemSelector checks a system rule's selector against the
-// catalogs and resolves its systems to ids, as resolveSelector does for
-// components: an entry kept already holds is carried over, and only an
-// entry new to the rule must exist.
-func resolveSystemSelector(ctx context.Context, q querier, sel *CalcRuleSelector, kept CalcRuleSelector) error {
-	for _, t := range sel.SystemTypes {
-		if slices.Contains(kept.SystemTypes, t) {
-			continue
-		}
-		var ok bool
-		if err := q.QueryRow(ctx, `select exists (select 1 from `+refRows("system_type", t)+` system_type where `+catalogRefCol(t)+` = $1)`, t).Scan(&ok); err != nil {
-			return fmt.Errorf("storage: check rule system type: %w", err)
-		}
-		if !ok {
-			return selectorError{fmt.Sprintf("system type %q does not exist", t)}
-		}
-	}
-	ids := make([]string, 0, len(sel.Systems))
-	for _, ref := range sel.Systems {
-		if slices.Contains(kept.Systems, ref) {
-			ids = append(ids, ref)
-			continue
-		}
-		s, err := scopedByName(ctx, q, systemConfig, ref)
-		if err != nil {
-			return selectorError{fmt.Sprintf("system %q: %v", ref, err)}
-		}
-		ids = append(ids, s.ID)
-	}
-	sel.Systems = ids
-	return nil
 }

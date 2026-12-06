@@ -34,8 +34,11 @@ type calcCompiled struct {
 type calcCompileKey struct {
 	id      string
 	version int
-	inputs  string // each input's value type, in order, comma-joined
-	output  string
+	// from is the binding an overriding reduce came from, at its version;
+	// "" for the rule's own reduce.
+	from   string
+	inputs string // each input's value type, in order, comma-joined
+	output string
 }
 
 const calcCompileCap = 4096
@@ -47,7 +50,7 @@ func (c *calcCompiles) program(r CalcRule, typed []rules.TypedInput, output stri
 	for i, t := range typed {
 		types[i] = t.ValueType
 	}
-	k := calcCompileKey{id: r.ID, version: r.Version, inputs: strings.Join(types, ","), output: output}
+	k := calcCompileKey{id: r.ID, version: r.Version, from: r.reduceFrom, inputs: strings.Join(types, ","), output: output}
 	c.mu.Lock()
 	if got, ok := c.results[k]; ok {
 		c.mu.Unlock()
@@ -130,8 +133,9 @@ func (e *CalcOutputInUseError) Unwrap() error {
 	return ErrKeyWrittenByCalcRule
 }
 
-// calcOutputInUse turns a type delete's foreign-key refusal from calc_rule's
-// output reference, or calc_rule_input's input reference, into a
+// calcOutputInUse turns a type delete's foreign-key refusal from a calc
+// rule's output reference, or one of its inputs' input reference (either
+// tier's), into a
 // CalcOutputInUseError naming the rules, or returns nil when err is anything
 // else.
 func calcOutputInUse(ctx context.Context, q querier, lane rules.Lane, key string, err error) error {
@@ -139,18 +143,18 @@ func calcOutputInUse(ctx context.Context, q querier, lane rules.Lane, key string
 	if !errors.As(err, &pgErr) || pgErr.Code != "23503" {
 		return nil
 	}
-	reads := strings.HasPrefix(pgErr.ConstraintName, "calc_rule_input_")
-	if !reads && !strings.HasPrefix(pgErr.ConstraintName, "calc_rule_output_") {
+	reads := strings.Contains(pgErr.ConstraintName, "calc_rule_input_")
+	if !reads && !strings.Contains(pgErr.ConstraintName, "calc_rule_output_") {
 		return nil
 	}
 	col, table := "output_metric_type_id", "metric_type"
 	if lane == rules.LaneProperty {
 		col, table = "output_property_type_id", "property_type"
 	}
-	sql := `select c.name from calc_rule c join ` + catalogRows(table, "") + ` t on t.id = c.` + col + ` where t.name = $1 order by c.name`
+	sql := `select c.name from ` + allCalcRulesSQL + ` c join ` + catalogRows(table, "") + ` t on t.id = c.` + col + ` where t.name = $1 order by c.name`
 	if reads {
 		col = strings.TrimPrefix(col, "output_")
-		sql = `select distinct c.name from calc_rule c join calc_rule_input i on i.rule_id = c.id join ` + catalogRows(table, "") + ` t on t.id = i.` + col + `
+		sql = `select distinct c.name from ` + allCalcRulesSQL + ` c join ` + allCalcInputsSQL + ` i on i.rule_id = c.id join ` + catalogRows(table, "") + ` t on t.id = i.` + col + `
 			where t.name = $1 order by c.name`
 	}
 	rows, qerr := q.Query(ctx, sql, key)
@@ -175,7 +179,7 @@ type CalcWriter struct {
 // correlated probe on the rule's output reference; rules read like a
 // catalog, so it is scope-free like the type read itself.
 func calcWriterCol(col, table string) string {
-	return `(select jsonb_build_object('rule', c.name, 'rule_id', c.id::text) from calc_rule c where c.` + col + ` = ` + table +
+	return `(select jsonb_build_object('rule', c.name, 'rule_id', c.id::text, 'owner_kind', c.owner_kind) from ` + allCalcRulesSQL + ` c where c.` + col + ` = ` + table +
 		`.id order by c.enabled desc, c.name limit 1)`
 }
 

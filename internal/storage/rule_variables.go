@@ -17,8 +17,9 @@ import (
 
 // Rule criteria read cascaded variables (#3224, #3255): var["<name>"],
 // resolved for the owner being evaluated (a component down its cascade for a
-// component event rule, a system down its for a system event rule). The
-// gateway's part:
+// component rule, a system down its for a system rule), and so does a calc
+// rule's reduce (#3256), through the same index, checks and re-evaluation.
+// The gateway's part:
 //
 //   - At save, each criteria's variables are checked against the variable
 //     catalog (a name some variable row holds, every row of it a number) and
@@ -44,8 +45,9 @@ import (
 // outermost of every path here: a variable write takes it first, then its
 // owner's row FOR KEY SHARE, then its own row, then the event rule rows
 // reading it FOR UPDATE in id order (enabled or not), then the series and
-// health locks a prime takes, then the system due marks last (the order a
-// sample write takes them in, newRuleEvaluator and evaluateSystemRules). An
+// health locks a prime takes, then the system due marks and the calc marks
+// last (the order a sample write takes them in, newRuleEvaluator,
+// evaluateSystemRules and calc_eval.go). An
 // owner's delete takes the names of its variables first, then its row, then
 // (by the cascade) the variables: the same order. A rule or binding write
 // whose criteria read a name takes its lock before any row or rule lock of
@@ -200,8 +202,8 @@ func requireVariableRead(ctx context.Context, q querier, reads bool, varRead sco
 	return nil
 }
 
-// variableReadTables are the read index tables, by tier, each with its
-// statements written out whole (no table spliced into SQL).
+// variableReadTables are the read index tables, by rule kind and tier, each
+// with its statements written out whole (no table spliced into SQL).
 const (
 	componentVariableReads = "component_event_rule_variable_read"
 	systemVariableReads    = "system_event_rule_variable_read"
@@ -216,6 +218,16 @@ var variableReadSQL = map[string][2]string{
 	systemVariableReads: {
 		`delete from system_event_rule_variable_read where rule_id = $1::uuid and binding_id is not distinct from nullif($2, '')::uuid`,
 		`insert into system_event_rule_variable_read (rule_id, binding_id, variable_name)
+			select $1::uuid, nullif($2, '')::uuid, n from unnest($3::text[]) n on conflict do nothing`,
+	},
+	componentCalc.varRead: {
+		`delete from component_calc_rule_variable_read where rule_id = $1::uuid and binding_id is not distinct from nullif($2, '')::uuid`,
+		`insert into component_calc_rule_variable_read (rule_id, binding_id, variable_name)
+			select $1::uuid, nullif($2, '')::uuid, n from unnest($3::text[]) n on conflict do nothing`,
+	},
+	systemCalc.varRead: {
+		`delete from system_calc_rule_variable_read where rule_id = $1::uuid and binding_id is not distinct from nullif($2, '')::uuid`,
+		`insert into system_calc_rule_variable_read (rule_id, binding_id, variable_name)
 			select $1::uuid, nullif($2, '')::uuid, n from unnest($3::text[]) n on conflict do nothing`,
 	},
 }
@@ -335,6 +347,18 @@ func variableReaders(ctx context.Context, q querier, name string) ([]VariableRea
 		from system_event_rule_variable_read x join system_event_rule r on r.id = x.rule_id
 		left join system_event_rule_binding b on b.id = x.binding_id
 		where x.variable_name = $1
+		union
+		select distinct 'component calc rule ' || r.name,
+			case when b.component_id is not null then 'component' else '' end, coalesce(b.component_id::text, '')
+		from component_calc_rule_variable_read x join component_calc_rule r on r.id = x.rule_id
+		left join component_calc_rule_binding b on b.id = x.binding_id
+		where x.variable_name = $1
+		union
+		select distinct 'system calc rule ' || r.name,
+			case when b.system_id is not null then 'system' else '' end, coalesce(b.system_id::text, '')
+		from system_calc_rule_variable_read x join system_calc_rule r on r.id = x.rule_id
+		left join system_calc_rule_binding b on b.id = x.binding_id
+		where x.variable_name = $1
 		order by 1, 2, 3`, name)
 	if err != nil {
 		return nil, fmt.Errorf("storage: rules reading variable %s: %w", name, err)
@@ -390,7 +414,36 @@ func (p *PG) variableWritten(ctx context.Context, tx pgx.Tx, w variableWrite) er
 	if err := p.reprimeReaders(ctx, tx, w.name, under); err != nil {
 		return err
 	}
-	return p.markVariableSystemsDue(ctx, tx, w.name, w.ownerKind, owner)
+	if err := p.markVariableSystemsDue(ctx, tx, w.name, w.ownerKind, owner); err != nil {
+		return err
+	}
+	o := []any{nullIfEmpty(owner)}
+	return markCalcVariableReaders(ctx, tx, w.name, componentsUnderSQL(w.ownerKind), o, systemsUnderSQL(w.ownerKind), o)
+}
+
+// markCalcVariableReaders marks, durably in the write's transaction, every
+// enabled calc rule reading name ("" any variable; its own reduce or a
+// binding's) on each owner a binding of it reaches that the tier's predicate
+// admits: comps over a component c, systems over a system s, each reading
+// $2 onward from its args. The serve computes it there under the variables
+// as they now resolve.
+func markCalcVariableReaders(ctx context.Context, tx pgx.Tx, name, comps string, compArgs []any, systems string, sysArgs []any) error {
+	for _, t := range calcTiers {
+		alias, where, args := "c", comps, compArgs
+		if t.kind == rules.OwnerSystem {
+			alias, where, args = "s", systems, sysArgs
+		}
+		if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, owner_kind, `+t.ownerCol+`)
+			select distinct r.id, '`+t.kind+`', `+alias+`.id from `+t.rule+` r, `+string(t.ownerTable)+` `+alias+`
+			where r.enabled and r.id in (select rule_id from `+t.varRead+` where $1 = '' or variable_name = $1)
+			  and `+where+` and `+t.boundSQL("r.id", alias)+`
+			order by 1, 3
+			on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`,
+			append([]any{name}, args...)...); err != nil {
+			return fmt.Errorf("storage: mark calc rules reading variable %s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // boundToRuleSQL is whether component c is bound to rule $1: through its own
@@ -665,6 +718,9 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := markCalcVariableReaders(ctx, tx, "", `c.id = any($2::uuid[])`, []any{movedComps}, `s.id = any($2::uuid[])`, []any{movedSystems}); err != nil {
 		return err
 	}
 	if len(movedComps) > 0 {
