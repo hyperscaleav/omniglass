@@ -368,7 +368,9 @@ longer evaluates ends there, its alarm cleared.
 
 The shipped rules come bound: each to the shipped products that report its key, the platform's rules
 to the server and outpost products, and `reachability-lost` to every transport whose probe reports
-`endpoint-reachable` (udp included, which is not dialed). A shipped rule
+`endpoint-reachable` (udp included, which is not dialed). A shipped rule on a device key no shipped
+product reports (`lamp-out`, `battery-low`) comes bound nowhere, since no device product ships; bind it
+to your products that report the key (the lab binds it to its own). A shipped rule
 is never edited, but it is overridden: a shipped binding cannot be deleted, so to turn a shipped rule
 off on one product or transport, override it there with **enabled** off, and to turn it off on one
 component, bind it to that component with **enabled** off.

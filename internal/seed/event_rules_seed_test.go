@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -67,7 +68,8 @@ func TestSeedShipsARuleDisabled(t *testing.T) {
 
 // TestSeedBindsEveryOfficialRule boots the seed and reads where each official
 // rule applies (#3252, #3254): every one is bound somewhere, by the products
-// reporting its key (a platform rule by the platform products), and
+// reporting its key (a platform rule by the platform products, a device rule
+// by the lab's products once its catalog is seeded), and
 // reachability-lost by every transport whose probe lands its key; the bindings are the seed's own
 // (official), and a second boot adds none and keeps an override on one.
 func TestSeedBindsEveryOfficialRule(t *testing.T) {
@@ -83,12 +85,21 @@ func TestSeedBindsEveryOfficialRule(t *testing.T) {
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)
 	}
+	// A rule on a device key no shipped product reports (lamp-out on a
+	// projector's lamp) is bound nowhere by the boot seed alone: no product
+	// it fits ships (ADR-3250). Every other is bound.
 	unbound, err := gw.UnboundOfficialEventRules(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(unbound) != 0 {
-		t.Errorf("official rules bound nowhere: %v", unbound)
+	for _, name := range unbound {
+		fits, err := gw.RuleBindOptions(ctx, "component-event", name, "product", all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(fits) != 0 {
+			t.Errorf("official rule %s is bound nowhere, yet fits shipped products %v", name, fits)
+		}
 	}
 	points := func(rule string) map[string]bool {
 		t.Helper()
@@ -131,6 +142,13 @@ func TestSeedBindsEveryOfficialRule(t *testing.T) {
 	}
 	if p := points("rule-sweep-stalled"); !p["product:"+storage.ServerProductName] {
 		t.Errorf("rule-sweep-stalled is not bound to the server product: %v", p)
+	}
+	// The lab's catalog binds the rest to its own products that report them.
+	if err := labcatalog.Seed(ctx, gw, ""); err != nil {
+		t.Fatal(err)
+	}
+	if unbound, err := gw.UnboundOfficialEventRules(ctx); err != nil || len(unbound) != 0 {
+		t.Errorf("with the lab catalog, official rules bound nowhere: %v (%v)", unbound, err)
 	}
 	if p := points("port-link-down"); len(p) == 0 {
 		t.Error("port-link-down is bound to no product whose driver emits link-state")
