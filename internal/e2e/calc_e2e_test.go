@@ -102,8 +102,10 @@ func TestCalcRuleEndToEnd(t *testing.T) {
 	// The operator authors the output key, the calc rule over the probe,
 	// and an event rule on the output, bound to the device.
 	must("metric-type", "create", "--name", "tcp-dial-peak", "--data-type", "float")
-	must("calc-rule", "create", "--name", "tcp-dial", "--owner-kind", "component",
+	must("calc-rule", "create", "--name", "tcp-dial",
 		"--inputs", `[{"alias":"dial","key":"tcp-connect-time"}]`, "--reduce", `{"expr":"max(dial)"}`, "--output-key", "tcp-dial-peak")
+	// A calc rule computes where it is bound (#3256): the device.
+	must("calc-rule", "binding", "create", "tcp-dial", "--component", "calc-dev")
 	must("event-rule", "create", "--name", "port-up", "--sample-key", "tcp-dial-peak",
 		"--fire-criteria", `{"expr":"value > 0.0"}`, "--severity", "high", "--fire-event-type", "rule-fired")
 	// A rule applies where it is bound (#3252): the calc output's component.

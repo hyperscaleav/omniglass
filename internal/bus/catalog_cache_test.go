@@ -101,8 +101,8 @@ func TestCatalogFollowsTheCatalogBetweenBatches(t *testing.T) {
 
 	// A calc rule starts writing the metric: its writer class moves, and the
 	// next outpost sample of it is refused, not landed.
-	if _, err := conn.Exec(ctx, `insert into calc_rule (name, owner_kind, reduce, output_lane, output_metric_type_id)
-		values ('cache-probe-calc', 'component', '{}', 'metric', (select id from metric_type where name = 'cache-probe'))`); err != nil {
+	if _, err := conn.Exec(ctx, `insert into component_calc_rule (name, reduce, output_lane, output_metric_type_id)
+		values ('cache-probe-calc', '{}', 'metric', (select id from metric_type where name = 'cache-probe'))`); err != nil {
 		t.Fatalf("insert calc rule: %v", err)
 	}
 	if err := land(); err != nil {

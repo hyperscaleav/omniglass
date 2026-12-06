@@ -77,10 +77,14 @@ func TestASystemOwnsItsMetricsAndProperties(t *testing.T) {
 	// metric and a property on the system itself.
 	run("metric-type", "create", "--name", "room-temp-avg", "--data-type", "float")
 	run("property-type", "create", "--name", "room-comfort", "--data-type", "string")
-	run("calc-rule", "create", "--name", "huddle-temp", "--owner-kind", "system",
+	run("system-calc-rule", "create", "--name", "huddle-temp",
 		"--inputs", `[{"alias":"t","key":"room-temperature"}]`, "--reduce", `{"expr":"avg(t)"}`, "--output-key", "room-temp-avg")
-	run("calc-rule", "create", "--name", "huddle-comfort", "--owner-kind", "system",
+	run("system-calc-rule", "create", "--name", "huddle-comfort",
 		"--inputs", `[{"alias":"t","key":"room-temperature"}]`, "--reduce", `{"expr":"max(t) > 23.0 ? \"warm\" : \"fine\""}`, "--output-key", "room-comfort")
+	// A calc rule computes where it is bound (#3256): the huddle room.
+	for _, rule := range []string{"huddle-temp", "huddle-comfort"} {
+		run("system-calc-rule", "binding", "create", rule, "--system", "huddle-1")
+	}
 	run("telemetry", "push", "--owner", `{"kind":"component","ref":"panel-l"}`, "--metrics", `[{"name":"room-temperature","value":21}]`)
 	run("telemetry", "push", "--owner", `{"kind":"component","ref":"panel-r"}`, "--metrics", `[{"name":"room-temperature","value":24}]`)
 

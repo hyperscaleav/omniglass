@@ -355,11 +355,11 @@ func TestCalcPendingDepthMatchesTheQueue(t *testing.T) {
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}, all); err != nil {
 		t.Fatalf("create calc rule: %v", err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `delete from calc_pending`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `delete from component_calc_rule_pending`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into calc_pending (rule_id, owner_kind, component_id, marked_at)
-		select (select id from calc_rule where name = 'avg-room'), 'component', id, now() + interval '1 hour'
+	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, owner_kind, component_id, marked_at)
+		select (select id from component_calc_rule where name = 'avg-room'), 'component', id, now() + interval '1 hour'
 		from component where name in ('bar-1', 'bar-2', 'bar-3')`); err != nil {
 		t.Fatalf("leave marks pending: %v", err)
 	}
