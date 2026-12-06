@@ -1,12 +1,12 @@
 ---
 title: "Telemetry is published through JetStream with an ack, a minted Nats-Msg-Id, and a bounded spool"
 date: 2026-10-26
-status: "Accepted"
+status: "Accepted; superseded in part by [ADR-3300](/developer/architecture/decisions/adr-3300/) (the JetStream publish, the window of 32 and the stream's duplicate window; the minted id, spool and receipt stand)"
 summary: "Every telemetry publish (the node lane and the push lane, the webhook path with it) is a JetStream publish that waits for the stream's ack, carrying a `Nats-Msg-Id` minted once per batch (a UUIDv7, never a content hash, never the node's name) and kept across every retry. The push route answers 202 only after the ack and 503 after three attempts. The node's send only queues; a shipper keeps a window of 32 batches with the stream, in order, over a connection that reconnects without limit and buffers nothing across a reconnect, and holds what the stream has not acked in a bounded in-memory spool (10,000 batches, 16 MiB, 12 hours, oldest dropped and told once; a batch the bus can never take dropped) for the next tick. OG_TELEMETRY keeps a five-minute duplicate window; the consumer double-acks; the receipt (ADR-0311) is the guarantee past the window"
 refs: [453, 454, 430, 426]
 ---
 
-- **Date:** 2026-10-26 | **Status:** Accepted | **Pages:** [messaging](/developer/architecture/messaging/), [nodes](/architecture/nodes/), [workers](/developer/architecture/workers/), [api](/developer/architecture/api/)
+- **Date:** 2026-10-26 | **Status:** Accepted; superseded in part by [ADR-3300](/developer/architecture/decisions/adr-3300/) (the JetStream publish, the window of 32 and the stream's duplicate window; the minted id, spool and receipt stand) | **Pages:** [messaging](/developer/architecture/messaging/), [nodes](/architecture/nodes/), [workers](/developer/architecture/workers/), [api](/developer/architecture/api/)
 - **Decision:** (#453, absorbing #454.)
   1. **A publish is done when the stream says so.** Both lanes publish under the batch's id through
      `collection`'s helpers: the push route (and the webhook route, which publishes the same way)

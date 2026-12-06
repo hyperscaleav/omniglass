@@ -446,7 +446,7 @@ samples on per-lane arrays (metrics, properties, events, logs) of a protobuf bat
 ([ADR-0037](/developer/architecture/decisions/adr-0037/),
 [ADR-0079](/developer/architecture/decisions/adr-0079/)).
 The server never re-parses, and no raw payload is stored: a failed parse lands a `collection-failed`
-event instead. The ingest consumer lands each batch once, in one transaction under its receipt
+event instead. The server's landing pool lands each batch once, in one transaction under its receipt
 ([ADR-0311](/developer/architecture/decisions/adr-0311/);
 [messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)).
 

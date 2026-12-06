@@ -15,19 +15,22 @@ database share the work, and a restart resumes where the last pass stopped.
 
 ## One machinery, several consumers
 
-The telemetry consumer is the one consumer built
-([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). It carries the exactly-once
-triple: the stream deduplicates a batch's `Nats-Msg-Id`, the
-consumer double-acks, and the sink is idempotent, a batch's receipt written in the batch's own
-transaction
-([ADR-0311](/developer/architecture/decisions/adr-0311/)).
-It runs as one durable per partition of the outpost's name, each holding one batch in flight, so an
-outpost's batches land in order while the partitions land side by side
-([ADR-1896](/developer/architecture/decisions/adr-1896/)).
+The landing pool is the one consumer built
+([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). An outpost sends each
+batch as a core NATS request, and a server in the queue group lands it and replies only after the
+Postgres commit, so a batch lands once however many times it is sent: the sink is idempotent, a
+batch's receipt written in the batch's own transaction
+([ADR-0311](/developer/architecture/decisions/adr-0311/)), and a copy of a landed batch is held to a
+no-op by that receipt ([ADR-3300](/developer/architecture/decisions/adr-3300/)). There is no stream, durable
+consumer or partition for live telemetry. Each server lands through a bounded pool of at most four
+slots, under its database pool less one connection ([ADR-3302](/developer/architecture/decisions/adr-3302/)),
+and answers `busy` at once when every slot is taken, so a stall backs up into the outposts' spools
+and not into the server. An outpost keeps one batch in flight, which is what lands its batches in
+order across servers and retries.
 Order matters for the property lane, whose transition guard compares a value with the series' latest:
 a lock per series stops two batches writing one value twice, but cannot reorder them. A transient
-failure is redelivered after a growing delay, up to five deliveries; the consumer then gives the batch
-up and records why ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
+failure is answered `retry` and the outpost sends the batch again after a growing delay, up to 100 failed
+landings; the server then gives the batch up and records why ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
 
 The rest runs on ticks, each a goroutine of its own in `internal/bus` or `internal/notifier`, so a slow
 pass of one never delays another. They fall into three kinds. A **queue tick** drains rows that are

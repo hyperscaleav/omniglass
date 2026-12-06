@@ -136,7 +136,7 @@ window:
   `pg_database_size` at the window's close.
 - **The process**: the `process-*` figures (goroutines, heap, GC pause, CPU time, open files), from
   the same runtime sampler an outpost reports through.
-- **The pipeline**: ingest lag and throughput, the telemetry consumer's backlog, the server hop's
+- **The pipeline**: ingest lag and throughput, the landing pool's busy share and busy replies, the server hop's
   delivery keys, the bus request-reply failures
   ([measuring the pipeline](/developer/architecture/messaging/#measuring-the-pipeline)), and the background
   ticks' depth, pace and failures ([measuring the ticks](/developer/architecture/workers/#measuring-the-ticks)).

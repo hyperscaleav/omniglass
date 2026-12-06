@@ -1,6 +1,6 @@
 ---
 title: Where state lives
-description: "Where each kind of server state lives: Postgres through the Storage Gateway for what must survive, NATS JetStream for shared hot-path state that need not, process memory for what one replica derives; the decision flow, worked examples, and measured costs."
+description: "Where each kind of server state lives: Postgres through the Storage Gateway for what must survive, Postgres rows for what replicas coordinate on, process memory for what one replica derives; the decision flow, worked examples, and measured costs."
 sidebar:
   order: 301.5
 ---
@@ -9,8 +9,8 @@ import StateBench from '../../../../components/StateBench.astro';
 
 Every piece of server state has one of three homes, and the choice is made by what losing it would
 cost, not by what is fastest. **Postgres** through the [Storage Gateway](/developer/architecture/storage/)
-holds what must survive and decides outcomes. **NATS JetStream** (a key-value bucket or a stream) holds
-hot-path state every replica shares and that can be rebuilt from Postgres. **Process memory** holds
+holds what must survive and decides outcomes. Coordination across replicas also lives in Postgres: a current install runs no JetStream
+for hot-path state (it runs only to drain an upgraded install's old telemetry stream). **Process memory** holds
 what one replica derives for itself. The ruling is
 [ADR-3216](/developer/architecture/decisions/adr-3216/); this page is how to apply it, and what each
 home costs, measured.
@@ -39,10 +39,10 @@ second replica a deployment change rather than a rewrite; see [Limits today](#li
 | Home | What it is for | Reached through |
 |---|---|---|
 | Postgres | the source of truth: anything that must survive a restart, decides an outcome, or guards an external effect | the [Storage Gateway](/developer/architecture/storage/), the only database path |
-| JetStream | shared hot-path state that need not be durable: caches, input fingerprints, coalesced work marks, ownership and epochs | a key-value bucket (history 1, a TTL where entries age) or a stream with `MaxMsgsPerSubject`; [messaging](/developer/architecture/messaging/#non-durable-hot-path-state) |
+| JetStream | not available for hot-path state in a current install; it runs only to drain an upgraded single member's old telemetry stream. Formerly: caches, fingerprints, coalesced work marks, ownership and epochs | a key-value bucket (history 1, a TTL where entries age) or a stream with `MaxMsgsPerSubject`; [messaging](/developer/architecture/messaging/#non-durable-hot-path-state) |
 | Process memory | what one replica derives for itself, safe to lose and rebuilt on a miss | a Go structure owned by one component, keyed by an ownership epoch where ownership matters |
 
-JetStream state would be **available as NATS is**, and the embedded members cluster as core NATS with
+The placement rule of ADR-3216 is superseded in part by round 4 of #3218 (coordination in Postgres, caches in the owner's memory), and the embedded members cluster as core NATS with
 no JetStream and no replica count ([ADR-3302.2](/developer/architecture/decisions/adr-3302-2/)): no
 bucket is replicated across servers today, and nothing uses one. A home for shared hot-path state
 across servers is a decision this page does not make; its figures below price the choices.
@@ -81,7 +81,7 @@ q3 -> pg: "no: make it durable" { style.stroke-dash: 4 }
    the commit can be lost between the two), and anything that stops an external effect happening twice:
    a dedup window, an already-sent marker, an idempotency key. Losing one of those sends twice, which
    is an outcome, not repeated work.
-2. **Is it shared across replicas, or does it coordinate who does what?** JetStream. A key-value
+2. **Is it shared across replicas, or does it coordinate who does what?** Postgres in a current install (JetStream is not available for it; this branch describes the earlier ADR-3216 placement). A key-value
    bucket with compare-and-swap on the key's revision for ownership and epochs, and with history 1 and
    a TTL for caches and fingerprints; a stream with `MaxMsgsPerSubject: 1`, one subject per item, for
    work marks that should coalesce. Its loss may only repeat or delay work: a cache miss recomputes,
@@ -193,6 +193,6 @@ renders whatever run is committed.
   ([ADR-0419](/developer/architecture/decisions/adr-0419/)) are Postgres rows, one per job on the clock.
 - **No JetStream key-value use today.** The clock's job leases are rows in the Postgres `lease` table,
   judged by the database clock with a durable epoch as the fencing token
-  ([ADR-0419](/developer/architecture/decisions/adr-0419/)); JetStream KV remains the sanctioned home for
-  non-durable shared hot-path state until it is removed (#3302). Config and keyed leader election on KV
+  ([ADR-0419](/developer/architecture/decisions/adr-0419/)); JetStream KV is not available in a current
+  install (#3302). Config and keyed leader election on KV
   are tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).

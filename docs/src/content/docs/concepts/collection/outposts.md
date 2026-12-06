@@ -31,7 +31,7 @@ derived tasks, its tags, its self-logs, its [platform component](/developer/arch
 its credential; the telemetry it collected from components is untouched.
 
 An outpost acts only for itself. Its bus credential is permitted only its own subjects, and the
-ingest consumer confines what it lands to the tasks placed on it: a batch group for another outpost's
+server's landing pool confines what it lands to the tasks placed on it: a batch group for another outpost's
 task is dropped, warned about once per outpost per minute and counted on the outpost's
 `orphaned_batches` and `last_orphaned_at`.
 

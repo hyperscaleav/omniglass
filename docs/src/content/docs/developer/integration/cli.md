@@ -305,7 +305,10 @@ The commands for the rest of the API (collection, secrets, variables, tags, the 
 notifications, retention, platform health) follow the same grammar as the ones above: a resource, a
 verb, the path parameters as arguments and the request body as flags. Each one, with its flags and an
 example, is in the generated [CLI reference](/reference/cli/), which cannot drift from the binary; a
-page here restating them would.
+page here restating them would. `omniglass platform health` prints the servers and their health, each
+server's headline figures (ingest lag, the landing pool's busy share and busy replies, the database
+pool's waits, queue depths, size and retention), the open alarms, the pipeline's loss per hop and
+the outposts with loss or not healthy; `--window` adds the database's growth between two readings.
 
 ## Generated versus hand-written
 

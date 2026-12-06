@@ -29,17 +29,16 @@ const MaxDeliveryWindow = 23 * time.Hour
 // missingLabel is what a missing item is on the outpost lane: a batch the server Terms whole
 // reads under its own cause (#1691) and what the outpost dropped is the outpost
 // row's, under its cause, so what is left is an item the outpost shipped that
-// never decoded at ingest or was lost between the stream and the store,
+// never decoded at ingest or was sent and never landed,
 // which the read cannot yet tell apart (see the lab guide).
-const missingLabel = "shipped by the outpost, never landed: undecodable at ingest, or lost between the stream and the store"
+const missingLabel = "shipped by the outpost, never landed: undecodable at ingest, or sent but never landed"
 
 // pushMissingLabel is what a missing item is on the push lane: the server
-// mints the ledger as it publishes, a publish the stream refused is taken
+// mints the ledger as it publishes, a push the server refused is taken
 // back off it (the pusher was told and still holds its items), and a batch
 // the server Terms whole reads under its own cause (#1691), so a hole is a
-// batch the stream stored that never decoded at ingest, or one the stream
-// gave up before it was read.
-const pushMissingLabel = "published by the server, never landed: undecodable at ingest, or dropped by the stream before it was read"
+// batch that never decoded at ingest, or one sent and never landed.
+const pushMissingLabel = "published by the server, never landed: undecodable at ingest, or sent but never landed"
 
 // DeliveryLane is which way a batch came in: from an outpost, or pushed to the
 // API.

@@ -74,9 +74,10 @@ lane, id and reason, so no read serves it and its record survives.
 Postgres holds what must survive: every row an outcome depends on after a restart is written through
 the gateway and replicated with the database, and no `UNLOGGED` or non-replicated store carries it.
 Hot-path state that need not survive, and can be rebuilt from these rows (a cache, an input
-fingerprint, a coalesced work mark, which server owns which work), lives in NATS JetStream instead,
-so it costs the database nothing ([ADR-3216](/developer/architecture/decisions/adr-3216/); the
-[messaging](/developer/architecture/messaging/) page says which JetStream primitive fits). Losing it
+fingerprint, a coalesced work mark, which server owns which work), lives in process memory,
+or in Postgres when replicas coordinate on it: a current install runs JetStream only to drain an old
+telemetry stream, and round 4 of #3218 supersedes [ADR-3216](/developer/architecture/decisions/adr-3216/)'s
+JetStream placement in part. Losing it
 may only repeat or delay work, never change an outcome. [Where state lives](/developer/architecture/state-placement/)
 walks the choice between Postgres, JetStream and process memory, with worked examples and measured
 costs.

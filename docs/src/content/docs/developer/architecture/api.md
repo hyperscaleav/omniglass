@@ -270,8 +270,8 @@ An agent reaches the view binding through its generated tool, `run-views`, besid
 ## The outpost path is the NATS contract
 
 An outpost calls the API once, to claim its enrollment (`POST /outposts:claim`), and is answered with
-where to reach the bus. Everything after that, telemetry up and commands down, rides NATS subjects on
-JetStream, typed and versioned like this document: see [messaging](/developer/architecture/messaging/) and
+where to reach the bus. Everything after that, telemetry up and commands down, rides NATS subjects (core
+request and reply, no JetStream), typed and versioned like this document: see [messaging](/developer/architecture/messaging/) and
 [outposts](/concepts/collection/outposts/).
 
 ## Limits today
