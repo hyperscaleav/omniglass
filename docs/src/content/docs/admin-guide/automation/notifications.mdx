@@ -203,7 +203,10 @@ instead: a signed request to a webhook target every interval, whose absence is t
 off by default. Name the target in the `heartbeat.target` setting and set `heartbeat.interval_seconds`
 (60 by default, 10 to 86400); the target needs an `hmac-key` secret bound, since a heartbeat is never
 sent unsigned. Each request carries the server's name, its build and the count of open alarms on the
-platform's own components, goes through the same `egress_allow` check, and is audited. Omniglass does
+platform's own components, goes through the same `egress_allow` check, and is audited. With several
+servers on one database only one sends, and it sends only while it can write the database, reach the
+bus and see the notification and calc ticks advancing; if any of those fails, the beat is skipped and
+the reason logged, so your receiver sees silence. Omniglass does
 not host the receiver: point it at any service that pages when a ping fails to arrive within a grace
 period of a few intervals.
 

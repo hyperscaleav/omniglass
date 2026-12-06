@@ -18,6 +18,7 @@ import (
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -495,10 +496,15 @@ func publishEvent(t *testing.T, nc *nats.Conn, outpost string, ev *ogv1.Telemetr
 	if err != nil {
 		t.Fatalf("marshal event: %v", err)
 	}
-	if err := nc.Publish(collection.TelemetrySubject(outpost), b); err != nil {
+	// The outpost's own send: a request under a fresh id, answered by the
+	// server once the batch has committed (#3300), or by the stream's ack on
+	// the lanes. A test that needs the word reads the receipts, not the reply.
+	m := nats.NewMsg(collection.TelemetrySubject(outpost))
+	m.Data = b
+	m.Header.Set(jetstream.MsgIDHeader, collection.NewBatchID())
+	if _, err := nc.RequestMsg(m, 30*time.Second); err != nil {
 		t.Fatalf("publish telemetry %s: %v", outpost, err)
 	}
-	_ = nc.Flush()
 }
 
 // waitProperty polls LatestProperty until pred is satisfied or a deadline passes.

@@ -796,12 +796,10 @@ const settlePoll = 5 * time.Second
 
 // readDelivery settles, then reads, the receipts the delivery table
 // reconciles: it re-reads until every boot with a batch minted in the window
-// has landed one minted after it, whose resolved reaches past the window, and
-// the server has gauged its telemetry consumer's ack floor past the stream's
-// last sequence as read after every such batch was published (#1758), or
-// until the bound. What has not settled by then is read as unsettled, not
-// guessed at. A read that fails leaves the table not measured, with why; the
-// run's other figures still print.
+// has landed one minted after it, whose resolved reaches past the window
+// (delivery.Unsettled), or until the bound. What has not settled by then is
+// read as unsettled, not guessed at. A read that fails leaves the table not
+// measured, with why; the run's other figures still print.
 func (h *harness) readDelivery(ctx context.Context, w delivery.Window, bound time.Duration) DeliveryRead {
 	if w.To.Sub(w.From) > MaxDeliveryWindow {
 		return DeliveryRead{Reason: "the window is over 23 h, and receipts are pruned at a day"}
@@ -813,12 +811,6 @@ func (h *harness) readDelivery(ctx context.Context, w delivery.Window, bound tim
 				return nil, fmt.Errorf("the receipts did not read (a lab from before this build's ledger has none: bring it up again): %w", err)
 			}
 			return ParseReceipts(out)
-		},
-		backlog: func(ctx context.Context) Backlog {
-			if out, err := h.psql(ctx, BacklogQuery(w.To)); err == nil {
-				return ParseBacklog(out)
-			}
-			return nil
 		},
 		now: time.Now, sleep: sleep,
 	})
@@ -832,32 +824,27 @@ func (h *harness) readDelivery(ctx context.Context, w delivery.Window, bound tim
 // testable without a database.
 type settleReads struct {
 	receipts func(context.Context) ([]delivery.Receipt, error)
-	backlog  func(context.Context) Backlog
 	now      func() time.Time
 	sleep    func(context.Context, time.Duration) error
 }
 
-// settleDelivery is the settle loop (#1947). Each poll reads the backlog, which
-// is cheap, and re-reads the receipts only when the ack floor has moved past
-// what the last receipts read saw: a batch lands only as the consumer acks it,
-// so with the floor where it was nothing can have settled. The receipts are
-// read once at the first poll whatever the floor.
+// settleDelivery is the settle loop. A telemetry batch lands on a request
+// that the server answers after the commit (ADR-3300), and an outpost sends
+// its next batch only after that answer, so the ledger alone says what has
+// settled: each poll re-reads the receipts, and the read settles when no boot
+// with a batch in the window is unsettled (delivery.Unsettled), or at the
+// bound. A landing still in flight on the server belongs to a batch whose
+// successor is not yet minted, so it holds its boot unsettled and needs no
+// gauge of its own (#3302).
 func settleDelivery(ctx context.Context, w delivery.Window, bound, poll time.Duration, r settleReads) (DeliveryRead, error) {
 	deadline := r.now().Add(bound)
-	var rs []delivery.Receipt
-	read, readFloor := false, 0.0
 	for {
-		backlog := r.backlog(ctx)
-		if floor, seen := backlog.LatestFloor(); !read || seen && floor > readFloor {
-			var err error
-			if rs, err = r.receipts(ctx); err != nil {
-				return DeliveryRead{}, err
-			}
-			read, readFloor = true, floor
+		rs, err := r.receipts(ctx)
+		if err != nil {
+			return DeliveryRead{}, err
 		}
-		d := DeliveryReadOf(w, rs, backlog)
-		if d.StreamClear && len(delivery.Unsettled(w, rs)) == 0 || !r.now().Before(deadline) {
-			return d, nil
+		if len(delivery.Unsettled(w, rs)) == 0 || !r.now().Before(deadline) {
+			return DeliveryReadOf(w, rs), nil
 		}
 		if err := r.sleep(ctx, poll); err != nil {
 			return DeliveryRead{}, err

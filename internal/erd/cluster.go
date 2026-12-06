@@ -36,7 +36,7 @@ var Subsystems = []Cluster{
 		// The property time-in-state rollup (#3169), the trend tier's twin.
 		"property_state_trend", "property_state_trend_dirty", "property_state_trend_end", "property_state_trend_mark",
 		"event_type", "event", "log_line", "alarm", "alarm_snooze", "severity_level", "event_rule", "event_rule_state", "event_rule_live", "health_recompute_due",
-		"event_rule_firing", "calc_rule", "calc_rule_input", "calc_pending", "calc_rule_state", "calc_fold_hour", "calc_fold_dirty",
+		"event_rule_firing", "rule_reconcile_mark", "calc_rule", "calc_rule_input", "calc_pending", "calc_rule_state", "calc_fold_hour", "calc_fold_dirty",
 		// A standard's rules over its slots (#3200): the rule, the keys it
 		// reads, each binding's pending streak, the systems due an
 		// evaluation, and the slots and members a system alarm names.
@@ -57,6 +57,9 @@ var Subsystems = []Cluster{
 		// platform_server maps a server's identity to the platform component
 		// its own measures land on (#1627), as an outpost's row does an outpost's.
 		"platform_server",
+		// lease is who runs each of the clock's jobs (#3301, ADR-0419): one row per
+		// job, judged by the database clock, the epoch the fencing token.
+		"lease",
 		// sim_impairment is what an operator broke on a simulated device (#889),
 		// applied by the simulator beside its outpost.
 		"sim_impairment",

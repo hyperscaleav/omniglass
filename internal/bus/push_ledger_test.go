@@ -76,7 +76,6 @@ func (f deliveryFixture) waitPushReceipts(t *testing.T, srv *bus.Server, n int) 
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	f.waitDrained(t, srv)
 }
 
 // pushWindow publishes in-window batches through the server's push lane,
@@ -127,7 +126,7 @@ func TestPushedBatchCarriesItsLedger(t *testing.T) {
 		t.Fatalf("start bus: %v", err)
 	}
 	defer srv.Shutdown()
-	if _, err := srv.PublishTelemetryAs(f.ctx, pushBatch("push-bare"), collection.NewBatchID()); err != nil {
+	if err := srv.LandPushAs(f.ctx, pushBatch("push-bare"), collection.NewBatchID()); err != nil {
 		t.Fatalf("publish a batch with no ledger: %v", err)
 	}
 	w := pushWindow(t, f, srv, []*ogv1.TelemetryBatch{pushBatch("push-a"), pushBatch("push-b")})
@@ -261,7 +260,7 @@ func TestPushedBatchShortOfItsLedgerReadsMissing(t *testing.T) {
 		return b
 	}
 	for _, b := range []*ogv1.TelemetryBatch{stamped("push-short", 1, now.Add(-time.Second), 2), stamped("push-after", 2, now.Add(time.Second), 1)} {
-		if _, err := srv.PublishTelemetryAs(f.ctx, b, collection.NewBatchID()); err != nil {
+		if err := srv.LandPushAs(f.ctx, b, collection.NewBatchID()); err != nil {
 			t.Fatalf("publish: %v", err)
 		}
 	}

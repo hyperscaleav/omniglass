@@ -152,9 +152,9 @@ func newLabMeasureCmd() *cobra.Command {
 			"consumer lane row is read from the server's periodic `ingest lane` log line, a line a lane, and needs two of a " +
 			"lane's tallies, 30 s apart, inside the window; a window too short to hold them reads not measured, with the reason under the table.\n\n" +
 			"The delivery read waits, up to --settle-timeout, until every boot that minted a batch in the window (each outpost's, and the server's for the push lane) has " +
-			"landed one minted after it and the server's ingest lanes have acknowledged, landed or dropped at the bound, " +
-			"every batch the stream held once all of those were published (its ack floor past the stream's last sequence), " +
-			"so a consumer that never empties under steady load still settles; then it reconciles each batch's " +
+			"landed one minted after it whose resolved count reaches past the window, which proves every batch of the boot from the window landed or " +
+			"was dropped (an outpost sends its next batch only after the server's reply, and the server replies after the commit), " +
+			"so a server under steady load still settles; then it reconciles each batch's " +
 			"ledger against what landed. The outpost hop is what each outpost minted against what its spool shipped: a batch " +
 			"its spool dropped (overflow, age, refused by the bus) and items it lost before any batch carried them " +
 			"(self-log overflow, encode failure) read under their cause. The ingest hop is what the outpost (or the server, " +
@@ -234,7 +234,7 @@ func newLabMeasureCmd() *cobra.Command {
 	f.Int64("backlog", 150000, "aged property rows the retention probe plants; 0 skips the probe and its server restart (0 when sampling)")
 	f.Duration("drain-timeout", 3*time.Minute, "how long the retention probe waits for the pass to clear the backlog")
 	f.Duration("settle-timeout", 5*time.Minute, "how long the delivery read waits for every outpost's and the push lane's batches from the window to land before naming a boot unsettled; "+
-		"at the platform's 60s report window the settle can take four of them: a batch proving the window lands within one, the server reads the stream's last sequence after it within two more, and the ack floor passes that within one more")
+		"a boot settles at the first read that finds a batch it minted after the window landed, within one of its batch intervals, so the bound is spent only on a boot that stopped")
 	f.String("sim-clock", lab.PerfSimClock, "a one-shot --systems lab (not --every, which samples a lab already running): pin its simulated clock to this UTC time of day at bring-up (10:05 is inside the corporate rooms' office hours), so every measure reads the same hour of the lab day; empty is real time. A lab already running keeps the clock it was started with")
 	f.String("json", "lab-measure.json", "also write the figures here as JSON; empty writes none")
 	f.Int("page-clients", 0, "how many clients load the console's system page at once across the window; 0 skips the load")

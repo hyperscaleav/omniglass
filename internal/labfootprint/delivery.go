@@ -3,7 +3,6 @@ package labfootprint
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -30,17 +29,16 @@ const MaxDeliveryWindow = 23 * time.Hour
 // missingLabel is what a missing item is on the outpost lane: a batch the server Terms whole
 // reads under its own cause (#1691) and what the outpost dropped is the outpost
 // row's, under its cause, so what is left is an item the outpost shipped that
-// never decoded at ingest or was lost between the stream and the store,
+// never decoded at ingest or was sent and never landed,
 // which the read cannot yet tell apart (see the lab guide).
-const missingLabel = "shipped by the outpost, never landed: undecodable at ingest, or lost between the stream and the store"
+const missingLabel = "shipped by the outpost, never landed: undecodable at ingest, or sent but never landed"
 
 // pushMissingLabel is what a missing item is on the push lane: the server
-// mints the ledger as it publishes, a publish the stream refused is taken
+// mints the ledger as it publishes, a push the server refused is taken
 // back off it (the pusher was told and still holds its items), and a batch
 // the server Terms whole reads under its own cause (#1691), so a hole is a
-// batch the stream stored that never decoded at ingest, or one the stream
-// gave up before it was read.
-const pushMissingLabel = "published by the server, never landed: undecodable at ingest, or dropped by the stream before it was read"
+// batch that never decoded at ingest, or one sent and never landed.
+const pushMissingLabel = "published by the server, never landed: undecodable at ingest, or sent but never landed"
 
 // DeliveryLane is which way a batch came in: from an outpost, or pushed to the
 // API.
@@ -61,22 +59,15 @@ func laneOf(outpost string) DeliveryLane {
 	return LaneOutpost
 }
 
-// DeliveryRead is what the run read for the delivery table: the window, the
-// receipts of every boot with a batch minted in it, and whether the
-// telemetry stream had settled every batch of theirs when the settle ended.
+// DeliveryRead is what the run read for the delivery table: the window and the
+// receipts of every boot with a batch minted in it, as they stood when the
+// settle ended.
 type DeliveryRead struct {
 	// Read is false when the run did not read receipts; Reason says why.
 	Read     bool
 	Reason   string
 	Window   delivery.Window
 	Receipts []delivery.Receipt
-	// StreamClear is whether the telemetry stream had settled every batch
-	// published by Published, the moment every batch the read reconciles
-	// was known published (#1758); Backlog is what the server gauged of the
-	// stream after the window closed.
-	StreamClear bool
-	Published   time.Time
-	Backlog     Backlog
 	// Schedule is the schedule hop's runs due and made per kind (#1693).
 	Schedule []ScheduleCount
 	// ScheduleByOutpost is the same hop per outpost (#3130).
@@ -140,55 +131,26 @@ type EndedBoot struct {
 	NextMinted time.Time `json:"next_minted"`
 }
 
-// DeliveryReadOf is the read of one settle poll: the receipts and backlog it
-// read, when every batch it reconciles was known published, and whether the
-// stream had settled them all by the backlog.
-func DeliveryReadOf(w delivery.Window, receipts []delivery.Receipt, backlog Backlog) DeliveryRead {
-	published := PublishedAt(w, receipts)
-	clear, _ := backlog.Settled(published)
-	return DeliveryRead{Read: true, Window: w, Receipts: receipts, StreamClear: clear, Published: published, Backlog: backlog}
-}
-
-// PublishedAt is the moment every batch the read reconciles was known
-// published, into the telemetry stream or dropped short of it: the latest of
-// the mints that proved each boot settled (delivery.Proven), of the first
-// mints of the boots that followed an ended one (the old process was gone by
-// then, and what it published with it), and the window's close. The mints
-// are the outposts' and the server's clocks, read against the server's report
-// stamps: one clock in a lab, whose containers share the host's (#1758).
-func PublishedAt(w delivery.Window, receipts []delivery.Receipt) time.Time {
-	at := w.To
-	for _, m := range delivery.Proven(w, receipts) {
-		at = laterOf(at, m)
-	}
-	for _, e := range delivery.EndedOf(delivery.Unsettled(w, receipts), receipts) {
-		at = laterOf(at, e.NextMinted)
-	}
-	return at
-}
-
-func laterOf(a, b time.Time) time.Time {
-	if b.After(a) {
-		return b
-	}
-	return a
+// DeliveryReadOf is the read of one settle poll: the receipts it read. What
+// has settled is the ledger's to say (delivery.Unsettled): an outpost has one
+// batch in flight and sends the next only after the server's reply, which
+// follows the commit, so a landed batch minted after the window whose resolved
+// reaches past it proves every window batch of its boot landed or was dropped
+// (#3302). The server's landings in flight need no reading of their own.
+func DeliveryReadOf(w delivery.Window, receipts []delivery.Receipt) DeliveryRead {
+	return DeliveryRead{Read: true, Window: w, Receipts: receipts}
 }
 
 // DeliveryOf reconciles the read into one row per lane and kind the
 // window's batches carried across each hop, the outpost lane first and the
 // outpost hop then the ingest's in kind order, then the push lane's ingest
-// rows in kind order, over the settled boots only. A boot still unsettled is named instead of read;
-// while the stream had not settled the batches published, every boot is. With the stream clear,
-// an unsettled boot its outpost followed with another boot is ended: it will
-// never settle, so it is read as far as it landed and named as ended.
+// rows in kind order, over the settled boots only. A boot still unsettled is
+// named instead of read. An unsettled boot its outpost followed with another
+// boot is ended: it will never settle, so it is read as far as it landed and
+// named as ended.
 func DeliveryOf(d DeliveryRead) ([]DeliveryRow, []UnsettledBoot, []EndedBoot) {
 	unsettled := delivery.Unsettled(d.Window, d.Receipts)
-	var ended map[delivery.Boot]delivery.Ended
-	if !d.StreamClear {
-		unsettled = inWindowBoots(d.Window, d.Receipts)
-	} else {
-		ended = delivery.EndedOf(unsettled, d.Receipts)
-	}
+	ended := delivery.EndedOf(unsettled, d.Receipts)
 	skip := map[delivery.Boot]bool{}
 	var named []UnsettledBoot
 	var gone []EndedBoot
@@ -256,20 +218,6 @@ func SimDeliveryOf(brackets []closedloop.OutpostBracket) []DeliveryRow {
 		rows = append(rows, row)
 	}
 	return rows
-}
-
-// inWindowBoots is every boot with a batch minted in the window, in outpost and
-// boot order.
-func inWindowBoots(w delivery.Window, receipts []delivery.Receipt) []delivery.Boot {
-	seen := map[delivery.Boot]bool{}
-	for _, r := range receipts {
-		if r.Boot != "" && r.Seq > 0 && w.Contains(r.Minted) {
-			seen[delivery.Boot{Outpost: r.Outpost, Boot: r.Boot}] = true
-		}
-	}
-	return slices.SortedFunc(maps.Keys(seen), func(a, b delivery.Boot) int {
-		return strings.Compare(a.Outpost+"\x00"+a.Boot, b.Outpost+"\x00"+b.Boot)
-	})
 }
 
 // EndToEndOf is each kind's loss over every hop the outpost lane carries it
@@ -407,83 +355,37 @@ func ParseReceipts(out string) ([]delivery.Receipt, error) {
 	return rs, nil
 }
 
-// BacklogSample is one report's read of the telemetry stream as the server
-// gauged it: the stream's last sequence (Head) and the consumer's ack floor
-// (Floor), each with whether the report carried it, stamped At the report's
-// flush, which follows both reads.
+// BacklogSample is one report's read of the telemetry requests the server
+// turned away as the server counted them: how many it answered busy over the
+// report window because every landing slot was taken, stamped At the report's
+// flush.
 type BacklogSample struct {
-	At                  time.Time
-	Head, Floor         float64
-	SeenHead, SeenFloor bool
+	At   time.Time
+	Busy float64
 }
 
-// Backlog is every report the server gauged the telemetry stream in after
-// the window closed, oldest first.
+// Backlog is every report the server counted its busy replies in, oldest
+// first. On the request path (ADR-3300) the backlog is what the outposts hold
+// back in their spools after a busy reply; the server's own count of the
+// replies is the figure that reads it.
 type Backlog []BacklogSample
 
-// Settled is whether every batch published by p was answered, landed or
-// dropped at the bound, and when not, why (#1758). It needs a head read after
-// p: a report's whose previous report flushed at or after p, since a report
-// reads before it flushes. Then any report from that one on whose ack floor
-// reaches the head proves every batch at or below it answered, however many
-// arrived behind it, so a consumer that never empties under steady load
-// still settles. A gauge not yet read is unknown, never a settled stream.
-// Pure.
-func (b Backlog) Settled(p time.Time) (bool, string) {
-	first := -1
-	for i := 1; i < len(b); i++ {
-		if b[i].SeenHead && !b[i-1].At.Before(p) {
-			first = i
-			break
-		}
-	}
-	if first < 0 {
-		return false, "the stream's last sequence was never read after every window batch was known published"
-	}
-	head := b[first].Head
-	floor, seen := 0.0, false
-	for _, s := range b[first:] {
-		if !s.SeenFloor {
-			continue
-		}
-		if s.Floor >= head {
-			return true, ""
-		}
-		floor, seen = s.Floor, true
-	}
-	if !seen {
-		return false, fmt.Sprintf("the consumer's ack floor was never read after the stream's last sequence %s", count(head))
-	}
-	return false, fmt.Sprintf("the ack floor reached %s, not yet past the stream's last sequence %s", count(floor), count(head))
-}
-
-// LatestFloor is the newest ack floor any report carried, and whether one did.
-func (b Backlog) LatestFloor() (float64, bool) {
-	for i := len(b) - 1; i >= 0; i-- {
-		if b[i].SeenFloor {
-			return b[i].Floor, true
-		}
-	}
-	return 0, false
-}
-
-// BacklogQuery is every stream head and ack floor gauge the server published
-// after a time, oldest first, one `name|epoch|value` a line.
+// BacklogQuery is every busy reply count the server published after a time,
+// oldest first, one `name|epoch|value` a line.
 func BacklogQuery(after time.Time) string {
 	return fmt.Sprintf(`select mt.name, extract(epoch from m.ts), m.value from metric m
 		join metric_series s on s.id = m.series_id join metric_type mt on mt.id = s.metric_type_id
-		where mt.name in ('%s', '%s') and m.ts > to_timestamp(%s)
-		order by m.ts, mt.name`,
-		writerclass.BusStreamLastSeq, writerclass.BusConsumerAckFloor, epoch(after))
+		where mt.name = '%s' and m.ts > to_timestamp(%s)
+		order by m.ts`,
+		writerclass.IngestBusyReplyCount, epoch(after))
 }
 
-// ParseBacklog reads what BacklogQuery writes, pairing the two gauges by the
-// report that flushed them.
+// ParseBacklog reads what BacklogQuery writes.
 func ParseBacklog(out string) Backlog {
 	var b Backlog
 	for _, line := range strings.Split(out, "\n") {
 		parts := strings.Split(strings.TrimSpace(line), "|")
-		if len(parts) != 3 {
+		if len(parts) != 3 || parts[0] != writerclass.IngestBusyReplyCount {
 			continue
 		}
 		ts, err := strconv.ParseFloat(parts[1], 64)
@@ -494,17 +396,7 @@ func ParseBacklog(out string) Backlog {
 		if err != nil {
 			continue
 		}
-		at := time.UnixMicro(int64(math.Round(ts * 1e6))).UTC()
-		if len(b) == 0 || !b[len(b)-1].At.Equal(at) {
-			b = append(b, BacklogSample{At: at})
-		}
-		s := &b[len(b)-1]
-		switch parts[0] {
-		case writerclass.BusStreamLastSeq:
-			s.Head, s.SeenHead = v, true
-		case writerclass.BusConsumerAckFloor:
-			s.Floor, s.SeenFloor = v, true
-		}
+		b = append(b, BacklogSample{At: time.UnixMicro(int64(math.Round(ts * 1e6))).UTC(), Busy: v})
 	}
 	return b
 }

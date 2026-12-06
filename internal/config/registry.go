@@ -78,7 +78,7 @@ var Registry = []Var{
 	{Key: "OMNIGLASS_NATS_ADDR", Default: "127.0.0.1:4222", Scope: "server",
 		Doc: "listen address (host:port) of the embedded NATS server; port 0 binds a free port, reported in the ready file"},
 	{Key: "OMNIGLASS_NATS_STORE_DIR", Default: "temp dir", Scope: "server",
-		Doc: "JetStream store directory"},
+		Doc: "directory of the embedded bus's store, which holds only an upgraded install's earlier telemetry stream until the boot has drained and deleted it; a fresh install writes nothing there. A clustered member refuses to boot over a store that still holds batches in that stream, so drain on a single member first"},
 	{Key: "OMNIGLASS_NATS_URL", Default: "the bus's bound address", Scope: "server",
 		Doc: "bus URL the outpost-claim exchange advertises to outposts; unset, the URL of the address the bus bound (loopback for a wildcard host such as 0.0.0.0)"},
 	{Key: "OMNIGLASS_DATA_DIR", Default: ".omniglass", Scope: "server",
@@ -100,7 +100,21 @@ var Registry = []Var{
 	{Key: "OMNIGLASS_SECRET_KEY_FILE", Scope: "server", Deprecated: "OMNIGLASS_ENCRYPTION_KEY_FILE",
 		Doc: "the encryption key file's old name, read only when neither OMNIGLASS_ENCRYPTION_KEY nor OMNIGLASS_ENCRYPTION_KEY_FILE is set; warns on every boot, removed in a later release"},
 	{Key: "OMNIGLASS_SERVER_NAME", Default: "the hostname", Scope: "server",
-		Doc: "the server's identity: the name its own platform component, which carries its request and query timing, is ensured under at boot; set it when servers share a hostname or a server moves hosts"},
+		Doc: "the server's identity: the name its own platform component, which carries its request and query timing, is ensured under at boot, and the name of its bus member in a cluster; set it when servers share a hostname or a server moves hosts, and keep it stable and unique across restarts (the pod name under a StatefulSet), since a restarted bus member rejoins the cluster by it"},
+	// The clustered bus (#3267): each server's embedded NATS member joins the
+	// others over authenticated routes, so servers share one core NATS bus.
+	{Key: "OMNIGLASS_BUS_CLUSTER_ADDR", Default: "none, a single bus member", Scope: "server",
+		Doc: "the host:port this server's bus member listens on for routes from the other members; empty runs a single bus member, as one server does; setting it joins the cluster and needs OMNIGLASS_BUS_ROUTES and OMNIGLASS_BUS_CLUSTER_SECRET"},
+	{Key: "OMNIGLASS_BUS_ROUTES", Scope: "server",
+		Doc: "the route addresses of the other bus members, comma-separated, each host:port or nats-route://host:port, or one seed (such as a headless Service name) that resolves to them all"},
+	{Key: "OMNIGLASS_BUS_CLUSTER_ADVERTISE", Default: "the bound route address", Scope: "server",
+		Doc: "the route host:port this bus member gives its peers to dial back; set it when the listen address is not one the others can reach"},
+	{Key: "OMNIGLASS_BUS_CLIENT_ADVERTISE", Default: "the bound client address", Scope: "server",
+		Doc: "the client host:port this bus member gossips to connected clients, so an outpost that connected through one member can reconnect through another; set it when the listen address is not one outposts can reach, or to none when outposts reach the bus only through one load-balanced address, so the member gossips no address they could not reach"},
+	{Key: "OMNIGLASS_BUS_CLUSTER_NAME", Default: "omniglass", Scope: "server",
+		Doc: "the bus cluster's name; every member of one cluster sets the same"},
+	{Key: "OMNIGLASS_BUS_CLUSTER_SECRET", Scope: "server",
+		Doc: "the secret every bus route presents and every member requires, so reaching the route port is not enough to join; a clustered member refuses to start without it, the same on every member, never logged and never written to the ready file"},
 	// The closed loop on Platform health (#1647, ADR-1647): how often the
 	// server brackets each outpost with a simulator, and the cadence it assumes
 	// for those outposts, which it is not told. omniglass lab run sets all three
@@ -111,10 +125,10 @@ var Registry = []Var{
 		Doc: "the check-in interval the closed loop assumes for each outpost with a simulator, to count which poll targets were due over its window; set it to the outposts' --heartbeat"},
 	{Key: "OMNIGLASS_CLOSED_LOOP_PROBE_EVERY", Default: "every check-in", Scope: "server",
 		Doc: "the reachability-probe interval the closed loop assumes for each outpost with a simulator; set it to the outposts' --probe-every"},
-	// The ingest lanes (#1896, ADR-1896): the telemetry stream files each
-	// outpost's batches under a partition of its name, one lane a partition.
-	{Key: "OMNIGLASS_INGEST_PARTITIONS", Default: "4", Scope: "server",
-		Doc: "how many ingest lanes land outpost telemetry side by side, each outpost's batches always on one lane and in the order it sent them; 1 to 64, held under the database pool less one, and a value outside that range fails the boot; change it with the telemetry backlog drained, or an outpost's batches held across the change may land out of order"},
+	// The ingest lanes are gone (#3302, ADR-3302): the variable that sized them
+	// is read only to warn that it does nothing.
+	{Key: "OMNIGLASS_INGEST_PARTITIONS", Scope: "server",
+		Doc: "deprecated and ignored: it sized the ingest lanes, which no longer exist; a server now lands as many batches at once as its database pool holds less one connection, so size the pool with pool_max_conns in the DSN; a set value logs a warning on every boot and is otherwise not read, so even a malformed one does not fail the boot"},
 	{Key: "OMNIGLASS_SERVER", Scope: "cli",
 		Doc: "server base URL the CLI and the outpost use when --server is omitted, read when the command runs"},
 	{Key: "OMNIGLASS_TOKEN", Scope: "cli",

@@ -71,7 +71,7 @@ The figures that matter most:
   [ADR-1686](/developer/architecture/decisions/adr-1686/)).
 - **Delivery, per hop.** `delivery-in-count`, `delivery-out-count` and `delivery-loss-ratio`
   (`(in - out) / in`, 0 when nothing came in), per item kind as the instance. On the outpost hop an
-  item is in when it settles at the spool and out when the stream acks its batch; a batch dropped at a
+  item is in when it settles at the spool and out when a server acks its batch, after the commit; a batch dropped at a
   spool cap, refused by the bus or never encoded, or a self-log line the bounded buffer dropped, is in
   and not out. The **schedule hop** writes the same three keys at the instance `schedule/{kind}`: runs
   due in, runs made out, so a skipped due is that hop's loss. Every hop reads as the same ratio
@@ -136,7 +136,7 @@ window:
   `pg_database_size` at the window's close.
 - **The process**: the `process-*` figures (goroutines, heap, GC pause, CPU time, open files), from
   the same runtime sampler an outpost reports through.
-- **The pipeline**: ingest lag and throughput, the telemetry consumer's backlog, the server hop's
+- **The pipeline**: ingest lag and throughput, the landing pool's busy share and busy replies, the server hop's
   delivery keys, the bus request-reply failures
   ([measuring the pipeline](/developer/architecture/messaging/#measuring-the-pipeline)), and the background
   ticks' depth, pace and failures ([measuring the ticks](/developer/architecture/workers/#measuring-the-ticks)).
@@ -172,6 +172,20 @@ carrying the server's name, build and count of open platform alarms. A receiver 
 alarms on its absence. It is off by default, and hosting the receiver is out of scope
 ([the heartbeat](/concepts/health-and-alarms/alarms-actions/#the-heartbeat-what-an-alarm-inside-the-platform-cannot-see),
 [ADR-1986](/developer/architecture/decisions/adr-1986/)).
+
+With several servers sharing a database the heartbeat is **one per deployment**: it runs on
+[the clock](/developer/architecture/time/#a-loop-per-job), so only the server holding its lease sends,
+and a survivor takes over within the lease plus a step if that server stops. A beat is a claim that
+the deployment is alive, so the holder sends it only after a **liveness check** passes: a write to
+the database, a round trip through the bus (a ping the server's own client sends its own member and waits
+for it to answer: it shows the member is up, and does not detect a member cut off from its peers, so a
+partitioned member still beats), and the calc tick and the notification tick each having
+finished a pass within the last three minutes (a notification pass may itself run a minute; each records when its last pass finished, in memory). A
+failing check skips the beat, logs which part failed and gives the heartbeat's lease up, so a
+healthier server takes it within a step and beats instead; when no server passes, none beats, and the
+receiver's alarm on the absence fires. The beat does not
+yet carry the count of bus members; that waits on per-member presence
+([#3272](https://github.com/hyperscaleav/omniglass/issues/3272)).
 
 ## Which figures alarm
 

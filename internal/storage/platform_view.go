@@ -133,18 +133,12 @@ var PlatformServerGroups = []PlatformServerGroup{
 		{Name: writerclass.PushLaneTurnWaitMax, Window: true},
 	}},
 	{Name: "queues", Label: "Queues", Keys: []PlatformServerKey{
-		{Name: writerclass.BusConsumerPending},
-		{Name: writerclass.BusConsumerAckPending},
-		// The consumer's ack floor against the stream's head (#1763): the
-		// floor reaching a head read earlier settles every batch stored by
-		// then, the check a lab measure makes before it reads delivery.
-		{Name: writerclass.BusConsumerAckFloor, Of: writerclass.BusStreamLastSeq},
-		{Name: writerclass.BusStreamLastSeq},
 		{Name: writerclass.BusTelemetryAckFailureCount, Window: true},
 		{Name: writerclass.CalcPendingDepth},
 		{Name: writerclass.OutboxQueuedDepth},
 		{Name: writerclass.OutboxDueAge},
 		{Name: writerclass.IngestLaneBusy},
+		{Name: writerclass.IngestBusyReplyCount, Window: true},
 		{Name: writerclass.SweepFailureCount, Of: writerclass.SweepCount, Window: true},
 		{Name: writerclass.SweepCount, Window: true},
 		{Name: writerclass.RuleSweepAge},
@@ -238,7 +232,6 @@ const (
 	exThroughput   = "a throughput count: its rate is load, not health"
 	exBesideLag    = "read beside ingest-lag-max, which the ingest-lag-high rule watches"
 	exBesideBehind = "read beside retention-behind, which flags a failing pass too"
-	exPosition     = "a stream position, read against the stream's head by the lab's measure, not a health figure"
 	exNoRule       = "no rule yet, #1982"
 )
 
@@ -280,14 +273,12 @@ var PlatformRuleExemptions = map[string]string{
 	writerclass.PushLaneTurnWaitMax:  exNoRule,
 
 	// Queues.
-	writerclass.BusConsumerPending:          "no rule yet, #1977",
-	writerclass.BusConsumerAckPending:       exNoRule,
-	writerclass.BusConsumerAckFloor:         exPosition,
 	writerclass.BusTelemetryAckFailureCount: exNoRule,
 	writerclass.CalcPendingDepth:            exNoRule,
 	writerclass.OutboxQueuedDepth:           exNoRule,
 	writerclass.OutboxDueAge:                exNoRule,
 	writerclass.IngestLaneBusy:              "no rule yet, #1977",
+	writerclass.IngestBusyReplyCount:        exNoRule,
 	writerclass.SweepFailureCount:           exNoRule,
 
 	// Retention.

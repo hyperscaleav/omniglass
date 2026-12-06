@@ -40,7 +40,7 @@
       "class": "exact",
       "tolerance": 0,
       "two_sided": false,
-      "about": "the telemetry stream's backlog growth in batches when it rose at every report from the window's start by more than ten seconds of the fleet's batches (#1896): ingest behind its arrivals"
+      "about": "the telemetry requests the server answered busy, per report, when the count rose at every report from the window's start by more than ten seconds of the fleet's batches (#1896, #3302): ingest behind its arrivals"
     },
     {
       "family": "delivery_unsettled_boots",

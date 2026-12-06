@@ -80,6 +80,20 @@ type spoolFixture struct {
 
 func newSpoolFixture(t *testing.T) spoolFixture {
 	t.Helper()
+	f := newSpoolDB(t)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
+	if err != nil {
+		t.Fatalf("start bus: %v", err)
+	}
+	t.Cleanup(srv.Shutdown)
+	f.srv = srv
+	return f
+}
+
+// newSpoolDB is the fixture's database alone: seeded, with the enrolled outpost
+// edge-1, its component and task, and no bus.
+func newSpoolDB(t *testing.T) spoolFixture {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres + nats-server")
 	}
@@ -118,12 +132,7 @@ func newSpoolFixture(t *testing.T) spoolFixture {
 		('t-1', 'poll', (select id from endpoint where name = 'disp-1-tcp'), true)`); err != nil {
 		t.Fatalf("insert task: %v", err)
 	}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, gw)
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	t.Cleanup(srv.Shutdown)
-	return spoolFixture{ctx: ctx, gw: gw, conn: conn, srv: srv}
+	return spoolFixture{ctx: ctx, gw: gw, conn: conn}
 }
 
 // outpostLogs counts the outpost_log rows carrying message.
@@ -162,12 +171,8 @@ func TestOutpostPublishMissingItsAckIsRetriedOnce(t *testing.T) {
 		t.Fatalf("connect as the outpost: %v", err)
 	}
 	defer nc.Close()
-	js, err := newOutpostJetStream(nc)
-	if err != nil {
-		t.Fatalf("jetstream: %v", err)
-	}
 
-	lossy := &lossyAck{real: jetStreamPublish(js), n: 2, attempts: map[string][]string{}}
+	lossy := &lossyAck{real: requestPublish(nc), n: 2, attempts: map[string][]string{}}
 	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", lossy.publish)
 
 	if err := spool.send(&ogv1.TelemetryBatch{OutpostId: "edge-1", Logs: []*ogv1.LogLine{{Message: "ack lost twice", Severity: "info", Source: "outpost"}}}); err != nil {
@@ -333,11 +338,7 @@ func TestOutpostConnectionOutlivesALongOutage(t *testing.T) {
 		t.Fatalf("connect through the relay: %v", err)
 	}
 	defer nc.Close()
-	js, err := newOutpostJetStream(nc)
-	if err != nil {
-		t.Fatalf("jetstream: %v", err)
-	}
-	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", jetStreamPublish(js))
+	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", requestPublish(nc))
 
 	relay.setDown(true)
 	time.Sleep(3 * time.Second)
@@ -369,11 +370,7 @@ func TestSpoolDropsABatchTheBusCanNeverTake(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer nc.Close()
-	js, err := newOutpostJetStream(nc)
-	if err != nil {
-		t.Fatalf("jetstream: %v", err)
-	}
-	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", jetStreamPublish(js))
+	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", requestPublish(nc))
 	big := strings.Repeat("x", int(nc.MaxPayload())+1024)
 	// The shipper tells the drop before it wakes drain, so the notice is in
 	// the capture by the time drain returns.

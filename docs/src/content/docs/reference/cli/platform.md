@@ -27,7 +27,7 @@ when any health is not healthy, an alarm is open, or the newest windows lost wor
 
 It reads through the API alone with --server and --token, so it works against any deployment.
 The view is gated by outpost:read; a part the token cannot read prints as not visible to you,
-never as zero. --window reads twice and adds the database's and the telemetry stream's growth
+never as zero. --window reads twice and adds the database's growth
 and rates; --every samples on an interval and writes one JSON line a sample, to --append or
 stdout; --page-clients times the console's system page under concurrent clients.
 

@@ -617,6 +617,14 @@ type Gateway interface {
 	// took a sample past from, and corrects any rule state that disagrees
 	// with it; it returns the mark to read past next.
 	ReconcileEventRules(ctx context.Context, st *RuleReconcileState) error
+	// The leases the server tier takes (ADR-0419 as amended, #3301): one row per
+	// lease, taken, renewed and released by statements judged by the database
+	// clock; the epoch is the fencing token. ReadLease reads one, ok false when
+	// it was never taken.
+	TakeLease(ctx context.Context, name, holder string, lease, every time.Duration) (epoch int64, ranAt time.Time, nextIn time.Duration, taken bool, err error)
+	RenewLease(ctx context.Context, name, holder string, epoch int64, lease time.Duration, finished *time.Duration) (bool, error)
+	ReleaseLease(ctx context.Context, name, holder string, epoch int64) error
+	ReadLease(ctx context.Context, name string) (l Lease, ok bool, err error)
 	// EndTableInstances is the table row lifecycle's sweep (#2887, ADR-2877
 	// point 4): the missing rows past their table's expiry end at it, and
 	// the rows of a table its driver no longer reads end now.

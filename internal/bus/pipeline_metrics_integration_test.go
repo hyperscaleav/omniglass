@@ -120,7 +120,6 @@ func TestTelemetryBatchLandsPipelineMetricsOverNATS(t *testing.T) {
 		{TaskId: "t-ghost", Ts: timestamppb.New(sampled.Add(-time.Hour)), Metrics: []*ogv1.MetricSample{{Name: "tcp-open", Value: 0}}},
 	}})
 	waitMetric(t, r.ctx, r.gw, "bar-1", "tcp-connect-time", func(d *storage.MetricSample) bool { return d != nil && d.Value == 11 })
-	r.waitDrained(t, srv)
 	r.report(t, srv)
 
 	if lag := r.latest(t, writerclass.IngestLag, ""); lag < 3 || lag > 30 {
@@ -135,19 +134,7 @@ func TestTelemetryBatchLandsPipelineMetricsOverNATS(t *testing.T) {
 	if n := r.latest(t, writerclass.IngestBatchCount, ""); n != 1 {
 		t.Fatalf("ingest-batch-count = %v, want 1", n)
 	}
-	if n := r.latest(t, writerclass.BusConsumerPending, ""); n != 0 {
-		t.Fatalf("bus-consumer-pending = %v, want a drained stream's 0", n)
-	}
-	r.latest(t, writerclass.BusConsumerAckPending, "")
 	r.latest(t, writerclass.IngestLaneBusy, "")
-	// The stream took the one batch, and the consumer's ack floor stands on
-	// it: everything the stream ever stored is answered.
-	if n := r.latest(t, writerclass.BusStreamLastSeq, ""); n != 1 {
-		t.Fatalf("bus-stream-last-seq = %v, want the 1 batch published", n)
-	}
-	if n := r.latest(t, writerclass.BusConsumerAckFloor, ""); n != 1 {
-		t.Fatalf("bus-consumer-ack-floor = %v, want the stream's last sequence, 1", n)
-	}
 
 	// The server's hop (#1659): the tick's 3 metrics came in and 1 went out.
 	// The fence kept t-ghost's, and tcp-open is a property the metric lane
@@ -168,66 +155,6 @@ func TestTelemetryBatchLandsPipelineMetricsOverNATS(t *testing.T) {
 		if n := r.latest(t, writerclass.DeliveryLossRatio, string(k)); n != 0 {
 			t.Fatalf("%s delivery-loss-ratio = %v, want a quiet window's 0", k, n)
 		}
-	}
-}
-
-// failLanding fails, as a database that blinks fails, every landing of a
-// batch carrying a property of value, and counts the attempts.
-type failLanding struct {
-	*storage.PG
-	value    string
-	attempts atomic.Int32
-}
-
-func (s *failLanding) LandBatch(ctx context.Context, b storage.IngestBatch) (storage.LandResult, error) {
-	for _, p := range b.Properties {
-		if p.Value == s.value {
-			s.attempts.Add(1)
-			return storage.LandResult{}, errors.New("the database blinked")
-		}
-	}
-	return s.PG.LandBatch(ctx, b)
-}
-
-// TestMaxDeliverCountsOneDrop: a batch that fails every delivery is dropped
-// at the bound, and its items count once as in and never out, however many
-// deliveries it took to get there (#1659); a batch that landed counts as
-// landed.
-func TestMaxDeliverCountsOneDrop(t *testing.T) {
-	restore := bus.SetTelemetryNakDelay(20 * time.Millisecond)
-	defer restore()
-	r := newPipelineRig(t)
-	store := &failLanding{PG: r.gw, value: "doomed"}
-	srv := r.start(t, store)
-	doomed := pushBatch("doomed-tag")
-	doomed.Properties = []*ogv1.PropertySample{{Name: "firmware-version", ValueJson: `"doomed"`}}
-	if err := srv.PublishTelemetry(r.ctx, doomed); err != nil {
-		t.Fatalf("publish the doomed batch: %v", err)
-	}
-	if err := srv.PublishTelemetry(r.ctx, pushBatch("landed")); err != nil {
-		t.Fatalf("publish the batch behind it: %v", err)
-	}
-	r.waitLanded(t, "landed")
-	r.waitDrained(t, srv)
-	if n := store.attempts.Load(); n < 2 {
-		t.Fatalf("the doomed batch was tried %d times, want it redelivered to the bound", n)
-	}
-	r.report(t, srv)
-
-	// Each batch carries one item of every kind: the doomed one came in and
-	// never went out, the landed one went both ways.
-	r.wantDelivery(t, 2, 1, 0.5)
-	if n := r.latest(t, writerclass.IngestBatchCount, ""); n != 1 {
-		t.Fatalf("ingest-batch-count = %v, want the 1 batch that landed", n)
-	}
-	// A batch dropped at the bound is answered as surely as one acked: the
-	// ack floor passes the doomed batch to the stream's last sequence, which
-	// is how the scale harness reads every published batch settled (#1758).
-	if n := r.latest(t, writerclass.BusStreamLastSeq, ""); n != 2 {
-		t.Fatalf("bus-stream-last-seq = %v, want the 2 batches published", n)
-	}
-	if n := r.latest(t, writerclass.BusConsumerAckFloor, ""); n != 2 {
-		t.Fatalf("bus-consumer-ack-floor = %v, want it past the dropped batch to 2", n)
 	}
 }
 
@@ -266,7 +193,6 @@ func TestAHeldRedeliveryCountsNoLanding(t *testing.T) {
 		t.Fatalf("publish the batch behind it: %v", err)
 	}
 	r.waitLanded(t, "landed")
-	r.waitDrained(t, srv)
 	if n := store.held.Load(); n != 1 {
 		t.Fatalf("the receipt held %d deliveries, want the 1", n)
 	}
@@ -299,7 +225,6 @@ func TestAPushsRefusedSampleReadsAsTheServersLoss(t *testing.T) {
 		t.Fatalf("publish the push: %v", err)
 	}
 	r.waitLanded(t, "refused")
-	r.waitDrained(t, srv)
 	r.report(t, srv)
 
 	got := [3]float64{

@@ -92,3 +92,19 @@ func TestAFailedSweepDoesNotStallTheDrain(t *testing.T) {
 		t.Fatalf("a pass after a failed sweep took %d (%v), want the drain to run", n, err)
 	}
 }
+
+// The tick records when it last finished a pass (#3268), the figure the
+// heartbeat's liveness gate reads to see the shared ticks advancing: even a
+// pass that failed, since a tick that runs and fails is a tick that is turning.
+func TestTheTickRecordsItsLastPass(t *testing.T) {
+	n := New(&fakeStore{sweepErr: errors.New("the database went away")}, egress.Options{})
+	if !n.LastPass().IsZero() {
+		t.Fatalf("a notifier that has not passed reports %v", n.LastPass())
+	}
+	at := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	n.now = func() time.Time { return at }
+	n.pass(context.Background())
+	if got := n.LastPass(); !got.Equal(at) {
+		t.Errorf("last pass = %v, want %v", got, at)
+	}
+}

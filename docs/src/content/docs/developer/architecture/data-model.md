@@ -523,6 +523,10 @@ telemetry: {
     shape: sql_table
     name: text {constraint: primary_key}
   }
+  rule_reconcile_mark: {
+    shape: sql_table
+    only_row: boolean {constraint: primary_key}
+  }
   severity_level: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -570,6 +574,10 @@ collection: {
     conduit_id: uuid {constraint: foreign_key}
     property_type_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
+  }
+  lease: {
+    shape: sql_table
+    name: text {constraint: primary_key}
   }
   outpost: {
     shape: sql_table

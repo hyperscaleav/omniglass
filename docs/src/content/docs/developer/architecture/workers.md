@@ -8,41 +8,56 @@ sidebar:
 The server's background work is everything that happens without a request waiting on it: landing
 telemetry, computing calc rules, sending notifications, settling commands, holding event rule streaks
 for their sustain, and pruning what has aged out. Two shapes carry it today. Telemetry arrives on the
-bus, so a **JetStream consumer** lands it. Everything else is born as a Postgres row, so a **server
+bus, so a server's **landing pool** lands it, answering the outpost after the commit. Everything else is born as a Postgres row, so a **server
 tick** drains it: a loop on a fixed interval. The ticks that claim work rows (calc marks,
 notifications, snoozes) claim them with `FOR UPDATE SKIP LOCKED`, so two servers against one
 database share the work, and a restart resumes where the last pass stopped.
 
 ## One machinery, several consumers
 
-The telemetry consumer is the one consumer built
-([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). It carries the exactly-once
-triple: the stream deduplicates a batch's `Nats-Msg-Id`, the
-consumer double-acks, and the sink is idempotent, a batch's receipt written in the batch's own
-transaction
-([ADR-0311](/developer/architecture/decisions/adr-0311/)).
-It runs as one durable per partition of the outpost's name, each holding one batch in flight, so an
-outpost's batches land in order while the partitions land side by side
-([ADR-1896](/developer/architecture/decisions/adr-1896/)).
+The landing pool is the one consumer built
+([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). An outpost sends each
+batch as a core NATS request, and a server in the queue group lands it and replies only after the
+Postgres commit, so a batch lands once however many times it is sent: the sink is idempotent, a
+batch's receipt written in the batch's own transaction
+([ADR-0311](/developer/architecture/decisions/adr-0311/)), and a copy of a landed batch is held to a
+no-op by that receipt ([ADR-3300](/developer/architecture/decisions/adr-3300/)). There is no stream, durable
+consumer or partition for live telemetry. Each server lands through a bounded pool of at most four
+slots, under its database pool less one connection ([ADR-3302](/developer/architecture/decisions/adr-3302/)),
+and answers `busy` at once when every slot is taken, so a stall backs up into the outposts' spools
+and not into the server. An outpost keeps one batch in flight, which is what lands its batches in
+order across servers and retries.
 Order matters for the property lane, whose transition guard compares a value with the series' latest:
 a lock per series stops two batches writing one value twice, but cannot reorder them. A transient
-failure is redelivered after a growing delay, up to five deliveries; the consumer then gives the batch
-up and records why ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
+failure is answered `retry` and the outpost sends the batch again after a growing delay, up to 100 failed
+landings; the server then gives the batch up and records why ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
 
 The rest runs on ticks, each a goroutine of its own in `internal/bus` or `internal/notifier`, so a slow
-pass of one never delays another. Each runs on every server, except sample retention, which runs on
-[the clock](/developer/architecture/decisions/adr-0419/), on one server at a time:
+pass of one never delays another. They fall into three kinds. A **queue tick** drains rows that are
+claimed `FOR UPDATE SKIP LOCKED`, so it runs on every server and each row is served once: these are
+competing consumers. A **singleton job** must run once per deployment, however many servers there are,
+so it runs on [the clock](/developer/architecture/time/#a-loop-per-job)
+([ADR-0419](/developer/architecture/decisions/adr-0419/)): one server holds its lease, a survivor takes
+it within the lease plus a step if that server stops, and a job is idempotent because a lease lost
+mid-run can overlap a successor's. A **per-server loop** reads or writes something that belongs to the
+server running it, so it runs on every server by design.
 
-| Tick | Every | What it drains |
-| --- | --- | --- |
-| calc | 1 s | up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/developer/architecture/decisions/adr-0148/)) |
-| notification | 2 s | the queued `notification` rows an alarm transition wrote, and the snoozes past their deadline ([ADR-0618](/developer/architecture/decisions/adr-0618/)) |
-| settlement | 5 s | commands past their settle window, then event rule streaks held for their sustain ([ADR-0144](/developer/architecture/decisions/adr-0144/)) |
-| rule reconcile | 1 min | event rule state against the newest samples, healing a rare race; once at start too |
-| check-in age | 15 s | every claimed outpost's `checkin-age` |
-| orphan flush | 1 min | the orphaned-batch counts on each outpost row |
-| receipt prune | 1 h | telemetry receipts older than a day |
-| sample retention, on the clock | 1 h, or 1 min while a lane is behind | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
+| Tick | Every | Kind | What it does |
+| --- | --- | --- | --- |
+| calc | 1 s | queue tick | drains up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/developer/architecture/decisions/adr-0148/)) |
+| notification | 2 s | queue tick | sends the queued `notification` rows an alarm transition wrote, and ends the snoozes past their deadline ([ADR-0618](/developer/architecture/decisions/adr-0618/)) |
+| table row expiry | 1 min | queue tick | ends the missing table rows past their table's expiry |
+| settlement | 5 s | per-server loop | settles commands past their settle window, then acts on event rule streaks held for their sustain ([ADR-0144](/developer/architecture/decisions/adr-0144/)); its stamp is the server's own ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself)) |
+| sweep ages | 10 s | per-server loop | writes each server's own `rule-sweep-age` |
+| orphan flush | 1 min | per-server loop | writes the orphaned-batch counts this server saw on each outpost row |
+| rule reconcile | 1 min | clock | event rule state against the newest samples, healing a rare race, read from marks kept in Postgres so a survivor resumes where the holder stopped, reading at most a fixed span of ids a pass and catching up over several; it runs when due, not at every boot |
+| check-in age | 15 s | clock | every claimed outpost's `checkin-age` |
+| command queue health | 15 s | clock | the fleet's command queue health, on each outpost's platform component |
+| receipt prune | 1 h | clock | telemetry receipts older than a day |
+| sample retention | 1 h, or 1 min while a lane is behind | clock | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
+| single sign-on re-check | the provider's recheck interval | clock | redeems each link's refresh token; a link is also claimed in Postgres first, so a pass the lease cut short never redeems a token twice |
+| outbound heartbeat | the heartbeat interval | clock | one signed beat per deployment, sent only after a liveness check passes ([self-monitoring](/developer/architecture/self-monitoring/#what-an-alarm-inside-the-platform-cannot-see)) |
+| worklist nudge | on change | clock, long-running | listens for worklist changes and nudges the outpost each names; it runs until the lease is lost, so only the holder listens |
 
 A silent outpost produces no message, so its liveness is read rather than drained: the check-in age
 timer writes the seconds since each outpost last spoke, and the seeded `outpost-silent` rule reads that
@@ -100,6 +115,6 @@ The rules that alarm on the server itself, `rule-sweep-stalled` among them, are 
 
 ## Limits today
 
-- **Most tick loops are independent.** The clock ([ADR-0419](/developer/architecture/decisions/adr-0419/)) gives a job a lease in JetStream KV and a coalescing missed-fire policy, but only sample retention runs on it. Every other tick is its own loop on each server, and they move in [#3268](https://github.com/hyperscaleav/omniglass/issues/3268).
+- **A job the lease cut short runs again.** A lease can move mid-run, so a job on the clock is idempotent and a run cut short is not recorded as done; a nudge announced while the worklist forwarder's lease moves is lost, and costs that outpost only the wait until its scheduled pull.
 - **No consumers on the bus for derivation, actions or persistence.** Ingest, rules and notifications run inline or on ticks, not as competing consumers on the bus. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **No backtest or reconcile.** A changed calc or event rule cannot be re-run over retained samples and diffed against its old output, and no loop compares declared values with observed ones and acts on drift. Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).

@@ -1037,6 +1037,43 @@
      }
     ]
    },
+   "lease": {
+    "columns": [
+     {
+      "name": "name",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "holder",
+      "type": "text",
+      "nullable": false,
+      "default": "''::text"
+     },
+     {
+      "name": "epoch",
+      "type": "bigint",
+      "nullable": false,
+      "default": "0"
+     },
+     {
+      "name": "expires_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "ran_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "next_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     }
+    ]
+   },
    "outpost": {
     "columns": [
      {
@@ -7695,6 +7732,49 @@
       "type": "text",
       "nullable": false,
       "pk": true
+     }
+    ]
+   },
+   "rule_reconcile_mark": {
+    "columns": [
+     {
+      "name": "only_row",
+      "type": "boolean",
+      "nullable": false,
+      "default": "true",
+      "pk": true
+     },
+     {
+      "name": "older_property_id",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "older_metric_id",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "newer_property_id",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "newer_metric_id",
+      "type": "bigint",
+      "nullable": false
+     },
+     {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "nullable": false,
+      "default": "now()"
+     }
+    ],
+    "checks": [
+     {
+      "name": "rule_reconcile_mark_only_row_check",
+      "expr": "CHECK (only_row)"
      }
     ]
    },

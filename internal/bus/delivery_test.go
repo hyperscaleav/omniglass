@@ -27,8 +27,6 @@ import (
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -116,26 +114,6 @@ func (f deliveryFixture) waitLanded(t *testing.T, tag string) {
 	}
 }
 
-// waitDrained waits until the stream holds no batch: every one published,
-// and every redelivery, has been taken and acked.
-func (f deliveryFixture) waitDrained(t *testing.T, srv *bus.Server) {
-	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		n, err := srv.TelemetryBacklog(f.ctx)
-		if err != nil {
-			t.Fatalf("read the stream's backlog: %v", err)
-		}
-		if n == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the stream still holds %d batches", n)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-}
-
 // assertOnce fails unless the batch tagged tag landed exactly once on every
 // lane (one metric row in all, since every batch here pushes one).
 func (f deliveryFixture) assertOnce(t *testing.T, tag string, metrics int) {
@@ -146,225 +124,11 @@ func (f deliveryFixture) assertOnce(t *testing.T, tag string, metrics int) {
 	}
 }
 
-// commitThenFailStore lands a batch for real, then fails its first n
-// landings anyway: the consumer never acks, as when its ack is lost after
-// the commit, so the stream hands the same batch over again.
-type commitThenFailStore struct {
-	*storage.PG
-	n     int32
-	calls atomic.Int32
-}
-
-func (s *commitThenFailStore) LandBatch(ctx context.Context, b storage.IngestBatch) (storage.LandResult, error) {
-	landed, err := s.PG.LandBatch(ctx, b)
-	if s.calls.Add(1) <= s.n {
-		return landed, errors.New("the ack never reached the stream")
-	}
-	return landed, err
-}
-
-// TestRedeliveredBatchLandsOnce: a batch whose landing committed but whose
-// ack never reached the stream is redelivered, and the redelivery lands
-// nothing, on any lane, log lines included (#311).
-func TestRedeliveredBatchLandsOnce(t *testing.T) {
-	f := newDeliveryFixture(t)
-	store := &commitThenFailStore{PG: f.gw, n: 2}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, store)
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	defer srv.Shutdown()
-
-	if err := srv.PublishTelemetry(f.ctx, pushBatch("redelivered")); err != nil {
-		t.Fatalf("publish: %v", err)
-	}
-	f.waitLanded(t, "redelivered")
-	f.waitDrained(t, srv)
-	deadline := time.Now().Add(10 * time.Second)
-	for store.calls.Load() < 3 {
-		if time.Now().After(deadline) {
-			t.Fatalf("the consumer took the batch %d times, want the 2 failed landings and the redelivery that acked", store.calls.Load())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	f.assertOnce(t, "redelivered", 1)
-}
-
-// blockingStore holds the consumer inside a landing until released, so a
-// test can kill the server there. With commit set the landing commits
-// first (the crash comes between the commit and the ack); without it the
-// landing never runs (the crash comes mid-batch, before the commit).
-type blockingStore struct {
-	*storage.PG
-	commit  bool
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
-}
-
-func (s *blockingStore) LandBatch(ctx context.Context, b storage.IngestBatch) (storage.LandResult, error) {
-	var landed storage.LandResult
-	var err error
-	if s.commit {
-		landed, err = s.PG.LandBatch(ctx, b)
-	}
-	s.once.Do(func() { close(s.entered) })
-	<-s.release
-	if !s.commit {
-		return storage.LandResult{}, errors.New("the process died mid-batch")
-	}
-	return landed, err
-}
-
-// TestCrashedConsumerReplaysCleanly kills the server with the consumer
-// inside a landing, then starts a new one over the same JetStream store and
-// database: the batch the dead consumer never acked is redelivered and lands
-// exactly once, whether the crash came before its commit or after it.
-func TestCrashedConsumerReplaysCleanly(t *testing.T) {
-	restore := bus.SetTelemetryAckWait(time.Second)
-	defer restore()
-	for _, c := range []struct {
-		name   string
-		commit bool
-	}{
-		{"before the commit", false},
-		{"after the commit, before the ack", true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			f := newDeliveryFixture(t)
-			storeDir := t.TempDir()
-			stuck := &blockingStore{PG: f.gw, commit: c.commit, entered: make(chan struct{}), release: make(chan struct{})}
-			first, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: storeDir}, stuck)
-			if err != nil {
-				t.Fatalf("start the first bus: %v", err)
-			}
-			if err := first.PublishTelemetry(f.ctx, pushBatch("crashed")); err != nil {
-				t.Fatalf("publish: %v", err)
-			}
-			select {
-			case <-stuck.entered:
-			case <-time.After(10 * time.Second):
-				t.Fatal("the consumer never took the batch")
-			}
-			// The crash: the server goes away with the consumer inside the
-			// landing, and only then does the landing return, to a connection
-			// that is gone, so no ack reaches the stream.
-			first.Shutdown()
-			close(stuck.release)
-
-			second, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: storeDir}, f.gw)
-			if err != nil {
-				t.Fatalf("restart the bus: %v", err)
-			}
-			defer second.Shutdown()
-			f.waitLanded(t, "crashed")
-			// The batch the dead consumer held leaves the stream only when the
-			// new one acks its redelivery, so a drained stream means the replay
-			// has landed, or been held by its receipt.
-			f.waitDrained(t, second)
-			if err := second.PublishTelemetry(f.ctx, pushBatch("watermark")); err != nil {
-				t.Fatalf("publish the watermark: %v", err)
-			}
-			f.waitLanded(t, "watermark")
-			f.waitDrained(t, second)
-			f.assertOnce(t, "crashed", 2)
-		})
-	}
-}
-
-// TestTelemetryStreamKeepsItsDuplicateWindow pins the window ADR-0453 states:
-// OG_TELEMETRY remembers a batch's Nats-Msg-Id for five minutes, not
-// JetStream's two-minute default, so an outpost's retry a few ticks later is
-// still collapsed by the stream before the receipt has to hold it.
-func TestTelemetryStreamKeepsItsDuplicateWindow(t *testing.T) {
-	f := newDeliveryFixture(t)
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	defer srv.Shutdown()
-	got, err := srv.TelemetryDuplicateWindow(f.ctx)
-	if err != nil {
-		t.Fatalf("read the stream's config: %v", err)
-	}
-	if got != 5*time.Minute {
-		t.Fatalf("OG_TELEMETRY duplicate window = %v, want 5m (ADR-0453)", got)
-	}
-}
-
-// TestReplayedBatchInsideTheWindowCollapses: a batch published twice under
-// one Nats-Msg-Id (a publisher retrying after an ack it never saw) is
-// stored once by the stream's duplicate window, and lands once (#453).
-func TestReplayedBatchInsideTheWindowCollapses(t *testing.T) {
-	f := newDeliveryFixture(t)
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	defer srv.Shutdown()
-
-	first, err := srv.PublishTelemetryAs(f.ctx, pushBatch("replayed"), "replay-1")
-	if err != nil {
-		t.Fatalf("publish: %v", err)
-	}
-	second, err := srv.PublishTelemetryAs(f.ctx, pushBatch("replayed"), "replay-1")
-	if err != nil {
-		t.Fatalf("replay: %v", err)
-	}
-	if first || !second {
-		t.Fatalf("stream duplicates: first=%v second=%v, want the replay alone reported as a duplicate", first, second)
-	}
-	f.waitLanded(t, "replayed")
-	if err := srv.PublishTelemetry(f.ctx, pushBatch("watermark")); err != nil {
-		t.Fatalf("publish the watermark: %v", err)
-	}
-	f.waitLanded(t, "watermark")
-	f.waitDrained(t, srv)
-	f.assertOnce(t, "replayed", 2)
-}
-
-// TestReplayedBatchPastTheWindowLandsOnce: the same batch arriving after the
-// stream has forgotten its id (an outpost retrying past the duplicate window, or
-// across a server that lost its JetStream state) is stored again, and the
-// receipt keeps it from landing twice (#311).
-func TestReplayedBatchPastTheWindowLandsOnce(t *testing.T) {
-	f := newDeliveryFixture(t)
-	first, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	if _, err := first.PublishTelemetryAs(f.ctx, pushBatch("forgotten"), "forgotten-1"); err != nil {
-		t.Fatalf("publish: %v", err)
-	}
-	f.waitLanded(t, "forgotten")
-	first.Shutdown()
-
-	// A fresh store directory: a stream with no memory of the id.
-	second, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
-	if err != nil {
-		t.Fatalf("restart bus: %v", err)
-	}
-	defer second.Shutdown()
-	dup, err := second.PublishTelemetryAs(f.ctx, pushBatch("forgotten"), "forgotten-1")
-	if err != nil {
-		t.Fatalf("replay: %v", err)
-	}
-	if dup {
-		t.Fatal("a fresh stream reported the replay a duplicate: it has no memory of the id, so the receipt is what this proves")
-	}
-	if err := second.PublishTelemetry(f.ctx, pushBatch("watermark")); err != nil {
-		t.Fatalf("publish the watermark: %v", err)
-	}
-	f.waitLanded(t, "watermark")
-	f.waitDrained(t, second)
-	f.assertOnce(t, "forgotten", 2)
-}
-
-// TestPushAnswers503WhenTheStreamCannotStore drives the push route end to
-// end with no stream to store the batch: the route answers 503, never a 202
-// it cannot stand behind (#453). The same route answers 202 once the stream
-// is back.
-func TestPushAnswers503WhenTheStreamCannotStore(t *testing.T) {
+// TestPushAnswers503WhenNoLandingCommits: a push whose batch no landing
+// commits (the database away) answers 503, never a 202 it cannot stand behind
+// (#453, #3300). The same route answers 202 once the database is back, after
+// the commit.
+func TestPushAnswers503WhenNoLandingCommits(t *testing.T) {
 	f := newDeliveryFixture(t)
 	tok, hash, prefix, err := auth.NewBearerToken()
 	if err != nil {
@@ -373,7 +137,17 @@ func TestPushAnswers503WhenTheStreamCannotStore(t *testing.T) {
 	if _, err := f.gw.BootstrapOwner(f.ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
+	var mu sync.Mutex
+	away := true
+	store := &hookStore{PG: f.gw, before: func(context.Context, storage.IngestBatch) error {
+		mu.Lock()
+		defer mu.Unlock()
+		if away {
+			return errors.New("the database is away")
+		}
+		return nil
+	}}
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, store)
 	if err != nil {
 		t.Fatalf("start bus: %v", err)
 	}
@@ -397,17 +171,18 @@ func TestPushAnswers503WhenTheStreamCannotStore(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	if err := srv.DeleteTelemetryStream(f.ctx); err != nil {
-		t.Fatalf("delete the stream: %v", err)
-	}
 	if got := push("unstored"); got != http.StatusServiceUnavailable {
-		t.Fatalf("push with no stream to store it: status %d, want 503", got)
+		t.Fatalf("push with no landing to commit it: status %d, want 503", got)
 	}
-	if err := srv.RestartTelemetryConsumer(); err != nil {
-		t.Fatalf("restore the stream: %v", err)
-	}
+	mu.Lock()
+	away = false
+	mu.Unlock()
 	if got := push("stored"); got != http.StatusAccepted {
-		t.Fatalf("push once the stream is back: status %d, want 202", got)
+		t.Fatalf("push once the database is back: status %d, want 202", got)
+	}
+	var n int
+	if err := f.conn.QueryRow(f.ctx, `select count(*) from property where value = to_jsonb($1::text)`, "stored").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the accepted push's property: %d rows, %v; want it committed by the time of the 202", n, err)
 	}
 }
 
@@ -461,7 +236,6 @@ func TestAPushedNULLandsTheBatch(t *testing.T) {
 		t.Fatalf("publish: %v", err)
 	}
 	f.waitLanded(t, "nul")
-	f.waitDrained(t, srv)
 	f.assertOnce(t, "nul", 1)
 }
 
@@ -490,60 +264,6 @@ func (s *failOnceOnValue) LandBatch(ctx context.Context, b storage.IngestBatch) 
 		}
 	}
 	return s.PG.LandBatch(ctx, b)
-}
-
-// TestATransientFailureKeepsASeriesInOrder: a batch whose landing fails for a
-// transient reason is redelivered before anything behind it lands. The
-// property lane is transition-only (a value equal to its series' latest is
-// not written), which is right only if a series lands in order: a successor
-// landing first would be judged against the wrong latest and dropped, and the
-// redelivered batch would then leave the series reading a value the device
-// had already left.
-func TestATransientFailureKeepsASeriesInOrder(t *testing.T) {
-	restore := bus.SetTelemetryNakDelay(100 * time.Millisecond)
-	defer restore()
-	f := newDeliveryFixture(t)
-	store := &failOnceOnValue{PG: f.gw, value: "2.0", entered: make(chan struct{}), release: make(chan struct{})}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, store)
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	defer srv.Shutdown()
-	t0 := time.Now().UTC().Add(-10 * time.Minute)
-	firmware := func(v string, at time.Time) *ogv1.TelemetryBatch {
-		return &ogv1.TelemetryBatch{Owner: &ogv1.Owner{Kind: "component", Ref: "bar-1"}, Source: "order-test",
-			Properties: []*ogv1.PropertySample{{Name: "firmware-version", ValueJson: `"` + v + `"`, Ts: timestamppb.New(at)}}}
-	}
-	if err := srv.PublishTelemetry(f.ctx, firmware("1.0", t0)); err != nil {
-		t.Fatalf("publish 1.0: %v", err)
-	}
-	if err := srv.PublishTelemetry(f.ctx, firmware("2.0", t0.Add(time.Minute))); err != nil {
-		t.Fatalf("publish 2.0: %v", err)
-	}
-	<-store.entered
-	// Published while 2.0 is inside its failing landing: back to 1.0.
-	if err := srv.PublishTelemetry(f.ctx, firmware("1.0", t0.Add(2*time.Minute))); err != nil {
-		t.Fatalf("publish 1.0 again: %v", err)
-	}
-	time.Sleep(200 * time.Millisecond)
-	close(store.release)
-	f.waitDrained(t, srv)
-	var series []string
-	rows, err := f.conn.Query(f.ctx, `select value #>> '{}' from property where provenance = 'observed' and source = 'order-test' order by ts, id`)
-	if err != nil {
-		t.Fatalf("read the series: %v", err)
-	}
-	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			t.Fatalf("scan: %v", err)
-		}
-		series = append(series, v)
-	}
-	rows.Close()
-	if fmt.Sprint(series) != "[1.0 2.0 1.0]" {
-		t.Fatalf("firmware-version series %v, want [1.0 2.0 1.0]: every transition, in the order the device reported them", series)
-	}
 }
 
 // refuseOnValue refuses, as the gateway refuses a write it will never take,
@@ -591,7 +311,6 @@ func TestARefusedBatchIsDroppedAtOnce(t *testing.T) {
 	if waited := time.Since(start); waited > 1500*time.Millisecond {
 		t.Fatalf("the batch behind a refused one waited %v: the refused batch was redelivered rather than dropped", waited)
 	}
-	f.waitDrained(t, srv)
 	if n := store.attempts.Load(); n != 1 {
 		t.Fatalf("the refused batch was landed %d times, want once", n)
 	}
@@ -694,7 +413,6 @@ func (r ledgerRig) waitReceipts(t *testing.T, srv *bus.Server, n int) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	r.waitDrained(t, srv)
 }
 
 // read is the lab's delivery read over the rig's window.
@@ -725,7 +443,7 @@ func (f deliveryFixture) readDelivery(t *testing.T, w delivery.Window) ([]labfoo
 	if err != nil {
 		t.Fatalf("parse receipts: %v", err)
 	}
-	out, unsettled, ended := labfootprint.DeliveryOf(labfootprint.DeliveryRead{Read: true, Window: w, Receipts: receipts, StreamClear: true})
+	out, unsettled, ended := labfootprint.DeliveryOf(labfootprint.DeliveryRead{Read: true, Window: w, Receipts: receipts})
 	if len(ended) > 0 {
 		t.Fatalf("a boot read as ended by a later boot: %+v", ended)
 	}
@@ -761,35 +479,6 @@ func wantHopRow(t *testing.T, rows []labfootprint.DeliveryRow, h delivery.Hop, k
 		return
 	}
 	t.Fatalf("no %s %s row in %+v", h, k, rows)
-}
-
-// TestWithheldBatchReadsAsMissing: a boot's batch 3 never reaches the
-// stream (the outpost dropped it, its spool has moved past it), so its items
-// read as missing, from the offsets of its neighbors, and the rest stored.
-func TestWithheldBatchReadsAsMissing(t *testing.T) {
-	r := newLedgerRig(t)
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, r.gw)
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	defer srv.Shutdown()
-	nc := r.connect(t, srv)
-	r.publish(t, nc, r.ledgered(1, 0), r.ledgered(2, 1), r.ledgered(4, 3), r.ledgered(5, 4), r.ledgered(6, 5))
-	r.waitReceipts(t, srv, 5)
-
-	rows, unsettled := r.read(t)
-	if len(unsettled) != 0 {
-		t.Fatalf("unsettled %v, want the boot settled: batch 6 resolved past the window", unsettled)
-	}
-	for _, k := range []delivery.Kind{delivery.Metric, delivery.Log} {
-		wantRow(t, rows, k, 5, 4, 0, map[delivery.Outcome]uint64{delivery.Stored: 4, delivery.Missing: 1})
-		// The batch carries no outpost account of the gap, so the outpost hop
-		// shipped it: the loss is the ingest's to name.
-		wantHopRow(t, rows, delivery.Outpost, k, 5, 5, 0, map[delivery.Outcome]uint64{delivery.Shipped: 5})
-	}
-	if len(rows) != 4 {
-		t.Fatalf("rows %+v, want an outpost and an ingest row for metric and log only", rows)
-	}
 }
 
 // TestLowerNeighborLongBeforeTheWindowOwnsItsGap: the boot's batch 1 was
@@ -851,128 +540,6 @@ func TestHeldBatchLandsLateAndReadsWhole(t *testing.T) {
 	}
 }
 
-// failSeq fails every landing of one seq, as a database that never takes the
-// batch; with redeliver set it instead fails only that seq's first landing
-// after committing it, as an ack lost after the commit.
-type failSeq struct {
-	*storage.PG
-	seq       uint64
-	redeliver bool
-	attempts  atomic.Int32
-}
-
-func (s *failSeq) LandBatch(ctx context.Context, b storage.IngestBatch) (storage.LandResult, error) {
-	if b.Ledger == nil || b.Ledger.Seq != s.seq {
-		return s.PG.LandBatch(ctx, b)
-	}
-	n := s.attempts.Add(1)
-	if !s.redeliver {
-		return storage.LandResult{}, errors.New("the database blinked")
-	}
-	landed, err := s.PG.LandBatch(ctx, b)
-	if n == 1 {
-		return landed, errors.New("the ack never reached the stream")
-	}
-	return landed, err
-}
-
-// TestMaxDeliveredBatchReadsAsAbandoned: a batch that fails every delivery
-// is dropped at the bound, and the receipt it leaves names its items
-// abandoned, not missing (#1691).
-func TestMaxDeliveredBatchReadsAsAbandoned(t *testing.T) {
-	restore := bus.SetTelemetryNakDelay(20 * time.Millisecond)
-	defer restore()
-	r := newLedgerRig(t)
-	store := &failSeq{PG: r.gw, seq: 3}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, store)
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	defer srv.Shutdown()
-	nc := r.connect(t, srv)
-	r.publish(t, nc, r.ledgered(1, 0), r.ledgered(2, 1), r.ledgered(3, 2), r.ledgered(4, 3), r.ledgered(5, 4), r.ledgered(6, 5))
-	r.waitReceipts(t, srv, 6)
-	if n := store.attempts.Load(); n != 5 {
-		t.Fatalf("batch 3 was tried %d times, want it redelivered to the bound of 5", n)
-	}
-
-	rows, unsettled := r.read(t)
-	if len(unsettled) != 0 {
-		t.Fatalf("unsettled %v", unsettled)
-	}
-	for _, k := range []delivery.Kind{delivery.Metric, delivery.Log} {
-		wantRow(t, rows, k, 5, 4, 0, map[delivery.Outcome]uint64{delivery.Stored: 4, delivery.Abandoned: 1})
-	}
-}
-
-// TestTermedBatchLandsALaterCopy: a batch the server Termed leaves a receipt
-// naming its cause, and a later copy of it (an outpost's retry past the stream's
-// duplicate window, here a fresh stream) still lands its rows: the landing
-// replaces the Term receipt, and the batch reads stored, loss 0 (#1691).
-func TestTermedBatchLandsALaterCopy(t *testing.T) {
-	restore := bus.SetTelemetryNakDelay(20 * time.Millisecond)
-	defer restore()
-	r := newLedgerRig(t)
-	const id = "batch-ledger-3"
-	third := r.ledgered(3, 2)
-
-	first, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, &failSeq{PG: r.gw, seq: 3})
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	nc := r.connect(t, first)
-	r.publish(t, nc, r.ledgered(1, 0), r.ledgered(2, 1))
-	publishBatchID(t, nc, third, id)
-	r.publish(t, nc, r.ledgered(4, 3), r.ledgered(5, 4), r.ledgered(6, 5))
-	r.waitReceipts(t, first, 6)
-	nc.Close()
-	first.Shutdown()
-	if n := r.logLines(t, "ledger-3"); n != 0 {
-		t.Fatalf("batch 3 landed %d log lines while it failed, want none", n)
-	}
-
-	second, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, r.gw)
-	if err != nil {
-		t.Fatalf("start the second bus: %v", err)
-	}
-	defer second.Shutdown()
-	publishBatchID(t, r.connect(t, second), third, id)
-	deadline := time.Now().Add(15 * time.Second)
-	for r.logLines(t, "ledger-3") == 0 {
-		if time.Now().After(deadline) {
-			var termed bool
-			var deliveries int
-			var outcome string
-			_ = r.conn.QueryRow(r.ctx, `select termed, deliveries, coalesce(outcome::text, '') from telemetry_receipt where boot = $1 and seq = 3`, ledgerBoot).Scan(&termed, &deliveries, &outcome)
-			t.Fatalf("the later copy of batch 3 never landed its rows: receipt termed=%v deliveries=%d outcome=%q", termed, deliveries, outcome)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	r.waitDrained(t, second)
-
-	rows, _ := r.read(t)
-	for _, k := range []delivery.Kind{delivery.Metric, delivery.Log} {
-		wantRow(t, rows, k, 5, 5, 0, map[delivery.Outcome]uint64{delivery.Stored: 5})
-	}
-}
-
-// publishBatchID publishes ev on the rig's outpost subject under the
-// Nats-Msg-Id id, as an outpost's spool does, and waits for the stream's ack.
-func publishBatchID(t *testing.T, nc *nats.Conn, ev *ogv1.TelemetryBatch, id string) {
-	t.Helper()
-	b, err := proto.Marshal(ev)
-	if err != nil {
-		t.Fatalf("marshal batch: %v", err)
-	}
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatalf("jetstream: %v", err)
-	}
-	if _, err := collection.PublishBatch(context.Background(), js, collection.TelemetrySubject(ledgerOutpost), b, id, 5*time.Second); err != nil {
-		t.Fatalf("publish batch %s: %v", id, err)
-	}
-}
-
 // logLines is how many of the outpost's self-log lines with message msg the
 // store holds.
 func (r ledgerRig) logLines(t *testing.T, msg string) int {
@@ -982,28 +549,4 @@ func (r ledgerRig) logLines(t *testing.T, msg string) int {
 		t.Fatalf("count log lines: %v", err)
 	}
 	return n
-}
-
-// TestRedeliveredBatchReadsAsDeduplicated: a batch landed, its ack lost, and
-// the stream handed it over again: the redelivery reads as deduplicated,
-// beside the ratio, and the loss stays 0.
-func TestRedeliveredBatchReadsAsDeduplicated(t *testing.T) {
-	r := newLedgerRig(t)
-	store := &failSeq{PG: r.gw, seq: 2, redeliver: true}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, store)
-	if err != nil {
-		t.Fatalf("start bus: %v", err)
-	}
-	defer srv.Shutdown()
-	nc := r.connect(t, srv)
-	r.publish(t, nc, r.ledgered(1, 0), r.ledgered(2, 1), r.ledgered(3, 2), r.ledgered(4, 3), r.ledgered(5, 4), r.ledgered(6, 5))
-	r.waitReceipts(t, srv, 6)
-	if n := store.attempts.Load(); n != 2 {
-		t.Fatalf("batch 2 was landed %d times, want the first and its redelivery", n)
-	}
-
-	rows, _ := r.read(t)
-	for _, k := range []delivery.Kind{delivery.Metric, delivery.Log} {
-		wantRow(t, rows, k, 5, 5, 1, map[delivery.Outcome]uint64{delivery.Stored: 5, delivery.Deduplicated: 1})
-	}
 }

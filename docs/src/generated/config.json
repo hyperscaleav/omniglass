@@ -40,7 +40,7 @@
    "key": "OMNIGLASS_NATS_STORE_DIR",
    "default": "temp dir",
    "scope": "server",
-   "doc": "JetStream store directory"
+   "doc": "directory of the embedded bus's store, which holds only an upgraded install's earlier telemetry stream until the boot has drained and deleted it; a fresh install writes nothing there. A clustered member refuses to boot over a store that still holds batches in that stream, so drain on a single member first"
   },
   {
    "key": "OMNIGLASS_NATS_URL",
@@ -95,7 +95,41 @@
    "key": "OMNIGLASS_SERVER_NAME",
    "default": "the hostname",
    "scope": "server",
-   "doc": "the server's identity: the name its own platform component, which carries its request and query timing, is ensured under at boot; set it when servers share a hostname or a server moves hosts"
+   "doc": "the server's identity: the name its own platform component, which carries its request and query timing, is ensured under at boot, and the name of its bus member in a cluster; set it when servers share a hostname or a server moves hosts, and keep it stable and unique across restarts (the pod name under a StatefulSet), since a restarted bus member rejoins the cluster by it"
+  },
+  {
+   "key": "OMNIGLASS_BUS_CLUSTER_ADDR",
+   "default": "none, a single bus member",
+   "scope": "server",
+   "doc": "the host:port this server's bus member listens on for routes from the other members; empty runs a single bus member, as one server does; setting it joins the cluster and needs OMNIGLASS_BUS_ROUTES and OMNIGLASS_BUS_CLUSTER_SECRET"
+  },
+  {
+   "key": "OMNIGLASS_BUS_ROUTES",
+   "scope": "server",
+   "doc": "the route addresses of the other bus members, comma-separated, each host:port or nats-route://host:port, or one seed (such as a headless Service name) that resolves to them all"
+  },
+  {
+   "key": "OMNIGLASS_BUS_CLUSTER_ADVERTISE",
+   "default": "the bound route address",
+   "scope": "server",
+   "doc": "the route host:port this bus member gives its peers to dial back; set it when the listen address is not one the others can reach"
+  },
+  {
+   "key": "OMNIGLASS_BUS_CLIENT_ADVERTISE",
+   "default": "the bound client address",
+   "scope": "server",
+   "doc": "the client host:port this bus member gossips to connected clients, so an outpost that connected through one member can reconnect through another; set it when the listen address is not one outposts can reach, or to none when outposts reach the bus only through one load-balanced address, so the member gossips no address they could not reach"
+  },
+  {
+   "key": "OMNIGLASS_BUS_CLUSTER_NAME",
+   "default": "omniglass",
+   "scope": "server",
+   "doc": "the bus cluster's name; every member of one cluster sets the same"
+  },
+  {
+   "key": "OMNIGLASS_BUS_CLUSTER_SECRET",
+   "scope": "server",
+   "doc": "the secret every bus route presents and every member requires, so reaching the route port is not enough to join; a clustered member refuses to start without it, the same on every member, never logged and never written to the ready file"
   },
   {
    "key": "OMNIGLASS_CLOSED_LOOP_BRACKET",
@@ -117,9 +151,8 @@
   },
   {
    "key": "OMNIGLASS_INGEST_PARTITIONS",
-   "default": "4",
    "scope": "server",
-   "doc": "how many ingest lanes land outpost telemetry side by side, each outpost's batches always on one lane and in the order it sent them; 1 to 64, held under the database pool less one, and a value outside that range fails the boot; change it with the telemetry backlog drained, or an outpost's batches held across the change may land out of order"
+   "doc": "deprecated and ignored: it sized the ingest lanes, which no longer exist; a server now lands as many batches at once as its database pool holds less one connection, so size the pool with pool_max_conns in the DSN; a set value logs a warning on every boot and is otherwise not read, so even a malformed one does not fail the boot"
   },
   {
    "key": "OMNIGLASS_SERVER",

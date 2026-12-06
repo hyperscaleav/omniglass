@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/assistant/provider"
 	"github.com/hyperscaleav/omniglass/internal/bus"
 	"github.com/hyperscaleav/omniglass/internal/clientaddr"
+	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/closedloop"
 	"github.com/hyperscaleav/omniglass/internal/config"
 	"github.com/hyperscaleav/omniglass/internal/egress"
@@ -199,9 +201,11 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	}
 
 	// The embedded NATS server carries the outpost-server protocol (worklist,
-	// heartbeat, and the checkpoint-3 telemetry stream). It is hosted in-process
-	// and shut down with the server.
-	busSrv, err := startBus(c, gw, serverComponentID, self.rec)
+	// heartbeat and the telemetry request path). It is hosted in-process and
+	// shut down with the server.
+	warnIgnoredIngestPartitions(c, log)
+	notif := notifier.New(gw, egress.Options{})
+	busSrv, err := startBus(c, gw, serverComponentID, self.rec, log, version, notif)
 	if err != nil {
 		return err
 	}
@@ -285,15 +289,7 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	// back and stays queued for the next boot or replica).
 	notifyCtx, stopNotify := context.WithCancel(ctx)
 	defer stopNotify()
-	go notifier.New(gw, egress.Options{}).Run(notifyCtx)
-	// The heartbeat (#1986): off until the heartbeat settings name a target,
-	// then a signed request to it every interval, through the egress contract,
-	// until shutdown cancels it.
-	go heartbeat.New(gw, egress.Options{}, c.ServerName, version).Run(notifyCtx)
-	// The single sign-on re-check (#2362, ADR-2361 point 9): idle until the
-	// sso settings name an issuer, then every recheck_minutes each link's
-	// refresh token is redeemed and a refusal revokes what came through it.
-	go sso.NewSweeper(gw, egress.Options{}, log).Run(notifyCtx)
+	go notif.Run(notifyCtx)
 	// The server's self-report, once a collection report window, until
 	// shutdown cancels it. A server with no component writes nothing, and
 	// still re-reads its slow-query setting each window.
@@ -343,7 +339,7 @@ func serverComponent(ctx context.Context, gw serverComponenter, identity string,
 // nothing) and its pipeline figures recorded on rec. A "host:" or bare port
 // resolves through net.SplitHostPort; a parse failure is a config error
 // surfaced at boot.
-func startBus(c config.Config, gw *storage.PG, componentID string, rec *platformmetric.Recorder) (*bus.Server, error) {
+func startBus(c config.Config, gw *storage.PG, componentID string, rec *platformmetric.Recorder, log *slog.Logger, version string, notif *notifier.Notifier) (*bus.Server, error) {
 	host, portStr, err := net.SplitHostPort(c.NatsAddr)
 	if err != nil {
 		return nil, err
@@ -352,13 +348,129 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 	if err != nil {
 		return nil, err
 	}
-	partitions, err := bus.ParseIngestPartitions(c.IngestPartitions)
+	cluster, err := busClusterFromConfig(c)
 	if err != nil {
-		return nil, fmt.Errorf("OMNIGLASS_INGEST_PARTITIONS: %w", err)
+		return nil, err
 	}
-	// The worklist pool and the ingest lanes are held under the database
-	// pool, keeping one connection spare (#1577, #1896).
-	return bus.New(bus.Config{Host: host, Port: port, StoreDir: c.NatsStoreDir, IngestPartitions: partitions, DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec}, gw)
+	// The server's name is the bus node's name only in a cluster, where a
+	// restarted node must rejoin as the same peer; a single node lets NATS pick
+	// one, so a name NATS refuses (one with a space) does not stop it (#3267).
+	nodeName := ""
+	if cluster.Clustered() {
+		nodeName = c.ServerName
+	}
+	// The worklist pool and the landing pool are held under the database
+	// pool, keeping one connection spare (#1577, #3302).
+	return bus.New(bus.Config{
+		Host: host, Port: port, StoreDir: c.NatsStoreDir,
+		DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
+		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise,
+		ClockJobs: clockJobs(gw, log, c.ServerName, version, notif),
+	}, gw)
+}
+
+// tickMaxAge is how long a shared tick may go without finishing a pass before
+// the heartbeat's liveness gate reads it as stalled: far past the calc tick's
+// one second and the notification tick's two, and several times a pass's own
+// deadline (a notifier pass may run its full 60 s).
+const tickMaxAge = 3 * time.Minute
+
+// writeProber is a database that can prove it accepts writes.
+type writeProber interface {
+	ProbeWrite(ctx context.Context) error
+}
+
+// databaseWriteProbe is the liveness gate's database probe: a write the
+// database must be a writable primary to accept, depending on no row and no
+// server component, so a boot that warned and went on without one still
+// passes a healthy database (#3268).
+func databaseWriteProbe(db writeProber) heartbeat.Probe {
+	return heartbeat.Probe{Name: "database write", Check: db.ProbeWrite}
+}
+
+// clockJobs is the periodic jobs outside the bus that run on one server at a
+// time, on the clock the bus holds (ADR-0419, #3268).
+func clockJobs(gw *storage.PG, log *slog.Logger, serverName, version string, notif *notifier.Notifier) func(*bus.Server) []clock.Job {
+	return func(b *bus.Server) []clock.Job {
+		started := time.Now()
+		// The heartbeat (#1986): off until the heartbeat settings name a
+		// target, then one signed request per deployment every interval,
+		// through the egress contract, from the server holding its lease and
+		// only while this server can write its database, reach its bus and
+		// see the shared ticks advance.
+		hb := heartbeat.New(gw, egress.Options{}, serverName, version).WithLiveness(heartbeat.Liveness(
+			databaseWriteProbe(gw),
+			heartbeat.Probe{Name: "bus round trip", Check: b.BusRoundTrip},
+			heartbeat.TickProbe("calc tick", b.CalcLastPass, started, tickMaxAge, time.Now),
+			heartbeat.TickProbe("notification tick", notif.LastPass, started, tickMaxAge, time.Now),
+		))
+		return []clock.Job{
+			// The single sign-on re-check (#2362, ADR-2361 point 9): idle
+			// until the sso settings name an issuer, then every
+			// recheck_minutes each link's refresh token is redeemed and a
+			// refusal revokes what came through it.
+			sso.NewSweeper(gw, egress.Options{}, log).Job(),
+			hb.Job(),
+		}
+	}
+}
+
+// warnIgnoredIngestPartitions says, on every boot it is set, that
+// OMNIGLASS_INGEST_PARTITIONS does nothing (#3302). It sized the ingest lanes,
+// which are gone: a server now lands as many batches at once as its database
+// pool holds less one connection, so the pool (pool_max_conns in the DSN) is
+// the knob. A value is not parsed, so one that once failed the boot is ignored
+// too.
+func warnIgnoredIngestPartitions(c config.Config, log *slog.Logger) {
+	v := strings.TrimSpace(c.IngestPartitions)
+	if v == "" {
+		return
+	}
+	log.Warn(fmt.Sprintf("OMNIGLASS_INGEST_PARTITIONS=%s is deprecated and ignored: the server lands as many batches at once as its database pool holds less one connection; size the pool with pool_max_conns in the DSN and remove the variable", v))
+}
+
+// busClusterFromConfig reads the bus cluster settings (#3267): the route
+// listen address split to host and port, and the comma-separated routes. Each
+// parse failure names its variable. It judges only the shape; the bus refuses
+// an inconsistent set (a cluster with no secret) when it starts.
+func busClusterFromConfig(c config.Config) (bus.ClusterConfig, error) {
+	cc := bus.ClusterConfig{
+		Name:      strings.TrimSpace(c.BusClusterName),
+		Advertise: strings.TrimSpace(c.BusClusterAdvertise),
+		Secret:    c.BusClusterSecret,
+	}
+	for _, r := range strings.Split(c.BusRoutes, ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			cc.Routes = append(cc.Routes, r)
+		}
+	}
+	if addr := strings.TrimSpace(c.BusClusterAddr); addr != "" {
+		host, portStr, err := net.SplitHostPort(addr)
+		if err != nil {
+			return bus.ClusterConfig{}, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR %q: want host:port", addr)
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return bus.ClusterConfig{}, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR %q: port must be 1 to 65535", addr)
+		}
+		cc.Host, cc.Port = host, port
+	}
+	if !cc.Clustered() {
+		var set []string
+		if len(cc.Routes) > 0 {
+			set = append(set, "OMNIGLASS_BUS_ROUTES")
+		}
+		if cc.Secret != "" {
+			set = append(set, "OMNIGLASS_BUS_CLUSTER_SECRET")
+		}
+		if cc.Advertise != "" {
+			set = append(set, "OMNIGLASS_BUS_CLUSTER_ADVERTISE")
+		}
+		if len(set) > 0 {
+			return bus.ClusterConfig{}, fmt.Errorf("OMNIGLASS_BUS_CLUSTER_ADDR is empty but %s set: without it this server would boot as its own bus beside the others; set the route listen address (host:port) or unset them", strings.Join(set, ", "))
+		}
+	}
+	return cc, nil
 }
 
 // auditWriterRuling holds, once at boot, what was stored before the

@@ -35,11 +35,7 @@ func NewHopRig(t *testing.T, maxBatches int) *HopRig {
 		t.Fatalf("connect as the outpost: %v", err)
 	}
 	t.Cleanup(nc.Close)
-	js, err := newOutpostJetStream(nc)
-	if err != nil {
-		t.Fatalf("jetstream: %v", err)
-	}
-	real := jetStreamPublish(js)
+	real := requestPublish(nc)
 	r := &HopRig{Conn: f.conn}
 	r.spool = newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", func(subject string, data []byte, id string) (ackWait, error) {
 		r.mu.Lock()

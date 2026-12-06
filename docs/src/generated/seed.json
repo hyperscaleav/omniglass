@@ -1217,34 +1217,10 @@
    "description": "Share of the report window the telemetry lane spent handling batches; near 1 the lane is saturated and the consumer backlog grows."
   },
   {
-   "name": "bus-consumer-pending",
+   "name": "ingest-busy-reply-count",
    "data_type": "int",
-   "label": "Telemetry Backlog",
-   "description": "Batches on the telemetry stream not yet delivered to the server's consumer, at the end of the report window."
-  },
-  {
-   "name": "bus-consumer-ack-pending",
-   "data_type": "int",
-   "label": "Telemetry In Flight",
-   "description": "Batches delivered to the server's telemetry consumer and not yet acknowledged, at the end of the report window."
-  },
-  {
-   "name": "bus-consumer-redelivered",
-   "data_type": "int",
-   "label": "Telemetry Redelivering",
-   "description": "Batches the telemetry consumer holds that were delivered more than once, at the end of the report window."
-  },
-  {
-   "name": "bus-consumer-ack-floor",
-   "data_type": "int",
-   "label": "Telemetry Ack Floor",
-   "description": "The telemetry stream sequence at and below which the server's consumer has answered every batch, landed or dropped, read at the report. It reaching an earlier bus-stream-last-seq proves every batch the stream held by then is settled, under any steady load."
-  },
-  {
-   "name": "bus-stream-last-seq",
-   "data_type": "int",
-   "label": "Telemetry Stream Head",
-   "description": "The sequence of the last batch the telemetry stream stored, read at the report; it only grows, so the batches published by a moment are all at or below the head read after it."
+   "label": "Ingest Busy Replies",
+   "description": "Telemetry requests the server answered busy over the report window because every landing slot was taken. The outpost keeps the batch in its spool and sends it again, so this counts the push-back, not a loss. Written 0 in a window with none; a count that rises at every report means the landing pool is behind its arrivals."
   },
   {
    "name": "bus-telemetry-ack-failure-count",
@@ -6141,21 +6117,6 @@
    "exemption": "no rule yet, #1982"
   },
   {
-   "key": "bus-consumer-pending",
-   "group": "Queues",
-   "exemption": "no rule yet, #1977"
-  },
-  {
-   "key": "bus-consumer-ack-pending",
-   "group": "Queues",
-   "exemption": "no rule yet, #1982"
-  },
-  {
-   "key": "bus-consumer-ack-floor",
-   "group": "Queues",
-   "exemption": "a stream position, read against the stream's head by the lab's measure, not a health figure"
-  },
-  {
    "key": "bus-telemetry-ack-failure-count",
    "group": "Queues",
    "exemption": "no rule yet, #1982"
@@ -6179,6 +6140,11 @@
    "key": "ingest-lane-busy",
    "group": "Queues",
    "exemption": "no rule yet, #1977"
+  },
+  {
+   "key": "ingest-busy-reply-count",
+   "group": "Queues",
+   "exemption": "no rule yet, #1982"
   },
   {
    "key": "sweep-failure-count",

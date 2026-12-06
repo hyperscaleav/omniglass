@@ -1,11 +1,11 @@
 ---
 title: "Telemetry is a protobuf Event over JetStream with an inline owner-confining consumer"
 date: 2026-07-07
-status: "Accepted"
+status: "Accepted; superseded in part by [ADR-3300](/developer/architecture/decisions/adr-3300/) (the JetStream durable consumer; telemetry lands from a core NATS request answered after the commit, the owner binding and confinement stand)"
 summary: "Telemetry is a protobuf `Event` over a JetStream durable consumer; the consumer binds the owner from the task's interface and confines a node to its own tasks inline (no separate raw-telemetry table or Postgres queue); raw persistence + replay and label-based multi-owner routing deferred"
 ---
 
-- **Date:** 2026-07-07 | **Status:** Accepted | **Pages:** [collection](/concepts/collection/), [datapoints](/concepts/telemetry/properties/)
+- **Date:** 2026-07-07 | **Status:** Accepted; superseded in part by [ADR-3300](/developer/architecture/decisions/adr-3300/) (the JetStream durable consumer; telemetry lands from a core NATS request answered after the commit, the owner binding and confinement stand) | **Pages:** [collection](/concepts/collection/), [datapoints](/concepts/telemetry/properties/)
 - **Decision:** A node ships each collected batch as a protobuf `Event` (proto3, `proto/og/v1/event.proto`, since renamed to `TelemetryBatch` in `proto/og/v1/telemetry.proto`, #424,
   `Event` + `Datapoint` messages only, no gRPC service) published to `og.v1.telemetry.<node>`. This is
   omniglass's first protobuf; the wire is generated with `protoc` + `protoc-gen-go` via a `gen-proto` stage on

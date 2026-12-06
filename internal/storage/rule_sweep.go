@@ -33,6 +33,17 @@ func (p *PG) MarkServerSeen(ctx context.Context, componentID string) error {
 	return nil
 }
 
+// ProbeWrite proves the database accepts writes: it asks for a transaction
+// id, which only a writable primary can assign, so a read-only standby or a
+// broken pool fails it. It touches no table and needs no row (#3268).
+func (p *PG) ProbeWrite(ctx context.Context) error {
+	var xid string
+	if err := p.pool.QueryRow(ctx, `select pg_current_xact_id()::text`).Scan(&xid); err != nil {
+		return fmt.Errorf("storage: probe write: %w", err)
+	}
+	return nil
+}
+
 // ReleaseRuleSweep clears a server's stamps as it stops cleanly, so a peer
 // does not judge a server that was told to stop.
 func (p *PG) ReleaseRuleSweep(ctx context.Context, componentID string) error {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/egress"
 	"github.com/hyperscaleav/omniglass/internal/notify"
 	"github.com/hyperscaleav/omniglass/internal/settings"
@@ -46,6 +47,10 @@ type Store interface {
 // Envelope is the body of one heartbeat: the server's name, the build it
 // runs and the open alarms on the platform's own components, so a receiver
 // learns the install is up and whether its own alarms are quiet. Pure.
+//
+// TODO(#3272): add the bus member count (the replicas this deployment runs)
+// to the facts once per-member presence exists; the heartbeat has no honest
+// count to send before that.
 func Envelope(id, server, build string, openAlarms int) notify.Envelope {
 	open := strconv.Itoa(openAlarms)
 	return notify.Envelope{
@@ -67,6 +72,8 @@ type Sender struct {
 	// last is the outcome the previous beat audited, so a steady heartbeat
 	// writes one audit row per change of outcome, not one per beat.
 	last *outcome
+	// live is the liveness gate (WithLiveness); nil sends every beat.
+	live func(ctx context.Context) error
 }
 
 // outcome is one beat's result against the target it went to; a move to
@@ -161,18 +168,68 @@ func (s *Sender) audit(ctx context.Context, o outcome) {
 	s.last = &o
 }
 
-// Run beats until ctx ends: once at start, then every interval the settings
-// name, re-read each beat so a change takes without a restart. A beat that
-// fails is logged and the next goes on schedule; a beat in flight when ctx
-// ends is abandoned with it, so none is sent after the server stops.
+// WithLiveness gates every beat on check: a beat is sent only when it
+// returns nil (#3268, decision 5 of #3218). A beat says the deployment is
+// alive, so it is never sent on a server that cannot write to its database,
+// reach its bus or see the shared ticks advance; the skipped beat is logged
+// with the reason, and the receiver's watch on the beat's absence is the
+// alarm. It returns the sender for chaining.
+func (s *Sender) WithLiveness(check func(ctx context.Context) error) *Sender {
+	s.live = check
+	return s
+}
+
+// Step is one pass of the heartbeat: it reads the settings, and when they name
+// a target and the liveness gate passes, sends one beat. It returns how long to
+// wait before the next: the interval the settings name, re-read each pass so a
+// change takes without a restart, or idleEvery with no target. A beat the
+// liveness gate skipped returns clock.Release: this server gives the
+// heartbeat's lease up, so a healthier server takes it and beats (decision 5
+// of #3218); when no server passes, none beats, and the monitor fires as it
+// should. A beat that fails to send is logged and the next goes on schedule.
+func (s *Sender) Step(ctx context.Context) time.Duration {
+	hb, err := s.store.HeartbeatSettings(ctx)
+	if err != nil || hb.Target == "" {
+		return idleEvery
+	}
+	if s.live != nil {
+		if err := s.live(ctx); err != nil {
+			if ctx.Err() == nil {
+				slog.Warn("heartbeat skipped: the liveness check failed", "facility", "heartbeat", "error", err.Error())
+			}
+			return clock.Release
+		}
+	}
+	if err := s.Beat(ctx); err != nil && ctx.Err() == nil {
+		slog.Warn("heartbeat not sent", "facility", "heartbeat", "error", err.Error())
+	}
+	return time.Duration(hb.IntervalSeconds) * s.unit
+}
+
+// JobName is the clock's name for the heartbeat.
+const JobName = "heartbeat"
+
+// Job is the heartbeat as a job on the clock (ADR-0419, #3268): one beat per
+// deployment, from whichever server holds the job's lease, not one per server.
+// A beat sent twice (a lease lost mid-send) is a duplicate dead-man's signal,
+// which the receiver treats as one.
+func (s *Sender) Job() clock.Job {
+	return clock.Job{Name: JobName, Every: idleEvery, Run: func(ctx context.Context, _ clock.Fire) time.Duration {
+		return s.Step(ctx)
+	}}
+}
+
+// Run steps until ctx ends, for a server that runs without a clock; a beat in
+// flight when ctx ends is abandoned with it, so none is sent after the server
+// stops.
 func (s *Sender) Run(ctx context.Context) {
 	for {
-		wait := idleEvery
-		if hb, err := s.store.HeartbeatSettings(ctx); err == nil && hb.Target != "" {
-			if err := s.Beat(ctx); err != nil && ctx.Err() == nil {
-				slog.Warn("heartbeat not sent", "facility", "heartbeat", "error", err.Error())
-			}
-			wait = time.Duration(hb.IntervalSeconds) * s.unit
+		wait := s.Step(ctx)
+		if wait < 0 {
+			// clock.Release asks a clock to hand the beat to a healthier
+			// server; run on its own there is none, so the sender waits the
+			// idle interval before it checks again, never spinning.
+			wait = idleEvery
 		}
 		select {
 		case <-ctx.Done():

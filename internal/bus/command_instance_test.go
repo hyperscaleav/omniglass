@@ -146,8 +146,8 @@ func TestAnInstanceCommandSettlesOnItsInstanceFromAnotherEndpoint(t *testing.T) 
 		t.Fatalf("queue = %+v, want command %d over http", pulled.Commands, cmd.ID)
 	}
 	st, _ := json.Marshal(collection.CommandStatus{ID: cmd.ID})
-	if err := nc.Publish(collection.CommandStatusSubject("outpost-a"), st); err != nil {
-		t.Fatal(err)
+	if ack, err := nc.Request(collection.CommandStatusSubject("outpost-a"), st, 5*time.Second); err != nil || string(ack.Data) != collection.AckOK {
+		t.Fatalf("report: answer %v, %v; want %q", ack, err, collection.AckOK)
 	}
 	status := func() (string, *time.Time) {
 		var s string

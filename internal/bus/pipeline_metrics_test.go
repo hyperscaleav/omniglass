@@ -126,51 +126,6 @@ func TestWorklistDeltasNeverNegative(t *testing.T) {
 	}
 }
 
-// TestLaneBusyIsTheWindowFraction proves the lane busy figure is the busy
-// time the window added over the window's wall time.
-func TestLaneBusyIsTheWindowFraction(t *testing.T) {
-	if got := laneBusy([]LaneTally{{Busy: 2 * time.Second}}, []LaneTally{{Busy: 5 * time.Second}}, 1, 10*time.Second); got != 0.3 {
-		t.Fatalf("lane busy = %v, want 0.3", got)
-	}
-	if got := laneBusy([]LaneTally{{}}, []LaneTally{{Busy: time.Second}}, 1, 0); got != 0 {
-		t.Fatalf("lane busy over no wall time = %v, want 0", got)
-	}
-}
-
-// TestLaneBusyIsTheBusiestPartition proves that with lanes side by side the
-// figure is the busiest one's window, not their sum or mean: ingest keeps up
-// only while every lane does (#1896).
-func TestLaneBusyIsTheBusiestPartition(t *testing.T) {
-	prev := []LaneTally{{Busy: time.Second}, {Busy: 4 * time.Second}, {}}
-	cur := []LaneTally{{Busy: 3 * time.Second}, {Busy: 11 * time.Second}, {Busy: time.Second}}
-	if got := laneBusy(prev, cur, 3, 10*time.Second); got != 0.7 {
-		t.Fatalf("lane busy = %v, want 0.7 (the second lane's)", got)
-	}
-}
-
-// TestLaneBusyLeavesOutTheOtherTally proves the figure reads the partitions
-// alone: the tally past them sums the push durable and every partition a
-// larger count left draining, several consumers at once, so its busy time is
-// no one lane's and can pass the window's wall time.
-func TestLaneBusyLeavesOutTheOtherTally(t *testing.T) {
-	prev := []LaneTally{{}, {}, {}}
-	cur := []LaneTally{{Busy: 2 * time.Second}, {Busy: time.Second}, {Busy: 25 * time.Second}}
-	if got := laneBusy(prev, cur, 2, 10*time.Second); got != 0.2 {
-		t.Fatalf("lane busy = %v, want 0.2 (the first partition's, not the other tally's)", got)
-	}
-}
-
-// TestTheAckFloorIsBelowTheFirstHeldBatch proves the work queue's floor
-// reads from the stream: below its first held batch, at its head once empty,
-// and 0 before anything was stored.
-func TestTheAckFloorIsBelowTheFirstHeldBatch(t *testing.T) {
-	for _, c := range []struct{ first, want uint64 }{{0, 0}, {1, 0}, {42, 41}} {
-		if got := ackFloor(c.first); got != c.want {
-			t.Errorf("ackFloor(%d) = %d, want %d", c.first, got, c.want)
-		}
-	}
-}
-
 // TestPipelineMetricsZeroValueRecordsNothing proves a Server built without a
 // recorder (most in-package fixtures) instruments as a no-op rather than a
 // nil dereference.
@@ -179,7 +134,7 @@ func TestPipelineMetricsZeroValueRecordsNothing(t *testing.T) {
 	m.count(writerclass.IngestBatchCount, "", 1)
 	m.mean(writerclass.IngestLag, "", 1)
 	m.max(writerclass.IngestLagMax, "", 1)
-	m.gauge(writerclass.BusConsumerPending, "", 1)
+	m.gauge(writerclass.IngestLaneBusy, "", 1)
 	m.failure(writerclass.SweepFailureCount, "", true)
 }
 
@@ -273,5 +228,32 @@ func TestFailureCountsLandAZeroBesideTheirAttempts(t *testing.T) {
 	s.ack(&fakeMsg{ackErr: errors.New("ack timed out")})
 	if n := flushed(rec)[[2]string{writerclass.BusTelemetryAckFailureCount, ""}]; n != 1 {
 		t.Fatalf("an unconfirmed ack counts %v, want 1", n)
+	}
+}
+
+// TestBusySamplerCountsEachWindowsBusyReplies (#3302): the busy replies the
+// landing pool answered are counted per report window, the window's own and
+// not the running total, and a window with none still writes its 0, so the lab
+// reads a trend over every report, not only the busy ones.
+func TestBusySamplerCountsEachWindowsBusyReplies(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rec := platformmetric.NewRecorder(func() time.Time { return now })
+	var total int64 = 5
+	sample := busySampler(func() int64 { return total })
+	key := [2]string{writerclass.IngestBusyReplyCount, ""}
+
+	sample(pipelineMetrics{rec})
+	if v, ok := flushed(rec)[key]; !ok || v != 0 {
+		t.Fatalf("a window with no busy replies wrote %v (%v), want its 0", v, ok)
+	}
+	total = 12
+	sample(pipelineMetrics{rec})
+	if v := flushed(rec)[key]; v != 7 {
+		t.Fatalf("a window that answered 7 busy wrote %v, want 7 (the window's, not the running total)", v)
+	}
+	total = 3
+	sample(pipelineMetrics{rec})
+	if v, ok := flushed(rec)[key]; !ok || v != 0 {
+		t.Fatalf("a lower running total (a fresh tally) wrote %v (%v), want 0", v, ok)
 	}
 }

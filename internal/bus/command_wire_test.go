@@ -204,10 +204,12 @@ func TestCommandWireActuates(t *testing.T) {
 		t.Fatal("the device never heard the command")
 	}
 
-	// Report the execution; the row stamps once.
+	// Report the execution; the row stamps once, and the server's word comes
+	// after it has (#3303).
 	st, _ := json.Marshal(collection.CommandStatus{ID: d.ID})
-	if err := ncA.Publish(collection.CommandStatusSubject("outpost-a"), st); err != nil {
-		t.Fatalf("report: %v", err)
+	ack, err := ncA.Request(collection.CommandStatusSubject("outpost-a"), st, 5*time.Second)
+	if err != nil || string(ack.Data) != collection.AckOK {
+		t.Fatalf("report: answer %v, %v; want %q", ack, err, collection.AckOK)
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {

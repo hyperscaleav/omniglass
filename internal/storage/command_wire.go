@@ -310,10 +310,19 @@ func (p *PG) PendingOutpostCommands(ctx context.Context, outpost string) ([]Comm
 		out = append(out, d)
 		delivered = append(delivered, dispatch{r.id, r.endpointID})
 	}
-	if err := p.markDispatched(ctx, delivered); err != nil {
+	claimed, err := p.markDispatched(ctx, delivered)
+	if err != nil {
 		return nil, err
 	}
-	return out, nil
+	// A command another pull claimed between this one's read and its mark is
+	// that pull's to deliver, not this one's (#3266).
+	kept := out[:0]
+	for _, d := range out {
+		if claimed[d.ID] {
+			kept = append(kept, d)
+		}
+	}
+	return kept, nil
 }
 
 // dispatch is one command a pull delivers and the endpoint it rides.
@@ -331,21 +340,35 @@ type dispatch struct {
 // component, in the same transaction as the stamp it derives from: one
 // sample per command, never one per pull, because the delivery loss counts
 // them. A redelivery writes no sample.
-func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) error {
+//
+// The stamp is also the claim (#3266): it takes each row FOR UPDATE SKIP
+// LOCKED and re-checks the pull's own due rule on the locked row, so of two
+// pulls for one outpost at once (a retry landing on a second replica) the
+// second finds the first's rows locked or already stamped and claims none of
+// them. It returns the ids this call claimed; the caller delivers only those.
+func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) (map[int64]bool, error) {
+	claimed := map[int64]bool{}
 	if len(delivered) == 0 {
-		return nil
+		return claimed, nil
 	}
 	ids := make([]int64, len(delivered))
 	endpoints := make([]string, len(delivered))
 	for i, d := range delivered {
 		ids[i], endpoints[i] = d.id, d.endpointID
 	}
-	return p.sampleWrite(ctx, "mark commands dispatched", func(ctx context.Context, tx pgx.Tx) error {
+	err := p.sampleWrite(ctx, "mark commands dispatched", func(ctx context.Context, tx pgx.Tx) error {
+		clear(claimed) // the write may run again
 		rows, err := tx.Query(ctx, `
 			update command c set dispatched_at = now(), first_dispatched_at = coalesce(c.first_dispatched_at, now()),
 				delivery_count = c.delivery_count + 1, dispatched_endpoint_id = u.endpoint_id
 			from unnest($1::bigint[], $2::uuid[]) as u(id, endpoint_id)
 			where c.id = u.id
+			  and c.id in (
+				select k.id from command k
+				where k.id = any($1) and k.status = 'issued' and k.executed_at is null
+				  and (k.dispatched_at is null or k.dispatched_at < now() - interval '`+redeliverAfter+`')
+				order by k.id
+				for update skip locked)
 			returning c.id, c.delivery_count, extract(epoch from c.first_dispatched_at - c.ts) * 1000, c.first_dispatched_at,
 				(select n.platform_component_id::text from endpoint i join outpost n on n.user_id = i.outpost_id where i.id = u.endpoint_id)`,
 			ids, endpoints)
@@ -369,6 +392,7 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) error {
 				rows.Close()
 				return fmt.Errorf("storage: scan dispatched command: %w", err)
 			}
+			claimed[f.id] = true
 			if count == 1 && platform != nil {
 				f.platform = *platform
 				firsts = append(firsts, f)
@@ -384,6 +408,10 @@ func (p *PG) markDispatched(ctx context.Context, delivered []dispatch) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return claimed, nil
 }
 
 // recordCommandLatency writes one per-command latency sample under a

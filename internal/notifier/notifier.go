@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/egress"
@@ -46,6 +47,20 @@ type Notifier struct {
 	store Store
 	opts  egress.Options
 	now   func() time.Time
+	// lastPass is when the tick last finished a pass, in unix nanoseconds;
+	// zero before the first.
+	lastPass atomic.Int64
+}
+
+// LastPass is when the tick last finished a pass, failed or not, zero before
+// its first: how far the notification tick has advanced, for the heartbeat's
+// liveness gate (#3268).
+func (n *Notifier) LastPass() time.Time {
+	ns := n.lastPass.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
 }
 
 // New returns a notifier over store; opts tunes its outbound client (a
@@ -162,6 +177,7 @@ func (n *Notifier) Run(ctx context.Context) {
 }
 
 func (n *Notifier) pass(ctx context.Context) {
+	defer func() { n.lastPass.Store(n.now().UnixNano()) }()
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("notification tick panicked", "facility", "notify", "panic", fmt.Sprint(r))

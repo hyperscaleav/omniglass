@@ -78,17 +78,26 @@ type Config struct {
 	// ServerName is the server's identity: the name its own platform
 	// component is ensured under at boot (#1627), so each server of several
 	// on one database reports its request and query timing as itself.
-	// Defaults to the hostname. Set OMNIGLASS_SERVER_NAME.
+	// Defaults to the hostname. Set OMNIGLASS_SERVER_NAME. It is also the bus
+	// node's name in a cluster (#3267), so it must be stable and unique.
 	ServerName string
 	// ClosedLoop is the raw closed-loop settings (#1647): the ring's bracket
 	// and the outpost cadence the server assumes. The server parses them at boot
 	// (closedloop.ParseSettings), so a bad value fails the boot, not this Load.
 	ClosedLoopBracket, ClosedLoopHeartbeat, ClosedLoopProbeEvery string
-	// IngestPartitions is the raw ingest lane count (#1896): how many
-	// partitions of the telemetry stream land side by side. The server parses
-	// it at boot (bus.ParseIngestPartitions), so a bad value fails the boot,
-	// not this Load. Set OMNIGLASS_INGEST_PARTITIONS.
+	// IngestPartitions is the raw value of OMNIGLASS_INGEST_PARTITIONS, which
+	// sized the ingest lanes until #3302. It is deprecated and ignored: the
+	// server only warns that it is set, and does not parse it.
 	IngestPartitions string
+	// The bus cluster (#3267), all raw: the server parses them at boot
+	// (busClusterFromConfig), so a bad value fails the boot, not this Load.
+	// BusClusterAddr is the route listen address, empty for a single bus node;
+	// BusRoutes the other nodes' route addresses or one seed; BusClusterAdvertise
+	// and BusClientAdvertise the addresses this node gives peers and clients;
+	// BusClusterName the
+	// cluster's name. BusClusterSecret is the shared route secret: never log it.
+	BusClusterAddr, BusRoutes, BusClusterAdvertise, BusClientAdvertise string
+	BusClusterName, BusClusterSecret                                   string
 	// OmnibotReplay is the path of a recorded model the server's omnibot
 	// plays (#2121): a demo or a test, never a live model. Empty means the
 	// server has no model and a run is refused. Set OMNIGLASS_OMNIBOT_REPLAY.
@@ -122,6 +131,13 @@ func Load() Config {
 		ClosedLoopProbeEvery: Get("OMNIGLASS_CLOSED_LOOP_PROBE_EVERY"),
 
 		IngestPartitions: Get("OMNIGLASS_INGEST_PARTITIONS"),
+
+		BusClusterAddr:      Get("OMNIGLASS_BUS_CLUSTER_ADDR"),
+		BusRoutes:           Get("OMNIGLASS_BUS_ROUTES"),
+		BusClusterAdvertise: Get("OMNIGLASS_BUS_CLUSTER_ADVERTISE"),
+		BusClientAdvertise:  Get("OMNIGLASS_BUS_CLIENT_ADVERTISE"),
+		BusClusterName:      Get("OMNIGLASS_BUS_CLUSTER_NAME"),
+		BusClusterSecret:    Get("OMNIGLASS_BUS_CLUSTER_SECRET"),
 
 		OmnibotReplay: Get("OMNIGLASS_OMNIBOT_REPLAY"),
 	}

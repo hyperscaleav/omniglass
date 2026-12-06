@@ -35,12 +35,10 @@ func TestIngestLaneTallyAndLogLine(t *testing.T) {
 		t.Fatalf("publish: %v", err)
 	}
 	f.waitLanded(t, "lane-1")
-	f.waitDrained(t, srv)
 	if err := srv.PublishTelemetry(f.ctx, pushBatch("lane-2")); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 	f.waitLanded(t, "lane-2")
-	f.waitDrained(t, srv)
 
 	tally := srv.LaneTally()
 	if tally.Batches != 2 || tally.Busy <= 0 {
@@ -70,8 +68,8 @@ func TestIngestLaneTallyAndLogLine(t *testing.T) {
 	// The logged busy time is the in-process total truncated to milliseconds,
 	// so it never exceeds the tally read after the drain.
 	last := samples[len(samples)-1]
-	if last.Partition != "other" {
-		t.Errorf("the push lane's tally logged as partition %q, want other: it is outside the partitions", last.Partition)
+	if last.Partition != "pool" {
+		t.Errorf("the push lane's tally logged as partition %q, want pool", last.Partition)
 	}
 	if last.Busy > tally.Busy {
 		t.Errorf("the logged busy time %s exceeds the lane's tally %s", last.Busy, tally.Busy)

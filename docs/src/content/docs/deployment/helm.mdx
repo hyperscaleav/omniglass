@@ -62,6 +62,12 @@ Migrations only move forward: a `helm rollback` to an image older than the
 newest migration the schema carries stops at `migrate`. Roll back the image only
 together with the database backup taken before the upgrade, or roll forward.
 
+An install upgraded from a release that stored telemetry in the bus's store (the
+[data volume](#the-data-volume)) lands what it holds at its first boot and then deletes it. The chart runs
+one server, a single member, so it drains there. Drain on a single member first, then cluster: a
+deployment that wires a clustered bus itself clusters only after the log says the stream is drained and
+deleted, because a clustered member refuses to boot over a store that still holds those batches.
+
 Both `migrate` and `bootstrap` are safe to re-run on every rollout. Concurrent
 `migrate` runs take turns on a Postgres advisory lock: the first applies the
 pending migrations and the others wait for it, then find nothing left to do.
@@ -110,17 +116,18 @@ renders a fresh key each time; there, supply the key with `encryptionKey.existin
 ### The data volume
 
 The server's data directory is `/var/lib/omniglass` (`OMNIGLASS_DATA_DIR`), and the embedded
-JetStream store sits under it at `/var/lib/omniglass/nats` (`OMNIGLASS_NATS_STORE_DIR`), the same
+bus's store sits under it at `/var/lib/omniglass/nats` (`OMNIGLASS_NATS_STORE_DIR`), which holds
+something only on an install upgraded from a release that stored telemetry there, the same
 layout as the [lab](/developer/contributing/lab/). With `persistence.enabled` (the default) the chart mounts a
 `ReadWriteOnce` PersistentVolumeClaim there, `<release>-data`, also marked
 `helm.sh/resource-policy: keep`. The Deployment uses the `Recreate` strategy: one server owns one
 bus and one volume, so the old pod stops before the new one starts.
 
-The guarantee this buys: **a batch the stream acknowledged before a restart lands after it.** An outpost
-drops a batch from its spool once the `OG_TELEMETRY` stream acknowledges it
-([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)); the stream's store is on the
-volume, so a batch acknowledged and not yet written to Postgres by `og-telemetry-worker` is still
-there when the server comes back, and lands then.
+A batch is acknowledged only after Postgres has committed it. An outpost drops a batch from its spool once
+a server has replied after the commit
+([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)); a batch the server had not
+yet committed when it stopped is still in the outpost's spool and lands when the server is back. The
+volume holds the bus's own store, not telemetry.
 
 `persistence.enabled=false` swaps the claim for an `emptyDir`, which a pod restart loses, along with
 any telemetry the bus held. That suits a disposable preview and nothing else.
@@ -247,4 +254,4 @@ uuid form is unaffected.
 
 ## Limits today
 
-- **One server replica.** The chart fails to render with `server.replicas` above 1: each server embeds its own bus and JetStream store, so a second replica would share the one store on the data volume and corrupt it. Tracked in [#3218](https://github.com/hyperscaleav/omniglass/issues/3218).
+- **One server replica.** The chart fails to render with `server.replicas` above 1: each server embeds its own bus and its own store, so a second replica would share the one store on the data volume and corrupt it. The servers' bus members can cluster ([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)), but the chart does not wire it: a per-pod store, the route service and the cluster secret. Tracked in [#3274](https://github.com/hyperscaleav/omniglass/issues/3274) and [#3218](https://github.com/hyperscaleav/omniglass/issues/3218).

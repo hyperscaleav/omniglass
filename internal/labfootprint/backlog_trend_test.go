@@ -7,12 +7,12 @@ import (
 	"time"
 )
 
-// gauges is a backlog read once a minute from t0, each value the stream's
-// last sequence less its ack floor at that report.
+// gauges is a backlog read once a minute from t0, each value the busy replies
+// the server counted over that report's window.
 func gauges(t0 time.Time, held ...float64) Backlog {
 	var b Backlog
 	for i, h := range held {
-		b = append(b, BacklogSample{At: t0.Add(time.Duration(i) * time.Minute), Head: 1e6 + float64(i)*1000, Floor: 1e6 + float64(i)*1000 - h, SeenHead: true, SeenFloor: true})
+		b = append(b, BacklogSample{At: t0.Add(time.Duration(i) * time.Minute), Busy: h})
 	}
 	return b
 }
@@ -50,15 +50,13 @@ func TestBacklogTrendInFlightIsNotGrowing(t *testing.T) {
 	}
 }
 
-// Only the reports inside the window count, and a report missing either gauge
-// is no read of the backlog.
-func TestBacklogTrendReadsOnlyTheWindowsWholeReports(t *testing.T) {
+// Only the reports inside the window count.
+func TestBacklogTrendReadsOnlyTheWindowsReports(t *testing.T) {
 	t0 := time.Date(2026, 11, 13, 19, 52, 0, 0, time.UTC)
 	b := gauges(t0.Add(-2*time.Minute), 0, 0, 100, 200, 300, 400, 500, 0, 0)
-	b[4].SeenFloor = false
 	got := BacklogTrendOf(b, t0, t0.Add(4*time.Minute), 30)
-	if got.Reads != 4 || got.First != 100 || got.Last != 500 || got.Growth != 400 {
-		t.Fatalf("trend = %+v, want the 4 whole reports inside the window, 100 to 500", got)
+	if got.Reads != 5 || got.First != 100 || got.Last != 500 || got.Growth != 400 {
+		t.Fatalf("trend = %+v, want the 5 reports inside the window, 100 to 500", got)
 	}
 }
 
@@ -77,7 +75,7 @@ func TestBacklogTrendNeedsThreeReads(t *testing.T) {
 func TestScaleReportReadsTheIngestBacklog(t *testing.T) {
 	t0 := time.Date(2026, 11, 13, 19, 52, 0, 0, time.UTC)
 	growing := SummarizeScale(ScaleRun{Backlog: BacklogTrendOf(gauges(t0, 6500, 7300, 8100, 9000), t0, t0.Add(5*time.Minute), 30)})
-	if got := growing.Table(); !strings.Contains(got, "ingest backlog") || !strings.Contains(got, "6,500 to 9,000 batches over 4 reports, at most 9,000 (growing)") {
+	if got := growing.Table(); !strings.Contains(got, "ingest backlog") || !strings.Contains(got, "6,500 to 9,000 busy replies over 4 reports, at most 9,000 (growing)") {
 		t.Errorf("a growing backlog's row:\n%s", got)
 	}
 	b, err := json.Marshal(growing)
@@ -88,12 +86,12 @@ func TestScaleReportReadsTheIngestBacklog(t *testing.T) {
 		t.Errorf("JSON %s, want %s", b, want)
 	}
 	unread := SummarizeScale(ScaleRun{Backlog: BacklogTrendOf(nil, t0, t0.Add(5*time.Minute), 30)}).Table()
-	if !strings.Contains(unread, "ingest backlog not measured: the server gauged the stream in 0 reports") {
+	if !strings.Contains(unread, "ingest backlog not measured: the server counted its busy replies in 0 reports") {
 		t.Errorf("an unmeasured backlog does not say why:\n%s", unread)
 	}
 }
 
-// A backlog in flight is what arrives while a lane holds one batch: the 3,000
+// A burst of busy replies is what arrives while the pool is full: the 3,000
 // lab's 36 batches a second read up to 71 in flight with every lane keeping
 // up. The slack is ten seconds of the fleet's batches, and never under one
 // batch an outpost, so a small lab's wobble is not read as growth.

@@ -21,7 +21,7 @@ The binary is a modular monolith: one codebase, modules behind clean seams (the
 database, outposts talk to the server only over the bus). It runs two ways:
 
 - **`omniglass server`**: the API, the console (embedded in the binary, not a separate service), an
-  embedded NATS server with JetStream, the ingest consumers, and the background loops (calc, rule
+  embedded NATS member, core NATS with no JetStream except to drain an upgraded install's old stream (the members of several servers can [cluster](/developer/architecture/messaging/#a-clustered-bus)), the landing pool, and the background loops (calc, rule
   reconcile, settlement, retention). It runs against a Postgres the install brings
   ([storage](/developer/architecture/storage/)).
 - **`omniglass outpost run`**: collection, at a site or centrally for cloud and SaaS sources. It
@@ -36,16 +36,21 @@ is a place to learn, not a deployment: its data is disposable and its sign-in we
 
 ## Coordination: the bus moves, Postgres remembers
 
-Postgres is the system of record. NATS JetStream is how work moves: an outpost's worklist and
-heartbeat ride request-reply on its own subjects, its telemetry rides the `OG_TELEMETRY` stream, and
-commands are queued to it. Postgres is never used as a message bus.
+Postgres is the system of record, and holds the coordination too: the clock's leases and every
+singleton job's schedule ([ADR-0419](/developer/architecture/decisions/adr-0419/)). Core NATS is how work
+moves, holding nothing: an outpost's worklist and
+heartbeat ride request-reply on its own subjects, its telemetry rides request-reply too, answered after
+the Postgres commit, and commands are queued to it. Postgres is never used as a message bus.
 
-The ingest stream is consumed in **lanes**: each outpost's batches are filed under a partition of its
-name, and each partition is a durable consumer with one batch in flight, so an outpost's batches land
-in the order it sent them while the partitions land side by side
-([ADR-1896](/developer/architecture/decisions/adr-1896/)).
-There are four by default, `OMNIGLASS_INGEST_PARTITIONS` sets from 1 to 64, and each lane confines
-and persists inline.
+Each server lands telemetry through a **pool** of landing slots: an outpost has one batch in flight, so
+its batches land in the order it sent them, while different outposts' batches land side by side, and a
+request that finds every slot taken is answered busy and sent again later
+([ADR-3300](/developer/architecture/decisions/adr-3300/), which replaced the lanes of
+[ADR-1896](/developer/architecture/decisions/adr-1896/)).
+A server has as many slots as its database pool holds less one connection, at most four (four when the
+pool's size is unknown), so a server on a pool of five or more lands four at once and a smaller
+`pool_max_conns` in the DSN lowers it, per server
+([ADR-3302](/developer/architecture/decisions/adr-3302/)); each landing confines and persists inline.
 
 ## Ingest: one batch per tick
 
@@ -90,9 +95,10 @@ A running server reports these on its own platform component every report window
 [workers](/developer/architecture/workers/#measuring-the-ticks)), so the evidence is the fleet's own history.
 Read them together:
 
-- **A lane is the ceiling.** `ingest-lane-busy` near 1, `bus-consumer-pending` growing window over
-  window and `ingest-lag-max` climbing: the busiest lane is saturated. A bigger box helps only as far
-  as it shortens each landing; past that, more partitions spread the outposts across more lanes.
+- **The landing pool is the ceiling.** `ingest-lane-busy` near 1, `ingest-busy-reply-count` rising
+  window over window and `ingest-lag-max` climbing: the pool is saturated and the outposts hold the
+  rest in their spools. A bigger box helps as far as it shortens each landing; past that, more servers
+  each land their own four (a larger database pool does not raise a server's slots past four).
 - **The database or the process is the ceiling.** `db-pool-wait-count` a nonzero share of
   `db-pool-acquire-count` with `db-pool-acquired` at `db-pool-max`, or `process-cpu-seconds` over the
   window near the server's cores, while no lane is saturated: scale up (more cores, a larger pool, a
@@ -156,7 +162,7 @@ expected cost
 Configuration comes in two tiers:
 
 - **Bootstrap**, from the environment: what the process needs before the database exists, such as
-  the Postgres DSN, the listen address, the encryption key and the ingest partitions. The
+  the Postgres DSN, the listen address and the encryption key. The
   [server variables reference](/deployment/container-image/#configuration) is generated from the
   code.
 - **Everything else** is a [setting](/concepts/values/settings/): one typed declaration, resolved from
@@ -165,8 +171,14 @@ Configuration comes in two tiers:
 
 ## Horizontal scale and high availability
 
-One server process owns the bus and the background loops: the Helm chart runs it with the
-`Recreate` strategy so two never share the JetStream store. The outposts scale out freely, one or
+Several servers can share one bus and one database: the bus runs as a cluster of the servers'
+embedded members, core NATS with no replica count and no quorum, so two servers suffice
+([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)); every singleton job runs on one
+server at a time under a lease in Postgres; each control-plane request is taken by one server; and
+telemetry is acked only after its commit, so losing a server loses no batch. Rule evaluation still
+runs on whichever server lands a sample, until evaluation is owned per system
+([#3218](https://github.com/hyperscaleav/omniglass/issues/3218)), and the Helm chart runs one replica
+with the `Recreate` strategy until it deploys several (#3274). The outposts scale out freely, one or
 many per site, and the edge rides out a WAN outage on its own spool. Postgres high availability is the
 database's concern (a managed cluster, an operator).
 
@@ -184,4 +196,4 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 ## Limits today
 
 - **Embedded Postgres.** The server does not bring Postgres up itself: every install points at an external Postgres, and the lab runs one as a container. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
-- **One server.** A single server process owns the bus and the background loops, so the server tier has a single point of failure and the API is not load balanced across replicas. The clock ([ADR-0419](/developer/architecture/decisions/adr-0419/)) now runs sample retention on one server at a time, but every other loop still runs on each server, so several servers stay unsupported until the high-availability epic [#3218](https://github.com/hyperscaleav/omniglass/issues/3218). Tracked in [#2617](https://github.com/hyperscaleav/omniglass/issues/2617).
+- **One server in the chart.** The server tier can run as several replicas against one bus and one database, but rule evaluation is not yet owned per system, so two replicas would each evaluate the samples they land, and the Helm chart runs one replica until it deploys several. Tracked in [#3218](https://github.com/hyperscaleav/omniglass/issues/3218) and [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).

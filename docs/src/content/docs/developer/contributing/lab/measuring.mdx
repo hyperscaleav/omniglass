@@ -105,44 +105,41 @@ How to read each row:
   that estimate cannot be computed the lag stands, with a note under the table (`ingest_lag_note` in the
   JSON) that it was not checked. The JSON carries `unlanded_share` and `unlanded_estimated` beside the
   reason.
-- **consumer redeliveries**: batches the ingest consumer could not confirm and the bus handed it again
-  (`unconfirmed acks`), and messages it dropped after repeated failures (`abandoned`), counted from
-  the server's log since the window began. A redelivery that succeeds the second time logs nothing, so
-  this is a floor: zero means none was logged, not none happened. Anything above zero in a quiet lab
-  is worth a look.
-- **consumer lane busy**: how much of the window the busiest ingest lane spent inside its handler,
-  landing batches. The telemetry stream is a work queue filed by a partition of each outpost's name, with
-  one durable and one message in flight a partition (`OMNIGLASS_INGEST_PARTITIONS`, 4 by default), so
-  each partition is one lane and an outpost's batches always share one. The busiest lane bounds ingest, not
-  the lanes' sum: at 100 % every batch on it waits for the one before it and its outposts' lag grows
-  without bound; at 25 % it could carry four times the load before it saturates. The push lane and any
-  partition left draining share a tally of their own, which is no one lane's and is left out. The row
-  also gives the service time a batch (busy time over batches) and the batches every lane counted over
-  its span. The server tallies every batch's handler time and logs each lane's cumulative count and
-  busy milliseconds every 30 s (`msg="ingest lane"`, a line a lane naming its `partition`, only when
+- **consumer redeliveries**: the redelivery lines in the server's log since the window began
+  (`unconfirmed acks`, `abandoned`). Only the boot drain of an upgraded install's old stream writes them;
+  a telemetry request that lands is never redelivered, so on a current install this reads 0, and a batch
+  the request path gives up on shows as `abandoned` in the delivery table, and the requests it turned away as
+  the ingest backlog row below. A floor, since a retry that succeeds logs nothing. Anything above zero in a
+  quiet lab is worth a look.
+- **consumer lane busy**: how much of the window the server's landing pool spent landing batches. The
+  pool has as many slots as the server's database pool holds less one connection, at most 4 (4 when it is unknown), and an outpost has one
+  batch in flight, so the pool is one lane to this read: its busy time is the slots' summed time over the
+  slot count. At 100 % every slot is landing, the server answers `busy` and its outposts' lag grows
+  without bound; at 25 % it could carry four times the load before it saturates. The row
+  also gives the service time a batch (busy time over batches) and the batches the pool counted over
+  its span. The server tallies every batch's handler time and logs the pool's cumulative batch count and
+  busy milliseconds (the slots' summed time over the slot count) every 30 s (`msg="ingest lane"`, one line for the pool, naming it `partition=pool`, only when
   the count moved, so an idle server is quiet); the harness reads each lane's first and last tally
   inside the window and divides the busy time between them by the time between them, so the fraction
   is exact to the millisecond over that span and no boundary estimate is needed (a batch in flight at a
   tick counts toward the next interval). It needs a lane with two tallies inside the window, 30 s
   apart: a window too short to hold two ticks, lanes that were idle at a tick, or a server built before
   this line reads `not measured` with the reason under the table, as does a tally that went backwards
-  (the server restarted inside the window). Together with the lag this answers whether more lanes
-  would help: a lag at the spool wait with the busiest lane mostly idle means the lanes are not the
+  (the server restarted inside the window). Together with the lag this answers whether the landing pool
+  is the limit: a lag at the spool wait with the pool mostly idle means the pool is not the
   bottleneck.
-- **ingest backlog**: the telemetry stream's backlog from the window's start through the delivery
-  read's settle after it, read from the gauges the server publishes on its own platform component
-  every report window: at each report, the stream's
-  last sequence less its ack floor, the batches published and not yet landed. The row gives the
-  first and last reading, how many reports it read and the largest, then `in flight` or `growing`.
-  A lane that keeps up holds the backlog to what is in flight, rising and falling: the reading counts
-  every batch published since the oldest unlanded one, so a lane holding a batch for a few seconds
-  reads all that arrived meanwhile. It reads `growing` when it rose at every report and ended more than
-  ten seconds of the fleet's batches (and at least one batch an outpost) above where it began: the lanes land fewer batches than arrive, or one batch is held
-  unlanded (the reading is the stream's last sequence less the sequence below its oldest unlanded
-  batch), so every lag and alarm behind it falls further behind for as long as it runs (#1896). This is the reading that moves
-  first: a saturated lane's lag reads only the samples that landed, which skipped the queue. It needs
-  three reports; the settle waits through at least two after the window, so even a one-minute window
-  holds them, and fewer reads `not measured` with the reason under the table.
+- **ingest backlog**: the telemetry requests the server turned away, from the window's start through the
+  delivery read's settle after it, read from the `ingest-busy-reply-count` the server writes on its own
+  platform component every report window (0 in a window with none). A telemetry request that finds every
+  landing slot taken is answered busy at once, and the outpost keeps the batch in its spool and sends it
+  again, so the count is how much the outposts were told to hold back (#3302). The row gives the first and
+  last report's count, how many reports it read and the largest, then `transient` or `growing`. A pool
+  that keeps up answers busy only when a burst of outposts arrives together, so the count rises and falls.
+  It reads `growing` when it rose at every report and ended more than ten seconds of the fleet's batches
+  (and at least one batch an outpost) above where it began: the pool lands fewer batches than arrive, so
+  every lag and alarm behind it falls further behind for as long as it runs (#1896). This is the reading
+  that moves first: a saturated pool's lag reads only the samples that landed, which skipped the queue.
+  It needs three reports, and fewer reads `not measured` with the reason under the table.
 - **fleet view p50, p95**: the time of `GET /api/v1/views/fleet`, the whole-fleet view the console
   opens on, read through the API with a token the harness mints, spread evenly over the window so it
   is read while the lab collects, not while it idles. The reads are sequential, so these are one
@@ -351,9 +348,9 @@ carried one (the sample's push lane has pushed no log line).
   outpost row under its cause and never as `missing`; a batch the server Terms whole, on either lane,
   leaves a Term receipt and reads under its own cause. What is left cannot say why; the footer names
   the lane and what a hole on it can be. On the outpost lane it reads `shipped by the outpost, never landed:
-  undecodable at ingest, or lost between the stream and the store`; on the push lane, `published by
-  the server, never landed: undecodable at ingest, or dropped by the stream before it was read`. A
-  push the stream refused is not one: the pusher was answered `503` and still holds its items, so
+  undecodable at ingest, or sent but never landed`; on the push lane, `published by
+  the server, never landed: undecodable at ingest, or sent but never landed`. A
+  push the server refused is not one: the pusher was answered `503` and still holds its items, so
   the server took them back off its ledger.
 - **end to end** is each kind's loss over every hop the outpost lane carries it across,
   `1 - prod(1 - loss)`: a third lost at the outpost and nothing at ingest reads 0.3333 end to end, and in
@@ -377,20 +374,19 @@ carried one (the sample's push lane has pushed no log line).
   none skipped. The table is absent when the counts could not be read at all. The JSON carries the
   outposts that reported as `schedule_skips` and every outpost as `schedule_outposts`.
 - **unsettled** names a boot whose window's batches were not all known when `--settle-timeout`
-  ran out (no later batch said its publisher had cleared past them, or the stream had not answered
-  every batch published by then), with no ratio for it rather than a guess. An outpost boot reads `outpost <name>, boot <id>`;
+  ran out (no later batch said its publisher had cleared past them), with no ratio for it rather than a
+  guess. An outpost boot reads `outpost <name>, boot <id>`;
   the push lane's boot is the server process's, and reads `push lane, boot <id>`. The push lane
   settles on the next push, so a lab whose pushers stopped before the window ended, or whose
-  server restarted after it, reads its push lane unsettled. The stream has answered them when the
-  telemetry consumer's ack floor, gauged by the server each report window, reaches the stream's last
-  sequence as read after the last of those batches was published: everything at or below the floor
-  landed or was dropped at the delivery bound, so the read settles under steady load, with the
-  consumer never empty. A note under the table gives the floor and the last sequence it had not
-  reached, or which gauge was never read, when the stream was the cause. At the platform's 60s report
-  window the settle can take four windows, so `--settle-timeout` defaults to 5 minutes.
-  The settle polls the stream's gauges every 5 s but re-reads the receipts only when the ack floor has
-  moved, and the receipts read is bounded to the window by indexes, so a lab that cannot settle does
-  not load its database for the whole bound.
+  server restarted after it, reads its push lane unsettled. The ledger alone says a boot has settled
+  (#3302): an outpost holds one batch in flight and sends the next only after the server's reply, which
+  follows the commit, so a landed batch minted after the window whose `resolved` reaches past it proves
+  every batch of its boot from the window landed or was dropped. A landing still running on the server
+  belongs to a batch whose successor is not yet minted, so it holds its boot unsettled and the server
+  needs no gauge of it. The settle re-reads the receipts every 5 s until every boot has settled or the
+  bound runs out, and the read is bounded to the window by indexes, so a lab that cannot settle does not
+  load its database for the whole bound. A boot settles within one of its batch intervals of the window's
+  close, so the `--settle-timeout` of 5 minutes is spent only on a boot that stopped.
 
 - **unshipped** names an outpost boot that will never settle because its outpost started again while its spool
   still held batches: the spool is memory, so they went with the process. The boot is read as far as
@@ -508,9 +504,9 @@ baseline's. `omniglass lab measure --systems` pins the same way (`--sim-clock`, 
 a lab already running keeps the clock it started with.
 
 Each figure is in one of four classes. **Exact** figures must be 0 whatever the baseline holds: a lost
-request, a redelivery, a dropped sample, a lost telemetry item or a stream backlog that grows across
+request, a redelivery, a dropped sample, a lost telemetry item or busy replies that grow across
 the window is a bug, not a cost. **Ceiling** figures must stay at or under a stated ceiling on every
-run, on any host and whatever the baseline holds: the busiest ingest lane may spend at most 70 % of
+run, on any host and whatever the baseline holds: the busiest ingest lane (the landing pool, the one lane there is) may spend at most 70 % of
 the window landing batches, so it lands at least 1.4 times what arrives, and a batch that grows
 costlier cannot tip it into saturation unseen the way it tipped the 3,000 soak's one lane from 85 %
 busy (#1896). The 1,000 rung's busiest lane reads about 0.41 on the gate's host class, and a 3,000
@@ -554,8 +550,7 @@ fail    delivery_unsettled_boots        exact  0         1         1      -     
 pass    delivery_loss/ingest/metric     exact  0         0         0      -                   0
 ```
 
-`delivery_unsettled_boots` counts the boots no ratio was read from and names the first three, with the
-stream's backlog note when the stream was the cause. A run whose delivery read was not measured, or
+`delivery_unsettled_boots` counts the boots no ratio was read from and names the first three. A run whose delivery read was not measured, or
 read no kind carrying items, fails as `delivery_loss` with the reason: a fleet that delivered nothing in
 the window is not a fleet that lost nothing.
 
