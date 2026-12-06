@@ -295,6 +295,7 @@ func TestCalcRuleReservedAliasBackfill(t *testing.T) {
 	for _, later := range []string{
 		"migrations/20261118150100_calc_rule_alias_reserved_trend.sql",
 		"migrations/20261127011751_calc_rule_alias_reserved_expr118.sql",
+		"migrations/" + calcVarAliasFile,
 	} {
 		raw, err := db.FS.ReadFile(later)
 		if err != nil {
@@ -473,6 +474,75 @@ func TestKeyWrittenByCalcRule(t *testing.T) {
 	for _, p := range pts {
 		if p.Name == "busy-flag" && (p.WrittenBy == nil || p.WrittenBy.RuleID != busy.ID) {
 			t.Errorf("the list's busy-flag %+v, want written by busy", p)
+		}
+	}
+}
+
+// calcVarAliasFile reserves var, the cascaded variables a reduce reads (#3256).
+const calcVarAliasFile = "20261206013410_calc_rule_alias_reserved_var.sql"
+
+// TestCalcRuleVarAliasBackfill proves the var reservation's migration (#3256):
+// a reduce reads the owner's variables as var, so a rule of either tier whose
+// alias is var is disabled and reads back with a calc_error on that alias; a
+// rule with a fine alias is left alone; the backfill run again changes
+// nothing.
+func TestCalcRuleVarAliasBackfill(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	dsn := storagetest.NewDSN(t)
+	version, _, _ := strings.Cut(calcVarAliasFile, "_")
+	if err := migrate.RollbackBelow(dsn, version); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	conn := connectDSN(t, dsn)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`insert into metric_type (name, data_type) values ('va-in', 'float'), ('va-out-a', 'float'), ('va-out-b', 'float'), ('va-out-c', 'float')`)
+	for _, r := range []struct{ tier, name, alias, out string }{
+		{"component", "comp-var", "var", "va-out-a"}, {"system", "sys-var", "var", "va-out-b"}, {"component", "fine", "rtt", "va-out-c"},
+	} {
+		exec(`insert into `+r.tier+`_calc_rule (name, reduce, output_lane, output_metric_type_id, enabled)
+			values ($1, '{"expr": "max(`+r.alias+`)"}', 'metric', (select id from metric_type where name = $2), true)`, r.name, r.out)
+		exec(`insert into `+r.tier+`_calc_rule_input (rule_id, position, alias, lane, metric_type_id)
+			values ((select id from `+r.tier+`_calc_rule where name = $1), 0, $2, 'metric', (select id from metric_type where name = 'va-in'))`, r.name, r.alias)
+	}
+	if err := migrate.Run(dsn); err != nil {
+		t.Fatal(err)
+	}
+	enabled := func() string {
+		t.Helper()
+		return scalar(t, conn, `select string_agg(name || '=' || enabled::text, ',' order by name)
+			from (select name, enabled from component_calc_rule union all select name, enabled from system_calc_rule) r`)
+	}
+	const want = "comp-var=false,fine=true,sys-var=false"
+	if got := enabled(); got != want {
+		t.Fatalf("after the migration %s, want %s", got, want)
+	}
+	raw, err := db.FS.ReadFile("migrations/" + calcVarAliasFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	exec(strings.TrimPrefix(up, "-- migrate:up"))
+	if got := enabled(); got != want {
+		t.Fatalf("a second run %s, want %s", got, want)
+	}
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	for kind, name := range map[string]string{rules.OwnerComponent: "comp-var", rules.OwnerSystem: "sys-var"} {
+		got, err := gw.GetCalcRule(ctx, kind, name)
+		if err != nil || got.CalcError == nil || got.CalcError.Field != "inputs[0].alias" {
+			t.Errorf("%s reads %+v (%v), want a calc_error on its alias", name, got, err)
 		}
 	}
 }
