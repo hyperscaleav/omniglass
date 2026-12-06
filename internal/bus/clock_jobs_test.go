@@ -240,3 +240,20 @@ func TestWorklistNudgeRunsOnTheClockAndEndsWithIt(t *testing.T) {
 		t.Fatal("the listener outlived the server")
 	}
 }
+
+type discoveryCountStore struct {
+	fakeStore
+	passes atomic.Int64
+}
+
+func (d *discoveryCountStore) DiscoverSwitchPorts(context.Context, time.Time) (storage.DependencyDiscovery, error) {
+	d.passes.Add(1)
+	return storage.DependencyDiscovery{}, nil
+}
+
+// Switch port discovery opens and withdraws proposals in Postgres, so it is a
+// singleton: it runs on the clock, held by one server (#3268).
+func TestSwitchPortDiscoveryRunsOnTheClock(t *testing.T) {
+	st := &discoveryCountStore{}
+	runsOnTheClock(t, st, "switch-port-discovery", func() bool { return st.passes.Load() > 0 })
+}

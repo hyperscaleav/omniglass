@@ -113,6 +113,5 @@ The rules that alarm on the server itself, `rule-sweep-stalled` among them, are 
 ## Limits today
 
 - **A job the lease cut short runs again.** A lease can move mid-run, so a job on the clock is idempotent and a run cut short is not recorded as done; a nudge announced while the worklist forwarder's lease moves is lost, and costs that outpost only the wait until its scheduled pull.
-- **The switch port discovery pass still runs on every server.** It writes proposals only, and it has not moved onto the clock.
 - **No consumers on the bus for derivation, actions or persistence.** Ingest, rules and notifications run inline or on ticks, not as competing consumers on the bus. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **No backtest or reconcile.** A changed calc or event rule cannot be re-run over retained samples and diffed against its old output, and no loop compares declared values with observed ones and acts on drift. Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).

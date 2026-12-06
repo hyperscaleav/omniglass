@@ -109,7 +109,6 @@ type Server struct {
 	stopSweep       chan struct{}             // ends the settlement sweep
 	stopReconcile   context.CancelFunc        // ends the rule reconcile loop
 	stopInstanceEnd context.CancelFunc        // ends the table row expiry sweep (#2887)
-	stopDiscovery   context.CancelFunc        // ends the switch port discovery pass (#2875)
 	calcLastPass    atomic.Int64              // unix nanoseconds of the calc tick's last finished pass, zero before the first
 	stopCalc        context.CancelFunc        // ends the calc tick
 	stopPeerSweep   context.CancelFunc        // ends the peer sweep age timer (#1986)
@@ -322,7 +321,6 @@ func (s *Server) subscribe() error {
 	s.startSettlementSweep()
 	s.startPeerSweepAges()
 	s.startInstanceEnd()
-	s.startDiscovery()
 	s.startCalcTick()
 
 	// The metric table holds a partition for today and the next three days
@@ -369,7 +367,7 @@ func (s *Server) startClock() error {
 		return fmt.Errorf("bus: clock: %w", err)
 	}
 	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Lease: clockLease, Replicas: s.replicas})
-	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge} {
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge, s.startDiscovery} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
 		}
@@ -442,9 +440,6 @@ func (s *Server) Shutdown() {
 	// what it reads through.
 	if s.stopInstanceEnd != nil {
 		s.stopInstanceEnd()
-	}
-	if s.stopDiscovery != nil {
-		s.stopDiscovery()
 	}
 	if s.stopCalc != nil {
 		s.stopCalc()
@@ -874,33 +869,27 @@ const (
 	discoveryTimeout = 50 * time.Second
 )
 
-// startDiscovery runs the switch port discovery pass on a goroutine of its
-// own: once at start and every discoveryEvery after. A failed pass is logged
-// and the next retries it. The pass writes proposals only, never an edge.
-func (s *Server) startDiscovery() {
-	ctx, cancel := context.WithCancel(context.Background())
-	s.stopDiscovery = cancel
-	s.sweepDone.Add(1)
-	go func() {
-		defer s.sweepDone.Done()
-		t := time.NewTicker(discoveryEvery)
-		defer t.Stop()
-		for {
-			pass, done := context.WithTimeout(ctx, discoveryTimeout)
-			n, err := s.store.DiscoverSwitchPorts(pass, time.Now())
-			done()
-			if err != nil && ctx.Err() == nil {
-				slog.Warn("switch port discovery failed", "facility", "collection", "error", err.Error())
-			} else if n.Opened+n.Withdrawn > 0 {
-				slog.Info("switch port proposals", "facility", "collection", "switches", n.Switches, "opened", n.Opened, "withdrawn", n.Withdrawn)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
+// switchPortDiscoveryJob is the clock's name for the switch port discovery
+// pass.
+const switchPortDiscoveryJob = "switch-port-discovery"
+
+// startDiscovery puts the switch port discovery pass (#2875) on the clock
+// (ADR-0419, #3268): every discoveryEvery, on whichever server holds the
+// job's lease, since the pass opens and withdraws proposals in Postgres. A
+// failed pass is logged and the next one runs afresh; a pass run twice finds
+// the proposals the first one opened.
+func (s *Server) startDiscovery() error {
+	return s.clock.Register(clock.Job{Name: switchPortDiscoveryJob, Every: discoveryEvery, Run: func(ctx context.Context, _ clock.Fire) time.Duration {
+		pass, done := context.WithTimeout(ctx, discoveryTimeout)
+		n, err := s.store.DiscoverSwitchPorts(pass, time.Now())
+		done()
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("switch port discovery failed", "facility", "collection", "error", err.Error())
+		} else if n.Opened+n.Withdrawn > 0 {
+			slog.Info("switch port proposals", "facility", "collection", "switches", n.Switches, "opened", n.Opened, "withdrawn", n.Withdrawn)
 		}
-	}()
+		return 0
+	}})
 }
 
 // The calc tick (#996, ADR-0148): how often the server drains pending calc
