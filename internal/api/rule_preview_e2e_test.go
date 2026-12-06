@@ -75,8 +75,8 @@ func (p previewOut) unknown() int {
 
 // TestPreviewEventRuleAPI drives POST /event-rules:preview (#959): a
 // candidate rule's edges over the last 24h and the series it holds in force
-// now, judged within the caller's component read scope, sustains ignored
-// and said so, writing nothing. Gated by rule:read; a bad criterion is a 422
+// now, evaluated within the caller's component read scope, sustains not taken
+// (refused), writing nothing. Gated by rule:read; a bad criterion is a 422
 // at its position.
 func TestPreviewEventRuleAPI(t *testing.T) {
 	t.Parallel()
@@ -129,7 +129,11 @@ func TestPreviewEventRuleAPI(t *testing.T) {
 	placeViewer := setupScopedUser(t, ctx, dsn, "south-viewer", grantSpec{role: "viewer", scopeKind: "location", scopeID: loc.ID})
 	limited := setupLimitedUser(t, ctx, dsn)
 
-	body := map[string]any{"sample_key": "endpoint-reachable", "fire_criteria": map[string]any{"expr": `value == "down"`}, "fire_sustain": "15s"}
+	body := map[string]any{"sample_key": "endpoint-reachable", "fire_criteria": map[string]any{"expr": `value == "down"`}}
+	// A preview evaluates each sample alone, so its body takes no sustain: one
+	// is refused as any field the body does not take is (#3333).
+	c.do(viewer, http.MethodPost, "/event-rules:preview", map[string]any{"sample_key": "endpoint-reachable",
+		"fire_criteria": map[string]any{"expr": `value == "down"`}, "fire_sustain": "15s"}, http.StatusUnprocessableEntity)
 	preview := func(tok string, b map[string]any) previewOut {
 		t.Helper()
 		var out previewOut
