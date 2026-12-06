@@ -1692,35 +1692,6 @@ export type CalcOwnerStateBody = {
   window_start?: string;
 };
 
-export type CalcPreviewInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** A component rule: compute on this component, by name */
-  component?: string;
-  /**
-     * The keys the rule reads, each by a unique alias its reduce uses
-     * @minItems 1
-     * @maxItems 16
-     * @nullable
-     */
-  inputs: CalcInputBody[] | null;
-  /** A saved rule's name, to preview an edit of it (computed where its bindings reach, unless a point is given); absent for a new rule */
-  name?: string;
-  /**
-     * The property or metric the rule would write
-     * @minLength 1
-     */
-  output_key: string;
-  /** A component rule: compute on the components of this product, by name or uuid */
-  product?: string;
-  /** An expression over the inputs by alias */
-  reduce: CalcReduceBody;
-  /** A system rule: compute on the systems built to this standard, by name or uuid */
-  standard?: string;
-  /** A system rule: compute on this system, by name */
-  system?: string;
-};
-
 export type CalcPreviewOwnerBody = {
   /** The output key's current value on the owner; absent when it has none */
   current?: unknown;
@@ -1760,18 +1731,20 @@ export type CalcPreviewOwnerBody = {
 export type CalcPreviewOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The most owners one preview computes */
+  /** The most owners one preview judges */
   owner_cap: number;
   /**
-     * What the rule would do on each owner it selects that the caller may read, by owner id
+     * What the rule would do on each owner it selects that the caller may read, holders of a value first, then by name
      * @nullable
      */
   owners: CalcPreviewOwnerBody[] | null;
-  /** How many owners were computed */
+  /** How many owners were judged whole */
   owners_judged: number;
-  /** How many owners the rule selects that the caller may read */
+  /** How many owners the preview reaches that the caller may read */
   owners_total: number;
-  /** The cap stopped the preview short of every owner */
+  /** The saved rule previewed, by name; absent for a new rule */
+  rule?: string;
+  /** A cap stopped the preview short of every owner: owners_judged of owners_total were judged */
   truncated: boolean;
 };
 
@@ -2139,6 +2112,27 @@ export type CommandTypeBody = {
   value_map?: unknown;
   /** The param that carries the intended value (set-outlet's state): an issue opens that param's value on the target, and a body value beside it is a 422. A param params_schema declares and requires, other than instance_param, whose every value the target accepts (an enum each member of which the target's validation accepts, or a param typed as the target's data type when it has none). Needs a target; exclusive with intended_value */
   value_param?: string;
+};
+
+export type ComponentCalcPreviewInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Compute on this component, by name */
+  component?: string;
+  /**
+     * The keys the rule reads, each by a unique alias its reduce uses; required for a new rule
+     * @maxItems 16
+     * @nullable
+     */
+  inputs?: CalcInputBody[] | null;
+  /** A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule */
+  name?: string;
+  /** The property or metric the rule would write; required for a new rule */
+  output_key?: string;
+  /** Compute on the components of this product, by name or uuid */
+  product?: string;
+  /** An expression over the inputs by alias; required for a new rule */
+  reduce?: CalcReduceBody;
 };
 
 export type ComponentFaultBody = {
@@ -8502,92 +8496,82 @@ export const PreviewEdgeBodyKind = {
 export type PreviewEdgeBody = {
   /** The sample that moved it */
   at: string;
-  /** The component, by name */
-  component: string;
-  /** The component's uuid */
-  component_id: string;
   /** The sample instance (an endpoint) */
   instance?: string;
   /** Which edge */
   kind: PreviewEdgeBodyKind;
 };
 
-export type SelectorBody = {
-  /**
-     * Components whose type falls within one of these component types
-     * @nullable
-     */
-  component_types?: string[] | null;
-  /**
-     * These components, by name or id
-     * @nullable
-     */
-  components?: string[] | null;
-};
-
-export type PreviewEventRuleInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The criteria it clears on; absent, the negation of fire_criteria */
-  clear_criteria?: CriteriaInput;
-  /** Accepted and ignored, like fire_sustain */
-  clear_sustain?: string;
-  /** The criteria it fires on: {expr}, or the short form {op, value} */
-  fire_criteria: CriteriaInput;
-  /** Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone */
-  fire_sustain?: string;
-  /**
-     * The property or metric the candidate rule reads
-     * @minLength 1
-     */
-  sample_key: string;
-  /** The components the preview judges it on; absent or empty, every component. A rule's own reach is its bindings, never this */
-  selector?: SelectorBody;
-};
-
 export type PreviewSeriesBody = {
-  /** The component, by name */
-  component: string;
-  /** The component's uuid */
-  component_id: string;
-  /** The sample instance (an endpoint) */
+  /** The sample instance (an endpoint); absent for the component's own series */
   instance?: string;
   /** When the window's fire edge brought it into force; absent when it was in force before the window */
   since?: string;
 };
 
-export type PreviewEventRuleOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
+export type PreviewEventOwnerBody = {
   /**
-     * The edges it would have written over the window, in series and time order
+     * The edges it would have written on them over the last 24 hours, in series and time order
      * @nullable
      */
   edges: PreviewEdgeBody[] | null;
   /**
-     * The series the candidate would hold in force now
+     * Its series the candidate would hold in force now
      * @nullable
      */
-  in_force_now: PreviewSeriesBody[] | null;
-  /** The most window samples it reads, a whole series at a time */
-  row_cap: number;
-  /** How many of the selected series it judged whole */
-  series_judged: number;
-  /** How many series the candidate selects, on components the caller may read */
-  series_total: number;
+  in_force: PreviewSeriesBody[] | null;
+  /** Whether every series of the component was judged; false when a cap stopped the preview first */
+  judged: boolean;
+  /** The component, by name */
+  owner: string;
+  /** The component's uuid */
+  owner_id: string;
   /**
-     * The series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge, since whether it moved anything is not known
+     * Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge
      * @nullable
      */
   state_unknown: PreviewSeriesBody[] | null;
-  /** Always true: each sample is judged alone, so a sustain that would have held an edge back is not applied */
-  sustains_ignored: boolean;
-  /** The row cap stopped it before every series: series_judged of series_total were judged */
+};
+
+export type PreviewEventRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria */
+  clear_criteria?: CriteriaInput;
+  /** Accepted and ignored, like fire_sustain */
+  clear_sustain?: string;
+  /** Judge it on this component, by name */
+  component?: string;
+  /** The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule */
+  fire_criteria?: CriteriaInput;
+  /** Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone */
+  fire_sustain?: string;
+  /** A saved rule to preview, by name or uuid: judged where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule */
+  name?: string;
+  /** Judge it on the components of this product, by name or uuid */
+  product?: string;
+  /** The property or metric the candidate reads; required for a new rule */
+  sample_key?: string;
+};
+
+export type PreviewEventRuleOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The most owners one preview judges */
+  owner_cap: number;
+  /**
+     * The components holding a series of the key, by id, at most owner_cap of them
+     * @nullable
+     */
+  owners: PreviewEventOwnerBody[] | null;
+  /** How many owners were judged whole */
+  owners_judged: number;
+  /** How many owners the preview reaches that the caller may read */
+  owners_total: number;
+  /** The saved rule previewed, by name; absent for a new rule */
+  rule?: string;
+  /** A cap stopped the preview short of every owner: owners_judged of owners_total were judged */
   truncated: boolean;
-  /** How far back it judged, a Go duration */
-  window: string;
-  window_since: string;
-  window_until: string;
 };
 
 /**
@@ -8646,17 +8630,6 @@ export type PreviewNotificationTypeOutputBody = {
   transition: PreviewNotificationTypeOutputBodyTransition;
 };
 
-export type PreviewSystemEventRuleInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Draft clear criteria, previewed unsaved */
-  clear_criteria?: string;
-  /** Draft fire criteria, previewed unsaved in place of those in force on the system */
-  fire_criteria?: string;
-  /** The system to evaluate against, by name or dotted address; it must be built to a standard */
-  system: string;
-};
-
 /**
  * The member's current values of each key the rule reads by instance, by instance
  */
@@ -8704,20 +8677,55 @@ export type SystemEventRuleFillBody = {
   would: SystemEventRuleFillBodyWould;
 };
 
-export type PreviewSystemEventRuleOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** Whether a binding reaches the system; when none does, the rule's own fields are previewed there */
+export type PreviewSystemEventOwnerBody = {
+  /** Whether a binding of the saved rule reaches the system; when none does, the rule's own fields are previewed there */
   bound: boolean;
-  /** Why the criteria in force there do not compile against the system's standard */
+  /** Why the criteria in force there do not compile against the system's standard, or read a variable the caller may not read there */
   error?: string;
   /**
      * One per way the rule's read slots are filled: a multi-member slot gives one per member
      * @nullable
      */
   fills: SystemEventRuleFillBody[] | null;
-  rule: string;
-  system: string;
+  /** The system, by name */
+  owner: string;
+  /** The system's uuid */
+  owner_id: string;
+};
+
+export type PreviewSystemEventRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Draft clear criteria, {expr}, previewed unsaved */
+  clear_criteria?: ExprInput;
+  /** Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule */
+  fire_criteria?: ExprInput;
+  /** A saved rule to preview, by name: judged where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule */
+  name?: string;
+  /** Judge it on the systems built to this standard, by name or uuid */
+  standard?: string;
+  /** Judge it on this system, by name or dotted address; it must be built to a standard */
+  system?: string;
+};
+
+export type PreviewSystemEventRuleOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The most owners one preview judges */
+  owner_cap: number;
+  /**
+     * The systems judged, by name, at most owner_cap of them
+     * @nullable
+     */
+  owners: PreviewSystemEventOwnerBody[] | null;
+  /** How many owners were judged whole */
+  owners_judged: number;
+  /** How many owners the preview reaches that the caller may read */
+  owners_total: number;
+  /** The saved rule previewed, by name; absent for a new rule */
+  rule?: string;
+  /** A cap stopped the preview short of every owner: owners_judged of owners_total were judged */
+  truncated: boolean;
 };
 
 export type PropertyBucketBody = {
@@ -10289,6 +10297,27 @@ export type SystemBindingsViewOutputBody = {
   bind_points: string[] | null;
   /** @nullable */
   bindings: SystemBindingViewRow[] | null;
+};
+
+export type SystemCalcPreviewInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The keys the rule reads, each by a unique alias its reduce uses; required for a new rule
+     * @maxItems 16
+     * @nullable
+     */
+  inputs?: CalcInputBody[] | null;
+  /** A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule */
+  name?: string;
+  /** The property or metric the rule would write; required for a new rule */
+  output_key?: string;
+  /** An expression over the inputs by alias; required for a new rule */
+  reduce?: CalcReduceBody;
+  /** Compute on the systems built to this standard, by name or uuid */
+  standard?: string;
+  /** Compute on this system, by name */
+  system?: string;
 };
 
 export type SystemEventBody = {
@@ -14923,17 +14952,17 @@ export const getPreviewCalcRuleUrl = () => {
 }
 
 /**
- * Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
+ * Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
  * @summary Preview a calc rule
  */
-export const previewCalcRule = async (calcPreviewInputBody: NonReadonly<CalcPreviewInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewCalcRuleResponse> => {
+export const previewCalcRule = async (componentCalcPreviewInputBody: NonReadonly<ComponentCalcPreviewInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewCalcRuleResponse> => {
 
   return ogFetch<previewCalcRuleResponse>(getPreviewCalcRuleUrl(),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(calcPreviewInputBody)
+    body: JSON.stringify(componentCalcPreviewInputBody)
   }
 );}
 
@@ -19427,7 +19456,7 @@ export const getPreviewEventRuleUrl = () => {
 }
 
 /**
- * Judges a candidate rule (sample key, selector, criteria) without writing anything, as the ingest would have with no sustains (the answer says they are ignored): over each series it selects on components the caller may read, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing). Answers the edges it would have written and the series it would hold in force now. Its reads are index probes per series, capped at row_cap window samples taken a whole series at a time: series_judged of series_total, and truncated when the cap stopped it. A selector naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.
+ * Judges a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is judged at the point given (product, component), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are judged, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.
  * @summary Preview an event rule
  */
 export const previewEventRule = async (previewEventRuleInputBody: NonReadonly<PreviewEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewEventRuleResponse> => {
@@ -26687,17 +26716,17 @@ export const getPreviewSystemCalcRuleUrl = () => {
 }
 
 /**
- * Computes a candidate system calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each system the caller may read that it would compute on: those a standard or system given in the body reaches, else those a saved rule's bindings reach (name), else every system. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
+ * Computes a candidate system calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each system the caller may read that it would compute on: those a standard or system given in the body reaches, else those a saved rule's bindings reach (name), else every system; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
  * @summary Preview a system calc rule
  */
-export const previewSystemCalcRule = async (calcPreviewInputBody: NonReadonly<CalcPreviewInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemCalcRuleResponse> => {
+export const previewSystemCalcRule = async (systemCalcPreviewInputBody: NonReadonly<SystemCalcPreviewInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemCalcRuleResponse> => {
 
   return ogFetch<previewSystemCalcRuleResponse>(getPreviewSystemCalcRuleUrl(),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(calcPreviewInputBody)
+    body: JSON.stringify(systemCalcPreviewInputBody)
   }
 );}
 
@@ -27139,24 +27168,21 @@ export type previewSystemEventRuleResponseError = (previewSystemEventRuleRespons
 
 export type previewSystemEventRuleResponse = (previewSystemEventRuleResponseSuccess | previewSystemEventRuleResponseError)
 
-export const getPreviewSystemEventRuleUrl = (namespace: string,
-    name: string,) => {
+export const getPreviewSystemEventRuleUrl = () => {
 
 
 
 
-  return `/system-event-rules/${namespace}/${name}:preview`
+  return `/system-event-rules:preview`
 }
 
 /**
- * Evaluates the rule against a system as it reads now, writing nothing: the rule as the bindings reaching the system make it (its own fields when none does), or unsaved draft criteria in its place, compiled against the system's standard. For each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and built to a standard (else a 422); a member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by rule:read.
- * @summary Preview a system event rule against a system
+ * Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is judged at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are judged, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.
+ * @summary Preview a system event rule
  */
-export const previewSystemEventRule = async (namespace: string,
-    name: string,
-    previewSystemEventRuleInputBody: NonReadonly<PreviewSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemEventRuleResponse> => {
+export const previewSystemEventRule = async (previewSystemEventRuleInputBody: NonReadonly<PreviewSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemEventRuleResponse> => {
 
-  return ogFetch<previewSystemEventRuleResponse>(getPreviewSystemEventRuleUrl(namespace,name),
+  return ogFetch<previewSystemEventRuleResponse>(getPreviewSystemEventRuleUrl(),
   {
     ...options,
     method: 'POST',

@@ -1230,7 +1230,7 @@ type Gateway interface {
 	CreateSystemEventRule(ctx context.Context, actorID string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)
 	UpdateSystemEventRule(ctx context.Context, actorID, ref string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)
 	DeleteSystemEventRule(ctx context.Context, actorID, ref string, action scope.Set) error
-	PreviewSystemEventRule(ctx context.Context, ref, systemName string, draft *SystemEventRuleDraft, read, compRead, varRead scope.Set) (*SystemEventRulePreview, error)
+	PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePreviewSpec, read, compRead, varRead scope.Set) (*SystemEventRulePreviewSet, error)
 	// System event rule bindings: read and action are the caller's system
 	// scopes, compRead its component read (an overriding criteria on a
 	// system binding reads the members); a standard binding takes an

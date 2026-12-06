@@ -756,15 +756,40 @@ func markRuleSystemsDue(ctx context.Context, q txQuerier, ruleID string) error {
 
 // --- preview -----------------------------------------------------------------
 
-// SystemEventRulePreview is what one rule reads on a system now and what it
-// would do: one fill per member of a multi-member slot.
+// SystemEventRulePreview is what one rule reads on one system now and what
+// it would do there: one fill per member of a multi-member slot.
 type SystemEventRulePreview struct {
-	Rule string
-	// Bound is whether a binding reaches the system; when none does, the
-	// preview evaluates the rule's own fields there.
+	SystemID, System string
+	// Bound is whether a binding of the saved rule reaches the system; when
+	// none does, the preview evaluates the rule's own fields there.
 	Bound bool
 	Error string
 	Fills []SystemEventRuleFill
+}
+
+// SystemEventRulePreviewSpec is a preview's rule and where it is judged
+// (#3329), as every rule kind's preview chooses: at the point given (a
+// standard's systems or one system), else where the saved rule Name is
+// bound, else on every system built to a standard.
+type SystemEventRulePreviewSpec struct {
+	// Name is the saved rule the preview edits, "" for a new rule.
+	Name string
+	// Standard and System are the point, by name or uuid (a system by name
+	// or dotted address within the read scope); at most one.
+	Standard, System string
+	// FireCriteria and ClearCriteria are draft criteria, previewed in place
+	// of those in force; a new rule must give fire criteria.
+	FireCriteria, ClearCriteria *string
+}
+
+// SystemEventRulePreviewSet is a preview over every system it judges, by
+// name: at most OwnerCap of OwnersTotal (Truncated past it).
+type SystemEventRulePreviewSet struct {
+	Rule                      string
+	Owners                    []SystemEventRulePreview
+	OwnersJudged, OwnersTotal int
+	OwnerCap                  int
+	Truncated                 bool
 }
 
 // SystemEventRuleFill is one fill's reading: each read slot's member (named
@@ -794,58 +819,136 @@ type SystemEventRuleSlotReading struct {
 	Instances     map[string]map[string]string
 }
 
-// SystemEventRuleDraft is unsaved criteria a preview evaluates in place of
-// those in force; a nil field keeps what is in force.
-type SystemEventRuleDraft struct {
-	FireCriteria  *string
-	ClearCriteria *string
+// PreviewSystemEventRule evaluates a rule against the systems it reaches as
+// they read now, writing nothing (#3329): the saved rule as the bindings
+// reaching each system make it (its own fields where none does), or a new
+// rule, with the draft's criteria in place of those in force. The draft
+// compiles alone against the catalog first (ErrSystemEventRuleInvalid, with
+// its position); against a system's standard it may still not compile
+// there, which that system's Error says. Systems resolve in read (a system
+// point out of scope is ErrSystemNotFound, one built to no standard
+// ErrSystemNotConforming); members are named only within compRead; criteria
+// reading variables evaluate only on a system varRead covers (its Error says
+// so on another).
+func (p *PG) PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePreviewSpec, read, compRead, varRead scope.Set) (*SystemEventRulePreviewSet, error) {
+	var r *SystemEventRule
+	if spec.Name != "" {
+		var err error
+		if r, err = getSystemEventRule(ctx, p.pool, spec.Name, false); err != nil {
+			return nil, err
+		}
+	} else {
+		if spec.FireCriteria == nil || *spec.FireCriteria == "" {
+			return nil, invalidSystemRule("a new rule's preview needs fire criteria")
+		}
+		r = &SystemEventRule{}
+	}
+	draft := spec.FireCriteria != nil || spec.ClearCriteria != nil
+	if draft {
+		fire, clear := r.FireCriteria, r.ClearCriteria
+		if spec.FireCriteria != nil {
+			fire = *spec.FireCriteria
+		}
+		if spec.ClearCriteria != nil {
+			clear = *spec.ClearCriteria
+		}
+		if _, err := compileSystemRuleAlone(ctx, p.pool, fire, clear); err != nil {
+			return nil, err
+		}
+	}
+	systems, err := previewSystems(ctx, p.pool, r.ID, spec, read)
+	if err != nil {
+		return nil, err
+	}
+	set := &SystemEventRulePreviewSet{Rule: r.Name, Owners: []SystemEventRulePreview{}, OwnersTotal: len(systems), OwnerCap: rulePreviewOwnerCap}
+	for i, sys := range systems {
+		if i >= rulePreviewOwnerCap {
+			set.Truncated = true
+			break
+		}
+		pv, err := p.previewOnSystem(ctx, r, sys.id, sys.name, sys.standardID, spec, compRead, varRead)
+		if err != nil {
+			return nil, err
+		}
+		set.Owners = append(set.Owners, *pv)
+		set.OwnersJudged++
+	}
+	return set, nil
 }
 
-// PreviewSystemEventRule evaluates a rule against a system as it reads now,
-// writing nothing: the rule as the bindings reaching the system make it (its
-// own fields when none does), with draft's criteria in place of those when
-// given, compiled against the system's standard. The system resolves in read
-// (system:read; out of scope ErrSystemNotFound) and must be built to a
-// standard (ErrSystemNotConforming); its members are named only within
-// compRead, and criteria reading variables need varRead over it
-// (ErrCriteriaVariableForbidden). A draft that does not compile is
-// ErrSystemEventRuleInvalid.
-func (p *PG) PreviewSystemEventRule(ctx context.Context, ref, systemName string, draft *SystemEventRuleDraft, read, compRead, varRead scope.Set) (*SystemEventRulePreview, error) {
-	r, err := getSystemEventRule(ctx, p.pool, ref, false)
+type previewSystem struct{ id, name, standardID string }
+
+// previewSystems is the systems a preview judges, by name, in read: the point
+// given, else those the saved rule ruleID is bound to, else every system
+// built to a standard.
+func previewSystems(ctx context.Context, q querier, ruleID string, spec SystemEventRulePreviewSpec, read scope.Set) ([]previewSystem, error) {
+	pred, arg := "s.standard_id is not null and $1::bool", any(true)
+	switch {
+	case spec.Standard != "" && spec.System != "":
+		return nil, invalidSystemRule("a preview judges at one point at most: a standard or a system")
+	case spec.System != "":
+		sys, err := scopedByNameInScope(ctx, q, systemConfig, spec.System, "system", read)
+		if err != nil {
+			return nil, err
+		}
+		if sys.StandardID == nil {
+			return nil, ErrSystemNotConforming
+		}
+		pred, arg = "s.id = $1::uuid", sys.ID
+	case spec.Standard != "":
+		id, _, err := standardRef(ctx, q, spec.Standard)
+		if err != nil {
+			return nil, invalidSystemRule("standard %q does not exist", spec.Standard)
+		}
+		pred, arg = "s.standard_id = $1::uuid", id
+	case ruleID != "":
+		pred, arg = `s.standard_id is not null and exists (select 1 from system_event_rule_binding b where b.rule_id = $1::uuid
+			and (b.system_id = s.id or b.standard_id = s.standard_id))`, ruleID
+	}
+	f := newReadFilter(systemTable, read, 2)
+	rows, err := q.Query(ctx, f.With+` select s.id::text, s.name, s.standard_id::text from system s
+		where `+pred+` and `+f.Pred("s.id")+` order by s.name, s.id`, append([]any{arg}, f.Args...)...)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("storage: systems a preview judges: %w", err)
 	}
-	sys, err := scopedByNameInScope(ctx, p.pool, systemConfig, systemName, "system", read)
-	if err != nil {
-		return nil, err
+	defer rows.Close()
+	var out []previewSystem
+	for rows.Next() {
+		var s previewSystem
+		if err := rows.Scan(&s.id, &s.name, &s.standardID); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
 	}
-	if sys.StandardID == nil {
-		return nil, ErrSystemNotConforming
+	return out, rows.Err()
+}
+
+// previewOnSystem is one system's reading of the preview's rule.
+func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sysName, standardID string, draft SystemEventRulePreviewSpec,
+	compRead, varRead scope.Set) (*SystemEventRulePreview, error) {
+	pv := &SystemEventRulePreview{SystemID: sysID, System: sysName, Fills: []SystemEventRuleFill{}}
+	e := *r
+	if r.ID != "" {
+		reaching, err := systemBindingsReaching(ctx, p.pool, sysID, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		e, _ = effectiveSystemRule(*r, levelsOf(reaching[r.ID]))
+		pv.Bound = len(reaching[r.ID]) > 0
 	}
-	reaching, err := systemBindingsReaching(ctx, p.pool, sys.ID, r.ID)
-	if err != nil {
-		return nil, err
-	}
-	e, _ := effectiveSystemRule(*r, levelsOf(reaching[r.ID]))
-	pv := &SystemEventRulePreview{Rule: r.Name, Bound: len(reaching[r.ID]) > 0, Fills: []SystemEventRuleFill{}}
 	fire, clear := e.FireCriteria, e.ClearCriteria
-	if draft != nil {
-		if draft.FireCriteria != nil {
-			fire = *draft.FireCriteria
-		}
-		if draft.ClearCriteria != nil {
-			clear = *draft.ClearCriteria
-		}
+	if draft.FireCriteria != nil {
+		fire = *draft.FireCriteria
 	}
-	spec, err := standardEnvSpec(ctx, p.pool, *sys.StandardID)
+	if draft.ClearCriteria != nil {
+		clear = *draft.ClearCriteria
+	}
+	spec, err := standardEnvSpec(ctx, p.pool, standardID)
 	if err != nil {
 		return nil, err
 	}
 	j, err := rules.CompileStandard(spec, fire, clear)
 	if err != nil {
-		if draft != nil {
-			return nil, criteriaRefusal(ErrSystemEventRuleInvalid, err)
-		}
 		pv.Error = err.Error()
 		return pv, nil
 	}
@@ -853,14 +956,18 @@ func (p *PG) PreviewSystemEventRule(ctx context.Context, ref, systemName string,
 	// them on the system: the outcome would read their values back (#3255).
 	var vars map[string]float64
 	if len(j.Variables()) > 0 {
-		if err := requireVariableRead(ctx, p.pool, true, varRead, systemTable, sys.ID); err != nil {
+		if err := requireVariableRead(ctx, p.pool, true, varRead, systemTable, sysID); err != nil {
+			if errors.Is(err, ErrCriteriaVariableForbidden) {
+				pv.Error = "the criteria read a variable outside your variable read here"
+				return pv, nil
+			}
 			return nil, err
 		}
-		if vars, err = ownerVariables(ctx, p.pool, "", sys.ID); err != nil {
+		if vars, err = ownerVariables(ctx, p.pool, "", sysID); err != nil {
 			return nil, err
 		}
 	}
-	slots, err := p.systemRuleSlots(ctx, p.pool, sys.ID)
+	slots, err := p.systemRuleSlots(ctx, p.pool, sysID)
 	if err != nil {
 		return nil, err
 	}

@@ -321,9 +321,11 @@ says so in `criteria_error`; a compile warning (`value == 21.5` on a measured nu
 budget, holds the rule for that sample, logged once per rule version; the sample still lands
 ([ADR-0146](/developer/architecture/decisions/adr-0146/)).
 
-**Preview** (`POST /event-rules:preview`, gated `rule:read`, #959) judges a candidate over the last 24
-hours of its key's samples on the components the caller may read, with no sustains, and writes
-nothing. It caps its reads, flagging `truncated` when it hits the cap. What it answers, and why it
+**Preview** (`POST /event-rules:preview`, gated `rule:read`, #959) judges a saved rule or a candidate over
+the last 24 hours of its key's samples, with no sustains, and writes nothing: at a product or component
+given, else where the saved rule is bound, else on every component, within the caller's read. It answers
+one row per component, as every rule kind's preview does, and caps its reads, flagging `truncated` when
+it hits a cap. What it answers, and why it
 refuses a trend's criteria, is on [rules](/admin-guide/automation/rules/#write-a-rule).
 
 ### Reading a rule

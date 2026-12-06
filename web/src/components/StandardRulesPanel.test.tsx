@@ -47,7 +47,12 @@ function stub(preview: Record<string, unknown> = {}) {
     const path = decodeURIComponent(new URL(req.url).pathname);
     calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
     const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { "Content-Type": "application/json" } });
-    if (path.endsWith(":preview")) return json(preview[path.split("/").at(-1)!.replace(":preview", "")] ?? { fills: [] });
+    // The preview every rule kind takes (#3329): the rule by name in the body,
+    // answered with one row per system.
+    if (path.endsWith(":preview")) {
+      const name = (JSON.parse(text) as { name: string }).name;
+      return json({ owners_judged: 1, owners_total: 1, owner_cap: 200, truncated: false, owners: [{ owner: "hq.boardroom", owner_id: "s1", fills: [], ...(preview[name] as object ?? {}) }] });
+    }
     if (req.method === "DELETE") return new Response(null, { status: 204 });
     // Each rule's binding to the standard.
     if (req.method === "GET" && path.endsWith("/bindings")) {
@@ -146,16 +151,16 @@ describe("a standard's rules (#3211)", () => {
 
   it("previews the rules against a chosen conforming system: the members, the values read, and what each would do", async () => {
     stub({
-      "no-picture": { rule: "no-picture", system: "hq.boardroom", bound: true, fills: [
+      "no-picture": { bound: true, fills: [
         { applies: true, would: "fire", slots: [{ slot: "display", component: "proj-1", values: { power: "on" }, instances: { "input-signal": { hdmi1: "false" } } }] },
         { applies: false, would: "hold", missing: "slot source has no member", slots: [{ slot: "source" }] },
       ] },
-      "routing-mismatch": { rule: "routing-mismatch", system: "hq.boardroom", bound: true, error: "slot switcher is not declared", fills: [] },
+      "routing-mismatch": { bound: true, error: "slot switcher is not declared", fills: [] },
     });
     mount();
     await pickInPicker(screen.getByLabelText("Preview against system"), "Boardroom");
-    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/system-event-rules/local/no-picture:preview"))).toBe(true));
-    expect(calls.find((c) => c.path.endsWith(":preview"))!.body).toEqual({ system: "hq.boardroom" });
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith("/system-event-rules:preview"))).toBe(true));
+    expect(calls.find((c) => c.path.endsWith(":preview"))!.body).toEqual({ name: "no-picture", system: "hq.boardroom" });
     const out = await screen.findByTestId("rule-preview");
     const bindings = await within(out).findAllByTestId("rule-fill");
     expect(bindings[0]).toHaveTextContent("display: proj-1");

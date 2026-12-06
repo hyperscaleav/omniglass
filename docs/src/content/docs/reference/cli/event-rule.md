@@ -190,21 +190,23 @@ Preview an event rule
 omniglass event-rule preview [flags]
 ```
 
-Judges a candidate rule (sample key, selector, criteria) without writing anything, as the ingest would have with no sustains (the answer says they are ignored): over each series it selects on components the caller may read, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing). Answers the edges it would have written and the series it would hold in force now. Its reads are index probes per series, capped at row_cap window samples taken a whole series at a time: series_judged of series_total, and truncated when the cap stopped it. A selector naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.
+Judges a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is judged at the point given (product, component), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are judged, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--clear-criteria` | string | (none) | The criteria it clears on; absent, the negation of fire_criteria |
+| `--clear-criteria` | string | (none) | The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria |
 | `--clear-sustain` | string | (none) | Accepted and ignored, like fire_sustain |
-| `--fire-criteria` | string | (none) | The criteria it fires on: {expr}, or the short form {op, value} |
+| `--component` | string | (none) | Judge it on this component, by name |
+| `--fire-criteria` | string | (none) | The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule |
 | `--fire-sustain` | string | (none) | Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone |
-| `--sample-key` | string | (none) | The property or metric the candidate rule reads |
-| `--selector` | string | (none) | The components the preview judges it on; absent or empty, every component. A rule's own reach is its bindings, never this |
+| `--name` | string | (none) | A saved rule to preview, by name or uuid: judged where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule |
+| `--product` | string | (none) | Judge it on the components of this product, by name or uuid |
+| `--sample-key` | string | (none) | The property or metric the candidate reads; required for a new rule |
 
 Example:
 
 ```sh
-omniglass event-rule preview --fire-criteria <json> --sample-key sample_key
+omniglass event-rule preview
 ```
 
 ### `omniglass event-rule rename`

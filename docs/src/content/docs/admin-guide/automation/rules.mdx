@@ -197,12 +197,13 @@ sits.
   once when it clears (after the clear sustain). `rule-fired` and `rule-cleared` are
   the generic pair; a pair the catalog already models (`call-started` / `call-ended`) says what
   happened instead.
-- **Preview on component types** and **Preview on components**: the components the preview judges the
-  draft on. A type includes every type beneath it; leave both empty to preview every component.
-  Components are found by typing too, and each option shows where the component sits (its location
-  and system), since a fleet repeats labels: forty panels can all be `Display 1`. These are not saved:
-  a rule applies where it is [bound](#bind-a-rule).
-- **Instance**: shown when the preview is on exactly one component that has several values of the key
+- **Preview at**: where the preview judges the draft, a **product** (every component built from it) or
+  one **component**, the same points a rule binds at. Left empty, a saved rule previews where it is
+  bound and a new one on every component you can read. Components are found by typing, and each
+  option shows where the component sits (its location and system), since a fleet repeats labels:
+  forty panels can all be `Display 1`. It is not saved: a rule applies where it is
+  [bound](#bind-a-rule).
+- **Instance**: shown when the preview is at one component that has several values of the key
   it reads (an outlet, a port: one row of a table its endpoint reads), listing them with the missing
   ones marked. **Every instance** judges each one on its own; naming one stores the criteria wrapped
   in it, `instance == "3" && (value == "off")`, the shape the outlet migration wrote for the rules
@@ -217,9 +218,10 @@ yet; when it is [bound](#bind-a-rule), it judges the newest sample of every seri
 once, so criteria that already hold start their sustain then rather than waiting for the next change.
 
 **Preview**, at the foot of the drawer, runs the draft against the last day of its key's samples on
-the components you can read, without saving or writing anything. It opens with a sentence in the
-words you entered: *In the last 24h, Temperature above 40 °C would have fired 3 times on 2 of 40
-series (Display 1, Display 7) and cleared twice. Right now 1 series (Display 7) would be in force.*
+the components it reaches that you can read, without saving or writing anything. It opens with a
+sentence in the words you entered: *In the last 24h, Temperature above 40 °C would have fired 3 times
+on 2 series across 40 components (Display 1, Display 7) and cleared twice. Right now 1 series (Display
+7) would be in force.*
 Under it, where it would be firing (**in force now**) and the **edges** it would have written, fire and
 clear, newest last. Every series is named by its component and the metric, linked to the component,
 with where it sits.
@@ -229,8 +231,16 @@ least** or **Clears after at least**) it says so beside the sentence, in your wo
 hold for at least 30s before firing. The preview cannot apply that...*), and the counts read as the
 most the rule would have done: a reading that passed within the sustain still shows as a firing. A
 series with nothing deciding in the week before the window started unknown, and the panel names those;
-on a fleet with more samples than the preview's cap it judges whole series up to it and says how many
-of how many.
+on a fleet past the preview's caps (200 components, and a bound on the samples it reads) it judges
+whole components up to them and says how many of how many.
+
+Every rule kind previews the same way ([calc rules](/admin-guide/automation/calc-rules/) and a
+standard's [system event rules](/admin-guide/catalog/standards/) too): `POST /<catalog>:preview` takes a
+saved rule by `name` (any field the body gives standing in for its own) or a new one, and a point of
+its tier (`product` or `component`, `standard` or `system`); with no point a saved rule is judged where
+it is bound and a new one on every owner. The answer is one row per owner judged, by `owner` and
+`owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and `truncated`; an event rule's row
+holds its `in_force`, `edges` and `state_unknown` series.
 
 A preview refuses a [trend rule](#write-a-trend-rule)'s criteria (those that read `window` or `age`):
 it judges each sample alone, so it could only ever answer that a trend never fires.
@@ -250,7 +260,7 @@ the expression itself, an unfinished line pointed at, the fix, a preview of the 
 ### Alarm on this
 
 Each value on a component's **Telemetry** tab offers **Alarm on this** in its row's menu (with `rule:create`).
-It opens **New rule** with **Reads** and **Preview on components** already filled in, so only the
+It opens **New rule** with **Reads** and **Preview at** already filled in, so only the
 condition is left to write, and with **Applies to** set to **This component**: saving creates the rule
 and [binds](#bind-a-rule) it there in the same step. **Every** with the component's product binds it to
 the product instead, and **Bind later** saves it bound nowhere; each choice is offered only where the

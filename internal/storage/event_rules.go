@@ -15,16 +15,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
-// EventRuleSelector picks the components a rule preview judges: those whose
-// component type falls within one of ComponentTypes (by name), and those
-// listed in Components (by id once stored); both empty is every component. No
-// rule has one: a rule applies where it is bound (EventRuleBinding, #3252;
-// CalcRuleBinding, #3256).
-type EventRuleSelector struct {
-	ComponentTypes []string `json:"component_types,omitempty"`
-	Components     []string `json:"components,omitempty"`
-}
-
 // EventRule is the authored config that records what happened and raises
 // alarms (#918, #819, #948): it reads one sample key on its lane, fires when
 // FireCriteria holds for FireSustain, clears when ClearCriteria (or, when

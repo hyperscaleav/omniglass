@@ -59,30 +59,35 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 	conn.Close(f.ctx)
 	author := userWithGrants(t, f.ctx, f.dsn, "rule-author-blind", []grant{{role: "rule-author", scopeKind: "system", scopeID: sys.ID}})
 
+	type fill struct {
+		Applies bool   `json:"applies"`
+		Would   string `json:"would"`
+		Missing string `json:"missing"`
+		Error   string `json:"error"`
+		Slots   []struct {
+			Component string            `json:"component"`
+			Values    map[string]string `json:"values"`
+		} `json:"slots"`
+	}
 	type preview struct {
-		Fills []struct {
-			Applies bool   `json:"applies"`
-			Would   string `json:"would"`
-			Missing string `json:"missing"`
-			Error   string `json:"error"`
-			Slots   []struct {
-				Component string            `json:"component"`
-				Values    map[string]string `json:"values"`
-			} `json:"slots"`
-		} `json:"fills"`
+		Fills []fill
 	}
 	ask := func(tok string) preview {
 		t.Helper()
-		var p preview
-		raw := f.c.do(tok, http.MethodPost, "/system-event-rules/local/oracle-rule:preview", map[string]any{
-			"system": "oracle-room", "fire_criteria": `slot.projection["signal-state"] == "absent"`}, http.StatusOK)
+		var p struct {
+			Owners []struct {
+				Fills []fill `json:"fills"`
+			} `json:"owners"`
+		}
+		raw := f.c.do(tok, http.MethodPost, "/system-event-rules:preview", map[string]any{"name": "oracle-rule",
+			"system": "oracle-room", "fire_criteria": map[string]any{"expr": `slot.projection["signal-state"] == "absent"`}}, http.StatusOK)
 		if err := json.Unmarshal(raw, &p); err != nil {
 			t.Fatal(err)
 		}
-		if len(p.Fills) != 1 {
-			t.Fatalf("preview = %s, want one fill", raw)
+		if len(p.Owners) != 1 || len(p.Owners[0].Fills) != 1 {
+			t.Fatalf("preview = %s, want one system with one fill", raw)
 		}
-		return p
+		return preview{Fills: p.Owners[0].Fills}
 	}
 	if b := ask(f.owner).Fills[0]; !b.Applies || b.Would != "fire" {
 		t.Fatalf("the owner's preview = %+v, want the real outcome, fire", b)

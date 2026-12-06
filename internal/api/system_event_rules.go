@@ -139,11 +139,12 @@ type listSystemEventRulesOutput struct {
 }
 
 type previewSystemEventRuleInput struct {
-	Name string `path:"name" doc:"The rule's name" example:"no-picture-main-display"`
 	Body struct {
-		System        string  `json:"system" doc:"The system to evaluate against, by name or dotted address; it must be built to a standard"`
-		FireCriteria  *string `json:"fire_criteria,omitempty" doc:"Draft fire criteria, previewed unsaved in place of those in force on the system"`
-		ClearCriteria *string `json:"clear_criteria,omitempty" doc:"Draft clear criteria, previewed unsaved"`
+		Name          string     `json:"name,omitempty" required:"false" doc:"A saved rule to preview, by name: judged where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule"`
+		Standard      string     `json:"standard,omitempty" required:"false" doc:"Judge it on the systems built to this standard, by name or uuid"`
+		System        string     `json:"system,omitempty" required:"false" doc:"Judge it on this system, by name or dotted address; it must be built to a standard"`
+		FireCriteria  *exprInput `json:"fire_criteria,omitempty" required:"false" doc:"Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule"`
+		ClearCriteria *exprInput `json:"clear_criteria,omitempty" required:"false" doc:"Draft clear criteria, {expr}, previewed unsaved"`
 	}
 }
 
@@ -165,13 +166,18 @@ type systemEventRuleFillBody struct {
 	Error   string                           `json:"error,omitempty"`
 }
 
+type previewSystemEventOwnerBody struct {
+	Owner   string                    `json:"owner" doc:"The system, by name"`
+	OwnerID string                    `json:"owner_id" doc:"The system's uuid"`
+	Bound   bool                      `json:"bound" doc:"Whether a binding of the saved rule reaches the system; when none does, the rule's own fields are previewed there"`
+	Error   string                    `json:"error,omitempty" doc:"Why the criteria in force there do not compile against the system's standard, or read a variable the caller may not read there"`
+	Fills   []systemEventRuleFillBody `json:"fills" doc:"One per way the rule's read slots are filled: a multi-member slot gives one per member"`
+}
+
 type previewSystemEventRuleOutput struct {
 	Body struct {
-		Rule   string                    `json:"rule"`
-		System string                    `json:"system"`
-		Bound  bool                      `json:"bound" doc:"Whether a binding reaches the system; when none does, the rule's own fields are previewed there"`
-		Error  string                    `json:"error,omitempty" doc:"Why the criteria in force there do not compile against the system's standard"`
-		Fills  []systemEventRuleFillBody `json:"fills" doc:"One per way the rule's read slots are filled: a multi-member slot gives one per member"`
+		PreviewEnvelope
+		Owners []previewSystemEventOwnerBody `json:"owners" doc:"The systems judged, by name, at most owner_cap of them"`
 	}
 }
 
@@ -283,30 +289,39 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "preview-system-event-rule",
+		Extensions:  mcpExposed(),
 		Method:      http.MethodPost,
-		Path:        "/system-event-rules/{namespace}/{name}:preview",
-		Summary:     "Preview a system event rule against a system",
-		Description: "Evaluates the rule against a system as it reads now, writing nothing: the rule as the bindings reaching the system make it (its own fields when none does), or unsaved draft criteria in its place, compiled against the system's standard. For each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. The system must be in the caller's system:read (else a 404) and built to a standard (else a 422); a member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. A draft that does not compile is a 422 naming the field, line and column. Gated by rule:read.",
+		Path:        "/system-event-rules:preview",
+		Summary:     "Preview a system event rule",
+		Description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is judged at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are judged, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *previewSystemEventRuleInput) (*previewSystemEventRuleOutput, error) {
-		var draft *storage.SystemEventRuleDraft
-		if in.Body.FireCriteria != nil || in.Body.ClearCriteria != nil {
-			draft = &storage.SystemEventRuleDraft{FireCriteria: in.Body.FireCriteria, ClearCriteria: in.Body.ClearCriteria}
+		b := in.Body
+		spec := storage.SystemEventRulePreviewSpec{Name: b.Name, Standard: b.Standard, System: b.System}
+		if b.FireCriteria != nil {
+			spec.FireCriteria = &b.FireCriteria.Expr
 		}
-		pv, err := gw.PreviewSystemEventRule(ctx, in.Name, in.Body.System, draft, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"),
+		if b.ClearCriteria != nil {
+			spec.ClearCriteria = &b.ClearCriteria.Expr
+		}
+		set, err := gw.PreviewSystemEventRule(ctx, spec, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"),
 			a.scopeFor(ctx, "variable", "read"))
 		if err != nil {
 			return nil, mapSystemEventRuleErr(err)
 		}
 		out := &previewSystemEventRuleOutput{}
-		out.Body.Rule, out.Body.System, out.Body.Bound, out.Body.Error = pv.Rule, in.Body.System, pv.Bound, pv.Error
-		out.Body.Fills = []systemEventRuleFillBody{}
-		for _, b := range pv.Fills {
-			fb := systemEventRuleFillBody{Applies: b.Applies, Missing: b.Missing, Would: b.Would, Error: b.Error, Slots: []systemEventRuleSlotReadingBody{}}
-			for _, s := range b.Slots {
-				fb.Slots = append(fb.Slots, systemEventRuleSlotReadingBody{Slot: s.Slot, Component: s.Component, ComponentID: s.ComponentID,
-					ExpectedInput: s.ExpectedInput, RouteInstance: s.RouteInstance, Values: s.Values, Instances: s.Instances})
+		out.Body.Rule, out.Body.OwnersJudged, out.Body.OwnersTotal, out.Body.OwnerCap, out.Body.Truncated = set.Rule, set.OwnersJudged, set.OwnersTotal, set.OwnerCap, set.Truncated
+		out.Body.Owners = make([]previewSystemEventOwnerBody, 0, len(set.Owners))
+		for _, pv := range set.Owners {
+			ob := previewSystemEventOwnerBody{Owner: pv.System, OwnerID: pv.SystemID, Bound: pv.Bound, Error: pv.Error, Fills: []systemEventRuleFillBody{}}
+			for _, fl := range pv.Fills {
+				fb := systemEventRuleFillBody{Applies: fl.Applies, Missing: fl.Missing, Would: fl.Would, Error: fl.Error, Slots: []systemEventRuleSlotReadingBody{}}
+				for _, sl := range fl.Slots {
+					fb.Slots = append(fb.Slots, systemEventRuleSlotReadingBody{Slot: sl.Slot, Component: sl.Component, ComponentID: sl.ComponentID,
+						ExpectedInput: sl.ExpectedInput, RouteInstance: sl.RouteInstance, Values: sl.Values, Instances: sl.Instances})
+				}
+				ob.Fills = append(ob.Fills, fb)
 			}
-			out.Body.Fills = append(out.Body.Fills, fb)
+			out.Body.Owners = append(out.Body.Owners, ob)
 		}
 		return out, nil
 	})

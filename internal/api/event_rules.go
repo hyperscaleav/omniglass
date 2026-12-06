@@ -30,11 +30,6 @@ type criteriaInput struct {
 	Value any    `json:"value,omitempty" required:"false" doc:"The short form's threshold: text for a property, a number for a metric"`
 }
 
-type selectorBody struct {
-	ComponentTypes []string `json:"component_types,omitempty" required:"false" doc:"Components whose type falls within one of these component types"`
-	Components     []string `json:"components,omitempty" required:"false" doc:"These components, by name or id"`
-}
-
 type eventRuleBody struct {
 	ID               string              `json:"id" doc:"The rule's uuid, the stable form of name"`
 	Name             string              `json:"name"`

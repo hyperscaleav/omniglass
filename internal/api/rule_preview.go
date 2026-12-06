@@ -10,45 +10,65 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
+// One preview for every rule kind (#3329): POST /<catalog>:preview takes a
+// rule (a saved one by name, edited by any fields the body gives, or a new
+// one the body spells) and where to judge it: at the point given (a product
+// or a component for a component rule, a standard or a system for a system
+// rule), else where the saved rule's bindings reach, else on every owner of
+// the kind. It answers one owner row per component or system judged, by the
+// owner's name and uuid, under one envelope: how many owners were judged of
+// how many, the cap and whether it bit. A row's other fields are what the
+// kind's evaluation says: an event rule's edges and firings, a calc rule's
+// value.
+
+// PreviewEnvelope is the part of every kind's preview answer that is the
+// same: the rule and the owner counts. Exported so Huma lists an embedded
+// copy's fields in the schema.
+type PreviewEnvelope struct {
+	Rule         string `json:"rule,omitempty" doc:"The saved rule previewed, by name; absent for a new rule"`
+	OwnersJudged int    `json:"owners_judged" doc:"How many owners were judged whole"`
+	OwnersTotal  int    `json:"owners_total" doc:"How many owners the preview reaches that the caller may read"`
+	OwnerCap     int    `json:"owner_cap" doc:"The most owners one preview judges"`
+	Truncated    bool   `json:"truncated" doc:"A cap stopped the preview short of every owner: owners_judged of owners_total were judged"`
+}
+
 type previewEventRuleInput struct {
 	Body struct {
-		SampleKey     string         `json:"sample_key" minLength:"1" doc:"The property or metric the candidate rule reads"`
-		Selector      *selectorBody  `json:"selector,omitempty" required:"false" doc:"The components the preview judges it on; absent or empty, every component. A rule's own reach is its bindings, never this"`
-		FireCriteria  criteriaInput  `json:"fire_criteria" doc:"The criteria it fires on: {expr}, or the short form {op, value}"`
-		ClearCriteria *criteriaInput `json:"clear_criteria,omitempty" required:"false" doc:"The criteria it clears on; absent, the negation of fire_criteria"`
+		Name          string         `json:"name,omitempty" required:"false" doc:"A saved rule to preview, by name or uuid: judged where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule"`
+		Product       string         `json:"product,omitempty" required:"false" doc:"Judge it on the components of this product, by name or uuid"`
+		Component     string         `json:"component,omitempty" required:"false" doc:"Judge it on this component, by name"`
+		SampleKey     string         `json:"sample_key,omitempty" required:"false" doc:"The property or metric the candidate reads; required for a new rule"`
+		FireCriteria  *criteriaInput `json:"fire_criteria,omitempty" required:"false" doc:"The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule"`
+		ClearCriteria *criteriaInput `json:"clear_criteria,omitempty" required:"false" doc:"The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria"`
 		FireSustain   string         `json:"fire_sustain,omitempty" required:"false" doc:"Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone"`
 		ClearSustain  string         `json:"clear_sustain,omitempty" required:"false" doc:"Accepted and ignored, like fire_sustain"`
 	}
 }
 
 type previewSeriesBody struct {
-	Component   string     `json:"component" doc:"The component, by name"`
-	ComponentID string     `json:"component_id" doc:"The component's uuid"`
-	Instance    string     `json:"instance,omitempty" doc:"The sample instance (an endpoint)"`
-	Since       *time.Time `json:"since,omitempty" required:"false" doc:"When the window's fire edge brought it into force; absent when it was in force before the window"`
+	Instance string     `json:"instance,omitempty" doc:"The sample instance (an endpoint); absent for the component's own series"`
+	Since    *time.Time `json:"since,omitempty" required:"false" doc:"When the window's fire edge brought it into force; absent when it was in force before the window"`
 }
 
 type previewEdgeBody struct {
-	Component   string    `json:"component" doc:"The component, by name"`
-	ComponentID string    `json:"component_id" doc:"The component's uuid"`
-	Instance    string    `json:"instance,omitempty" doc:"The sample instance (an endpoint)"`
-	At          time.Time `json:"at" doc:"The sample that moved it"`
-	Kind        string    `json:"kind" enum:"fire,clear" doc:"Which edge"`
+	Instance string    `json:"instance,omitempty" doc:"The sample instance (an endpoint)"`
+	At       time.Time `json:"at" doc:"The sample that moved it"`
+	Kind     string    `json:"kind" enum:"fire,clear" doc:"Which edge"`
+}
+
+type previewEventOwnerBody struct {
+	Owner        string              `json:"owner" doc:"The component, by name"`
+	OwnerID      string              `json:"owner_id" doc:"The component's uuid"`
+	Judged       bool                `json:"judged" doc:"Whether every series of the component was judged; false when a cap stopped the preview first"`
+	InForce      []previewSeriesBody `json:"in_force" doc:"Its series the candidate would hold in force now"`
+	Edges        []previewEdgeBody   `json:"edges" doc:"The edges it would have written on them over the last 24 hours, in series and time order"`
+	StateUnknown []previewSeriesBody `json:"state_unknown" doc:"Its series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge"`
 }
 
 type previewEventRuleOutput struct {
 	Body struct {
-		InForceNow      []previewSeriesBody `json:"in_force_now" doc:"The series the candidate would hold in force now"`
-		Edges           []previewEdgeBody   `json:"edges" doc:"The edges it would have written over the window, in series and time order"`
-		Window          string              `json:"window" doc:"How far back it judged, a Go duration"`
-		WindowSince     time.Time           `json:"window_since"`
-		WindowUntil     time.Time           `json:"window_until"`
-		StateUnknown    []previewSeriesBody `json:"state_unknown" doc:"The series with no sample that fires or clears in the 7 days before the window: their first such sample in the window set their state without an edge, since whether it moved anything is not known"`
-		RowCap          int                 `json:"row_cap" doc:"The most window samples it reads, a whole series at a time"`
-		SeriesJudged    int                 `json:"series_judged" doc:"How many of the selected series it judged whole"`
-		SeriesTotal     int                 `json:"series_total" doc:"How many series the candidate selects, on components the caller may read"`
-		Truncated       bool                `json:"truncated" doc:"The row cap stopped it before every series: series_judged of series_total were judged"`
-		SustainsIgnored bool                `json:"sustains_ignored" doc:"Always true: each sample is judged alone, so a sustain that would have held an edge back is not applied"`
+		PreviewEnvelope
+		Owners []previewEventOwnerBody `json:"owners" doc:"The components holding a series of the key, by id, at most owner_cap of them"`
 	}
 }
 
@@ -59,16 +79,31 @@ func registerEventRulePreviewRoute(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPost,
 		Path:        "/event-rules:preview",
 		Summary:     "Preview an event rule",
-		Description: "Judges a candidate rule (sample key, selector, criteria) without writing anything, as the ingest would have with no sustains (the answer says they are ignored): over each series it selects on components the caller may read, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing). Answers the edges it would have written and the series it would hold in force now. Its reads are index probes per series, capped at row_cap window samples taken a whole series at a time: series_judged of series_total, and truncated when the cap stopped it. A selector naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.",
+		Description: "Judges a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is judged at the point given (product, component), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are judged, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *previewEventRuleInput) (*previewEventRuleOutput, error) {
 		b := in.Body
-		fire, err := fromCriteriaBody(b.FireCriteria)
-		if err != nil {
-			return nil, err
+		spec := storage.RulePreviewSpec{SampleKey: b.SampleKey, Product: b.Product, Component: b.Component, VariableRead: a.scopeFor(ctx, "variable", "read")}
+		out := &previewEventRuleOutput{}
+		if b.Name != "" {
+			saved, err := gw.GetEventRule(ctx, b.Name, a.scopeFor(ctx, "component", "read"))
+			if err != nil {
+				return nil, mapEventRuleErr(err)
+			}
+			out.Body.Rule, spec.RuleID = saved.Name, saved.ID
+			spec.Fire, spec.Clear = saved.FireCriteria, saved.ClearCriteria
+			if spec.SampleKey == "" {
+				spec.SampleKey = saved.SampleKey
+			}
 		}
-		spec := storage.RulePreviewSpec{SampleKey: b.SampleKey, Fire: fire, VariableRead: a.scopeFor(ctx, "variable", "read")}
-		if b.Selector != nil {
-			spec.Selector = storage.EventRuleSelector{ComponentTypes: b.Selector.ComponentTypes, Components: b.Selector.Components}
+		if spec.SampleKey == "" || (b.Name == "" && b.FireCriteria == nil) {
+			return nil, huma.Error422UnprocessableEntity("a new rule's preview needs a sample_key and fire_criteria")
+		}
+		if b.FireCriteria != nil {
+			fire, err := fromCriteriaBody(*b.FireCriteria)
+			if err != nil {
+				return nil, err
+			}
+			spec.Fire = fire
 		}
 		if b.ClearCriteria != nil {
 			c, err := fromCriteriaBody(*b.ClearCriteria)
@@ -81,22 +116,35 @@ func registerEventRulePreviewRoute(api huma.API, a *authenticator, gw storage.Ga
 		if err != nil {
 			return nil, mapEventRuleErr(err)
 		}
-		out := &previewEventRuleOutput{}
-		o := &out.Body
-		o.Window, o.WindowSince, o.WindowUntil = p.Window.String(), p.Since, p.Until
-		o.RowCap, o.Truncated, o.SustainsIgnored = p.RowCap, p.Truncated, p.SustainsIgnored
-		o.SeriesJudged, o.SeriesTotal = p.SeriesJudged, p.SeriesTotal
-		o.StateUnknown = make([]previewSeriesBody, 0, len(p.StateUnknown))
+		out.Body.OwnersJudged, out.Body.OwnersTotal, out.Body.OwnerCap, out.Body.Truncated = p.OwnersJudged, p.OwnersTotal, p.OwnerCap, p.Truncated
+		out.Body.Owners = make([]previewEventOwnerBody, 0, len(p.Owners))
+		at := map[string]int{}
+		for i, o := range p.Owners {
+			at[o.ComponentID] = i
+			out.Body.Owners = append(out.Body.Owners, previewEventOwnerBody{Owner: o.ComponentName, OwnerID: o.ComponentID, Judged: o.Judged,
+				InForce: []previewSeriesBody{}, Edges: []previewEdgeBody{}, StateUnknown: []previewSeriesBody{}})
+		}
+		row := func(id string) *previewEventOwnerBody {
+			i, ok := at[id]
+			if !ok {
+				return nil
+			}
+			return &out.Body.Owners[i]
+		}
 		for _, s := range p.StateUnknown {
-			o.StateUnknown = append(o.StateUnknown, previewSeriesBody{Component: s.ComponentName, ComponentID: s.ComponentID, Instance: s.Instance})
+			if r := row(s.ComponentID); r != nil {
+				r.StateUnknown = append(r.StateUnknown, previewSeriesBody{Instance: s.Instance})
+			}
 		}
-		o.InForceNow = make([]previewSeriesBody, 0, len(p.InForce))
 		for _, s := range p.InForce {
-			o.InForceNow = append(o.InForceNow, previewSeriesBody{Component: s.ComponentName, ComponentID: s.ComponentID, Instance: s.Instance, Since: s.Since})
+			if r := row(s.ComponentID); r != nil {
+				r.InForce = append(r.InForce, previewSeriesBody{Instance: s.Instance, Since: s.Since})
+			}
 		}
-		o.Edges = make([]previewEdgeBody, 0, len(p.Edges))
 		for _, e := range p.Edges {
-			o.Edges = append(o.Edges, previewEdgeBody{Component: e.ComponentName, ComponentID: e.ComponentID, Instance: e.Instance, At: e.At, Kind: e.Kind})
+			if r := row(e.ComponentID); r != nil {
+				r.Edges = append(r.Edges, previewEdgeBody{Instance: e.Instance, At: e.At, Kind: e.Kind})
+			}
 		}
 		return out, nil
 	})

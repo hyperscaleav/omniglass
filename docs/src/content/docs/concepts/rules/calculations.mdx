@@ -493,8 +493,9 @@ whether the owner is pending. It lists failing owners first, then pending, then 
 for, then those holding a value, at most `limit` (100 by default, up to 1,000), with the `total`. It is
 fenced to the owners the caller may read, and a member the caller may not read is counted, never named.
 
-A **preview**, `POST /calc-rules:preview` (`/system-calc-rules:preview`), computes a candidate now on up to 200 owners the caller may
-read, with the reduce the tick runs, in a read-only transaction: the value it would write, the current
+A **preview**, `POST /calc-rules:preview` (`/system-calc-rules:preview`), computes a saved rule by `name` or a candidate now on up to
+200 owners the caller may read (at the tier's point given, a product or component, a standard or system, else where the saved
+rule is bound, else every owner, as every rule kind's preview chooses), with the reduce the tick runs, in a read-only transaction: the value it would write, the current
 output and whether they differ, and what was missing. A candidate is checked as a save would be, so a
 rule that could not be saved is refused before it is. On a system with a member the caller may not read,
 an expression that could expose **one member's value** (`members[1].value.t`) is withheld, while one that

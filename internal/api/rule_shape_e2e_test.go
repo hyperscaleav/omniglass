@@ -1,7 +1,10 @@
 package api_test
 
 import (
+	"time"
+
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"net/http"
 	"testing"
 
@@ -85,4 +88,95 @@ func TestEventRuleKindsSpeakOneShape(t *testing.T) {
 	if len(eff.Rules) != 1 || eff.Rules[0].FireCriteria["expr"] == nil || eff.Rules[0].FireSustain != "1m30s" {
 		t.Errorf("the standard's effective rules read %+v, want {expr} criteria and duration sustains", eff.Rules)
 	}
+}
+
+// One preview across the four kinds (#3329): each previews a saved rule by
+// name where its bindings reach, or at a point given, and answers one
+// envelope (owners judged of total, the cap, truncated) with a row per owner
+// by name and uuid. Each rule is bound to one owner; a second owner of the
+// same product or standard is reached only by naming it.
+func TestEveryRuleKindPreviewsAtAPointOrItsBindings(t *testing.T) {
+	t.Parallel()
+	f := newStaffingFixture(t)
+	c, owner, gw := f.c, f.owner, f.gw
+	all := scope.Set{All: true}
+	std := "pp-std"
+	if err := gw.UpsertStandard(f.ctx, storage.Standard{Name: std}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", std, storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+		t.Fatal(err)
+	}
+	calcProduct(t, c, owner, "pp-dev", []string{"builtin/room-temperature"}, nil)
+	for _, m := range []string{"pp-comp-out", "pp-sys-out"} {
+		c.do(owner, http.MethodPost, "/metric-types", map[string]any{"name": m, "data_type": "float"}, http.StatusCreated)
+	}
+	product := "pp-dev"
+	for _, n := range []string{"pp-c1", "pp-c2"} {
+		comp, err := gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: n, ProductName: &product}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := gw.InsertMetricSamples(f.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: comp.ID,
+			Key: "room-temperature", Value: 40, TS: time.Now()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range []string{"pp-s1", "pp-s2"} {
+		if _, err := gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: n, StandardID: &std}, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.do(owner, http.MethodPost, "/event-rules", map[string]any{"name": "pp-ce", "sample_key": "room-temperature",
+		"fire_criteria": map[string]any{"expr": "value > 30"}, "fire_event_type": "rule-fired"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/system-event-rules", map[string]any{"name": "pp-se", "fire_criteria": map[string]any{"expr": `slot.sensor["signal-state"] == "absent"`},
+		"fire_event_type": "rule-fired"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/calc-rules", map[string]any{"name": "pp-cc", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
+		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "pp-comp-out"}, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/system-calc-rules", map[string]any{"name": "pp-sc", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
+		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "pp-sys-out"}, http.StatusCreated)
+
+	kinds := []struct{ route, rule, narrow, bound, other string }{
+		{"/event-rules", "pp-ce", "component", "pp-c1", "pp-c2"},
+		{"/system-event-rules", "pp-se", "system", "pp-s1", "pp-s2"},
+		{"/calc-rules", "pp-cc", "component", "pp-c1", "pp-c2"},
+		{"/system-calc-rules", "pp-sc", "system", "pp-s1", "pp-s2"},
+	}
+	type answer struct {
+		Rule         string `json:"rule"`
+		OwnersJudged *int   `json:"owners_judged"`
+		OwnersTotal  *int   `json:"owners_total"`
+		OwnerCap     *int   `json:"owner_cap"`
+		Truncated    *bool  `json:"truncated"`
+		Owners       []struct {
+			Owner   string `json:"owner"`
+			OwnerID string `json:"owner_id"`
+		} `json:"owners"`
+	}
+	ask := func(route string, body map[string]any) answer {
+		t.Helper()
+		var a answer
+		if err := json.Unmarshal(c.do(owner, http.MethodPost, route+":preview", body, http.StatusOK), &a); err != nil {
+			t.Fatal(err)
+		}
+		if a.OwnersJudged == nil || a.OwnersTotal == nil || a.OwnerCap == nil || a.Truncated == nil {
+			t.Fatalf("%s:preview answers without the envelope: %+v", route, a)
+		}
+		return a
+	}
+	for _, k := range kinds {
+		c.do(owner, http.MethodPost, k.route+"/local/"+k.rule+"/bindings", map[string]any{k.narrow: k.bound}, http.StatusCreated)
+		got := ask(k.route, map[string]any{"name": k.rule})
+		if got.Rule != k.rule || len(got.Owners) != 1 || got.Owners[0].Owner != k.bound || got.Owners[0].OwnerID == "" {
+			t.Errorf("%s: by its bindings the preview reads %+v, want %s alone", k.route, got, k.bound)
+		}
+		got = ask(k.route, map[string]any{"name": k.rule, k.narrow: k.other})
+		if len(got.Owners) != 1 || got.Owners[0].Owner != k.other {
+			t.Errorf("%s: at %s the preview reads %+v", k.route, k.other, got)
+		}
+	}
+	// The component event preview no longer takes a selector of types and
+	// components: its body names a point, as every kind's does.
+	c.do(owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "pp-ce", "selector": map[string]any{"components": []string{"pp-c2"}}},
+		http.StatusUnprocessableEntity)
 }

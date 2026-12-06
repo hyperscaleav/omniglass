@@ -1,6 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
-import type { CalcInputBody, CalcInputReadBody, CalcOwnerStateBody, CalcPreviewInputBody, CalcPreviewOutputBody, CalcPreviewOwnerBody, CalcReduceBody, CalcRuleBody, CreateCalcRuleInputBody, UpdateCalcRuleInputBody } from "../api/api.gen";
+import type { CalcInputBody, CalcInputReadBody, CalcOwnerStateBody, ComponentCalcPreviewInputBody, SystemCalcPreviewInputBody, CalcPreviewOutputBody, CalcPreviewOwnerBody, CalcReduceBody, CalcRuleBody, CreateCalcRuleInputBody, UpdateCalcRuleInputBody } from "../api/api.gen";
 import { drawerHref } from "./drawer_address";
 import { entityNameError } from "./names";
 import { CALC_ALIAS_MAX, CALC_RESERVED_NAMES } from "./calc_names.gen";
@@ -32,7 +32,8 @@ export type CalcRule = Lists<CalcRuleBody, "inputs"> & { owner_kind: OwnerKind }
 export type CalcReduce = CalcReduceBody;
 export type CalcOwnerState = Lists<CalcOwnerStateBody, "missing" | "skipped" | "stale"> & { owner_kind: OwnerKind };
 export type CalcRuleState = { owners: CalcOwnerState[]; total: number; pending_depth: number };
-export type CalcPreviewInput = CalcPreviewInputBody;
+// A preview body on either tier: the candidate and the tier's points (#3329).
+export type CalcPreviewInput = ComponentCalcPreviewInputBody & SystemCalcPreviewInputBody;
 export type CalcPreviewOwner = Lists<CalcPreviewOwnerBody, "missing" | "skipped" | "stale"> & { owner_kind: OwnerKind };
 export type CalcPreview = Omit<CalcPreviewOutputBody, "owners"> & { owners: CalcPreviewOwner[] };
 export type CreateCalcRule = CreateCalcRuleInputBody;

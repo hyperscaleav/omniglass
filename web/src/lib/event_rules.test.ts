@@ -245,7 +245,7 @@ describe("the bodies a draft sends", () => {
     });
     // What the draft previews on is not the rule's: a rule applies where it
     // is bound (#3252), so it never rides an edit.
-    expect(updateBody({ ...draftFromRule(hot), componentTypes: ["display"] }, hot)).toEqual({});
+    expect(updateBody({ ...draftFromRule(hot), previewAt: { kind: "product", id: "p1" } }, hot)).toEqual({});
     // A custom clear rides when it changed, and its value is typed by lane.
     expect(updateBody({ ...draftFromRule(reach), clearValue: "degraded" }, reach)).toEqual({
       clear_criteria: { op: "eq", value: "degraded" },
@@ -312,11 +312,11 @@ describe("writing criteria as an expression", () => {
     expect(createBody({ ...d, name: "x" }).fire_criteria).toEqual({ expr: "value > 40 && instance != \"aux\"" });
   });
 
-  it("previews the draft as a candidate rule: key, selector and criteria, as sent", () => {
-    const d = { ...draftFromRule(hot), fireExpr: "value > 41", componentTypes: ["display"] };
-    expect(previewBody(d)).toEqual({
-      sample_key: "temperature-c", selector: { component_types: ["display"], components: [] },
-      fire_criteria: { expr: "value > 41" }, clear_criteria: undefined,
+  it("previews the draft at its point, or the saved rule where it is bound, as every kind's preview asks (#3329)", () => {
+    const d = { ...draftFromRule(hot), fireExpr: "value > 41", previewAt: { kind: "product" as const, id: "p-1" } };
+    expect(previewBody(d)).toEqual({ product: "p-1", sample_key: "temperature-c", fire_criteria: { expr: "value > 41" }, clear_criteria: undefined });
+    expect(previewBody({ ...d, previewAt: null }, undefined, "too-hot")).toEqual({
+      name: "too-hot", sample_key: "temperature-c", fire_criteria: { expr: "value > 41" }, clear_criteria: undefined,
     });
   });
 });

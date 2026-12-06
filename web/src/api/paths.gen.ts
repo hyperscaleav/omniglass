@@ -3036,11 +3036,11 @@ export interface paths {
       error: og.updateSystemEventRuleBindingResponseError["data"];
     };
   };
-  "/system-event-rules/{namespace}/{name}:preview": {
+  "/system-event-rules:preview": {
     post: {
-      path: { "namespace": string; "name": string };
+      path: never;
       query: never;
-      body: NonNullable<Parameters<typeof og.previewSystemEventRule>[2]>;
+      body: NonNullable<Parameters<typeof og.previewSystemEventRule>[0]>;
       bodyRequired: true;
       data: og.previewSystemEventRuleResponseSuccess["data"];
       error: og.previewSystemEventRuleResponseError["data"];

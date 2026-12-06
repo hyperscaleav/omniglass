@@ -2,10 +2,7 @@ import { describe, it, expect } from "vitest";
 import { previewWords, seriesLabel, windowWords } from "./rule_preview";
 import type { RulePreview } from "./expressions";
 
-const base: RulePreview = {
-  in_force_now: [], edges: [], state_unknown: [], window: "24h0m0s", window_since: "2026-11-22T00:00:00Z", window_until: "2026-11-23T00:00:00Z",
-  row_cap: 5000, series_judged: 4, series_total: 4, truncated: false, sustains_ignored: true,
-};
+const base: RulePreview = { in_force_now: [], edges: [], state_unknown: [], owners_judged: 4, owners_total: 4, owner_cap: 200, truncated: false };
 const ctx = { reads: "Temperature", condition: "Temperature above 40 °C" };
 const edge = (component: string, kind: "fire" | "clear", at: string, instance = "") => ({ component, component_id: component, instance, at, kind });
 
@@ -28,15 +25,15 @@ describe("previewWords", () => {
   it("says what it would have done: how often it fired and cleared, and where", () => {
     const r = { ...base, edges: [edge("Display 1", "fire", "2026-11-22T10:00:00Z"), edge("Display 1", "clear", "2026-11-22T11:00:00Z"), edge("Display 7", "fire", "2026-11-22T12:00:00Z")], in_force_now: [{ component: "Display 7", component_id: "Display 7", instance: "" }] };
     const w = previewWords(r, ctx);
-    expect(w.sentence).toBe("In the last 24h, Temperature above 40 °C would have fired 2 times on 2 of 4 series (Display 1, Display 7) and cleared once. Right now 1 series (Display 7) would be in force.");
+    expect(w.sentence).toBe("In the last 24h, Temperature above 40 °C would have fired 2 times on 2 series across 4 components (Display 1, Display 7) and cleared once. Right now 1 series (Display 7) would be in force.");
   });
 
   it("says plainly when nothing would have happened", () => {
-    expect(previewWords(base, ctx).sentence).toBe("In the last 24h, no sample met Temperature above 40 °C across the 4 series it watches, so it would not have fired.");
+    expect(previewWords(base, ctx).sentence).toBe("In the last 24h, no sample met Temperature above 40 °C on the 4 components it watches, so it would not have fired.");
   });
 
-  it("says it selects nothing when no series matches", () => {
-    expect(previewWords({ ...base, series_judged: 0, series_total: 0 }, ctx).sentence).toBe("It watches no series of Temperature, so there is nothing to judge it against.");
+  it("says it reaches nothing when no component holds the key", () => {
+    expect(previewWords({ ...base, owners_judged: 0, owners_total: 0 }, ctx).sentence).toBe("No component it reaches holds Temperature, so there is nothing to judge it against.");
   });
 
   it("says a series already in force before the window, with no edge", () => {
@@ -56,10 +53,10 @@ describe("previewWords", () => {
     expect(previewWords(base, { ...ctx, fireSustain: "0s" }).sustain).toBeNull();
   });
 
-  it("notes series that started unknown and a row cap that cut the judgement short", () => {
-    const r = { ...base, state_unknown: [{ component: "Display 2", component_id: "d2", instance: "" }], truncated: true, series_judged: 2, series_total: 4 };
+  it("notes series that started unknown and a cap that cut the judgement short", () => {
+    const r = { ...base, state_unknown: [{ component: "Display 2", component_id: "d2", instance: "" }], truncated: true, owners_judged: 2, owners_total: 4 };
     const w = previewWords(r, ctx);
     expect(w.unknown).toBe("1 series (Display 2) had no sample in the week before the window, so its first reading set its state and counted no firing.");
-    expect(w.cap).toBe("Judged 2 of 4 series: the rest would pass the 5,000-sample cap.");
+    expect(w.cap).toBe("Judged 2 of 4 components: the rest are past the preview's cap of 200 components or the samples it reads.");
   });
 });

@@ -313,10 +313,12 @@ at `high`. Two templates that ship the same rule share one catalog rule bound to
 rule of that name differs (its wording names the slot differently) gets its own, named for the standard
 that first wrote it (`classroom-no-picture-projection`).
 
-**Preview before you bind.** `omniglass system-event-rule preview <rule> --system <room>` (or the
-standard's Rules panel) evaluates the rule against one system built to a standard as it reads now, as
-the bindings reaching the room make it (its own fields when none does), or draft criteria in its place,
-writing nothing: what each slot's member reports and whether the rule would fire, clear or hold. A
+**Preview before you bind.** `omniglass system-event-rule preview --name <rule> --system <room>` (or the
+standard's Rules panel, or the rule's blade on the **System event rules** page) evaluates the rule as the
+systems read now, writing nothing: at the system or standard given, else on the systems its bindings
+reach, each as the bindings reaching it make the rule (its own fields when none does), or with draft
+criteria in their place: what each slot's member reports and whether the rule would fire, clear or
+hold. The answer is one row per system, as every rule kind's preview answers. A
 member you may not read is not named, nothing it reports is shown, and a fill holding one is not
 evaluated for you, so a draft cannot read it back.
 

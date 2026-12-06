@@ -44,6 +44,9 @@ export function windowWords(w: string | undefined): string {
   return w ? sustainWords(w) || w : "the window";
 }
 
+// PREVIEW_WINDOW is how far back the server judges: the last day.
+export const PREVIEW_WINDOW = "24h";
+
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const times = (n: number) => (n === 1 ? "once" : `${n} times`);
 const key = (s: Series) => `${s.component}\u0000${s.instance ?? ""}`;
@@ -54,24 +57,24 @@ const names = (list: Series[], max = 3) => {
 };
 
 export function previewWords(r: RulePreview, c: PreviewContext): PreviewWords {
-  const win = windowWords(r.window);
+  const win = PREVIEW_WINDOW;
   const edges = r.edges ?? [];
   const fires = edges.filter((e) => e.kind === "fire");
   const clears = edges.filter((e) => e.kind === "clear");
   const inForce = r.in_force_now ?? [];
   const unknown = r.state_unknown ?? [];
   let sentence: string;
-  if (r.series_total === 0) {
-    sentence = `It watches no series of ${c.reads}, so there is nothing to judge it against.`;
+  if (r.owners_total === 0) {
+    sentence = `No component it reaches holds ${c.reads}, so there is nothing to judge it against.`;
   } else if (fires.length === 0) {
     sentence =
       inForce.length > 0
         ? `In the last ${win}, ${c.condition} would not have fired, but ${plural(inForce.length, "series", "series")} (${names(inForce)}) was already in force when the window began and stays so.`
-        : `In the last ${win}, no sample met ${c.condition} across the ${r.series_total} series it watches, so it would not have fired.`;
+        : `In the last ${win}, no sample met ${c.condition} on the ${plural(r.owners_total, "component")} it watches, so it would not have fired.`;
     if (inForce.length > 1) sentence = sentence.replace("was already", "were already");
   } else {
     const on = new Set(fires.map(key)).size;
-    sentence = `In the last ${win}, ${c.condition} would have fired ${times(fires.length)} on ${on} of ${r.series_judged} series (${names(fires)})`;
+    sentence = `In the last ${win}, ${c.condition} would have fired ${times(fires.length)} on ${plural(on, "series", "series")} across ${plural(r.owners_judged, "component")} (${names(fires)})`;
     if (clears.length > 0) sentence += ` and cleared ${times(clears.length)}`;
     sentence += ".";
     if (inForce.length > 0) sentence += ` Right now ${plural(inForce.length, "series", "series")} (${names(inForce)}) would be in force.`;
@@ -93,6 +96,6 @@ export function previewWords(r: RulePreview, c: PreviewContext): PreviewWords {
       unknown.length > 0
         ? `${plural(unknown.length, "series", "series")} (${names(unknown)}) had no sample in the week before the window, so ${unknown.length === 1 ? "its first reading set its" : "their first reading set their"} state and counted no firing.`
         : null,
-    cap: r.truncated ? `Judged ${r.series_judged} of ${r.series_total} series: the rest would pass the ${fmtCount(r.row_cap)}-sample cap.` : null,
+    cap: r.truncated ? `Judged ${r.owners_judged} of ${plural(r.owners_total, "component")}: the rest are past the preview's cap of ${fmtCount(r.owner_cap)} components or the samples it reads.` : null,
   };
 }

@@ -115,13 +115,11 @@ export async function updateStandardRule(rule: Pick<StandardRule, "name" | "rule
 export async function previewStandardRules(rules: Pick<StandardRule, "name" | "rule_namespace">[], system: string): Promise<StandardRulePreview[]> {
   return Promise.all(
     rules.map(async (r) => {
-      const { data, error } = await api.POST("/system-event-rules/{namespace}/{name}:preview", {
-        params: { path: { namespace: r.rule_namespace, name: r.name } },
-        body: { system },
-      });
+      // The preview every rule kind takes (#3329): the saved rule, at a point.
+      const { data, error } = await api.POST("/system-event-rules:preview", { body: { name: r.name, system } });
       if (error) throw error;
-      const d = data as PreviewSystemEventRuleOutputBody;
-      return { rule: r.name, namespace: r.rule_namespace, error: d.error, fills: d.fills ?? [] };
+      const owner = (data as PreviewSystemEventRuleOutputBody).owners?.[0];
+      return { rule: r.name, namespace: r.rule_namespace, error: owner?.error, fills: owner?.fills ?? [] };
     }),
   );
 }

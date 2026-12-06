@@ -49,7 +49,7 @@ var readPosts = map[string]bool{
 	"POST /notification-types/{namespace}/{name}:preview": true,
 	// A system event rule evaluated against a system as it reads now
 	// (PreviewSystemEventRule reads through the pool and writes nothing).
-	"POST /system-event-rules/{namespace}/{name}:preview": true,
+	"POST /system-event-rules:preview": true,
 }
 
 // guestReads is the test's own statement of which requests read: a GET or a

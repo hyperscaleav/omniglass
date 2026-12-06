@@ -159,8 +159,8 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	c.do(viewer, http.MethodGet, "/standards/local/ser-std/system-event-rules", nil, http.StatusOK)
 
 	// A preview needs the system in the caller's read.
-	c.do(viewer, http.MethodPost, "/system-event-rules/local/ser-dark:preview", map[string]any{"system": "ser-room-b"}, http.StatusOK)
-	c.do(deployer, http.MethodPost, "/system-event-rules/local/ser-dark:preview", map[string]any{"system": "ser-room-b"}, http.StatusNotFound)
+	c.do(viewer, http.MethodPost, "/system-event-rules:preview", map[string]any{"name": "ser-dark", "system": "ser-room-b"}, http.StatusOK)
+	c.do(deployer, http.MethodPost, "/system-event-rules:preview", map[string]any{"name": "ser-dark", "system": "ser-room-b"}, http.StatusNotFound)
 
 	// A rule edit its bindings no longer fit is refused, naming the binding.
 	if body := c.do(ownerTok, http.MethodPatch, "/system-event-rules/local/ser-dark", map[string]any{"fire_criteria": map[string]any{"expr": `slot.display["power-state"] == "on"`}},

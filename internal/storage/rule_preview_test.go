@@ -57,7 +57,7 @@ func TestPreviewEventRule(t *testing.T) {
 	before := counts()
 
 	spec := storage.RulePreviewSpec{SampleKey: "endpoint-reachable", Fire: criteria("eq", "down"), Clear: ptrCriteria(criteria("eq", "up")),
-		Selector: storage.EventRuleSelector{Components: []string{"pv-1", "pv-2"}}}
+		Product: product}
 	p, err := f.gw.PreviewEventRule(ctx, spec, f.all)
 	if err != nil {
 		t.Fatal(err)
@@ -91,9 +91,9 @@ func TestPreviewEventRule(t *testing.T) {
 		t.Errorf("pv-2/tcp in force since %v, want in force with no since (before the window)", s)
 	}
 
-	// A selector leaves the rest out; an empty one watches every component.
+	// A point leaves the rest out; none watches every component (#3329).
 	only, err := f.gw.PreviewEventRule(ctx, storage.RulePreviewSpec{SampleKey: "endpoint-reachable", Fire: criteria("eq", "down"),
-		Selector: storage.EventRuleSelector{Components: []string{"pv-2"}}}, f.all)
+		Component: "pv-2"}, f.all)
 	if err != nil || len(only.Edges) != 0 || len(only.InForce) != 1 || only.InForce[0].ComponentName != "pv-2" {
 		t.Fatalf("pv-2 only: %+v (%v)", only, err)
 	}
