@@ -190,7 +190,9 @@ func (a *outpostAuth) Check(c server.ClientAuthentication) bool {
 		return false
 	}
 	sum := sha256.Sum256([]byte(pass))
-	ok, err := a.store.AuthenticateOutpost(context.Background(), name, hex.EncodeToString(sum[:]))
+	ctx, cancel := context.WithTimeout(context.Background(), authDeadline)
+	defer cancel()
+	ok, err := a.store.AuthenticateOutpost(ctx, name, hex.EncodeToString(sum[:]))
 	if err != nil || !ok {
 		return false
 	}
