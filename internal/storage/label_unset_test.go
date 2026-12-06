@@ -119,7 +119,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 				t.Fatalf("declare slot: %v", err)
 			}
 			fire, sev, label := `slot.display["power-state"] == "off"`, "warning", blank
-			if _, err := createBoundRule(ctx, gw, "lbl-rule-std", storage.SystemEventRuleSpec{Name: "lbl-rule",
+			if _, err := createBoundRule(ctx, gw, "lbl-rule-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "lbl-rule",
 				Label: &label, FireCriteria: &fire, Severity: &sev}); err != nil {
 				t.Fatalf("create standard rule: %v", err)
 			}
@@ -209,7 +209,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			return "name", "lbl-rule"
 		},
 		"component_calc_rule": func(t *testing.T) (string, string) {
-			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "lbl-calc", Label: blank, OwnerKind: rules.OwnerComponent,
+			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "lbl-calc", Label: blank, OwnerKind: rules.OwnerComponent,
 				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 				OutputKey: "occupancy-count"}, scope.Set{All: true}); err != nil {
 				t.Fatalf("create component_calc_rule: %v", err)
@@ -217,7 +217,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			return "name", "lbl-calc"
 		},
 		"system_calc_rule": func(t *testing.T) (string, string) {
-			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "lbl-sys-calc", Label: blank, OwnerKind: rules.OwnerSystem,
+			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "lbl-sys-calc", Label: blank, OwnerKind: rules.OwnerSystem,
 				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 				OutputKey: "occupancy-count"}, scope.Set{All: true}); err != nil {
 				t.Fatalf("create system_calc_rule: %v", err)

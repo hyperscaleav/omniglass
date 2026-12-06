@@ -108,11 +108,11 @@ func TestCalcSystemFoldsItsOwnHealth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-avail", OwnerKind: rules.OwnerSystem,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-avail", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{healthFold("previous(day)")}, Reduce: rules.CalcReduce{Expr: "avail * 100"}, OutputKey: "availability"}); err != nil {
 		t.Fatalf("a system rule folding health: %v, want it admitted", err)
 	}
-	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-avail-temp", OwnerKind: rules.OwnerSystem,
+	if _, err := r.createAt(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-avail-temp", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{healthFold("previous(day)"), {Alias: "t", Key: "room-temperature"}},
 		Reduce: rules.CalcReduce{Expr: "avail * 100 + max(t) + len(members)"}, OutputKey: "avg-temp"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
@@ -160,17 +160,17 @@ func TestCalcSystemFoldHealthAdmission(t *testing.T) {
 	t.Parallel()
 	r := newSystemFoldRig(t)
 	var ce *rules.CalcError
-	_, err := r.create(storage.CalcRuleSpec{Name: "sys-health-plain", OwnerKind: rules.OwnerSystem,
+	_, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-health-plain", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "h", Key: rules.HealthKey}}, Reduce: rules.CalcReduce{Expr: "1.0"}, OutputKey: "availability"})
 	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !errors.As(err, &ce) || ce.Field != "inputs[0].key" {
 		t.Fatalf("a plain health input on a system rule: %v, want a refusal on inputs[0].key", err)
 	}
-	_, err = r.create(storage.CalcRuleSpec{Name: "comp-health-fold", OwnerKind: rules.OwnerComponent,
+	_, err = r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "comp-health-fold", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{healthFold("month")}, Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"})
 	if !errors.As(err, &ce) || ce.Field != "inputs[0].fold" || !strings.Contains(err.Error(), "system rule only") {
 		t.Fatalf("a component rule folding health: %v, want a refusal on inputs[0].fold", err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-health-fold", OwnerKind: rules.OwnerSystem,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-health-fold", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{healthFold("month")}, Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}); err != nil {
 		t.Fatalf("a system rule folding health: %v, want it admitted", err)
 	}
@@ -189,7 +189,7 @@ func TestCalcSystemFoldRollsOver(t *testing.T) {
 	r.healthAt("sys-1", "down", now.Add(-10*time.Hour))
 	r.healthAt("sys-1", "healthy", now.Add(-4*time.Hour))
 	r.healthAt("sys-1", "down", now.Add(-2*time.Hour))
-	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-rolling", OwnerKind: rules.OwnerSystem,
+	if _, err := r.createAt(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-rolling", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{healthFold("last_6h")}, Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -225,12 +225,12 @@ func TestCalcSystemOwnSampleMarksItsFold(t *testing.T) {
 	t.Parallel()
 	r := newSystemFoldRig(t)
 	r.assign("sys-1", "left", "m1")
-	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-mode-fold", OwnerKind: rules.OwnerSystem,
+	if _, err := r.createAt(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-mode-fold", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "on", Key: "mode", WindowExpr: "day", Fold: `time_in_state("on")`}},
 		Reduce: rules.CalcReduce{Expr: "on"}, OutputKey: "availability"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-mode-plain", OwnerKind: rules.OwnerSystem,
+	if _, err := r.createAt(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-mode-plain", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "m", Key: "mode"}}, Reduce: rules.CalcReduce{Expr: "len(m) * 1.0"}, OutputKey: "avg-temp"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestCalcSystemFoldsItsOwnMetric(t *testing.T) {
 	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), ws); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-bookings", OwnerKind: rules.OwnerSystem,
+	if _, err := r.createAt(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-bookings", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "b", Key: "booking-count", WindowExpr: "last_6h", Fold: "avg"}},
 		Reduce: rules.CalcReduce{Expr: "b"}, OutputKey: "availability"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)

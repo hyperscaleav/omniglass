@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -33,7 +34,7 @@ func TestCalcPreviewOrdersValuedFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer storage.SetCalcPreviewOwnerCap(2)()
-	pv, err := r.gw.PreviewCalcRule(r.ctx, storage.CalcRuleSpec{OwnerKind: rules.OwnerComponent,
+	pv, err := r.gw.PreviewCalcRule(r.ctx, storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "occupancy-count"}}, Reduce: rules.CalcReduce{Expr: "max(t) * 1.0"}, OutputKey: "temp-sum"},
 		r.all, r.all)
 	if err != nil {
@@ -55,7 +56,7 @@ func TestCalcPreviewOrdersValuedFirst(t *testing.T) {
 func TestCalcRuleStateOrderAndLimit(t *testing.T) {
 	t.Parallel()
 	r := newSystemRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "ratio", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "ratio", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "occupancy-count"}, {Alias: "u", Key: "room-temperature"}},
 		Reduce: rules.CalcReduce{Expr: "10.0 / (max(t) - 2) + max(u)"}, OutputKey: "temp-sum"}); err != nil {
 		t.Fatal(err)

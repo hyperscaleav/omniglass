@@ -218,7 +218,7 @@ func TestASystemBindingCriteriaOverrideTakesTheMembersRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	fire, fired := `slot.projection["power-state"] == "on"`, "rule-fired"
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{Name: "blind-rule", FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "blind-rule", FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
 		t.Fatal(err)
 	}
 	// Update over the room alone: its member is outside the caller's read.

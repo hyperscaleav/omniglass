@@ -175,7 +175,7 @@ func TestAnUnknownVariableIsRefusedAtSave(t *testing.T) {
 	_, err = r.f.gw.CreateEventRuleBinding(r.ctx, "", "rtt-high", storage.EventRuleBindingSpec{Component: "e-1",
 		Overrides: storage.EventRuleOverrides{Fire: &fire}, VariableRead: r.f.all}, r.f.all, r.f.all)
 	check("a binding override", err, storage.ErrEventRuleBindingInvalid, "fire_criteria", 1, 9, "nope")
-	_, err = r.f.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{Name: "sys-typo", FireEventType: sp("rule-fired"),
+	_, err = r.f.gw.CreateSystemEventRule(r.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-typo", FireEventType: sp("rule-fired"),
 		FireCriteria: sp(`slot.projection["power-state"] == "on" && var["nope"] > 1`), VariableRead: r.f.all}, r.f.all)
 	check("a system event rule", err, storage.ErrSystemEventRuleInvalid, "fire_criteria", 1, 43, "nope")
 }
@@ -281,7 +281,7 @@ func TestASystemRuleReadsTheSystemsVariable(t *testing.T) {
 	if _, err := f.gw.CreateLocation(f.ctx, "", storage.LocationSpec{Name: "far", LocationType: "campus"}, all, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: "slow-projector",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "slow-projector",
 		FireCriteria: sp(`slot.projection["light-source-hours"] > var["max-rtt"]`), Severity: sp("high"), VariableRead: all}); err != nil {
 		t.Fatal(err)
 	}
@@ -566,7 +566,7 @@ func TestABindingRecordsOnlyItsOwnOverridesVariables(t *testing.T) {
 		Value: json.RawMessage("1000"), OwnerRead: f.all}, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: "lamp-old",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "lamp-old",
 		FireCriteria: sp(`slot.projection["light-source-hours"] > var["lamp-hours"]`), VariableRead: f.all}); err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +575,7 @@ func TestABindingRecordsOnlyItsOwnOverridesVariables(t *testing.T) {
 		f.all, f.all, f.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "lamp-old", storage.SystemEventRuleSpec{
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "lamp-old", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true},
 		FireCriteria: sp(`slot.projection["light-source-hours"] > 20000`), VariableRead: f.all}, f.all); err != nil {
 		t.Fatal(err)
 	}
@@ -700,7 +700,7 @@ func TestASystemMovedUnderALowerThresholdIsMarkedDue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: "old-lamp",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "old-lamp",
 		FireCriteria: sp(`slot.projection["light-source-hours"] > var["max-hours"]`), Severity: sp("high"), VariableRead: all}); err != nil {
 		t.Fatal(err)
 	}

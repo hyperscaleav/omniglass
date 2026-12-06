@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -80,7 +81,7 @@ func TestRuleAuditNamesForward(t *testing.T) {
 		t.Fatal(err)
 	}
 	fire, sev := `slot.display["power-state"] == "off"`, "warning"
-	sys, err := createBoundRule(r.ctx, gw, "audit-std", storage.SystemEventRuleSpec{Name: "sys-named", FireCriteria: &fire, Severity: &sev})
+	sys, err := createBoundRule(r.ctx, gw, "audit-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-named", FireCriteria: &fire, Severity: &sev})
 	if err != nil {
 		t.Fatal(err)
 	}

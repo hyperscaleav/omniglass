@@ -40,7 +40,7 @@ func TestABatchCarryingARuleReadKeyCostsOneRead(t *testing.T) {
 	// No rule reads signal-state yet: the baseline, after a first landing.
 	land("signal-state", "present")
 	without := land("signal-state", "absent")
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: "no-picture",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture",
 		FireCriteria: sp(noPictureFire), ClearCriteria: sp(noPictureClear), Severity: sp("high")}); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func newRuleBench(tb testing.TB, systems int) *ruleBench {
 		tb.Fatal(err)
 	}
 	fire, clear, sev := noPictureFire, noPictureClear, "high"
-	if _, err := createBoundRule(ctx, gw, "bench-std", storage.SystemEventRuleSpec{Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev}); err != nil {
+	if _, err := createBoundRule(ctx, gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev}); err != nil {
 		tb.Fatal(err)
 	}
 	if err := gw.SweepStandardRules(ctx, time.Now()); err != nil {

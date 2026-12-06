@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -241,7 +242,7 @@ func TestCalcFoldMetricCombinableEqualsTheSamples(t *testing.T) {
 
 	// On the calc tick: avg over last_30d, from the trends and the recent
 	// samples, its coverage from the first sample.
-	spec := storage.CalcRuleSpec{Name: "rtt-month-avg", OwnerKind: rules.OwnerComponent,
+	spec := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "rtt-month-avg", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "rtt", Key: "fold-rtt", WindowExpr: "last_30d", Fold: "avg"}},
 		Reduce: rules.CalcReduce{Expr: "rtt"}, OutputKey: "availability"}
 	rule, err := r.create(spec)
@@ -320,7 +321,7 @@ func TestCalcFoldMetricTierRefusal(t *testing.T) {
 	r := newMetricFoldRig(t)
 	off := new(bool)
 	spec := func(name, win, fold, key string) storage.CalcRuleSpec {
-		return storage.CalcRuleSpec{Name: name, OwnerKind: rules.OwnerComponent, Enabled: off,
+		return storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, OwnerKind: rules.OwnerComponent, Enabled: off,
 			Inputs: []rules.CalcInput{{Alias: "x", Key: key, WindowExpr: win, Fold: fold}},
 			Reduce: rules.CalcReduce{Expr: "x"}, OutputKey: "availability"}
 	}
@@ -388,7 +389,7 @@ func TestCalcFoldMetricTierCheckedAtCompute(t *testing.T) {
 	t.Parallel()
 	r := newMetricFoldRig(t)
 	r.rtt(foldSample{time.Now().Add(-time.Hour), 5}, foldSample{time.Now().Add(-time.Minute), 7})
-	p95 := storage.CalcRuleSpec{Name: "rtt-p95", OwnerKind: rules.OwnerComponent,
+	p95 := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "rtt-p95", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "x", Key: "fold-rtt", WindowExpr: "last_14d", Fold: "p95"}},
 		Reduce: rules.CalcReduce{Expr: "x"}, OutputKey: "availability"}
 	avg := p95

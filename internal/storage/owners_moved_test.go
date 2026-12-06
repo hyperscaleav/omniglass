@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -23,7 +24,7 @@ func TestABindAndABatchJudgingByItsRuleNeverDeadlock(t *testing.T) {
 	if _, err := r.f.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "rtt-margin", DataType: "float"}); err != nil {
 		t.Fatal(err)
 	}
-	calc, err := r.f.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{Name: "rtt-margin", OwnerKind: rules.OwnerComponent,
+	calc, err := r.f.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "rtt-margin", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "r", Key: "icmp-rtt-avg"}}, Reduce: rules.CalcReduce{Expr: `avg(r) - var["max-rtt"]`},
 		OutputKey: "rtt-margin", VariableRead: r.f.all}, r.f.all)
 	if err != nil {

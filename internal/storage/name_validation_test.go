@@ -45,13 +45,13 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 			return err
 		},
 		"component_calc_rule": func(s string) error {
-			_, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: s, OwnerKind: rules.OwnerComponent,
+			_, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: s, OwnerKind: rules.OwnerComponent,
 				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 				OutputKey: "occupancy-count"}, scope.Set{All: true})
 			return err
 		},
 		"system_calc_rule": func(s string) error {
-			_, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: s, OwnerKind: rules.OwnerSystem,
+			_, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: s, OwnerKind: rules.OwnerSystem,
 				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 				OutputKey: "occupancy-count"}, scope.Set{All: true})
 			return err
@@ -144,7 +144,7 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 				return err
 			}
 			fire, sev := `slot.display["power-state"] == "off"`, "warning"
-			_, err := createBoundRule(ctx, gw, "rule-name-proof", storage.SystemEventRuleSpec{Name: s, FireCriteria: &fire, Severity: &sev})
+			_, err := createBoundRule(ctx, gw, "rule-name-proof", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: s, FireCriteria: &fire, Severity: &sev})
 			return err
 		},
 		// A group name was validated only by the Huma pattern, on a looser rule that

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -18,7 +19,7 @@ import (
 func TestCalcPropertyOutputIsEffective(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	rule, err := r.create(storage.CalcRuleSpec{Name: "busy", OwnerKind: rules.OwnerComponent,
+	rule, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "busy", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "call", Key: "in-call"}}, Reduce: rules.CalcReduce{Expr: "any(call)"}, OutputKey: "busy-flag"})
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +94,7 @@ func TestCalcPropertyOutputPassesTheValueCheck(t *testing.T) {
 			if _, err := r.gw.CreatePropertyType(r.ctx, "", spec); err != nil {
 				t.Fatal(err)
 			}
-			rule, err := r.create(storage.CalcRuleSpec{Name: "pick", OwnerKind: rules.OwnerComponent,
+			rule, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "pick", OwnerKind: rules.OwnerComponent,
 				Inputs: []rules.CalcInput{{Alias: "v", Key: "video-input"}}, Reduce: rules.CalcReduce{Expr: "majority(v)"}, OutputKey: tc.output})
 			if err != nil {
 				t.Fatal(err)

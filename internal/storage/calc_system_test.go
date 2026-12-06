@@ -90,7 +90,7 @@ func (r *systemRig) systemRule(name string, systems []string, reduce rules.CalcR
 	for i, s := range systems {
 		pts[i] = storage.CalcRulePoint{System: s}
 	}
-	if _, err := r.createAt(storage.CalcRuleSpec{Name: name, OwnerKind: rules.OwnerSystem,
+	if _, err := r.createAt(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: reduce, OutputKey: "avg-temp"}, pts...); err != nil {
 		r.t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestCalcSystemMembersMissing(t *testing.T) {
 func TestCalcSystemBinding(t *testing.T) {
 	t.Parallel()
 	r := newSystemRig(t)
-	if _, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{Name: "kinds", OwnerKind: rules.OwnerSystem,
+	if _, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "kinds", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "avg-temp"}, r.all); err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestCalcSystemBinding(t *testing.T) {
 	if _, err := r.gw.BindCalcRuleUnfit(r.ctx, rules.OwnerComponent, "kinds", storage.CalcRulePoint{Component: "m1"}, storage.CalcRuleOverrides{}); !errors.Is(err, storage.ErrCalcRuleNotFound) {
 		t.Errorf("a component-tier bind of a system rule's name: %v, want ErrCalcRuleNotFound", err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "bad", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "bad", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestAnOverridingReduceIsHeldToTheMembersItReads(t *testing.T) {
 	r.assign("sys-std", "seat", "m3")
 	r.assign("sys-1", "left", "m1")
 	r.assign("sys-1", "right", "m2")
-	if _, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{Name: "held-mean", OwnerKind: rules.OwnerSystem,
+	if _, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "held-mean", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}, r.all); err != nil {
 		t.Fatal(err)
 	}

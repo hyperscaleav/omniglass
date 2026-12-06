@@ -55,12 +55,12 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	// amp[0] is the one value of outlet 3: read unheld at outlet-state it
 	// would be outlet 1's (the lowest instance), so the value tells whether
 	// the instance is held.
-	amp, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "amp-power", OwnerKind: rules.OwnerComponent,
+	amp, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "amp-power", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "amp", Key: "outlet-3-state"}}, Reduce: rules.CalcReduce{Expr: `amp[0]`}, OutputKey: "amp-state"}, all)
 	if err != nil {
 		t.Fatalf("create amp-power: %v", err)
 	}
-	pair, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "pair-power", OwnerKind: rules.OwnerComponent,
+	pair, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "pair-power", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "video", Key: "outlet-1-state"}, {Alias: "amp", Key: "outlet-3-state"}},
 		Reduce: rules.CalcReduce{Expr: `video[0] + "/" + amp[0]`}, OutputKey: "pair-state"}, all)
 	if err != nil {
@@ -81,7 +81,7 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	if err := d.gw.AssignSlot(ctx, "", "rack-1", "power", "pdu-1", all, all, all, all); err != nil {
 		t.Fatalf("assign the PDU: %v", err)
 	}
-	rack, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "rack-amp", OwnerKind: rules.OwnerSystem,
+	rack, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "rack-amp", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "amp", Key: "outlet-3-state"}}, Reduce: rules.CalcReduce{Expr: `amp[0]`}, OutputKey: "rack-amp-state"}, all)
 	if err != nil {
 		t.Fatalf("create rack-amp: %v", err)
@@ -91,7 +91,7 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	}
 	// A disabled rule is carried too, and stays unmarked.
 	off := false
-	idle, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "idle-amp", OwnerKind: rules.OwnerComponent, Enabled: &off,
+	idle, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "idle-amp", OwnerKind: rules.OwnerComponent, Enabled: &off,
 		Inputs: []rules.CalcInput{{Alias: "amp", Key: "outlet-3-state"}}, Reduce: rules.CalcReduce{Expr: `amp[0]`}, OutputKey: "idle-state"}, all)
 	if err != nil {
 		t.Fatalf("create idle-amp: %v", err)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -89,11 +90,11 @@ func (r *evalRig) calculated(key string) []string {
 func TestCalcDerivesComponentSamples(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "per-person", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "per-person", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}, {Alias: "n", Key: "occupancy-count"}},
 		Reduce: rules.CalcReduce{Expr: "avg(t) * max(n)"}, OutputKey: "temp-sum"}); err != nil {
 		t.Fatal(err)
@@ -146,7 +147,7 @@ func TestCalcDerivesComponentSamples(t *testing.T) {
 	// nothing.
 	off := false
 	r.metric("occupancy-count", "", 4)
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "per-person", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "per-person", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &off}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -177,7 +178,7 @@ func TestCalcDerivesComponentSamples(t *testing.T) {
 func TestCalcPropertyOutputAndEventRule(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "busy", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "busy", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "call", Key: "in-call"}, {Alias: "n", Key: "occupancy-count"}},
 		Reduce: rules.CalcReduce{Expr: "any(call) || max(n) > 0"}, OutputKey: "busy-flag"}); err != nil {
 		t.Fatal(err)
@@ -218,11 +219,11 @@ func TestCalcPropertyOutputAndEventRule(t *testing.T) {
 func TestCalcChainAndNoSelfMark(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "first", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "first", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t) + 1"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "second", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "second", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "a", Key: "avg-temp"}, {Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(a) * 2 + max(t)"},
 		OutputKey: "temp-twice"}); err != nil {
 		t.Fatal(err)
@@ -291,7 +292,7 @@ func TestCalcChainAndNoSelfMark(t *testing.T) {
 func TestCalcDrainReplicasAndRestart(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +379,7 @@ func TestCalcDrainReplicasAndRestart(t *testing.T) {
 func TestCalcIgnoresDeclaredInputs(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "call-copy", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "call-copy", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "call", Key: "in-call"}}, Reduce: rules.CalcReduce{Expr: "any(call)"}, OutputKey: "busy-flag"}); err != nil {
 		t.Fatal(err)
 	}

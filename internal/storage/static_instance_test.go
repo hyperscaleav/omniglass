@@ -196,7 +196,7 @@ func TestASuffixedEmitCollectsItsBareKey(t *testing.T) {
 	if _, err := f.gw.CreateDriver(f.ctx, "", storage.Driver{Name: "airflow", Label: "Airflow", Spec: spec("rack-airflow[intake]")}); err != nil {
 		t.Fatalf("a driver emitting rack-airflow[intake]: %v", err)
 	}
-	_, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "airflow-calc", OwnerKind: "component",
+	_, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "airflow-calc", OwnerKind: "component",
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "rack-airflow"}, all)
 	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !strings.Contains(err.Error(), "airflow") {
 		t.Errorf("a calc rule writing rack-airflow, which a driver emits at intake = %v, want it refused naming the driver", err)

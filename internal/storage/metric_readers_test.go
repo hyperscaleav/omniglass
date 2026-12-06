@@ -163,7 +163,7 @@ func (r *blockRig) ruleReads() map[string]string {
 		"the windowed calc": {Alias: "x", Key: "prune-rtt", Window: int(rules.MaxCalcWindow / time.Second)},
 		"the current calc":  {Alias: "x", Key: "prune-rtt"},
 	} {
-		calcs[name] = storage.CalcRuleSpec{Name: "readers-avg", OwnerKind: rules.OwnerComponent,
+		calcs[name] = storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "readers-avg", OwnerKind: rules.OwnerComponent,
 			Inputs: []rules.CalcInput{in}, Reduce: rules.CalcReduce{Expr: "avg(x)"}, OutputKey: "test-block-avg"}
 	}
 	for _, at := range r.readerInstants() {

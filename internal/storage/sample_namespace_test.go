@@ -174,7 +174,7 @@ func TestAQualifiedSampleIsHeldToItsOwnRowsWriter(t *testing.T) {
 	if err := gw.UpsertMetricType(ctx, storage.MetricType{Name: "calc-out", DataType: "float", Official: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "calc", OwnerKind: rules.OwnerComponent,
+	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "calc", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "calc-in"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "calc-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
@@ -222,7 +222,7 @@ func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 	if err := gw.UpsertMetricType(ctx, storage.MetricType{Name: "calc-in", DataType: "float", Official: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "calc", OwnerKind: rules.OwnerComponent,
+	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "calc", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "calc-in"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "calc-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
@@ -301,7 +301,7 @@ func TestAQualifiedSampleOfTheBareRowIsJudgedAndNeverFallsBackToOg(t *testing.T)
 	if err := gw.UpsertMetricType(ctx, storage.MetricType{Name: "calc-in", DataType: "float", Official: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "calc", OwnerKind: rules.OwnerComponent,
+	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "calc", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "calc-in"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "calc-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)

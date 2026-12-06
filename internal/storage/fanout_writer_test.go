@@ -61,7 +61,7 @@ func TestFanoutWriterIsHeldToTheConduitsBindings(t *testing.T) {
 	if _, err := f.gw.CreateMetricType(f.ctx, "", storage.MetricTypeSpec{Name: "avg-uptime", DataType: "float"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "uptime-avg", OwnerKind: "system",
+	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "uptime-avg", OwnerKind: "system",
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "avg-uptime"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
 	}
@@ -226,7 +226,7 @@ func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
 	if err := f.gw.UpsertMetricType(f.ctx, storage.MetricType{Name: "fan-in", DataType: "float", Official: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "fan-calc", OwnerKind: rules.OwnerComponent,
+	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "fan-calc", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "fan-in"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "fan-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)

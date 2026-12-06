@@ -89,10 +89,12 @@ var (
 	ErrSystemEventRuleBindingExists   = errors.New("storage: the rule is already bound there")
 	ErrSystemEventRuleBindingInvalid  = errors.New("storage: system event rule binding is invalid")
 	ErrSystemEventRuleBindingUnfit    = errors.New("storage: the rule does not fit there")
-	// ErrSystemEventRuleCriteriaForbidden is an overriding criteria on a
-	// system binding written by a caller whose component read does not
-	// cover every member filling a slot it reads: it would evaluate them.
-	ErrSystemEventRuleCriteriaForbidden = errors.New("storage: an overriding criteria reads members outside your component read")
+	// ErrSystemEventRuleCriteriaForbidden is criteria written by a caller
+	// whose component read does not cover every member they read: an
+	// override on a system binding over the members filling a slot it reads,
+	// one on a standard binding or a rule's own over every member
+	// (all-scope). Writing them would evaluate them.
+	ErrSystemEventRuleCriteriaForbidden = errors.New("storage: the criteria read members outside your component read")
 )
 
 func invalidSystemBinding(format string, a ...any) error {

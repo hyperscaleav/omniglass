@@ -69,7 +69,7 @@ func (f *sysAlarmFixture) report(t *testing.T, comp string, kv ...string) {
 func TestASystemEventRuleIsACatalogEntryBoundToAStandard(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	r, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{Name: "no-picture",
+	r, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture",
 		FireCriteria: sp(noPictureFire), ClearCriteria: sp(noPictureClear), Severity: sp("high"), FireEventType: sp("rule-fired")}, f.all)
 	if err != nil {
 		t.Fatal(err)
@@ -82,21 +82,21 @@ func TestASystemEventRuleIsACatalogEntryBoundToAStandard(t *testing.T) {
 		r.Namespace != storage.NamespaceLocal {
 		t.Fatalf("reads = %v, slots = %v, namespace %s", reads, r.Slots, r.Namespace)
 	}
-	_, err = f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{Name: "typo", FireEventType: sp("rule-fired"),
+	_, err = f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "typo", FireEventType: sp("rule-fired"),
 		FireCriteria: sp("slot.projection[\"power-state\"] == \"on\" &&\n  slot.projection[\"signal_state\"] == \"absent\""), Severity: sp("high")}, f.all)
 	var ce *rules.CriteriaError
 	var ee *expression.Error
 	if !errors.Is(err, storage.ErrSystemEventRuleInvalid) || !errors.As(err, &ce) || !errors.As(err, &ee) || ce.Field != "fire_criteria" || ee.Line != 2 || ee.Column != 19 {
 		t.Fatalf("a snake_case key = %v (%+v), want refused at fire_criteria line 2 column 19", err, ee)
 	}
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{Name: "no-picture", FireEventType: sp("rule-fired"),
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture", FireEventType: sp("rule-fired"),
 		FireCriteria: sp(noPictureFire)}, f.all); !errors.Is(err, storage.ErrSystemEventRuleExists) {
 		t.Fatalf("a second rule of the same name = %v, want exists", err)
 	}
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{Name: "unsaid", FireCriteria: sp(noPictureFire)}, f.all); !errors.Is(err, storage.ErrSystemEventRuleInvalid) {
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "unsaid", FireCriteria: sp(noPictureFire)}, f.all); !errors.Is(err, storage.ErrSystemEventRuleInvalid) {
 		t.Fatalf("a rule naming no fire event type = %v, want invalid", err)
 	}
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{Name: "scoped", FireEventType: sp("rule-fired"),
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "scoped", FireEventType: sp("rule-fired"),
 		FireCriteria: sp(noPictureFire)}, scope.Set{}); !errors.Is(err, storage.ErrSystemEventRuleForbidden) {
 		t.Fatalf("a rule written without an all-scope grant = %v, want forbidden", err)
 	}
@@ -119,7 +119,7 @@ func TestASystemEventRuleIsPreviewedAgainstASystem(t *testing.T) {
 	f := newRuleFixture(t)
 	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi3", "signal-state", "present")
 	f.report(t, "core-1", "selected-source#out1", "hdmi1", "selected-source#out2", "hdmi1")
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{Name: "routing", FireEventType: sp("rule-fired"),
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", FireEventType: sp("rule-fired"),
 		FireCriteria: sp(`slot.projection["video-input"] == "never"`)}, f.all); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestASystemEventRuleIsPreviewedAgainstASystem(t *testing.T) {
 func TestARuleBrokenByASlotWithdrawalCanBeDisabled(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{Name: "routing",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing",
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high")}); err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestARuleBrokenByASlotWithdrawalCanBeDisabled(t *testing.T) {
 		t.Fatalf("a broken rule reads %+v, want a compile error naming the withdrawn slot", got)
 	}
 	off := false
-	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "routing", storage.SystemEventRuleSpec{Enabled: &off}, f.all); err != nil {
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "routing", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Enabled: &off}, f.all); err != nil {
 		t.Fatalf("disabling a broken rule = %v, want it disabled", err)
 	}
 }

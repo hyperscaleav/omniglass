@@ -257,6 +257,16 @@ func lockSystemPoint(ctx context.Context, tx pgx.Tx, standard, system string, re
 	return systemPoint{kind: bindSystem, standardID: *std, systemID: s.ID, display: display}, nil
 }
 
+// holdRuleToMemberRead holds a system rule's own criteria (an event rule's) or
+// reduce (a calc rule's) to the caller's component read exactly as an
+// override on a standard binding is held (holdOverrideToMemberRead): a
+// catalog rule evaluates over the members of every system it is bound to, now
+// and later, so writing it takes an all-scope component read. The one guard
+// a rule and a binding hold what they evaluate to (#3329).
+func holdRuleToMemberRead(compRead scope.Set, forbidden error) error {
+	return holdOverrideToMemberRead(context.Background(), nil, true, "", nil, compRead, forbidden)
+}
+
 // holdOverrideToMemberRead holds a binding's override that evaluates over a
 // system's members' keys (a system event rule's criteria, a system calc
 // rule's reduce) to the caller's component read: writing one is reading

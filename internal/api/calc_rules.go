@@ -220,9 +220,10 @@ func (c calcCatalog) register(api huma.API, a *authenticator, gw storage.Gateway
 		return &calcRuleOutput{Body: toCalcRuleBody(r)}, nil
 	})
 
-	reduceDoc := "each bound as the list of its current values (one per instance)"
+	reduceDoc, memberRead := "each bound as the list of its current values (one per instance)", ""
 	if c.kind == rules.OwnerSystem {
 		reduceDoc = "each bound as every slot-bound member's current values, with members records beside them"
+		memberRead = " Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does."
 	}
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID:   "create-" + c.op,
@@ -230,12 +231,13 @@ func (c calcCatalog) register(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          c.path,
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a " + c.noun,
-		Description:   "Authors a catalog rule that derives its output key on each " + c.owner + " a binding of it reaches (bind it at " + c.path + "/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, " + reduceDoc + ". Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var[\"<name>\"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.",
+		Description:   "Authors a catalog rule that derives its output key on each " + c.owner + " a binding of it reaches (bind it at " + c.path + "/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, " + reduceDoc + ". Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var[\"<name>\"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409." + memberRead + " Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.",
 	}, "rule", "create"), func(ctx context.Context, in *createCalcRuleInput) (*calcRuleOutput, error) {
 		b := in.Body
 		spec := storage.CalcRuleSpec{Name: b.Name, Label: b.Label, Description: b.Description, OwnerKind: c.kind,
 			Inputs: fromCalcInputs(b.Inputs), Reduce: rules.CalcReduce{Expr: b.Reduce.Expr},
-			OutputKey: b.OutputKey, Enabled: b.Enabled, VariableRead: a.scopeFor(ctx, "variable", "read")}
+			OutputKey: b.OutputKey, Enabled: b.Enabled, VariableRead: a.scopeFor(ctx, "variable", "read"),
+			ComponentRead: a.scopeFor(ctx, "component", "read")}
 		r, err := gw.CreateCalcRule(ctx, actorID(ctx), spec, a.scopeFor(ctx, "rule", "create"))
 		if err != nil {
 			return nil, mapCalcRuleErr(err)
@@ -248,11 +250,11 @@ func (c calcCatalog) register(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodPatch,
 		Path:        c.path + "/{namespace}/{name}",
 		Summary:     "Update a " + c.noun,
-		Description: "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one " + c.owner + " (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the " + c.owner + " it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every " + c.owner + " its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+		Description: "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one " + c.owner + " (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the " + c.owner + " it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every " + c.owner + " its bindings reach computes again at the new version." + memberRead + " Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateCalcRuleInput) (*calcRuleOutput, error) {
 		b := in.Body
 		patch := storage.CalcRulePatch{Label: b.Label, Description: b.Description, OutputKey: b.OutputKey, Enabled: b.Enabled,
-			VariableRead: a.scopeFor(ctx, "variable", "read")}
+			VariableRead: a.scopeFor(ctx, "variable", "read"), ComponentRead: a.scopeFor(ctx, "component", "read")}
 		if b.Inputs != nil {
 			inputs := fromCalcInputs(*b.Inputs)
 			patch.Inputs = &inputs
@@ -339,6 +341,8 @@ func mapCalcRuleErr(err error) error {
 		return huma.Error422UnprocessableEntity("the rule closes a cycle in the calc key graph: "+cyc.Cycle.String(),
 			&huma.ErrorDetail{Location: "body.inputs", Message: "closes the cycle " + cyc.Cycle.String(),
 				Value: map[string]any{"keys": cyc.Cycle.Keys, "rules": cyc.Cycle.Rules}})
+	case errors.Is(err, storage.ErrCalcRuleReduceForbidden):
+		return huma.Error403Forbidden("a system rule's reduce reads the members of every system it is bound to, now and later, so writing it takes component:read on an all-scope grant")
 	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
 		return huma.Error403Forbidden("a reduce that reads a variable takes variable:read over every owner it computes on: all-scope for a rule or a product or standard binding")
 	case errors.Is(err, storage.ErrCalcRuleInvalid):

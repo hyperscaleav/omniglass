@@ -118,7 +118,7 @@ func (r *calcRig) bindAt(kind, rule string, pts ...storage.CalcRulePoint) {
 }
 
 func avgSpec(name string) storage.CalcRuleSpec {
-	return storage.CalcRuleSpec{Name: name, OwnerKind: rules.OwnerComponent,
+	return storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}
 }
 
@@ -155,7 +155,7 @@ func TestCalcRules(t *testing.T) {
 	}
 
 	// A cross-key component expression writing a bool property.
-	inUse, err := r.create(storage.CalcRuleSpec{Name: "in-use", OwnerKind: rules.OwnerComponent,
+	inUse, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "in-use", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "input", Key: "video-input"}, {Alias: "call", Key: "in-call"}},
 		Reduce: rules.CalcReduce{Expr: `any(call) || majority(input) != "hdmi1"`}, OutputKey: "busy-flag"})
 	if err != nil {
@@ -166,7 +166,7 @@ func TestCalcRules(t *testing.T) {
 	}
 
 	// A system rule averages its members' values.
-	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-avg", OwnerKind: rules.OwnerSystem,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-avg", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "temps", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "len(members) > 0 ? members[0].value.temps : 0.0"},
 		OutputKey: "temp-twice"}); err != nil {
 		t.Fatalf("a system rule: %v", err)
@@ -184,27 +184,27 @@ func TestCalcRules(t *testing.T) {
 		spec  storage.CalcRuleSpec
 		field string
 	}{
-		"unknown input key": {storage.CalcRuleSpec{Name: "x1", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "no-such-key"}},
+		"unknown input key": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x1", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "no-such-key"}},
 			Reduce: rules.CalcReduce{Expr: "1.0"}, OutputKey: "temp-sum"}, "inputs[0].key"},
-		"bad as": {storage.CalcRuleSpec{Name: "x2", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "in-call", Key: "in-call"}},
+		"bad as": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x2", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "in-call", Key: "in-call"}},
 			Reduce: rules.CalcReduce{Expr: "true"}, OutputKey: "busy-flag"}, "inputs[0].alias"},
-		"reduce does not compile": {storage.CalcRuleSpec{Name: "x3", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
+		"reduce does not compile": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x3", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 			Reduce: rules.CalcReduce{Expr: "max(a) + nope"}, OutputKey: "temp-sum"}, "reduce.expr"},
-		"result is not the output's type": {storage.CalcRuleSpec{Name: "x4", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
+		"result is not the output's type": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x4", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 			Reduce: rules.CalcReduce{Expr: "max(a) > 1"}, OutputKey: "temp-sum"}, "reduce.expr"},
-		"a result of the output's other type": {storage.CalcRuleSpec{Name: "x5", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
+		"a result of the output's other type": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x5", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 			Reduce: rules.CalcReduce{Expr: "avg(a)"}, OutputKey: "busy-flag"}, "reduce.expr"},
-		"unknown output": {storage.CalcRuleSpec{Name: "x6", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
+		"unknown output": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x6", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 			Reduce: rules.CalcReduce{Expr: "avg(a)"}, OutputKey: "no-such-key"}, "output_key"},
-		"health as input": {storage.CalcRuleSpec{Name: "x7", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "h", Key: "health"}},
+		"health as input": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x7", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "h", Key: "health"}},
 			Reduce: rules.CalcReduce{Expr: `majority(h) == "outage"`}, OutputKey: "busy-flag"}, "inputs[0].key"},
-		"health as output": {storage.CalcRuleSpec{Name: "x8", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "video-input"}},
+		"health as output": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x8", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "video-input"}},
 			Reduce: rules.CalcReduce{Expr: "majority(a)"}, OutputKey: "health"}, "output_key"},
-		"output a driver emits": {storage.CalcRuleSpec{Name: "x9", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
+		"output a driver emits": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x9", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 			Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "uptime"}, "output_key"},
-		"bad owner": {storage.CalcRuleSpec{Name: "x12", OwnerKind: "location", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
+		"bad owner": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x12", OwnerKind: "location", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 			Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "temp-sum"}, "owner_kind"},
-		"bad name": {storage.CalcRuleSpec{Name: "Bad Name", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
+		"bad name": {storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "Bad Name", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 			Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "temp-sum"}, ""},
 	} {
 		_, err := r.create(tc.spec)
@@ -223,7 +223,7 @@ func TestCalcRules(t *testing.T) {
 		t.Errorf("a taken name: %v, want ErrCalcRuleExists", err)
 	}
 	// The driver refusal names the driver that declares the key.
-	_, err = r.create(storage.CalcRuleSpec{Name: "x13", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
+	_, err = r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "x13", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 		Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "uptime"})
 	if err == nil || !strings.Contains(err.Error(), "driver") {
 		t.Errorf("an output a driver emits: %v, want a refusal naming the driver", err)
@@ -247,20 +247,20 @@ func TestCalcRules(t *testing.T) {
 	// An update bumps the version and is audited; one that changes nothing
 	// writes nothing.
 	label := "Room average"
-	up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Label: &label}, r.all)
+	up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Label: &label}, r.all)
 	if err != nil || up.Version != 2 || up.Label != label {
 		t.Fatalf("update %+v (%v), want version 2", up, err)
 	}
-	same, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Label: &label}, r.all)
+	same, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Label: &label}, r.all)
 	if err != nil || same.Version != 2 {
 		t.Fatalf("a no-op update %+v (%v), want version 2 kept", same, err)
 	}
 	reducer := rules.CalcReduce{Expr: "max(t)"}
-	if up, err = r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Reduce: &reducer}, r.all); err != nil || up.Version != 3 || up.Reduce.Expr != "max(t)" {
+	if up, err = r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Reduce: &reducer}, r.all); err != nil || up.Version != 3 || up.Reduce.Expr != "max(t)" {
 		t.Fatalf("a reduce update %+v (%v)", up, err)
 	}
 	bad := rules.CalcReduce{Expr: "max(t) + nope"}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Reduce: &bad}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Reduce: &bad}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Errorf("a bad reduce update: %v", err)
 	}
 	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'component_calc_rule' and verb = 'update' and resource_id = '`+got.ID+`'`); n != 2 {
@@ -271,7 +271,7 @@ func TestCalcRules(t *testing.T) {
 	if _, err := r.conn.Exec(r.ctx, `update system_calc_rule set official = true where name = 'sys-avg'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerSystem, "sys-avg", storage.CalcRulePatch{Label: &label}, r.all); !errors.Is(err, storage.ErrCalcRuleOfficial) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerSystem, "sys-avg", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Label: &label}, r.all); !errors.Is(err, storage.ErrCalcRuleOfficial) {
 		t.Errorf("an official update: %v", err)
 	}
 	if err := r.gw.DeleteCalcRule(r.ctx, "", rules.OwnerSystem, "sys-avg", r.all); !errors.Is(err, storage.ErrCalcRuleOfficial) {
@@ -310,7 +310,7 @@ func TestCalcRuleOutputCollected(t *testing.T) {
 			t.Fatalf("native probe key %s is not a registered property or metric (%v)", key, err)
 		}
 	}
-	_, err := r.create(storage.CalcRuleSpec{Name: "probe-out", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
+	_, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "probe-out", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 		Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: probekeys.ICMPRTTAvg})
 	var ce *rules.CalcError
 	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !errors.As(err, &ce) || ce.Field != "output_key" || !strings.Contains(err.Error(), "probe") {
@@ -339,7 +339,7 @@ func TestCalcRuleOneWriter(t *testing.T) {
 	if _, err := r.create(avgSpec("temp-mean")); err != nil {
 		t.Fatal(err)
 	}
-	second := storage.CalcRuleSpec{Name: "temp-high", OwnerKind: rules.OwnerComponent,
+	second := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temp-high", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "avg-temp"}
 	if _, err := r.gw.CreateCalcRule(r.ctx, "", second, r.all); err != nil {
 		t.Fatalf("an unbound second writer: %v, want accepted (it computes nowhere)", err)
@@ -350,30 +350,30 @@ func TestCalcRuleOneWriter(t *testing.T) {
 		t.Fatalf("binding a second writer: %v, want refused on output_key naming temp-mean", err)
 	}
 	off, on := false, true
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-high", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-high", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &off}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerComponent, "temp-high"); err != nil {
 		t.Fatalf("binding a disabled second writer: %v", err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-high", storage.CalcRulePatch{Enabled: &on}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) ||
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-high", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &on}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) ||
 		!strings.Contains(err.Error(), "temp-mean") {
 		t.Fatalf("enabling the second writer: %v", err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &off}, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-high", storage.CalcRulePatch{Enabled: &on}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-high", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &on}, r.all); err != nil {
 		t.Fatalf("enabling once the first is disabled: %v", err)
 	}
 	// Moving a rule onto a written key is the same refusal.
 	other := "temp-twice"
-	if _, err := r.create(storage.CalcRuleSpec{Name: "twice", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}},
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "twice", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}},
 		Reduce: rules.CalcReduce{Expr: "max(t) * 2"}, OutputKey: other}); err != nil {
 		t.Fatal(err)
 	}
 	taken := "avg-temp"
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "twice", storage.CalcRulePatch{OutputKey: &taken}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "twice", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, OutputKey: &taken}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Fatalf("moving onto a written key: %v", err)
 	}
 }
@@ -386,7 +386,7 @@ func TestCalcRuleOutputTypeDelete(t *testing.T) {
 	if _, err := r.create(avgSpec("temp-mean")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "busy", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "c", Key: "in-call"}},
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "busy", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "c", Key: "in-call"}},
 		Reduce: rules.CalcReduce{Expr: "any(c)"}, OutputKey: "busy-flag"}); err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +411,7 @@ func TestCalcRuleOutputTypeDelete(t *testing.T) {
 func TestCalcRuleCalcError(t *testing.T) {
 	t.Parallel()
 	r := newCalcRig(t)
-	got, err := r.create(storage.CalcRuleSpec{Name: "busy", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "c", Key: "in-call"}},
+	got, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "busy", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "c", Key: "in-call"}},
 		Reduce: rules.CalcReduce{Expr: "any(c)"}, OutputKey: "busy-flag"})
 	if err != nil {
 		t.Fatal(err)
@@ -431,14 +431,14 @@ func TestCalcRuleCalcError(t *testing.T) {
 		t.Fatalf("the list %+v (%v), want the rule's calc_error", list, err)
 	}
 	off, on := false, true
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &off}, r.all); err != nil {
 		t.Fatalf("disabling a broken rule: %v", err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{Enabled: &on}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &on}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Fatalf("enabling a broken rule: %v, want refused", err)
 	}
 	fixed := rules.CalcReduce{Expr: "!any(c)"}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{Reduce: &fixed, Enabled: &on}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Reduce: &fixed, Enabled: &on}, r.all); err != nil {
 		t.Fatalf("enabling with a fixed reduce: %v", err)
 	}
 	// An input key cannot be deleted under the rule (#1018: it is held by
@@ -469,11 +469,11 @@ func TestCalcRuleCycle(t *testing.T) {
 	if _, err := r.create(avgSpec("temp-mean")); err != nil { // room-temperature -> avg-temp
 		t.Fatal(err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "doubled", OwnerKind: "component", // avg-temp -> temp-twice
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "doubled", OwnerKind: "component", // avg-temp -> temp-twice
 		Inputs: []rules.CalcInput{{Alias: "a", Key: "avg-temp"}}, Reduce: rules.CalcReduce{Expr: "max(a) * 2"}, OutputKey: "temp-twice"}); err != nil {
 		t.Fatal(err)
 	}
-	closing := storage.CalcRuleSpec{Name: "closing", OwnerKind: "component", // temp-twice -> avg-temp: a loop
+	closing := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "closing", OwnerKind: "component", // temp-twice -> avg-temp: a loop
 		Inputs: []rules.CalcInput{{Alias: "a", Key: "temp-twice"}}, Reduce: rules.CalcReduce{Expr: "max(a) / 2"}, OutputKey: "avg-temp"}
 	_, err := r.create(closing)
 	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !errors.Is(err, rules.ErrCalcCycle) {
@@ -490,7 +490,7 @@ func TestCalcRuleCycle(t *testing.T) {
 		t.Fatalf("a disabled closing rule is outside the graph: %v", err)
 	}
 	on := true
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "closing", storage.CalcRulePatch{Enabled: &on}, r.all); !errors.Is(err, rules.ErrCalcCycle) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "closing", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &on}, r.all); !errors.Is(err, rules.ErrCalcCycle) {
 		t.Fatalf("enabling the closing rule: %v, want a cycle refusal", err)
 	}
 	// Repointing doubled away from avg-temp opens the loop, and closing may
@@ -500,16 +500,16 @@ func TestCalcRuleCycle(t *testing.T) {
 		select p.id, m.id from product p, metric_type m where m.name = 'room-temperature'
 		on conflict do nothing`)
 	inputs := []rules.CalcInput{{Alias: "a", Key: "room-temperature"}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "doubled", storage.CalcRulePatch{Inputs: &inputs}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "doubled", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &inputs}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	// With the loop open, closing is refused only as avg-temp's second writer.
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "closing", storage.CalcRulePatch{Enabled: &on}, r.all); errors.Is(err, rules.ErrCalcCycle) ||
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "closing", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &on}, r.all); errors.Is(err, rules.ErrCalcCycle) ||
 		!strings.Contains(err.Error(), "temp-mean") {
 		t.Fatalf("enabling once the loop is open: %v, want only the second-writer refusal", err)
 	}
 	// A rule reading its own output is the shortest loop.
-	_, err = r.create(storage.CalcRuleSpec{Name: "self", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "s", Key: "temp-sum"}},
+	_, err = r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "self", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "s", Key: "temp-sum"}},
 		Reduce: rules.CalcReduce{Expr: "max(s) + 1"}, OutputKey: "temp-sum"})
 	if !errors.As(err, &cyc) || cyc.Cycle.String() != "temp-sum -> temp-sum" {
 		t.Fatalf("a self loop: %v", err)
@@ -558,7 +558,7 @@ func TestCalcRuleRename(t *testing.T) {
 		t.Errorf("an illegal name: %v", err)
 	}
 	// The renamed rule still closes a loop under its new name.
-	_, err = r.create(storage.CalcRuleSpec{Name: "loop", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "avg-temp"}},
+	_, err = r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "loop", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "avg-temp"}},
 		Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "room-temperature"})
 	var cyc *storage.CalcCycleError
 	if !errors.As(err, &cyc) {

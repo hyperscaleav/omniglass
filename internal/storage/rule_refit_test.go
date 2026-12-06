@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -39,9 +40,34 @@ func TestACalcRuleInputsEditRefitsItsBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	inputs := []rules.CalcInput{{Alias: "t", Key: "tcp-connect-time"}}
-	_, err := r.gw.UpdateCalcRule(r.ctx, "", "component", "temp-mean", storage.CalcRulePatch{Inputs: &inputs}, r.all)
+	_, err := r.gw.UpdateCalcRule(r.ctx, "", "component", "temp-mean", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &inputs}, r.all)
 	var unfit *storage.RuleBindingsUnfitError
 	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !errors.As(err, &unfit) || !strings.Contains(err.Error(), "product "+r.product) {
 		t.Fatalf("moving the input to a key the product does not report: %v, want ErrCalcRuleInvalid naming product %s", err, r.product)
+	}
+}
+
+// A rule created bound to a standard binds with the caller's system scopes,
+// as a bind on its own does, never the rule:create scope it was created with
+// (#3329): a caller who may write rules everywhere but update one system
+// binds no standard, and a caller reading only some components writes no
+// criteria over every member of a standard's systems.
+func TestARuleCreatedBoundBindsWithThePointsScopes(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	fire, fired := `slot.projection["light-source-hours"] > 20000`, "rule-fired"
+	some := scope.Set{IDs: []string{f.sysID}}
+	spec := storage.SystemEventRuleSpec{Name: "lamp-old", FireCriteria: &fire, FireEventType: &fired, BindStandard: "classroom-std",
+		ComponentRead: f.all, SystemRead: f.all, SystemUpdate: some}
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", spec, f.all); !errors.Is(err, storage.ErrSystemEventRuleForbidden) {
+		t.Fatalf("a standard bound by a caller updating one system: %v, want ErrSystemEventRuleForbidden", err)
+	}
+	spec.SystemUpdate, spec.ComponentRead = f.all, some
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", spec, f.all); !errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden) {
+		t.Fatalf("criteria written by a caller reading one component: %v, want ErrSystemEventRuleCriteriaForbidden", err)
+	}
+	spec.ComponentRead = f.all
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", spec, f.all); err != nil {
+		t.Fatal(err)
 	}
 }

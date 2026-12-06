@@ -255,7 +255,7 @@ func (r *blockRig) calcRig() *storage.CalcRule {
 		r.t.Fatal(err)
 	}
 	mustExec(r.t, r.conn, `update metric_type set retention_days = $1 where name = 'blk-avg'`, blockLaneDays)
-	rule, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{Name: "blk-rule", OwnerKind: "component",
+	rule, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "blk-rule", OwnerKind: "component",
 		Inputs: []rules.CalcInput{{Alias: "x", Key: "prune-rtt"}}, Reduce: rules.CalcReduce{Expr: "avg(x)"}, OutputKey: "blk-avg"}, all)
 	if err != nil {
 		r.t.Fatal(err)
@@ -312,7 +312,7 @@ func TestALateCalculatedSampleMergesIntoTheBlockOfItsLineage(t *testing.T) {
 		t.Fatalf("before the late samples the blocks are %v, want %v", got, want)
 	}
 	r.writeCalc(rule, calcAt(spacedAt(r.day(1), 200, 10).Add(time.Millisecond), -1))
-	edited, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, rule.ID, storage.CalcRulePatch{Reduce: &rules.CalcReduce{Expr: "max(x)"}}, scope.Set{All: true})
+	edited, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, rule.ID, storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Reduce: &rules.CalcReduce{Expr: "max(x)"}}, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

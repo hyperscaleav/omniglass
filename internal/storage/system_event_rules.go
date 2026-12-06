@@ -98,6 +98,15 @@ type SystemEventRuleSpec struct {
 	// reading a variable need it over every owner they evaluate on
 	// (ErrCriteriaVariableForbidden). It grants nothing else.
 	VariableRead scope.Set
+	// ComponentRead is the caller's component read scope: criteria evaluate
+	// over the members of every system the rule is bound to, now and later,
+	// so writing them takes an all-scope read (holdRuleToMemberRead,
+	// ErrSystemEventRuleCriteriaForbidden).
+	ComponentRead scope.Set
+	// SystemRead and SystemUpdate are the caller's system read and update
+	// scopes, the point scopes BindStandard's bind is held to, as a bind on
+	// its own is.
+	SystemRead, SystemUpdate scope.Set
 }
 
 // System event rule sentinels.
@@ -320,7 +329,8 @@ func (p *PG) CreateSystemEventRule(ctx context.Context, actorID string, spec Sys
 	if spec.BindStandard != "" {
 		// The rule is this transaction's alone until it commits, so taking
 		// the standard's row after it breaks no lock order.
-		if _, err := p.createSystemBindingTx(ctx, tx, actorID, out.ID, SystemEventRuleBindingSpec{Standard: spec.BindStandard, VariableRead: spec.VariableRead}, action, action, action); err != nil {
+		if _, err := p.createSystemBindingTx(ctx, tx, actorID, out.ID, SystemEventRuleBindingSpec{Standard: spec.BindStandard, VariableRead: spec.VariableRead},
+			spec.SystemRead, spec.SystemUpdate, spec.ComponentRead); err != nil {
 			return nil, err
 		}
 	}
@@ -342,6 +352,9 @@ func (p *PG) createSystemEventRuleTx(ctx context.Context, tx pgx.Tx, actorID str
 	}
 	if spec.FireCriteria == nil || strings.TrimSpace(*spec.FireCriteria) == "" {
 		return nil, invalidSystemRule("fire_criteria is required")
+	}
+	if err := holdRuleToMemberRead(spec.ComponentRead, ErrSystemEventRuleCriteriaForbidden); err != nil {
+		return nil, err
 	}
 	// The names its criteria read, locked before any row (rule_variables.go).
 	if err := lockVariableNames(ctx, tx, *spec.FireCriteria, overrideValue("", spec.ClearCriteria)); err != nil {
@@ -427,6 +440,11 @@ func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spe
 	// Only a changed criteria is compiled again: a rule a retired key broke
 	// can still be relabeled or disabled.
 	compile := r.FireCriteria != before.FireCriteria || r.ClearCriteria != before.ClearCriteria
+	if compile {
+		if err := holdRuleToMemberRead(spec.ComponentRead, ErrSystemEventRuleCriteriaForbidden); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := writeSystemEventRuleTx(ctx, tx, &r, false, compile, spec.VariableRead); err != nil {
 		return nil, err
 	}

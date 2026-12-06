@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -290,7 +291,7 @@ func TestUpdateComponentRetypeMarksBeforeItJudges(t *testing.T) {
 	if _, err := f.gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: "avg-temp", DataType: "float"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "bar-mean", OwnerKind: rules.OwnerComponent,
+	if _, err := f.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "bar-mean", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "avg-temp"}, f.all); err != nil {
 		t.Fatal(err)

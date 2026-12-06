@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -20,7 +21,7 @@ func TestCalcInputReadsANamedInstance(t *testing.T) {
 	r := newEvalRig(t)
 	r.metric("room-temperature", "north", 20)
 	r.metric("room-temperature", "south", 26)
-	rule, err := r.create(storage.CalcRuleSpec{Name: "north-temp", OwnerKind: rules.OwnerComponent,
+	rule, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "north-temp", OwnerKind: rules.OwnerComponent,
 		Inputs:    []rules.CalcInput{{Alias: "t", Key: "room-temperature", Instance: "north"}},
 		Reduce:    rules.CalcReduce{Expr: "max(t)"},
 		OutputKey: "avg-temp"})
@@ -50,7 +51,7 @@ func TestCalcInputReadsANamedInstance(t *testing.T) {
 
 	// One key at two instances is two inputs; the same instance twice is a
 	// key read twice.
-	if _, err := r.create(storage.CalcRuleSpec{Name: "north-south", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "north-south", OwnerKind: rules.OwnerComponent,
 		Inputs:    []rules.CalcInput{{Alias: "n", Key: "room-temperature", Instance: "north"}, {Alias: "s", Key: "room-temperature", Instance: "south"}},
 		Reduce:    rules.CalcReduce{Expr: "max(s) - max(n)"},
 		OutputKey: "temp-sum"}); err != nil {
@@ -60,7 +61,7 @@ func TestCalcInputReadsANamedInstance(t *testing.T) {
 	if got := r.calculated("temp-sum"); !slices.Equal(got, []string{"8 north-south 1"}) {
 		t.Fatalf("temp-sum rows %v, want 8 (south 30 - north 22)", got)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "twice", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "twice", OwnerKind: rules.OwnerComponent,
 		Inputs:    []rules.CalcInput{{Alias: "a", Key: "room-temperature", Instance: "north"}, {Alias: "b", Key: "room-temperature", Instance: "north"}},
 		Reduce:    rules.CalcReduce{Expr: "max(a) + max(b)"},
 		OutputKey: "temp-twice"}); err == nil || !strings.Contains(err.Error(), "read twice") {
@@ -68,7 +69,7 @@ func TestCalcInputReadsANamedInstance(t *testing.T) {
 	}
 
 	// A held instance with no value is missing by its key and instance.
-	if _, err := r.create(storage.CalcRuleSpec{Name: "east-temp", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "east-temp", OwnerKind: rules.OwnerComponent,
 		Inputs:    []rules.CalcInput{{Alias: "t", Key: "room-temperature", Instance: "east"}},
 		Reduce:    rules.CalcReduce{Expr: "max(t)"},
 		OutputKey: "temp-twice"}); err != nil {
@@ -86,11 +87,11 @@ func TestCalcInputReadsANamedInstance(t *testing.T) {
 	// The same inputs again are no change; an input with no instance reads
 	// every instance, as before.
 	same := []rules.CalcInput{{Alias: "t", Key: "room-temperature", Instance: "north"}}
-	if up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "north-temp", storage.CalcRulePatch{Inputs: &same}, r.all); err != nil || up.Version != 1 {
+	if up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "north-temp", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &same}, r.all); err != nil || up.Version != 1 {
 		t.Fatalf("the same inputs: %+v (%v), want no change (version 1)", up, err)
 	}
 	every := []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}
-	if up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "north-temp", storage.CalcRulePatch{Inputs: &every}, r.all); err != nil || up.Version != 2 || up.Inputs[0].Instance != "" {
+	if up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "north-temp", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &every}, r.all); err != nil || up.Version != 2 || up.Inputs[0].Instance != "" {
 		t.Fatalf("dropping the instance: %+v (%v), want version 2 reading every instance", up, err)
 	}
 	r.drain()
@@ -107,7 +108,7 @@ func TestCalcWindowedInputReadsANamedInstance(t *testing.T) {
 	r.metric("room-temperature", "north", 10)
 	r.metric("room-temperature", "south", 50)
 	r.metric("room-temperature", "north", 20)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "north-5m", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "north-5m", OwnerKind: rules.OwnerComponent,
 		Inputs:    []rules.CalcInput{{Alias: "t", Key: "room-temperature", Window: 300, Instance: "north"}},
 		Reduce:    rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "avg-temp"}); err != nil {

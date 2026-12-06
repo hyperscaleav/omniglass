@@ -206,10 +206,12 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Path:          "/system-event-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a system event rule",
-		Description:   "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard to bind it to in the same write: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.",
+		Description:   "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard to bind it to in the same write: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.",
 	}, "rule", "create"), func(ctx context.Context, in *createSystemEventRuleInput) (*systemEventRuleOutput, error) {
 		spec := in.Body.spec(in.Body.Name)
 		spec.VariableRead = a.scopeFor(ctx, "variable", "read")
+		spec.ComponentRead = a.scopeFor(ctx, "component", "read")
+		spec.SystemRead, spec.SystemUpdate = a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")
 		if in.Body.Standard != "" {
 			if err := a.systemBindingGate(ctx, "standard"); err != nil {
 				return nil, err
@@ -232,10 +234,11 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPatch,
 		Path:        "/system-event-rules/{namespace}/{name}",
 		Summary:     "Update a system event rule",
-		Description: "Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. A changed criteria, severity or sustain ends what the rule holds (its firings, each with its clear event, and its open alarms, reason rule) and evaluates every system it reaches again; disabling it ends them too. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+		Description: "Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. A changed criteria, severity or sustain ends what the rule holds (its firings, each with its clear event, and its open alarms, reason rule) and evaluates every system it reaches again; disabling it ends them too. A changed criteria also takes component:read on an all-scope grant (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateSystemEventRuleInput) (*systemEventRuleOutput, error) {
 		spec := in.Body.spec("")
 		spec.VariableRead = a.scopeFor(ctx, "variable", "read")
+		spec.ComponentRead = a.scopeFor(ctx, "component", "read")
 		r, err := gw.UpdateSystemEventRule(ctx, actorID(ctx), in.Name, spec, a.scopeFor(ctx, "rule", "update"))
 		if err != nil {
 			if e := a.unfitBindings(ctx, gw, err); e != nil {
@@ -322,6 +325,8 @@ func mapSystemEventRuleErr(err error) error {
 		return huma.Error403Forbidden("writing a system event rule reaches every system it is bound to, so it takes an all-scope grant")
 	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
 		return huma.Error403Forbidden("criteria that read a variable take variable:read over every component or system they evaluate on: all-scope for a rule or a product, transport or standard binding")
+	case errors.Is(err, storage.ErrSystemEventRuleCriteriaForbidden):
+		return huma.Error403Forbidden("a rule's criteria evaluate over the members of every system it is bound to, now and later, so writing them takes component:read on an all-scope grant")
 	case errors.Is(err, storage.ErrSystemNotConforming):
 		return huma.Error422UnprocessableEntity("the system is built to no standard, so it has no slots for a system event rule to read")
 	case errors.Is(err, storage.ErrEntityNameIsUUID):

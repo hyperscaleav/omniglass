@@ -158,7 +158,7 @@ func TestLandBatchRefusedGroupLeavesNoCalcMark(t *testing.T) {
 	if _, err := f.gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: "avg-temperature", DataType: "float"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "temperature-avg", OwnerKind: "component",
+	if _, err := f.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temperature-avg", OwnerKind: "component",
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temperature"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
 	}

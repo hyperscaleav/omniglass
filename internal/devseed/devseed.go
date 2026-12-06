@@ -96,7 +96,7 @@ func seedCalcRules(ctx context.Context, gw storage.Gateway, actorID string, doc 
 		}
 		_, err := gw.CreateCalcRule(ctx, actorID, storage.CalcRuleSpec{
 			Name: c.Name, Label: c.Label, Description: c.Description, OwnerKind: c.OwnerKind,
-			Inputs: inputs, Reduce: rules.CalcReduce{Expr: c.Reduce}, OutputKey: c.Output.Name,
+			Inputs: inputs, Reduce: rules.CalcReduce{Expr: c.Reduce}, OutputKey: c.Output.Name, ComponentRead: all,
 		}, all)
 		if err != nil && !errors.Is(err, storage.ErrCalcRuleExists) {
 			return fmt.Errorf("devseed: create calc rule %q: %w", c.Name, err)

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -144,7 +145,7 @@ func TestCalcSystemFoldReadsTheRollup(t *testing.T) {
 	r.healthAt("sys-1", "healthy", week.Add(30*time.Hour))
 	r.healthAt("sys-1", "down", week.Add(100*time.Hour+15*time.Minute))
 	r.healthAt("sys-1", "healthy", week.Add(150*time.Hour+30*time.Minute))
-	spec := storage.CalcRuleSpec{Name: "sys-avail-week", OwnerKind: rules.OwnerSystem,
+	spec := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-avail-week", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{healthFold("previous(week)")}, Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}
 	if _, err := r.createAt(spec, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)

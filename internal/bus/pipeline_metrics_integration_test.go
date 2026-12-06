@@ -276,7 +276,7 @@ func TestCalcPendingDepthMatchesTheQueue(t *testing.T) {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
-	if _, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{Name: "avg-room", OwnerKind: rules.OwnerComponent,
+	if _, err := r.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "avg-room", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}, all); err != nil {
 		t.Fatalf("create calc rule: %v", err)
 	}

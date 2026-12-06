@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -26,7 +27,7 @@ func TestEvaluatingAndAnEditThatClearsItsAlarmsNeverDeadlock(t *testing.T) {
 	edits := map[string]func(f *sysAlarmFixture) error{
 		"disable the rule": func(f *sysAlarmFixture) error {
 			off := false
-			_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "b-held", storage.SystemEventRuleSpec{Enabled: &off}, f.all)
+			_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "b-held", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Enabled: &off}, f.all)
 			return err
 		},
 		"delete the rule": func(f *sysAlarmFixture) error {
@@ -187,7 +188,7 @@ func TestAnEditAndAnUnassignThatClearTheSameMembersAlarmsNeverDeadlock(t *testin
 	off := false
 	edited := make(chan error, 1)
 	go func() {
-		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "q-raise", storage.SystemEventRuleSpec{Enabled: &off}, f.all)
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "q-raise", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Enabled: &off}, f.all)
 		edited <- err
 	}()
 	waitFor(2, "the edit")
@@ -219,7 +220,7 @@ func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "a-raise", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "z-late", FireCriteria: sp(`slot.projection["signal-state"] == "absent"`),
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "z-late", FireCriteria: sp(`slot.projection["signal-state"] == "absent"`),
 		ClearCriteria: sp(`slot.projection["signal-state"] == "present"`), Severity: sp("high")})
 	f.report(t, f.projectorN, "signal-state", "absent")
 
@@ -275,7 +276,7 @@ func TestABindingLandingMidEvaluationThenAnEditNeverDeadlocks(t *testing.T) {
 	waitFor(1, "the evaluation")
 	edited := make(chan error, 1)
 	go func() {
-		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "z-late", storage.SystemEventRuleSpec{Severity: sp("average")}, f.all)
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "z-late", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Severity: sp("average")}, f.all)
 		edited <- err
 	}()
 	waitFor(2, "the edit")
@@ -311,8 +312,8 @@ func TestANewcomerBelowAHeldRuleIsNeverWaitedOn(t *testing.T) {
 	f := newRuleFixture(t)
 	dark, light := `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`
 	// Created in turn, so low's uuidv7 sorts below high's.
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "low", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "high", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "low", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "high", FireCriteria: sp(dark), ClearCriteria: sp(light), Severity: sp("high")})
 	low, err := f.gw.GetSystemEventRule(f.ctx, "low")
 	if err != nil {
 		t.Fatal(err)

@@ -718,6 +718,7 @@ func seedRoomRules(ctx context.Context, gw storage.Gateway, actorID string) erro
 		} else if !errors.Is(err, storage.ErrCalcRuleNotFound) {
 			return fmt.Errorf("devseed: look up calc rule %q: %w", spec.Name, err)
 		}
+		spec.ComponentRead = scope.Set{All: true}
 		if _, err := gw.CreateCalcRule(ctx, actorID, spec, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrCalcRuleExists) {
 			return fmt.Errorf("devseed: create calc rule %q: %w", spec.Name, err)
 		}

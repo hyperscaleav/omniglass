@@ -41,7 +41,7 @@ func TestAPreviewIsNoOracleForAMemberOutsideComponentRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	fire, fired := `slot.projection["power-state"] == "on"`, "rule-fired"
-	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{Name: "oracle-rule",
+	if _, err := f.gw.CreateSystemEventRule(f.ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "oracle-rule",
 		FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
 		t.Fatal(err)
 	}

@@ -26,7 +26,7 @@ func TestCalcRuleState(t *testing.T) {
 	r.temp("m1", "", 20)
 	r.drain()
 	// A component rule on two components, one of them still pending.
-	if _, err := r.create(storage.CalcRuleSpec{Name: "echo", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "echo", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "occupancy-count"}}, Reduce: rules.CalcReduce{Expr: "max(t) * 1.0"}, OutputKey: "temp-sum"}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestCalcPreview(t *testing.T) {
 	r.temp("m1", "", 20)
 	r.temp("m2", "", 30)
 	r.drain()
-	spec := storage.CalcRuleSpec{OwnerKind: rules.OwnerSystem,
+	spec := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}
 	before := r.tableCounts()
 	pv, err := r.gw.PreviewCalcRule(r.ctx, spec, r.all, r.all)
@@ -190,7 +190,7 @@ func TestCalcPreview(t *testing.T) {
 	if _, err := r.gw.PreviewCalcRule(r.ctx, bad, r.all, r.all); !errors.As(err, &ce) || ce.Field != "reduce.expr" {
 		t.Errorf("a broken reduce: %v", err)
 	}
-	loop := storage.CalcRuleSpec{OwnerKind: rules.OwnerComponent, Inputs: []rules.CalcInput{{Alias: "a", Key: "avg-temp"}},
+	loop := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, OwnerKind: rules.OwnerComponent, Inputs: []rules.CalcInput{{Alias: "a", Key: "avg-temp"}},
 		Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "room-temperature"}
 	if _, err := r.gw.PreviewCalcRule(r.ctx, loop, r.all, r.all); !errors.Is(err, rules.ErrCalcCycle) {
 		t.Errorf("a cycle: %v", err)

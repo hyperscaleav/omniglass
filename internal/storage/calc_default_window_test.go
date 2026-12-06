@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -360,7 +361,7 @@ func TestDefaultWindowWriteRetriesADeadlock(t *testing.T) {
 	id := r.bindWindow("platform", nil, `{"window": "month"}`)
 	// The downstream rule reads the upstream one's output; mark order is by
 	// rule id, so it is created first (uuidv7 ids sort by creation).
-	if _, err := r.create(storage.CalcRuleSpec{Name: "second", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "second", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "a", Key: "availability"},
 			{Alias: "s", Key: "link-status", WindowExpr: "default", Fold: `time_in_state("healthy")`}},
 		Reduce: rules.CalcReduce{Expr: "max(a) + s"}, OutputKey: "temp-twice", Enabled: ptrBool(false)}); err != nil {
@@ -370,7 +371,7 @@ func TestDefaultWindowWriteRetriesADeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	on := true
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "second", storage.CalcRulePatch{Enabled: &on}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "second", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &on}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 5 && r.pending() > 0; i++ {
@@ -472,7 +473,7 @@ func TestCalcSystemRuleReadsItsDefaultWindow(t *testing.T) {
 	}
 	bind("platform", nil, `{"window": "previous(day)"}`)
 	sysWindow := bind("system", strptr("sys-1"), `{"window": "day"}`)
-	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-avail-default", OwnerKind: rules.OwnerSystem,
+	if _, err := r.createAt(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-avail-default", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{healthFold("default")},
 		Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)

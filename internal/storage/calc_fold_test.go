@@ -39,7 +39,7 @@ func (r *evalRig) statusAt(comp, v string, ts time.Time) {
 }
 
 func foldSpec(name, win, expr string) storage.CalcRuleSpec {
-	return storage.CalcRuleSpec{Name: name, OwnerKind: rules.OwnerComponent,
+	return storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "avail", Key: "link-status", WindowExpr: win, Fold: `time_in_state("healthy")`}},
 		Reduce: rules.CalcReduce{Expr: expr}, OutputKey: "availability"}
 }
@@ -295,7 +295,7 @@ func TestCalcFoldTierRefusal(t *testing.T) {
 		t.Fatalf("year: %v, want it admitted", err)
 	}
 	long := []rules.CalcInput{{Alias: "avail", Key: "link-status", WindowExpr: "previous(year)", Fold: `time_in_state("healthy")`}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "avail-year", storage.CalcRulePatch{Inputs: &long}, r.all); !errors.As(err, &ce) || ce.Field != "inputs[0].window" {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "avail-year", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &long}, r.all); !errors.As(err, &ce) || ce.Field != "inputs[0].window" {
 		t.Fatalf("update to previous(year): %v, want a refusal on inputs[0].window", err)
 	}
 	days := 400

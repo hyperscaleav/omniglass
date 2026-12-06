@@ -29,7 +29,7 @@ func TestTelemetryPushRefusesKeysItDoesNotWrite(t *testing.T) {
 	if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: "avg-uptime", DataType: "float"}); err != nil {
 		t.Fatalf("create the calc output type: %v", err)
 	}
-	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "uptime-avg", OwnerKind: rules.OwnerComponent,
+	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "uptime-avg", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "avg-uptime"},
 		scope.Set{All: true}); err != nil {
 		t.Fatalf("create the calc rule: %v", err)

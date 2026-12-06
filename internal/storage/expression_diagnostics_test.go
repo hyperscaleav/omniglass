@@ -20,7 +20,7 @@ func TestStoredRuleDiagnostics(t *testing.T) {
 	t.Parallel()
 	r := newCalcRig(t)
 	// A warning: an input the reduce never names.
-	spec := storage.CalcRuleSpec{Name: "busy", OwnerKind: rules.OwnerComponent,
+	spec := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "busy", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "c", Key: "in-call"}, {Alias: "t", Key: "room-temperature"}},
 		Reduce: rules.CalcReduce{Expr: "any(c)"}, OutputKey: "busy-flag"}
 	got, err := r.create(spec)
@@ -46,7 +46,7 @@ func TestStoredRuleDiagnostics(t *testing.T) {
 		t.Fatalf("create: %v, want refused by sum-of-bools", err)
 	}
 	reduce := rules.CalcReduce{Expr: "sum(c) > 0 && len(t) > 0"}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{Reduce: &reduce}, r.all); !errors.As(err, &ee) || ee.Code != "sum-of-bools" {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Reduce: &reduce}, r.all); !errors.As(err, &ee) || ee.Code != "sum-of-bools" {
 		t.Fatalf("update: %v, want refused by sum-of-bools", err)
 	}
 	// A row that trips it (written before the rule existed, or outside the

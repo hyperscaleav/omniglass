@@ -82,11 +82,12 @@ var (
 	ErrCalcRuleBindingExists   = errors.New("storage: the rule is already bound there")
 	ErrCalcRuleBindingInvalid  = errors.New("storage: calc rule binding is invalid")
 	ErrCalcRuleBindingUnfit    = errors.New("storage: the rule does not fit there")
-	// ErrCalcRuleReduceForbidden is an overriding reduce on a system binding
-	// written by a caller whose component read does not cover every member
-	// of the system: the reduce reads them all, so writing one is reading
-	// them.
-	ErrCalcRuleReduceForbidden = errors.New("storage: an overriding reduce reads members outside your component read")
+	// ErrCalcRuleReduceForbidden is a system rule's reduce written by a
+	// caller whose component read does not cover every member it reads: an
+	// override on a system binding over the system's members, one on a
+	// standard binding or a rule's own over every member (all-scope). The
+	// reduce reads them all, so writing one is reading them.
+	ErrCalcRuleReduceForbidden = errors.New("storage: the reduce reads members outside your component read")
 )
 
 // --- the merge ---------------------------------------------------------------

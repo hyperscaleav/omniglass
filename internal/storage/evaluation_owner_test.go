@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -107,7 +108,7 @@ func TestAComponentCalcMarkIsDrainedByItsOwnerKey(t *testing.T) {
 	if err := r.gw.AddMember(r.ctx, "", "sys-1", "in-system", r.all, r.all, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.createAt(storage.CalcRuleSpec{Name: "echo", OwnerKind: rules.OwnerComponent,
+	if _, err := r.createAt(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "echo", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "avg-temp"},
 		storage.CalcRulePoint{Component: "in-system"}, storage.CalcRulePoint{Component: "in-place"}, storage.CalcRulePoint{Component: "nowhere"}); err != nil {
 		t.Fatal(err)

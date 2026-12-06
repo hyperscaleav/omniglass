@@ -104,8 +104,10 @@ marked as from the rule or from a binding: `/products/{namespace}/{id}/calc-rule
 - **Permissions.** Binding takes `rule:read` plus the point's own write permission: `product:update`,
   `component:update` scoped to the component, `standard:update`, `system:update` scoped to the system. A
   product or standard binding takes an all-scope grant. An overriding reduce on a system binding reads
-  every member's keys, so it also takes `component:read` over every member of the system. Every binding
-  write is audited.
+  every member's keys, so it also takes `component:read` over every member of the system (on a standard
+  binding, an all-scope grant). A system rule's own inputs and reduce read every member of every system it
+  is bound to, now and later, so writing them takes `component:read` on an all-scope grant too: one
+  member-read check for the rule and its overrides. Every binding write is audited.
 
 ### What a reduce may say
 

@@ -93,6 +93,11 @@ type CalcRuleSpec struct {
 	// reading a variable needs it over every owner the rule evaluates on,
 	// which for a catalog rule is all of them (ErrCriteriaVariableForbidden).
 	VariableRead scope.Set
+	// ComponentRead is the caller's component read scope: a system rule's
+	// reduce reads the members of every system it is bound to, now and later,
+	// so writing it takes an all-scope read (holdRuleToMemberRead,
+	// ErrCalcRuleReduceForbidden). A component rule reads its own owner's keys.
+	ComponentRead scope.Set
 	// Point is, on a preview, the binding point to compute over (empty: the
 	// saved rule's bindings, else every owner in scope); never stored.
 	Point CalcRulePoint
@@ -110,6 +115,8 @@ type CalcRulePatch struct {
 	Enabled     *bool
 	// VariableRead is the caller's variable read scope (CalcRuleSpec's).
 	VariableRead scope.Set
+	// ComponentRead is the caller's component read scope (CalcRuleSpec's).
+	ComponentRead scope.Set
 }
 
 // Calc rule sentinels.
@@ -729,6 +736,11 @@ func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSp
 	if err := checkCalcKind(spec.OwnerKind); err != nil {
 		return nil, err
 	}
+	if spec.OwnerKind == rules.OwnerSystem {
+		if err := holdRuleToMemberRead(spec.ComponentRead, ErrCalcRuleReduceForbidden); err != nil {
+			return nil, err
+		}
+	}
 	t := calcTierOf(spec.OwnerKind)
 	r := CalcRule{Name: spec.Name, Label: spec.Label, Description: spec.Description, OwnerKind: spec.OwnerKind,
 		Inputs: spec.Inputs, Reduce: spec.Reduce, OutputKey: spec.OutputKey, Enabled: true}
@@ -869,6 +881,11 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, kind, ref string, patc
 	}
 	if sameAuthoredCalc(old, r) {
 		return p.withCalcFault(ctx, &old)
+	}
+	if kind == rules.OwnerSystem && (!sameRuleJSON(r.Inputs, old.Inputs) || !sameRuleJSON(r.Reduce, old.Reduce)) {
+		if err := holdRuleToMemberRead(patch.ComponentRead, ErrCalcRuleReduceForbidden); err != nil {
+			return nil, err
+		}
 	}
 	var vars []string
 	if patch.Reduce != nil {

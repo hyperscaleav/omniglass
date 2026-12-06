@@ -358,11 +358,14 @@ omniglass system system-event-rule list hq-mr86-1
 
 Each standard's and each system's rules read with every field marked inherited (`rule`) or overridden by
 the binding at `standard` or `system`. Writing a catalog rule needs `rule:create`, `rule:update` or
-`rule:delete` with an all-scope grant, as an event rule does. Binding to a standard needs `rule:read`,
+`rule:delete` with an all-scope grant, as an event rule does, and writing its criteria also needs
+`component:read` with an all-scope grant, since they evaluate every member of every system it is bound
+to, now and later. Binding to a standard needs `rule:read`,
 `standard:update` on any grant, and `system:update` on an all-scope grant, since it reaches every system
 built to the standard wherever it sits;
 binding to a system needs `rule:read` and `system:update` over that system, and an overriding criteria
-there also needs `component:read` over every member filling a slot it reads, since it evaluates them.
+there also needs `component:read` over every member filling a slot it reads, since it evaluates them (on
+a standard binding, with an all-scope grant, as the rule's own criteria do).
 Every binding write is audited.
 
 ## Staff a system against its standard

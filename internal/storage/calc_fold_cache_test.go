@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/window"
 )
@@ -26,7 +27,7 @@ import (
 // returns its id.
 func (r *evalRig) keptRule(name, key string, lane rules.Lane, fold string) string {
 	r.t.Helper()
-	rule, err := r.create(storage.CalcRuleSpec{Name: name, OwnerKind: rules.OwnerComponent,
+	rule, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "x", Key: key, Lane: lane, WindowExpr: "last_30d", Fold: fold}},
 		Reduce: rules.CalcReduce{Expr: "x"}, OutputKey: "availability"})
 	if err != nil {
@@ -366,7 +367,7 @@ func TestCalcFoldTickKeepsHours(t *testing.T) {
 		t.Fatal("no hour kept again")
 	}
 	in := []rules.CalcInput{{Alias: "x", Key: "fold-rtt", Lane: rules.LaneMetric, WindowExpr: "last_30d", Fold: "max"}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "rtt-tick", storage.CalcRulePatch{Inputs: &in}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "rtt-tick", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &in}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.keptRows(rule); n != 0 {

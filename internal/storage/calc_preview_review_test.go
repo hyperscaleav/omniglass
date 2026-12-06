@@ -39,7 +39,7 @@ func TestCalcPreviewPointInScope(t *testing.T) {
 	}
 	viewer := scope.Set{SelfIDs: []string{in.ID}}
 	spec := func(ref string) storage.CalcRuleSpec {
-		return storage.CalcRuleSpec{OwnerKind: rules.OwnerComponent, Point: storage.CalcRulePoint{Component: ref},
+		return storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, OwnerKind: rules.OwnerComponent, Point: storage.CalcRulePoint{Component: ref},
 			Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}
 	}
 	_, errMissing := r.gw.PreviewCalcRule(r.ctx, spec("no-such-one"), viewer, scope.Set{})

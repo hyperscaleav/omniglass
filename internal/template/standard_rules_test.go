@@ -118,7 +118,7 @@ func TestATemplateRuleNameClashTakesAFreeSuffix(t *testing.T) {
 	all := scope.Set{All: true}
 	fire, fired := `slot.x["signal-state"] == "absent"`, "rule-fired"
 	for _, name := range []string{"no-picture-main-display", "meeting-room-no-picture-main-display"} {
-		if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{Name: name, FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
+		if _, err := gw.CreateSystemEventRule(ctx, "", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, FireCriteria: &fire, FireEventType: &fired}, all); err != nil {
 			t.Fatal(err)
 		}
 	}

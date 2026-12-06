@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -18,7 +19,7 @@ func (r *evalRig) metricAt(key string, v float64, ts time.Time) {
 }
 
 func windowSpec(name string, seconds int) storage.CalcRuleSpec {
-	return storage.CalcRuleSpec{Name: name, OwnerKind: rules.OwnerComponent,
+	return storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature", Window: seconds}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}
 }
 
@@ -137,7 +138,7 @@ func TestCalcWindowRefused(t *testing.T) {
 	for name, spec := range map[string]storage.CalcRuleSpec{
 		"over an hour": windowSpec("too-long", 3601),
 		"negative":     windowSpec("negative", -5),
-		"system rule": {Name: "sys-window", OwnerKind: rules.OwnerSystem,
+		"system rule": {ComponentRead: scope.Set{All: true}, Name: "sys-window", OwnerKind: rules.OwnerSystem,
 			Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature", Window: 60}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"},
 	} {
 		_, err := r.create(spec)
@@ -150,7 +151,7 @@ func TestCalcWindowRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	long := []rules.CalcInput{{Alias: "t", Key: "room-temperature", Window: 7200}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-now", storage.CalcRulePatch{Inputs: &long}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-now", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &long}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Errorf("update to a 2h window: %v, want ErrCalcRuleInvalid", err)
 	}
 }

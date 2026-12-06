@@ -8,6 +8,7 @@ import (
 	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -20,7 +21,7 @@ func TestCalcInputsHeldByID(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
 	tempID := scalar(t, r.conn, `select id::text from metric_type where name = 'room-temperature'`)
-	rule, err := r.create(storage.CalcRuleSpec{Name: "spread", OwnerKind: rules.OwnerComponent,
+	rule, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "spread", OwnerKind: rules.OwnerComponent,
 		Inputs:    []rules.CalcInput{{Alias: "t", Key: tempID}, {Alias: "n", Key: "occupancy-count"}},
 		Reduce:    rules.CalcReduce{Expr: "max(t) - min(t) + max(n)"},
 		OutputKey: "temp-sum"})
@@ -59,12 +60,12 @@ func TestCalcInputsHeldByID(t *testing.T) {
 		t.Fatalf("after the rename %+v (%v), want input t named room-temp-renamed, same id, compiling", got, err)
 	}
 	same := []rules.CalcInput{{Alias: "t", Key: "room-temp-renamed"}, {Alias: "n", Key: "occupancy-count"}}
-	up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "spread", storage.CalcRulePatch{Inputs: &same}, r.all)
+	up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "spread", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &same}, r.all)
 	if err != nil || up.Version != 1 {
 		t.Fatalf("the same inputs by their names now: %+v (%v), want no change (version 1)", up, err)
 	}
 	// A cycle is told by key names now, though the graph holds ids.
-	_, err = r.create(storage.CalcRuleSpec{Name: "back", OwnerKind: rules.OwnerComponent,
+	_, err = r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "back", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "s", Key: "temp-sum"}}, Reduce: rules.CalcReduce{Expr: "max(s)"}, OutputKey: "room-temp-renamed"})
 	if err == nil || !strings.Contains(err.Error(), "temp-sum -> room-temp-renamed -> temp-sum") {
 		t.Fatalf("a loop through the renamed key: %v, want it named by the new name", err)
@@ -442,7 +443,7 @@ func TestKeyWrittenByCalcRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	off := false
-	busy, err := r.create(storage.CalcRuleSpec{Name: "busy", OwnerKind: rules.OwnerComponent, Enabled: &off,
+	busy, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "busy", OwnerKind: rules.OwnerComponent, Enabled: &off,
 		Inputs: []rules.CalcInput{{Alias: "c", Key: "in-call"}}, Reduce: rules.CalcReduce{Expr: "any(c)"}, OutputKey: "busy-flag"})
 	if err != nil {
 		t.Fatal(err)

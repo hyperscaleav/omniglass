@@ -97,7 +97,7 @@ func TestARuleBoundToTwoStandardsEvaluatesOnBoth(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.secondRoom(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "lecture-std"})
 	f.report(t, f.projectorN, "signal-state", "absent")
@@ -114,7 +114,7 @@ func TestBindingToAStandardMissingASlotIsRefusedNamingIt(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.secondRoom(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "routing", FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear)})
 	for what, spec := range map[string]storage.SystemEventRuleBindingSpec{
 		"the standard": {Standard: "lecture-std"},
 		"a system":     {System: "room-202"},
@@ -135,7 +135,7 @@ func TestBindingToAStandardMissingASlotIsRefusedNamingIt(t *testing.T) {
 func TestARuleWithNoSeverityWritesEventsOnly(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), ClearEventType: sp("rule-cleared")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), ClearEventType: sp("rule-cleared")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.report(t, f.projectorN, "signal-state", "absent")
 	f.sweep(t)
@@ -147,7 +147,7 @@ func TestARuleWithNoSeverityWritesEventsOnly(t *testing.T) {
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired,rule-cleared" {
 		t.Fatalf("events = %s, want rule-fired then rule-cleared", got)
 	}
-	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{Severity: sp("high")}, f.all); err != nil {
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Severity: sp("high")}, f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.report(t, f.projectorN, "signal-state", "absent")
@@ -169,7 +169,7 @@ func TestASystemBindingOverridesItsStandardsOnThatSystemAlone(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.secondRoom(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "lecture-std"})
 	b := f.bind(t, "dark", storage.SystemEventRuleBindingSpec{System: "room-101", Overrides: storage.SystemEventRuleOverrides{Severity: sp("warning")}})
@@ -204,7 +204,7 @@ func TestASystemBindingOverridesItsStandardsOnThatSystemAlone(t *testing.T) {
 func TestBindingWritesHoldTheirScope(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire)})
 	none := scope.Set{}
 	if _, err := f.gw.CreateSystemEventRuleBinding(f.ctx, "", "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"}, f.all, none, f.all); !errors.Is(err, storage.ErrSystemEventRuleForbidden) {
 		t.Errorf("a standard binding without an all-scope grant = %v, want forbidden", err)
@@ -231,9 +231,9 @@ func TestARuleEditIsHeldToItsBindings(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.secondRoom(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire)})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "lecture-std"})
-	_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{FireCriteria: sp(routingFire)}, f.all)
+	_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, FireCriteria: sp(routingFire)}, f.all)
 	if !errors.Is(err, storage.ErrSystemEventRuleInvalid) || !strings.Contains(err.Error(), "standard lecture-std") {
 		t.Fatalf("an edit reading a slot lecture-std lacks = %v, want refused naming the binding", err)
 	}
@@ -245,7 +245,7 @@ func TestARuleEditIsHeldToItsBindings(t *testing.T) {
 	if _, err := conn.Exec(f.ctx, `update system_event_rule set namespace = 'builtin', official = true where name = 'dark'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{Label: sp("x")}, f.all); !errors.Is(err, storage.ErrSystemEventRuleOfficial) {
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Label: sp("x")}, f.all); !errors.Is(err, storage.ErrSystemEventRuleOfficial) {
 		t.Fatalf("an edit of an official rule = %v, want refused", err)
 	}
 	if _, err := f.gw.UpdateSystemEventRuleBinding(f.ctx, "", "dark", "standard:lecture-std",
@@ -264,7 +264,7 @@ func TestABindingWriteAndAStandardChangeSerializeOnTheirRows(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.secondRoom(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire)})
 	conn, err := pgx.Connect(f.ctx, f.dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +304,7 @@ func TestABindingWriteAndAStandardChangeSerializeOnTheirRows(t *testing.T) {
 func TestAFiringFromAnUpgradedAlarmClearsWithNoEvent(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
 		Severity: sp("high"), ClearEventType: sp("rule-cleared")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.report(t, f.projectorN, "signal-state", "absent")
@@ -331,7 +331,7 @@ func TestAFiringFromAnUpgradedAlarmClearsWithNoEvent(t *testing.T) {
 func TestAnOverridingCriteriaIsHeldToTheMembersItReads(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
-	f.catalogRule(t, storage.SystemEventRuleSpec{Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "dark", FireCriteria: sp(darkFire)})
 	conn := connectDSN(t, f.dsn)
 	projector := self(f.projector)
 	core := self(scalar(t, conn, `select id::text from component where name = 'core-1'`))

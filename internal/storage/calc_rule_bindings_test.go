@@ -143,7 +143,7 @@ func TestCalcRuleBindings(t *testing.T) {
 		t.Fatalf("a text reduce for a metric output: %v, want ErrCalcRuleBindingInvalid", err)
 	}
 	// A rule edit that would leave that override failing is refused, naming it.
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "component", "temp-mean", storage.CalcRulePatch{
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "component", "temp-mean", storage.CalcRulePatch{ComponentRead: scope.Set{All: true},
 		Inputs: &[]rules.CalcInput{{Alias: "u", Key: "room-temperature"}}, Reduce: &rules.CalcReduce{Expr: "avg(u)"}}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) ||
 		!strings.Contains(err.Error(), r.compsNames[1]) {
 		t.Fatalf("an edit breaking an override: %v, want ErrCalcRuleInvalid naming the component", err)
@@ -251,7 +251,7 @@ func TestACalcRuleOnAProbeKeyFitsOnlyWhereItsTransportProbes(t *testing.T) {
 	t.Parallel()
 	r := newBindRig(t)
 	mustExec(t, r.conn, `insert into endpoint (name, transport, component, params) values ('snmp', 'snmp', $1::uuid, '{}'::jsonb)`, r.comps[0])
-	spec := storage.CalcRuleSpec{Name: "worst-connect", OwnerKind: rules.OwnerComponent,
+	spec := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "worst-connect", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "tcp", Key: "tcp-connect-time"}}, Reduce: rules.CalcReduce{Expr: "max(tcp)"}, OutputKey: "avg-temp"}
 	if _, err := r.createUnbound(spec); err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ func TestARulesBindOptionsAreThePointsItFits(t *testing.T) {
 	t.Parallel()
 	r := newBindRig(t)
 	mustExec(t, r.conn, `insert into endpoint (name, transport, component, params) values ('snmp', 'snmp', $1::uuid, '{}'::jsonb)`, r.comps[0])
-	if _, err := r.createUnbound(storage.CalcRuleSpec{Name: "worst-connect", OwnerKind: rules.OwnerComponent,
+	if _, err := r.createUnbound(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "worst-connect", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "tcp", Key: "tcp-connect-time"}}, Reduce: rules.CalcReduce{Expr: "max(tcp)"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
