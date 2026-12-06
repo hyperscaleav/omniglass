@@ -204,3 +204,10 @@ func (m *ackMsg) Term() error       { return m.answer(collection.AckOK) }
 func (m *ackMsg) TermWithReason(string) error {
 	return m.answer(collection.AckOK)
 }
+
+// landDeadline bounds one landing, from its first query to its commit, well
+// above a normal commit: a database cut off at the network never errors, and
+// without a bound the landing holds its slot until the OS gives up the
+// connection (minutes). A landing past it is cancelled, answered, and its
+// slot freed.
+var landDeadline = 2 * time.Minute

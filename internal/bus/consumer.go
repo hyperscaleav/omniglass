@@ -399,7 +399,8 @@ func (s *Server) ack(msg jetstream.Msg) {
 // left for nakOrTerm, which redelivers (Nak) up to maxTelemetryDeliveries and then
 // terminates the message so it does not loop forever.
 func (s *Server) handleTelemetry(msg jetstream.Msg) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), landDeadline)
+	defer cancel()
 	subject := canonicalSubject(msg.Subject())
 
 	var ev ogv1.TelemetryBatch

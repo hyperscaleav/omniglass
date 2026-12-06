@@ -235,3 +235,11 @@ func SetClockLease(d time.Duration) (restore func()) {
 	clockLease = d
 	return func() { clockLease = prior }
 }
+
+// SetLandDeadline shortens the bound on one landing, for a test of a database
+// that never answers; it returns the restore.
+func SetLandDeadline(d time.Duration) (restore func()) {
+	prior := landDeadline
+	landDeadline = d
+	return func() { landDeadline = prior }
+}
