@@ -26,18 +26,23 @@ state in Postgres rows, so a restart loses nothing. Where a job runs depends on 
   count flush) reads or writes the state of the server running it, so each server runs its own.
 
 The clock is a firing engine for code-declared periodic jobs
-([ADR-0419](/developer/architecture/decisions/adr-0419/)). Each job's lease is one key in the JetStream
-key-value bucket `OG_CLOCK`, so a job runs on one server at a time. A contender takes a lease only after
-watching its revision stand still for the lease duration (30 s) by its own monotonic clock, and the holder
-stops acting before that, so no two hosts' wall clocks are compared. A job that missed its time runs once,
-never once per missed interval. Losing the bucket costs one early run, so a job on the clock is idempotent.
-A server that stops hands its leases straight to a survivor; after a crash a survivor takes a job within the
-lease plus a step (about 40 s at most). A job that is long-running, such as the worklist nudge forwarder,
-runs until its context ends, which is when the lease is lost or the clock stops, so only the holder listens.
-A job that does not run at every boot keeps its due time in the bucket: a server restarted inside the hour
-keeps sample retention's recorded due time. The same holds for the rule reconcile, the receipt prune, switch port
-discovery and the heartbeat: each runs when due, not once at every boot. The clock does not hold up boot: each job retries until the bus is
-ready. A fire's outcome goes to the server component's log lines, not an event row.
+([ADR-0419](/developer/architecture/decisions/adr-0419/)). Each job's lease is one row in the Postgres
+`lease` table, so a job runs on one server at a time. The database's own clock judges every lease: a
+contender takes it only when it is released or past its expiry, in one statement, so no two hosts' wall
+clocks are compared, and the holder stops acting two thirds of the lease (30 s) after its last renewal, before
+any contender may take over. Each taking increments the row's epoch, a durable fencing token that a job's own
+writes can check, so a holder frozen past its lease cannot write after a takeover. A job that missed its time
+runs once, never once per missed interval. A job on the clock is idempotent. A server that stops hands its
+leases straight to a survivor; after a crash a survivor takes a job within the lease plus a step (about 40 s
+at most). A job that is long-running, such as the worklist nudge forwarder, runs until its context ends, which
+is when the lease is lost or the clock stops, so only the holder listens. A job whose own precondition fails on
+a server returns `clock.Release`: the clock releases the lease without recording a finish and holds that
+server off it for one lease, so a healthier server takes the job within a step. A job that does not run at
+every boot keeps its due time on the row: a server restarted inside the hour keeps sample retention's recorded
+due time. The same holds for the rule reconcile, the receipt prune, switch port discovery and the heartbeat: each
+runs when due, not once at every boot. The clock does not hold up boot: each job retries until the database is
+reachable. A fire's outcome
+goes to the server component's log lines, not an event row.
 
 | loop | every | where | what time passing does |
 |---|---|---|---|

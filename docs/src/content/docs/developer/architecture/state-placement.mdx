@@ -188,8 +188,9 @@ renders whatever run is committed.
   the state. Several replicas against one database and one bus are tracked in
   [#2617](https://github.com/hyperscaleav/omniglass/issues/2617) and the HA epic
   [#3218](https://github.com/hyperscaleav/omniglass/issues/3218); the clock's leases
-  ([ADR-0419](/developer/architecture/decisions/adr-0419/)) cover only sample retention so far.
-- **One JetStream key-value use so far.** JetStream KV is the sanctioned home for shared hot-path state,
-  and the clock's `OG_CLOCK` bucket of job leases is the first use ([ADR-0419](/developer/architecture/decisions/adr-0419/));
-  standard-rule judging is the next planned. Config and keyed leader election on KV are tracked in
-  [#529](https://github.com/hyperscaleav/omniglass/issues/529).
+  ([ADR-0419](/developer/architecture/decisions/adr-0419/)) are Postgres rows, one per job on the clock.
+- **No JetStream key-value use today.** The clock's job leases are rows in the Postgres `lease` table,
+  judged by the database clock with a durable epoch as the fencing token
+  ([ADR-0419](/developer/architecture/decisions/adr-0419/)); JetStream KV remains the sanctioned home for
+  non-durable shared hot-path state until it is removed (#3302). Config and keyed leader election on KV
+  are tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).

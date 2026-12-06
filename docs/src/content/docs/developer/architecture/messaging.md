@@ -113,7 +113,7 @@ is not built. The variables are in the
 - `OMNIGLASS_BUS_CLUSTER_SECRET` is required when clustered: every route presents it and every member
   demands it, so a member with the wrong secret cannot join.
 - `OMNIGLASS_BUS_REPLICAS` is 1, 3 or 5, and above 1 only in a cluster (the boot refuses otherwise);
-  `OG_TELEMETRY` and the clock's `OG_CLOCK` bucket take it. Run three members for R3, since it needs a
+  `OG_TELEMETRY` takes it. Run three members for R3, since it needs a
   majority of three.
 - A clustered member's boot waits, with backoff, up to two minutes for JetStream to elect a leader, so a
   member booting ahead of its peers waits rather than refusing; a single member tries once.
@@ -344,7 +344,7 @@ calc or event rule derives, and a change to a scoped collection (a list page's),
 - **Unshipped tail is uncounted.** Counting a killed boot's unshipped tail on the outpost hop is not built; the read names the boot but not how many items it held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
 - **Ingest is inline.** One stream's ingest lanes do admission and persistence inline, and the record lane runs on ticks over Postgres rows, with no admission consumer, persistence consumer or CDC publisher. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **The live tail is partial.** The live stream does not carry rows a calc or event rule derives, or a change to a scoped collection such as a list page's. Tracked in [#1830](https://github.com/hyperscaleav/omniglass/issues/1830) and [#2732](https://github.com/hyperscaleav/omniglass/issues/2732).
-- **Little uses the KV, and no object store.** JetStream KV is the sanctioned home for [non-durable hot-path state](#non-durable-hot-path-state), and only the clock's `OG_CLOCK` lease bucket uses it so far; config, locks, keyed leader election and the permission cache do not use the KV or object store. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
+- **Little uses the KV, and no object store.** JetStream KV is the sanctioned home for [non-durable hot-path state](#non-durable-hot-path-state), and nothing uses it today (the clock's leases are Postgres rows, [ADR-0419](/developer/architecture/decisions/adr-0419/)); config, locks, keyed leader election and the permission cache do not use the KV or object store. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
 - **Routes are not encrypted.** A clustered bus authenticates routes by the cluster secret but does not put TLS on them, so keep the route network private. Tracked in [#3293](https://github.com/hyperscaleav/omniglass/issues/3293).
 - **A simulator's first hits can read as silent.** A server whose recorder has not yet listed the simulator can refuse the simulator's first hits, so that server's lab view can read the simulator as silent until its next batch. Lab only. Tracked in [#3266](https://github.com/hyperscaleav/omniglass/issues/3266).
 - **The chart does not cluster.** The Helm chart still refuses more than one server replica. Tracked in [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).
