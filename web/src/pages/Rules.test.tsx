@@ -16,6 +16,7 @@ import { ME_KEY, type Me } from "../lib/auth";
 import { componentInstancesKey } from "../lib/component_instances";
 import { uuidFor } from "../lib/testids";
 import { EVENT_TYPES_KEY, type EventTypeRow } from "../lib/event_types";
+import { bindingsKey } from "../lib/rule_bindings";
 import { pickInPicker, typeInPicker } from "../components/ui/Picker.testkit";
 import { expressionText, typeExpression, warmExpressionEditor } from "../components/ExpressionField.testing";
 import { answerConfirms } from "../lib/confirm.testkit";
@@ -675,6 +676,18 @@ describe("Rules page", () => {
 
   // Disabling clears what the rule holds open (storage settleRuleWrite), and the
   // hint beside Status says so.
+  it("lists where a rule is bound on its blade (#3257)", async () => {
+    const { qc } = mount();
+    qc.setQueryData([...bindingsKey("component-event", { namespace: hot.namespace, name: hot.name })], [
+      { id: uuidFor("bind-hot"), address: "product:kestrel", point: "product", name: "kestrel", official: false, overrides: { severity: "high" } },
+    ]);
+    fireEvent.click(screen.getByText("Too hot"));
+    const b = await blade();
+    const section = await within(b).findByTestId("rule-bindings");
+    expect(within(section).getByText("Bound to (1)")).toBeInTheDocument();
+    expect(within(section).getByText("severity high")).toBeInTheDocument();
+  });
+
   it("teaches beside Status that disabling clears the alarms a rule holds open", async () => {
     mount();
     fireEvent.click(screen.getByText("Too hot"));

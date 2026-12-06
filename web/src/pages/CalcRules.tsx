@@ -59,6 +59,7 @@ import Tooltip from "../components/ui/Tooltip";
 import Truncate from "../components/ui/Truncate";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
+import RuleBindings from "../components/RuleBindings";
 
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
@@ -499,13 +500,14 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
                 )}
               </For>
             </div>
-            <p class="mt-1 text-sm text-muted">Computes where it is bound.</p>
           </section>
 
           <section class="flex flex-col gap-2">
             <Eyebrow label="Reduce" hint={CALC_HINTS.reduce} />
             <code data-testid="calc-expr" class="break-all font-data text-[12px] text-base-content/80">{r().reduce.expr}</code>
           </section>
+
+          <RuleBindings kind={r().owner_kind === "system" ? "system-calc" : "component-calc"} rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
 
           <section class="flex flex-col gap-2" aria-label="State">
             <Eyebrow

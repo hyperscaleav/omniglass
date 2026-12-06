@@ -80,6 +80,7 @@ import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
+import RuleBindings from "../components/RuleBindings";
 
 // Rules (Catalog > Actions > Rules, #921): the event rule catalog. A rule reads
 // one sample key across the components it selects and raises an alarm at its
@@ -103,7 +104,7 @@ export const RULE_HINTS = {
   reads:
     "A rule reads one sample key: a property (text, compared with is or is not) or a metric (a number, compared any way). The lane follows the catalog the key is in.",
   selector:
-    "The components the preview judges the rule on: those whose type falls within a listed component type, and those listed by name; both empty previews every component. Saving does not bind the rule: it applies where it is bound, from the CLI or the API.",
+    "The components the preview judges the rule on: those whose type falls within a listed component type, and those listed by name; both empty previews every component. The preview binds nothing: the rule applies where it is bound, on its blade or on a product's or component's rules.",
   criteria:
     "The fire criteria open an alarm; the clear criteria close it. A rule with no clear criteria of its own clears on the opposite of its fire criteria.",
   expression:
@@ -301,7 +302,7 @@ export default function Rules(): JSX.Element {
                 What a rule does
                 <InfoTip
                   label="rules"
-                  text="A rule watches one property or metric on the components it selects. When the value meets its fire criteria for its sustain, it fires: it writes an event and, when it has a severity, raises an alarm. It clears the same way. A rule with no severity is informational: events only, no alarm. Live counts refresh every few seconds."
+                  text="A rule watches one property or metric on the products and components it is bound to. When the value meets its fire criteria for its sustain, it fires: it writes an event and, when it has a severity, raises an alarm. It clears the same way. A rule with no severity is informational: events only, no alarm. Live counts refresh every few seconds."
                 />
               </span>
             ),
@@ -614,6 +615,8 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
               </span>
             </div>
           </section>
+
+          <RuleBindings kind="component-event" rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
 
           <section class="flex flex-col gap-2" aria-label="Firing">
             <Eyebrow
