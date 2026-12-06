@@ -4,11 +4,11 @@
 # preview it and save it. Picking the key fills its alias, the name the
 # expression uses for the input's list of values. The simulated fleet answers
 # TCP on every component, so tcp-connect-time has current values on the lab.
-# A saved rule computes where it is bound (#3256); binding it from the console
-# is #3257, so the flow ends at the save, and the steps that followed the
-# derived value to a component return with the binding step.
+# A saved rule computes where it is bound (#3256, #3257): its blade binds it
+# to a product, every component built from it computes, and the derived value
+# leads back to the rule that wrote it.
 title: Derive a value with a calc rule
-description: Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it and save it.
+description: Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it, save it, bind it to a product and follow the value it computes.
 steps:
   - goto: /calc-rules
     caption: Calc rules derive a value from others, on each component or each system.
@@ -39,3 +39,21 @@ steps:
     caption: Save it. The rule computes on the products and components it is bound to.
   - wait: { selector: '[data-testid=calc-expr]', timeout: 15000 }
     caption: The saved rule opens on its reduce. It computes nothing until a binding says where.
+  - click: { role: button, name: Bind, exact: true }
+    caption: Bind it. A product covers every component built from it.
+  - type: { target: 'input[aria-label="Bind to product"]', text: Boreal Edge 65 }
+    caption: Find the product.
+  - press: ArrowDown
+    caption: The 65-inch display, in every meeting room and classroom.
+  - press: Enter
+    caption: Choose it.
+  - click: '[data-testid=bind-form] button:has-text("Bind")'
+    caption: Bind it. The product reports TCP connect time, so the binding fits.
+  - wait: { selector: 'section[aria-label="State"] li a', timeout: 60000 }
+    caption: Each display built from it computes on its next TCP probe, and the blade lists the value on each.
+  - click: 'section[aria-label="State"] li a >> nth=0'
+    caption: Open one.
+  - click: '[data-testid="key-row-tcp-worst"] [data-testid=row-menu]'
+    caption: It opens on Telemetry, every value the component holds. The derived one's menu says where it came from.
+  - wait: { selector: '[data-testid=menu-rule]', timeout: 15000 }
+    caption: And leads to the calc rule that wrote it.
