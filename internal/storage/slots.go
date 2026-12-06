@@ -726,8 +726,9 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	}
 	// The first membership is the component's primary, so its variable
 	// cascade may have moved, as AddMember's does (#3255). Before the marks
-	// below: the rule rows, then the marks (ownersMoved's order).
-	if err := p.ownersMoved(ctx, tx, []string{component.ID}, nil); err != nil {
+	// below: the rule rows, then the marks (ownersMoved's order). A composite
+	// (a plan) runs it once at its end instead (healthDeferral, #3333).
+	if err := p.movedOrDefer(ctx, tx, deferred, []string{component.ID}); err != nil {
 		return err
 	}
 	// Next free position: the lowest unused positive integer within

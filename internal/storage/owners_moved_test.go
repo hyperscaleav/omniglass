@@ -116,3 +116,77 @@ func TestStaffingASlotUnderALowerThresholdFiresAtOnce(t *testing.T) {
 	}
 	r.expectOpen("staffed", 1)
 }
+
+// Creating a system from a standard staffs each slot inside the plan's one
+// transaction, and staffing moves the component's cascade (ownersMoved),
+// which takes every event rule reading a variable FOR UPDATE. Done per
+// component it held the rule while the next component's insert waited on its
+// product's row, which a product binding write holds FOR UPDATE before it
+// takes the rule: the two closed a cycle (#3333). The move now runs once, at
+// the end of the plan, so the binding write takes the rule, commits, and the
+// plan finishes; the database counts no deadlock.
+func TestCreatingASystemFromAStandardNeverDeadlocksABindingWrite(t *testing.T) {
+	t.Parallel()
+	r := newVarRig(t)
+	std, sysType := "rig-room", "meeting"
+	holdStandard(t, r.f.gw, storage.StandardFromTemplate{Name: std, Label: "Rig Room", Slots: []storage.TemplateSlot{
+		{SystemSlotSpec: storage.SystemSlotSpec{Name: "bar", AcceptedTypes: []string{"video-bar"}}},
+		{SystemSlotSpec: storage.SystemSlotSpec{Name: "screen", AcceptedTypes: []string{"display"}}},
+	}})
+	rule, err := r.f.gw.GetEventRule(r.ctx, "rtt-high", r.f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	room := "east"
+	plan := storage.Plan{Systems: []storage.PlannedSystem{{System: storage.SystemSpec{SystemTypeID: &sysType, StandardID: &std, LocationName: &room},
+		Components: []storage.PlannedComponent{
+			{Slot: "bar", Component: storage.ComponentSpec{ProductName: &r.f.bar.Name}},
+			{Slot: "screen", Component: storage.ComponentSpec{ProductName: &r.p.Name}},
+		}}}}
+	conn, err := pgx.Connect(r.ctx, r.f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	deadlocks := func() int64 {
+		var n int64
+		if err := r.f.conn.QueryRow(r.ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := deadlocks()
+	binding, err := conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = binding.Rollback(r.ctx) }()
+	if _, err := binding.Exec(r.ctx, `select 1 from product where name = $1 for update`, r.p.Name); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := lockWaiters(t, r.ctx, r.f.dsn)
+	planned := make(chan error, 1)
+	go func() {
+		_, err := r.f.gw.CreatePlan(r.ctx, "", plan, allScopes())
+		planned <- err
+	}()
+	waitFor(1, "the plan")
+	_, berr := binding.Exec(r.ctx, `select 1 from component_event_rule where id = $1::uuid for update`, rule.ID)
+	if berr == nil {
+		berr = binding.Commit(r.ctx)
+	}
+	select {
+	case err := <-planned:
+		if err != nil {
+			t.Fatalf("the plan failed: %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the plan never finished")
+	}
+	if berr != nil {
+		t.Fatalf("the binding write failed: %v", berr)
+	}
+	if n := deadlocks() - before; n != 0 {
+		t.Fatalf("the database counted %d deadlocks", n)
+	}
+}

@@ -125,8 +125,15 @@ type PlannedSystemResult struct {
 // the ordinary create with the caller's own scope and its own audit row, so
 // a refused piece refuses the whole plan, mapped as that piece's own route
 // maps it (a PlanError names it), and nothing lands.
+//
+// The plan is retried whole on a deadlock abort (retryDeadlock): it takes
+// rule rows and calc marks as a membership write does.
 func (p *PG) CreatePlan(ctx context.Context, actorID string, plan Plan, sc PlanScopes) (*Planned, error) {
 	ctx = WithTemplate(ctx, plan.Template)
+	return retryDeadlock(ctx, func() (*Planned, error) { return p.createPlanOnce(ctx, actorID, plan, sc) })
+}
+
+func (p *PG) createPlanOnce(ctx context.Context, actorID string, plan Plan, sc PlanScopes) (*Planned, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin create plan: %w", err)
@@ -250,16 +257,19 @@ func (p *PG) createPlannedSystemTx(ctx context.Context, tx pgx.Tx, actorID strin
 // components for their slots. Each request is CreatePlan's per-system step
 // under the caller's own scopes, a refused one a BatchError at its index
 // (wrapping the PlanError that names the piece), and nothing lands unless all
-// do. Health is recomputed once, after the last request.
+// do. Health is recomputed once, after the last request, and the batch is
+// retried whole on a deadlock abort, as CreatePlan is.
 func (p *PG) BatchCreatePlannedSystems(ctx context.Context, actorID string, systems []PlannedSystem, sc PlanScopes, validateOnly bool) ([]PlannedSystemResult, error) {
-	deferred := newHealthDeferral()
-	return batchCreate(ctx, p, "systems", systems, validateOnly, func(ctx context.Context, tx pgx.Tx, ps PlannedSystem) (PlannedSystemResult, error) {
-		return p.createPlannedSystemTx(ctx, tx, actorID, ps, sc, deferred)
-	}, func(ctx context.Context, tx pgx.Tx) error {
-		if err := deferred.flush(ctx, p, tx); err != nil {
-			return fmt.Errorf("storage: batch create systems health: %w", err)
-		}
-		return nil
+	return retryDeadlock(ctx, func() ([]PlannedSystemResult, error) {
+		deferred := newHealthDeferral()
+		return batchCreate(ctx, p, "systems", systems, validateOnly, func(ctx context.Context, tx pgx.Tx, ps PlannedSystem) (PlannedSystemResult, error) {
+			return p.createPlannedSystemTx(ctx, tx, actorID, ps, sc, deferred)
+		}, func(ctx context.Context, tx pgx.Tx) error {
+			if err := deferred.flush(ctx, p, tx); err != nil {
+				return fmt.Errorf("storage: batch create systems health: %w", err)
+			}
+			return nil
+		})
 	})
 }
 
