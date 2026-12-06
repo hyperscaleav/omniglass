@@ -321,8 +321,12 @@ GO_PKGS_REST = $(filter-out $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED),$(shell go lis
 # 1,000-system corporate lab, about two minutes on a quiet machine) ran past it
 # on a starved runner with every assertion still holding (#1717). A hung test is
 # still caught, by its own deadline first.
+#
+# -count=1 makes every run fresh (#3329): a cached pass is a result from some
+# earlier tree, so it cannot be the gate's evidence. test-short keeps the
+# cache, since it is the fast loop.
 GO_TEST_TIMEOUT ?= 30m
-GO_TEST_SHARD = go run ./cmd/gotestreport -n 20 -- -p $(TEST_PARALLEL) -timeout $(GO_TEST_TIMEOUT)
+GO_TEST_SHARD = go run ./cmd/gotestreport -n 20 -- -count=1 -p $(TEST_PARALLEL) -timeout $(GO_TEST_TIMEOUT)
 
 # The storage shard runs under a non-UTC zone (#2313): a path that reads the
 # host's local zone, or a test that assumes UTC, fails here and not only on a
