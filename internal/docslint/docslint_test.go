@@ -850,3 +850,59 @@ func TestTheOgNamespaceIsRetired(t *testing.T) {
 		}
 	}
 }
+
+// TestADR3224RuleModelRetirementsFire proves the ADR-3224 entries catch the
+// rule model's retired names (the pre-split tables, the standard-owned rule,
+// its route, a rule's selector, a calc rule's owner kind) and pass the
+// names that replaced them and the selectors that are not a rule's.
+func TestADR3224RuleModelRetirementsFire(t *testing.T) {
+	fires := func(line string) bool {
+		for _, msg := range scanLine(line) {
+			if strings.Contains(msg, "ADR-3224") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, line := range []string{
+		"A rule is its `event_rule` row.",
+		"the standard_rule table holds them",
+		"each `calc_rule` carries its inputs",
+		"A standard rule evaluates the slots together.",
+		"the system's standard rules evaluate by it",
+		"Write it on `/standards/{namespace}/{id}/rules`.",
+		"POST /standards/builtin/classroom/rules",
+		"A rule's selector picks the components it watches.",
+		"the event rule selector",
+		"a calc rule's `owner_kind` says its tier",
+	} {
+		if !fires(line) {
+			t.Errorf("retired rule name passed: %q", line)
+		}
+	}
+	for _, line := range []string{
+		"A rule is its `component_event_rule` row, bound through `component_event_rule_binding`.",
+		"the `system_event_rule` catalog, and `system_calc_rule` beside `component_calc_rule`",
+		"a system event rule bound to the standard",
+		"the standard's rules panel",
+		"`/standards/{namespace}/{id}/system-event-rules`",
+		"An xpath selector yields one value per emit.",
+		"a variable's `owner_kind` names its tier",
+		"the preview's selector names the components it judges",
+	} {
+		if fires(line) {
+			t.Errorf("live name fired: %q", line)
+		}
+	}
+}
+
+// TestADR3224KeepsTheCatalogRefKind passes the catalog reference's kind, a
+// live API enum value spelled event_rule, while the table name still fails.
+func TestADR3224KeepsTheCatalogRefKind(t *testing.T) {
+	if msgs := scanLine(`              "event_rule",`); len(msgs) != 0 {
+		t.Errorf("the catalog ref kind fired: %v", msgs)
+	}
+	if msgs := scanLine("the `event_rule` table"); len(msgs) == 0 {
+		t.Error("the table name passed")
+	}
+}
