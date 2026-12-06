@@ -58,15 +58,69 @@ func TestAMemberRunsJetStreamOnlyWhileItsStoreHoldsTheOldStream(t *testing.T) {
 	}
 }
 
-// A clustered member runs no JetStream either: the old stream lives only in
-// the store of the single member that held it, and an upgraded member joining
-// a cluster is #3273's to carry over. The member says so and leaves the
-// stream where it is, so nothing captures the telemetry subject and nothing
-// is deleted.
-func TestAClusteredMemberRunsNoJetStreamAndWarnsOverAnOldStream(t *testing.T) {
+// A clustered member refuses to boot over a store that holds batches in an
+// earlier release's stream: it runs no JetStream to drain them, and the old
+// stream lives only in the store of the single member that held it (carrying it
+// into a cluster is #3273's), so booting on would strand the batches with a
+// warning each boot. The error says to drain on a single member first.
+func TestAClusteredMemberRefusesToBootOverAnOldStreamHoldingBatches(t *testing.T) {
 	r := newLedgerRig(t)
 	dir := t.TempDir()
 	legacyInstall(t, r, dir, 1)
+
+	ports := routePorts(t, 2)
+	routes := []string{fmt.Sprintf("127.0.0.1:%d", ports[0]), fmt.Sprintf("127.0.0.1:%d", ports[1])}
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir, NodeName: "node-0",
+		Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[0], Routes: routes, Secret: clusterSecret}}, r.gw)
+	if err == nil {
+		srv.Shutdown()
+		t.Fatal("a clustered member booted over a store holding batches in an earlier release's stream")
+	}
+	for _, want := range []string{"OG_TELEMETRY", "single member", "#3273"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+
+	// Booted once as a single member, the stream is drained and deleted, and the
+	// same store then boots clustered.
+	single, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	if err != nil {
+		t.Fatalf("drain on a single member: %v", err)
+	}
+	single.Shutdown()
+	srvs := make([]*bus.Server, 2)
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			store := t.TempDir()
+			if i == 0 {
+				store = dir
+			}
+			srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: store, NodeName: fmt.Sprintf("node-%d", i),
+				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, r.gw)
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("start member %d over the drained store: %v", i, err)
+		}
+		defer srvs[i].Shutdown()
+	}
+}
+
+// A clustered member runs no JetStream either, and over a stream with nothing
+// stored in it boots anyway: there is nothing to strand. It says the stream is
+// still on disk, and leaves it, so nothing captures the telemetry subject and
+// nothing is deleted.
+func TestAClusteredMemberRunsNoJetStreamAndWarnsOverAnEmptyOldStream(t *testing.T) {
+	r := newLedgerRig(t)
+	dir := t.TempDir()
+	legacyInstall(t, r, dir)
 
 	sink := &syncBuffer{}
 	prior := slog.Default()
@@ -105,9 +159,6 @@ func TestAClusteredMemberRunsNoJetStreamAndWarnsOverAnOldStream(t *testing.T) {
 		if s.JetStreamEnabled() {
 			t.Errorf("clustered member %d runs JetStream", i)
 		}
-	}
-	if n := r.receipts(t); n != 0 {
-		t.Errorf("%d receipts: a clustered member drained a stream it has no JetStream for", n)
 	}
 	sink.mu.Lock()
 	logs := sink.buf.String()

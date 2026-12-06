@@ -164,9 +164,10 @@ servers are a cluster that survives losing either, and nothing in it is replicat
 A batch survives a member's loss in the outpost's spool, not by replication: the bus holds no batch
 between a send and its commit. A member that boots ahead of its peers serves its own clients at once and
 gains the routes as the peers come up, so a boot never waits on the others. An upgraded install that
-still holds the earlier release's stream in a member's store, and starts that member clustered, leaves
-the stream on disk undrained and says so in the log; carrying a single member's store into a cluster is
-tracked in [#3273](https://github.com/hyperscaleav/omniglass/issues/3273).
+still holds batches in the earlier release's stream in a member's store cannot start that member
+clustered: it refuses to boot, naming the step, which is to drain on a single member first and then
+cluster. A member whose stream is empty boots, and the stream stays on disk. Carrying a single
+member's store into a cluster is tracked in [#3273](https://github.com/hyperscaleav/omniglass/issues/3273).
 
 An outpost is still handed one URL by the claim exchange and learns the other members from the
 cluster's own gossip, so an outpost connected through a member that dies reconnects through another and

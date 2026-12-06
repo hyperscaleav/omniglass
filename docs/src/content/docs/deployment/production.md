@@ -58,6 +58,14 @@ pod fails there rather than serve on a schema it does not know ([how it boots](/
 Migrations only move forward. Back up the database before an upgrade; a `helm rollback` to an image older
 than the schema stops at `migrate`, so roll back the image only together with that backup, or roll forward.
 
+An install upgraded from a release that stored telemetry in the bus's own store lands what the store still
+holds at its first boot and then deletes it. Drain on a single member first, then cluster: a member
+started clustered refuses to boot over a store that still holds those batches (it names the
+`OG_TELEMETRY` stream and this step), because a clustered member runs no JetStream to land them. Boot the
+upgraded member once as a single member, with no cluster port, and wait for the log line that says the
+stream is drained and deleted; then start it clustered. A fresh install, or one whose store holds nothing,
+has no step to take.
+
 ## Sizing PostgreSQL
 
 Postgres ships with settings sized for a small machine it shares with other work, and a fleet's

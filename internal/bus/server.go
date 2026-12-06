@@ -171,7 +171,15 @@ func New(cfg Config, store Store) (*Server, error) {
 	// one member that held it, and carrying it into a cluster is #3273's.
 	s.jetStream = jetStreamForced || (storeHoldsStream && !cfg.Cluster.Clustered())
 	if storeHoldsStream && cfg.Cluster.Clustered() {
-		slog.Warn("the store holds a telemetry stream from an earlier release, and a clustered bus member runs no JetStream to drain it: the stream and its batches stay on disk, undrained",
+		// Booting on would leave the batches in the stream, stranded and warned
+		// about on every boot, so a stream with batches in it refuses the boot:
+		// drain it first on a single member, which deletes it.
+		if dirs, _ := legacyStreamDirs(storeDir); legacyStreamHoldsMessages(dirs) {
+			s.cleanupStoreDir()
+			return nil, fmt.Errorf("bus: the store %q holds the %s stream of an earlier release with batches in it, and a clustered member runs no JetStream to drain it: "+
+				"boot once as a single member (no cluster port) to drain it first, then cluster (#3273)", storeDir, telemetryStream)
+		}
+		slog.Warn("the store holds an empty telemetry stream from an earlier release, and a clustered bus member runs no JetStream: the stream stays on disk",
 			"facility", "ingest", "stream", telemetryStream, "store", storeDir)
 	}
 	if s.jetStream && storeDir == "" {
