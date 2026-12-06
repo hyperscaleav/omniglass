@@ -18,8 +18,16 @@ export type PreviewTone = "fire" | "clear" | "hold" | "write" | "warn" | "quiet"
 
 // A line under an owner: an edge, a series in force, a fill, a note; badge is
 // its short verdict and at when it happened, both optional.
-// stacked puts a long text under its badge rather than beside it.
-export type PreviewLine = { text: string; badge?: string; tone?: PreviewTone; at?: string; stacked?: boolean };
+// stacked puts a long text under its badge rather than beside it. family names
+// a note many rows can share: liftShared says those once, under the totals.
+export type PreviewLine = { text: string; badge?: string; tone?: PreviewTone; at?: string; stacked?: boolean; family?: NoteFamily };
+
+// The notes a preview can say once for every row that carries one, each with
+// the line that says it for n of them.
+export type NoteFamily = "unknown-start";
+const FAMILY_WORDS: Record<NoteFamily, (n: number) => string> = {
+  "unknown-start": (n) => `${n} series had no sample before the window, so their first reading set their state.`,
+};
 
 export type PreviewOwner = {
   owner: string;
@@ -45,8 +53,26 @@ export type PreviewAnswer = {
   cap: string | null;
   // What the preview could not apply that the draft asked for.
   notes: string[];
+  // The notes many rows share, each said once under the totals; a row
+  // carries only the notes particular to it.
+  shared: string[];
   owners: PreviewOwner[];
 };
+
+// liftShared takes a note family off every row when more than one row
+// carries it, and says it once instead; a family on one row stays there.
+export function liftShared(owners: PreviewOwner[]): { owners: PreviewOwner[]; shared: string[] } {
+  const shared: string[] = [];
+  let out = owners;
+  for (const family of Object.keys(FAMILY_WORDS) as NoteFamily[]) {
+    const carrying = out.filter((o) => o.lines.some((l) => l.family === family));
+    if (carrying.length < 2) continue;
+    const n = carrying.reduce((sum, o) => sum + o.lines.filter((l) => l.family === family).length, 0);
+    shared.push(FAMILY_WORDS[family](n));
+    out = out.map((o) => ({ ...o, lines: o.lines.filter((l) => l.family !== family) }));
+  }
+  return { owners: out, shared };
+}
 
 // PREVIEW_WINDOW is how far back an event rule's preview reads: the last day.
 export const PREVIEW_WINDOW = "24h";
@@ -106,7 +132,7 @@ export function fromEventPreview(r: PreviewEventRuleOutputBody, c: EventPreviewC
         ? { badge: "in force", tone: "fire", text: series(s.instance), at: s.since }
         : { badge: "in force", tone: "fire", text: `${series(s.instance)}, since before the window` })),
       ...edges.map((e): PreviewLine => ({ badge: e.kind, tone: e.kind === "fire" ? "fire" : "clear", text: series(e.instance), at: e.at })),
-      ...(o.state_unknown ?? []).map((s): PreviewLine => ({ tone: "quiet", text: `${series(s.instance)} started unknown: no sample in the week before the window, so its first reading set its state and counted no firing` })),
+      ...(o.state_unknown ?? []).map((s): PreviewLine => ({ tone: "quiet", family: "unknown-start", text: `${series(s.instance)} started unknown: no sample in the week before the window, so its first reading set its state and counted no firing` })),
     ];
     return {
       owner: o.owner, href: `/components/${o.owner_id}`, outcome, tone: fires > 0 || inForce.length > 0 ? "fire" : "quiet",
@@ -114,13 +140,15 @@ export function fromEventPreview(r: PreviewEventRuleOutputBody, c: EventPreviewC
     };
   });
   const active = owners.filter((o) => o.tone === "fire").length;
+  const lifted = liftShared(owners);
   return {
     summary: r.owners_total === 0
       ? `No component it reaches holds ${c.reads}, so there is nothing to evaluate it against.`
       : `Evaluated ${plural(r.owners_total, "component")} over the last ${PREVIEW_WINDOW}: ${active === 0 ? "it would not have fired on any" : `it would have fired or be in force on ${active}`}.`,
     cap: capWords(r, "component", " or the samples it reads"),
     notes: sustainNote(c),
-    owners: activeFirst(owners),
+    shared: lifted.shared,
+    owners: activeFirst(lifted.owners),
   };
 }
 
@@ -132,6 +160,7 @@ function activeFirst(owners: PreviewOwner[]): PreviewOwner[] {
 }
 
 const VERDICT_TONE: Record<string, PreviewTone> = { fire: "fire", clear: "clear", hold: "hold" };
+const UNBOUND = "not bound here: the rule's own fields";
 
 // fromSystemEventPreview reads POST /system-event-rules:preview: each system,
 // whether a binding reaches it, and for each way its slots are filled what
@@ -154,19 +183,30 @@ export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: {
     if (lines.length === 1 && lines[0].badge === `would ${would}`) delete lines[0].badge;
     return {
       owner: o.owner, href: `/systems/${o.owner_id}`,
-      note: o.bound ? "bound here" : "not bound here: the rule's own fields",
+      note: o.bound ? "bound here" : UNBOUND,
       error: o.error,
       outcome: o.error ? "does not evaluate here" : would ? `would ${would}` : "not applicable",
       tone: o.error ? "warn" : VERDICT_TONE[would] ?? "quiet",
       lines,
     };
   });
+  // Whether a binding reaches each row is said once when every row agrees;
+  // among bound rows only an unbound one says so.
+  const bound = owners.filter((o) => o.note === "bound here").length;
+  let shared: string[] = [];
+  if (owners.length > 1 && (bound === owners.length || bound === 0)) {
+    shared = [bound === 0 ? "Bound on none of them: each reads the rule's own fields." : "Bound on each system shown."];
+    for (const o of owners) delete o.note;
+  } else if (owners.length > 1) {
+    for (const o of owners) if (o.note === "bound here") delete o.note;
+  }
   return {
     summary: r.owners_total === 0
       ? c.atPoint ? "No system there you can read is built to a standard." : "It is bound nowhere you can read, so it evaluates nothing. Pick a standard or system to preview it there."
       : `Evaluated ${plural(r.owners_total, "system")} as they read now.`,
     cap: capWords(r, "system"),
     notes: [],
+    shared,
     owners: activeFirst(owners),
   };
 }
@@ -210,6 +250,7 @@ export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", wh
       : `Computed on ${plural(r.owners_total, kind)} as they read now.`,
     cap: capWords(r, kind),
     notes: [],
+    shared: [],
     owners,
   };
 }

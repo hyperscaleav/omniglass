@@ -240,7 +240,9 @@ The preview evaluates each sample alone and cannot wait out a sustain. When you 
 least** or **Clears after at least**) it says so above the rows, in your words (*You asked for it to
 hold for at least 30s before firing. The preview cannot apply that...*), and the counts read as the
 most the rule would have done: a reading that passed within the sustain still shows as a firing. A
-series with nothing deciding in the week before the window started unknown, and its row says so; on a
+series with nothing deciding in the week before the window started unknown: its row says so, and when
+several rows would say it, one line under the totals says it once for all of them (*12 series had no
+sample before the window, so their first reading set their state.*). On a
 fleet past the preview's caps (200 components, and a bound on the samples it reads) it evaluates whole
 components up to them and says how many of how many.
 

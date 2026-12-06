@@ -49,7 +49,36 @@ describe("one answer for every rule kind", () => {
     expect(a.owners[0].outcome).toBe("in force since before the window");
     expect(a.owners[0].lines[0]).toEqual({ badge: "in force", tone: "fire", text: "Temperature, since before the window" });
     expect(a.owners[1].partial).toBe(true);
-    expect(a.owners[1].lines).toEqual([{ tone: "quiet", text: "Temperature started unknown: no sample in the week before the window, so its first reading set its state and counted no firing" }]);
+    expect(a.owners[1].lines).toEqual([{ tone: "quiet", family: "unknown-start", text: "Temperature started unknown: no sample in the week before the window, so its first reading set its state and counted no firing" }]);
+  });
+
+  it("an event rule: a note many rows share shows once under the totals, and a row keeps only its own", () => {
+    const a = fromEventPreview(event([
+      owner("Display 1", { state_unknown: [{}] }),
+      owner("Display 2", { state_unknown: [{ instance: "a" }, { instance: "b" }] }),
+      owner("Display 3", { in_force: [{}] }),
+    ]), ctx);
+    expect(a.shared).toEqual(["3 series had no sample before the window, so their first reading set their state."]);
+    for (const o of a.owners) expect(o.lines.some((l) => l.text.includes("started unknown"))).toBe(false);
+    expect(a.owners.find((o) => o.owner === "Display 3")!.lines).toEqual([{ badge: "in force", tone: "fire", text: "Temperature, since before the window" }]);
+    // One row's note is particular to it: it stays on the row.
+    const one = fromEventPreview(event([owner("Display 1", { state_unknown: [{}] }), owner("Display 2")]), ctx);
+    expect(one.shared).toEqual([]);
+    expect(one.owners.find((o) => o.owner === "Display 1")!.lines[0].text).toContain("started unknown");
+  });
+
+  it("a system event rule: bound on every row is said once, and an unbound row among bound ones keeps its note", () => {
+    const sys = (owner: string, bound: boolean) => ({ owner, owner_id: owner, bound, fills: [{ applies: true, would: "hold", slots: [] }] });
+    const r = (owners: unknown[]) => ({ ...env, owners_total: owners.length, owners_judged: owners.length, owners } as unknown as PreviewSystemEventRuleOutputBody);
+    const all = fromSystemEventPreview(r([sys("a", true), sys("b", true), sys("c", true)]), { atPoint: false });
+    expect(all.shared).toEqual(["Bound on each system shown."]);
+    expect(all.owners.every((o) => o.note === undefined)).toBe(true);
+    const none = fromSystemEventPreview(r([sys("a", false), sys("b", false)]), { atPoint: true });
+    expect(none.shared).toEqual(["Bound on none of them: each reads the rule's own fields."]);
+    expect(none.owners.every((o) => o.note === undefined)).toBe(true);
+    const mixed = fromSystemEventPreview(r([sys("a", true), sys("b", false), sys("c", true)]), { atPoint: true });
+    expect(mixed.shared).toEqual([]);
+    expect(mixed.owners.map((o) => o.note)).toEqual([undefined, "not bound here: the rule's own fields", undefined]);
   });
 
   it("an event rule: a typed sustain is named as not applied, and nothing reached says so", () => {
@@ -84,7 +113,9 @@ describe("one answer for every rule kind", () => {
     } as unknown as PreviewSystemEventRuleOutputBody;
     const a = fromSystemEventPreview(r, { atPoint: false });
     expect(a.summary).toBe("Evaluated 2 systems as they read now.");
-    expect(a.owners[0]).toMatchObject({ owner: "hq-huddle-1", href: "/systems/s1", note: "bound here", outcome: "would fire", tone: "fire" });
+    // Among bound rows only the unbound one says so.
+    expect(a.owners[0]).toMatchObject({ owner: "hq-huddle-1", href: "/systems/s1", outcome: "would fire", tone: "fire" });
+    expect(a.owners[0].note).toBeUndefined();
         // One fill's verdict is the row's: it is said once, on the row.
     expect(a.owners[0].lines).toEqual([{ tone: "fire", stacked: true, text: "display: disp-1 (power-state = on)" }]);
     expect(a.owners[1]).toMatchObject({ note: "not bound here: the rule's own fields", outcome: "does not evaluate here", tone: "warn", error: "slot display is not declared" });

@@ -135,6 +135,7 @@ export function PreviewAnswerView(p: { answer: PreviewAnswer }): JSX.Element {
   return (
     <div data-testid="preview-result" class="flex flex-col gap-2 text-sm">
       <span data-testid="preview-summary" class="text-[12px] text-muted">{p.answer.summary}</span>
+      <For each={p.answer.shared}>{(n) => <span data-testid="preview-shared" class="text-[12px] text-faint">{n}</span>}</For>
       <Show when={p.answer.cap}>{(w) => <div data-testid="preview-truncated" class="alert alert-warning alert-soft text-[12px]"><span>{w()}</span></div>}</Show>
       <For each={p.answer.notes}>{(n) => <div data-testid="preview-note" class="alert alert-info alert-soft text-[12px]"><span>{n}</span></div>}</For>
       <Show when={p.answer.owners.length > 0}>
