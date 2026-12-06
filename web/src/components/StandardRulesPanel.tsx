@@ -26,7 +26,7 @@ import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { useSeverity } from "../lib/severity";
 import { entityLabel } from "../lib/entities";
 import { useMe, can } from "../lib/auth";
-import { effectiveKey, listEffective } from "../lib/rule_bindings";
+import { effectiveKey, isDuration, listEffective } from "../lib/rule_bindings";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
 
@@ -61,36 +61,37 @@ type Draft = {
 
 const draftOf = (r?: StandardRule): Draft => ({
   label: r?.label ?? "",
-  fire: r?.fire_criteria ?? "",
-  clear: r?.clear_criteria ?? "",
-  fireSustain: String(r?.fire_sustain_seconds ?? 0),
-  clearSustain: String(r?.clear_sustain_seconds ?? 0),
+  fire: r?.fire_criteria.expr ?? "",
+  clear: r?.clear_criteria?.expr ?? "",
+  fireSustain: r?.fire_sustain ?? "0s",
+  clearSustain: r?.clear_sustain ?? "0s",
   severity: r?.severity ?? "",
   message: r?.message ?? "",
   description: r?.description ?? "",
 });
 
-const seconds = (v: string): number | null => {
+// sustainOf is a sustain as typed, a Go duration ("" is at once), or null
+// when it is not one.
+const sustainOf = (v: string): string | null => {
   const t = v.trim();
-  if (t === "") return 0;
-  const n = Number(t);
-  return Number.isInteger(n) && n >= 0 ? n : null;
+  if (t === "" || t === "0") return "0s";
+  return isDuration(t) ? t : null;
 };
 
 // specOf checks a draft and turns it into the body: a refusal reads as one
 // sentence, before any write.
 export function specOf(d: Draft): StandardRuleSpec | string {
   if (!d.fire.trim()) return "A rule needs fire criteria.";
-  const fs = seconds(d.fireSustain);
-  const cs = seconds(d.clearSustain);
-  if (fs === null || cs === null) return "A sustain is a whole number of seconds, 0 or more.";
+  const fs = sustainOf(d.fireSustain);
+  const cs = sustainOf(d.clearSustain);
+  if (fs === null || cs === null) return "A sustain is a duration, e.g. 30s or 5m.";
   return {
     label: d.label.trim(),
     description: d.description.trim(),
     fire_criteria: d.fire.trim(),
     clear_criteria: d.clear.trim(),
-    fire_sustain_seconds: fs,
-    clear_sustain_seconds: cs,
+    fire_sustain: fs,
+    clear_sustain: cs,
     severity: d.severity,
     message: d.message.trim(),
   };
@@ -121,11 +122,11 @@ function RuleDraftFields(p: { draft: Draft; onDraft: (d: Draft) => void; who: st
         </select>
         <label class="flex items-center gap-1 text-[11px] text-faint">
           fire after
-          <input class="input input-bordered input-sm w-16 tnum" inputmode="numeric" aria-label={`Fire sustain seconds for ${p.who}`} value={p.draft.fireSustain} onInput={set("fireSustain")} />s
+          <input class="input input-bordered input-sm w-20 font-data" placeholder="30s" aria-label={`Fire sustain for ${p.who}`} value={p.draft.fireSustain} onInput={set("fireSustain")} />
         </label>
         <label class="flex items-center gap-1 text-[11px] text-faint">
           clear after
-          <input class="input input-bordered input-sm w-16 tnum" inputmode="numeric" aria-label={`Clear sustain seconds for ${p.who}`} value={p.draft.clearSustain} onInput={set("clearSustain")} />s
+          <input class="input input-bordered input-sm w-20 font-data" placeholder="30s" aria-label={`Clear sustain for ${p.who}`} value={p.draft.clearSustain} onInput={set("clearSustain")} />
         </label>
         <span class="ml-auto flex items-center gap-1">{p.actions}</span>
       </div>

@@ -11109,10 +11109,10 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					var fClearCriteria string
-					var fClearSustainSeconds int
+					var fClearSustain string
 					var fEnabled bool
 					var fFireCriteria string
-					var fFireSustainSeconds int
+					var fFireSustain string
 					var fSeverity string
 					var fStandard string
 					var fSystem string
@@ -11130,19 +11130,19 @@ func generatedCommands() []*cobra.Command {
 							path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s/bindings", ns0, key0)
 							body := map[string]any{}
 							if cmd.Flags().Changed("clear-criteria") {
-								body["clear_criteria"] = fClearCriteria
+								body["clear_criteria"] = jsonOrString(fClearCriteria)
 							}
-							if cmd.Flags().Changed("clear-sustain-seconds") {
-								body["clear_sustain_seconds"] = fClearSustainSeconds
+							if cmd.Flags().Changed("clear-sustain") {
+								body["clear_sustain"] = fClearSustain
 							}
 							if cmd.Flags().Changed("enabled") {
 								body["enabled"] = fEnabled
 							}
 							if cmd.Flags().Changed("fire-criteria") {
-								body["fire_criteria"] = fFireCriteria
+								body["fire_criteria"] = jsonOrString(fFireCriteria)
 							}
-							if cmd.Flags().Changed("fire-sustain-seconds") {
-								body["fire_sustain_seconds"] = fFireSustainSeconds
+							if cmd.Flags().Changed("fire-sustain") {
+								body["fire_sustain"] = fFireSustain
 							}
 							if cmd.Flags().Changed("severity") {
 								body["severity"] = fSeverity
@@ -11156,11 +11156,11 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "POST", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Override the clear criteria here")
-					cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "Override the clear sustain here, in seconds")
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Override the clear criteria here, {expr}")
+					cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "Override the clear sustain here, a Go duration")
 					cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Override whether the rule evaluates here")
-					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Override the fire criteria here")
-					cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "Override the fire sustain here, in seconds")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Override the fire criteria here, {expr}")
+					cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "Override the fire sustain here, a Go duration")
 					cmd.Flags().StringVar(&fSeverity, "severity", "", "Override the severity level the system's alarm opens at here, by name")
 					cmd.Flags().StringVar(&fStandard, "standard", "", "Bind every system built to this standard, by name or uuid; give exactly one of standard and system")
 					cmd.Flags().StringVar(&fSystem, "system", "", "Bind this system, by name")
@@ -11213,10 +11213,10 @@ func generatedCommands() []*cobra.Command {
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
 					var fClearCriteria string
-					var fClearSustainSeconds string
+					var fClearSustain string
 					var fEnabled string
 					var fFireCriteria string
-					var fFireSustainSeconds string
+					var fFireSustain string
 					var fSeverity string
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
@@ -11232,19 +11232,19 @@ func generatedCommands() []*cobra.Command {
 							path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s/bindings/%s", ns0, key0, pathSegment(args[1]))
 							body := map[string]any{}
 							if cmd.Flags().Changed("clear-criteria") {
-								body["clear_criteria"] = fClearCriteria
+								body["clear_criteria"] = jsonOrString(fClearCriteria)
 							}
-							if cmd.Flags().Changed("clear-sustain-seconds") {
-								body["clear_sustain_seconds"] = jsonOrString(fClearSustainSeconds)
+							if cmd.Flags().Changed("clear-sustain") {
+								body["clear_sustain"] = fClearSustain
 							}
 							if cmd.Flags().Changed("enabled") {
 								body["enabled"] = jsonOrString(fEnabled)
 							}
 							if cmd.Flags().Changed("fire-criteria") {
-								body["fire_criteria"] = fFireCriteria
+								body["fire_criteria"] = jsonOrString(fFireCriteria)
 							}
-							if cmd.Flags().Changed("fire-sustain-seconds") {
-								body["fire_sustain_seconds"] = jsonOrString(fFireSustainSeconds)
+							if cmd.Flags().Changed("fire-sustain") {
+								body["fire_sustain"] = fFireSustain
 							}
 							if cmd.Flags().Changed("severity") {
 								body["severity"] = fSeverity
@@ -11252,11 +11252,11 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "PATCH", path, body)
 						},
 					}
-					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "The clear criteria here; null inherits again")
-					cmd.Flags().StringVar(&fClearSustainSeconds, "clear-sustain-seconds", "", "The clear sustain here, in seconds; null inherits again")
+					cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "The clear criteria here, {expr}; an empty object {} inherits again")
+					cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "The clear sustain here, a Go duration; null inherits again")
 					cmd.Flags().StringVar(&fEnabled, "enabled", "", "Whether the rule evaluates here; null inherits again")
-					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "The fire criteria here; null inherits again")
-					cmd.Flags().StringVar(&fFireSustainSeconds, "fire-sustain-seconds", "", "The fire sustain here, in seconds; null inherits again")
+					cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "The fire criteria here, {expr}; an empty object {} inherits again")
+					cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "The fire sustain here, a Go duration; null inherits again")
 					cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at here, by name; null inherits again")
 					return cmd
 				}()
@@ -11268,13 +11268,13 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fClearCriteria string
 				var fClearEventType string
-				var fClearSustainSeconds int
+				var fClearSustain string
 				var fDescription string
 				var fEnabled bool
 				var fExplains string
 				var fFireCriteria string
 				var fFireEventType string
-				var fFireSustainSeconds int
+				var fFireSustain string
 				var fLabel string
 				var fMessage string
 				var fName string
@@ -11291,13 +11291,13 @@ func generatedCommands() []*cobra.Command {
 						path := fmt.Sprintf("/api/v1/system-event-rules")
 						body := map[string]any{}
 						if cmd.Flags().Changed("clear-criteria") {
-							body["clear_criteria"] = fClearCriteria
+							body["clear_criteria"] = jsonOrString(fClearCriteria)
 						}
 						if cmd.Flags().Changed("clear-event-type") {
 							body["clear_event_type"] = fClearEventType
 						}
-						if cmd.Flags().Changed("clear-sustain-seconds") {
-							body["clear_sustain_seconds"] = fClearSustainSeconds
+						if cmd.Flags().Changed("clear-sustain") {
+							body["clear_sustain"] = fClearSustain
 						}
 						if cmd.Flags().Changed("description") {
 							body["description"] = fDescription
@@ -11309,13 +11309,13 @@ func generatedCommands() []*cobra.Command {
 							body["explains"] = jsonOrString(fExplains)
 						}
 						if cmd.Flags().Changed("fire-criteria") {
-							body["fire_criteria"] = fFireCriteria
+							body["fire_criteria"] = jsonOrString(fFireCriteria)
 						}
 						if cmd.Flags().Changed("fire-event-type") {
 							body["fire_event_type"] = fFireEventType
 						}
-						if cmd.Flags().Changed("fire-sustain-seconds") {
-							body["fire_sustain_seconds"] = fFireSustainSeconds
+						if cmd.Flags().Changed("fire-sustain") {
+							body["fire_sustain"] = fFireSustain
 						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
@@ -11338,15 +11338,15 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "POST", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
+				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears, {expr}; absent on create clears on the negation of fire")
 				cmd.Flags().StringVar(&fClearEventType, "clear-event-type", "", "The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none")
-				cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the rule clears; 0 on create")
+				cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "How long clear must hold before the rule clears, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
 				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
-				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
+				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
 				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
-				cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the rule fires; 0 on create")
+				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
 				cmd.Flags().StringVar(&fMessage, "message", "", "The message its events and alarm carry")
 				cmd.Flags().StringVar(&fName, "name", "", "The rule's name (lowercase kebab)")
@@ -11459,13 +11459,14 @@ func generatedCommands() []*cobra.Command {
 			cmd := func() *cobra.Command {
 				var fClearCriteria string
 				var fClearEventType string
-				var fClearSustainSeconds int
+				var fClearNegates bool
+				var fClearSustain string
 				var fDescription string
 				var fEnabled bool
 				var fExplains string
 				var fFireCriteria string
 				var fFireEventType string
-				var fFireSustainSeconds int
+				var fFireSustain string
 				var fLabel string
 				var fMessage string
 				var fSeverity string
@@ -11483,13 +11484,16 @@ func generatedCommands() []*cobra.Command {
 						path := fmt.Sprintf("/api/v1/system-event-rules/%s/%s", ns0, key0)
 						body := map[string]any{}
 						if cmd.Flags().Changed("clear-criteria") {
-							body["clear_criteria"] = fClearCriteria
+							body["clear_criteria"] = jsonOrString(fClearCriteria)
 						}
 						if cmd.Flags().Changed("clear-event-type") {
 							body["clear_event_type"] = fClearEventType
 						}
-						if cmd.Flags().Changed("clear-sustain-seconds") {
-							body["clear_sustain_seconds"] = fClearSustainSeconds
+						if cmd.Flags().Changed("clear-negates") {
+							body["clear_negates"] = fClearNegates
+						}
+						if cmd.Flags().Changed("clear-sustain") {
+							body["clear_sustain"] = fClearSustain
 						}
 						if cmd.Flags().Changed("description") {
 							body["description"] = fDescription
@@ -11501,13 +11505,13 @@ func generatedCommands() []*cobra.Command {
 							body["explains"] = jsonOrString(fExplains)
 						}
 						if cmd.Flags().Changed("fire-criteria") {
-							body["fire_criteria"] = fFireCriteria
+							body["fire_criteria"] = jsonOrString(fFireCriteria)
 						}
 						if cmd.Flags().Changed("fire-event-type") {
 							body["fire_event_type"] = fFireEventType
 						}
-						if cmd.Flags().Changed("fire-sustain-seconds") {
-							body["fire_sustain_seconds"] = fFireSustainSeconds
+						if cmd.Flags().Changed("fire-sustain") {
+							body["fire_sustain"] = fFireSustain
 						}
 						if cmd.Flags().Changed("label") {
 							body["label"] = fLabel
@@ -11521,15 +11525,16 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "PATCH", path, body)
 					},
 				}
-				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears; empty clears on the negation of fire")
+				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "When a firing rule clears, {expr}; absent on create clears on the negation of fire")
 				cmd.Flags().StringVar(&fClearEventType, "clear-event-type", "", "The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none")
-				cmd.Flags().IntVar(&fClearSustainSeconds, "clear-sustain-seconds", 0, "How long clear must hold before the rule clears; 0 on create")
+				cmd.Flags().BoolVar(&fClearNegates, "clear-negates", false, "Drop the clear criteria, so the rule clears on the negation of its fire criteria")
+				cmd.Flags().StringVar(&fClearSustain, "clear-sustain", "", "How long clear must hold before the rule clears, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fDescription, "description", "", "What the rule says about a room, in a sentence")
 				cmd.Flags().BoolVar(&fEnabled, "enabled", false, "Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds")
 				cmd.Flags().StringVar(&fExplains, "explains", "", "The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422")
-				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
+				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column")
 				cmd.Flags().StringVar(&fFireEventType, "fire-event-type", "", "The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)")
-				cmd.Flags().IntVar(&fFireSustainSeconds, "fire-sustain-seconds", 0, "How long fire must hold before the rule fires; 0 on create")
+				cmd.Flags().StringVar(&fFireSustain, "fire-sustain", "", "How long fire must hold before the rule fires, a Go duration; empty is 0s")
 				cmd.Flags().StringVar(&fLabel, "label", "", "The rule's label")
 				cmd.Flags().StringVar(&fMessage, "message", "", "The message its events and alarm carry")
 				cmd.Flags().StringVar(&fSeverity, "severity", "", "The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone")

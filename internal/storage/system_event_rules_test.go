@@ -171,7 +171,7 @@ func TestARuleBrokenByASlotWithdrawalCanBeDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || !strings.Contains(got[0].Rule.CompileError, "control-system") {
+	if len(got) != 1 || got[0].Rule.CriteriaError == nil || !strings.Contains(got[0].Rule.CriteriaError.Message, "control-system") {
 		t.Fatalf("a broken rule reads %+v, want a compile error naming the withdrawn slot", got)
 	}
 	off := false

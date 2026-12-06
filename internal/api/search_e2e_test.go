@@ -200,7 +200,7 @@ func TestSearchFindsEveryRuleKind(t *testing.T) {
 	}
 	c.do(f.owner, http.MethodPost, "/event-rules", map[string]any{"name": "findme-component-event", "sample_key": "room-temperature",
 		"fire_criteria": map[string]any{"expr": "value > 30"}, "fire_event_type": "rule-fired"}, http.StatusCreated)
-	c.do(f.owner, http.MethodPost, "/system-event-rules", map[string]any{"name": "findme-system-event", "fire_criteria": `slot.sensor["signal-state"] == "absent"`,
+	c.do(f.owner, http.MethodPost, "/system-event-rules", map[string]any{"name": "findme-system-event", "fire_criteria": map[string]any{"expr": `slot.sensor["signal-state"] == "absent"`},
 		"fire_event_type": "rule-fired"}, http.StatusCreated)
 	c.do(f.owner, http.MethodPost, "/calc-rules", map[string]any{"name": "findme-component-calc", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
 		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "findme-component-out"}, http.StatusCreated)

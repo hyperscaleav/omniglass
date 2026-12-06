@@ -52,8 +52,8 @@ func TestTheShippedStandardsCarryTheRoomRules(t *testing.T) {
 		}
 		var got []string
 		for _, r := range rs {
-			if r.Rule.CompileError != "" {
-				t.Errorf("%s/%s does not compile: %s", std, r.Rule.Name, r.Rule.CompileError)
+			if r.Rule.CriteriaError != nil {
+				t.Errorf("%s/%s does not compile: %s", std, r.Rule.Name, r.Rule.CriteriaError.Message)
 			}
 			got = append(got, r.Rule.Name)
 		}

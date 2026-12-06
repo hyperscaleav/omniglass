@@ -66,7 +66,7 @@ type eventRuleBody struct {
 
 // criteriaErrorBody is a stored rule's criteria compile error.
 type criteriaErrorBody struct {
-	Field   string `json:"field" enum:"fire_criteria,clear_criteria" doc:"Which criteria"`
+	Field   string `json:"field,omitempty" required:"false" enum:"fire_criteria,clear_criteria" doc:"Which criteria, when the fault is in one"`
 	Line    int    `json:"line,omitempty" required:"false" doc:"The 1-based line of the fault, when it has one"`
 	Column  int    `json:"column,omitempty" required:"false" doc:"The 1-based column of the fault, when it has one"`
 	Message string `json:"message"`

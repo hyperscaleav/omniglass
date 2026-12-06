@@ -231,7 +231,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
                 <span class="badge badge-ghost badge-sm w-20 shrink-0 justify-center">{POINT_WORDS[b.point]}</span>
                 <span class="flex min-w-0 flex-1 flex-col">
                   <span class="truncate"><PointRef point={b.point} id={b.pointId} name={b.name} /></span>
-                  <span class="truncate text-[11px] text-faint" classList={{ "text-muted": Object.keys(b.overrides).length > 0 }}>{bindingWords(p.kind, b.overrides)}</span>
+                  <span class="truncate text-[11px] text-faint" classList={{ "text-muted": Object.keys(b.overrides).length > 0 }}>{bindingWords(b.overrides)}</span>
                 </span>
                 <Show when={b.official}>
                   <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm shrink-0" content={BINDING_HINTS.shipped}>shipped</Tooltip>

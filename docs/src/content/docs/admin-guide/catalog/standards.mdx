@@ -278,7 +278,7 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   key the member has not reported, or an instance it indexes that the member does not report (the output
   a route names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
   by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks on a
-  standard reads why there (`compile_error` on the standard's rules), evaluates nothing there, and can
+  standard reads why there (`criteria_error` on the standard's rules, with the criteria, line and column), evaluates nothing there, and can
   still be disabled or deleted.
 - **Clear means resolved.** A rule that gates on what the room's schedule moves (power, occupancy) carries
   its own clear on the fault's reading, so the alarm holds when the room empties or the projector powers
@@ -347,11 +347,11 @@ rules are read-only in the catalog.
 From the CLI:
 
 ```bash
-omniglass system-event-rule create --name display-dark --fire-criteria '<expr>' --clear-criteria '<expr>' \
+omniglass system-event-rule create --name display-dark --fire-criteria '{"expr":"<expr>"}' --clear-criteria '{"expr":"<expr>"}' \
   --severity high --fire-event-type rule-fired --clear-event-type rule-cleared --standard meeting-room
 omniglass system-event-rule binding create display-dark --standard huddle-room
 omniglass system-event-rule binding create display-dark --system hq-mr86-1 --severity warning
-omniglass system-event-rule binding update display-dark system:hq-mr86-1 --fire-sustain-seconds 60
+omniglass system-event-rule binding update display-dark system:hq-mr86-1 --fire-sustain 1m
 omniglass standard system-event-rule list meeting-room
 omniglass system system-event-rule list hq-mr86-1
 ```

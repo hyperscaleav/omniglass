@@ -34,10 +34,10 @@ type systemEventRuleBody struct {
 	Official       bool                      `json:"official" doc:"Shipped with the platform: read-only, overridden per binding"`
 	Label          string                    `json:"label,omitempty"`
 	Description    string                    `json:"description,omitempty"`
-	FireCriteria   string                    `json:"fire_criteria" doc:"When the rule fires: an expression over a standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"`
-	ClearCriteria  string                    `json:"clear_criteria,omitempty" doc:"When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls"`
-	FireSustain    int                       `json:"fire_sustain_seconds" doc:"How long fire must hold before the rule fires"`
-	ClearSustain   int                       `json:"clear_sustain_seconds" doc:"How long clear must hold before the rule clears"`
+	FireCriteria   criteriaBody              `json:"fire_criteria" doc:"When the rule fires, {expr}: an expression over a standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"`
+	ClearCriteria  *criteriaBody             `json:"clear_criteria,omitempty" doc:"When a firing rule clears, {expr}; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls"`
+	FireSustain    string                    `json:"fire_sustain" doc:"How long fire must hold before the rule fires, a Go duration (0s fires at once)"`
+	ClearSustain   string                    `json:"clear_sustain" doc:"How long clear must hold before the rule clears, a Go duration"`
 	Severity       string                    `json:"severity,omitempty" doc:"The severity level the system's alarm opens at while the rule is fired, by name; absent, the rule writes its events alone and opens no alarm"`
 	FireEventType  string                    `json:"fire_event_type" doc:"The event type the rule writes on the system when it fires, by name"`
 	ClearEventType string                    `json:"clear_event_type,omitempty" doc:"The event type the rule writes on the system when it clears, by name; absent, it writes none"`
@@ -47,7 +47,7 @@ type systemEventRuleBody struct {
 	Slots          []string                  `json:"slots" doc:"The slots its criteria read: a standard it binds to must declare every one"`
 	Reads          []systemEventRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"`
 	Variables      []string                  `json:"variables" doc:"The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the system evaluated; a write of one evaluates again the systems under it"`
-	CompileError   string                    `json:"compile_error,omitempty" doc:"Why the rule's criteria no longer compile against the catalog (a key retired); absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted"`
+	CriteriaError  *criteriaErrorBody        `json:"criteria_error,omitempty" required:"false" doc:"Why the rule's criteria no longer compile against the catalog (a key retired), with the criteria, line and column; absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted"`
 	CreatedAt      time.Time                 `json:"created_at"`
 	UpdatedAt      time.Time                 `json:"updated_at"`
 }
@@ -62,41 +62,49 @@ func readBodies(rs []rules.SlotRead) []systemEventRuleReadBody {
 
 func toSystemEventRuleBody(r *storage.SystemEventRule) systemEventRuleBody {
 	return systemEventRuleBody{ID: r.ID, Name: r.Name, Namespace: r.Namespace, Official: r.Official, Label: r.Label, Description: r.Description,
-		FireCriteria: r.FireCriteria, ClearCriteria: r.ClearCriteria, FireSustain: int(r.FireSustain / time.Second),
-		ClearSustain: int(r.ClearSustain / time.Second), Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType,
+		FireCriteria: criteriaBody{Expr: r.FireCriteria}, ClearCriteria: exprBody(nonEmpty(r.ClearCriteria)), FireSustain: r.FireSustain.String(),
+		ClearSustain: r.ClearSustain.String(), Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType,
 		Message: r.Message, Enabled: r.Enabled, Explains: orEmpty(r.Explains), Slots: orEmpty(r.Slots), Reads: readBodies(r.Reads), Variables: orEmpty(r.Variables),
-		CompileError: r.CompileError, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		CriteriaError: toCriteriaErrorBody(r.CriteriaError), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
 // SystemEventRuleSpecBody is the rule spec create and update share. It is
 // exported because Huma leaves an unexported embedded struct's fields out of
 // the generated schema, which then refuses them as unknown properties.
 type SystemEventRuleSpecBody struct {
-	Label          *string  `json:"label,omitempty" doc:"The rule's label"`
-	Description    *string  `json:"description,omitempty" doc:"What the rule says about a room, in a sentence"`
-	FireCriteria   *string  `json:"fire_criteria,omitempty" doc:"When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"`
-	ClearCriteria  *string  `json:"clear_criteria,omitempty" doc:"When a firing rule clears; empty clears on the negation of fire"`
-	FireSustain    *int     `json:"fire_sustain_seconds,omitempty" minimum:"0" doc:"How long fire must hold before the rule fires; 0 on create"`
-	ClearSustain   *int     `json:"clear_sustain_seconds,omitempty" minimum:"0" doc:"How long clear must hold before the rule clears; 0 on create"`
-	Severity       *string  `json:"severity,omitempty" doc:"The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone"`
-	FireEventType  *string  `json:"fire_event_type,omitempty" doc:"The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)"`
-	ClearEventType *string  `json:"clear_event_type,omitempty" doc:"The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none"`
-	Message        *string  `json:"message,omitempty" doc:"The message its events and alarm carry"`
-	Enabled        *bool    `json:"enabled,omitempty" doc:"Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds"`
-	Explains       []string `json:"explains,omitempty" doc:"The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422"`
+	Label          *string    `json:"label,omitempty" doc:"The rule's label"`
+	Description    *string    `json:"description,omitempty" doc:"What the rule says about a room, in a sentence"`
+	FireCriteria   *exprInput `json:"fire_criteria,omitempty" doc:"When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"`
+	ClearCriteria  *exprInput `json:"clear_criteria,omitempty" doc:"When a firing rule clears, {expr}; absent on create clears on the negation of fire"`
+	FireSustain    *string    `json:"fire_sustain,omitempty" doc:"How long fire must hold before the rule fires, a Go duration; empty is 0s"`
+	ClearSustain   *string    `json:"clear_sustain,omitempty" doc:"How long clear must hold before the rule clears, a Go duration; empty is 0s"`
+	Severity       *string    `json:"severity,omitempty" doc:"The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone"`
+	FireEventType  *string    `json:"fire_event_type,omitempty" doc:"The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)"`
+	ClearEventType *string    `json:"clear_event_type,omitempty" doc:"The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none"`
+	Message        *string    `json:"message,omitempty" doc:"The message its events and alarm carry"`
+	Enabled        *bool      `json:"enabled,omitempty" doc:"Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds"`
+	Explains       []string   `json:"explains,omitempty" doc:"The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422"`
 }
 
-func (b SystemEventRuleSpecBody) spec(name string) storage.SystemEventRuleSpec {
-	sec := func(v *int) *time.Duration {
-		if v == nil {
-			return nil
-		}
-		d := time.Duration(*v) * time.Second
-		return &d
+func (b SystemEventRuleSpecBody) spec(name string) (storage.SystemEventRuleSpec, error) {
+	fire, err := durationFrom("fire_sustain", b.FireSustain)
+	if err != nil {
+		return storage.SystemEventRuleSpec{}, err
 	}
-	return storage.SystemEventRuleSpec{Name: name, Label: b.Label, Description: b.Description, FireCriteria: b.FireCriteria,
-		ClearCriteria: b.ClearCriteria, FireSustain: sec(b.FireSustain), ClearSustain: sec(b.ClearSustain), Severity: b.Severity,
-		FireEventType: b.FireEventType, ClearEventType: b.ClearEventType, Message: b.Message, Enabled: b.Enabled, Explains: b.Explains}
+	clear, err := durationFrom("clear_sustain", b.ClearSustain)
+	if err != nil {
+		return storage.SystemEventRuleSpec{}, err
+	}
+	var fireExpr, clearExpr *string
+	if b.FireCriteria != nil {
+		fireExpr = &b.FireCriteria.Expr
+	}
+	if b.ClearCriteria != nil {
+		clearExpr = &b.ClearCriteria.Expr
+	}
+	return storage.SystemEventRuleSpec{Name: name, Label: b.Label, Description: b.Description, FireCriteria: fireExpr,
+		ClearCriteria: clearExpr, FireSustain: fire, ClearSustain: clear, Severity: b.Severity,
+		FireEventType: b.FireEventType, ClearEventType: b.ClearEventType, Message: b.Message, Enabled: b.Enabled, Explains: b.Explains}, nil
 }
 
 type systemEventRuleNameInput struct {
@@ -114,7 +122,10 @@ type createSystemEventRuleInput struct {
 
 type updateSystemEventRuleInput struct {
 	Name string `path:"name" doc:"The rule's name" example:"no-picture-main-display"`
-	Body SystemEventRuleSpecBody
+	Body struct {
+		SystemEventRuleSpecBody
+		ClearNegates bool `json:"clear_negates,omitempty" required:"false" doc:"Drop the clear criteria, so the rule clears on the negation of its fire criteria"`
+	}
 }
 
 type systemEventRuleOutput struct {
@@ -208,7 +219,10 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Summary:       "Create a system event rule",
 		Description:   "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard to bind it to in the same write: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.",
 	}, "rule", "create"), func(ctx context.Context, in *createSystemEventRuleInput) (*systemEventRuleOutput, error) {
-		spec := in.Body.spec(in.Body.Name)
+		spec, err := in.Body.spec(in.Body.Name)
+		if err != nil {
+			return nil, err
+		}
 		spec.VariableRead = a.scopeFor(ctx, "variable", "read")
 		if in.Body.Standard != "" {
 			if err := a.systemBindingGate(ctx, "standard"); err != nil {
@@ -234,7 +248,17 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Summary:     "Update a system event rule",
 		Description: "Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding. A changed criteria, severity or sustain ends what the rule holds (its firings, each with its clear event, and its open alarms, reason rule) and evaluates every system it reaches again; disabling it ends them too. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateSystemEventRuleInput) (*systemEventRuleOutput, error) {
-		spec := in.Body.spec("")
+		spec, err := in.Body.spec("")
+		if err != nil {
+			return nil, err
+		}
+		if in.Body.ClearNegates {
+			if in.Body.ClearCriteria != nil {
+				return nil, huma.Error422UnprocessableEntity("give clear_criteria or clear_negates, not both")
+			}
+			none := ""
+			spec.ClearCriteria = &none
+		}
 		spec.VariableRead = a.scopeFor(ctx, "variable", "read")
 		r, err := gw.UpdateSystemEventRule(ctx, actorID(ctx), in.Name, spec, a.scopeFor(ctx, "rule", "update"))
 		if err != nil {

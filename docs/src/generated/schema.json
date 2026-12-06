@@ -8725,16 +8725,16 @@
       "nullable": true
      },
      {
-      "name": "fire_sustain_seconds",
-      "type": "integer",
+      "name": "fire_sustain",
+      "type": "interval",
       "nullable": false,
-      "default": "0"
+      "default": "'00:00:00'::interval"
      },
      {
-      "name": "clear_sustain_seconds",
-      "type": "integer",
+      "name": "clear_sustain",
+      "type": "interval",
       "nullable": false,
-      "default": "0"
+      "default": "'00:00:00'::interval"
      },
      {
       "name": "severity",
@@ -8806,12 +8806,12 @@
       "expr": "CHECK (((namespace \u003c\u003e 'builtin'::text) OR official))"
      },
      {
-      "name": "system_event_rule_clear_sustain_seconds_check",
-      "expr": "CHECK ((clear_sustain_seconds \u003e= 0))"
+      "name": "system_event_rule_clear_sustain_check",
+      "expr": "CHECK ((clear_sustain \u003e= '00:00:00'::interval))"
      },
      {
-      "name": "system_event_rule_fire_sustain_seconds_check",
-      "expr": "CHECK ((fire_sustain_seconds \u003e= 0))"
+      "name": "system_event_rule_fire_sustain_check",
+      "expr": "CHECK ((fire_sustain \u003e= '00:00:00'::interval))"
      },
      {
       "name": "system_event_rule_namespace_check",
@@ -8883,13 +8883,13 @@
       "nullable": true
      },
      {
-      "name": "fire_sustain_seconds",
-      "type": "integer",
+      "name": "fire_sustain",
+      "type": "interval",
       "nullable": true
      },
      {
-      "name": "clear_sustain_seconds",
-      "type": "integer",
+      "name": "clear_sustain",
+      "type": "interval",
       "nullable": true
      },
      {
@@ -8913,12 +8913,12 @@
     ],
     "checks": [
      {
-      "name": "system_event_rule_binding_clear_sustain_seconds_check",
-      "expr": "CHECK ((clear_sustain_seconds \u003e= 0))"
+      "name": "system_event_rule_binding_clear_sustain_check",
+      "expr": "CHECK ((clear_sustain \u003e= '00:00:00'::interval))"
      },
      {
-      "name": "system_event_rule_binding_fire_sustain_seconds_check",
-      "expr": "CHECK ((fire_sustain_seconds \u003e= 0))"
+      "name": "system_event_rule_binding_fire_sustain_check",
+      "expr": "CHECK ((fire_sustain \u003e= '00:00:00'::interval))"
      },
      {
       "name": "system_event_rule_binding_point_check",

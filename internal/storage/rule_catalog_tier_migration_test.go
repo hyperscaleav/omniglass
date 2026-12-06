@@ -110,8 +110,8 @@ func TestRuleCatalogsSplitByTierCarryEveryRow(t *testing.T) {
 		select (select id from system_event_rule where name = 'tier-sys-rule'), (select id from standard where name = 'tier-std')
 		where not exists (select 1 from system_event_rule_binding b join system_event_rule r on r.id = b.rule_id
 			where r.name = 'tier-sys-rule' and b.standard_id is not null)`)
-	mustExec(t, conn, `insert into system_event_rule_binding (rule_id, system_id, fire_sustain_seconds)
-		values ((select id from system_event_rule where name = 'tier-sys-rule'), (select id from system where name = 'tier-room'), 30)`)
+	mustExec(t, conn, `insert into system_event_rule_binding (rule_id, system_id, fire_sustain)
+		values ((select id from system_event_rule where name = 'tier-sys-rule'), (select id from system where name = 'tier-room'), '30s')`)
 	count("bindings following the current rule", `select (select count(*) from component_event_rule_binding where rule_revision_id is null)
 		+ (select count(*) from system_event_rule_binding where rule_revision_id is null)`, 4)
 	for what, sql := range map[string]string{

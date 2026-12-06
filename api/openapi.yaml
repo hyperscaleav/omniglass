@@ -4235,24 +4235,20 @@ components:
           readOnly: true
           type: string
         clear_criteria:
-          description: Override the clear criteria here
+          $ref: "#/components/schemas/ExprInput"
+          description: Override the clear criteria here, {expr}
+        clear_sustain:
+          description: Override the clear sustain here, a Go duration
           type: string
-        clear_sustain_seconds:
-          description: Override the clear sustain here, in seconds
-          format: int64
-          minimum: 0
-          type: integer
         enabled:
           description: Override whether the rule evaluates here
           type: boolean
         fire_criteria:
-          description: Override the fire criteria here
+          $ref: "#/components/schemas/ExprInput"
+          description: Override the fire criteria here, {expr}
+        fire_sustain:
+          description: Override the fire sustain here, a Go duration
           type: string
-        fire_sustain_seconds:
-          description: Override the fire sustain here, in seconds
-          format: int64
-          minimum: 0
-          type: integer
         severity:
           description: Override the severity level the system's alarm opens at here, by name
           type: string
@@ -4274,16 +4270,14 @@ components:
           readOnly: true
           type: string
         clear_criteria:
-          description: When a firing rule clears; empty clears on the negation of fire
-          type: string
+          $ref: "#/components/schemas/ExprInput"
+          description: When a firing rule clears, {expr}; absent on create clears on the negation of fire
         clear_event_type:
           description: The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none
           type: string
-        clear_sustain_seconds:
-          description: How long clear must hold before the rule clears; 0 on create
-          format: int64
-          minimum: 0
-          type: integer
+        clear_sustain:
+          description: How long clear must hold before the rule clears, a Go duration; empty is 0s
+          type: string
         description:
           description: What the rule says about a room, in a sentence
           type: string
@@ -4298,16 +4292,14 @@ components:
             - array
             - "null"
         fire_criteria:
-          description: "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"
-          type: string
+          $ref: "#/components/schemas/ExprInput"
+          description: "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"
         fire_event_type:
           description: The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)
           type: string
-        fire_sustain_seconds:
-          description: How long fire must hold before the rule fires; 0 on create
-          format: int64
-          minimum: 0
-          type: integer
+        fire_sustain:
+          description: How long fire must hold before the rule fires, a Go duration; empty is 0s
+          type: string
         label:
           description: The rule's label
           type: string
@@ -4633,7 +4625,7 @@ components:
           format: int64
           type: integer
         field:
-          description: Which criteria
+          description: Which criteria, when the fault is in one
           enum:
             - fire_criteria
             - clear_criteria
@@ -4645,7 +4637,6 @@ components:
         message:
           type: string
       required:
-        - field
         - message
       type: object
     CriteriaInput:
@@ -5426,16 +5417,16 @@ components:
             - array
             - "null"
         clear_criteria:
+          $ref: "#/components/schemas/CriteriaBody"
           description: Absent, the negation of fire_criteria
-          type: string
         clear_event_type:
           type: string
-        clear_sustain_seconds:
-          format: int64
-          type: integer
-        compile_error:
-          description: Why the criteria in force here do not compile against the standard (a slot it reads withdrawn); absent when they compile. While present the rule evaluates nothing here
+        clear_sustain:
+          description: How long the clear criteria must hold here, a Go duration
           type: string
+        criteria_error:
+          $ref: "#/components/schemas/CriteriaErrorBody"
+          description: Why the criteria in force here do not compile against the standard (a slot it reads withdrawn), with the criteria, line and column when it has them; absent when they compile. While present the rule evaluates nothing here
         description:
           type: string
         enabled:
@@ -5453,12 +5444,12 @@ components:
           description: "Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (standard, system)"
           type: object
         fire_criteria:
-          type: string
+          $ref: "#/components/schemas/CriteriaBody"
         fire_event_type:
           type: string
-        fire_sustain_seconds:
-          format: int64
-          type: integer
+        fire_sustain:
+          description: How long the fire criteria must hold here, a Go duration
+          type: string
         here_binding_id:
           description: "The binding at the point read (the standard, or the system), when the rule has one there: the binding an override here writes to"
           type: string
@@ -5493,8 +5484,8 @@ components:
         - official
         - enabled
         - fire_criteria
-        - fire_sustain_seconds
-        - clear_sustain_seconds
+        - fire_sustain
+        - clear_sustain
         - fire_event_type
         - explains
         - reads
@@ -6210,6 +6201,13 @@ components:
       required:
         - component
         - events
+      type: object
+    ExprInput:
+      additionalProperties: false
+      properties:
+        expr:
+          description: The criterion, an expression over the standard's slots yielding true or false; an empty object names none
+          type: string
       type: object
     ExpressionBinding:
       additionalProperties: false
@@ -15352,21 +15350,20 @@ components:
           readOnly: true
           type: string
         clear_criteria:
-          description: When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls
-          type: string
+          $ref: "#/components/schemas/CriteriaBody"
+          description: When a firing rule clears, {expr}; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls
         clear_event_type:
           description: The event type the rule writes on the system when it clears, by name; absent, it writes none
           type: string
-        clear_sustain_seconds:
-          description: How long clear must hold before the rule clears
-          format: int64
-          type: integer
-        compile_error:
-          description: Why the rule's criteria no longer compile against the catalog (a key retired); absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted
+        clear_sustain:
+          description: How long clear must hold before the rule clears, a Go duration
           type: string
         created_at:
           format: date-time
           type: string
+        criteria_error:
+          $ref: "#/components/schemas/CriteriaErrorBody"
+          description: Why the rule's criteria no longer compile against the catalog (a key retired), with the criteria, line and column; absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted
         description:
           type: string
         enabled:
@@ -15380,15 +15377,14 @@ components:
             - array
             - "null"
         fire_criteria:
-          description: "When the rule fires: an expression over a standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"
-          type: string
+          $ref: "#/components/schemas/CriteriaBody"
+          description: "When the rule fires, {expr}: an expression over a standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"
         fire_event_type:
           description: The event type the rule writes on the system when it fires, by name
           type: string
-        fire_sustain_seconds:
-          description: How long fire must hold before the rule fires
-          format: int64
-          type: integer
+        fire_sustain:
+          description: How long fire must hold before the rule fires, a Go duration (0s fires at once)
+          type: string
         id:
           description: The rule's uuid, the stable form of name
           type: string
@@ -15439,8 +15435,8 @@ components:
         - namespace
         - official
         - fire_criteria
-        - fire_sustain_seconds
-        - clear_sustain_seconds
+        - fire_sustain
+        - clear_sustain
         - fire_event_type
         - enabled
         - explains
@@ -15520,61 +15516,6 @@ components:
           type: object
       required:
         - slot
-      type: object
-    SystemEventRuleSpecBody:
-      additionalProperties: false
-      properties:
-        $schema:
-          description: A URL to the JSON Schema for this object.
-          examples:
-            - /api/v1/schemas/SystemEventRuleSpecBody.json
-          format: uri
-          readOnly: true
-          type: string
-        clear_criteria:
-          description: When a firing rule clears; empty clears on the negation of fire
-          type: string
-        clear_event_type:
-          description: The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none
-          type: string
-        clear_sustain_seconds:
-          description: How long clear must hold before the rule clears; 0 on create
-          format: int64
-          minimum: 0
-          type: integer
-        description:
-          description: What the rule says about a room, in a sentence
-          type: string
-        enabled:
-          description: Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds
-          type: boolean
-        explains:
-          description: The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422
-          items:
-            type: string
-          type:
-            - array
-            - "null"
-        fire_criteria:
-          description: "When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"
-          type: string
-        fire_event_type:
-          description: The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)
-          type: string
-        fire_sustain_seconds:
-          description: How long fire must hold before the rule fires; 0 on create
-          format: int64
-          minimum: 0
-          type: integer
-        label:
-          description: The rule's label
-          type: string
-        message:
-          description: The message its events and alarm carry
-          type: string
-        severity:
-          description: The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone
-          type: string
       type: object
     SystemEventsOutputBody:
       additionalProperties: false
@@ -15817,22 +15758,20 @@ components:
       additionalProperties: false
       properties:
         clear_criteria:
-          description: The clear criteria here; absent inherits
+          $ref: "#/components/schemas/CriteriaBody"
+          description: The clear criteria here, {expr}; absent inherits
+        clear_sustain:
+          description: The clear sustain here, a Go duration; absent inherits
           type: string
-        clear_sustain_seconds:
-          description: The clear sustain here, in seconds; absent inherits
-          format: int64
-          type: integer
         enabled:
           description: Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch)
           type: boolean
         fire_criteria:
-          description: The fire criteria here; absent inherits
+          $ref: "#/components/schemas/CriteriaBody"
+          description: The fire criteria here, {expr}; absent inherits
+        fire_sustain:
+          description: The fire sustain here, a Go duration; absent inherits
           type: string
-        fire_sustain_seconds:
-          description: The fire sustain here, in seconds; absent inherits
-          format: int64
-          type: integer
         severity:
           description: The severity level the system's alarm opens at here, by name; absent inherits
           type: string
@@ -17401,16 +17340,12 @@ components:
           readOnly: true
           type: string
         clear_criteria:
-          description: The clear criteria here; null inherits again
+          $ref: "#/components/schemas/ExprInput"
+          description: The clear criteria here, {expr}; an empty object {} inherits again
+        clear_sustain:
+          description: The clear sustain here, a Go duration; null inherits again
           type:
             - string
-            - "null"
-        clear_sustain_seconds:
-          description: The clear sustain here, in seconds; null inherits again
-          format: int64
-          minimum: 0
-          type:
-            - integer
             - "null"
         enabled:
           description: Whether the rule evaluates here; null inherits again
@@ -17418,22 +17353,72 @@ components:
             - boolean
             - "null"
         fire_criteria:
-          description: The fire criteria here; null inherits again
+          $ref: "#/components/schemas/ExprInput"
+          description: The fire criteria here, {expr}; an empty object {} inherits again
+        fire_sustain:
+          description: The fire sustain here, a Go duration; null inherits again
           type:
             - string
-            - "null"
-        fire_sustain_seconds:
-          description: The fire sustain here, in seconds; null inherits again
-          format: int64
-          minimum: 0
-          type:
-            - integer
             - "null"
         severity:
           description: The severity level the system's alarm opens at here, by name; null inherits again
           type:
             - string
             - "null"
+      type: object
+    UpdateSystemEventRuleInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/UpdateSystemEventRuleInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        clear_criteria:
+          $ref: "#/components/schemas/ExprInput"
+          description: When a firing rule clears, {expr}; absent on create clears on the negation of fire
+        clear_event_type:
+          description: The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none
+          type: string
+        clear_negates:
+          description: Drop the clear criteria, so the rule clears on the negation of its fire criteria
+          type: boolean
+        clear_sustain:
+          description: How long clear must hold before the rule clears, a Go duration; empty is 0s
+          type: string
+        description:
+          description: What the rule says about a room, in a sentence
+          type: string
+        enabled:
+          description: Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds
+          type: boolean
+        explains:
+          description: The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        fire_criteria:
+          $ref: "#/components/schemas/ExprInput"
+          description: "When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column"
+        fire_event_type:
+          description: The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one)
+          type: string
+        fire_sustain:
+          description: How long fire must hold before the rule fires, a Go duration; empty is 0s
+          type: string
+        label:
+          description: The rule's label
+          type: string
+        message:
+          description: The message its events and alarm carry
+          type: string
+        severity:
+          description: The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone
+          type: string
       type: object
     UpdateSystemInputBody:
       additionalProperties: false
@@ -29145,7 +29130,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SystemEventRuleSpecBody"
+              $ref: "#/components/schemas/UpdateSystemEventRuleInputBody"
         required: true
       responses:
         "200":

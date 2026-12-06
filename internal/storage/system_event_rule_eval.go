@@ -311,9 +311,9 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 		join system s on s.id = st.system_id
 		left join system_event_rule_binding bs on bs.rule_id = r.id and bs.system_id = s.id
 		left join system_event_rule_binding bd on bd.rule_id = r.id and bd.standard_id = s.standard_id
-		where r.enabled and st.since + make_interval(secs => case when st.pending = 'fire'
-			then coalesce(bs.fire_sustain_seconds, bd.fire_sustain_seconds, r.fire_sustain_seconds)
-			else coalesce(bs.clear_sustain_seconds, bd.clear_sustain_seconds, r.clear_sustain_seconds) end) <= $1`, now)
+		where r.enabled and st.since + case when st.pending = 'fire'
+			then coalesce(bs.fire_sustain, bd.fire_sustain, r.fire_sustain)
+			else coalesce(bs.clear_sustain, bd.clear_sustain, r.clear_sustain) end <= $1`, now)
 	if err != nil {
 		return fmt.Errorf("storage: standard rule sweep: %w", err)
 	}

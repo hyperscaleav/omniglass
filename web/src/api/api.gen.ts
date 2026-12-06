@@ -3912,25 +3912,24 @@ export type CreateStandardInputBody = {
   parent_standard_id?: string;
 };
 
+export type ExprInput = {
+  /** The criterion, an expression over the standard's slots yielding true or false; an empty object names none */
+  expr?: string;
+};
+
 export type CreateSystemEventRuleBindingInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** Override the clear criteria here */
-  clear_criteria?: string;
-  /**
-     * Override the clear sustain here, in seconds
-     * @minimum 0
-     */
-  clear_sustain_seconds?: number;
+  /** Override the clear criteria here, {expr} */
+  clear_criteria?: ExprInput;
+  /** Override the clear sustain here, a Go duration */
+  clear_sustain?: string;
   /** Override whether the rule evaluates here */
   enabled?: boolean;
-  /** Override the fire criteria here */
-  fire_criteria?: string;
-  /**
-     * Override the fire sustain here, in seconds
-     * @minimum 0
-     */
-  fire_sustain_seconds?: number;
+  /** Override the fire criteria here, {expr} */
+  fire_criteria?: ExprInput;
+  /** Override the fire sustain here, a Go duration */
+  fire_sustain?: string;
   /** Override the severity level the system's alarm opens at here, by name */
   severity?: string;
   /** Bind every system built to this standard, by name or uuid; give exactly one of standard and system */
@@ -3942,15 +3941,12 @@ export type CreateSystemEventRuleBindingInputBody = {
 export type CreateSystemEventRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** When a firing rule clears; empty clears on the negation of fire */
-  clear_criteria?: string;
+  /** When a firing rule clears, {expr}; absent on create clears on the negation of fire */
+  clear_criteria?: ExprInput;
   /** The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none */
   clear_event_type?: string;
-  /**
-     * How long clear must hold before the rule clears; 0 on create
-     * @minimum 0
-     */
-  clear_sustain_seconds?: number;
+  /** How long clear must hold before the rule clears, a Go duration; empty is 0s */
+  clear_sustain?: string;
   /** What the rule says about a room, in a sentence */
   description?: string;
   /** Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds */
@@ -3960,15 +3956,12 @@ export type CreateSystemEventRuleInputBody = {
      * @nullable
      */
   explains?: string[] | null;
-  /** When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column */
-  fire_criteria?: string;
+  /** When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column */
+  fire_criteria?: ExprInput;
   /** The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one) */
   fire_event_type?: string;
-  /**
-     * How long fire must hold before the rule fires; 0 on create
-     * @minimum 0
-     */
-  fire_sustain_seconds?: number;
+  /** How long fire must hold before the rule fires, a Go duration; empty is 0s */
+  fire_sustain?: string;
   /** The rule's label */
   label?: string;
   /** The message its events and alarm carry */
@@ -4183,7 +4176,7 @@ export type CriteriaBody = {
 };
 
 /**
- * Which criteria
+ * Which criteria, when the fault is in one
  */
 export type CriteriaErrorBodyField = typeof CriteriaErrorBodyField[keyof typeof CriteriaErrorBodyField];
 
@@ -4198,8 +4191,8 @@ export type CriteriaErrorBody = {
   code?: string;
   /** The 1-based column of the fault, when it has one */
   column?: number;
-  /** Which criteria */
-  field: CriteriaErrorBodyField;
+  /** Which criteria, when the fault is in one */
+  field?: CriteriaErrorBodyField;
   /** The 1-based line of the fault, when it has one */
   line?: number;
   message: string;
@@ -4561,11 +4554,12 @@ export type EffectiveSystemEventRuleBody = {
      */
   bound_via: string[] | null;
   /** Absent, the negation of fire_criteria */
-  clear_criteria?: string;
+  clear_criteria?: CriteriaBody;
   clear_event_type?: string;
-  clear_sustain_seconds: number;
-  /** Why the criteria in force here do not compile against the standard (a slot it reads withdrawn); absent when they compile. While present the rule evaluates nothing here */
-  compile_error?: string;
+  /** How long the clear criteria must hold here, a Go duration */
+  clear_sustain: string;
+  /** Why the criteria in force here do not compile against the standard (a slot it reads withdrawn), with the criteria, line and column when it has them; absent when they compile. While present the rule evaluates nothing here */
+  criteria_error?: CriteriaErrorBody;
   description?: string;
   /** Whether the rule evaluates here: the rule enabled and no override disabling it */
   enabled: boolean;
@@ -4573,9 +4567,10 @@ export type EffectiveSystemEventRuleBody = {
   explains: string[] | null;
   /** Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (standard, system) */
   fields: EffectiveSystemEventRuleBodyFields;
-  fire_criteria: string;
+  fire_criteria: CriteriaBody;
   fire_event_type: string;
-  fire_sustain_seconds: number;
+  /** How long the fire criteria must hold here, a Go duration */
+  fire_sustain: string;
   /** The binding at the point read (the standard, or the system), when the rule has one there: the binding an override here writes to */
   here_binding_id?: string;
   /** The binding at the point read ships with the platform: overridden, never removed */
@@ -7020,16 +7015,16 @@ export type ListStandardsOutputBody = {
 };
 
 export type SystemOverridesBody = {
-  /** The clear criteria here; absent inherits */
-  clear_criteria?: string;
-  /** The clear sustain here, in seconds; absent inherits */
-  clear_sustain_seconds?: number;
+  /** The clear criteria here, {expr}; absent inherits */
+  clear_criteria?: CriteriaBody;
+  /** The clear sustain here, a Go duration; absent inherits */
+  clear_sustain?: string;
   /** Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch) */
   enabled?: boolean;
-  /** The fire criteria here; absent inherits */
-  fire_criteria?: string;
-  /** The fire sustain here, in seconds; absent inherits */
-  fire_sustain_seconds?: number;
+  /** The fire criteria here, {expr}; absent inherits */
+  fire_criteria?: CriteriaBody;
+  /** The fire sustain here, a Go duration; absent inherits */
+  fire_sustain?: string;
   /** The severity level the system's alarm opens at here, by name; absent inherits */
   severity?: string;
 };
@@ -7089,15 +7084,15 @@ export type ListSystemEventRuleBindingsOutputBody = {
 export type SystemEventRuleBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** When a firing rule clears; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls */
-  clear_criteria?: string;
+  /** When a firing rule clears, {expr}; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls */
+  clear_criteria?: CriteriaBody;
   /** The event type the rule writes on the system when it clears, by name; absent, it writes none */
   clear_event_type?: string;
-  /** How long clear must hold before the rule clears */
-  clear_sustain_seconds: number;
-  /** Why the rule's criteria no longer compile against the catalog (a key retired); absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted */
-  compile_error?: string;
+  /** How long clear must hold before the rule clears, a Go duration */
+  clear_sustain: string;
   created_at: string;
+  /** Why the rule's criteria no longer compile against the catalog (a key retired), with the criteria, line and column; absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted */
+  criteria_error?: CriteriaErrorBody;
   description?: string;
   /** The rule's global switch: off, it evaluates nowhere, whatever its bindings say */
   enabled: boolean;
@@ -7106,12 +7101,12 @@ export type SystemEventRuleBody = {
      * @nullable
      */
   explains: string[] | null;
-  /** When the rule fires: an expression over a standard's slots, reading slot.<name>["<key>"] (a member's current value, by the property's exact name), slot.<name>["<key>"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member */
-  fire_criteria: string;
+  /** When the rule fires, {expr}: an expression over a standard's slots, reading slot.<name>["<key>"] (a member's current value, by the property's exact name), slot.<name>["<key>"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member */
+  fire_criteria: CriteriaBody;
   /** The event type the rule writes on the system when it fires, by name */
   fire_event_type: string;
-  /** How long fire must hold before the rule fires */
-  fire_sustain_seconds: number;
+  /** How long fire must hold before the rule fires, a Go duration (0s fires at once) */
+  fire_sustain: string;
   /** The rule's uuid, the stable form of name */
   id: string;
   label?: string;
@@ -10331,44 +10326,6 @@ export type SystemEventBody = {
   value_origin?: ValueOriginBody;
 };
 
-export type SystemEventRuleSpecBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** When a firing rule clears; empty clears on the negation of fire */
-  clear_criteria?: string;
-  /** The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none */
-  clear_event_type?: string;
-  /**
-     * How long clear must hold before the rule clears; 0 on create
-     * @minimum 0
-     */
-  clear_sustain_seconds?: number;
-  /** What the rule says about a room, in a sentence */
-  description?: string;
-  /** Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds */
-  enabled?: boolean;
-  /**
-     * The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422
-     * @nullable
-     */
-  explains?: string[] | null;
-  /** When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column */
-  fire_criteria?: string;
-  /** The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one) */
-  fire_event_type?: string;
-  /**
-     * How long fire must hold before the rule fires; 0 on create
-     * @minimum 0
-     */
-  fire_sustain_seconds?: number;
-  /** The rule's label */
-  label?: string;
-  /** The message its events and alarm carry */
-  message?: string;
-  /** The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone */
-  severity?: string;
-};
-
 export type SystemEventsOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -11092,38 +11049,64 @@ export type UpdateStandardInputBody = {
 export type UpdateSystemEventRuleBindingInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** The clear criteria here, {expr}; an empty object {} inherits again */
+  clear_criteria?: ExprInput;
   /**
-     * The clear criteria here; null inherits again
+     * The clear sustain here, a Go duration; null inherits again
      * @nullable
      */
-  clear_criteria?: string | null;
-  /**
-     * The clear sustain here, in seconds; null inherits again
-     * @minimum 0
-     * @nullable
-     */
-  clear_sustain_seconds?: number | null;
+  clear_sustain?: string | null;
   /**
      * Whether the rule evaluates here; null inherits again
      * @nullable
      */
   enabled?: boolean | null;
+  /** The fire criteria here, {expr}; an empty object {} inherits again */
+  fire_criteria?: ExprInput;
   /**
-     * The fire criteria here; null inherits again
+     * The fire sustain here, a Go duration; null inherits again
      * @nullable
      */
-  fire_criteria?: string | null;
-  /**
-     * The fire sustain here, in seconds; null inherits again
-     * @minimum 0
-     * @nullable
-     */
-  fire_sustain_seconds?: number | null;
+  fire_sustain?: string | null;
   /**
      * The severity level the system's alarm opens at here, by name; null inherits again
      * @nullable
      */
   severity?: string | null;
+};
+
+export type UpdateSystemEventRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** When a firing rule clears, {expr}; absent on create clears on the negation of fire */
+  clear_criteria?: ExprInput;
+  /** The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none */
+  clear_event_type?: string;
+  /** Drop the clear criteria, so the rule clears on the negation of its fire criteria */
+  clear_negates?: boolean;
+  /** How long clear must hold before the rule clears, a Go duration; empty is 0s */
+  clear_sustain?: string;
+  /** What the rule says about a room, in a sentence */
+  description?: string;
+  /** Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds */
+  enabled?: boolean;
+  /**
+     * The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422
+     * @nullable
+     */
+  explains?: string[] | null;
+  /** When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column */
+  fire_criteria?: ExprInput;
+  /** The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one) */
+  fire_event_type?: string;
+  /** How long fire must hold before the rule fires, a Go duration; empty is 0s */
+  fire_sustain?: string;
+  /** The rule's label */
+  label?: string;
+  /** The message its events and alarm carry */
+  message?: string;
+  /** The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone */
+  severity?: string;
 };
 
 export type UpdateSystemInputBody = {
@@ -26934,14 +26917,14 @@ export const getUpdateSystemEventRuleUrl = (namespace: string,
  */
 export const updateSystemEventRule = async (namespace: string,
     name: string,
-    systemEventRuleSpecBody: NonReadonly<SystemEventRuleSpecBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateSystemEventRuleResponse> => {
+    updateSystemEventRuleInputBody: NonReadonly<UpdateSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<updateSystemEventRuleResponse> => {
 
   return ogFetch<updateSystemEventRuleResponse>(getUpdateSystemEventRuleUrl(namespace,name),
   {
     ...options,
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(systemEventRuleSpecBody)
+    body: JSON.stringify(updateSystemEventRuleInputBody)
   }
 );}
 

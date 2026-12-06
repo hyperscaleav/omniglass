@@ -16,12 +16,65 @@ import (
 // systemOverridesBody is a system event rule binding's overrides as the API
 // returns them: each one set is the value it holds; an absent one inherits.
 type systemOverridesBody struct {
-	Enabled       *bool   `json:"enabled,omitempty" required:"false" doc:"Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch)"`
-	Severity      *string `json:"severity,omitempty" required:"false" doc:"The severity level the system's alarm opens at here, by name; absent inherits"`
-	FireCriteria  *string `json:"fire_criteria,omitempty" required:"false" doc:"The fire criteria here; absent inherits"`
-	ClearCriteria *string `json:"clear_criteria,omitempty" required:"false" doc:"The clear criteria here; absent inherits"`
-	FireSustain   *int    `json:"fire_sustain_seconds,omitempty" required:"false" doc:"The fire sustain here, in seconds; absent inherits"`
-	ClearSustain  *int    `json:"clear_sustain_seconds,omitempty" required:"false" doc:"The clear sustain here, in seconds; absent inherits"`
+	Enabled       *bool         `json:"enabled,omitempty" required:"false" doc:"Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch)"`
+	Severity      *string       `json:"severity,omitempty" required:"false" doc:"The severity level the system's alarm opens at here, by name; absent inherits"`
+	FireCriteria  *criteriaBody `json:"fire_criteria,omitempty" required:"false" doc:"The fire criteria here, {expr}; absent inherits"`
+	ClearCriteria *criteriaBody `json:"clear_criteria,omitempty" required:"false" doc:"The clear criteria here, {expr}; absent inherits"`
+	FireSustain   *string       `json:"fire_sustain,omitempty" required:"false" doc:"The fire sustain here, a Go duration; absent inherits"`
+	ClearSustain  *string       `json:"clear_sustain,omitempty" required:"false" doc:"The clear sustain here, a Go duration; absent inherits"`
+}
+
+// exprBody is an expression as a criteria object, nil for none.
+func exprBody(s *string) *criteriaBody {
+	if s == nil {
+		return nil
+	}
+	return &criteriaBody{Expr: *s}
+}
+
+// exprInput is a criterion as a system event rule's body gives it, {expr}:
+// the short form {op, value} compares one sample key, which a rule over
+// slots has none of.
+type exprInput struct {
+	Expr string `json:"expr,omitempty" required:"false" doc:"The criterion, an expression over the standard's slots yielding true or false; an empty object names none"`
+}
+
+// exprOf is a criteria object's expression, nil for none: an empty object
+// names no expression, which on a binding inherits.
+func exprOf(c *exprInput) *string {
+	if c == nil || c.Expr == "" {
+		return nil
+	}
+	return &c.Expr
+}
+
+// nonEmpty is s, nil when it is empty.
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// durationText is a duration as the API writes it, nil for none.
+func durationText(d *time.Duration) *string {
+	if d == nil {
+		return nil
+	}
+	s := d.String()
+	return &s
+}
+
+// durationFrom parses an optional Go duration for field, nil for none.
+func durationFrom(field string, s *string) (*time.Duration, error) {
+	if s == nil {
+		return nil, nil
+	}
+	d, err := parseSustain(field, *s)
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 type systemEventRuleBindingBody struct {
@@ -41,28 +94,12 @@ type systemEventRuleBindingBody struct {
 	UpdatedAt         time.Time           `json:"updated_at"`
 }
 
-func secondsOf(d *time.Duration) *int {
-	if d == nil {
-		return nil
-	}
-	n := int(*d / time.Second)
-	return &n
-}
-
-func durationOf(n *int) *time.Duration {
-	if n == nil {
-		return nil
-	}
-	d := time.Duration(*n) * time.Second
-	return &d
-}
-
 func toSystemEventRuleBindingBody(b *storage.SystemEventRuleBinding) systemEventRuleBindingBody {
 	o := b.Overrides
 	out := systemEventRuleBindingBody{ID: b.ID, Rule: b.Rule, RuleNamespace: b.RuleNamespace, Point: b.Point,
 		Standard: b.Standard, StandardNamespace: b.StandardNamespace, System: b.System, Official: b.Official,
-		Overrides: systemOverridesBody{Enabled: o.Enabled, Severity: o.Severity, FireCriteria: o.FireCriteria, ClearCriteria: o.ClearCriteria,
-			FireSustain: secondsOf(o.FireSustain), ClearSustain: secondsOf(o.ClearSustain)},
+		Overrides: systemOverridesBody{Enabled: o.Enabled, Severity: o.Severity, FireCriteria: exprBody(o.FireCriteria), ClearCriteria: exprBody(o.ClearCriteria),
+			FireSustain: durationText(o.FireSustain), ClearSustain: durationText(o.ClearSustain)},
 		CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt}
 	if b.Point == "system" {
 		out.Address, out.PointID, out.PointName = "system:"+b.System, b.SystemID, b.System
@@ -97,14 +134,14 @@ type systemEventRuleBindingPathInput struct {
 type createSystemEventRuleBindingInput struct {
 	Name string `path:"name" doc:"The rule's name" example:"no-picture-main-display"`
 	Body struct {
-		Standard      string  `json:"standard,omitempty" required:"false" doc:"Bind every system built to this standard, by name or uuid; give exactly one of standard and system"`
-		System        string  `json:"system,omitempty" required:"false" doc:"Bind this system, by name"`
-		Enabled       *bool   `json:"enabled,omitempty" required:"false" doc:"Override whether the rule evaluates here"`
-		Severity      *string `json:"severity,omitempty" required:"false" doc:"Override the severity level the system's alarm opens at here, by name"`
-		FireCriteria  *string `json:"fire_criteria,omitempty" required:"false" doc:"Override the fire criteria here"`
-		ClearCriteria *string `json:"clear_criteria,omitempty" required:"false" doc:"Override the clear criteria here"`
-		FireSustain   *int    `json:"fire_sustain_seconds,omitempty" required:"false" minimum:"0" doc:"Override the fire sustain here, in seconds"`
-		ClearSustain  *int    `json:"clear_sustain_seconds,omitempty" required:"false" minimum:"0" doc:"Override the clear sustain here, in seconds"`
+		Standard      string     `json:"standard,omitempty" required:"false" doc:"Bind every system built to this standard, by name or uuid; give exactly one of standard and system"`
+		System        string     `json:"system,omitempty" required:"false" doc:"Bind this system, by name"`
+		Enabled       *bool      `json:"enabled,omitempty" required:"false" doc:"Override whether the rule evaluates here"`
+		Severity      *string    `json:"severity,omitempty" required:"false" doc:"Override the severity level the system's alarm opens at here, by name"`
+		FireCriteria  *exprInput `json:"fire_criteria,omitempty" required:"false" doc:"Override the fire criteria here, {expr}"`
+		ClearCriteria *exprInput `json:"clear_criteria,omitempty" required:"false" doc:"Override the clear criteria here, {expr}"`
+		FireSustain   *string    `json:"fire_sustain,omitempty" required:"false" doc:"Override the fire sustain here, a Go duration"`
+		ClearSustain  *string    `json:"clear_sustain,omitempty" required:"false" doc:"Override the clear sustain here, a Go duration"`
 	}
 }
 
@@ -112,12 +149,12 @@ type updateSystemEventRuleBindingInput struct {
 	Name    string `path:"name" doc:"The rule's name" example:"no-picture-main-display"`
 	Binding string `path:"binding" example:"standard:meeting-room" doc:"The binding, by its point (standard:<name>, system:<name>) or its uuid"`
 	Body    struct {
-		Enabled       *bool   `json:"enabled,omitempty" required:"false" nullable:"true" doc:"Whether the rule evaluates here; null inherits again"`
-		Severity      *string `json:"severity,omitempty" required:"false" nullable:"true" doc:"The severity level the system's alarm opens at here, by name; null inherits again"`
-		FireCriteria  *string `json:"fire_criteria,omitempty" required:"false" nullable:"true" doc:"The fire criteria here; null inherits again"`
-		ClearCriteria *string `json:"clear_criteria,omitempty" required:"false" nullable:"true" doc:"The clear criteria here; null inherits again"`
-		FireSustain   *int    `json:"fire_sustain_seconds,omitempty" required:"false" nullable:"true" minimum:"0" doc:"The fire sustain here, in seconds; null inherits again"`
-		ClearSustain  *int    `json:"clear_sustain_seconds,omitempty" required:"false" nullable:"true" minimum:"0" doc:"The clear sustain here, in seconds; null inherits again"`
+		Enabled       *bool      `json:"enabled,omitempty" required:"false" nullable:"true" doc:"Whether the rule evaluates here; null inherits again"`
+		Severity      *string    `json:"severity,omitempty" required:"false" nullable:"true" doc:"The severity level the system's alarm opens at here, by name; null inherits again"`
+		FireCriteria  *exprInput `json:"fire_criteria,omitempty" required:"false" doc:"The fire criteria here, {expr}; an empty object {} inherits again"`
+		ClearCriteria *exprInput `json:"clear_criteria,omitempty" required:"false" doc:"The clear criteria here, {expr}; an empty object {} inherits again"`
+		FireSustain   *string    `json:"fire_sustain,omitempty" required:"false" nullable:"true" doc:"The fire sustain here, a Go duration; null inherits again"`
+		ClearSustain  *string    `json:"clear_sustain,omitempty" required:"false" nullable:"true" doc:"The clear sustain here, a Go duration; null inherits again"`
 	}
 	RawBody []byte
 }
@@ -130,10 +167,10 @@ type effectiveSystemEventRuleBody struct {
 	Description    string                        `json:"description,omitempty"`
 	Enabled        bool                          `json:"enabled" doc:"Whether the rule evaluates here: the rule enabled and no override disabling it"`
 	Severity       string                        `json:"severity,omitempty" doc:"The severity level the system's alarm opens at here; absent, the rule writes its events alone"`
-	FireCriteria   string                        `json:"fire_criteria"`
-	ClearCriteria  string                        `json:"clear_criteria,omitempty" doc:"Absent, the negation of fire_criteria"`
-	FireSustain    int                           `json:"fire_sustain_seconds"`
-	ClearSustain   int                           `json:"clear_sustain_seconds"`
+	FireCriteria   criteriaBody                  `json:"fire_criteria"`
+	ClearCriteria  *criteriaBody                 `json:"clear_criteria,omitempty" doc:"Absent, the negation of fire_criteria"`
+	FireSustain    string                        `json:"fire_sustain" doc:"How long the fire criteria must hold here, a Go duration"`
+	ClearSustain   string                        `json:"clear_sustain" doc:"How long the clear criteria must hold here, a Go duration"`
 	FireEventType  string                        `json:"fire_event_type"`
 	ClearEventType string                        `json:"clear_event_type,omitempty"`
 	Message        string                        `json:"message,omitempty"`
@@ -141,7 +178,7 @@ type effectiveSystemEventRuleBody struct {
 	Reads          []systemEventRuleReadBody     `json:"reads" doc:"The keys the rule's own criteria read on each slot"`
 	Fields         map[string]effectiveFieldBody `json:"fields" doc:"Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by the binding at that point (standard, system)"`
 	BoundVia       []string                      `json:"bound_via" doc:"The points binding the rule here: standard, system"`
-	CompileError   string                        `json:"compile_error,omitempty" doc:"Why the criteria in force here do not compile against the standard (a slot it reads withdrawn); absent when they compile. While present the rule evaluates nothing here"`
+	CriteriaError  *criteriaErrorBody            `json:"criteria_error,omitempty" required:"false" doc:"Why the criteria in force here do not compile against the standard (a slot it reads withdrawn), with the criteria, line and column when it has them; absent when they compile. While present the rule evaluates nothing here"`
 	HereBindingID  string                        `json:"here_binding_id,omitempty" doc:"The binding at the point read (the standard, or the system), when the rule has one there: the binding an override here writes to"`
 	HereOfficial   bool                          `json:"here_binding_official,omitempty" doc:"The binding at the point read ships with the platform: overridden, never removed"`
 }
@@ -157,10 +194,10 @@ func toEffectiveSystemBodies(es []storage.EffectiveSystemEventRule) []effectiveS
 	for _, e := range es {
 		r := e.Rule
 		b := effectiveSystemEventRuleBody{Rule: r.Name, RuleNamespace: r.Namespace, Official: r.Official, Label: r.Label, Description: r.Description,
-			Enabled: r.Enabled, Severity: r.Severity, FireCriteria: r.FireCriteria, ClearCriteria: r.ClearCriteria,
-			FireSustain: int(r.FireSustain / time.Second), ClearSustain: int(r.ClearSustain / time.Second),
+			Enabled: r.Enabled, Severity: r.Severity, FireCriteria: criteriaBody{Expr: r.FireCriteria}, ClearCriteria: exprBody(nonEmpty(r.ClearCriteria)),
+			FireSustain: r.FireSustain.String(), ClearSustain: r.ClearSustain.String(),
 			FireEventType: r.FireEventType, ClearEventType: r.ClearEventType, Message: r.Message, Explains: orEmpty(r.Explains),
-			Reads: readBodies(r.Reads), Fields: map[string]effectiveFieldBody{}, BoundVia: orEmpty(e.BoundVia), CompileError: r.CompileError}
+			Reads: readBodies(r.Reads), Fields: map[string]effectiveFieldBody{}, BoundVia: orEmpty(e.BoundVia), CriteriaError: toCriteriaErrorBody(r.CriteriaError)}
 		for k, f := range e.Fields {
 			b.Fields[k] = effectiveFieldBody{From: f.From, BindingID: f.BindingID}
 		}
@@ -232,10 +269,18 @@ func registerSystemEventRuleBindingRoutes(api huma.API, a *authenticator, gw sto
 		if err := a.systemBindingGate(ctx, point); err != nil {
 			return nil, err
 		}
+		fire, err := durationFrom("fire_sustain", b.FireSustain)
+		if err != nil {
+			return nil, err
+		}
+		clear, err := durationFrom("clear_sustain", b.ClearSustain)
+		if err != nil {
+			return nil, err
+		}
 		created, err := gw.CreateSystemEventRuleBinding(ctx, actorID(ctx), in.Name, storage.SystemEventRuleBindingSpec{
 			Standard: b.Standard, System: b.System,
-			Overrides: storage.SystemEventRuleOverrides{Enabled: b.Enabled, Severity: b.Severity, FireCriteria: b.FireCriteria,
-				ClearCriteria: b.ClearCriteria, FireSustain: durationOf(b.FireSustain), ClearSustain: durationOf(b.ClearSustain)},
+			Overrides: storage.SystemEventRuleOverrides{Enabled: b.Enabled, Severity: b.Severity, FireCriteria: exprOf(b.FireCriteria),
+				ClearCriteria: exprOf(b.ClearCriteria), FireSustain: fire, ClearSustain: clear},
 			VariableRead: a.scopeFor(ctx, "variable", "read"),
 		}, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update"), a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -339,13 +384,23 @@ func systemBindingPatchFrom(in *updateSystemEventRuleBindingInput) (storage.Syst
 	}
 	has := func(k string) bool { _, ok := named[k]; return ok }
 	b := in.Body
+	fire, err := durationFrom("fire_sustain", b.FireSustain)
+	if err != nil {
+		return storage.SystemEventRuleBindingPatch{}, err
+	}
+	clear, err := durationFrom("clear_sustain", b.ClearSustain)
+	if err != nil {
+		return storage.SystemEventRuleBindingPatch{}, err
+	}
+	// A criteria object naming no expression inherits again, as on every
+	// rule kind: the schema carries no null for an object.
 	return storage.SystemEventRuleBindingPatch{
 		Enabled:       storage.PatchField[bool]{Set: has("enabled"), Value: b.Enabled},
 		Severity:      storage.PatchField[string]{Set: has("severity"), Value: b.Severity},
-		FireCriteria:  storage.PatchField[string]{Set: has("fire_criteria"), Value: b.FireCriteria},
-		ClearCriteria: storage.PatchField[string]{Set: has("clear_criteria"), Value: b.ClearCriteria},
-		FireSustain:   storage.PatchField[time.Duration]{Set: has("fire_sustain_seconds"), Value: durationOf(b.FireSustain)},
-		ClearSustain:  storage.PatchField[time.Duration]{Set: has("clear_sustain_seconds"), Value: durationOf(b.ClearSustain)},
+		FireCriteria:  storage.PatchField[string]{Set: has("fire_criteria"), Value: exprOf(b.FireCriteria)},
+		ClearCriteria: storage.PatchField[string]{Set: has("clear_criteria"), Value: exprOf(b.ClearCriteria)},
+		FireSustain:   storage.PatchField[time.Duration]{Set: has("fire_sustain"), Value: fire},
+		ClearSustain:  storage.PatchField[time.Duration]{Set: has("clear_sustain"), Value: clear},
 	}, nil
 }
 

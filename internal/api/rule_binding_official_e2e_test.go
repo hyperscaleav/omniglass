@@ -29,7 +29,7 @@ func TestAnOfficialBindingIsKeptOnEveryRuleKind(t *testing.T) {
 	}
 	c.do(owner, http.MethodPost, "/event-rules", map[string]any{"name": "of-ce", "sample_key": "room-temperature",
 		"fire_criteria": map[string]any{"expr": "value > 30"}, "fire_event_type": "rule-fired"}, http.StatusCreated)
-	c.do(owner, http.MethodPost, "/system-event-rules", map[string]any{"name": "of-se", "fire_criteria": `slot.sensor["signal-state"] == "absent"`,
+	c.do(owner, http.MethodPost, "/system-event-rules", map[string]any{"name": "of-se", "fire_criteria": map[string]any{"expr": `slot.sensor["signal-state"] == "absent"`},
 		"fire_event_type": "rule-fired"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/calc-rules", map[string]any{"name": "of-cc", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
 		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "of-comp-out"}, http.StatusCreated)

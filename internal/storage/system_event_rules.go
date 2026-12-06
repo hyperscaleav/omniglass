@@ -57,12 +57,13 @@ type SystemEventRule struct {
 	Slots []string
 	// Variables are the variables its criteria read, by name, sorted (#3255).
 	Variables []string
-	// CompileError is why the rule's criteria no longer compile (a key
-	// retired from the catalog), "" when they do. While set the rule
+	// CriteriaError is why the rule's criteria no longer compile (a key
+	// retired from the catalog), with the criteria, line and column, as a
+	// component event rule's (#3329); nil when they do. While set the rule
 	// evaluates nothing; it can still be disabled or deleted.
-	CompileError string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	CriteriaError *CriteriaFault
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 
 	fireTypeID, clearTypeID string
 	// criteriaFrom names the bindings an effective copy's criteria came
@@ -124,7 +125,8 @@ func invalidSystemRule(format string, a ...any) error {
 }
 
 const systemEventRuleCols = `r.id::text, r.namespace, r.name, coalesce(r.label, ''), r.description, r.fire_criteria,
-	coalesce(r.clear_criteria, ''), r.fire_sustain_seconds, r.clear_sustain_seconds, coalesce(r.severity, ''),
+	coalesce(r.clear_criteria, ''), (extract(epoch from r.fire_sustain) * 1000000)::bigint,
+	(extract(epoch from r.clear_sustain) * 1000000)::bigint, coalesce(r.severity, ''),
 	(select t.name from event_type t where t.id = r.fire_event_type_id), coalesce((select t.name from event_type t where t.id = r.clear_event_type_id), ''),
 	r.fire_event_type_id::text, coalesce(r.clear_event_type_id::text, ''),
 	r.message, r.enabled, r.official, r.explains,
@@ -134,14 +136,14 @@ const systemEventRuleCols = `r.id::text, r.namespace, r.name, coalesce(r.label, 
 
 func scanSystemEventRule(row pgx.Row) (*SystemEventRule, error) {
 	var r SystemEventRule
-	var fire, clear int
+	var fire, clear int64
 	var reads []string
 	if err := row.Scan(&r.ID, &r.Namespace, &r.Name, &r.Label, &r.Description, &r.FireCriteria, &r.ClearCriteria, &fire, &clear,
 		&r.Severity, &r.FireEventType, &r.ClearEventType, &r.fireTypeID, &r.clearTypeID, &r.Message, &r.Enabled, &r.Official,
 		&r.Explains, &reads, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return nil, err
 	}
-	r.FireSustain, r.ClearSustain = time.Duration(fire)*time.Second, time.Duration(clear)*time.Second
+	r.FireSustain, r.ClearSustain = time.Duration(fire)*time.Microsecond, time.Duration(clear)*time.Microsecond
 	for _, x := range reads {
 		slot, key, _ := strings.Cut(x, "/")
 		r.Reads = append(r.Reads, rules.SlotRead{Slot: slot, Key: key})
@@ -261,7 +263,7 @@ func markSystemRuleCompileErrors(ctx context.Context, q querier, rs []SystemEven
 	for i := range rs {
 		spec.Slots = rs[i].Slots
 		if _, err := rules.CompileStandard(spec, rs[i].FireCriteria, rs[i].ClearCriteria); err != nil {
-			rs[i].CompileError = err.Error()
+			rs[i].CriteriaError = criteriaFault(err)
 		}
 	}
 	return nil
@@ -553,13 +555,38 @@ func ruleEventType(ctx context.Context, q querier, field, name string) (id, refu
 	return id, "", nil
 }
 
+// sustainProblem is why a sustain is refused, "" when it is not: the bounds
+// and the precision a component event rule's sustain is held to (#3329), so
+// every rule kind takes the same durations.
+func sustainProblem(d time.Duration) string {
+	if d < 0 || d > maxSustain {
+		return fmt.Sprintf("a sustain must be between 0s and %s", maxSustain)
+	}
+	if d%time.Microsecond != 0 {
+		return fmt.Sprintf("a sustain is kept to the microsecond; %s is finer", d)
+	}
+	return ""
+}
+
+// microsDuration is a stored interval read as whole microseconds, as a
+// duration; nil stays nil.
+func microsDuration(us *int64) *time.Duration {
+	if us == nil {
+		return nil
+	}
+	d := time.Duration(*us) * time.Microsecond
+	return &d
+}
+
 // writeSystemEventRuleTx checks the rule (its criteria compiled alone when
 // compile, the variables they read held to the catalog and to varRead, its
 // explains, its severity and event types) and writes its row and its own read
 // index in the caller's transaction, returning its id.
 func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, create, compile bool, varRead scope.Set) (string, error) {
-	if r.FireSustain < 0 || r.ClearSustain < 0 {
-		return "", invalidSystemRule("a sustain is never negative")
+	for _, d := range []time.Duration{r.FireSustain, r.ClearSustain} {
+		if why := sustainProblem(d); why != "" {
+			return "", invalidSystemRule("%s", why)
+		}
 	}
 	var j *rules.StandardEvaluator
 	if compile {
@@ -620,19 +647,20 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 	var err error
 	if create {
 		err = tx.QueryRow(ctx, `insert into system_event_rule (namespace, name, label, description, fire_criteria, clear_criteria,
-				fire_sustain_seconds, clear_sustain_seconds, severity, fire_event_type_id, clear_event_type_id, message, enabled, explains, official)
-			values ($1, $2, $3, $4, $5, nullif($6, ''), $7, $8, nullif($9, ''), $10::uuid, nullif($11, '')::uuid, $12, $13, $14, $15) returning id::text`,
+				fire_sustain, clear_sustain, severity, fire_event_type_id, clear_event_type_id, message, enabled, explains, official)
+			values ($1, $2, $3, $4, $5, nullif($6, ''), make_interval(secs => $7::float8 / 1000000), make_interval(secs => $8::float8 / 1000000), nullif($9, ''), $10::uuid, nullif($11, '')::uuid, $12, $13, $14, $15) returning id::text`,
 			r.Namespace, r.Name, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
-			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.fireTypeID, r.clearTypeID,
+			r.FireSustain.Microseconds(), r.ClearSustain.Microseconds(), r.Severity, r.fireTypeID, r.clearTypeID,
 			r.Message, r.Enabled, r.Explains, r.Official).Scan(&id)
 	} else {
 		id = r.ID
 		_, err = tx.Exec(ctx, `update system_event_rule set label = $2, description = $3, fire_criteria = $4,
-				clear_criteria = nullif($5, ''), fire_sustain_seconds = $6, clear_sustain_seconds = $7, severity = nullif($8, ''),
+				clear_criteria = nullif($5, ''), fire_sustain = make_interval(secs => $6::float8 / 1000000),
+				clear_sustain = make_interval(secs => $7::float8 / 1000000), severity = nullif($8, ''),
 				fire_event_type_id = $9::uuid, clear_event_type_id = nullif($10, '')::uuid,
 				message = $11, enabled = $12, explains = $13, updated_at = clock_timestamp()
 			where id = $1::uuid`, r.ID, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
-			int(r.FireSustain/time.Second), int(r.ClearSustain/time.Second), r.Severity, r.fireTypeID, r.clearTypeID,
+			r.FireSustain.Microseconds(), r.ClearSustain.Microseconds(), r.Severity, r.fireTypeID, r.clearTypeID,
 			r.Message, r.Enabled, r.Explains)
 	}
 	if isUniqueViolation(err) {

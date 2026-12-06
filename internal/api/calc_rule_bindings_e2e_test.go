@@ -783,18 +783,18 @@ func TestAStandardOverrideTakesAnAllScopeMemberRead(t *testing.T) {
 
 	c.do(owner, http.MethodPost, "/system-calc-rules", map[string]any{"name": "so-max", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
 		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "so-max-temp"}, http.StatusCreated)
-	c.do(owner, http.MethodPost, "/system-event-rules", map[string]any{"name": "so-dark", "fire_criteria": `slot.sensor["signal-state"] == "absent"`,
+	c.do(owner, http.MethodPost, "/system-event-rules", map[string]any{"name": "so-dark", "fire_criteria": map[string]any{"expr": `slot.sensor["signal-state"] == "absent"`},
 		"fire_event_type": "rule-fired"}, http.StatusCreated)
 
 	const calcBindings, eventBindings = "/system-calc-rules/local/so-max/bindings", "/system-event-rules/local/so-dark/bindings"
 	c.do(binder, http.MethodPost, calcBindings, map[string]any{"standard": "so-std", "reduce": map[string]any{"expr": "avg(t)"}}, http.StatusForbidden)
-	c.do(binder, http.MethodPost, eventBindings, map[string]any{"standard": "so-std", "fire_criteria": `slot.sensor["signal-state"] == "unknown"`}, http.StatusForbidden)
+	c.do(binder, http.MethodPost, eventBindings, map[string]any{"standard": "so-std", "fire_criteria": map[string]any{"expr": `slot.sensor["signal-state"] == "unknown"`}}, http.StatusForbidden)
 	// Without the override it binds, and an override patched on later is held the same.
 	c.do(binder, http.MethodPost, calcBindings, map[string]any{"standard": "so-std"}, http.StatusCreated)
 	c.do(binder, http.MethodPost, eventBindings, map[string]any{"standard": "so-std"}, http.StatusCreated)
 	c.do(binder, http.MethodPatch, calcBindings+"/standard:so-std", map[string]any{"reduce": map[string]any{"expr": "avg(t)"}}, http.StatusForbidden)
-	c.do(binder, http.MethodPatch, eventBindings+"/standard:so-std", map[string]any{"fire_criteria": `slot.sensor["signal-state"] == "unknown"`}, http.StatusForbidden)
+	c.do(binder, http.MethodPatch, eventBindings+"/standard:so-std", map[string]any{"fire_criteria": map[string]any{"expr": `slot.sensor["signal-state"] == "unknown"`}}, http.StatusForbidden)
 	// The owner, with an all-scope component read, sets both.
 	c.do(owner, http.MethodPatch, calcBindings+"/standard:so-std", map[string]any{"reduce": map[string]any{"expr": "avg(t)"}}, http.StatusOK)
-	c.do(owner, http.MethodPatch, eventBindings+"/standard:so-std", map[string]any{"fire_criteria": `slot.sensor["signal-state"] == "unknown"`}, http.StatusOK)
+	c.do(owner, http.MethodPatch, eventBindings+"/standard:so-std", map[string]any{"fire_criteria": map[string]any{"expr": `slot.sensor["signal-state"] == "unknown"`}}, http.StatusOK)
 }

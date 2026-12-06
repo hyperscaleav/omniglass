@@ -668,7 +668,7 @@ describe("the Why strip holds the system's own alarms", () => {
     seedSystemHealth(qc, SID, { ...health, alarms: [kid, root] } as unknown as FleetHealth);
     qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
     qc.setQueryData([...systemRulesKey(SID)], [
-      { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: "x", fire_sustain_seconds: 0, clear_sustain_seconds: 0, explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
+      { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: "x" }, fire_sustain: "0s", clear_sustain: "0s", explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
     ]);
     return qc;
   };
@@ -693,7 +693,7 @@ describe("the Why strip holds the system's own alarms", () => {
     seedSystemHealth(qc, SID, { ...health, alarms: [sys({ id: "sa-same", message: "No picture on the display" })] } as unknown as FleetHealth);
     qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
     qc.setQueryData([...systemRulesKey(SID)], [
-      { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: "x", fire_sustain_seconds: 0, clear_sustain_seconds: 0, explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
+      { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: "x" }, fire_sustain: "0s", clear_sustain: "0s", explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
     ]);
     mountPage(undefined, qc);
     const row = (await within(await screen.findByTestId("alarm-strip")).findAllByTestId("why-system-alarm"))[0];

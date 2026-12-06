@@ -27,11 +27,11 @@ Binds a rule to exactly one point: a standard (every system built to it) or a sy
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--clear-criteria` | string | (none) | Override the clear criteria here |
-| `--clear-sustain-seconds` | int | `0` | Override the clear sustain here, in seconds |
+| `--clear-criteria` | string | (none) | Override the clear criteria here, {expr} |
+| `--clear-sustain` | string | (none) | Override the clear sustain here, a Go duration |
 | `--enabled` | bool | `false` | Override whether the rule evaluates here |
-| `--fire-criteria` | string | (none) | Override the fire criteria here |
-| `--fire-sustain-seconds` | int | `0` | Override the fire sustain here, in seconds |
+| `--fire-criteria` | string | (none) | Override the fire criteria here, {expr} |
+| `--fire-sustain` | string | (none) | Override the fire sustain here, a Go duration |
 | `--severity` | string | (none) | Override the severity level the system's alarm opens at here, by name |
 | `--standard` | string | (none) | Bind every system built to this standard, by name or uuid; give exactly one of standard and system |
 | `--system` | string | (none) | Bind this system, by name |
@@ -86,11 +86,11 @@ Patches a binding's overrides: an absent field is unchanged, null inherits the r
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--clear-criteria` | string | (none) | The clear criteria here; null inherits again |
-| `--clear-sustain-seconds` | string | (none) | The clear sustain here, in seconds; null inherits again |
+| `--clear-criteria` | string | (none) | The clear criteria here, {expr}; an empty object {} inherits again |
+| `--clear-sustain` | string | (none) | The clear sustain here, a Go duration; null inherits again |
 | `--enabled` | string | (none) | Whether the rule evaluates here; null inherits again |
-| `--fire-criteria` | string | (none) | The fire criteria here; null inherits again |
-| `--fire-sustain-seconds` | string | (none) | The fire sustain here, in seconds; null inherits again |
+| `--fire-criteria` | string | (none) | The fire criteria here, {expr}; an empty object {} inherits again |
+| `--fire-sustain` | string | (none) | The fire sustain here, a Go duration; null inherits again |
 | `--severity` | string | (none) | The severity level the system's alarm opens at here, by name; null inherits again |
 
 Example:
@@ -111,15 +111,15 @@ Authors an evaluation over a standard's slots together, compiled at save against
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--clear-criteria` | string | (none) | When a firing rule clears; empty clears on the negation of fire |
+| `--clear-criteria` | string | (none) | When a firing rule clears, {expr}; absent on create clears on the negation of fire |
 | `--clear-event-type` | string | (none) | The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none |
-| `--clear-sustain-seconds` | int | `0` | How long clear must hold before the rule clears; 0 on create |
+| `--clear-sustain` | string | (none) | How long clear must hold before the rule clears, a Go duration; empty is 0s |
 | `--description` | string | (none) | What the rule says about a room, in a sentence |
 | `--enabled` | bool | `false` | Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds |
 | `--explains` | string | (none) | The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 |
-| `--fire-criteria` | string | (none) | When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column |
+| `--fire-criteria` | string | (none) | When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column |
 | `--fire-event-type` | string | (none) | The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one) |
-| `--fire-sustain-seconds` | int | `0` | How long fire must hold before the rule fires; 0 on create |
+| `--fire-sustain` | string | (none) | How long fire must hold before the rule fires, a Go duration; empty is 0s |
 | `--label` | string | (none) | The rule's label |
 | `--message` | string | (none) | The message its events and alarm carry |
 | `--name` | string | (none) | The rule's name (lowercase kebab) |
@@ -215,15 +215,16 @@ Changes the fields the body carries. A changed criteria is held to every binding
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--clear-criteria` | string | (none) | When a firing rule clears; empty clears on the negation of fire |
+| `--clear-criteria` | string | (none) | When a firing rule clears, {expr}; absent on create clears on the negation of fire |
 | `--clear-event-type` | string | (none) | The event type the rule writes when it clears, by name (rule-cleared is the generic one); empty writes none |
-| `--clear-sustain-seconds` | int | `0` | How long clear must hold before the rule clears; 0 on create |
+| `--clear-negates` | bool | `false` | Drop the clear criteria, so the rule clears on the negation of its fire criteria |
+| `--clear-sustain` | string | (none) | How long clear must hold before the rule clears, a Go duration; empty is 0s |
 | `--description` | string | (none) | What the rule says about a room, in a sentence |
 | `--enabled` | bool | `false` | Whether the rule evaluates where it is bound; true on create. Disabling it ends what it holds |
 | `--explains` | string | (none) | The rules (by name) whose alarms this rule's alarm explains on a slot and member both name; replaces the list when given. A name that is not another system event rule is a 422 |
-| `--fire-criteria` | string | (none) | When the rule fires (required on create): an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column |
+| `--fire-criteria` | string | (none) | When the rule fires (required on create), {expr}: an expression over a standard's slots. A key the catalog does not hold is refused, naming the line and column |
 | `--fire-event-type` | string | (none) | The event type the rule writes when it fires, by name (required on create; rule-fired is the generic one) |
-| `--fire-sustain-seconds` | int | `0` | How long fire must hold before the rule fires; 0 on create |
+| `--fire-sustain` | string | (none) | How long fire must hold before the rule fires, a Go duration; empty is 0s |
 | `--label` | string | (none) | The rule's label |
 | `--message` | string | (none) | The message its events and alarm carry |
 | `--severity` | string | (none) | The severity level the system's alarm opens at, by name; absent or empty, the rule writes its events alone |

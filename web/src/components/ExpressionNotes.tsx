@@ -4,7 +4,7 @@ import { diagnosticHref } from "../lib/expressionEditor";
 // A stored warning on one of a rule's expressions (criteria_warnings,
 // calc_warnings): where it sits, what it says, and the registered
 // diagnostic that gave it.
-export type ExpressionNote = { field: string; line?: number; column?: number; code?: string; message: string };
+export type ExpressionNote = { field?: string; line?: number; column?: number; code?: string; message: string };
 
 // ExpressionNotes shows a stored rule's warnings (#1021) on its blade: notes,
 // never an alert, since the rule judges or computes all the same and a

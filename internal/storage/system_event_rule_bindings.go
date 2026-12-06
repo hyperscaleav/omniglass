@@ -112,16 +112,17 @@ type systemBindingRow struct {
 	Enabled           *bool
 	Severity          *string
 	Fire, Clear       *string
-	FireSec, ClearSec *int
+	FireUs, ClearUs   *int64
 	Official          bool
 }
 
 const systemBindingRowCols = `b.id::text, b.rule_id::text, case when b.system_id is not null then 'system' else 'standard' end,
-	b.updated_at, b.enabled, b.severity, b.fire_criteria, b.clear_criteria, b.fire_sustain_seconds, b.clear_sustain_seconds, b.official`
+	b.updated_at, b.enabled, b.severity, b.fire_criteria, b.clear_criteria,
+	(extract(epoch from b.fire_sustain) * 1000000)::bigint, (extract(epoch from b.clear_sustain) * 1000000)::bigint, b.official`
 
 func scanSystemBindingRow(row pgx.CollectableRow) (systemBindingRow, error) {
 	var b systemBindingRow
-	return b, row.Scan(&b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireSec, &b.ClearSec, &b.Official)
+	return b, row.Scan(&b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireUs, &b.ClearUs, &b.Official)
 }
 
 // systemBindingsReaching is the bindings reaching a system (its own, and its
@@ -184,15 +185,15 @@ func effectiveSystemRule(r SystemEventRule, levels []*systemBindingRow) (SystemE
 	e.Severity = overrideValue(r.Severity, overridesAt(levels, func(b *systemBindingRow) *string { return b.Severity })...)
 	e.FireCriteria = overrideValue(r.FireCriteria, overridesAt(levels, func(b *systemBindingRow) *string { return b.Fire })...)
 	e.ClearCriteria = overrideValue(r.ClearCriteria, overridesAt(levels, func(b *systemBindingRow) *string { return b.Clear })...)
-	sec := func(own time.Duration, get func(*systemBindingRow) *int) time.Duration {
+	us := func(own time.Duration, get func(*systemBindingRow) *int64) time.Duration {
 		v := overrideValue(-1, overridesAt(levels, get)...)
 		if v < 0 {
 			return own
 		}
-		return time.Duration(v) * time.Second
+		return time.Duration(v) * time.Microsecond
 	}
-	e.FireSustain = sec(r.FireSustain, func(b *systemBindingRow) *int { return b.FireSec })
-	e.ClearSustain = sec(r.ClearSustain, func(b *systemBindingRow) *int { return b.ClearSec })
+	e.FireSustain = us(r.FireSustain, func(b *systemBindingRow) *int64 { return b.FireUs })
+	e.ClearSustain = us(r.ClearSustain, func(b *systemBindingRow) *int64 { return b.ClearUs })
 	from := func(get func(*systemBindingRow) *string) string {
 		for _, l := range levels {
 			if l != nil && get(l) != nil {
@@ -218,7 +219,7 @@ func systemFields(levels []*systemBindingRow) map[string]EffectiveField {
 		}
 		bl[i] = &boundLevel{level: b.Level, bindingID: b.ID, sets: map[string]bool{
 			"enabled": b.Enabled != nil, "severity": b.Severity != nil, "fire_criteria": b.Fire != nil,
-			"clear_criteria": b.Clear != nil, "fire_sustain": b.FireSec != nil, "clear_sustain": b.ClearSec != nil,
+			"clear_criteria": b.Clear != nil, "fire_sustain": b.FireUs != nil, "clear_sustain": b.ClearUs != nil,
 		}}
 	}
 	return fieldProvenance(overrideFields, bl)
@@ -239,14 +240,15 @@ func effectiveFingerprint(e SystemEventRule, on bool) string {
 const systemBindingSelect = `select b.id::text, b.rule_id::text, r.name, r.namespace,
 	coalesce(b.standard_id::text, ''), coalesce(st.name, ''), coalesce(st.namespace, ''),
 	coalesce(b.system_id::text, ''), coalesce(sy.name, ''),
-	b.enabled, b.severity, b.fire_criteria, b.clear_criteria, b.fire_sustain_seconds, b.clear_sustain_seconds,
+	b.enabled, b.severity, b.fire_criteria, b.clear_criteria,
+	(extract(epoch from b.fire_sustain) * 1000000)::bigint, (extract(epoch from b.clear_sustain) * 1000000)::bigint,
 	b.official, b.created_at, b.updated_at
 	from system_event_rule_binding b join system_event_rule r on r.id = b.rule_id
 	left join standard st on st.id = b.standard_id left join system sy on sy.id = b.system_id`
 
 func scanSystemBinding(row pgx.Row) (SystemEventRuleBinding, error) {
 	var b SystemEventRuleBinding
-	var fire, clear *int
+	var fire, clear *int64
 	if err := row.Scan(&b.ID, &b.RuleID, &b.Rule, &b.RuleNamespace, &b.StandardID, &b.Standard, &b.StandardNamespace,
 		&b.SystemID, &b.System, &b.Overrides.Enabled, &b.Overrides.Severity, &b.Overrides.FireCriteria, &b.Overrides.ClearCriteria,
 		&fire, &clear, &b.Official, &b.CreatedAt, &b.UpdatedAt); err != nil {
@@ -256,15 +258,7 @@ func scanSystemBinding(row pgx.Row) (SystemEventRuleBinding, error) {
 	if b.SystemID != "" {
 		b.Point = bindSystem
 	}
-	for _, s := range []struct {
-		sec *int
-		to  **time.Duration
-	}{{fire, &b.Overrides.FireSustain}, {clear, &b.Overrides.ClearSustain}} {
-		if s.sec != nil {
-			d := time.Duration(*s.sec) * time.Second
-			*s.to = &d
-		}
-	}
+	b.Overrides.FireSustain, b.Overrides.ClearSustain = microsDuration(fire), microsDuration(clear)
 	return b, nil
 }
 
@@ -401,8 +395,11 @@ func lockEventSystemPoint(ctx context.Context, tx pgx.Tx, standard, system strin
 // sustain in range and the severity a level that exists.
 func prepareSystemOverrides(ctx context.Context, q querier, ov SystemEventRuleOverrides) error {
 	for _, d := range []*time.Duration{ov.FireSustain, ov.ClearSustain} {
-		if d != nil && (*d < 0 || *d%time.Second != 0) {
-			return invalidSystemBinding("a sustain is a whole number of seconds, never negative")
+		if d == nil {
+			continue
+		}
+		if why := sustainProblem(*d); why != "" {
+			return invalidSystemBinding("%s", why)
 		}
 	}
 	if ov.Severity != nil {
@@ -507,7 +504,7 @@ func ruleFingerprints(ctx context.Context, q querier, r SystemEventRule, systems
 	for rows.Next() {
 		var sys string
 		var b systemBindingRow
-		if err := rows.Scan(&sys, &b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireSec, &b.ClearSec, &b.Official); err != nil {
+		if err := rows.Scan(&sys, &b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &b.Severity, &b.Fire, &b.Clear, &b.FireUs, &b.ClearUs, &b.Official); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -608,13 +605,13 @@ func fitBinding(ctx context.Context, q querier, r SystemEventRule, pt systemPoin
 }
 
 func systemOverrideArgs(ov SystemEventRuleOverrides) []any {
-	sec := func(d *time.Duration) any {
+	us := func(d *time.Duration) any {
 		if d == nil {
 			return nil
 		}
-		return int(*d / time.Second)
+		return d.Microseconds()
 	}
-	return []any{ov.Enabled, ov.Severity, ov.FireCriteria, ov.ClearCriteria, sec(ov.FireSustain), sec(ov.ClearSustain)}
+	return []any{ov.Enabled, ov.Severity, ov.FireCriteria, ov.ClearCriteria, us(ov.FireSustain), us(ov.ClearSustain)}
 }
 
 // CreateSystemEventRuleBinding binds a rule to a standard or a system, with
@@ -692,8 +689,9 @@ func (p *PG) createSystemBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `insert into system_event_rule_binding (rule_id, standard_id, system_id,
-			enabled, severity, fire_criteria, clear_criteria, fire_sustain_seconds, clear_sustain_seconds)
-		values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9) returning id::text`,
+			enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain)
+		values ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, make_interval(secs => $8::float8 / 1000000), make_interval(secs => $9::float8 / 1000000))
+		returning id::text`,
 		append([]any{r.ID, standardID, systemID}, systemOverrideArgs(ov)...)...).Scan(&id); err != nil {
 		return nil, mapSystemBindingWriteErr(err)
 	}
@@ -842,7 +840,8 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `update system_event_rule_binding set enabled = $2, severity = $3, fire_criteria = $4, clear_criteria = $5,
-			fire_sustain_seconds = $6, clear_sustain_seconds = $7, updated_at = clock_timestamp()
+			fire_sustain = make_interval(secs => $6::float8 / 1000000), clear_sustain = make_interval(secs => $7::float8 / 1000000),
+			updated_at = clock_timestamp()
 		where id = $1::uuid`, append([]any{old.ID}, systemOverrideArgs(ov)...)...); err != nil {
 		return nil, mapSystemBindingWriteErr(err)
 	}
@@ -964,7 +963,7 @@ func checkSystemRuleBindings(ctx context.Context, tx pgx.Tx, r SystemEventRule) 
 
 // EffectiveSystemEventRule is a rule as it applies at a standard or a
 // system: Rule carries the merged values (Rule.Enabled is whether it
-// evaluates there, Rule.CompileError why its merged criteria do not compile
+// evaluates there, Rule.CriteriaError why its merged criteria do not compile
 // against the standard there), Fields where each overridable field came
 // from, and BoundVia the points binding it there (standard, system).
 type EffectiveSystemEventRule struct {
@@ -1008,11 +1007,11 @@ func effectiveOn(ctx context.Context, q querier, standardID string, rs []SystemE
 	for _, r := range rs {
 		levels := levelsOf(by[r.ID])
 		e, _ := effectiveSystemRule(r, levels)
-		e.CompileError = ""
+		e.CriteriaError = nil
 		if spec == nil {
-			e.CompileError = "the system is built to no standard, so the rule has no slots to read"
+			e.CriteriaError = &CriteriaFault{Message: "the system is built to no standard, so the rule has no slots to read"}
 		} else if _, err := rules.CompileStandard(*spec, e.FireCriteria, e.ClearCriteria); err != nil {
-			e.CompileError = err.Error()
+			e.CriteriaError = criteriaFault(err)
 		}
 		var via []string
 		var at *HereBinding

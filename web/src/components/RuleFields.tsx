@@ -89,8 +89,7 @@ export default function RuleFields(p: {
       case "severity":
         return <Show when={v()} fallback={<span class="text-faint">none, events only</span>}>{(s) => <SeverityBadge name={s()} size="xs" />}</Show>;
       case "duration":
-      case "seconds":
-        return <span class="font-data">{sustainText(q.f.control, v())}</span>;
+        return <span class="font-data">{sustainText(v())}</span>;
       default:
         return (
           <Show when={v()} fallback={<span class="text-faint">{q.f.key === "clear_criteria" ? "the opposite of fires when" : "none"}</span>}>
@@ -115,9 +114,8 @@ export default function RuleFields(p: {
         return (
           <input
             class="input input-bordered input-xs w-28 font-data"
-            inputmode={q.f.control === "seconds" ? "numeric" : "text"}
             aria-label={label()}
-            placeholder={q.f.control === "seconds" ? "seconds" : "30s"}
+            placeholder="30s"
             value={draft()}
             onInput={(e) => setDraft(e.currentTarget.value)}
           />
