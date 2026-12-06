@@ -724,6 +724,12 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	if err := p.cascadeComponentLabel(ctx, tx, component.ID); err != nil {
 		return err
 	}
+	// The first membership is the component's primary, so its variable
+	// cascade may have moved, as AddMember's does (#3255). Before the marks
+	// below: the rule rows, then the marks (ownersMoved's order).
+	if err := p.ownersMoved(ctx, tx, []string{component.ID}, nil); err != nil {
+		return err
+	}
 	// Next free position: the lowest unused positive integer within
 	// (system, slot), capped at capacity when the slot declares one. Not
 	// max(position)+1: TestUnassignLeavesGapThenRefills requires a vacated

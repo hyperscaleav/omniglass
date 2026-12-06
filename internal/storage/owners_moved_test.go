@@ -91,3 +91,27 @@ func TestABindAndABatchJudgingByItsRuleNeverDeadlock(t *testing.T) {
 	}
 }
 
+// Staffing a slot makes it the component's first membership, so its primary
+// system, and the variables it resolves there: a component reporting 80 under
+// the platform's 100 fires at once when staffed into a system holding 50, as
+// AddMember's bind would fire it (#3329).
+func TestStaffingASlotUnderALowerThresholdFiresAtOnce(t *testing.T) {
+	t.Parallel()
+	r := newVarRig(t)
+	r.f.mustBar(t, r.ctx, "staffed")
+	mustExec(t, r.f.conn, `insert into endpoint (name, transport, component, params)
+		select 'icmp', 'icmp', id, '{}'::jsonb from component where name = 'staffed'`)
+	if _, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "rtt-high", storage.EventRuleBindingSpec{Component: "staffed", VariableRead: r.f.all},
+		r.f.all, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.variable("system", "hq-huddle", "max-rtt", "float", "50"); err != nil {
+		t.Fatal(err)
+	}
+	r.rtt("staffed", 80)
+	r.expectOpen("staffed", 0)
+	if err := r.f.gw.AssignSlot(r.ctx, "", "hq-huddle", "table-mic", "staffed", r.f.all, r.f.all, r.f.all, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	r.expectOpen("staffed", 1)
+}
