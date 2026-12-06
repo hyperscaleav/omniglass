@@ -107,7 +107,7 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	}
 	var owned, elsewhere []string
 	for _, id := range systems {
-		if _, ok := p.evaluationOwner().Owns(id); ok {
+		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); ok {
 			owned = append(owned, id)
 		} else {
 			elsewhere = append(elsewhere, id)
@@ -204,30 +204,6 @@ func (p *PG) refreshStandardKeys(ctx context.Context, q querier) ([]string, erro
 	p.standardKeys.keys, p.standardKeys.loaded = next, true
 	p.standardKeys.mu.Unlock()
 	return gained, nil
-}
-
-// EvaluationOwner decides which process evaluates a system's standard rules (#3207).
-// Owns reports whether this process does, and the epoch of that ownership:
-// a cache entry is good only within the epoch it was made in, so an
-// ownership change makes every entry a miss. Partitioned ownership across
-// replicas is #2617; today one server owns every system for its lifetime.
-type EvaluationOwner interface {
-	Owns(systemID string) (epoch uint64, ok bool)
-}
-
-// soleOwner is today's ownership: this process owns every system, its epoch
-// fixed when the process started.
-type soleOwner struct{ epoch uint64 }
-
-func (o soleOwner) Owns(string) (uint64, bool) { return o.epoch, true }
-
-var processEpoch = uint64(time.Now().UnixNano())
-
-func (p *PG) evaluationOwner() EvaluationOwner {
-	if p.owner != nil {
-		return p.owner
-	}
-	return soleOwner{epoch: processEpoch}
 }
 
 // clearReplacedTx clears, with reason replaced, the open system alarms of a
@@ -355,7 +331,7 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 		}
 	}
 	for _, id := range ids {
-		if _, ok := p.evaluationOwner().Owns(id); !ok {
+		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); !ok {
 			continue
 		}
 		if err := p.evaluateSystemRules(ctx, id, now); err != nil {
@@ -503,6 +479,10 @@ func standardRuleDedup(ruleID, identity string) string {
 //     the standard only after the other has committed.
 //  2. A system's evaluating lock (standardRulesSystemLockKey): an evaluation
 //     and an unassign clearing a member's alarms.
+//     An evaluation re-checks its ownership of the system right after
+//     taking it (#3311), reading nothing locked; one that finds the system
+//     handed off writes the system's due mark, as a kept-due evaluation
+//     does, and commits holding this lock alone.
 //  3. Rules' evaluating locks (systemRuleLockKey): an evaluation and an
 //     unassign take every rule acting on the system shared, in id order,
 //     then read the set again and take any rule a binding added meanwhile,
@@ -534,6 +514,20 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return err
+	}
+	// Ownership again, under the system's lock (#3311): a system handed off
+	// since the sweep read it is its new owner's to evaluate. It is marked
+	// due for that owner, durably (the sweep drained this process's
+	// in-memory mark), and nothing else is read or written.
+	owned, err := p.ownsOwner(ctx, tx, rules.OwnerSystem, systemID)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		if err := p.markStandardRulesDue(ctx, tx, systemID); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
 	}
 	locked, err := p.lockSystemRulesShared(ctx, tx, systemID)
 	if err != nil {

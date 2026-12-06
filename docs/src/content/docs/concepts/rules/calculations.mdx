@@ -190,10 +190,12 @@ A rule runs where samples are written, on a durable pending set and a server tic
   computes at once. A product edit or reclassification that moves a component's type marks the rules it
   came into and drops the state of those it left.
 - **The tick.** Every server drains due marks once a second, oldest first, up to 500 a pass under a 10 s
-  deadline, each mark in its own transaction taken `FOR UPDATE SKIP LOCKED`. Replicas share one queue
-  and never compute a mark twice, and a mark is deleted only by the transaction that computes it, so a
-  restart loses nothing. A mark whose computation fails is recorded and pushed back 30 s. Latency is up
-  to one tick.
+  deadline, each mark in its own transaction taken `FOR UPDATE SKIP LOCKED`. A server takes only the
+  marks of the owner keys it holds: a system rule's mark belongs to its system's key, and a component
+  rule's to the component's primary system's key, else its location's, else the fleet's. Today one
+  server holds every key. No mark is computed twice, and a mark is deleted only by the transaction that
+  computes it, so a restart loses nothing. A mark whose computation fails is recorded and pushed back
+  30 s. Latency is up to one tick.
 - **Reducing.** The rule reads each input's current values on the owner, never intended values (a rule
   reads observed and calculated values as truth): each instance's newest value, the aggregate instance
   `''` only when the key has no other instance there, and an instance whose newest sample is over an hour

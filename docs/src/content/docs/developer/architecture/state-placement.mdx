@@ -117,13 +117,17 @@ size and hit rate; and the subjects are server-only, out of reach of outpost and
   nature, so it carries its owner's identity: the hub's boot id is in every cursor, and a cursor from
   another boot, or another replica, is a `reset`, never a wrong read. Across replicas a watch sees only
   the commits of the server it is connected to, which the views page names as a limit.
-- **Standard-rule judging: process memory now, JetStream with HA.** [#3200](https://github.com/hyperscaleav/omniglass/issues/3200)
-  judges a standard's rules per system. The design holds the coalesced due marks in memory behind a
-  `JudgeOwner` that today owns every system with an epoch fixed at start; correctness is the persisted
-  state (open alarms, streaks) plus ownership, and a reconcile pass over the property lane's index,
-  from its watermark, catches a mark lost to a crash. With several replicas the marks move to a
-  JetStream stream (one subject per system, `MaxMsgsPerSubject: 1`) and ownership to a KV bucket
-  taken by compare-and-swap, so a system's judging moves to another replica when its owner goes.
+- **System event rule evaluation: process memory and Postgres.** A system's event rules are
+  evaluated per system ([#3207](https://github.com/hyperscaleav/omniglass/issues/3207)). A sample's due
+  mark is held in memory by the server that owns the system, and written to Postgres
+  (`system_event_rule_due`) for a system another server owns; correctness is the persisted state (open
+  alarms, streaks, durable marks), and a reconcile pass over the property lane's index, from its
+  watermark, catches an in-memory mark lost to a crash. Ownership is one `EvaluationOwner` asked per
+  owner key (a system, a location or the fleet), and an evaluation asks it again under the system's lock,
+  so a system handed off after the sweep read it is left to its new owner. The calc drain asks the same
+  owner and claims only the marks of the keys it holds
+  ([#3311](https://github.com/hyperscaleav/omniglass/issues/3311)). Today one server holds every key,
+  with an epoch fixed at start.
 - **The notifier's sends: Postgres, the outbox.** An alarm transition writes its notification rows
   in its own transaction, and a tick sends each row under `FOR UPDATE SKIP LOCKED`, the send made
   while the row is locked ([ADR-0618](/developer/architecture/decisions/adr-0618/)). Whether a row was

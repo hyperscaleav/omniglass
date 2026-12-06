@@ -67,3 +67,7 @@ func (p *PG) ExportSetRuleLockRoundHook(h func(systemID string, round int)) { p.
 // ExportSystemRuleLockKey is the string a system event rule's evaluating lock
 // hashes.
 func ExportSystemRuleLockKey(ruleID string) string { return systemRuleLockKey(ruleID) }
+
+// ExportSetEvaluationOwner makes o the process's evaluation owner (#3311), nil
+// for soleOwner again.
+func (p *PG) ExportSetEvaluationOwner(o EvaluationOwner) { p.owner = o }

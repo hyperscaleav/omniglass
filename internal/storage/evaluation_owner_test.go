@@ -1,0 +1,181 @@
+package storage_test
+
+import (
+	"sync"
+	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// keyOwner is an EvaluationOwner holding only the keys it is given, as one
+// replica of several would (#3311). handOff, when set, is called on each
+// Owns, before it answers.
+type keyOwner struct {
+	mu      sync.Mutex
+	keys    map[storage.OwnerKey]bool
+	handOff func(o *keyOwner, k storage.OwnerKey)
+}
+
+func holding(keys ...storage.OwnerKey) *keyOwner {
+	o := &keyOwner{keys: map[storage.OwnerKey]bool{}}
+	for _, k := range keys {
+		o.keys[k] = true
+	}
+	return o
+}
+
+func (o *keyOwner) Owns(k storage.OwnerKey) (uint64, bool) {
+	if o.handOff != nil {
+		o.handOff(o, k)
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return 1, o.keys[k]
+}
+
+func (o *keyOwner) Held() ([]storage.OwnerKey, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	out := make([]storage.OwnerKey, 0, len(o.keys))
+	for k := range o.keys {
+		out = append(out, k)
+	}
+	return out, false
+}
+
+func (o *keyOwner) drop(k storage.OwnerKey) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.keys, k)
+}
+
+// A replica holding only system A's key drains A's system calc marks and
+// leaves B's untouched, still pending; a replica holding B's then computes
+// them (#3311).
+func TestTheCalcDrainServesOnlyTheSystemsItOwns(t *testing.T) {
+	t.Parallel()
+	r := newSystemRig(t)
+	r.assign("sys-1", "left", "m1")
+	r.assign("sys-2", "left", "m2")
+	r.systemRule("kind-mean", []string{"sys-1", "sys-2"}, rules.CalcReduce{Expr: "avg(t)"})
+	r.temp("m1", "", 20)
+	r.temp("m2", "", 30)
+	r.gw.ExportSetEvaluationOwner(holding(storage.SystemKey(r.ids["sys-1"])))
+	r.drain()
+	if got := r.systemOutput("sys-1"); got != "20 kind-mean 1 system" {
+		t.Fatalf("sys-1 output %q, want 20 from its owner's drain", got)
+	}
+	if got := r.systemOutput("sys-2"); got != "" {
+		t.Fatalf("sys-2 output %q from a replica that does not own it, want none", got)
+	}
+	if n := count(t, r.conn, `select count(*) from system_calc_rule_pending where system_id = '`+r.ids["sys-2"]+`'`); n != 1 {
+		t.Fatalf("sys-2 has %d marks after the other owner's drain, want its one left", n)
+	}
+	r.gw.ExportSetEvaluationOwner(holding(storage.SystemKey(r.ids["sys-2"])))
+	r.drain()
+	if got := r.systemOutput("sys-2"); got != "30 kind-mean 1 system" {
+		t.Fatalf("sys-2 output %q, want 30 from its owner's drain", got)
+	}
+	if n := r.pending(); n != 0 {
+		t.Fatalf("%d marks left, want none", n)
+	}
+}
+
+// A component calc rule's mark is drained only by the owner of the
+// component's primary system, else of its location, else of the fleet
+// (#3218 decision 26, #3311).
+func TestAComponentCalcMarkIsDrainedByItsOwnerKey(t *testing.T) {
+	t.Parallel()
+	r := newSystemRig(t)
+	loc, err := r.gw.CreateLocation(r.ctx, "", storage.LocationSpec{Name: "east", LocationType: "campus"}, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	east := "east"
+	for _, c := range []struct {
+		name string
+		loc  *string
+	}{{"in-system", &east}, {"in-place", &east}, {"nowhere", nil}} {
+		comp, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: c.name, LocationName: c.loc}, r.all, r.all, r.all, r.all, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.ids[c.name] = comp.ID
+	}
+	// A primary system outranks the component's own location.
+	if err := r.gw.AddMember(r.ctx, "", "sys-1", "in-system", r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.createAt(storage.CalcRuleSpec{Name: "echo", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "avg-temp"},
+		storage.CalcRulePoint{Component: "in-system"}, storage.CalcRulePoint{Component: "in-place"}, storage.CalcRulePoint{Component: "nowhere"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"in-system", "in-place", "nowhere"} {
+		r.temp(c, "", 21)
+	}
+	computed := func(comp string) bool {
+		t.Helper()
+		return count(t, r.conn, `select count(*) from component_calc_rule_state where component_id = '`+r.ids[comp]+`'`) == 1
+	}
+	steps := []struct {
+		key  storage.OwnerKey
+		comp string
+	}{
+		{storage.LocationKey(loc.ID), "in-place"},
+		{storage.SystemKey(r.ids["sys-1"]), "in-system"},
+		{storage.FleetKey(), "nowhere"},
+	}
+	done := map[string]bool{}
+	for _, s := range steps {
+		r.gw.ExportSetEvaluationOwner(holding(s.key))
+		r.drain()
+		done[s.comp] = true
+		for _, c := range []string{"in-system", "in-place", "nowhere"} {
+			if computed(c) != done[c] {
+				t.Fatalf("after a drain owning %v, %s computed = %v, want %v", s.key, c, computed(c), done[c])
+			}
+		}
+	}
+	if n := r.pending(); n != 0 {
+		t.Fatalf("%d marks left, want none", n)
+	}
+}
+
+// A system handed off between the sweep's read and its evaluation is not
+// evaluated by the old owner: its evaluation re-checks ownership, and leaves
+// the system marked due for its new owner, who evaluates it (#3311).
+func TestASystemHandedOffAfterTheSweepReadIsLeftToItsNewOwner(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	f.sweep(t)
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	sys := storage.SystemKey(f.sysID)
+	o := holding(sys)
+	asked := 0
+	// The sweep's own check answers owned; the key moves away before the
+	// evaluation's re-check.
+	o.handOff = func(o *keyOwner, k storage.OwnerKey) {
+		if k == sys {
+			asked++
+			if asked == 2 {
+				o.drop(sys)
+			}
+		}
+	}
+	f.gw.ExportSetEvaluationOwner(o)
+	f.sweep(t)
+	if asked < 2 {
+		t.Fatalf("ownership asked %d times, want the sweep's check and the evaluation's re-check", asked)
+	}
+	if n := len(f.open(t)); n != 0 {
+		t.Fatalf("the old owner raised %d alarms on a system handed off before its evaluation, want none", n)
+	}
+	f.gw.ExportSetEvaluationOwner(holding(sys))
+	f.sweep(t)
+	if n := len(f.open(t)); n != 1 {
+		t.Fatalf("the new owner's sweep left %d alarms open, want the one the sample raises", n)
+	}
+}
