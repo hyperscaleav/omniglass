@@ -1117,7 +1117,9 @@ func (s *Server) answerCommands(ctx context.Context, outpost string, respond fun
 // for a report that was recorded, or that no retry changes (a command already
 // stamped, which is what a copy of a recorded report finds; or one the outpost
 // had no standing to report), AckRefused for one the server cannot parse, and
-// AckRetry for a store that failed, so the outpost sends it again. A report the
+// AckRetry for a store that failed, so the outpost sends it again. A report
+// the store refuses as data is not retried: its failure is recorded on the
+// command and answered AckOK, or AckRefused when even that cannot be stored. A report the
 // server cannot parse, or that the outpost had no standing to make (a command
 // dispatched to a different outpost, or already stamped), is logged at WARN,
 // never silently dropped: it is a race or a misbehaving outpost, and both want
@@ -1132,7 +1134,20 @@ func (s *Server) recordCommandStatus(ctx context.Context, outpost string, data [
 	s.request(requestCommandReport, err)
 	if err != nil {
 		slog.Warn("command execution report rejected", "facility", "command", "outpost", outpost, "command", st.ID, "error", err.Error())
-		if !errors.Is(err, storage.ErrCommandNotDispatchedHere) {
+		switch {
+		case errors.Is(err, storage.ErrCommandNotDispatchedHere):
+			// No standing to report it: nothing a resend changes.
+		case storage.IsRefusedWrite(err):
+			// The store refuses the report as data (an unstorable reply): a
+			// resend would repeat for ever, so the outpost is told to stop,
+			// and the failure is recorded on the command in text that
+			// stores, so the operator sees why it has no reply.
+			failure := fmt.Sprintf("the execution report could not be stored: %v", err)
+			if rerr := s.store.RecordCommandExecution(ctx, outpost, st.ID, failure, ""); rerr != nil && !errors.Is(rerr, storage.ErrCommandNotDispatchedHere) {
+				slog.Warn("command execution failure could not be recorded", "facility", "command", "outpost", outpost, "command", st.ID, "error", rerr.Error())
+				return collection.AckRefused
+			}
+		default:
 			return collection.AckRetry
 		}
 	}

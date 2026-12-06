@@ -64,7 +64,9 @@ refs: [3300, 3218, 311, 1641, 1896]
   8. **Command status is a request.** The outpost sends a command's status as a request and the server
      replies after recording it: `ok` for a recorded status, and for one whose command is already stamped
      (a copy of a recorded status, so recording is idempotent on the command id) or is not the outpost's;
-     `refused` for one it cannot parse; `retry` when the store failed. The outpost sends it again, backing
+     `refused` for one it cannot parse; `retry` when the store failed; and, for a report the store refuses as
+     data (a reply it cannot hold), `ok` once the failure is recorded on the command in text that stores, or
+     `refused` when even that cannot be, so a resend that would repeat for ever is never asked for. The outpost sends it again, backing
      off, for up to 30 seconds, and past that the command's redelivery, which the outpost's memory of its
      outcome turns into a report without touching the device, is the next try.
      [ADR-3266](/developer/architecture/decisions/adr-3266/)'s queue group stands.
