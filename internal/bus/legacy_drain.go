@@ -1,0 +1,179 @@
+package bus
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"github.com/nats-io/nats.go/jetstream"
+)
+
+// The upgrade drain (#3300). A release before the ack-after-commit ingest
+// path persisted OG_TELEMETRY, a JetStream work-queue stream that captured
+// every outpost's telemetry publish. This release lands a batch from a core
+// request instead, but an upgraded install still holds that stream, and left
+// alone it would keep capturing the same subject: the stream answers each
+// request with its own PubAck before the server's real answer, which an
+// outpost reads as a failed landing, and the batches it held at the upgrade
+// would never land. So the boot, before it opens the request subscription,
+// (a) moves the stream off every subject a publisher uses, keeping what it
+// stores, (b) lands the stored batches through the lanes' own landing code
+// (each is idempotent on its batch id through the receipt, so a batch the old
+// release had already landed is not landed twice), and (c) deletes the stream
+// and its durables once it is empty. JetStream stays enabled in this release
+// only for this drain.
+
+// legacyTelemetrySubject is the subject space the drained stream is moved to:
+// one nothing publishes on, so a stream that outlives its drain captures
+// nothing. A stream's subjects can be changed while it holds messages, and
+// the messages keep the subject they were stored under, which is all its
+// durables filter on.
+const legacyTelemetrySubject = "og.v1.legacy-telemetry.>"
+
+// legacyDrainWait bounds the whole drain: past it the boot goes on with the
+// stream retired but not yet empty, and the next boot resumes it.
+var legacyDrainWait = 30 * time.Minute
+
+// legacyDrainHook is a test seam: called with the server's client URL once the
+// stream is off its subjects and before its batches land, so a test can
+// connect a client to a server that has not finished booting.
+var legacyDrainHook func(clientURL string)
+
+// legacyDrainPoll is how often the drain looks at what the stream still holds.
+var legacyDrainPoll = 200 * time.Millisecond
+
+// drainLegacyTelemetry runs the drain, under the cluster-wide lock when the
+// store has one, so one bus member does it and the others find it done.
+func (s *Server) drainLegacyTelemetry() error {
+	ctx, cancel := context.WithTimeout(context.Background(), legacyDrainWait)
+	defer cancel()
+	js, err := jetstream.New(s.nc)
+	if err != nil {
+		return err
+	}
+	run := func() error { return s.drainLegacyStream(ctx, js) }
+	if l, ok := s.store.(interface {
+		WithLegacyTelemetryDrainLock(ctx context.Context, fn func() error) error
+	}); ok {
+		return l.WithLegacyTelemetryDrainLock(ctx, run)
+	}
+	return run()
+}
+
+func (s *Server) drainLegacyStream(ctx context.Context, js jetstream.JetStream) error {
+	var stream jetstream.Stream
+	err := untilJetStream(s.jetStreamWait, func(c context.Context) error {
+		var err error
+		stream, err = js.Stream(c, telemetryStream)
+		if errors.Is(err, jetstream.ErrStreamNotFound) {
+			stream, err = nil, nil
+		}
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("bus: read the legacy telemetry stream: %w", err)
+	}
+	if stream == nil {
+		return nil
+	}
+	held := stream.CachedInfo().State.Msgs
+	slog.Warn("a telemetry stream from an earlier release holds batches: landing them, then deleting it", "facility", "ingest", "stream", telemetryStream, "held", held)
+
+	// (a) Off every subject a publisher uses, before anything else: from here
+	// a request reaches the server's own subscription alone.
+	cfg := stream.CachedInfo().Config
+	if !slices.Equal(cfg.Subjects, []string{legacyTelemetrySubject}) || cfg.SubjectTransform != nil {
+		cfg.Subjects = []string{legacyTelemetrySubject}
+		cfg.SubjectTransform = nil
+		if err := untilJetStream(s.jetStreamWait, func(c context.Context) error {
+			updated, err := js.UpdateStream(c, cfg)
+			if err == nil {
+				stream = updated
+			}
+			return err
+		}); err != nil {
+			return fmt.Errorf("bus: retire the legacy telemetry stream's subjects: %w", err)
+		}
+	}
+
+	if legacyDrainHook != nil {
+		legacyDrainHook(s.ClientURL())
+	}
+
+	// (b) Land what it holds, on one durable (one batch in flight, so an
+	// outpost's batches land in the order they were stored).
+	if err := s.consumeLegacy(ctx, stream); err != nil {
+		s.stopLanes()
+		return err
+	}
+	emptied := waitStreamEmpty(ctx, stream)
+	s.stopLanes()
+	if !emptied {
+		slog.Error("the earlier release's telemetry stream is not empty yet: its batches stay in it and the next boot resumes landing them", "facility", "ingest", "stream", telemetryStream)
+		return nil
+	}
+
+	// (c) Empty: delete it, its durables with it.
+	dctx, dcancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer dcancel()
+	if err := js.DeleteStream(dctx, telemetryStream); err != nil && !errors.Is(err, jetstream.ErrStreamNotFound) {
+		return fmt.Errorf("bus: delete the legacy telemetry stream: %w", err)
+	}
+	slog.Info("the earlier release's telemetry stream is drained and deleted", "facility", "ingest", "stream", telemetryStream, "landed", held)
+	return nil
+}
+
+// legacyDrainDurable is the one durable the drain lands the stream's batches
+// on.
+const legacyDrainDurable = "og-legacy-drain"
+
+// consumeLegacy replaces the stream's durables with one that takes every
+// stored batch, and starts its pull loop. The old durables are by partition,
+// and a batch can sit under a partition no durable serves any more (a count
+// that shrank, a durable deleted); one durable over the whole stream, one
+// batch in flight, lands every stored batch in the order the stream stored it,
+// so an outpost's batches still land in order. A batch delivered but not acked
+// on a deleted durable is delivered again on this one.
+func (s *Server) consumeLegacy(ctx context.Context, stream jetstream.Stream) error {
+	names := stream.ConsumerNames(ctx)
+	var durables []string
+	for name := range names.Name() {
+		durables = append(durables, name)
+	}
+	if err := names.Err(); err != nil {
+		return fmt.Errorf("bus: list the legacy telemetry durables: %w", err)
+	}
+	for _, name := range durables {
+		if name == legacyDrainDurable {
+			continue
+		}
+		if err := stream.DeleteConsumer(ctx, name); err != nil {
+			return fmt.Errorf("bus: delete legacy durable %s: %w", name, err)
+		}
+	}
+	cons, err := stream.CreateOrUpdateConsumer(ctx, laneConfig(legacyDrainDurable, nil))
+	if err != nil {
+		return fmt.Errorf("bus: legacy drain durable: %w", err)
+	}
+	return s.consume(legacyDrainDurable, cons, s.tallies[s.partitions])
+}
+
+// waitStreamEmpty polls until the stream holds no message (a work queue
+// deletes each on its ack), or ctx ends.
+func waitStreamEmpty(ctx context.Context, stream jetstream.Stream) bool {
+	tick := time.NewTicker(legacyDrainPoll)
+	defer tick.Stop()
+	for {
+		if info, err := stream.Info(ctx); err == nil && info.State.Msgs == 0 {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-tick.C:
+		}
+	}
+}

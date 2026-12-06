@@ -79,7 +79,7 @@ takes each request. It answers with one word:
 | --- | --- | --- |
 | `ok` | the batch committed, or its receipt held it to a no-op, or it was refused for good and the refusal recorded | drops it from the spool |
 | `busy` | the server cannot take it now and holds nothing against it: its landing pool is full, the database is away, or the server is stopping | backs off and sends it again, uncounted |
-| `retry` | the landing failed while the database answered (a constraint or data error) | backs off and sends it again, counted toward the abandon bound |
+| `retry` | the landing failed while the database answered (a constraint or data error), or ran out its two-minute deadline | backs off and sends it again, counted toward the abandon bound |
 | `refused` | the request can never be taken (no batch id) | drops it |
 
 **One batch in flight per outpost.** An outpost sends the head of its spool and waits for its word
@@ -101,6 +101,18 @@ every slot taken is answered `busy` at once and queued nowhere, so a database th
 batches up into the outposts' spools, not into the server's memory or the bus. A push waits for a slot
 up to five seconds, and a landing that fails is tried again under the push's one id, three attempts in
 all, before the route answers `503`.
+
+**An upgraded install's stream.** A release before this path stored every outpost batch in a JetStream
+work-queue stream, `OG_TELEMETRY`, and an install upgraded from one still holds it. Left alone it would
+keep capturing the telemetry subject and answer each request with its own stream ack ahead of the
+server's word, and the batches it held would never land. So the boot, before it opens the request
+subscription, moves the stream off every subject a publisher uses (to `og.v1.legacy-telemetry.>`, keeping
+what it stores), lands its stored batches through the same landing function (each held to a no-op by its
+receipt if it had already landed), and deletes the stream and its durables once it is empty. One server
+does this under a Postgres advisory lock; the others wait for it and find nothing to do. JetStream stays
+enabled in this release only for that drain. An outpost also ignores any reply that is not one of the four
+words above, so a stray reply is never read as a failed landing: it waits on for the server's word or its
+timeout.
 
 The batch carries its id in the `Nats-Msg-Id` header, minted once and kept, with its bytes, across every
 retry; a request with none is refused, since a retry of it could land twice. A request's reply subject

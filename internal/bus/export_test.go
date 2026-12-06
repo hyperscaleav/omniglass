@@ -2,6 +2,7 @@ package bus
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
@@ -251,4 +252,65 @@ func SetLandTakeHook(fn func()) (restore func()) {
 	prior := landTakeHook
 	landTakeHook = fn
 	return func() { landTakeHook = prior }
+}
+
+// SetLegacyDrainHook runs fn with the booting server's client URL, once the
+// legacy stream is off the telemetry subjects and before its batches land; it
+// returns the restore.
+func SetLegacyDrainHook(fn func(clientURL string)) (restore func()) {
+	prior := legacyDrainHook
+	legacyDrainHook = fn
+	return func() { legacyDrainHook = prior }
+}
+
+// SetLegacyDrainWait bounds the boot's drain of a legacy stream, for a test of
+// a drain that cannot finish; it returns the restore.
+func SetLegacyDrainWait(d time.Duration) (restore func()) {
+	prior := legacyDrainWait
+	legacyDrainWait = d
+	return func() { legacyDrainWait = prior }
+}
+
+// TelemetryStreamState reads OG_TELEMETRY over the server's own client: whether
+// it exists, the subjects it captures and the messages it holds.
+func (s *Server) TelemetryStreamState(ctx context.Context) (exists bool, subjects []string, msgs uint64, err error) {
+	js, err := jetstream.New(s.nc)
+	if err != nil {
+		return false, nil, 0, err
+	}
+	st, err := js.Stream(ctx, telemetryStream)
+	if errors.Is(err, jetstream.ErrStreamNotFound) {
+		return false, nil, 0, nil
+	}
+	if err != nil {
+		return false, nil, 0, err
+	}
+	info := st.CachedInfo()
+	return true, info.Config.Subjects, info.State.Msgs, nil
+}
+
+// CreateLegacyTelemetryStream makes this server look like one an earlier
+// release left behind: the request subscription is dropped (the stream is what
+// answers the outpost's subject then) and OG_TELEMETRY and its durables are
+// created as that release did, with nothing consuming them. A batch published
+// to the subject is then stored, to wait for the next boot's drain.
+func (s *Server) CreateLegacyTelemetryStream() error {
+	for _, sub := range s.subs {
+		if sub.Subject == collection.TelemetryWildcard {
+			_ = sub.Unsubscribe()
+		}
+	}
+	js, err := jetstream.New(s.nc)
+	if err != nil {
+		return err
+	}
+	s.js = js
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	stream, prior, err := s.ensureTelemetryStream(ctx, js)
+	if err != nil {
+		return err
+	}
+	_, err = s.prepareTelemetryLanes(stream, prior)
+	return err
 }

@@ -25,6 +25,17 @@ func TestAckResultReadsEachWord(t *testing.T) {
 	}
 }
 
+func TestIsAckWordKnowsOnlyTheFourWords(t *testing.T) {
+	for body, want := range map[string]bool{
+		AckOK: true, AckBusy: true, AckRetry: true, AckRefused: true, " ok\n": true,
+		"": false, `{"stream":"OG_TELEMETRY","seq":1}`: false, "OK": false, "a word from a newer server": false,
+	} {
+		if got := IsAckWord([]byte(body)); got != want {
+			t.Errorf("IsAckWord(%q) = %v, want %v", body, got, want)
+		}
+	}
+}
+
 func TestAckBackoffGrowsToItsCapAndJitters(t *testing.T) {
 	prev := time.Duration(0)
 	for attempt := 1; attempt <= 12; attempt++ {

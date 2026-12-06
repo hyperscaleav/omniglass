@@ -77,5 +77,14 @@ refs: [3300, 3218, 311, 1641, 1896]
   a replicated stream (a quorum to run, and an ack that still precedes the commit); pipelining batches
   with a window (a failure behind a later batch's landing breaks the order the property lane's transition
   guard needs, which the in-order test shows); and a deadline-bound wait on a full pool (it queues the
-  backlog in the server, where `busy` leaves it in the spool). The lane code and its stream stay in the
-  tree, unused by an outpost or the push path, until #3302 removes JetStream from the bus.
+  backlog in the server, where `busy` leaves it in the spool). The lane code stays in the tree, unused by
+  an outpost or the push path, until #3302 removes JetStream from the bus. The stream does not stay unused
+  on an install upgraded from before this decision: it still holds `OG_TELEMETRY`, which would capture
+  the telemetry subject and answer each request with its own ack ahead of the server's, and the batches
+  it held would never land. So the boot, before it subscribes the request handler, moves the stream's
+  subjects to a space no publisher uses (`og.v1.legacy-telemetry.>`, which JetStream allows on a work-queue
+  stream that holds messages, each keeping the subject it was stored under), lands what it holds through
+  the lanes' own landing code on its existing durables (idempotent on the batch id through the receipt),
+  and deletes the stream once empty. One bus member does it, under a Postgres advisory lock the others
+  wait on. JetStream stays enabled in this release only for that drain. The outpost, for its part, ignores
+  any reply that is not one of the four words, so a stray reply is never counted as a failed landing.

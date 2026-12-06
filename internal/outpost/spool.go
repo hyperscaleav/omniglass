@@ -161,11 +161,43 @@ func requestUnlessDropped(ctx context.Context, nc *nats.Conn, msg *nats.Msg) (*n
 		case <-ctx.Done():
 		}
 	}()
-	reply, err := nc.RequestMsgWithContext(ctx, msg)
+	reply, err := requestAckWord(ctx, nc, msg)
 	if err != nil && dropped.Load() {
 		return nil, fmt.Errorf("the bus connection dropped with the request unanswered: %w", nats.ErrDisconnected)
 	}
 	return reply, err
+}
+
+// requestAckWord publishes msg with a reply inbox of its own and returns the
+// first reply that is one of the ack words (collection.IsAckWord). Any other
+// reply is ignored and the wait goes on to ctx's end: it is not a server's
+// answer (a JetStream stream that still captures the subject sends its PubAck
+// to the request's inbox ahead of the server's word), so it counts toward
+// nothing, and a server's real word after it is still read. A subject nobody
+// subscribes to answers at once with nats.ErrNoResponders, as a plain request
+// does.
+func requestAckWord(ctx context.Context, nc *nats.Conn, msg *nats.Msg) (*nats.Msg, error) {
+	sub, err := nc.SubscribeSync(nc.NewRespInbox())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = sub.Unsubscribe() }()
+	msg.Reply = sub.Subject
+	if err := nc.PublishMsg(msg); err != nil {
+		return nil, err
+	}
+	for {
+		reply, err := sub.NextMsgWithContext(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if reply.Header.Get("Status") == "503" && len(reply.Data) == 0 {
+			return nil, nats.ErrNoResponders
+		}
+		if collection.IsAckWord(reply.Data) {
+			return reply, nil
+		}
+	}
 }
 
 // refused reports whether a send failed for a reason no retry changes: the

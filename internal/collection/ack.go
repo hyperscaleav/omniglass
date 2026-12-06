@@ -51,10 +51,23 @@ var (
 	ErrAckRefused = errors.New("the server refused the request")
 )
 
+// IsAckWord reports whether a reply body is one of the four ack words: what a
+// server of this protocol answers a request with. A body that is not (a
+// JetStream PubAck, another protocol's reply) is no answer from a server, and
+// an outpost ignores it. Pure.
+func IsAckWord(body []byte) bool {
+	switch strings.TrimSpace(string(body)) {
+	case AckOK, AckBusy, AckRetry, AckRefused:
+		return true
+	}
+	return false
+}
+
 // AckResult reads a reply body: nil for AckOK, and for any other word the
 // error that says what the outpost does next (ErrAckRefused is never
-// retried). A body it does not know reads as a retry, so a server one word
-// ahead of its outpost is waited out, not obeyed.
+// retried). A body it does not know reads as a retry; an outpost does not get
+// that far with one, since it ignores any reply that is not an ack word
+// (IsAckWord).
 func AckResult(body []byte) error {
 	switch strings.TrimSpace(string(body)) {
 	case AckOK:

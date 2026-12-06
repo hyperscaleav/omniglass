@@ -1,0 +1,189 @@
+package bus_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// An install upgraded from before the ack-after-commit ingest path holds the
+// OG_TELEMETRY stream the lanes used, with batches in it. The boot retires it
+// before it opens the request subscription: moved off every subject a
+// publisher uses, its stored batches landed (once each, by the receipt), and
+// the stream deleted once empty (#3300).
+
+// legacyInstall boots a server on dir, leaves it holding a legacy stream with
+// the batches stored in it, and stops it, as the old release's last run did.
+func legacyInstall(t *testing.T, r ledgerRig, dir string, seqs ...uint64) {
+	t.Helper()
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	if err != nil {
+		t.Fatalf("start the old release's bus: %v", err)
+	}
+	if err := srv.CreateLegacyTelemetryStream(); err != nil {
+		srv.Shutdown()
+		t.Fatalf("create the legacy stream: %v", err)
+	}
+	nc := r.connect(t, srv)
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, seq := range seqs {
+		b, _ := proto.Marshal(r.ledgered(seq, seq-1))
+		if _, err := collection.PublishBatch(r.ctx, js, collection.TelemetrySubject(ledgerOutpost), b, fmt.Sprintf("old-%d", seq), 10*time.Second); err != nil {
+			srv.Shutdown()
+			t.Fatalf("store batch %d on the stream: %v", seq, err)
+		}
+	}
+	nc.Close()
+	srv.Shutdown()
+}
+
+// connectURL is the outpost's own connection to the server at url.
+func (r ledgerRig) connectURL(t *testing.T, url string) *nats.Conn {
+	t.Helper()
+	nc, err := nats.Connect(url, nats.UserInfo(ledgerOutpost, r.token),
+		nats.CustomInboxPrefix(collection.InboxPrefix(ledgerOutpost)))
+	if err != nil {
+		t.Fatalf("outpost connect: %v", err)
+	}
+	t.Cleanup(nc.Close)
+	return nc
+}
+
+func streamGone(t *testing.T, srv *bus.Server) bool {
+	t.Helper()
+	exists, _, _, err := srv.TelemetryStreamState(context.Background())
+	if err != nil {
+		t.Fatalf("read the stream: %v", err)
+	}
+	return !exists
+}
+
+func TestABootDrainsAndDeletesAnUpgradedInstallsTelemetryStream(t *testing.T) {
+	r := newLedgerRig(t)
+	dir := t.TempDir()
+	legacyInstall(t, r, dir, 1, 2, 3)
+
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, r.gw)
+	if err != nil {
+		t.Fatalf("boot over the legacy stream: %v", err)
+	}
+	defer srv.Shutdown()
+	nc := r.connect(t, srv)
+
+	if n := r.receipts(t); n != 3 {
+		t.Fatalf("%d receipts after the boot, want the 3 stored batches landed", n)
+	}
+	for seq := 1; seq <= 3; seq++ {
+		if n := r.logLines(t, fmt.Sprintf("ledger-%d", seq)); n != 1 {
+			t.Fatalf("batch %d landed %d times, want once", seq, n)
+		}
+	}
+	if !streamGone(t, srv) {
+		t.Fatal("OG_TELEMETRY is still there after the boot")
+	}
+	// A request now gets the server's word and nothing else ahead of it.
+	m := nats.NewMsg(collection.TelemetrySubject(ledgerOutpost))
+	b, _ := proto.Marshal(r.ledgered(4, 3))
+	m.Data = b
+	m.Header.Set(jetstream.MsgIDHeader, "new-4")
+	reply, err := nc.RequestMsg(m, 20*time.Second)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	if string(reply.Data) != collection.AckOK {
+		t.Fatalf("first reply %q, want %q", reply.Data, collection.AckOK)
+	}
+}
+
+// A request that reaches the server while it is draining is never answered by
+// the stream: the stream is off the subject before the first batch lands, so
+// the request meets no responder until the server's own subscription opens,
+// and then it gets the server's word. Every stored batch lands once.
+func TestARequestDuringTheDrainGetsTheServersAnswerNotTheStreams(t *testing.T) {
+	r := newLedgerRig(t)
+	dir := t.TempDir()
+	legacyInstall(t, r, dir, 1, 2)
+
+	urls := make(chan string, 1)
+	defer bus.SetLegacyDrainHook(func(url string) { urls <- url })()
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	var landed atomic.Int32
+	store := &hookStore{PG: r.gw, before: func(ctx context.Context, _ storage.IngestBatch) error {
+		once.Do(func() { close(entered) })
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		landed.Add(1)
+		return nil
+	}}
+	booted := make(chan *bus.Server, 1)
+	go func() {
+		srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, store)
+		if err != nil {
+			t.Errorf("boot over the legacy stream: %v", err)
+		}
+		booted <- srv
+	}()
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the drain never began landing")
+	}
+
+	nc := r.connectURL(t, <-urls)
+	m := nats.NewMsg(collection.TelemetrySubject(ledgerOutpost))
+	b, _ := proto.Marshal(r.ledgered(3, 2))
+	m.Data = b
+	m.Header.Set(jetstream.MsgIDHeader, "during-3")
+	if reply, err := nc.RequestMsg(m, 2*time.Second); err == nil {
+		t.Fatalf("a request during the drain was answered %q, want no answer until the server opens its subscription", reply.Data)
+	}
+
+	close(release)
+	srv := <-booted
+	if srv == nil {
+		t.FailNow()
+	}
+	defer srv.Shutdown()
+	// The subscription's interest reaches the bus a moment after the boot
+	// returns; an outpost meeting no responder sends again, as this does.
+	var reply *nats.Msg
+	var err error
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		reply, err = nc.RequestMsg(m, 20*time.Second)
+		if !errors.Is(err, nats.ErrNoResponders) || time.Now().After(deadline) {
+			break
+		}
+	}
+	if err != nil {
+		t.Fatalf("request after the boot: %v", err)
+	}
+	if string(reply.Data) != collection.AckOK {
+		t.Fatalf("reply %q, want %q", reply.Data, collection.AckOK)
+	}
+	if n := r.receipts(t); n != 3 {
+		t.Fatalf("%d receipts, want the 2 stored batches and the request's, each once", n)
+	}
+	if !streamGone(t, srv) {
+		t.Fatal("OG_TELEMETRY is still there after the boot")
+	}
+}

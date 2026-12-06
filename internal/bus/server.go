@@ -361,6 +361,12 @@ func (s *Server) subscribe() error {
 	// server in the queue group lands and answers after the commit. It opens
 	// only once the partitions above exist, so no batch is taken that has
 	// nowhere to land.
+	// An earlier release's telemetry stream is drained and deleted first: left
+	// in place it would answer every request on this subject with its own ack
+	// ahead of the server's (#3300).
+	if err := s.drainLegacyTelemetry(); err != nil {
+		return err
+	}
 	ts, err := s.subscribeTelemetry()
 	if err != nil {
 		return err
