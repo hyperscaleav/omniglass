@@ -13,29 +13,45 @@ stored instant follows.
 
 ## A loop per job
 
-Time-driven work runs as independent loops on each server, each a goroutine with its own interval and
-its own deadline per pass. Every one keeps its state in Postgres rows, so a restart loses nothing, and
-every queued job is taken `FOR UPDATE SKIP LOCKED`, so replicas share the work without doing any of it
-twice.
+Time-driven work is a goroutine with its own interval and its own deadline per pass. Every one keeps its
+state in Postgres rows, so a restart loses nothing. Where a job runs depends on what it does:
 
-One job, sample retention, runs on **the clock** instead, a firing engine for code-declared periodic jobs
+- **A queue tick** (the calc tick, the notification tick and its snooze sweep, the table row expiry)
+  runs on every server, and every queued job is taken `FOR UPDATE SKIP LOCKED`, so servers share the
+  work without doing any of it twice.
+- **A singleton job** (sample retention, the rule reconcile, the receipt prune, the check-in age, the
+  command queue health, the single sign-on re-check, the outbound heartbeat and the worklist nudge
+  forwarder) must run once per deployment, so it runs on **the clock**.
+- **A per-server loop** (the settlement sweep with its rule sweep stamp, the sweep ages, the orphan
+  count flush) reads or writes the state of the server running it, so each server runs its own.
+
+The clock is a firing engine for code-declared periodic jobs
 ([ADR-0419](/developer/architecture/decisions/adr-0419/)). Each job's lease is one key in the JetStream
 key-value bucket `OG_CLOCK`, so a job runs on one server at a time. A contender takes a lease only after
 watching its revision stand still for the lease duration (30 s) by its own monotonic clock, and the holder
 stops acting before that, so no two hosts' wall clocks are compared. A job that missed its time runs once,
 never once per missed interval. Losing the bucket costs one early run, so a job on the clock is idempotent.
-Sample retention does not run at every boot: a server restarted inside the hour keeps the recorded due time, a graceful stop hands the lease straight to a survivor, and after a crash the first pass waits out the lease (about 40 s at most). Its behind-lane flags are re-read from the store each time a server takes the lease. The clock does not hold up boot: each job retries until the bus is ready.
-A fire's outcome goes to the server component's log lines, not an event row.
+A server that stops hands its leases straight to a survivor; after a crash a survivor takes a job within the
+lease plus a step (about 40 s at most). A job that is long-running, such as the worklist nudge forwarder,
+runs until its context ends, which is when the lease is lost or the clock stops, so only the holder listens.
+A job that does not run at every boot keeps its due time in the bucket: a server restarted inside the hour
+keeps sample retention's recorded due time. The clock does not hold up boot: each job retries until the bus is
+ready. A fire's outcome goes to the server component's log lines, not an event row.
 
-| loop | every | what time passing does |
-|---|---|---|
-| event rule sweep, with command settlement | 5 s | fires or clears a rule whose [sustain](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land) has run out on an input that reports only on change; settles or times out [commands](/concepts/telemetry/commands/) |
-| rule reconcile | 1 min | re-judges each rule's newest sample, and every trend rule's window, healing a missed decision |
-| calc tick | 1 s | drains pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out or whose fold is due: a [calendar window's rollover](#calendar-rollover) and a growing span, at least each minute; once an hour, five minutes after the hour ends, it announces the hour closed to the folds' kept hours ([ADR-3103](/developer/architecture/decisions/adr-3103/)), retried a minute on if its drain times out |
-| notification tick | 2 s | sends due [notifications](/concepts/health-and-alarms/alarms-actions/#delivery-the-notification-row) and their retries, and ends expired [snoozes](/concepts/health-and-alarms/alarms-actions/#snooze-silencing-an-alarm-for-a-while), announcing an alarm still raised |
-| outpost check-in age | 15 s | writes each claimed outpost's `checkin-age`, which `outpost-silent` reads |
-| sweep ages | 10 s | writes each server's `rule-sweep-age`, which `rule-sweep-stalled` reads |
-| sample retention, on the clock | 1 h, or 1 min while a lane is behind | drops and summarizes what has passed its window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)); runs on one server at a time |
+| loop | every | where | what time passing does |
+|---|---|---|---|
+| event rule sweep, with command settlement | 5 s | each server | fires or clears a rule whose [sustain](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land) has run out on an input that reports only on change; settles or times out [commands](/concepts/telemetry/commands/) |
+| rule reconcile | 1 min | the clock | re-judges each rule's newest sample, and every trend rule's window, healing a missed decision; reads only the samples past marks stored in Postgres |
+| calc tick | 1 s | queue | drains pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out or whose fold is due: a [calendar window's rollover](#calendar-rollover) and a growing span, at least each minute; once an hour, five minutes after the hour ends, it announces the hour closed to the folds' kept hours ([ADR-3103](/developer/architecture/decisions/adr-3103/)), retried a minute on if its drain times out |
+| notification tick | 2 s | queue | sends due [notifications](/concepts/health-and-alarms/alarms-actions/#delivery-the-notification-row) and their retries, and ends expired [snoozes](/concepts/health-and-alarms/alarms-actions/#snooze-silencing-an-alarm-for-a-while), announcing an alarm still raised |
+| outpost check-in age | 15 s | the clock | writes each claimed outpost's `checkin-age`, which `outpost-silent` reads |
+| command queue health | 15 s | the clock | writes each outpost's command queue health on its platform component |
+| sweep ages | 10 s | each server | writes each server's `rule-sweep-age`, which `rule-sweep-stalled` reads |
+| receipt prune | 1 h | the clock | deletes telemetry receipts past their horizon |
+| sample retention | 1 h, or 1 min while a lane is behind | the clock | drops and summarizes what has passed its window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
+| single sign-on re-check | the provider's recheck interval | the clock | redeems each link's refresh token, each link claimed in Postgres first |
+| outbound heartbeat | the heartbeat interval | the clock | sends one beat per deployment, after a [liveness check](/developer/architecture/self-monitoring/#what-an-alarm-inside-the-platform-cannot-see) |
+| worklist nudge forwarder | on change | the clock, long-running | forwards each announced worklist change to its outpost |
 
 The pattern that makes absence visible is the **age**: rather than a timer that fires when something
 stops, a loop writes how long it has been since something happened, as an ordinary metric, and an
@@ -111,6 +127,6 @@ notification, a snooze), on that subsystem's page.
 
 ## Limits today
 
-- **Most jobs are still separate loops.** Only sample retention is on the clock; every other time-driven job is a loop on each server, and they move in [#3268](https://github.com/hyperscaleav/omniglass/issues/3268). The clock has no schedule-row register (bookings, [#412](https://github.com/hyperscaleav/omniglass/issues/412)) or armed-timer register (for-duration alarms, [#430](https://github.com/hyperscaleav/omniglass/issues/430)) yet: a recurring digest has nothing to run on, and a calendar-window rollover rides the calc tick's one-minute due time ([ADR-3174](/developer/architecture/decisions/adr-3174/)) until they exist.
+- **The clock has no schedule-row register** (bookings, [#412](https://github.com/hyperscaleav/omniglass/issues/412)) or armed-timer register (for-duration alarms, [#430](https://github.com/hyperscaleav/omniglass/issues/430)) yet: a recurring digest has nothing to run on, and a calendar-window rollover rides the calc tick's one-minute due time ([ADR-3174](/developer/architecture/decisions/adr-3174/)) until they exist.
 - **The clock's bucket is not on platform health.** Its size is not reported. Tracked in [#3279](https://github.com/hyperscaleav/omniglass/issues/3279).
 - **No staleness or unknown for data.** A sample value does not age into a `stale` state and there is no `unknown` for an input never observed. Silence is visible only through the age metrics above (`outpost-silent`, `rule-sweep-stalled`). Tracked in [#2608](https://github.com/hyperscaleav/omniglass/issues/2608).

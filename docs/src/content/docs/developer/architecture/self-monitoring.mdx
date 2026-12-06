@@ -173,6 +173,17 @@ alarms on its absence. It is off by default, and hosting the receiver is out of 
 ([the heartbeat](/concepts/health-and-alarms/alarms-actions/#the-heartbeat-what-an-alarm-inside-the-platform-cannot-see),
 [ADR-1986](/developer/architecture/decisions/adr-1986/)).
 
+With several servers sharing a database the heartbeat is **one per deployment**: it runs on
+[the clock](/developer/architecture/time/#a-loop-per-job), so only the server holding its lease sends,
+and a survivor takes over within the lease plus a step if that server stops. A beat is a claim that
+the deployment is alive, so the holder sends it only after a **liveness check** passes: a write to
+the database, a round trip through the bus, and the calc tick and the notification tick each having
+finished a pass within the last minute (each records when its last pass finished, in memory). A
+failing check skips the beat and logs which part failed, so a server that cannot write, reach its
+bus or turn its ticks goes quiet and the receiver's alarm on the absence fires. The beat does not
+yet carry the count of bus members; that waits on per-member presence
+([#3272](https://github.com/hyperscaleav/omniglass/issues/3272)).
+
 ## Which figures alarm
 
 Each figure that alarms does so through a seeded event rule on its key, with the severity and

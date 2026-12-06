@@ -30,19 +30,31 @@ failure is redelivered after a growing delay, up to five deliveries; the consume
 up and records why ([accounting](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio)).
 
 The rest runs on ticks, each a goroutine of its own in `internal/bus` or `internal/notifier`, so a slow
-pass of one never delays another. Each runs on every server, except sample retention, which runs on
-[the clock](/developer/architecture/decisions/adr-0419/), on one server at a time:
+pass of one never delays another. They fall into three kinds. A **queue tick** drains rows that are
+claimed `FOR UPDATE SKIP LOCKED`, so it runs on every server and each row is served once: these are
+competing consumers. A **singleton job** must run once per deployment, however many servers there are,
+so it runs on [the clock](/developer/architecture/time/#a-loop-per-job)
+([ADR-0419](/developer/architecture/decisions/adr-0419/)): one server holds its lease, a survivor takes
+it within the lease plus a step if that server stops, and a job is idempotent because a lease lost
+mid-run can overlap a successor's. A **per-server loop** reads or writes something that belongs to the
+server running it, so it runs on every server by design.
 
-| Tick | Every | What it drains |
-| --- | --- | --- |
-| calc | 1 s | up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/developer/architecture/decisions/adr-0148/)) |
-| notification | 2 s | the queued `notification` rows an alarm transition wrote, and the snoozes past their deadline ([ADR-0618](/developer/architecture/decisions/adr-0618/)) |
-| settlement | 5 s | commands past their settle window, then event rule streaks held for their sustain ([ADR-0144](/developer/architecture/decisions/adr-0144/)) |
-| rule reconcile | 1 min | event rule state against the newest samples, healing a rare race; once at start too |
-| check-in age | 15 s | every claimed outpost's `checkin-age` |
-| orphan flush | 1 min | the orphaned-batch counts on each outpost row |
-| receipt prune | 1 h | telemetry receipts older than a day |
-| sample retention, on the clock | 1 h, or 1 min while a lane is behind | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
+| Tick | Every | Kind | What it does |
+| --- | --- | --- | --- |
+| calc | 1 s | queue tick | drains up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/developer/architecture/decisions/adr-0148/)) |
+| notification | 2 s | queue tick | sends the queued `notification` rows an alarm transition wrote, and ends the snoozes past their deadline ([ADR-0618](/developer/architecture/decisions/adr-0618/)) |
+| table row expiry | 1 min | queue tick | ends the missing table rows past their table's expiry |
+| settlement | 5 s | per-server loop | settles commands past their settle window, then acts on event rule streaks held for their sustain ([ADR-0144](/developer/architecture/decisions/adr-0144/)); its stamp is the server's own ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself)) |
+| sweep ages | 10 s | per-server loop | writes each server's own `rule-sweep-age` |
+| orphan flush | 1 min | per-server loop | writes the orphaned-batch counts this server saw on each outpost row |
+| rule reconcile | 1 min | clock | event rule state against the newest samples, healing a rare race, read from marks kept in Postgres so a survivor resumes where the holder stopped; once at start too |
+| check-in age | 15 s | clock | every claimed outpost's `checkin-age` |
+| command queue health | 15 s | clock | the fleet's command queue health, on each outpost's platform component |
+| receipt prune | 1 h | clock | telemetry receipts older than a day |
+| sample retention | 1 h, or 1 min while a lane is behind | clock | samples past their retention window ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)) |
+| single sign-on re-check | the provider's recheck interval | clock | redeems each link's refresh token; a link is also claimed in Postgres first, so a pass the lease cut short never redeems a token twice |
+| outbound heartbeat | the heartbeat interval | clock | one signed beat per deployment, sent only after a liveness check passes ([self-monitoring](/developer/architecture/self-monitoring/#what-an-alarm-inside-the-platform-cannot-see)) |
+| worklist nudge | on change | clock, long-running | listens for worklist changes and nudges the outpost each names; it runs until the lease is lost, so only the holder listens |
 
 A silent outpost produces no message, so its liveness is read rather than drained: the check-in age
 timer writes the seconds since each outpost last spoke, and the seeded `outpost-silent` rule reads that
@@ -100,6 +112,7 @@ The rules that alarm on the server itself, `rule-sweep-stalled` among them, are 
 
 ## Limits today
 
-- **Most tick loops are independent.** The clock ([ADR-0419](/developer/architecture/decisions/adr-0419/)) gives a job a lease in JetStream KV and a coalescing missed-fire policy, but only sample retention runs on it. Every other tick is its own loop on each server, and they move in [#3268](https://github.com/hyperscaleav/omniglass/issues/3268).
+- **A job the lease cut short runs again.** A lease can move mid-run, so a job on the clock is idempotent and a run cut short is not recorded as done; a nudge announced while the worklist forwarder's lease moves is lost, and costs that outpost only the wait until its scheduled pull.
+- **The switch port discovery pass still runs on every server.** It writes proposals only, and it has not moved onto the clock.
 - **No consumers on the bus for derivation, actions or persistence.** Ingest, rules and notifications run inline or on ticks, not as competing consumers on the bus. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).
 - **No backtest or reconcile.** A changed calc or event rule cannot be re-run over retained samples and diffed against its old output, and no loop compares declared values with observed ones and acts on drift. Tracked in [#526](https://github.com/hyperscaleav/omniglass/issues/526).
