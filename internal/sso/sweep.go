@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/egress"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -143,17 +144,20 @@ func (s *Sweeper) RunOnce(ctx context.Context) (Pass, time.Duration, error) {
 	return out, p.Recheck, nil
 }
 
-// Run sweeps until ctx ends.
-func (s *Sweeper) Run(ctx context.Context) {
-	for {
+// JobName is the clock's name for the re-check.
+const JobName = "sso-recheck"
+
+// Job is the re-check as a job on the clock (ADR-0419, #3268): a pass runs on
+// whichever server holds the job's lease, and the wait to the next is the
+// provider's recheck interval, a minute while none is named. A pass run twice
+// (a lease lost mid-pass) is safe: each link is claimed in Postgres before its
+// token is redeemed (#3265), so no token is redeemed by two servers.
+func (s *Sweeper) Job() clock.Job {
+	return clock.Job{Name: JobName, Every: idleEvery, Run: func(ctx context.Context, _ clock.Fire) time.Duration {
 		_, next, err := s.RunOnce(ctx)
 		if err != nil && ctx.Err() == nil {
 			s.log.Warn("sso: the re-check pass failed", "err", err.Error())
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(next):
-		}
-	}
+		return next
+	}}
 }

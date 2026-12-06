@@ -82,6 +82,12 @@ type Config struct {
 	// of nodes; zero means defaultJetStreamWait in a cluster and a single
 	// attempt on a single node.
 	JetStreamWait time.Duration
+	// ClockJobs, when set, is called once with the server as its clock is
+	// set up, and returns the jobs other packages run on the clock beside the
+	// bus's own (the single sign-on re-check, the outbound heartbeat). They
+	// are registered before the clock starts, so each runs on one server at
+	// a time.
+	ClockJobs func(*Server) []clock.Job
 }
 
 // defaultJetStreamWait is how long a booting server waits for a clustered
@@ -98,25 +104,26 @@ type Server struct {
 	push            *delivery.Publisher // the push lane's ledger, one boot per server process (#1696)
 	streamEpoch     string              // OG_TELEMETRY's creation time, keying a batch with no id (batchID)
 	internalToken   string
-	sims            *simhub.Registry   // the simulators beside this server's outposts
-	stopSweep       chan struct{}      // ends the settlement sweep
-	stopReconcile   context.CancelFunc // ends the rule reconcile loop
-	stopInstanceEnd context.CancelFunc // ends the table row expiry sweep (#2887)
-	stopDiscovery   context.CancelFunc // ends the switch port discovery pass (#2875)
-	stopCalc        context.CancelFunc // ends the calc tick
-	stopNudge       context.CancelFunc // ends the worklist nudge forwarder (#1945)
-	stopPeerSweep   context.CancelFunc // ends the peer sweep age timer (#1986)
-	sweepClock      *sweepClock        // when the event rule sweep last completed (#1986)
-	clock           *clock.Clock       // runs the singleton jobs, one server at a time (ADR-0419)
-	orphans         *orphanTally       // the outpost lane's orphaned batches, warned and counted (#1200)
-	unboundWarn     unboundWarner      // a conduit's unbound identities, warned once per window (#1282)
-	catalog         catalogCache       // the ingest sample catalog, kept until a catalog changes (#1279)
-	stopOrphanFlush context.CancelFunc // ends the orphan count's flush
-	partitions      int                // how many ingest lanes the stream files outpost batches under (#1896)
-	lanesMu         sync.Mutex         // guards lanes
-	lanes           []*ingestLane      // the telemetry durables being consumed
-	tallies         []*laneTally       // each partition's batches and busy time, then the other lanes' (#1517)
-	stopLaneLog     context.CancelFunc // ends the lane tally's log line
+	sims            *simhub.Registry          // the simulators beside this server's outposts
+	stopSweep       chan struct{}             // ends the settlement sweep
+	stopReconcile   context.CancelFunc        // ends the rule reconcile loop
+	stopInstanceEnd context.CancelFunc        // ends the table row expiry sweep (#2887)
+	stopDiscovery   context.CancelFunc        // ends the switch port discovery pass (#2875)
+	stopCalc        context.CancelFunc        // ends the calc tick
+	stopNudge       context.CancelFunc        // ends the worklist nudge forwarder (#1945)
+	stopPeerSweep   context.CancelFunc        // ends the peer sweep age timer (#1986)
+	sweepClock      *sweepClock               // when the event rule sweep last completed (#1986)
+	clock           *clock.Clock              // runs the singleton jobs, one server at a time (ADR-0419)
+	extraJobs       func(*Server) []clock.Job // jobs other packages put on the clock (Config.ClockJobs)
+	orphans         *orphanTally              // the outpost lane's orphaned batches, warned and counted (#1200)
+	unboundWarn     unboundWarner             // a conduit's unbound identities, warned once per window (#1282)
+	catalog         catalogCache              // the ingest sample catalog, kept until a catalog changes (#1279)
+	stopOrphanFlush context.CancelFunc        // ends the orphan count's flush
+	partitions      int                       // how many ingest lanes the stream files outpost batches under (#1896)
+	lanesMu         sync.Mutex                // guards lanes
+	lanes           []*ingestLane             // the telemetry durables being consumed
+	tallies         []*laneTally              // each partition's batches and busy time, then the other lanes' (#1517)
+	stopLaneLog     context.CancelFunc        // ends the lane tally's log line
 	sweepStop       sync.Once
 	sweepDone       sync.WaitGroup
 	worklistSizes   worklistSizes      // each outpost's latest worklist reply size, warned near the limit (#1579)
@@ -148,7 +155,7 @@ func New(cfg Config, store Store) (*Server, error) {
 	}
 	s := &Server{store: store, internalToken: hex.EncodeToString(tok), sims: simhub.New(), orphans: newOrphanTally(orphanWindow),
 		worklistWorkers: worklistWorkers(cfg.WorklistWorkers, cfg.DBPoolSize), metrics: pipelineMetrics{cfg.Metrics},
-		platformComponentID: cfg.PlatformComponentID, sweepClock: newSweepClock(time.Now()), push: delivery.NewPublisher(collection.NewBatchID(), time.Now, pushTurnWait)}
+		platformComponentID: cfg.PlatformComponentID, extraJobs: cfg.ClockJobs, sweepClock: newSweepClock(time.Now()), push: delivery.NewPublisher(collection.NewBatchID(), time.Now, pushTurnWait)}
 	if s.metrics.rec == nil {
 		s.metrics.rec = platformmetric.NewRecorder(time.Now)
 	}
@@ -363,6 +370,13 @@ func (s *Server) startClock() error {
 	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
+		}
+	}
+	if s.extraJobs != nil {
+		for _, j := range s.extraJobs(s) {
+			if err := s.clock.Register(j); err != nil {
+				return fmt.Errorf("bus: clock: %w", err)
+			}
 		}
 	}
 	if err := s.clock.Start(); err != nil {

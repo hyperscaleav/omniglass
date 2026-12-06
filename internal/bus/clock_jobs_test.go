@@ -134,3 +134,26 @@ func TestRuleReconcileRunsOnTheClockWithDurableMarks(t *testing.T) {
 		t.Error("the reconcile's state keeps no marks in Postgres: a server taking over would start from a lookback")
 	}
 }
+
+// A job another package hands the server (Config.ClockJobs) runs on the clock:
+// its lease is a key, and it runs.
+func TestConfigClockJobsRunOnTheClock(t *testing.T) {
+	var ran atomic.Int64
+	srv, err := New(Config{Host: "127.0.0.1", Port: -1, ClockJobs: func(*Server) []clock.Job {
+		return []clock.Job{{Name: "extra-job", Every: time.Hour, Run: func(context.Context, clock.Fire) time.Duration {
+			ran.Add(1)
+			return 0
+		}}}
+	}}, fakeStore{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Shutdown()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) && (ran.Load() == 0 || clockHolderOf(context.Background(), srv, "extra-job") == "") {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if ran.Load() != 1 || clockHolderOf(context.Background(), srv, "extra-job") == "" {
+		t.Fatalf("extra job ran %d times, lease held = %v", ran.Load(), clockHolderOf(context.Background(), srv, "extra-job") != "")
+	}
+}
