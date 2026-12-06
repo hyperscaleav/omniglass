@@ -37,7 +37,10 @@ const (
 // spoolPublishTimeout bounds the wait for one batch's ack: a request a server
 // answers after the commit, so it is longer than a bus round trip. A landing
 // can wait on the block lock behind a fold chunk (ADR-1529); one that outlasts
-// it is sent again, and the receipt keeps the two from landing twice.
+// it is sent again, and the receipt keeps the two from landing twice. It is also
+// how long an outpost waits on a batch whose server died holding it while the
+// outpost's own connection stayed up: the queue group may route a request to
+// any server, and only the outpost's own server's loss ends its wait at once.
 const spoolPublishTimeout = 30 * time.Second
 
 // An outpost's tick lands as one batch (#1582): the spool gathers the task groups
@@ -223,6 +226,7 @@ type telemetrySpool struct {
 	maxBytes   int
 	maxAge     time.Duration
 	now        func() time.Time
+	ackTimeout time.Duration                       // how long one send waits for a server's word; zero is spoolPublishTimeout
 	backoff    func(attempt int) time.Duration     // the wait before the attempt-th retry of a failed send; nil retries at each tick
 	flushEvery time.Duration                       // the longest a group waits for its batch
 	flushBytes int                                 // the pending group bytes that flush at once
@@ -641,7 +645,11 @@ func (s *telemetrySpool) ship() {
 
 		wait, err := s.publish(s.subject, b.data, b.id)
 		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), spoolPublishTimeout)
+			timeout := s.ackTimeout
+			if timeout <= 0 {
+				timeout = spoolPublishTimeout
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			err = wait(ctx)
 			cancel()
 		}

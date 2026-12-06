@@ -78,7 +78,7 @@ func TestACommandReportIsSentAgainUntilAServerRecordsIt(t *testing.T) {
 	// Serial: shortReportRetry shortens the package's command report timing.
 	shortReportRetry(t, 100*time.Millisecond, 30*time.Second)
 	nc, resp := startStatusResponder(t, "", collection.AckRetry, collection.AckOK)
-	if err := reportCommandStatus(context.Background(), nc, "edge", []byte(`{"id":7}`), func() float64 { return 0 }); err != nil {
+	if err := reportCommandStatus(context.Background(), nc, "edge", []byte(`{"id":7}`), commandReportTimeout, func() float64 { return 0 }); err != nil {
 		t.Fatalf("report: %v", err)
 	}
 	if got := resp.count(); got != 3 {
@@ -91,7 +91,7 @@ func TestARefusedCommandReportIsNotSentAgain(t *testing.T) {
 	// Serial: shortReportRetry shortens the package's command report timing.
 	shortReportRetry(t, 100*time.Millisecond, 30*time.Second)
 	nc, resp := startStatusResponder(t, collection.AckRefused, collection.AckOK)
-	err := reportCommandStatus(context.Background(), nc, "edge", []byte(`{"id":7}`), func() float64 { return 0 })
+	err := reportCommandStatus(context.Background(), nc, "edge", []byte(`{"id":7}`), commandReportTimeout, func() float64 { return 0 })
 	if !errors.Is(err, collection.ErrAckRefused) {
 		t.Fatalf("err = %v, want the refusal", err)
 	}
@@ -107,7 +107,7 @@ func TestACommandReportGivesUpWhenItsBudgetIsSpent(t *testing.T) {
 	shortReportRetry(t, 20*time.Millisecond, 400*time.Millisecond)
 	nc, resp := startStatusResponder(t)
 	start := time.Now()
-	if err := reportCommandStatus(context.Background(), nc, "edge", []byte(`{"id":7}`), func() float64 { return 0 }); err == nil {
+	if err := reportCommandStatus(context.Background(), nc, "edge", []byte(`{"id":7}`), commandReportTimeout, func() float64 { return 0 }); err == nil {
 		t.Fatal("an unanswered report returned nil")
 	}
 	if took := time.Since(start); took > 3*time.Second {

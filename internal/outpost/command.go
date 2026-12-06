@@ -124,7 +124,7 @@ func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collec
 			slog.Warn("command report could not be encoded", "facility", "command", "outpost", name, "command", d.ID, "error", err.Error())
 			continue
 		}
-		if err := reportCommandStatus(ctx, nc, name, report, rand.Float64); err != nil {
+		if err := reportCommandStatus(ctx, nc, name, report, commandReportTimeout, rand.Float64); err != nil {
 			slog.Warn("command report not acknowledged, the command will be reported again when it is redelivered", "facility", "command", "outpost", name, "command", d.ID, "error", err.Error())
 		}
 	}
@@ -142,17 +142,17 @@ var (
 	commandReportBudget  = 30 * time.Second
 )
 
-// reportCommandStatus sends one command's report as a request and waits for
-// the server's word that it recorded it, sending it again, backing off with
+// reportCommandStatus sends one command's report as a request and waits,
+// attemptTimeout at a time, for the server's word that it recorded it, sending it again, backing off with
 // jitter (rnd in [0, 1)), until a server answers, the server refuses it for
 // good, the budget is spent or ctx ends. The server's recording is idempotent
 // on the command id, so a report that was recorded but whose reply was lost, or
 // that reaches a second server, changes nothing the second time.
-func reportCommandStatus(ctx context.Context, nc *nats.Conn, name string, report []byte, rnd func() float64) error {
+func reportCommandStatus(ctx context.Context, nc *nats.Conn, name string, report []byte, attemptTimeout time.Duration, rnd func() float64) error {
 	deadline := time.Now().Add(commandReportBudget)
 	var last error
 	for attempt := 1; ; attempt++ {
-		actx, cancel := context.WithTimeout(ctx, commandReportTimeout)
+		actx, cancel := context.WithTimeout(ctx, attemptTimeout)
 		msg := nats.NewMsg(collection.CommandStatusSubject(name))
 		msg.Data = report
 		reply, err := requestUnlessDropped(actx, nc, msg)
