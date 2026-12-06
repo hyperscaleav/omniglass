@@ -92,14 +92,17 @@ func (p *PG) evaluationOwner() EvaluationOwner {
 }
 
 // ownerKeySQL is the owner key of an owner row, rendered as OwnerKey.String
-// renders it, given SQL expressions for the row's owner kind, component id
-// and system id (qualified: the expression is read inside subqueries). A
-// system is its own key; a component is its primary system's, else its
-// location's, else the fleet's (#3218 decision 26). It reads the membership
+// renders it, given SQL expressions for the row's owner kind, component id,
+// system id and location id (qualified: the expression is read inside
+// subqueries; null::uuid for a table with no such column). A system and a
+// location are their own keys; a component is its primary system's, else its
+// location's, else the fleet's (#3218 decision 26); anything else is the
+// fleet's. It agrees with ownerKeyOf for every kind. It reads the membership
 // and the component unlocked, so a claim filtering on it takes no lock it
 // did not take before.
-func ownerKeySQL(kind, componentID, systemID string) string {
-	return `(case when ` + kind + ` = 'system' then 'system:' || ` + systemID + `::text else coalesce(
+func ownerKeySQL(kind, componentID, systemID, locationID string) string {
+	return `(case when ` + kind + ` = 'system' then 'system:' || ` + systemID + `::text
+		when ` + kind + ` = 'location' then 'location:' || ` + locationID + `::text else coalesce(
 		(select 'system:' || okm.system_id::text from system_member okm where okm.component_id = ` + componentID + ` and okm.is_primary),
 		(select 'location:' || okc.location_id::text from component okc where okc.id = ` + componentID + ` and okc.location_id is not null),
 		'fleet') end)`
@@ -116,7 +119,7 @@ func ownerKeyOf(ctx context.Context, q querier, kind, id string) (OwnerKey, erro
 		return LocationKey(id), nil
 	case rules.OwnerComponent:
 		var s string
-		if err := q.QueryRow(ctx, `select `+ownerKeySQL("'component'", "$1::uuid", "null::uuid"), id).Scan(&s); err != nil {
+		if err := q.QueryRow(ctx, `select `+ownerKeySQL("'component'", "$1::uuid", "null::uuid", "null::uuid"), id).Scan(&s); err != nil {
 			return OwnerKey{}, fmt.Errorf("storage: owner key of component %s: %w", id, err)
 		}
 		return parseOwnerKey(s)

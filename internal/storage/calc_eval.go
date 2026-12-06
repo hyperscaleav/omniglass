@@ -243,7 +243,8 @@ const CalcStaleAfter = time.Hour
 const calcRetryBackoff = 30 * time.Second
 
 // CalcDrain is one drain pass: the marks it served, the marks it deferred
-// after a failure, and the queue's depth after it.
+// after a failure, and the depth after it of the queue it serves (the marks
+// of the owner keys its replica holds).
 type CalcDrain struct {
 	Served   int
 	Deferred int
@@ -302,7 +303,14 @@ pass:
 			d.Deferred++
 		}
 	}
-	if err := p.pool.QueryRow(ctx, `select (select count(*) from component_calc_rule_pending) + (select count(*) from system_calc_rule_pending)`).Scan(&d.Depth); err != nil {
+	// The depth of the marks this replica may serve: those of the keys it
+	// holds (#3311), the whole queue while it holds every key.
+	depthC, depthArgs := owned.where(calcOwnerKeySQL(componentCalc.pending), 1)
+	depthS, _ := owned.where(calcOwnerKeySQL(systemCalc.pending), 1)
+	if depthC != "" {
+		depthC, depthS = " where true"+depthC, " where true"+depthS
+	}
+	if err := p.pool.QueryRow(ctx, `select (select count(*) from component_calc_rule_pending`+depthC+`) + (select count(*) from system_calc_rule_pending`+depthS+`)`, depthArgs...).Scan(&d.Depth); err != nil {
 		return d, fmt.Errorf("storage: calc pending depth: %w", err)
 	}
 	return d, nil
@@ -466,7 +474,7 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 // calcOwnerKeySQL is the owner key (ownerKeySQL) of a row of a calc tier's
 // table with the owner arc (its pending marks or its state), named by table.
 func calcOwnerKeySQL(table string) string {
-	return ownerKeySQL(table+".owner_kind", table+".component_id", table+".system_id")
+	return ownerKeySQL(table+".owner_kind", table+".component_id", table+".system_id", "null::uuid")
 }
 
 // calcOwner is the owner a mark, a computation or a state row is about: a

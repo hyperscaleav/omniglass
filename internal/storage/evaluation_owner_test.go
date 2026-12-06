@@ -183,3 +183,81 @@ func TestASystemHandedOffAfterTheSweepReadIsLeftToItsNewOwner(t *testing.T) {
 		t.Fatalf("the new owner's sweep left %d alarms open, want the one the sample raises", n)
 	}
 }
+
+// The owner key an evaluator resolves in Go (ownerKeyOf) and the one a claim
+// filters on in SQL (ownerKeySQL) agree for every kind of owner, so what an
+// owner Holds and what it Owns never differ (#3311).
+func TestTheOwnerKeyAgreesInGoAndSQL(t *testing.T) {
+	t.Parallel()
+	r := newSystemRig(t)
+	loc, err := r.gw.CreateLocation(r.ctx, "", storage.LocationSpec{Name: "east", LocationType: "campus"}, r.all, r.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	east := "east"
+	for _, c := range []struct {
+		name string
+		loc  *string
+	}{{"in-system", nil}, {"in-place", &east}, {"nowhere", nil}} {
+		comp, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: c.name, LocationName: c.loc}, r.all, r.all, r.all, r.all, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.ids[c.name] = comp.ID
+	}
+	if err := r.gw.AddMember(r.ctx, "", "sys-1", "in-system", r.all, r.all, r.all, r.all); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, kind, id, comp, sys, loc string
+		want                           storage.OwnerKey
+	}{
+		{"system", "system", r.ids["sys-2"], "", r.ids["sys-2"], "", storage.SystemKey(r.ids["sys-2"])},
+		{"component in a primary system", "component", r.ids["in-system"], r.ids["in-system"], "", "", storage.SystemKey(r.ids["sys-1"])},
+		{"component at a location", "component", r.ids["in-place"], r.ids["in-place"], "", "", storage.LocationKey(loc.ID)},
+		{"component nowhere", "component", r.ids["nowhere"], r.ids["nowhere"], "", "", storage.FleetKey()},
+		{"location", "location", loc.ID, "", "", loc.ID, storage.LocationKey(loc.ID)},
+	} {
+		inGo, err := r.gw.ExportOwnerKeyOf(r.ctx, c.kind, c.id)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		inSQL, err := r.gw.ExportOwnerKeySQL(r.ctx, c.kind, c.comp, c.sys, c.loc)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if inGo != c.want || inSQL != c.want {
+			t.Errorf("%s: Go %v, SQL %v, want %v from both", c.name, inGo, inSQL, c.want)
+		}
+	}
+}
+
+// A pass reports the depth of the marks it may serve: those of the owner
+// keys this replica holds, not another replica's (#3311).
+func TestTheCalcDrainDepthCountsOnlyOwnedMarks(t *testing.T) {
+	t.Parallel()
+	r := newSystemRig(t)
+	r.assign("sys-1", "left", "m1")
+	r.assign("sys-2", "left", "m2")
+	r.systemRule("kind-mean", []string{"sys-1", "sys-2"}, rules.CalcReduce{Expr: "avg(t)"})
+	r.temp("m1", "", 20)
+	r.temp("m2", "", 30)
+	r.gw.ExportSetEvaluationOwner(holding(storage.SystemKey(r.ids["sys-1"])))
+	// Holding sys-1 alone: its mark is served, sys-2's waits for its owner
+	// and is not this replica's depth.
+	d, err := r.gw.DrainCalcPending(r.ctx, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Served != 1 || d.Depth != 0 {
+		t.Fatalf("pass served %d with depth %d, want 1 served and depth 0 (sys-2's mark is not held)", d.Served, d.Depth)
+	}
+	r.gw.ExportSetEvaluationOwner(holding(storage.SystemKey(r.ids["sys-1"]), storage.SystemKey(r.ids["sys-2"])))
+	d, err = r.gw.DrainCalcPending(r.ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Depth != 1 {
+		t.Fatalf("depth %d holding sys-2 with its mark unserved, want 1", d.Depth)
+	}
+}

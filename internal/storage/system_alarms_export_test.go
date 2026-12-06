@@ -77,3 +77,15 @@ func (p *PG) ExportSetEvaluationOwner(o EvaluationOwner) { p.owner = o }
 func (p *PG) ExportOwnerKeyOf(ctx context.Context, kind, id string) (OwnerKey, error) {
 	return ownerKeyOf(ctx, p.pool, kind, id)
 }
+
+// ExportOwnerKeySQL renders the owner key of an owner row through
+// ownerKeySQL, the form a claim filters on (#3311): kind, then the row's
+// component, system and location ids ("" for none).
+func (p *PG) ExportOwnerKeySQL(ctx context.Context, kind, componentID, systemID, locationID string) (OwnerKey, error) {
+	var s string
+	if err := p.pool.QueryRow(ctx, `select `+ownerKeySQL("$1::text", "nullif($2, '')::uuid", "nullif($3, '')::uuid", "nullif($4, '')::uuid"),
+		kind, componentID, systemID, locationID).Scan(&s); err != nil {
+		return OwnerKey{}, err
+	}
+	return parseOwnerKey(s)
+}
