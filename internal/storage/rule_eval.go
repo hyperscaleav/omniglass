@@ -1670,12 +1670,25 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		if resumed, err = p.loadRuleMarks(ctx, st); err != nil {
 			return err
 		}
+		if resumed {
+			// A stored metric mark beyond the newest id (a restored database,
+			// a reset sequence) is clamped to the sequence's last value, past
+			// which no id can be: the marks read below returns the mark it
+			// is given when nothing is newer, so it cannot clamp it itself.
+			newest, err := p.metricSeqLast(ctx)
+			if err != nil {
+				return err
+			}
+			for i := range st.marks {
+				st.marks[i].Metric = min(st.marks[i].Metric, newest)
+			}
+		}
 		since = st.marks[0].Metric
 	}
 	if !st.started && !resumed {
-		if err := p.pool.QueryRow(ctx, `select coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.metric', 'id')), 0)`).
-			Scan(&since); err != nil {
-			return fmt.Errorf("storage: rule reconcile marks: %w", err)
+		var err error
+		if since, err = p.metricSeqLast(ctx); err != nil {
+			return err
 		}
 		since = max(0, since-RuleReconcileLookback)
 	}
@@ -1753,6 +1766,16 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 		}
 	}
 	return nil
+}
+
+// metricSeqLast is the metric id sequence's last value, the newest id a
+// sample can have (0 before any).
+func (p *PG) metricSeqLast(ctx context.Context) (int64, error) {
+	var n int64
+	if err := p.pool.QueryRow(ctx, `select coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.metric', 'id')), 0)`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("storage: rule reconcile marks: %w", err)
+	}
+	return n, nil
 }
 
 // loadRuleMarks sets st's marks from the stored row and says whether there was
