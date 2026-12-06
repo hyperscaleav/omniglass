@@ -357,6 +357,10 @@ func (s *Server) subscribe() error {
 	return nil
 }
 
+// clockLease is the clock's lease duration; zero is the clock's default. A
+// test shortens it (export_test.go) to see a lease move quickly.
+var clockLease time.Duration
+
 // startClock registers the jobs that run on one server at a time and starts
 // the clock that holds their leases in the bus's key-value store (ADR-0419).
 func (s *Server) startClock() error {
@@ -364,7 +368,7 @@ func (s *Server) startClock() error {
 	if err != nil {
 		return fmt.Errorf("bus: clock: %w", err)
 	}
-	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Replicas: s.replicas})
+	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Lease: clockLease, Replicas: s.replicas})
 	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)

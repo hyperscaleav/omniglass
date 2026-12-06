@@ -190,3 +190,11 @@ func (s *Server) NumLanes() int {
 
 // Partitions is the lane count the server runs.
 func (s *Server) Partitions() int { return s.partitions }
+
+// SetClockLease shortens the clock's lease for servers built after it, so a
+// test sees a lease move to a survivor in seconds; it returns the restore.
+func SetClockLease(d time.Duration) (restore func()) {
+	prior := clockLease
+	clockLease = d
+	return func() { clockLease = prior }
+}
