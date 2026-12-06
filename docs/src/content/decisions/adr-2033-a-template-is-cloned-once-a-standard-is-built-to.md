@@ -1,7 +1,7 @@
 ---
 title: "A template is cloned once, a standard is built to, and the label string is a rule"
 date: 2026-11-16
-status: "Accepted"
+status: "Accepted, amended by ADR-3287"
 summary: "Template keeps one meaning, the catalog entry the binary ships and an operator clones once; standard keeps its meaning, the operator's live contract a system is built to; the Go text/template string a label or notification renders from is a rule, never a template"
 refs: [2033, 2028, 2065, 2034]
 ---

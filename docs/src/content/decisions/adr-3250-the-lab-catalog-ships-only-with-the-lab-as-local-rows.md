@@ -1,7 +1,7 @@
 ---
 title: "The lab catalog ships only with the lab, as local rows"
 date: 2026-12-05
-status: Accepted
+status: "Accepted, amended by ADR-3287"
 summary: "The fictional omniglass-lab vendors, products and drivers, and every template naming one of them, leave the boot seed and the shipped template catalog for internal/labcatalog, which a lab writes as local rows through the audited operator path (create when absent, update when it differs, nothing when it matches) before its fleet, and a server in lab mode offers the lab's templates beside the shipped ones. The boot seed and the shipped templates carry only what every install needs. A one-time backfill takes an upgraded install's builtin copies out: deleted when nothing of the operator's names them, moved to local in place when something does, repointed to an existing local row of the same name. A test refuses a lab brand in internal/seed."
 refs: [3250, 1431, 1432, 658]
 ---
@@ -51,3 +51,7 @@ refs: [3250, 1431, 1432, 658]
   products: a production install listed sized variants and component, system and location
   templates it could only refuse to create from (a 422 for the missing product), so they follow
   the products (item 5, the architect's ruling of 2026-12-05).
+- **Amended (#3287):** the lab's template set is now standard variants alone (the `mr55`..`mr98`,
+  `ds55`, `ds75` and `training-room` standard templates): the component, system and location
+  templates of item 5 retired with their kinds
+  ([ADR-3287](/developer/architecture/decisions/adr-3287/)).
