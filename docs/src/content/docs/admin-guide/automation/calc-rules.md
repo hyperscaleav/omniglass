@@ -101,7 +101,7 @@ that already holds one of its inputs, and the next tick writes its values.
 The walkthrough below authors a component rule in one drawer: it picks the input key, registers the
 metric the rule writes inline, writes the expression `max(tcp_connect_time)` (each component's slowest
 TCP connect time), previews and saves it, and binds it to a product from its blade, where the blade
-lists the value it computes on each of the product's components. On a component's Telemetry, the
+lists each of the product's components it computes on. On a component's Telemetry, the
 derived value's menu leads back to the rule.
 
 ::walkthrough{#derive-a-value-with-a-calc-rule}

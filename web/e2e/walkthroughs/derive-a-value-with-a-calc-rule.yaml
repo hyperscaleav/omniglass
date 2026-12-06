@@ -42,5 +42,5 @@ steps:
   - click: '[data-testid=bind-form] button:has-text("Bind")'
     caption: Bind it. The product reports TCP connect time, so the binding fits.
   - wait: { selector: 'section[aria-label="State"] li a', timeout: 60000 }
-    caption: Each panel built from it computes on its next TCP probe, and the blade lists the value it wrote on each.
+    caption: Every panel built from it is now an owner, its value pending its next TCP probe, then listed here on each.
     poster: true
