@@ -200,7 +200,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
             Bound nowhere, so it evaluates nothing. Bind it to a {cfg().points[0]} to cover every {cfg().points[1]} {cfg().points[0] === "product" ? "built from it" : "built to it"}, or to one {cfg().points[1]}.
           </span>
           <Show when={allowed().length > 0 && !open()}>
-            <Button size="xs" intent="action" icon={Plus} onClick={begin}>Bind</Button>
+            <Button size="xs" intent="quiet" icon={Plus} onClick={begin}>Bind</Button>
           </Show>
         </div>
       </Show>
