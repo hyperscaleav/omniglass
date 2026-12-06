@@ -148,12 +148,16 @@ export function systemFromStandardBody(d: StandardSystemDraft): SystemFromStanda
   };
 }
 
-// The permissions the route asks for beyond its gate: every piece it writes
-// is written as the caller.
-export function standardSystemNeeds(anyChosen: boolean, address: boolean): (readonly [string, string])[] {
-  if (!anyChosen) return [["system", "create"]];
+// The permissions a create from a standard needs: system:create alone for a
+// standard offering no slot. A standard offering slots also needs product:read
+// and component_type:read, the reads the walk offers its products from; a
+// product chosen for any slot needs the component set, and an address
+// endpoint:create.
+export function standardSystemNeeds(at: { offered: boolean; chosen: boolean; address: boolean }): (readonly [string, string])[] {
+  const reads: (readonly [string, string])[] = at.offered ? [["product", "read"], ["component_type", "read"]] : [];
+  if (!at.chosen) return [["system", "create"], ...reads];
   const set: (readonly [string, string])[] = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
-  return address ? [...set, ["endpoint", "create"]] : set;
+  return [...set, ...(at.address ? [["endpoint", "create"] as const] : []), ...reads];
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

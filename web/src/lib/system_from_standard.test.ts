@@ -67,10 +67,12 @@ describe("what the create posts", () => {
   });
 
   it("asks the component set only when a slot is given a product, and endpoint:create when an address is given", () => {
+    const reads = [["product", "read"], ["component_type", "read"]];
     const set = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
-    expect(standardSystemNeeds(false, false)).toEqual([["system", "create"]]);
-    expect(standardSystemNeeds(true, false)).toEqual(set);
-    expect(standardSystemNeeds(true, true)).toEqual([...set, ["endpoint", "create"]]);
+    expect(standardSystemNeeds({ offered: false, chosen: false, address: false })).toEqual([["system", "create"]]);
+    expect(standardSystemNeeds({ offered: true, chosen: false, address: false })).toEqual([["system", "create"], ...reads]);
+    expect(standardSystemNeeds({ offered: true, chosen: true, address: false })).toEqual([...set, ...reads]);
+    expect(standardSystemNeeds({ offered: true, chosen: true, address: true })).toEqual([...set, ["endpoint", "create"], ...reads]);
   });
 
   it("says what landed in plain words", () => {

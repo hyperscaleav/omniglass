@@ -56,8 +56,8 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   const location = useCarriedLocation(props.location);
   const { standards, byName } = useHeldStandards();
   const systemTypes = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
-  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: can(me.data, "product", "read") }));
+  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes, enabled: can(me.data, "component_type", "read") }));
   const [d, setD] = createSignal<Omit<StandardSystemDraft, "location">>({ standard: "", systemType: "", name: "", label: "", outpost: "", products: {}, addresses: {} });
   const set = <K extends keyof Omit<StandardSystemDraft, "location">>(k: K, v: StandardSystemDraft[K]) => setD({ ...d(), [k]: v });
   const slots = useHeldSlots(byName, () => d().standard);
@@ -80,7 +80,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   const liveAddresses = () => Object.fromEntries(staffed().map((r) => [r.name, d().addresses[r.name] ?? []]));
   const anyAddress = () => Object.values(liveAddresses()).some((l) => l.some((a) => !!a.trim()));
   // The component permissions are asked only when a slot is given a product.
-  const missing = createMemo(() => missingNeeds([...standardSystemNeeds(staffed().length > 0, anyAddress())], (r, a) => can(me.data, r, a)));
+  const missing = createMemo(() => missingNeeds([...standardSystemNeeds({ offered: (slots() ?? []).length > 0, chosen: staffed().length > 0, address: anyAddress() })], (r, a) => can(me.data, r, a)));
   const noOutpost = () => needsOutpost({ outpost: d().outpost, addresses: liveAddresses() });
   const setAddress = (slot: string, i: number, count: number, v: string) => {
     const list = [...(d().addresses[slot] ?? Array.from({ length: count }, () => ""))];

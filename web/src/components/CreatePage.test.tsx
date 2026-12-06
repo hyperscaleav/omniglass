@@ -69,7 +69,7 @@ function api(answers: Record<string, unknown>) {
   return posts;
 }
 
-function mount(path: string, me: Me = admin, standards: Standard[] = []) {
+function mount(path: string, me: Me = admin, standards: Standard[] = [], catalogue = true) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...TEMPLATES_KEY], catalog);
   qc.setQueryData([...ME_KEY], me);
@@ -84,12 +84,12 @@ function mount(path: string, me: Me = admin, standards: Standard[] = []) {
     { id: uuidFor("slot-md"), owner_kind: "standard", name: "main-display", label: "Main Display", quorum: 1, accepted_types: ["display"], pinned_products: ["boreal-edge-55"], position_labels: [], impact: "outage" },
     { id: uuidFor("slot-vb"), owner_kind: "standard", name: "video-bar", label: "Video Bar", quorum: 1, accepted_types: ["video-bar"], pinned_products: [], position_labels: [], impact: "degraded" },
   ]);
-  qc.setQueryData([...PRODUCTS_KEY], [
+  if (catalogue) qc.setQueryData([...PRODUCTS_KEY], [
     { id: uuidFor("p-e55"), name: "boreal-edge-55", label: "Boreal Edge 55", component_type: "display", component_type_id: uuidFor("t-d"), kind: "device", namespace: "local", official: false },
     { id: uuidFor("p-kv"), name: "kestrel-vroom", label: "Kestrel VRoom", component_type: "video-bar", component_type_id: uuidFor("t-vb"), kind: "device", namespace: "local", official: false },
     { id: uuidFor("p-kx"), name: "kestrel-vroom-x", label: "Kestrel VRoom X", component_type: "video-bar", component_type_id: uuidFor("t-vb"), kind: "device", namespace: "local", official: false },
   ]);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], [{ id: uuidFor("t-d"), name: "display", label: "Display" }, { id: uuidFor("t-vb"), name: "video-bar", label: "Video Bar" }]);
+  if (catalogue) qc.setQueryData([...COMPONENT_TYPES_KEY], [{ id: uuidFor("t-d"), name: "display", label: "Display" }, { id: uuidFor("t-vb"), name: "video-bar", label: "Video Bar" }]);
   qc.setQueryData([...DRIVERS_KEY], []);
   qc.setQueryData([...SECRETS_KEY], []);
   qc.setQueryData([...TAGS_KEY], []);
@@ -254,5 +254,15 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     // With every slot left empty it is the plain create, which system:create alone admits.
     fireEvent.change(within(screen.getByTestId("standard-create-slots")).getByLabelText("Product for Main Display"), { target: { value: "" } });
     await waitFor(() => expect(screen.queryByTestId("start-missing")).toBeNull());
+  });
+
+  it("reads products and component types only when the caller may, and names those reads when a standard offers slots", async () => {
+    api({});
+    const fetched = vi.mocked(globalThis.fetch);
+    mount("/systems/create", { ...admin, permissions: ["standard:read", "system:read", "location:read", "outpost:read", "system:create", "system:update"] }, [mr55], false);
+    fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
+    expect(await screen.findByTestId("start-missing")).toHaveTextContent("product:read, component_type:read");
+    const urls = fetched.mock.calls.map(([req]) => (req as Request).url);
+    expect(urls.filter((u) => /\/(products|component-types)(\?|$)/.test(u))).toEqual([]);
   });
 });
