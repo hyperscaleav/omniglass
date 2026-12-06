@@ -629,17 +629,18 @@ test.describe("operator console", () => {
 
     const ctx = await browser.newContext({ baseURL });
     const as = await ctx.newPage();
-    const trouble = watchTrouble(as);
     await as.goto("/web/login");
     await as.locator("#login-username").fill(user);
     await as.locator("#login-password").fill(password);
     await as.getByRole("button", { name: "Sign in", exact: true }).click();
     await as.waitForURL((url) => !url.pathname.endsWith("/login"));
+    // Watched once signed in: the login page's own session probe answers 401.
+    const trouble = watchTrouble(as);
     await as.goto(`/web/systems/${sysId}`);
     const rules = as.getByTestId("system-rules");
     await expect(rules.getByTestId("effective-system-event-empty")).toBeVisible();
     await expect(rules.getByRole("button", { name: /Bind/ })).toHaveCount(0);
-    expect(trouble.filter((t) => !t.startsWith("4"))).toEqual([]);
+    expect(trouble).toEqual([]);
     await ctx.close();
     await page.request.delete(`/api/v1/users/${userId}`);
   });
