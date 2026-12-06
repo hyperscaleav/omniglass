@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/clock"
@@ -109,6 +110,7 @@ type Server struct {
 	stopReconcile   context.CancelFunc        // ends the rule reconcile loop
 	stopInstanceEnd context.CancelFunc        // ends the table row expiry sweep (#2887)
 	stopDiscovery   context.CancelFunc        // ends the switch port discovery pass (#2875)
+	calcLastPass    atomic.Int64              // unix nanoseconds of the calc tick's last finished pass, zero before the first
 	stopCalc        context.CancelFunc        // ends the calc tick
 	stopNudge       context.CancelFunc        // ends the worklist nudge forwarder (#1945)
 	stopPeerSweep   context.CancelFunc        // ends the peer sweep age timer (#1986)
@@ -939,6 +941,32 @@ func (s *Server) startCalcTick() {
 	}()
 }
 
+// CalcLastPass is when the calc tick last finished a pass on this server,
+// failed or not, zero before its first: how far a shared tick has advanced,
+// for the heartbeat's liveness gate (#3268).
+func (s *Server) CalcLastPass() time.Time {
+	ns := s.calcLastPass.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
+}
+
+// BusRoundTrip asks the bus's JetStream for its account, a request the bus
+// must answer through its meta layer, so it fails when the connection is
+// closed, JetStream is down, or a clustered bus has lost its quorum. The
+// heartbeat's liveness gate runs it (#3268).
+func (s *Server) BusRoundTrip(ctx context.Context) error {
+	js, err := jetstream.New(s.nc)
+	if err != nil {
+		return err
+	}
+	if _, err := js.AccountInfo(ctx); err != nil {
+		return fmt.Errorf("bus round trip: %w", err)
+	}
+	return nil
+}
+
 // calcBacklogInfo is the pending depth at which a pass that served nothing
 // still logs at Info: a backlog that large is news, a mark waiting out its
 // backoff is not.
@@ -950,6 +978,7 @@ const calcBacklogInfo = 1000
 // the queue's depth (there is no metrics surface yet, so the log is the
 // gauge); a pass that only deferred, or saw a smaller backlog, logs at Debug.
 func (s *Server) calcPass(ctx context.Context) {
+	defer func() { s.calcLastPass.Store(time.Now().UnixNano()) }()
 	defer func() {
 		if r := recover(); r != nil {
 			slog.Error("calc tick panicked", "facility", "rules", "panic", fmt.Sprint(r))

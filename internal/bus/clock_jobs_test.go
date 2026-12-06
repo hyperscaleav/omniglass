@@ -157,3 +157,35 @@ func TestConfigClockJobsRunOnTheClock(t *testing.T) {
 		t.Fatalf("extra job ran %d times, lease held = %v", ran.Load(), clockHolderOf(context.Background(), srv, "extra-job") != "")
 	}
 }
+
+// The heartbeat's liveness gate reads two figures off the bus (#3268): that a
+// round trip through the bus answers, and when the calc tick last finished a
+// pass.
+func TestBusRoundTripAnswersOnAWorkingBusAndFailsWithoutOne(t *testing.T) {
+	srv, err := New(Config{Host: "127.0.0.1", Port: -1}, fakeStore{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Shutdown()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.BusRoundTrip(ctx); err != nil {
+		t.Fatalf("round trip on a working bus: %v", err)
+	}
+	srv.nc.Close()
+	if err := srv.BusRoundTrip(ctx); err == nil {
+		t.Fatal("round trip on a closed bus connection answered")
+	}
+}
+
+func TestCalcPassRecordsItsLastPass(t *testing.T) {
+	s := &Server{store: fakeStore{}}
+	if !s.CalcLastPass().IsZero() {
+		t.Fatalf("a tick that has not passed reports %v", s.CalcLastPass())
+	}
+	before := time.Now()
+	s.calcPass(context.Background())
+	if got := s.CalcLastPass(); got.Before(before) {
+		t.Errorf("last calc pass = %v, want at or after %v", got, before)
+	}
+}

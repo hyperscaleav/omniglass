@@ -207,7 +207,8 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	if err != nil {
 		return err
 	}
-	busSrv, err := startBus(c, gw, partitions, serverComponentID, self.rec, log)
+	notif := notifier.New(gw, egress.Options{})
+	busSrv, err := startBus(c, gw, partitions, serverComponentID, self.rec, log, version, notif)
 	if err != nil {
 		return err
 	}
@@ -291,11 +292,7 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	// back and stays queued for the next boot or replica).
 	notifyCtx, stopNotify := context.WithCancel(ctx)
 	defer stopNotify()
-	go notifier.New(gw, egress.Options{}).Run(notifyCtx)
-	// The heartbeat (#1986): off until the heartbeat settings name a target,
-	// then a signed request to it every interval, through the egress contract,
-	// until shutdown cancels it.
-	go heartbeat.New(gw, egress.Options{}, c.ServerName, version).Run(notifyCtx)
+	go notif.Run(notifyCtx)
 	// The server's self-report, once a collection report window, until
 	// shutdown cancels it. A server with no component writes nothing, and
 	// still re-reads its slow-query setting each window.
@@ -345,7 +342,7 @@ func serverComponent(ctx context.Context, gw serverComponenter, identity string,
 // nothing) and its pipeline figures recorded on rec. A "host:" or bare port
 // resolves through net.SplitHostPort; a parse failure is a config error
 // surfaced at boot.
-func startBus(c config.Config, gw *storage.PG, partitions int, componentID string, rec *platformmetric.Recorder, log *slog.Logger) (*bus.Server, error) {
+func startBus(c config.Config, gw *storage.PG, partitions int, componentID string, rec *platformmetric.Recorder, log *slog.Logger, version string, notif *notifier.Notifier) (*bus.Server, error) {
 	host, portStr, err := net.SplitHostPort(c.NatsAddr)
 	if err != nil {
 		return nil, err
@@ -371,20 +368,38 @@ func startBus(c config.Config, gw *storage.PG, partitions int, componentID strin
 		Host: host, Port: port, StoreDir: c.NatsStoreDir, IngestPartitions: partitions,
 		DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
 		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise, Replicas: replicas,
-		ClockJobs: clockJobs(gw, log),
+		ClockJobs: clockJobs(gw, log, componentID, c.ServerName, version, notif),
 	}, gw)
 }
 
+// tickMaxAge is how long a shared tick may go without finishing a pass before
+// the heartbeat's liveness gate reads it as stalled: far past the calc tick's
+// one second and the notification tick's two, and past a pass's own deadline.
+const tickMaxAge = time.Minute
+
 // clockJobs is the periodic jobs outside the bus that run on one server at a
 // time, on the clock the bus holds (ADR-0419, #3268).
-func clockJobs(gw *storage.PG, log *slog.Logger) func(*bus.Server) []clock.Job {
-	return func(*bus.Server) []clock.Job {
+func clockJobs(gw *storage.PG, log *slog.Logger, serverComponentID, serverName, version string, notif *notifier.Notifier) func(*bus.Server) []clock.Job {
+	return func(b *bus.Server) []clock.Job {
+		started := time.Now()
+		// The heartbeat (#1986): off until the heartbeat settings name a
+		// target, then one signed request per deployment every interval,
+		// through the egress contract, from the server holding its lease and
+		// only while this server can write its database, reach its bus and
+		// see the shared ticks advance.
+		hb := heartbeat.New(gw, egress.Options{}, serverName, version).WithLiveness(heartbeat.Liveness(
+			heartbeat.Probe{Name: "database write", Check: func(ctx context.Context) error { return gw.MarkServerSeen(ctx, serverComponentID) }},
+			heartbeat.Probe{Name: "bus round trip", Check: b.BusRoundTrip},
+			heartbeat.TickProbe("calc tick", b.CalcLastPass, started, tickMaxAge, time.Now),
+			heartbeat.TickProbe("notification tick", notif.LastPass, started, tickMaxAge, time.Now),
+		))
 		return []clock.Job{
 			// The single sign-on re-check (#2362, ADR-2361 point 9): idle
 			// until the sso settings name an issuer, then every
 			// recheck_minutes each link's refresh token is redeemed and a
 			// refusal revokes what came through it.
 			sso.NewSweeper(gw, egress.Options{}, log).Job(),
+			hb.Job(),
 		}
 	}
 }
