@@ -1113,7 +1113,7 @@ describe("the rule form, found and explained (#2432)", () => {
       fireEvent.click(await waitFor(() => screen.getByRole("radio", { name: "Every Kestrel VRoom" })));
       await fillAndSave();
       await waitFor(() => expect(writes).toHaveLength(2));
-      expect(writes[1]).toMatchObject({ url: "/api/v1/event-rules/local/panel-hot/bindings", body: { product: "builtin/kestrel" } });
+      expect(writes[1]).toMatchObject({ url: "/api/v1/event-rules/local/panel-hot/bindings", body: { product: "kestrel" } });
     });
 
     it("nowhere, when the operator binds it later", async () => {

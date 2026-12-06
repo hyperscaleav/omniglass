@@ -930,7 +930,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       if (p.mode === "create") {
         const saved = await createEventRule(createBody(d, dataType()));
         const where = applied();
-        const target = where === "component" ? startedOn()?.id : where === "product" && startedProduct() ? catalogAddress(startedProduct()!) : undefined;
+        const target = where === "component" ? startedOn()?.id : where === "product" ? startedProduct()?.name : undefined;
         if (where !== "none" && target) {
           try {
             await bindRule("component-event", saved, bindBody(where, target));

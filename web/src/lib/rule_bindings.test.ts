@@ -176,9 +176,9 @@ describe("overrideError", () => {
 
 describe("bindBody", () => {
   it("names the point the binding is made on", () => {
-    expect(bindBody("product", "builtin/kestrel")).toEqual({ product: "builtin/kestrel" });
+    expect(bindBody("product", "kestrel")).toEqual({ product: "kestrel" });
     expect(bindBody("component", "c-uuid")).toEqual({ component: "c-uuid" });
-    expect(bindBody("standard", "local/meeting-room")).toEqual({ standard: "local/meeting-room" });
+    expect(bindBody("standard", "meeting-room")).toEqual({ standard: "meeting-room" });
     expect(bindBody("system", "s-uuid", { severity: "high" })).toEqual({ system: "s-uuid", severity: "high" });
   });
 });

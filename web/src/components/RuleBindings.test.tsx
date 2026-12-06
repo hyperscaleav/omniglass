@@ -99,7 +99,7 @@ describe("a rule's bindings (#3257)", () => {
     await pickInPicker(screen.getByLabelText("Bind to product"), "Kestrel VRoom");
     fireEvent.click(within(screen.getByTestId("bind-form")).getByRole("button", { name: "Bind" }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/local/too-hot/bindings", body: { product: "builtin/kestrel" } });
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/local/too-hot/bindings", body: { product: "kestrel" } });
   });
 
   it("unbinds once confirmed", async () => {

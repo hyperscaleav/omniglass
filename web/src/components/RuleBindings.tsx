@@ -69,9 +69,9 @@ function usePointOptions(point: () => EntityKind | null) {
   return createMemo<PickerOption[]>(() => {
     switch (point()) {
       case "product":
-        return (products.data ?? []).map((r) => ({ value: catalogAddress(r), label: entityLabel(r), detail: catalogAddress(r) }));
+        return (products.data ?? []).map((r) => ({ value: r.name, label: entityLabel(r), detail: catalogAddress(r) }));
       case "standard":
-        return (standards.data ?? []).map((r) => ({ value: catalogAddress(r), label: entityLabel(r), detail: catalogAddress(r) }));
+        return (standards.data ?? []).map((r) => ({ value: r.name, label: entityLabel(r), detail: catalogAddress(r) }));
       case "component":
         return (components.data ?? []).map((c) => ({ value: c.id, label: entityLabel(c), detail: placeOf(c) }));
       case "system":

@@ -72,9 +72,9 @@ const emptyWords = (kind: RuleKind, entity: EntityKind) => {
   return `No ${noun} applies here. Bind one to evaluate it on this ${entity} alone.`;
 };
 
-// A catalog target for a bind on this entity: a product or standard by its
-// address, a component or system by its id.
-const targetOf = (e: EntityRef) => (ENTITIES[e.kind].fleet ? `${e.namespace ?? "local"}/${e.id}` : e.id);
+// A bind's target on this entity: a product or standard by its name (a bind
+// reads a bare name along the search path), a component or system by its id.
+const targetOf = (e: EntityRef) => e.id;
 
 export default function EffectiveRules(
   p: {
