@@ -16,8 +16,10 @@ import (
 
 // foldRig is an eval rig with a text property to fold (link-status) and a
 // metric to write the share to (availability).
-func newFoldRig(t *testing.T) *evalRig {
-	r := newEvalRig(t)
+func newFoldRig(t *testing.T) *evalRig { return newFoldRigAt(t, time.Time{}) }
+
+func newFoldRigAt(t *testing.T, at time.Time) *evalRig {
+	r := newEvalRigAt(t, at)
 	if _, err := r.gw.CreatePropertyType(r.ctx, "", storage.PropertyTypeSpec{Name: "link-status", DataType: "string"}); err != nil {
 		t.Fatal(err)
 	}

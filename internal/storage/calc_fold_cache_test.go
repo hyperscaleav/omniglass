@@ -78,8 +78,29 @@ func (r *evalRig) foldBoth(when, rule, fold string, from, to time.Time) (keptRow
 // rollover, each keeping no more rows than its span's whole hours.
 func TestCalcFoldKeptHoursEqualTheWholeMetric(t *testing.T) {
 	t.Parallel()
-	r := newMetricFoldRig(t)
-	now := time.Now().UTC()
+	for _, at := range keptHoursInstants {
+		t.Run(at.Format("15h04m05s"), func(t *testing.T) {
+			t.Parallel()
+			testCalcFoldKeptHoursEqualTheWholeMetric(t, at)
+		})
+	}
+}
+
+// keptHoursInstants are the clock instants the kept-hours proof runs at: just
+// after UTC midnight, early, mid-day, mid-afternoon, and just before the next
+// midnight (#3299).
+var keptHoursInstants = []time.Time{
+	time.Date(2026, 11, 8, 0, 0, 30, 0, time.UTC),
+	time.Date(2026, 11, 8, 0, 3, 0, 0, time.UTC),
+	time.Date(2026, 11, 8, 2, 30, 0, 0, time.UTC),
+	time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC),
+	time.Date(2026, 11, 8, 14, 10, 0, 0, time.UTC),
+	time.Date(2026, 11, 8, 23, 56, 0, 0, time.UTC),
+	time.Date(2026, 11, 8, 23, 59, 30, 0, time.UTC),
+}
+
+func testCalcFoldKeptHoursEqualTheWholeMetric(t *testing.T, now time.Time) {
+	r := newMetricFoldRigAt(t, now)
 	base := now.Truncate(time.Hour).Add(-10 * 24 * time.Hour)
 	var ss []foldSample
 	for i := 0; ; i++ {
@@ -129,7 +150,10 @@ func TestCalcFoldKeptHoursEqualTheWholeMetric(t *testing.T) {
 	if err := r.conn.QueryRow(r.ctx, `select fold_closed_through from metric_trend_mark`).Scan(&closed); err != nil {
 		t.Fatal(err)
 	}
-	ds, kd := base.Truncate(24*time.Hour).Add(24*time.Hour), mark.Truncate(24*time.Hour)
+	// The first kept day starts at the first midnight at or after base: base
+	// itself when it is a midnight (an instant within the hour after UTC
+	// midnight puts it there), else the next one (#3299).
+	ds, kd := base.Add(24*time.Hour-time.Nanosecond).Truncate(24*time.Hour), mark.Truncate(24*time.Hour)
 	days := int64(kd.Sub(ds) / (24 * time.Hour))
 	hours := int64(ds.Sub(base)/time.Hour) + int64(closed.Sub(kd)/time.Hour)
 	if kr >= wr || kr > days+hours+10 {
