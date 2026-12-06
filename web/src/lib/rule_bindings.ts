@@ -1,0 +1,341 @@
+import { api } from "../api/client";
+import type {
+  CalcRuleBindingBody,
+  EffectiveCalcRuleBody,
+  EffectiveEventRuleBody,
+  EffectiveSystemEventRuleBody,
+  EventRuleBindingBody,
+  SystemEventRuleBindingBody,
+} from "../api/api.gen";
+import type { CatalogNameRef } from "./catalog_key";
+
+// Rule bindings in the console (#3224, #3257): one model for every rule kind.
+// A rule is written once in a catalog and applies where a binding says: a
+// component rule on a product (every component built from it) or one
+// component, a system rule on a standard (every system built to it) or one
+// system. A binding to one point may override the rule's fields, and the most
+// specific binding wins. An entity reads its effective rules, each field
+// marked with where its value came from: the rule itself, or the binding at a
+// point.
+//
+// The four kinds differ only in their routes and wire shapes, so each is a row
+// of KINDS and every surface (a rule's bindings, an entity's effective rules,
+// the override editor) is the same component configured by it. The values are
+// carried as text, the form an operator reads and types, and turned into each
+// kind's wire shape here, once.
+
+export type RuleKind = "component-event" | "system-event" | "component-calc" | "system-calc";
+export type EntityKind = "product" | "component" | "standard" | "system";
+export type PointKind = EntityKind | "transport";
+export type FieldKey = "enabled" | "severity" | "fire_criteria" | "fire_sustain" | "clear_criteria" | "clear_sustain" | "reduce";
+export type FieldControl = "toggle" | "severity" | "expression" | "duration" | "seconds";
+export type FieldSpec = { key: FieldKey; label: string; control: FieldControl };
+export type FieldSource = { from: string; bindingId?: string };
+
+export type KindConfig = {
+  // What the rule is called in a sentence, and the eyebrow over a group of them.
+  noun: string;
+  title: string;
+  // The broad point first (product, standard), then the narrow one.
+  points: [EntityKind, EntityKind];
+  fields: FieldSpec[];
+};
+
+const EVENT_FIELDS = (sustain: FieldControl): FieldSpec[] => [
+  { key: "enabled", label: "Enabled", control: "toggle" },
+  { key: "severity", label: "Severity", control: "severity" },
+  { key: "fire_criteria", label: "Fires when", control: "expression" },
+  { key: "fire_sustain", label: "Fire after", control: sustain },
+  { key: "clear_criteria", label: "Clears when", control: "expression" },
+  { key: "clear_sustain", label: "Clear after", control: sustain },
+];
+const CALC_FIELDS: FieldSpec[] = [
+  { key: "enabled", label: "Enabled", control: "toggle" },
+  { key: "reduce", label: "Reduce", control: "expression" },
+];
+
+export const KINDS: Record<RuleKind, KindConfig> = {
+  "component-event": { noun: "event rule", title: "Event rules", points: ["product", "component"], fields: EVENT_FIELDS("duration") },
+  "component-calc": { noun: "calc rule", title: "Calc rules", points: ["product", "component"], fields: CALC_FIELDS },
+  "system-event": { noun: "system event rule", title: "Event rules", points: ["standard", "system"], fields: EVENT_FIELDS("seconds") },
+  "system-calc": { noun: "system calc rule", title: "Calc rules", points: ["standard", "system"], fields: CALC_FIELDS },
+};
+
+// What each entity is bound through: a component through its product, a system
+// through its standard. resource is the permission an override there takes.
+export const ENTITIES: Record<EntityKind, { kinds: RuleKind[]; parent?: EntityKind; resource: string; fleet: boolean }> = {
+  product: { kinds: ["component-event", "component-calc"], resource: "product", fleet: true },
+  component: { kinds: ["component-event", "component-calc"], parent: "product", resource: "component", fleet: false },
+  standard: { kinds: ["system-event", "system-calc"], resource: "standard", fleet: true },
+  system: { kinds: ["system-event", "system-calc"], parent: "standard", resource: "system", fleet: false },
+};
+
+export const isEvent = (k: RuleKind) => k === "component-event" || k === "system-event";
+
+// ---- the normalized shapes -----------------------------------------------------
+
+export type EffectiveRule = {
+  kind: RuleKind;
+  rule: string;
+  namespace: string;
+  label?: string;
+  enabled: boolean;
+  severity?: string;
+  // Each overridable field's value as text ("" for none), and where it came from.
+  values: Partial<Record<FieldKey, string>>;
+  from: Partial<Record<FieldKey, FieldSource>>;
+  boundVia: string[];
+  // What the rule reads (an event rule's key) or writes (a calc rule's key).
+  subject: string;
+  // Why the rule in force here does not compile, when it does not.
+  problem?: string;
+  raw: EffectiveEventRuleBody | EffectiveSystemEventRuleBody | EffectiveCalcRuleBody;
+};
+
+export type RuleBinding = {
+  id: string;
+  address: string;
+  point: PointKind;
+  name: string;
+  official: boolean;
+  overrides: Partial<Record<FieldKey, string>>;
+};
+
+const sources = (fields: Record<string, { from: string; binding_id?: string }> | undefined, keys: FieldKey[]) => {
+  const out: Partial<Record<FieldKey, FieldSource>> = {};
+  for (const k of keys) {
+    const f = fields?.[k];
+    out[k] = f ? (f.binding_id ? { from: f.from, bindingId: f.binding_id } : { from: f.from }) : { from: "rule" };
+  }
+  return out;
+};
+
+// normalizeEffective reads any kind's effective rule into the one shape.
+export function normalizeEffective(kind: RuleKind, body: EffectiveEventRuleBody | EffectiveSystemEventRuleBody | EffectiveCalcRuleBody): EffectiveRule {
+  const keys = KINDS[kind].fields.map((f) => f.key);
+  const base = { kind, rule: body.rule, namespace: body.rule_namespace, enabled: body.enabled, boundVia: body.bound_via ?? [], from: sources(body.fields, keys), raw: body };
+  if (kind === "component-event") {
+    const b = body as EffectiveEventRuleBody;
+    return {
+      ...base, severity: b.severity, subject: b.sample_key, problem: b.criteria_error?.message,
+      values: { enabled: String(b.enabled), severity: b.severity ?? "", fire_criteria: b.fire_criteria.expr, fire_sustain: b.fire_sustain, clear_criteria: b.clear_criteria?.expr ?? "", clear_sustain: b.clear_sustain },
+    };
+  }
+  if (kind === "system-event") {
+    const b = body as EffectiveSystemEventRuleBody;
+    return {
+      ...base, label: b.label, severity: b.severity, subject: (b.reads ?? []).map((r) => `${r.slot}.${r.key}`).join(", "), problem: b.compile_error,
+      values: { enabled: String(b.enabled), severity: b.severity ?? "", fire_criteria: b.fire_criteria, fire_sustain: String(b.fire_sustain_seconds), clear_criteria: b.clear_criteria ?? "", clear_sustain: String(b.clear_sustain_seconds) },
+    };
+  }
+  const b = body as EffectiveCalcRuleBody;
+  return { ...base, subject: b.output_key, problem: b.calc_error?.message, values: { enabled: String(b.enabled), reduce: b.reduce.expr } };
+}
+
+type AnyBindingBody = EventRuleBindingBody | SystemEventRuleBindingBody | CalcRuleBindingBody;
+
+// normalizeBinding reads any kind's binding into the one shape: its point, the
+// name of what it names there, and the fields it overrides, as text.
+export function normalizeBinding(kind: RuleKind, body: AnyBindingBody): RuleBinding {
+  const o: Partial<Record<FieldKey, string>> = {};
+  const ov = body.overrides as Record<string, unknown>;
+  if (ov.enabled !== undefined && ov.enabled !== null) o.enabled = String(ov.enabled);
+  if (typeof ov.severity === "string") o.severity = ov.severity;
+  const expr = (v: unknown) => (typeof v === "string" ? v : (v as { expr?: string } | undefined)?.expr);
+  for (const k of ["fire_criteria", "clear_criteria", "reduce"] as const) {
+    const v = expr(ov[k]);
+    if (v !== undefined) o[k] = v;
+  }
+  for (const k of ["fire_sustain", "clear_sustain"] as const) {
+    const v = ov[k] ?? ov[`${k}_seconds`];
+    if (v !== undefined && v !== null && v !== "") o[k] = String(v);
+  }
+  let name = "";
+  if ("point_name" in body) name = body.point_name;
+  else if (body.point === "product") name = (body as EventRuleBindingBody).product ?? "";
+  else if (body.point === "component") name = (body as EventRuleBindingBody).component ?? "";
+  else if (body.point === "transport") name = (body as EventRuleBindingBody).transport ?? "";
+  else if (body.point === "standard") name = (body as SystemEventRuleBindingBody).standard ?? "";
+  else name = (body as SystemEventRuleBindingBody).system ?? "";
+  void kind;
+  return { id: body.id, address: body.address, point: body.point as PointKind, name, official: "official" in body ? !!body.official : false, overrides: o };
+}
+
+// ---- provenance ----------------------------------------------------------------
+
+// fieldOrigin says where one field of an effective rule came from, as seen from
+// the entity it is read on: overridden here (the binding at the entity's own
+// point), or inherited from the rule, its product or standard, or a transport.
+export function fieldOrigin(
+  src: FieldSource | undefined,
+  here: EntityKind,
+  names: { rule?: string; parent?: string; transport?: string },
+): { overridden: boolean; words: string; source?: string } {
+  const from = src?.from ?? "rule";
+  if (from === here) return { overridden: true, words: "overridden here" };
+  if (from === "product" || from === "standard") return { overridden: false, words: `from its ${from}`, source: `${from} ${names.parent ?? ""}`.trim() };
+  if (from === "transport") return { overridden: false, words: `from transport ${names.transport ?? ""}`.trim(), source: `transport ${names.transport ?? ""}`.trim() };
+  return { overridden: false, words: "from the rule", source: `rule ${names.rule ?? ""}`.trim() };
+}
+
+export function overriddenHere(from: Partial<Record<FieldKey, FieldSource>>, here: EntityKind): number {
+  return Object.values(from).filter((s) => s?.from === here).length;
+}
+
+// viaWords says how a rule reaches an entity: bound here, through its product
+// or standard, or through a transport (an official probe rule).
+export function viaWords(via: string[], here: EntityKind): string {
+  const parts: string[] = [];
+  if (via.includes(here)) parts.push("bound here");
+  for (const v of via) {
+    if (v === here) continue;
+    if (v.startsWith("transport:")) parts.push(`through transport ${v.slice("transport:".length)}`);
+    else if (v === "transport") parts.push("through its transport");
+    else parts.push(`through its ${v}`);
+  }
+  return parts.join(" and ");
+}
+
+// The transport a probe rule reaches a component through, from its bound_via.
+export const transportOf = (via: string[]): string | undefined => via.find((v) => v.startsWith("transport:"))?.slice("transport:".length);
+
+const sustainWords = (kind: RuleKind, v: string) => (kind === "system-event" ? `${v}s` : v);
+
+// bindingWords summarizes what a binding overrides, in a line.
+export function bindingWords(kind: RuleKind, o: Partial<Record<FieldKey, string>>): string {
+  const parts: string[] = [];
+  if (o.enabled === "false") parts.push("disabled here");
+  if (o.enabled === "true") parts.push("enabled here");
+  if (o.severity) parts.push(`severity ${o.severity}`);
+  if (o.fire_criteria) parts.push(`fires when ${o.fire_criteria}`);
+  if (o.fire_sustain) parts.push(`fire after ${sustainWords(kind, o.fire_sustain)}`);
+  if (o.clear_criteria) parts.push(`clears when ${o.clear_criteria}`);
+  if (o.clear_sustain) parts.push(`clear after ${sustainWords(kind, o.clear_sustain)}`);
+  if (o.reduce) parts.push(`reduce ${o.reduce}`);
+  return parts.length ? parts.join(", ") : "inherits every field";
+}
+
+// bindingFor finds the binding at an entity's own point among a rule's
+// bindings, by any of the names the entity answers to.
+export function bindingFor(bindings: RuleBinding[], point: EntityKind, names: string[]): RuleBinding | undefined {
+  return bindings.find((b) => b.point === point && names.includes(b.name));
+}
+
+// ---- writes, as each kind's wire shape --------------------------------------------
+
+const GO_DURATION = /^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/;
+
+// overrideError checks an override's text before it is written: a sentence, or
+// undefined when it may be sent.
+export function overrideError(kind: RuleKind, key: FieldKey, text: string): string | undefined {
+  const t = text.trim();
+  const control = KINDS[kind].fields.find((f) => f.key === key)?.control;
+  if (control === "expression" && !t) return "Write an expression, or inherit the rule's.";
+  if (control === "severity" && !t) return "Pick a level, or inherit the rule's.";
+  if (control === "duration" && !(t === "0" || GO_DURATION.test(t))) return "A duration, e.g. 30s or 5m.";
+  if (control === "seconds" && !/^\d+$/.test(t)) return "A whole number of seconds, 0 or more.";
+  return undefined;
+}
+
+const exprObject = (kind: RuleKind) => kind !== "system-event";
+
+// overrideBody is the write that sets one field at a binding.
+export function overrideBody(kind: RuleKind, key: FieldKey, text: string): Record<string, unknown> {
+  const t = text.trim();
+  if (key === "enabled") return { enabled: t === "true" };
+  if (key === "severity") return { severity: t };
+  if (key === "fire_criteria" || key === "clear_criteria" || key === "reduce") return { [key]: exprObject(kind) ? { expr: t } : t };
+  if (kind === "system-event") return { [`${key}_seconds`]: Number(t) };
+  return { [key]: t === "0" ? "0s" : t };
+}
+
+// clearBody is the write that returns one field to inheriting: null, or an
+// empty object where the field is an expression object.
+export function clearBody(kind: RuleKind, key: FieldKey): Record<string, unknown> {
+  if ((key === "fire_criteria" || key === "clear_criteria" || key === "reduce") && exprObject(kind)) return { [key]: {} };
+  if ((key === "fire_sustain" || key === "clear_sustain") && kind === "system-event") return { [`${key}_seconds`]: null };
+  return { [key]: null };
+}
+
+// bindBody is a create's body: the point it binds and any overrides it sets.
+export function bindBody(point: EntityKind, target: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return { [point]: target, ...overrides };
+}
+
+// ---- I/O ------------------------------------------------------------------------
+
+// The four kinds' routes, one row each: the API names the component event and
+// calc catalogs /event-rules and /calc-rules.
+const BASE: Record<RuleKind, string> = {
+  "component-event": "/event-rules",
+  "system-event": "/system-event-rules",
+  "component-calc": "/calc-rules",
+  "system-calc": "/system-calc-rules",
+};
+
+export const BINDINGS_PREFIX = ["rule-bindings"] as const;
+export const EFFECTIVE_PREFIX = ["effective-rules"] as const;
+export const bindingsKey = (kind: RuleKind, ref: CatalogNameRef) => [...BINDINGS_PREFIX, kind, ref.namespace, ref.name] as const;
+export const effectiveKey = (kind: RuleKind, entity: EntityKind, id: string) => [...EFFECTIVE_PREFIX, kind, entity, id] as const;
+
+type Loose = { GET: (p: string, o?: unknown) => Promise<{ data?: unknown; error?: unknown }>; POST: (p: string, o?: unknown) => Promise<{ data?: unknown; error?: unknown }>; PATCH: (p: string, o?: unknown) => Promise<{ data?: unknown; error?: unknown }>; DELETE: (p: string, o?: unknown) => Promise<{ data?: unknown; error?: unknown }> };
+// The routes are chosen by kind at run time; each is a generated route the
+// typed client knows, reached through one loosely typed handle here.
+const client = api as unknown as Loose;
+const rulePath = (kind: RuleKind) => `${BASE[kind]}/{namespace}/{name}`;
+
+export async function listBindings(kind: RuleKind, ref: CatalogNameRef): Promise<RuleBinding[]> {
+  const { data, error } = await client.GET(`${rulePath(kind)}/bindings`, { params: { path: { namespace: ref.namespace, name: ref.name } } });
+  if (error) throw error;
+  return (((data as { bindings?: AnyBindingBody[] | null })?.bindings) ?? []).map((b) => normalizeBinding(kind, b));
+}
+
+export async function bindRule(kind: RuleKind, ref: CatalogNameRef, body: Record<string, unknown>): Promise<void> {
+  const { error } = await client.POST(`${rulePath(kind)}/bindings`, { params: { path: { namespace: ref.namespace, name: ref.name } }, body });
+  if (error) throw error;
+}
+
+export async function patchBinding(kind: RuleKind, ref: CatalogNameRef, binding: string, body: Record<string, unknown>): Promise<void> {
+  const { error } = await client.PATCH(`${rulePath(kind)}/bindings/{binding}`, { params: { path: { namespace: ref.namespace, name: ref.name, binding } }, body });
+  if (error) throw error;
+}
+
+export async function unbindRule(kind: RuleKind, ref: CatalogNameRef, binding: string): Promise<void> {
+  const { error } = await client.DELETE(`${rulePath(kind)}/bindings/{binding}`, { params: { path: { namespace: ref.namespace, name: ref.name, binding } } });
+  if (error) throw error;
+}
+
+// The effective-rule read for an entity: a product or standard by its catalog
+// address, a component or system by its id.
+const EFFECTIVE: Record<RuleKind, { route: (e: EntityKind) => string; field: string }> = {
+  "component-event": { route: (e) => (e === "product" ? "/products/{namespace}/{id}/event-rules" : "/components/{name}/event-rules"), field: "event_rules" },
+  "component-calc": { route: (e) => (e === "product" ? "/products/{namespace}/{id}/calc-rules" : "/components/{name}/calc-rules"), field: "calc_rules" },
+  "system-event": { route: (e) => (e === "standard" ? "/standards/{namespace}/{id}/system-event-rules" : "/systems/{name}/system-event-rules"), field: "system_event_rules" },
+  "system-calc": { route: (e) => (e === "standard" ? "/standards/{namespace}/{id}/system-calc-rules" : "/systems/{name}/system-calc-rules"), field: "calc_rules" },
+};
+
+// EntityRef addresses an entity: a catalog row (product, standard) by its
+// namespace and name, a fleet row (component, system) by its id.
+export type EntityRef = { kind: EntityKind; id: string; namespace?: string };
+
+export async function listEffective(kind: RuleKind, entity: EntityRef): Promise<EffectiveRule[]> {
+  const e = EFFECTIVE[kind];
+  const path = ENTITIES[entity.kind].fleet ? { namespace: entity.namespace ?? "local", id: entity.id } : { name: entity.id };
+  const { data, error } = await client.GET(e.route(entity.kind), { params: { path } });
+  if (error) throw error;
+  const rows = ((data as Record<string, unknown[] | null> | undefined)?.[e.field] ?? []) as EffectiveEventRuleBody[];
+  return rows.map((r) => normalizeEffective(kind, r));
+}
+
+// A rule in a kind's catalog, as a bind picker lists it.
+export type CatalogRule = { namespace: string; name: string; label?: string; official: boolean; enabled: boolean };
+
+export async function listCatalog(kind: RuleKind): Promise<CatalogRule[]> {
+  const { data, error } = await client.GET(BASE[kind]);
+  if (error) throw error;
+  const d = data as Record<string, CatalogRule[] | null> | undefined;
+  const rows = d?.event_rules ?? d?.system_event_rules ?? d?.calc_rules ?? d?.system_calc_rules ?? [];
+  return rows.map((r) => ({ namespace: r.namespace, name: r.name, label: r.label, official: r.official, enabled: r.enabled }));
+}
+
+export const catalogKey = (kind: RuleKind) => ["rule-catalog", kind] as const;
