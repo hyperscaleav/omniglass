@@ -15,6 +15,30 @@ Commands for the view resource
 
 Commands for the calc-rule resource
 
+#### `omniglass view calc-rule bind-option`
+
+Commands for the bind-option resource
+
+##### `omniglass view calc-rule bind-option list`
+
+Read where a rule may be offered a bind
+
+```
+omniglass view calc-rule bind-option list <name> [flags]
+```
+
+The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule |
+
+Example:
+
+```sh
+omniglass view calc-rule bind-option list <name>
+```
+
 #### `omniglass view calc-rule binding`
 
 Commands for the binding resource
@@ -88,6 +112,30 @@ omniglass view component event-rule list <name>
 ### `omniglass view event-rule`
 
 Commands for the event-rule resource
+
+#### `omniglass view event-rule bind-option`
+
+Commands for the bind-option resource
+
+##### `omniglass view event-rule bind-option list`
+
+Read where a rule may be offered a bind
+
+```
+omniglass view event-rule bind-option list <name> [flags]
+```
+
+The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule |
+
+Example:
+
+```sh
+omniglass view event-rule bind-option list <name>
+```
 
 #### `omniglass view event-rule binding`
 
@@ -331,6 +379,30 @@ omniglass view system system-event-rule list <name>
 
 Commands for the system-calc-rule resource
 
+#### `omniglass view system-calc-rule bind-option`
+
+Commands for the bind-option resource
+
+##### `omniglass view system-calc-rule bind-option list`
+
+Read where a rule may be offered a bind
+
+```
+omniglass view system-calc-rule bind-option list <name> [flags]
+```
+
+The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule |
+
+Example:
+
+```sh
+omniglass view system-calc-rule bind-option list <name>
+```
+
 #### `omniglass view system-calc-rule binding`
 
 Commands for the binding resource
@@ -354,6 +426,30 @@ omniglass view system-calc-rule binding list <name>
 ### `omniglass view system-event-rule`
 
 Commands for the system-event-rule resource
+
+#### `omniglass view system-event-rule bind-option`
+
+Commands for the bind-option resource
+
+##### `omniglass view system-event-rule bind-option list`
+
+Read where a rule may be offered a bind
+
+```
+omniglass view system-event-rule bind-option list <name> [flags]
+```
+
+The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule |
+
+Example:
+
+```sh
+omniglass view system-event-rule bind-option list <name>
+```
 
 #### `omniglass view system-event-rule binding`
 

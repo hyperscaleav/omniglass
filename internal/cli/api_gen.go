@@ -13456,6 +13456,44 @@ func generatedCommands() []*cobra.Command {
 			}
 			parent.AddCommand(func() *cobra.Command {
 				parent := &cobra.Command{
+					Use:   "bind-option",
+					Short: "Commands for the bind-option resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						var qPoint string
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read where a rule may be offered a bind",
+							Long:    "The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.",
+							Example: "  omniglass view calc-rule bind-option list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "calc-rules", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/calc-rules/%s/%s/bind-options", ns0, key0)
+								q := url.Values{}
+								if cmd.Flags().Changed("point") {
+									q.Set("point", fmt.Sprintf("%v", qPoint))
+								}
+								if enc := q.Encode(); enc != "" {
+									path += "?" + enc
+								}
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule")
+						_ = cmd.MarkFlagRequired("point")
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
 					Use:   "binding",
 					Short: "Commands for the binding resource",
 				}
@@ -13544,6 +13582,44 @@ func generatedCommands() []*cobra.Command {
 				Use:   "event-rule",
 				Short: "Commands for the event-rule resource",
 			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "bind-option",
+					Short: "Commands for the bind-option resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						var qPoint string
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read where a rule may be offered a bind",
+							Long:    "The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.",
+							Example: "  omniglass view event-rule bind-option list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "event-rules", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/event-rules/%s/%s/bind-options", ns0, key0)
+								q := url.Values{}
+								if cmd.Flags().Changed("point") {
+									q.Set("point", fmt.Sprintf("%v", qPoint))
+								}
+								if enc := q.Encode(); enc != "" {
+									path += "?" + enc
+								}
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule")
+						_ = cmd.MarkFlagRequired("point")
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
 			parent.AddCommand(func() *cobra.Command {
 				parent := &cobra.Command{
 					Use:   "binding",
@@ -13858,6 +13934,44 @@ func generatedCommands() []*cobra.Command {
 			}
 			parent.AddCommand(func() *cobra.Command {
 				parent := &cobra.Command{
+					Use:   "bind-option",
+					Short: "Commands for the bind-option resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						var qPoint string
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read where a rule may be offered a bind",
+							Long:    "The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.",
+							Example: "  omniglass view system-calc-rule bind-option list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "system-calc-rules", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/system-calc-rules/%s/%s/bind-options", ns0, key0)
+								q := url.Values{}
+								if cmd.Flags().Changed("point") {
+									q.Set("point", fmt.Sprintf("%v", qPoint))
+								}
+								if enc := q.Encode(); enc != "" {
+									path += "?" + enc
+								}
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule")
+						_ = cmd.MarkFlagRequired("point")
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
 					Use:   "binding",
 					Short: "Commands for the binding resource",
 				}
@@ -13891,6 +14005,44 @@ func generatedCommands() []*cobra.Command {
 				Use:   "system-event-rule",
 				Short: "Commands for the system-event-rule resource",
 			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "bind-option",
+					Short: "Commands for the bind-option resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						var qPoint string
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read where a rule may be offered a bind",
+							Long:    "The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.",
+							Example: "  omniglass view system-event-rule bind-option list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/system-event-rules/%s/%s/bind-options", ns0, key0)
+								q := url.Values{}
+								if cmd.Flags().Changed("point") {
+									q.Set("point", fmt.Sprintf("%v", qPoint))
+								}
+								if enc := q.Encode(); enc != "" {
+									path += "?" + enc
+								}
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule")
+						_ = cmd.MarkFlagRequired("point")
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
 			parent.AddCommand(func() *cobra.Command {
 				parent := &cobra.Command{
 					Use:   "binding",

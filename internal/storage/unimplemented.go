@@ -1295,6 +1295,9 @@ func (UnimplementedGateway) EffectiveCalcRulesForPoint(context.Context, string, 
 func (UnimplementedGateway) EffectiveCalcRulesForOwner(context.Context, string, string, scope.Set) ([]EffectiveCalcRule, error) {
 	return nil, nil
 }
+func (UnimplementedGateway) RuleBindOptions(context.Context, string, string, string, scope.Set) ([]string, error) {
+	return nil, nil
+}
 func (UnimplementedGateway) SweepEventRules(context.Context, time.Time) error { return nil }
 func (UnimplementedGateway) ReconcileEventRules(context.Context, *RuleReconcileState) error {
 	return nil

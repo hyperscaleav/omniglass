@@ -620,6 +620,11 @@ type Gateway interface {
 	DeleteCalcRuleBinding(ctx context.Context, actorID, kind, rule, binding string, read, action scope.Set) error
 	EffectiveCalcRulesForPoint(ctx context.Context, kind, point string) ([]EffectiveCalcRule, error)
 	EffectiveCalcRulesForOwner(ctx context.Context, kind, owner string, read scope.Set) ([]EffectiveCalcRule, error)
+	// RuleBindOptions is the points of one kind (product, component,
+	// standard, system) a rule of ruleKind (component-event, component-calc,
+	// system-event, system-calc) fits, by the fit its bind takes, in id
+	// order: every catalog row, and the components or systems read admits.
+	RuleBindOptions(ctx context.Context, ruleKind, rule, point string, read scope.Set) ([]string, error)
 	// DrainCalcPending serves up to limit pending calc rule marks (#996):
 	// reduce each rule's inputs on its owner and write the output.
 	DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)

@@ -1412,6 +1412,18 @@ export type BatchCreateSystemsOutputBody = {
   validate_only: boolean;
 };
 
+export type BindOptionsViewOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The uuids of the points of that kind the rule fits, by the fit its bind takes, and the caller may bind it at; a UI hint, the server still enforces
+     * @nullable
+     */
+  ids: string[] | null;
+  /** The point kind asked for */
+  point: string;
+};
+
 export type CalcReduceBody = {
   /**
      * An expression over the inputs by alias, each bound as the list of its current values (one per instance on a component, every member's on a system), yielding the output key's type: max(tcp), avg(temp), any(call) || max(people) > 0
@@ -12279,6 +12291,66 @@ export type ListUsersKind = typeof ListUsersKind[keyof typeof ListUsersKind];
 export const ListUsersKind = {
   person: 'person',
   machine: 'machine',
+} as const;
+
+export type GetCalcRuleBindOptionsViewParams = {
+  /** The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule */
+  point: GetCalcRuleBindOptionsViewPoint;
+};
+
+export type GetCalcRuleBindOptionsViewPoint = typeof GetCalcRuleBindOptionsViewPoint[keyof typeof GetCalcRuleBindOptionsViewPoint];
+
+
+export const GetCalcRuleBindOptionsViewPoint = {
+  product: 'product',
+  component: 'component',
+  standard: 'standard',
+  system: 'system',
+} as const;
+
+export type GetEventRuleBindOptionsViewParams = {
+  /** The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule */
+  point: GetEventRuleBindOptionsViewPoint;
+};
+
+export type GetEventRuleBindOptionsViewPoint = typeof GetEventRuleBindOptionsViewPoint[keyof typeof GetEventRuleBindOptionsViewPoint];
+
+
+export const GetEventRuleBindOptionsViewPoint = {
+  product: 'product',
+  component: 'component',
+  standard: 'standard',
+  system: 'system',
+} as const;
+
+export type GetSystemCalcRuleBindOptionsViewParams = {
+  /** The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule */
+  point: GetSystemCalcRuleBindOptionsViewPoint;
+};
+
+export type GetSystemCalcRuleBindOptionsViewPoint = typeof GetSystemCalcRuleBindOptionsViewPoint[keyof typeof GetSystemCalcRuleBindOptionsViewPoint];
+
+
+export const GetSystemCalcRuleBindOptionsViewPoint = {
+  product: 'product',
+  component: 'component',
+  standard: 'standard',
+  system: 'system',
+} as const;
+
+export type GetSystemEventRuleBindOptionsViewParams = {
+  /** The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule */
+  point: GetSystemEventRuleBindOptionsViewPoint;
+};
+
+export type GetSystemEventRuleBindOptionsViewPoint = typeof GetSystemEventRuleBindOptionsViewPoint[keyof typeof GetSystemEventRuleBindOptionsViewPoint];
+
+
+export const GetSystemEventRuleBindOptionsViewPoint = {
+  product: 'product',
+  component: 'component',
+  standard: 'standard',
+  system: 'system',
 } as const;
 
 export type GetWindowedValueViewParams = {
@@ -32641,6 +32713,61 @@ export const renameVendor = async (namespace: string,
 
 
 
+export type getCalcRuleBindOptionsViewResponse200 = {
+  data: BindOptionsViewOutputBody
+  status: 200
+}
+
+export type getCalcRuleBindOptionsViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getCalcRuleBindOptionsViewResponseSuccess = (getCalcRuleBindOptionsViewResponse200) & {
+  headers: Headers;
+};
+export type getCalcRuleBindOptionsViewResponseError = (getCalcRuleBindOptionsViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getCalcRuleBindOptionsViewResponse = (getCalcRuleBindOptionsViewResponseSuccess | getCalcRuleBindOptionsViewResponseError)
+
+export const getGetCalcRuleBindOptionsViewUrl = (namespace: string,
+    name: string,
+    params: GetCalcRuleBindOptionsViewParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/views/calc-rules/${namespace}/${name}/bind-options?${stringifiedParams}` : `/views/calc-rules/${namespace}/${name}/bind-options`
+}
+
+/**
+ * The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.
+ * @summary Read where a rule may be offered a bind
+ */
+export const getCalcRuleBindOptionsView = async (namespace: string,
+    name: string,
+    params: GetCalcRuleBindOptionsViewParams, options?: Parameters<typeof ogFetch>[1]): Promise<getCalcRuleBindOptionsViewResponse> => {
+
+  return ogFetch<getCalcRuleBindOptionsViewResponse>(getGetCalcRuleBindOptionsViewUrl(namespace,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type getCalcRuleBindingsViewResponse200 = {
   data: CalcBindingsViewOutputBody
   status: 200
@@ -32809,6 +32936,61 @@ export const getGetComponentGlanceViewUrl = (name: string,) => {
 export const getComponentGlanceView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentGlanceViewResponse> => {
 
   return ogFetch<getComponentGlanceViewResponse>(getGetComponentGlanceViewUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getEventRuleBindOptionsViewResponse200 = {
+  data: BindOptionsViewOutputBody
+  status: 200
+}
+
+export type getEventRuleBindOptionsViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getEventRuleBindOptionsViewResponseSuccess = (getEventRuleBindOptionsViewResponse200) & {
+  headers: Headers;
+};
+export type getEventRuleBindOptionsViewResponseError = (getEventRuleBindOptionsViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getEventRuleBindOptionsViewResponse = (getEventRuleBindOptionsViewResponseSuccess | getEventRuleBindOptionsViewResponseError)
+
+export const getGetEventRuleBindOptionsViewUrl = (namespace: string,
+    name: string,
+    params: GetEventRuleBindOptionsViewParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/views/event-rules/${namespace}/${name}/bind-options?${stringifiedParams}` : `/views/event-rules/${namespace}/${name}/bind-options`
+}
+
+/**
+ * The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.
+ * @summary Read where a rule may be offered a bind
+ */
+export const getEventRuleBindOptionsView = async (namespace: string,
+    name: string,
+    params: GetEventRuleBindOptionsViewParams, options?: Parameters<typeof ogFetch>[1]): Promise<getEventRuleBindOptionsViewResponse> => {
+
+  return ogFetch<getEventRuleBindOptionsViewResponse>(getGetEventRuleBindOptionsViewUrl(namespace,name,params),
   {
     ...options,
     method: 'GET'
@@ -33181,6 +33363,61 @@ export const getStandardSystemEventRulesView = async (namespace: string,
 
 
 
+export type getSystemCalcRuleBindOptionsViewResponse200 = {
+  data: BindOptionsViewOutputBody
+  status: 200
+}
+
+export type getSystemCalcRuleBindOptionsViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemCalcRuleBindOptionsViewResponseSuccess = (getSystemCalcRuleBindOptionsViewResponse200) & {
+  headers: Headers;
+};
+export type getSystemCalcRuleBindOptionsViewResponseError = (getSystemCalcRuleBindOptionsViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemCalcRuleBindOptionsViewResponse = (getSystemCalcRuleBindOptionsViewResponseSuccess | getSystemCalcRuleBindOptionsViewResponseError)
+
+export const getGetSystemCalcRuleBindOptionsViewUrl = (namespace: string,
+    name: string,
+    params: GetSystemCalcRuleBindOptionsViewParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/views/system-calc-rules/${namespace}/${name}/bind-options?${stringifiedParams}` : `/views/system-calc-rules/${namespace}/${name}/bind-options`
+}
+
+/**
+ * The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.
+ * @summary Read where a rule may be offered a bind
+ */
+export const getSystemCalcRuleBindOptionsView = async (namespace: string,
+    name: string,
+    params: GetSystemCalcRuleBindOptionsViewParams, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemCalcRuleBindOptionsViewResponse> => {
+
+  return ogFetch<getSystemCalcRuleBindOptionsViewResponse>(getGetSystemCalcRuleBindOptionsViewUrl(namespace,name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type getSystemCalcRuleBindingsViewResponse200 = {
   data: CalcBindingsViewOutputBody
   status: 200
@@ -33217,6 +33454,61 @@ export const getSystemCalcRuleBindingsView = async (namespace: string,
     name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemCalcRuleBindingsViewResponse> => {
 
   return ogFetch<getSystemCalcRuleBindingsViewResponse>(getGetSystemCalcRuleBindingsViewUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getSystemEventRuleBindOptionsViewResponse200 = {
+  data: BindOptionsViewOutputBody
+  status: 200
+}
+
+export type getSystemEventRuleBindOptionsViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemEventRuleBindOptionsViewResponseSuccess = (getSystemEventRuleBindOptionsViewResponse200) & {
+  headers: Headers;
+};
+export type getSystemEventRuleBindOptionsViewResponseError = (getSystemEventRuleBindOptionsViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemEventRuleBindOptionsViewResponse = (getSystemEventRuleBindOptionsViewResponseSuccess | getSystemEventRuleBindOptionsViewResponseError)
+
+export const getGetSystemEventRuleBindOptionsViewUrl = (namespace: string,
+    name: string,
+    params: GetSystemEventRuleBindOptionsViewParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/views/system-event-rules/${namespace}/${name}/bind-options?${stringifiedParams}` : `/views/system-event-rules/${namespace}/${name}/bind-options`
+}
+
+/**
+ * The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.
+ * @summary Read where a rule may be offered a bind
+ */
+export const getSystemEventRuleBindOptionsView = async (namespace: string,
+    name: string,
+    params: GetSystemEventRuleBindOptionsViewParams, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemEventRuleBindOptionsViewResponse> => {
+
+  return ogFetch<getSystemEventRuleBindOptionsViewResponse>(getGetSystemEventRuleBindOptionsViewUrl(namespace,name,params),
   {
     ...options,
     method: 'GET'

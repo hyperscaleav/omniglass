@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -73,6 +75,46 @@ type effectiveCalcRulesViewOutput struct {
 	}
 }
 
+type bindOptionsInput struct {
+	Name  string `path:"name" doc:"The rule's name"`
+	Point string `query:"point" required:"true" enum:"product,component,standard,system" doc:"The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"`
+}
+
+type bindOptionsViewOutput struct {
+	Body struct {
+		Point string   `json:"point" doc:"The point kind asked for"`
+		IDs   []string `json:"ids" doc:"The uuids of the points of that kind the rule fits, by the fit its bind takes, and the caller may bind it at; a UI hint, the server still enforces"`
+	}
+}
+
+// bindOptions is the points of one kind a bind is offered at: the ones the
+// rule fits (the Gateway's RuleBindOptions, the bind's own fit) and the
+// caller may bind at (the kind's gate, and at one component or system that
+// row's update from rowActions).
+func (a *authenticator) bindOptions(ctx context.Context, gw storage.Gateway, gate bindGate, ruleKind, rule, point, owner string) (*bindOptionsViewOutput, error) {
+	out := &bindOptionsViewOutput{}
+	out.Body.Point, out.Body.IDs = point, []string{}
+	if gate(ctx, point) != nil {
+		return out, nil
+	}
+	ids, err := gw.RuleBindOptions(ctx, ruleKind, rule, point, a.scopeFor(ctx, owner, "read"))
+	if errors.Is(err, storage.ErrInvalidRuleBindPoint) {
+		return nil, huma.Error422UnprocessableEntity(err.Error())
+	}
+	if err != nil {
+		return nil, err
+	}
+	if r := narrowResource(point); r != "" {
+		acts, err := a.rowActions(ctx, gw, r, ids)
+		if err != nil {
+			return nil, err
+		}
+		ids = slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(acts[id], "update") })
+	}
+	out.Body.IDs = append(out.Body.IDs, ids...)
+	return out, nil
+}
+
 // registerRuleBindingViewRoutes wires the rule binding views, one pair per
 // rule kind: the rule's bindings, and each point's effective rules.
 func registerRuleBindingViewRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
@@ -80,6 +122,40 @@ func registerRuleBindingViewRoutes(api huma.API, a *authenticator, gw storage.Ga
 	registerSystemEventRuleBindingViews(api, a, gw)
 	for _, c := range calcCatalogs {
 		c.registerBindingViews(api, a, gw)
+	}
+	type optionKind struct {
+		path, op, ruleKind, owner string
+		gate                      bindGate
+		notFound                  func(error) error
+	}
+	kinds := []optionKind{
+		{"/event-rules", "event-rule", "component-event", "component", a.bindingGate, mapEventRuleBindingErr},
+		{"/system-event-rules", "system-event-rule", "system-event", "system", a.systemBindingGate, mapSystemEventRuleBindingErr},
+	}
+	for _, c := range calcCatalogs {
+		rk := "component-calc"
+		if c.kind == rules.OwnerSystem {
+			rk = "system-calc"
+		}
+		kinds = append(kinds, optionKind{c.path, c.op, rk, c.owner, c.gate(a), mapCalcRuleBindingErr})
+	}
+	for _, k := range kinds {
+		huma.Register(api, a.gated(huma.Operation{
+			OperationID: "get-" + k.op + "-bind-options-view",
+			Method:      http.MethodGet,
+			Path:        "/views" + k.path + "/{namespace}/{name}/bind-options",
+			Summary:     "Read where a rule may be offered a bind",
+			Description: "The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read.",
+		}, "rule", "read"), func(ctx context.Context, in *bindOptionsInput) (*bindOptionsViewOutput, error) {
+			out, err := a.bindOptions(ctx, gw, k.gate, k.ruleKind, in.Name, in.Point, k.owner)
+			if err != nil {
+				if _, ok := err.(huma.StatusError); ok {
+					return nil, err
+				}
+				return nil, k.notFound(err)
+			}
+			return out, nil
+		})
 	}
 }
 

@@ -186,3 +186,70 @@ func TestRuleBindingReadsNameTheirPointAndTheCallersActions(t *testing.T) {
 	}
 	c.do(binder, http.MethodPost, "/event-rules/local/twin-rule/bindings", map[string]any{"product": "generic-app"}, http.StatusForbidden)
 }
+
+// The bind picker is offered only the points a rule fits (#3257), by the fit
+// its bind takes: a calc rule reading tcp-connect-time, which only some
+// probes land, is offered the product whose component answers tcp and never
+// the one whose component answers only snmp, which its bind refuses.
+func TestABindIsOfferedOnlyWhereTheRuleFits(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	ownerTok, hash, prefix, err := auth.NewBearerToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	all := scope.Set{All: true}
+	ids := map[string]string{}
+	for _, tr := range []string{"tcp", "snmp"} {
+		p, err := gw.CreateProduct(ctx, "", storage.Product{Name: "fit-" + tr})
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := p.Name
+		comp, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "fit-" + tr + "-1", ProductName: &name}, all, all, all, all, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: tr, Component: &comp.ID, Params: []byte(`{"target":"127.0.0.1:1"}`)}, all); err != nil {
+			t.Fatal(err)
+		}
+		ids["product "+tr], ids["component "+tr] = p.ID, comp.ID
+	}
+	c.do(ownerTok, http.MethodPost, "/metric-types", map[string]any{"name": "slowest-connect-ms", "data_type": "float"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/calc-rules", map[string]any{"name": "slowest-connect", "inputs": []map[string]any{{"alias": "t", "key": "tcp-connect-time"}},
+		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "slowest-connect-ms"}, http.StatusCreated)
+	options := func(point string) []string {
+		t.Helper()
+		var out struct {
+			IDs []string `json:"ids"`
+		}
+		if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/views/calc-rules/local/slowest-connect/bind-options?point="+point, nil, http.StatusOK), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.IDs
+	}
+	for _, point := range []string{"product", "component"} {
+		got := options(point)
+		if !slices.Contains(got, ids[point+" tcp"]) {
+			t.Errorf("the %s answering tcp is not offered: %v", point, got)
+		}
+		if slices.Contains(got, ids[point+" snmp"]) {
+			t.Errorf("the %s answering only snmp is offered: %v", point, got)
+		}
+	}
+	// What the picker leaves out is what the bind refuses.
+	c.do(ownerTok, http.MethodPost, "/calc-rules/local/slowest-connect/bindings", map[string]any{"product": ids["product snmp"]}, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodGet, "/views/calc-rules/local/slowest-connect/bind-options?point=standard", nil, http.StatusUnprocessableEntity)
+}

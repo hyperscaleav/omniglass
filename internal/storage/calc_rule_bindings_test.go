@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -268,5 +269,44 @@ func TestACalcRuleOnAProbeKeyFitsOnlyWhereItsTransportProbes(t *testing.T) {
 	}
 	if err := bind(storage.CalcRulePoint{Product: r.product}); err != nil {
 		t.Fatalf("a product one of whose components answers tcp: %v", err)
+	}
+}
+
+// The points a bind may be offered are the points the rule fits, by the fit
+// the bind itself takes (#3257): a rule on tcp-connect-time is offered no
+// snmp-only product or component, and the product once one of its
+// components answers tcp, with that component alone.
+func TestARulesBindOptionsAreThePointsItFits(t *testing.T) {
+	t.Parallel()
+	r := newBindRig(t)
+	mustExec(t, r.conn, `insert into endpoint (name, transport, component, params) values ('snmp', 'snmp', $1::uuid, '{}'::jsonb)`, r.comps[0])
+	if _, err := r.createUnbound(storage.CalcRuleSpec{Name: "worst-connect", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "tcp", Key: "tcp-connect-time"}}, Reduce: rules.CalcReduce{Expr: "max(tcp)"}, OutputKey: "avg-temp"}); err != nil {
+		t.Fatal(err)
+	}
+	var product string
+	if err := r.conn.QueryRow(r.ctx, `select id::text from product where name = 'thermo'`).Scan(&product); err != nil {
+		t.Fatal(err)
+	}
+	options := func(point string) []string {
+		t.Helper()
+		ids, err := r.gw.RuleBindOptions(r.ctx, "component-calc", "worst-connect", point, r.all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	if got := options("product"); slices.Contains(got, product) {
+		t.Errorf("an snmp-only product is offered: %v", got)
+	}
+	if got := options("component"); len(got) != 0 {
+		t.Errorf("components answering no tcp are offered: %v", got)
+	}
+	mustExec(t, r.conn, `insert into endpoint (name, transport, component, params) values ('tcp', 'tcp', $1::uuid, '{}'::jsonb)`, r.comps[1])
+	if got := options("product"); !slices.Contains(got, product) {
+		t.Errorf("the product one of whose components answers tcp is not offered: %v", got)
+	}
+	if got := options("component"); !slices.Equal(got, []string{r.comps[1]}) {
+		t.Errorf("components offered %v, want only the one answering tcp (%s)", got, r.comps[1])
 	}
 }

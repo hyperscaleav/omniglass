@@ -1355,6 +1355,30 @@ components:
         - systems
         - validate_only
       type: object
+    BindOptionsViewOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/BindOptionsViewOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        ids:
+          description: The uuids of the points of that kind the rule fits, by the fit its bind takes, and the caller may bind it at; a UI hint, the server still enforces
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        point:
+          description: The point kind asked for
+          type: string
+      required:
+        - point
+        - ids
+      type: object
     CalcBindingViewRow:
       additionalProperties: false
       properties:
@@ -33387,6 +33411,53 @@ paths:
           description: Error
       summary: Rename a vendor
       x-omniglass-permission: vendor:rename
+  /views/calc-rules/{namespace}/{name}/bind-options:
+    get:
+      description: "The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read."
+      operationId: get-calc-rule-bind-options-view
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            type: string
+        - description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+          explode: false
+          in: query
+          name: point
+          required: true
+          schema:
+            description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+            enum:
+              - product
+              - component
+              - standard
+              - system
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BindOptionsViewOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read where a rule may be offered a bind
+      x-omniglass-permission: rule:read
   /views/calc-rules/{namespace}/{name}/bindings:
     get:
       description: A calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
@@ -33502,6 +33573,53 @@ paths:
           description: Error
       summary: Read a component's values worth seeing first
       x-omniglass-permission: component:read
+  /views/event-rules/{namespace}/{name}/bind-options:
+    get:
+      description: "The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read."
+      operationId: get-event-rule-bind-options-view
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            type: string
+        - description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+          explode: false
+          in: query
+          name: point
+          required: true
+          schema:
+            description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+            enum:
+              - product
+              - component
+              - standard
+              - system
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BindOptionsViewOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read where a rule may be offered a bind
+      x-omniglass-permission: rule:read
   /views/event-rules/{namespace}/{name}/bindings:
     get:
       description: An event rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
@@ -33737,6 +33855,53 @@ paths:
           description: Error
       summary: Read the system event rules bound to a standard, with what the caller may do
       x-omniglass-permission: standard:read
+  /views/system-calc-rules/{namespace}/{name}/bind-options:
+    get:
+      description: "The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read."
+      operationId: get-system-calc-rule-bind-options-view
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            type: string
+        - description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+          explode: false
+          in: query
+          name: point
+          required: true
+          schema:
+            description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+            enum:
+              - product
+              - component
+              - standard
+              - system
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BindOptionsViewOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read where a rule may be offered a bind
+      x-omniglass-permission: rule:read
   /views/system-calc-rules/{namespace}/{name}/bindings:
     get:
       description: A system calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
@@ -33770,6 +33935,53 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Read a system calc rule's bindings, with what the caller may do
+      x-omniglass-permission: rule:read
+  /views/system-event-rules/{namespace}/{name}/bind-options:
+    get:
+      description: "The points of one kind (the point query) a bind of the rule is offered at: those the rule fits, by the same fit its bind takes (a key a product reports, a probe key only where an endpoint is on a transport whose probe lands it, a slot the standard declares), and the caller may bind it at, by the checks the write takes. Gated by rule:read."
+      operationId: get-system-event-rule-bind-options-view
+      parameters:
+        - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
+          in: path
+          name: namespace
+          required: true
+          schema:
+            pattern: ^[a-z0-9][a-z0-9-]*$
+            type: string
+        - description: The rule's name
+          in: path
+          name: name
+          required: true
+          schema:
+            description: The rule's name
+            type: string
+        - description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+          explode: false
+          in: query
+          name: point
+          required: true
+          schema:
+            description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+            enum:
+              - product
+              - component
+              - standard
+              - system
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BindOptionsViewOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read where a rule may be offered a bind
       x-omniglass-permission: rule:read
   /views/system-event-rules/{namespace}/{name}/bindings:
     get:
