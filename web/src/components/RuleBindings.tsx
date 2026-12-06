@@ -16,6 +16,7 @@ import { PRODUCTS_KEY, listProducts } from "../lib/products";
 import { STANDARDS_KEY, listStandards } from "../lib/standards";
 import { COMPONENTS_KEY, listComponents } from "../lib/components";
 import { SYSTEMS_KEY, listSystems } from "../lib/systems";
+import { TRANSPORTS_KEY, listTransports } from "../lib/endpoints";
 import { placeOf } from "../lib/rule_form";
 import {
   BINDINGS_PREFIX,
@@ -38,7 +39,8 @@ import {
 } from "../lib/rule_bindings";
 
 // RuleBindings is a rule's bindings (#3257): where it applies. A component
-// rule binds to products (every component built from one) and components, a
+// rule binds to products (every component built from one) and components, an
+// event rule to transports too (every component with an endpoint on one), a
 // system rule to standards (every system built to one) and systems; each row
 // says what the binding names and what it overrides. Binding and unbinding
 // happen here, offered exactly where the server says the caller may: the
@@ -51,7 +53,7 @@ import {
 // rule blades, and a system event rule's row on its standard, mount it.
 export const BINDING_HINTS = {
   bindings:
-    "Where the rule applies. A binding to a product evaluates it on every component built from it, one to a standard on every system built to it; a binding to one component or system may override its fields, and the most specific binding wins. A rule bound nowhere evaluates nothing.",
+    "Where the rule applies. A binding to a product evaluates it on every component built from it, one to a transport on every component with an endpoint on it, one to a standard on every system built to it; a binding to one component or system may override its fields, and the most specific binding wins. A rule bound nowhere evaluates nothing.",
   shipped: "Shipped with Omniglass: it takes overrides where it applies, and is disabled rather than removed.",
 } as const;
 
@@ -74,6 +76,7 @@ function usePointRows(point: () => PointKind | null) {
   const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards, enabled: point() === "standard" }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: point() === "component" }));
   const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: point() === "system" }));
+  const transports = useQuery(() => ({ queryKey: TRANSPORTS_KEY, queryFn: listTransports, enabled: point() === "transport" }));
   const catalog = (r: { id: string; name: string; namespace: string; label?: string }): PointRow =>
     ({ id: r.id, label: entityLabel(r), detail: catalogAddress(r), address: catalogAddress(r) });
   const fleet = (r: { id: string; name: string; label?: string }, detail: string): PointRow =>
@@ -88,6 +91,9 @@ function usePointRows(point: () => PointKind | null) {
         return (components.data ?? []).map((c) => fleet(c, placeOf(c)));
       case "system":
         return (systems.data ?? []).map((x) => fleet(x, x.path || x.name));
+      // A transport is a code registry row, found by its name.
+      case "transport":
+        return (transports.data ?? []).map((t) => ({ id: t.name, label: t.name, detail: t.description, address: t.name }));
       default:
         return [];
     }
@@ -133,7 +139,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
   const allowed = () => q.data?.bindPoints ?? [];
 
   const [open, setOpen] = createSignal(false);
-  const [point, setPoint] = createSignal<EntityKind>(KINDS[p.kind].points[0]);
+  const [point, setPoint] = createSignal<PointKind>(KINDS[p.kind].points[0]);
   const [target, setTarget] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
@@ -246,7 +252,7 @@ export default function RuleBindings(p: { kind: RuleKind; rule: CatalogNameRef; 
               size="xs"
               options={allowed().map((pt) => ({ value: pt, label: ENTITIES[pt].choice }))}
               value={point()}
-              onChange={(v) => { setPoint(v as EntityKind); setTarget(null); }}
+              onChange={(v) => { setPoint(v as PointKind); setTarget(null); }}
             />
           </Show>
           <Picker

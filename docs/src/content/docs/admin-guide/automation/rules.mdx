@@ -350,8 +350,8 @@ One rule bound to two products evaluates on the components of both, with no copy
 its driver's emits, a component calc rule, or a probe that lands it (a key every probe lands, such as
 `endpoint-reachable`, fits any product; one only some transports' probes land, such as `tcp-connect-time`,
 needs an endpoint on such a transport, on one of the product's components or on the bound component),
-and a transport's probe must land the key; one that does not is refused, naming the key. The console's **Bind** picker lists only the products and
-components the rule fits, by that same check, and only where you may bind. Every binding write takes `rule:read`. Binding to a component
+and a transport's probe must land the key; one that does not is refused, naming the key. The console's **Bind** picker lists only the products,
+components and transports the rule fits, by that same check, and only where you may bind. Every binding write takes `rule:read`. Binding to a component
 takes `component:update` over that component. Binding to a product takes `product:update`, on any grant,
 and `component:update` on an all-scope grant, since a product binding reaches every component of it
 wherever it sits; binding to a transport takes `rule:update` and the same all-scope `component:update`.
@@ -393,8 +393,8 @@ inherited from the rule or overridden, and by which binding.
 
 A rule's blade lists its bindings under **Bound to**: each names its point (a product, a component,
 or a transport) and what it overrides there, or that it inherits every field.
-**Bind** binds the rule to a product or to one component (a transport is bound from the CLI or the
-API), and the bin beside a binding removes it; a
+**Bind** binds the rule to a product, to one component or to a transport, and the bin beside a
+binding removes it; a
 shipped binding is never removed. Each choice is offered only on the permission it takes, so a
 technician whose grant reaches some components binds to one component and never to a product. A rule
 bound nowhere says so, and offers **Bind**.

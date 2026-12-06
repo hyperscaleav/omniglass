@@ -136,8 +136,8 @@ func TestRuleBindingReadsNameTheirPointAndTheCallersActions(t *testing.T) {
 			t.Errorf("a %s binding carries no point uuid", bd.Binding.Point)
 		}
 	}
-	if !slices.Equal(list.BindPoints, []string{"product", "component"}) {
-		t.Errorf("the owner may bind at %v, want product and component", list.BindPoints)
+	if !slices.Equal(list.BindPoints, []string{"product", "component", "transport"}) {
+		t.Errorf("the owner may bind at %v, want product, component and transport", list.BindPoints)
 	}
 
 	// An operator over the twin in room a, reading the fleet: it may bind
@@ -252,4 +252,70 @@ func TestABindIsOfferedOnlyWhereTheRuleFits(t *testing.T) {
 	// What the picker leaves out is what the bind refuses.
 	c.do(ownerTok, http.MethodPost, "/calc-rules/local/slowest-connect/bindings", map[string]any{"product": ids["product snmp"]}, http.StatusUnprocessableEntity)
 	c.do(ownerTok, http.MethodGet, "/views/calc-rules/local/slowest-connect/bind-options?point=standard", nil, http.StatusUnprocessableEntity)
+}
+
+// A transport is a point like the others (#3224): the bind picker is offered
+// the transports whose probe lands an event rule's key, and the bindings view
+// names transport among the points the owner may bind at, so a transport
+// binding is made from the console as a product or component one is. A rule
+// reading icmp-reachable is offered icmp and never tcp, whose bind refuses it.
+func TestAnEventRuleIsOfferedTheTransportsWhoseProbeLandsItsKey(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	ownerTok, hash, prefix, err := auth.NewBearerToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.BootstrapOwner(ctx, storage.OwnerSpec{Username: "root", SecretHash: hash, Prefix: prefix}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+	c.do(ownerTok, http.MethodPost, "/event-rules", map[string]any{"name": "ping-lost", "sample_key": "icmp-reachable",
+		"fire_criteria": map[string]any{"op": "eq", "value": "down"}, "severity": "high", "fire_event_type": "rule-fired"}, http.StatusCreated)
+	var opts struct {
+		Point string   `json:"point"`
+		IDs   []string `json:"ids"`
+	}
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/views/event-rules/local/ping-lost/bind-options?point=transport", nil, http.StatusOK), &opts); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(opts.IDs, []string{"icmp"}) {
+		t.Errorf("a rule on icmp-reachable is offered transports %v, want icmp alone", opts.IDs)
+	}
+	var list struct {
+		BindPoints []string `json:"bind_points"`
+	}
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/views/event-rules/local/ping-lost/bindings", nil, http.StatusOK), &list); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(list.BindPoints, []string{"product", "component", "transport"}) {
+		t.Errorf("the owner may bind at %v, want product, component and transport", list.BindPoints)
+	}
+	// What the picker leaves out is what the bind refuses; what it offers binds.
+	c.do(ownerTok, http.MethodPost, "/event-rules/local/ping-lost/bindings", map[string]any{"transport": "tcp"}, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodPost, "/event-rules/local/ping-lost/bindings", map[string]any{"transport": "icmp"}, http.StatusCreated)
+	// A transport is an event rule's point alone: a calc rule is never offered one.
+	c.do(ownerTok, http.MethodPost, "/metric-types", map[string]any{"name": "slowest-ping-ms", "data_type": "float"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/calc-rules", map[string]any{"name": "slowest-ping", "inputs": []map[string]any{{"alias": "t", "key": "icmp-rtt-avg"}},
+		"reduce": map[string]any{"expr": "max(t)"}, "output_key": "slowest-ping-ms"}, http.StatusCreated)
+	c.do(ownerTok, http.MethodGet, "/views/calc-rules/local/slowest-ping/bind-options?point=transport", nil, http.StatusUnprocessableEntity)
+
+	// A viewer may read the rule but bind it nowhere: it is offered no
+	// transport, and the view names no point it may bind at.
+	viewer := setupScopedUser(t, ctx, dsn, "ping-viewer", grantSpec{role: "viewer", scopeKind: "all"})
+	opts.IDs = nil
+	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/views/event-rules/local/ping-lost/bind-options?point=transport", nil, http.StatusOK), &opts); err != nil {
+		t.Fatal(err)
+	}
+	if len(opts.IDs) != 0 {
+		t.Errorf("a viewer is offered transports %v, want none", opts.IDs)
+	}
 }

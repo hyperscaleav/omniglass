@@ -8,14 +8,16 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 )
 
 // RuleBindOptions is the points a rule may be offered a bind at (#3257): every
 // point of one kind the rule fits, by the very fit its bind takes
 // (pointReports for a component rule, the standard's slots for a system
-// rule), so a client never offers a bind the server always refuses. The
-// candidates are every product or standard (catalog rows) and the components
-// or systems read admits; whether the caller may write there is the caller's
+// rule, a transport's probe keys for an event rule), so a client never offers
+// a bind the server always refuses. The candidates are every product or
+// standard (catalog rows), every transport (by name, the code registry), and
+// the components or systems read admits; whether the caller may write there is the caller's
 // own check, not this one's.
 func (p *PG) RuleBindOptions(ctx context.Context, ruleKind, rule, point string, read scope.Set) ([]string, error) {
 	fits, err := p.ruleFit(ctx, ruleKind, rule, point)
@@ -39,11 +41,19 @@ func (p *PG) RuleBindOptions(ctx context.Context, ruleKind, rule, point string, 
 	return out, nil
 }
 
-// bindCandidates is every row of a point kind the read admits, in id order.
+// bindCandidates is every row of a point kind the read admits, in id order
+// (a transport by name, in the registry's order).
 func (p *PG) bindCandidates(ctx context.Context, point string, read scope.Set) ([]string, error) {
+	if point == bindTransport {
+		var names []string
+		for _, tr := range transport.All() {
+			names = append(names, tr.Name)
+		}
+		return names, nil
+	}
 	table := map[string]string{bindProduct: "product", bindComponent: "component", bindStandard: "standard", bindSystem: "system"}[point]
 	if table == "" {
-		return nil, fmt.Errorf("%w: a bind is offered at a product, component, standard or system, not %q", ErrInvalidRuleBindPoint, point)
+		return nil, fmt.Errorf("%w: a bind is offered at a product, component, transport, standard or system, not %q", ErrInvalidRuleBindPoint, point)
 	}
 	rows, err := p.pool.Query(ctx, `select id::text from `+table+` order by id`)
 	if err != nil {
@@ -104,14 +114,24 @@ func (p *PG) ruleFit(ctx context.Context, ruleKind, rule, point string) (func(id
 		return resolvedPoint{kind: bindComponent, componentID: id, productID: pid, display: "component"}, err
 	}
 	wantComponent := point == bindProduct || point == bindComponent
+	if point == bindTransport && ruleKind != "component-event" {
+		return nil, fmt.Errorf("%w: only an event rule binds to a transport", ErrInvalidRuleBindPoint)
+	}
 	switch ruleKind {
 	case "component-event":
-		if !wantComponent {
-			return nil, fmt.Errorf("%w: an event rule binds to a product or a component", ErrInvalidRuleBindPoint)
+		if !wantComponent && point != bindTransport {
+			return nil, fmt.Errorf("%w: an event rule binds to a product, a component or a transport", ErrInvalidRuleBindPoint)
 		}
 		r, err := p.GetEventRule(ctx, rule, scope.Set{All: true})
 		if err != nil {
 			return nil, err
+		}
+		if point == bindTransport {
+			// The fit resolvePoint takes: the transport's probe lands the key.
+			return func(name string) (bool, error) {
+				tr, ok := transport.ByName(name)
+				return ok && slices.Contains(tr.ProbeKeys, r.SampleKey), nil
+			}, nil
 		}
 		return func(id string) (bool, error) {
 			pt, err := componentPoint(id)

@@ -13,14 +13,15 @@ import type { CatalogNameRef } from "./catalog_key";
 // Rule bindings in the console (#3224, #3257): one model for every rule kind.
 // A rule is written once in a catalog and applies where a binding says: a
 // component rule on a product (every component built from it) or one
-// component, a system rule on a standard (every system built to it) or one
-// system. A binding to one point may override the rule's fields, and the most
+// component (and an event rule on a transport too: every component with an
+// endpoint on it), a system rule on a standard (every system built to it) or
+// one system. A binding to one point may override the rule's fields, and the most
 // specific binding wins. An entity reads its effective rules, each field
 // marked with where its value came from: the rule itself, or the binding at a
 // point.
 //
-// The four kinds differ only in their routes and wire shapes, and the four
-// entities only in their words, so each is a row of KINDS or ENTITIES and
+// The four kinds differ only in their routes and wire shapes, and the points
+// only in their words, so each is a row of KINDS or ENTITIES and
 // every surface (a rule's bindings, an entity's effective rules, the override
 // editor) is the same component configured by them. Values are carried as
 // text, the form an operator reads and types, and turned into each kind's
@@ -46,8 +47,9 @@ export type KindConfig = {
   // What the rule is called in a sentence, and the eyebrow over a group of them.
   noun: string;
   title: string;
-  // The broad point first (product, standard), then the narrow one.
-  points: [EntityKind, EntityKind];
+  // The broad point first (product, standard), then the narrow one, then any
+  // other broad point the kind binds at (a transport, for an event rule).
+  points: PointKind[];
   fields: FieldSpec[];
   // The catalog page a rule of the kind opens on, when it has one.
   page?: DrawerKind;
@@ -71,7 +73,7 @@ const CALC_FIELDS: FieldSpec[] = [
 ];
 
 export const KINDS: Record<RuleKind, KindConfig> = {
-  "component-event": { noun: "event rule", title: "Event rules", points: ["product", "component"], fields: EVENT_FIELDS("duration"), page: "event_rule", subjectVerb: "reads", exprObject: true },
+  "component-event": { noun: "event rule", title: "Event rules", points: ["product", "component", "transport"], fields: EVENT_FIELDS("duration"), page: "event_rule", subjectVerb: "reads", exprObject: true },
   "component-calc": { noun: "calc rule", title: "Calc rules", points: ["product", "component"], fields: CALC_FIELDS, page: "calc_rule", subjectVerb: "writes", exprObject: true },
   "system-event": { noun: "system event rule", title: "Event rules", points: ["standard", "system"], fields: EVENT_FIELDS("seconds"), subjectVerb: "reads", exprObject: false },
   "system-calc": { noun: "system calc rule", title: "Calc rules", points: ["standard", "system"], fields: CALC_FIELDS, page: "system_calc_rule", subjectVerb: "writes", exprObject: true },
@@ -91,7 +93,7 @@ export type EntityConfig = {
   empty: (noun: string) => string;
 };
 
-export const ENTITIES: Record<EntityKind, EntityConfig> = {
+export const ENTITIES: Record<PointKind, EntityConfig> = {
   product: {
     kinds: ["component-event", "component-calc"], broad: true, owner: "component", reaches: "built from it", choice: "A product",
     empty: (n) => `No ${n} is bound to this product. Bind one to evaluate it on every component built from it.`,
@@ -108,14 +110,23 @@ export const ENTITIES: Record<EntityKind, EntityConfig> = {
     kinds: ["system-event", "system-calc"], broad: false, owner: "system", reaches: "", choice: "One system",
     empty: (n) => `No ${n} applies here. Bind one to evaluate it on this system alone.`,
   },
+  // A transport is a code registry row (ADR-0073), named and never a page:
+  // a binding there reaches every component with an endpoint on it.
+  transport: {
+    kinds: ["component-event"], broad: true, owner: "component", reaches: "with an endpoint on it", choice: "A transport",
+    empty: (n) => `No ${n} is bound to this transport. Bind one to evaluate it on every component with an endpoint on it.`,
+  },
 };
 
 export const an = (noun: string) => (/^[aeiou]/.test(noun) ? `an ${noun}` : `a ${noun}`);
 
-// boundNowhereWords is what a rule bound nowhere says, in its kind's points.
+// boundNowhereWords is what a rule bound nowhere says, in its kind's points:
+// each broad point and what it covers, then the one narrow point.
 export function boundNowhereWords(kind: RuleKind): string {
-  const [broad, narrow] = KINDS[kind].points;
-  return `Bound nowhere, so it evaluates nothing. Bind it to ${an(broad)} to cover every ${ENTITIES[broad].owner} ${ENTITIES[broad].reaches}, or to one ${narrow}.`;
+  const pts = KINDS[kind].points;
+  const broad = pts.filter((pt) => ENTITIES[pt].broad).map((pt) => `to ${an(pt)} to cover every ${ENTITIES[pt].owner} ${ENTITIES[pt].reaches}`);
+  const narrow = pts.find((pt) => !ENTITIES[pt].broad);
+  return `Bound nowhere, so it evaluates nothing. Bind it ${broad.join(", ")}, or to one ${narrow}.`;
 }
 
 // ---- the normalized shapes -----------------------------------------------------
@@ -156,7 +167,7 @@ export type RuleBinding = {
 };
 
 // A rule's bindings, and the points the caller may bind it at.
-export type BindingSet = { bindings: RuleBinding[]; bindPoints: EntityKind[] };
+export type BindingSet = { bindings: RuleBinding[]; bindPoints: PointKind[] };
 
 const sources = (fields: Record<string, { from: string; binding_id?: string }> | undefined, keys: FieldKey[]) => {
   const out: Partial<Record<FieldKey, FieldSource>> = {};
@@ -316,9 +327,9 @@ export function clearBody(kind: RuleKind, key: FieldKey): Record<string, unknown
   return { [key]: null };
 }
 
-// bindBody is a create's body: the point it binds, by uuid, and any
-// overrides it sets.
-export function bindBody(point: EntityKind, target: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+// bindBody is a create's body: the point it binds, by uuid (a transport by
+// its name), and any overrides it sets.
+export function bindBody(point: PointKind, target: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return { [point]: target, ...overrides };
 }
 
@@ -336,7 +347,7 @@ const BASE: Record<RuleKind, string> = {
 export const BINDINGS_PREFIX = ["rule-bindings"] as const;
 export const EFFECTIVE_PREFIX = ["effective-rules"] as const;
 export const bindingsKey = (kind: RuleKind, ref: CatalogNameRef) => [...BINDINGS_PREFIX, kind, ref.namespace, ref.name] as const;
-export const bindOptionsKey = (kind: RuleKind, ref: CatalogNameRef, point: EntityKind) => [...BINDINGS_PREFIX, kind, ref.namespace, ref.name, "options", point] as const;
+export const bindOptionsKey = (kind: RuleKind, ref: CatalogNameRef, point: PointKind) => [...BINDINGS_PREFIX, kind, ref.namespace, ref.name, "options", point] as const;
 // Keyed by the entity's uuid: two catalog rows of one name (builtin and
 // local) never share an entry.
 export const effectiveKey = (kind: RuleKind, entity: EntityKind, id: string) => [...EFFECTIVE_PREFIX, kind, entity, id] as const;
@@ -353,13 +364,14 @@ export async function listBindings(kind: RuleKind, ref: CatalogNameRef): Promise
   const { data, error } = await client.GET(`/views${rulePath(kind)}/bindings`, { params: { path: { namespace: ref.namespace, name: ref.name } } });
   if (error) throw error;
   const d = data as { bindings?: AnyBindingRow[] | null; bind_points?: string[] | null } | undefined;
-  return { bindings: (d?.bindings ?? []).map(normalizeBinding), bindPoints: (d?.bind_points ?? []) as EntityKind[] };
+  return { bindings: (d?.bindings ?? []).map(normalizeBinding), bindPoints: (d?.bind_points ?? []) as PointKind[] };
 }
 
-// The points of one kind a bind of the rule is offered at, by uuid: the
+// The points of one kind a bind of the rule is offered at, by uuid (a
+// transport by its name): the
 // view's answer (the points the rule fits, by its bind's own fit, that the
 // caller may bind at). The picker lists these and no others.
-export async function listBindOptions(kind: RuleKind, ref: CatalogNameRef, point: EntityKind): Promise<string[]> {
+export async function listBindOptions(kind: RuleKind, ref: CatalogNameRef, point: PointKind): Promise<string[]> {
   const { data, error } = await client.GET(`/views${rulePath(kind)}/bind-options`, { params: { path: { namespace: ref.namespace, name: ref.name }, query: { point } } });
   if (error) throw error;
   return ((data as { ids?: string[] | null } | undefined)?.ids ?? []);

@@ -77,13 +77,13 @@ type effectiveCalcRulesViewOutput struct {
 
 type bindOptionsInput struct {
 	Name  string `path:"name" doc:"The rule's name"`
-	Point string `query:"point" required:"true" enum:"product,component,standard,system" doc:"The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"`
+	Point string `query:"point" required:"true" enum:"product,component,transport,standard,system" doc:"The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule"`
 }
 
 type bindOptionsViewOutput struct {
 	Body struct {
 		Point string   `json:"point" doc:"The point kind asked for"`
-		IDs   []string `json:"ids" doc:"The uuids of the points of that kind the rule fits, by the fit its bind takes, and the caller may bind it at; a UI hint, the server still enforces"`
+		IDs   []string `json:"ids" doc:"The uuids of the points of that kind the rule fits (a transport's name), by the fit its bind takes, and the caller may bind it at; a UI hint, the server still enforces"`
 	}
 }
 
@@ -185,7 +185,7 @@ func registerEventRuleBindingViews(api huma.API, a *authenticator, gw storage.Ga
 		for i, b := range bodies {
 			out.Body.Bindings = append(out.Body.Bindings, eventBindingViewRow{Binding: b, Actions: acts[i]})
 		}
-		out.Body.BindPoints = a.bindPointsFor(ctx, a.bindingGate, "product", "component")
+		out.Body.BindPoints = a.bindPointsFor(ctx, a.bindingGate, "product", "component", "transport")
 		return out, nil
 	})
 	huma.Register(api, a.gated(huma.Operation{

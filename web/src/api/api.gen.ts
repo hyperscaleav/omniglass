@@ -1463,7 +1463,7 @@ export type BindOptionsViewOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The uuids of the points of that kind the rule fits, by the fit its bind takes, and the caller may bind it at; a UI hint, the server still enforces
+     * The uuids of the points of that kind the rule fits (a transport's name), by the fit its bind takes, and the caller may bind it at; a UI hint, the server still enforces
      * @nullable
      */
   ids: string[] | null;
@@ -12079,7 +12079,7 @@ export const ListUsersKind = {
 } as const;
 
 export type GetCalcRuleBindOptionsViewParams = {
-  /** The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule */
+  /** The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule */
   point: GetCalcRuleBindOptionsViewPoint;
 };
 
@@ -12089,12 +12089,13 @@ export type GetCalcRuleBindOptionsViewPoint = typeof GetCalcRuleBindOptionsViewP
 export const GetCalcRuleBindOptionsViewPoint = {
   product: 'product',
   component: 'component',
+  transport: 'transport',
   standard: 'standard',
   system: 'system',
 } as const;
 
 export type GetEventRuleBindOptionsViewParams = {
-  /** The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule */
+  /** The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule */
   point: GetEventRuleBindOptionsViewPoint;
 };
 
@@ -12104,12 +12105,13 @@ export type GetEventRuleBindOptionsViewPoint = typeof GetEventRuleBindOptionsVie
 export const GetEventRuleBindOptionsViewPoint = {
   product: 'product',
   component: 'component',
+  transport: 'transport',
   standard: 'standard',
   system: 'system',
 } as const;
 
 export type GetSystemCalcRuleBindOptionsViewParams = {
-  /** The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule */
+  /** The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule */
   point: GetSystemCalcRuleBindOptionsViewPoint;
 };
 
@@ -12119,12 +12121,13 @@ export type GetSystemCalcRuleBindOptionsViewPoint = typeof GetSystemCalcRuleBind
 export const GetSystemCalcRuleBindOptionsViewPoint = {
   product: 'product',
   component: 'component',
+  transport: 'transport',
   standard: 'standard',
   system: 'system',
 } as const;
 
 export type GetSystemEventRuleBindOptionsViewParams = {
-  /** The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule */
+  /** The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule */
   point: GetSystemEventRuleBindOptionsViewPoint;
 };
 
@@ -12134,6 +12137,7 @@ export type GetSystemEventRuleBindOptionsViewPoint = typeof GetSystemEventRuleBi
 export const GetSystemEventRuleBindOptionsViewPoint = {
   product: 'product',
   component: 'component',
+  transport: 'transport',
   standard: 'standard',
   system: 'system',
 } as const;

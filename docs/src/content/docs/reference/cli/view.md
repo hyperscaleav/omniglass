@@ -31,7 +31,7 @@ The points of one kind (the point query) a bind of the rule is offered at: those
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule |
+| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule |
 
 Example:
 
@@ -129,7 +129,7 @@ The points of one kind (the point query) a bind of the rule is offered at: those
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule |
+| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule |
 
 Example:
 
@@ -395,7 +395,7 @@ The points of one kind (the point query) a bind of the rule is offered at: those
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule |
+| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule |
 
 Example:
 
@@ -443,7 +443,7 @@ The points of one kind (the point query) a bind of the rule is offered at: those
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule |
+| `--point` | string | (none) | The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule |
 
 Example:
 

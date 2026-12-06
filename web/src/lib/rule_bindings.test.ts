@@ -23,8 +23,8 @@ import {
 // value came from.
 
 describe("the kinds and entities", () => {
-  it("binds component rules to products and components, system rules to standards and systems", () => {
-    expect(KINDS["component-event"].points).toEqual(["product", "component"]);
+  it("binds component rules to products and components, an event rule to a transport too, system rules to standards and systems", () => {
+    expect(KINDS["component-event"].points).toEqual(["product", "component", "transport"]);
     expect(KINDS["component-calc"].points).toEqual(["product", "component"]);
     expect(KINDS["system-event"].points).toEqual(["standard", "system"]);
     expect(KINDS["system-calc"].points).toEqual(["standard", "system"]);
@@ -35,6 +35,7 @@ describe("the kinds and entities", () => {
     expect(ENTITIES.component.kinds).toEqual(["component-event", "component-calc"]);
     expect(ENTITIES.standard.kinds).toEqual(["system-event", "system-calc"]);
     expect(ENTITIES.system.kinds).toEqual(["system-event", "system-calc"]);
+    expect(ENTITIES.transport.kinds).toEqual(["component-event"]);
   });
 
   it("overrides the same fields at both tiers of a family", () => {
@@ -189,6 +190,8 @@ describe("bindBody", () => {
   it("names the point the binding is made on, by uuid", () => {
     expect(bindBody("product", uuidFor("kestrel"))).toEqual({ product: uuidFor("kestrel") });
     expect(bindBody("component", "c-uuid")).toEqual({ component: "c-uuid" });
+    // A transport is named, not a row: the code registry the binary ships.
+    expect(bindBody("transport", "icmp")).toEqual({ transport: "icmp" });
     expect(bindBody("standard", uuidFor("meeting-room"))).toEqual({ standard: uuidFor("meeting-room") });
     expect(bindBody("system", "s-uuid", { severity: "high" })).toEqual({ system: "s-uuid", severity: "high" });
   });
@@ -220,14 +223,15 @@ describe("words", () => {
   });
 
   it("says a rule bound nowhere in its kind's points, from the entity table", () => {
-    expect(boundNowhereWords("component-event")).toBe("Bound nowhere, so it evaluates nothing. Bind it to a product to cover every component built from it, or to one component.");
+    expect(boundNowhereWords("component-event")).toBe("Bound nowhere, so it evaluates nothing. Bind it to a product to cover every component built from it, to a transport to cover every component with an endpoint on it, or to one component.");
+    expect(boundNowhereWords("component-calc")).toBe("Bound nowhere, so it evaluates nothing. Bind it to a product to cover every component built from it, or to one component.");
     expect(boundNowhereWords("system-calc")).toBe("Bound nowhere, so it evaluates nothing. Bind it to a standard to cover every system built to it, or to one system.");
   });
 
   it("words each entity's empty state and bind choice from its row", () => {
     expect(ENTITIES.product.empty("calc rule")).toBe("No calc rule is bound to this product. Bind one to evaluate it on every component built from it.");
     expect(ENTITIES.system.empty("system event rule")).toBe("No system event rule applies here. Bind one to evaluate it on this system alone.");
-    expect([ENTITIES.product.choice, ENTITIES.component.choice, ENTITIES.standard.choice, ENTITIES.system.choice]).toEqual(["A product", "One component", "A standard", "One system"]);
+    expect([ENTITIES.product.choice, ENTITIES.component.choice, ENTITIES.standard.choice, ENTITIES.system.choice, ENTITIES.transport.choice]).toEqual(["A product", "One component", "A standard", "One system", "A transport"]);
   });
 
   it("links a kind's rule to its catalog page, and a system event rule to none", () => {

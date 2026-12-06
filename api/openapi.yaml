@@ -1366,7 +1366,7 @@ components:
           readOnly: true
           type: string
         ids:
-          description: The uuids of the points of that kind the rule fits, by the fit its bind takes, and the caller may bind it at; a UI hint, the server still enforces
+          description: The uuids of the points of that kind the rule fits (a transport's name), by the fit its bind takes, and the caller may bind it at; a UI hint, the server still enforces
           items:
             type: string
           type:
@@ -33003,16 +33003,17 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+        - description: "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule"
           explode: false
           in: query
           name: point
           required: true
           schema:
-            description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+            description: "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule"
             enum:
               - product
               - component
+              - transport
               - standard
               - system
             type: string
@@ -33165,16 +33166,17 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+        - description: "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule"
           explode: false
           in: query
           name: point
           required: true
           schema:
-            description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+            description: "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule"
             enum:
               - product
               - component
+              - transport
               - standard
               - system
             type: string
@@ -33447,16 +33449,17 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+        - description: "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule"
           explode: false
           in: query
           name: point
           required: true
           schema:
-            description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+            description: "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule"
             enum:
               - product
               - component
+              - transport
               - standard
               - system
             type: string
@@ -33528,16 +33531,17 @@ paths:
           schema:
             description: The rule's name
             type: string
-        - description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+        - description: "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule"
           explode: false
           in: query
           name: point
           required: true
           schema:
-            description: "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule"
+            description: "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule"
             enum:
               - product
               - component
+              - transport
               - standard
               - system
             type: string

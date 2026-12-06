@@ -13352,7 +13352,7 @@ func generatedCommands() []*cobra.Command {
 								return runAPICommand(cmd, "GET", path, nil)
 							},
 						}
-						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule")
+						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule")
 						_ = cmd.MarkFlagRequired("point")
 						return cmd
 					}()
@@ -13480,7 +13480,7 @@ func generatedCommands() []*cobra.Command {
 								return runAPICommand(cmd, "GET", path, nil)
 							},
 						}
-						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule")
+						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule")
 						_ = cmd.MarkFlagRequired("point")
 						return cmd
 					}()
@@ -13830,7 +13830,7 @@ func generatedCommands() []*cobra.Command {
 								return runAPICommand(cmd, "GET", path, nil)
 							},
 						}
-						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule")
+						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule")
 						_ = cmd.MarkFlagRequired("point")
 						return cmd
 					}()
@@ -13903,7 +13903,7 @@ func generatedCommands() []*cobra.Command {
 								return runAPICommand(cmd, "GET", path, nil)
 							},
 						}
-						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule, standard or system for a system rule")
+						cmd.Flags().StringVar(&qPoint, "point", "", "The point kind a bind is offered at: product or component for a component rule (or transport, for a component event rule), standard or system for a system rule")
 						_ = cmd.MarkFlagRequired("point")
 						return cmd
 					}()

@@ -7,6 +7,7 @@ import RuleBindings from "./RuleBindings";
 import { ME_KEY, type Me } from "../lib/auth";
 import { PRODUCTS_KEY } from "../lib/products";
 import { COMPONENTS_KEY } from "../lib/components";
+import { TRANSPORTS_KEY } from "../lib/endpoints";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { pickInPicker } from "./ui/Picker.testkit";
@@ -43,7 +44,7 @@ function stub() {
 
 // offered is the bind-options view's answer per point: the points the rule
 // fits, by its bind's own fit, that the caller may bind at.
-function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind; bindPoints?: string[]; offered?: { product: string[]; component: string[] } } = {}) {
+function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind; bindPoints?: string[]; offered?: { product: string[]; component: string[]; transport?: string[] } } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...ME_KEY], opts.me ?? owner);
   const kind = opts.kind ?? "component-event";
@@ -51,6 +52,11 @@ function mount(opts: { me?: Me; bindings?: RuleBinding[]; kind?: RuleKind; bindP
   const offered = opts.offered ?? { product: [uuidFor("kestrel"), uuidFor("kestrel-local")], component: [uuidFor("display-1")] };
   qc.setQueryData([...bindOptionsKey(kind, RULE, "product")], offered.product);
   qc.setQueryData([...bindOptionsKey(kind, RULE, "component")], offered.component);
+  qc.setQueryData([...bindOptionsKey(kind, RULE, "transport")], offered.transport ?? ["icmp"]);
+  qc.setQueryData([...TRANSPORTS_KEY], [
+    { name: "icmp", description: "ICMP echo / ping reachability and RTT.", held: false, built: true },
+    { name: "tcp", description: "Raw TCP.", held: true, built: true },
+  ]);
   qc.setQueryData([...PRODUCTS_KEY], [
     { id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true },
     { id: uuidFor("kestrel-local"), namespace: "local", name: "kestrel", label: "Kestrel VRoom (ours)", official: false },
@@ -94,7 +100,7 @@ describe("a rule's bindings (#3257)", () => {
     stub();
     mount({ bindings: [] });
     const empty = screen.getByTestId("bindings-empty");
-    expect(empty).toHaveTextContent("Bound nowhere, so it evaluates nothing. Bind it to a product to cover every component built from it, or to one component.");
+    expect(empty).toHaveTextContent("Bound nowhere, so it evaluates nothing. Bind it to a product to cover every component built from it, to a transport to cover every component with an endpoint on it, or to one component.");
     expect(within(empty).getByRole("button", { name: "Bind" })).toBeInTheDocument();
   });
 
@@ -113,6 +119,26 @@ describe("a rule's bindings (#3257)", () => {
     await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
     // By uuid: the builtin kestrel, never the local row of the same name.
     expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/local/too-hot/bindings", body: { product: uuidFor("kestrel") } });
+  });
+
+  // A transport is a point like the others (#3224): offered where the view
+  // says the rule fits (its probe lands the key) and the caller may bind,
+  // and bound by its name.
+  it("binds the rule to a transport the view offers", async () => {
+    stub();
+    mount({ bindPoints: ["product", "component", "transport"] });
+    fireEvent.click(screen.getByRole("button", { name: "Bind" }));
+    fireEvent.click(screen.getByRole("radio", { name: "A transport" }));
+    const input = screen.getByLabelText("Bind to transport");
+    input.focus();
+    fireEvent.input(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    const list = await screen.findByRole("listbox");
+    expect(within(list).queryByText("tcp")).toBeNull();
+    await pickInPicker(screen.getByLabelText("Bind to transport"), "icmp");
+    fireEvent.click(within(screen.getByTestId("bind-form")).getByRole("button", { name: "Bind" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
+    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/local/too-hot/bindings", body: { transport: "icmp" } });
   });
 
   it("unbinds once confirmed", async () => {
