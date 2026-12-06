@@ -190,3 +190,94 @@ func TestCreatingASystemFromAStandardNeverDeadlocksABindingWrite(t *testing.T) {
 		t.Fatalf("the database counted %d deadlocks", n)
 	}
 }
+
+// A variable write and a move re-evaluate in a sample write's order: the
+// event rule rows, then the system and calc marks, then the series and health
+// locks a prime takes. A writer holding a calc mark of a component while it
+// waits on the component's health lock (a sample write's marks, then its
+// health) is waited for at the mark, before the re-evaluation takes the
+// health lock, so the two never close a cycle (#3333: the prime came first).
+func TestAReEvaluationTakesItsMarksBeforeItsPrime(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		write func(r *varRig) error
+	}{
+		{"a variable write", func(r *varRig) error {
+			_, err := r.variable("location", "west", "max-rtt", "float", "50")
+			return err
+		}},
+		{"a move", func(r *varRig) error {
+			return r.f.gw.AddMember(r.ctx, "", "hq-huddle", "w-1", r.f.all, r.f.all, r.f.all, r.f.all)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newVarRig(t)
+			if _, err := r.f.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "rtt-margin", DataType: "float"}); err != nil {
+				t.Fatal(err)
+			}
+			calc, err := r.f.gw.CreateCalcRule(r.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "rtt-margin", OwnerKind: rules.OwnerComponent,
+				Inputs: []rules.CalcInput{{Alias: "r", Key: "icmp-rtt-avg"}}, Reduce: rules.CalcReduce{Expr: `avg(r) - var["max-rtt"]`},
+				OutputKey: "rtt-margin", VariableRead: r.f.all}, r.f.all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.f.gw.CreateCalcRuleBinding(r.ctx, "", "component", "rtt-margin",
+				storage.CalcRuleBindingSpec{CalcRulePoint: storage.CalcRulePoint{Product: r.p.Name}}, r.f.all, r.f.all, r.f.all); err != nil {
+				t.Fatal(err)
+			}
+			r.rtt("w-1", 80)
+			w1, err := r.f.gw.GetComponent(r.ctx, "w-1", r.f.all)
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn, err := pgx.Connect(r.ctx, r.f.dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close(r.ctx)
+			deadlocks := func() int64 {
+				var n int64
+				if err := r.f.conn.QueryRow(r.ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			before := deadlocks()
+			sample, err := conn.Begin(r.ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = sample.Rollback(r.ctx) }()
+			if _, err := sample.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id)
+				values ($1::uuid, $2::uuid)
+				on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at`,
+				calc.ID, w1.ID); err != nil {
+				t.Fatal(err)
+			}
+			waitFor := lockWaiters(t, r.ctx, r.f.dsn)
+			wrote := make(chan error, 1)
+			go func() { wrote <- c.write(r) }()
+			waitFor(1, c.name)
+			_, serr := sample.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportHealthLockKey("component", w1.ID))
+			if serr == nil {
+				serr = sample.Commit(r.ctx)
+			}
+			select {
+			case err := <-wrote:
+				if err != nil {
+					t.Fatalf("%s failed: %v", c.name, err)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatalf("%s never finished", c.name)
+			}
+			if serr != nil {
+				t.Fatalf("the sample write failed: %v", serr)
+			}
+			if n := deadlocks() - before; n != 0 {
+				t.Fatalf("the database counted %d deadlocks", n)
+			}
+		})
+	}
+}

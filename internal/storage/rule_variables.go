@@ -44,10 +44,10 @@ import (
 // Locks. A variable name has a lock of its own (variableNameLockKey), the
 // outermost of every path here: a variable write takes it first, then its
 // owner's row FOR KEY SHARE, then its own row, then the event rule rows
-// reading it FOR UPDATE in id order (enabled or not), then the series and
-// health locks a prime takes, then the system due marks and the calc marks
+// reading it FOR UPDATE in id order (enabled or not), then the system due
+// marks and the calc marks, then the series and health locks a prime takes
 // last (the order a sample write takes them in, newRuleEvaluator,
-// evaluateSystemRules and calc_eval.go). An
+// evaluateSystemRules and calc_eval.go; #3333). An
 // owner's delete takes the names of its variables first, then its row, then
 // (by the cascade) the variables: the same order. A rule or binding write
 // whose criteria read a name takes its lock before any row or rule lock of
@@ -411,14 +411,13 @@ func (p *PG) variableWritten(ctx context.Context, tx pgx.Tx, w variableWrite) er
 		}
 		return scanNames(rows, "components under a variable")
 	}
-	if err := p.reprimeReaders(ctx, tx, w.name, under); err != nil {
-		return err
-	}
-	if err := p.markVariableSystemsDue(ctx, tx, w.name, w.ownerKind, owner); err != nil {
-		return err
-	}
 	o := []any{nullIfEmpty(owner)}
-	return markCalcVariableReaders(ctx, tx, w.name, componentsUnderSQL(w.ownerKind), o, systemsUnderSQL(w.ownerKind), o)
+	return p.reprimeReaders(ctx, tx, w.name, under, func() error {
+		if err := p.markVariableSystemsDue(ctx, tx, w.name, w.ownerKind, owner); err != nil {
+			return err
+		}
+		return markCalcVariableReaders(ctx, tx, w.name, componentsUnderSQL(w.ownerKind), o, systemsUnderSQL(w.ownerKind), o)
+	})
 }
 
 // markCalcVariableReaders marks, durably in the write's transaction, every
@@ -495,8 +494,11 @@ func systemsUnderSQL(kind string) string {
 // whose enable is in flight is waited for and judged once it lands), as a
 // rule write takes its row: a batch judging by one finishes first (and is
 // primed after) or waits and judges by the new value. The components are read
-// after the locks.
-func (p *PG) reprimeReaders(ctx context.Context, tx pgx.Tx, name string, comps func(ruleID string) ([]string, error)) error {
+// after the locks. marks, run once the rule rows are held and before any
+// prime, takes the caller's system due marks and calc marks: a sample write's
+// order (the rule rows, the marks, then the series and health locks a prime
+// takes), so the two never cross (#3333).
+func (p *PG) reprimeReaders(ctx context.Context, tx pgx.Tx, name string, comps func(ruleID string) ([]string, error), marks func() error) error {
 	rows, err := tx.Query(ctx, `select `+eventRuleCols+` from component_event_rule
 		where id in (select rule_id from component_event_rule_variable_read where $1 = '' or variable_name = $1)
 		order by id for update`, name)
@@ -506,6 +508,9 @@ func (p *PG) reprimeReaders(ctx context.Context, tx pgx.Tx, name string, comps f
 	rs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (EventRule, error) { return scanEventRule(row) })
 	if err != nil {
 		return fmt.Errorf("storage: rules reading variable %s: %w", name, err)
+	}
+	if err := marks(); err != nil {
+		return err
 	}
 	var now time.Time
 	m := newRuleMatcher(p, nil)
@@ -721,38 +726,40 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 		return err
 	}
 	// The event rule rows first (FOR UPDATE, in reprimeReaders), then the
-	// systems' due marks, then the calc marks: variableWritten's order, and a
-	// sample batch's (the rule FOR SHARE, then its marks), so a move never
-	// closes a cycle with either (#3329).
-	if len(movedComps) > 0 {
-		if err := p.reprimeReaders(ctx, tx, "", func(ruleID string) ([]string, error) {
-			rows, err := tx.Query(ctx, `select c.id::text from component c where c.id = any($2::uuid[]) and `+boundToRuleSQL+` order by c.id`,
-				ruleID, movedComps)
+	// systems' due marks and the calc marks, then the primes' series and
+	// health locks: variableWritten's order, and a sample batch's (the rule
+	// FOR SHARE, then its marks, then its health), so a move never closes a
+	// cycle with either (#3329, #3333).
+	marks := func() error {
+		if len(movedSystems) > 0 {
+			srows, err := tx.Query(ctx, `select distinct s.id::text from system s
+				join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
+				where s.id = any($1::uuid[]) and b.rule_id in (select rule_id from system_event_rule_variable_read)
+				order by 1`, movedSystems)
 			if err != nil {
-				return nil, fmt.Errorf("storage: moved components a rule is bound on: %w", err)
+				return fmt.Errorf("storage: moved systems reading variables: %w", err)
 			}
-			return scanNames(rows, "moved components")
-		}); err != nil {
-			return err
+			ids, err := scanNames(srows, "moved systems reading variables")
+			if err != nil {
+				return err
+			}
+			if err := p.markStandardRulesDue(ctx, tx, ids...); err != nil {
+				return err
+			}
 		}
+		return markCalcVariableReaders(ctx, tx, "", `c.id = any($2::uuid[])`, []any{movedComps}, `s.id = any($2::uuid[])`, []any{movedSystems})
 	}
-	if len(movedSystems) > 0 {
-		srows, err := tx.Query(ctx, `select distinct s.id::text from system s
-			join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
-			where s.id = any($1::uuid[]) and b.rule_id in (select rule_id from system_event_rule_variable_read)
-			order by 1`, movedSystems)
-		if err != nil {
-			return fmt.Errorf("storage: moved systems reading variables: %w", err)
-		}
-		ids, err := scanNames(srows, "moved systems reading variables")
-		if err != nil {
-			return err
-		}
-		if err := p.markStandardRulesDue(ctx, tx, ids...); err != nil {
-			return err
-		}
+	if len(movedComps) == 0 {
+		return marks()
 	}
-	return markCalcVariableReaders(ctx, tx, "", `c.id = any($2::uuid[])`, []any{movedComps}, `s.id = any($2::uuid[])`, []any{movedSystems})
+	return p.reprimeReaders(ctx, tx, "", func(ruleID string) ([]string, error) {
+		rows, err := tx.Query(ctx, `select c.id::text from component c where c.id = any($2::uuid[]) and `+boundToRuleSQL+` order by c.id`,
+			ruleID, movedComps)
+		if err != nil {
+			return nil, fmt.Errorf("storage: moved components a rule is bound on: %w", err)
+		}
+		return scanNames(rows, "moved components")
+	}, marks)
 }
 
 // ownOverrideVariables is the variables a system binding's own overriding
