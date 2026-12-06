@@ -1234,6 +1234,10 @@ type Gateway interface {
 	CreateSystemEventRule(ctx context.Context, actorID string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)
 	UpdateSystemEventRule(ctx context.Context, actorID, ref string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)
 	DeleteSystemEventRule(ctx context.Context, actorID, ref string, action scope.Set) error
+	// RenameSystemEventRule moves a rule's name; SystemEventRuleState reads
+	// what it holds on the systems visible admits (#3333).
+	RenameSystemEventRule(ctx context.Context, actorID, ref, newName string, action scope.Set) (*SystemEventRule, error)
+	SystemEventRuleState(ctx context.Context, ref string, visible, compRead scope.Set) (*SystemEventRuleLive, error)
 	PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePreviewSpec, read, compRead, varRead scope.Set) (*SystemEventRulePreviewSet, error)
 	// System event rule bindings: read and action are the caller's system
 	// scopes, compRead its component read (an overriding criteria on a

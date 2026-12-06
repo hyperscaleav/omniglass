@@ -82,7 +82,7 @@ Override a system event rule where it is bound
 omniglass system-event-rule binding update <name> <binding> [flags]
 ```
 
-Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the members it reads, else a 403: on a system binding every member filling a slot it reads, on a standard binding an all-scope grant.
+Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Every system the binding reaches is evaluated again in place, as the rule's own edit is: where an override disables the rule, what it held there ends (each firing with its clear event, each alarm with reason rule); otherwise a firing whose condition still holds keeps its open alarm, one that no longer holds clears as resolved, and a severity turned off or on carries to the firings without an event. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the members it reads, else a 403: on a system binding every member filling a slot it reads, on a standard binding an all-scope grant.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -205,6 +205,46 @@ Example:
 omniglass system-event-rule preview
 ```
 
+### `omniglass system-event-rule rename`
+
+Rename a system event rule
+
+```
+omniglass system-event-rule rename <name> [flags]
+```
+
+Moves an operator rule's name, the address an operator types, as every rule kind's rename does. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (its bindings, firings, streaks and alarms), and another rule's explains, which names rules by name, follows the new one. Not an edit of what the rule evaluates: no version bump, streaks keep running and firings and alarms stay. An event keeps the name it was written under; the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--name` | string | (none) | The rule's new name, unique among system event rules (lowercase letters, digits, hyphens) |
+
+Example:
+
+```sh
+omniglass system-event-rule rename <name> --name name
+```
+
+### `omniglass system-event-rule state`
+
+Commands for the state resource
+
+#### `omniglass system-event-rule state list`
+
+Get a system event rule's live state
+
+```
+omniglass system-event-rule state list <name>
+```
+
+What a rule holds right now, as every rule kind's state answers it: its firings (one per system and fill, whether or not it opens an alarm), the alarms it raised that are still open, and its streaks waiting out a sustain, each on a system with the fill's members by slot. Only those on systems the caller's system:read admits are listed, and a member outside component:read is listed by its slot alone (members_hidden counts them). Gated by rule:read.
+
+Example:
+
+```sh
+omniglass system-event-rule state list no-picture-main-display
+```
+
 ### `omniglass system-event-rule update`
 
 Update a system event rule
@@ -213,7 +253,7 @@ Update a system event rule
 omniglass system-event-rule update <name> [flags]
 ```
 
-Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. A changed criteria, severity or sustain ends what the rule holds (its firings, each with its clear event, and its open alarms, reason rule) and evaluates every system it reaches again; disabling it ends them too. A changed criteria also takes component:read on an all-scope grant (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+Changes the fields the body carries. A changed criteria is held to every binding of the rule: a standard it is bound to (or a bound system's standard) that does not declare a slot the criteria read, or a binding whose overriding criteria no longer compile beside it, refuses the edit with a 422 naming the binding when the caller reads the system it is on (a standard's to any rule editor), and no binding otherwise. Every system the rule reaches or holds anything on is evaluated again in place, as a component event rule's edit is: a firing whose condition still holds under the edit keeps its open alarm, one that no longer holds clears as resolved on the next evaluation, a severity turned off resolves the open alarms and keeps the firings, one turned on opens an alarm for each firing (neither writes an event), and a change from one level to another leaves an open alarm at the level it was raised at. Disabling it ends what it holds (its firings, each with its clear event, and its open alarms, reason rule). A changed criteria also takes component:read on an all-scope grant (else a 403), as on create. An official rule is read-only (409). Audited. Gated by rule:update, with an all-scope grant.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|

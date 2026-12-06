@@ -8798,6 +8798,12 @@
       "nullable": true,
       "fk": true,
       "fk_target": "event_type.id"
+     },
+     {
+      "name": "version",
+      "type": "integer",
+      "nullable": false,
+      "default": "1"
      }
     ],
     "checks": [

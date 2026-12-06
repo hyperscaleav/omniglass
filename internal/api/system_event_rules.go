@@ -28,31 +28,33 @@ type systemEventRuleReadBody struct {
 }
 
 type systemEventRuleBody struct {
-	ID             string                    `json:"id" doc:"The rule's uuid, the stable form of name"`
-	Name           string                    `json:"name" doc:"The rule's name, unique in its namespace"`
-	Namespace      string                    `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /system-event-rules/{namespace}/{name}"`
-	Official       bool                      `json:"official" doc:"Shipped with the platform: read-only, overridden per binding"`
-	Label          string                    `json:"label,omitempty"`
-	Description    string                    `json:"description,omitempty"`
-	FireCriteria   criteriaBody              `json:"fire_criteria" doc:"When the rule fires, {expr}: an expression over a standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"`
-	ClearCriteria  *criteriaBody             `json:"clear_criteria,omitempty" doc:"When a firing rule clears, {expr}; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls"`
-	FireSustain    string                    `json:"fire_sustain" doc:"How long fire must hold before the rule fires, a Go duration (0s fires at once)"`
-	ClearSustain   string                    `json:"clear_sustain" doc:"How long clear must hold before the rule clears, a Go duration"`
-	Severity       string                    `json:"severity,omitempty" doc:"The severity level the system's alarm opens at while the rule is fired, by name; absent, the rule writes its events alone and opens no alarm"`
-	FireEventType  string                    `json:"fire_event_type" doc:"The event type the rule writes on the system when it fires, by name"`
-	ClearEventType string                    `json:"clear_event_type,omitempty" doc:"The event type the rule writes on the system when it clears, by name; absent, it writes none"`
-	Message        string                    `json:"message,omitempty" doc:"The message its events and alarm carry; the rule's label or name when empty"`
-	Enabled        bool                      `json:"enabled" doc:"The rule's global switch: off, it evaluates nowhere, whatever its bindings say"`
-	Explains       []string                  `json:"explains" doc:"The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"`
-	Slots          []string                  `json:"slots" doc:"The slots its criteria read: a standard it binds to must declare every one"`
-	Reads          []systemEventRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"`
-	Variables      []string                  `json:"variables" doc:"The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the system evaluated; a write of one evaluates again the systems under it"`
-	CriteriaError  *criteriaErrorBody        `json:"criteria_error,omitempty" required:"false" doc:"Why the rule's criteria no longer compile against the catalog (a key retired), with the criteria, line and column; absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted"`
-	Firing         int                       `json:"firing" doc:"How many firings the rule holds right now, one per system and fill, whether or not it opens an alarm, on the systems the caller's system:read admits"`
-	OpenAlarms     int                       `json:"open_alarms" doc:"How many system alarms the rule opened are still open right now, on the systems the caller's system:read admits"`
-	PendingStreaks int                       `json:"pending_streaks" doc:"How many of the rule's streaks are waiting out a sustain right now, on the systems the caller's system:read admits"`
-	CreatedAt      time.Time                 `json:"created_at"`
-	UpdatedAt      time.Time                 `json:"updated_at"`
+	ID               string                    `json:"id" doc:"The rule's uuid, the stable form of name"`
+	Name             string                    `json:"name" doc:"The rule's name, unique in its namespace"`
+	Namespace        string                    `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /system-event-rules/{namespace}/{name}"`
+	Official         bool                      `json:"official" doc:"Shipped with the platform: read-only, overridden per binding"`
+	Label            string                    `json:"label,omitempty"`
+	Description      string                    `json:"description,omitempty"`
+	FireCriteria     criteriaBody              `json:"fire_criteria" doc:"When the rule fires, {expr}: an expression over a standard's slots, reading slot.<name>[\"<key>\"] (a member's current value, by the property's exact name), slot.<name>[\"<key>\"][<instance>] (one instance of it), and slot.<name>.expected_input, .route_instance and .member"`
+	ClearCriteria    *criteriaBody             `json:"clear_criteria,omitempty" doc:"When a firing rule clears, {expr}; absent clears on the negation of fire. A rule that gates on what the room's schedule moves (power, occupancy) clears on the fault's own reading, so it holds when the gate falls"`
+	FireSustain      string                    `json:"fire_sustain" doc:"How long fire must hold before the rule fires, a Go duration (0s fires at once)"`
+	ClearSustain     string                    `json:"clear_sustain" doc:"How long clear must hold before the rule clears, a Go duration"`
+	Severity         string                    `json:"severity,omitempty" doc:"The severity level the system's alarm opens at while the rule is fired, by name; absent, the rule writes its events alone and opens no alarm"`
+	FireEventType    string                    `json:"fire_event_type" doc:"The event type the rule writes on the system when it fires, by name"`
+	ClearEventType   string                    `json:"clear_event_type,omitempty" doc:"The event type the rule writes on the system when it clears, by name; absent, it writes none"`
+	Message          string                    `json:"message,omitempty" doc:"The message its events and alarm carry; the rule's label or name when empty"`
+	Enabled          bool                      `json:"enabled" doc:"The rule's global switch: off, it evaluates nowhere, whatever its bindings say"`
+	Explains         []string                  `json:"explains" doc:"The rules whose alarms this rule's alarm explains on a slot and member both name: a routing mismatch explains the no-picture it causes, so the no-picture alarm is its consequence, its notifications suppressed while it is one"`
+	Slots            []string                  `json:"slots" doc:"The slots its criteria read: a standard it binds to must declare every one"`
+	Reads            []systemEventRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"`
+	Variables        []string                  `json:"variables" doc:"The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the system evaluated; a write of one evaluates again the systems under it"`
+	CriteriaError    *criteriaErrorBody        `json:"criteria_error,omitempty" required:"false" doc:"Why the rule's criteria no longer compile against the catalog (a key retired), with the criteria, line and column; absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted"`
+	CriteriaWarnings []criteriaErrorBody       `json:"criteria_warnings,omitempty" required:"false" doc:"The warnings the stored criteria compile with (a likely mistake, such as == against a decimal), each with its code; notes only, never a fault: the rule evaluates all the same"`
+	Version          int                       `json:"version" doc:"Bumps on every update that changes the rule; a rename is not one"`
+	Firing           int                       `json:"firing" doc:"How many firings the rule holds right now, one per system and fill, whether or not it opens an alarm, on the systems the caller's system:read admits"`
+	OpenAlarms       int                       `json:"open_alarms" doc:"How many system alarms the rule opened are still open right now, on the systems the caller's system:read admits"`
+	PendingStreaks   int                       `json:"pending_streaks" doc:"How many of the rule's streaks are waiting out a sustain right now, on the systems the caller's system:read admits"`
+	CreatedAt        time.Time                 `json:"created_at"`
+	UpdatedAt        time.Time                 `json:"updated_at"`
 }
 
 func readBodies(rs []rules.SlotRead) []systemEventRuleReadBody {
@@ -68,7 +70,7 @@ func toSystemEventRuleBody(r *storage.SystemEventRule) systemEventRuleBody {
 		FireCriteria: criteriaBody{Expr: r.FireCriteria}, ClearCriteria: exprBody(nonEmpty(r.ClearCriteria)), FireSustain: r.FireSustain.String(),
 		ClearSustain: r.ClearSustain.String(), Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType,
 		Message: r.Message, Enabled: r.Enabled, Explains: orEmpty(r.Explains), Slots: orEmpty(r.Slots), Reads: readBodies(r.Reads), Variables: orEmpty(r.Variables),
-		CriteriaError: toCriteriaErrorBody(r.CriteriaError), Firing: r.Firing, OpenAlarms: r.OpenAlarms, PendingStreaks: r.PendingStreaks,
+		CriteriaError: toCriteriaErrorBody(r.CriteriaError), CriteriaWarnings: toCriteriaWarnings(r.CriteriaWarnings), Version: r.Version, Firing: r.Firing, OpenAlarms: r.OpenAlarms, PendingStreaks: r.PendingStreaks,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
@@ -140,6 +142,65 @@ type listSystemEventRulesOutput struct {
 	Body struct {
 		SystemEventRules []systemEventRuleBody `json:"system_event_rules"`
 	}
+}
+
+// renameSystemEventRuleInput is the :rename body, its name rule in the
+// contract as every rule kind's rename has it.
+type renameSystemEventRuleInput struct {
+	Name string `path:"name" doc:"The rule's current name"`
+	Body struct {
+		Name string `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The rule's new name, unique among system event rules (lowercase letters, digits, hyphens)"`
+	}
+}
+
+type systemRuleMemberBody struct {
+	Slot        string `json:"slot" doc:"A slot the rule reads"`
+	Component   string `json:"component,omitempty" doc:"The slot's member in the fill, by name; absent when the caller may not read it"`
+	ComponentID string `json:"component_id,omitempty" doc:"The member's uuid; absent when the caller may not read it"`
+}
+
+type systemRuleFiringBody struct {
+	System        string                 `json:"system" doc:"The system, by name"`
+	SystemID      string                 `json:"system_id" doc:"The system's uuid"`
+	Members       []systemRuleMemberBody `json:"members" doc:"The fill: each read slot's member"`
+	MembersHidden int                    `json:"members_hidden" doc:"How many of the fill's members the caller may not read, listed by slot alone"`
+	Since         time.Time              `json:"since" doc:"When the rule fired there"`
+}
+
+type systemRuleOpenAlarmBody struct {
+	AlarmID       string                 `json:"alarm_id"`
+	System        string                 `json:"system" doc:"The system, by name"`
+	SystemID      string                 `json:"system_id" doc:"The system's uuid"`
+	Members       []systemRuleMemberBody `json:"members" doc:"The fill the alarm is about: each read slot's member"`
+	MembersHidden int                    `json:"members_hidden" doc:"How many of the fill's members the caller may not read"`
+	Severity      string                 `json:"severity"`
+	RaisedAt      time.Time              `json:"raised_at"`
+}
+
+type systemRuleStreakBody struct {
+	System        string                 `json:"system" doc:"The system, by name"`
+	SystemID      string                 `json:"system_id" doc:"The system's uuid"`
+	Members       []systemRuleMemberBody `json:"members" doc:"The fill: each read slot's member"`
+	MembersHidden int                    `json:"members_hidden" doc:"How many of the fill's members the caller may not read"`
+	Pending       string                 `json:"pending" enum:"fire,clear" doc:"The action the fill's readings point at, waiting out its sustain"`
+	Since         time.Time              `json:"since" doc:"When the streak began"`
+}
+
+type systemEventRuleStateOutput struct {
+	Body struct {
+		Firings       []systemRuleFiringBody    `json:"firings" doc:"The rule's firings, one per system and fill, with or without an alarm"`
+		Open          []systemRuleOpenAlarmBody `json:"open" doc:"The alarms the rule raised that are still open"`
+		Pending       []systemRuleStreakBody    `json:"pending" doc:"The rule's streaks waiting out a sustain"`
+		CriteriaError *criteriaErrorBody        `json:"criteria_error,omitempty" required:"false" doc:"Why the rule's stored criteria do not compile; absent when they compile. While present the rule evaluates nothing"`
+	}
+}
+
+func toSystemRuleMembers(ms []storage.SystemRuleMember) []systemRuleMemberBody {
+	out := make([]systemRuleMemberBody, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, systemRuleMemberBody{Slot: m.Slot, Component: m.ComponentName, ComponentID: m.ComponentID})
+	}
+	return out
 }
 
 type previewSystemEventRuleInput struct {
@@ -284,6 +345,55 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 			return nil, mapSystemEventRuleErr(err)
 		}
 		return &systemEventRuleOutput{Body: toSystemEventRuleBody(r)}, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "rename-system-event-rule",
+		Method:      http.MethodPost,
+		Path:        "/system-event-rules/{namespace}/{name}:rename",
+		Summary:     "Rename a system event rule",
+		Description: "Moves an operator rule's name, the address an operator types, as every rule kind's rename does. A separate act from an update, because it breaks bookmarks and integration config outside this system; inside it nothing breaks, since every reference holds the rule's uuid (its bindings, firings, streaks and alarms), and another rule's explains, which names rules by name, follows the new one. Not an edit of what the rule evaluates: no version bump, streaks keep running and firings and alarms stay. An event keeps the name it was written under; the rule's next events carry the new one. An official rule keeps its name (409), a taken name is a 409, an illegal or uuid-shaped one a 422. Returns the rule with its uuid. Audited. Gated by rule:update, with an all-scope grant.",
+	}, "rule", "update"), func(ctx context.Context, in *renameSystemEventRuleInput) (*systemEventRuleOutput, error) {
+		r, err := gw.RenameSystemEventRule(ctx, actorID(ctx), in.Name, in.Body.Name, a.scopeFor(ctx, "rule", "update"))
+		if err != nil {
+			return nil, mapSystemEventRuleErr(err)
+		}
+		if err := gw.CountSystemEventRuleState(ctx, r, a.scopeFor(ctx, "system", "read")); err != nil {
+			return nil, err
+		}
+		return &systemEventRuleOutput{Body: toSystemEventRuleBody(r)}, nil
+	})
+
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "get-system-event-rule-state",
+		Extensions:  mcpExposed(),
+		Method:      http.MethodGet,
+		Path:        "/system-event-rules/{namespace}/{name}/state",
+		Summary:     "Get a system event rule's live state",
+		Description: "What a rule holds right now, as every rule kind's state answers it: its firings (one per system and fill, whether or not it opens an alarm), the alarms it raised that are still open, and its streaks waiting out a sustain, each on a system with the fill's members by slot. Only those on systems the caller's system:read admits are listed, and a member outside component:read is listed by its slot alone (members_hidden counts them). Gated by rule:read.",
+	}, "rule", "read"), func(ctx context.Context, in *systemEventRuleNameInput) (*systemEventRuleStateOutput, error) {
+		st, err := gw.SystemEventRuleState(ctx, in.Name, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"))
+		if err != nil {
+			return nil, mapSystemEventRuleErr(err)
+		}
+		out := &systemEventRuleStateOutput{}
+		out.Body.CriteriaError = toCriteriaErrorBody(st.CriteriaError)
+		out.Body.Firings = make([]systemRuleFiringBody, 0, len(st.Firings))
+		for _, k := range st.Firings {
+			out.Body.Firings = append(out.Body.Firings, systemRuleFiringBody{System: k.SystemName, SystemID: k.SystemID,
+				Members: toSystemRuleMembers(k.Members), MembersHidden: k.MembersHidden, Since: k.Since})
+		}
+		out.Body.Open = make([]systemRuleOpenAlarmBody, 0, len(st.Open))
+		for _, o := range st.Open {
+			out.Body.Open = append(out.Body.Open, systemRuleOpenAlarmBody{AlarmID: o.AlarmID, System: o.SystemName, SystemID: o.SystemID,
+				Members: toSystemRuleMembers(o.Members), MembersHidden: o.MembersHidden, Severity: o.Severity, RaisedAt: o.RaisedAt})
+		}
+		out.Body.Pending = make([]systemRuleStreakBody, 0, len(st.Pending))
+		for _, k := range st.Pending {
+			out.Body.Pending = append(out.Body.Pending, systemRuleStreakBody{System: k.SystemName, SystemID: k.SystemID,
+				Members: toSystemRuleMembers(k.Members), MembersHidden: k.MembersHidden, Pending: k.Pending, Since: k.Since})
+		}
+		return out, nil
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{

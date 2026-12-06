@@ -62,8 +62,15 @@ type SystemEventRule struct {
 	// component event rule's (#3329); nil when they do. While set the rule
 	// evaluates nothing; it can still be disabled or deleted.
 	CriteriaError *CriteriaFault
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	// CriteriaWarnings are the warnings the stored criteria compile with (a
+	// likely mistake, such as == against a decimal), as a component event
+	// rule's (#3333); notes only, never a fault.
+	CriteriaWarnings []CriteriaFault
+	// Version bumps on every update that changes the rule; a rename is not
+	// one (#3333).
+	Version   int
+	CreatedAt time.Time
+	UpdatedAt time.Time
 	// The rule's live state as counts, read beside it as a component event
 	// rule's are (#3329, one model), never authored: its firings (one per
 	// system and fill, a firing or an open alarm it raised), the system
@@ -149,7 +156,7 @@ const systemEventRuleCols = `r.id::text, r.namespace, r.name, coalesce(r.label, 
 	r.message, r.enabled, r.official, r.explains,
 	coalesce((select array_agg(x.slot_name || '/' || x.key order by x.slot_name, x.key) from system_event_rule_read x
 		where x.rule_id = r.id and x.binding_id is null), '{}'),
-	r.created_at, r.updated_at`
+	r.version, r.created_at, r.updated_at`
 
 func scanSystemEventRule(row pgx.Row) (*SystemEventRule, error) {
 	var r SystemEventRule
@@ -157,7 +164,7 @@ func scanSystemEventRule(row pgx.Row) (*SystemEventRule, error) {
 	var reads []string
 	if err := row.Scan(&r.ID, &r.Namespace, &r.Name, &r.Label, &r.Description, &r.FireCriteria, &r.ClearCriteria, &fire, &clear,
 		&r.Severity, &r.FireEventType, &r.ClearEventType, &r.fireTypeID, &r.clearTypeID, &r.Message, &r.Enabled, &r.Official,
-		&r.Explains, &reads, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		&r.Explains, &reads, &r.Version, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return nil, err
 	}
 	r.FireSustain, r.ClearSustain = time.Duration(fire)*time.Microsecond, time.Duration(clear)*time.Microsecond
@@ -268,7 +275,8 @@ func getSystemEventRule(ctx context.Context, q querier, ref string, forUpdate bo
 }
 
 // markSystemRuleCompileErrors compiles each rule alone, as at save, and
-// records why one no longer compiles: one catalog read for the lot.
+// records why one no longer compiles, or the warnings it compiles with: one
+// catalog read for the lot.
 func markSystemRuleCompileErrors(ctx context.Context, q querier, rs []SystemEventRule) error {
 	if len(rs) == 0 {
 		return nil
@@ -279,8 +287,13 @@ func markSystemRuleCompileErrors(ctx context.Context, q querier, rs []SystemEven
 	}
 	for i := range rs {
 		spec.Slots = rs[i].Slots
-		if _, err := rules.CompileStandard(spec, rs[i].FireCriteria, rs[i].ClearCriteria); err != nil {
+		j, err := rules.CompileStandard(spec, rs[i].FireCriteria, rs[i].ClearCriteria)
+		if err != nil {
 			rs[i].CriteriaError = criteriaFault(err)
+			continue
+		}
+		for _, w := range j.Warnings() {
+			rs[i].CriteriaWarnings = append(rs[i].CriteriaWarnings, CriteriaFault{Field: w.Field, Line: w.Line, Column: w.Column, Message: w.Message, Code: w.Code})
 		}
 	}
 	return nil
@@ -759,7 +772,11 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 				clear_criteria = nullif($5, ''), fire_sustain = make_interval(secs => $6::float8 / 1000000),
 				clear_sustain = make_interval(secs => $7::float8 / 1000000), severity = nullif($8, ''),
 				fire_event_type_id = $9::uuid, clear_event_type_id = nullif($10, '')::uuid,
-				message = $11, enabled = $12, explains = $13, updated_at = clock_timestamp()
+				message = $11, enabled = $12, explains = $13, updated_at = clock_timestamp(),
+				version = version + case when (label, description, fire_criteria, clear_criteria, fire_sustain, clear_sustain, severity,
+					fire_event_type_id, clear_event_type_id, message, enabled, explains) is distinct from
+					($2, $3, $4, nullif($5, ''), make_interval(secs => $6::float8 / 1000000), make_interval(secs => $7::float8 / 1000000),
+					nullif($8, ''), $9::uuid, nullif($10, '')::uuid, $11, $12, $13) then 1 else 0 end
 			where id = $1::uuid`, r.ID, labelOrNull(r.Label), r.Description, r.FireCriteria, r.ClearCriteria,
 			r.FireSustain.Microseconds(), r.ClearSustain.Microseconds(), r.Severity, r.fireTypeID, r.clearTypeID,
 			r.Message, r.Enabled, r.Explains)

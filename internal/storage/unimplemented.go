@@ -1616,6 +1616,14 @@ func (UnimplementedGateway) UpdateSystemEventRule(context.Context, string, strin
 	return nil, ErrSystemEventRuleNotFound
 }
 
+func (UnimplementedGateway) RenameSystemEventRule(context.Context, string, string, string, scope.Set) (*SystemEventRule, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) SystemEventRuleState(context.Context, string, scope.Set, scope.Set) (*SystemEventRuleLive, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
 func (UnimplementedGateway) DeleteSystemEventRule(context.Context, string, string, scope.Set) error {
 	return nil
 }

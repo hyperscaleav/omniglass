@@ -3036,6 +3036,26 @@ export interface paths {
       error: og.updateSystemEventRuleBindingResponseError["data"];
     };
   };
+  "/system-event-rules/{namespace}/{name}/state": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemEventRuleStateResponseSuccess["data"];
+      error: og.getSystemEventRuleStateResponseError["data"];
+    };
+  };
+  "/system-event-rules/{namespace}/{name}:rename": {
+    post: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.renameSystemEventRule>[2]>;
+      bodyRequired: true;
+      data: og.renameSystemEventRuleResponseSuccess["data"];
+      error: og.renameSystemEventRuleResponseError["data"];
+    };
+  };
   "/system-event-rules:preview": {
     post: {
       path: never;

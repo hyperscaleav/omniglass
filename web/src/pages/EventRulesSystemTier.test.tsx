@@ -25,7 +25,7 @@ const rule = (over: Partial<SystemEventRule>): SystemEventRule => ({
   fire_criteria: { expr: 'slot.display["power-state"] == "on" && slot.display["signal-state"] == "absent"' },
   fire_sustain: "15s", clear_sustain: "0s", severity: "high", fire_event_type: "rule-fired", clear_event_type: "rule-cleared",
   enabled: true, explains: [], slots: ["display"], reads: [{ slot: "display", key: "power-state" }, { slot: "display", key: "signal-state" }],
-  variables: [], firing: 2, open_alarms: 1, pending_streaks: 0, created_at: "", updated_at: "",
+  variables: [], version: 1, firing: 2, open_alarms: 1, pending_streaks: 0, created_at: "", updated_at: "",
   ...over,
 });
 const rules: SystemEventRule[] = [

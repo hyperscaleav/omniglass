@@ -9,13 +9,14 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-4 tools.
+5 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
 | [`list-system-event-rule`](#list-system-event-rule) | List system event rules | `rule:read` | read-only, idempotent |
 | [`get-system-event-rule`](#get-system-event-rule) | Get a system event rule | `rule:read` | read-only, idempotent |
 | [`list-system-event-rule-binding`](#list-system-event-rule-binding) | List a system event rule's bindings | `rule:read` | read-only, idempotent |
+| [`get-system-event-rule-state`](#get-system-event-rule-state) | Get a system event rule's live state | `rule:read` | read-only, idempotent |
 | [`preview-system-event-rule`](#preview-system-event-rule) | Preview a system event rule | `rule:read` | read-only, idempotent |
 
 ## `list-system-event-rule`
@@ -53,6 +54,22 @@ List a system event rule's bindings
 Lists where a rule is bound: its standard bindings (every system built to the standard) and its system bindings on systems the caller may read, each with its overrides. Gated by rule:read.
 
 - Route: `GET /api/v1/system-event-rules/{namespace}/{name}/bindings`
+- Gate: `rule:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The rule's name |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
+
+## `get-system-event-rule-state`
+
+Get a system event rule's live state
+
+What a rule holds right now, as every rule kind's state answers it: its firings (one per system and fill, whether or not it opens an alarm), the alarms it raised that are still open, and its streaks waiting out a sustain, each on a system with the fill's members by slot. Only those on systems the caller's system:read admits are listed, and a member outside component:read is listed by its slot alone (members_hidden counts them). Gated by rule:read.
+
+- Route: `GET /api/v1/system-event-rules/{namespace}/{name}/state`
 - Gate: `rule:read`
 - Assume: read-only, idempotent
 - Agent class: read
