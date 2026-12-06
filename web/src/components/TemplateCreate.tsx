@@ -11,7 +11,7 @@ import { RotateCcw } from "./icons";
 import { byLabel, entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { useMe, can } from "../lib/auth";
-import { TEMPLATES_KEY, TEMPLATE_HINT, type TemplateKind, listTemplates, ofKinds, templateSummary } from "../lib/templates";
+import { TEMPLATES_KEY, TEMPLATE_HINT, listTemplates, templateSummary } from "../lib/templates";
 
 // The create dialogs' two ways in (#1329): from scratch (the kind's own form) or
 // from a template. CreateModeChoice is the choice, offered only to a caller who
@@ -55,11 +55,11 @@ export function CreateModeChoice(props: { mode: CreateMode; onChange: (m: Create
   );
 }
 
-export default function TemplateCreate(props: { kind: TemplateKind; location?: string; onDone: (href: string) => void; onCancel?: () => void }): JSX.Element {
+export default function TemplateCreate(props: { onDone: (href: string) => void; onCancel?: () => void }): JSX.Element {
   const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
-  // byLabel stays here (#757): the template catalog is served by kind then name
-  // from the binary, not by the SQL label rule, so the order is composed here.
-  const options = createMemo(() => [...ofKinds(templates.data ?? [], [props.kind])].sort(byLabel));
+  // byLabel stays here (#757): the template catalog is served by name from the
+  // binary, not by the SQL label rule, so the order is composed here.
+  const options = createMemo(() => [...(templates.data ?? [])].sort(byLabel));
   const [chosen, setChosen] = createSignal("");
   const picked = () => options().find((t) => t.name === chosen());
   return (
@@ -72,8 +72,8 @@ export default function TemplateCreate(props: { kind: TemplateKind; location?: s
       </Show>
       <FieldRow
         label="Template"
-        info="The examples this release ships for this kind. What the chosen one creates shows below, read from the template itself."
-        hint={templates.data && options().length === 0 ? "This release ships no templates of this kind." : undefined}
+        info="The example standards this release ships. What the chosen one creates shows below, read from the template itself."
+        hint={templates.data && options().length === 0 ? "This release ships no templates." : undefined}
       >
         <select class="select select-bordered w-full" value={chosen()} onChange={(e) => setChosen(e.currentTarget.value)} disabled={templates.isPending}>
           <option value="" disabled>{templates.isPending ? "Loading templates..." : "Choose a template..."}</option>
@@ -84,11 +84,11 @@ export default function TemplateCreate(props: { kind: TemplateKind; location?: s
         {(t) => (
           <>
             <section class="flex flex-col gap-2 rounded-box border border-base-300 bg-base-200 p-3" data-testid="template-create-preview">
-              <Eyebrow label="What it creates" hint="Read from the template itself. A system it carries gets a component for each slot its standard pins to one product; the rest land empty." />
+              <Eyebrow label="What it creates" hint="Read from the template itself." />
               <Show when={t.description}><p class="text-sm text-base-content/70">{t.description}</p></Show>
-              <TemplatePreview template={t} all={templates.data ?? []} />
+              <TemplatePreview template={t} />
             </section>
-            <StartFromTemplateForm template={t} all={templates.data ?? []} location={props.location} onDone={props.onDone} onCancel={props.onCancel} />
+            <StartFromTemplateForm template={t} all={templates.data ?? []} onDone={props.onDone} onCancel={props.onCancel} />
           </>
         )}
       </Show>

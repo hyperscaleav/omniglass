@@ -41,7 +41,7 @@ func TestTheLabOffersItsTemplatesBesideTheShippedOnes(t *testing.T) {
 	for _, tm := range own {
 		names = append(names, tm.Name)
 	}
-	for _, want := range []string{"mr55", "mr98", "ds55", "ds75", "training-room", "meeting-floor"} {
+	for _, want := range []string{"mr55", "mr98", "ds55", "ds75", "training-room"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("the lab's own templates %v lack %s", names, want)
 		}

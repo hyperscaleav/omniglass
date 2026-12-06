@@ -65,10 +65,6 @@ func TestDryRunNamesTheTemplateAndTheWithdrawnRow(t *testing.T) {
     name: display-only
     label: Display only
     standard: { slots: [{ name: panel, label: Panel, accepted_types: [display], pinned_products: [boreal-cast-m1] }] }
-  - kind: location_template
-    name: odd-places
-    label: Odd
-    location: { type: floor, systems: [{ standard: display-only, system_type: no-such-type, slots: { panel: boreal-cast-m1 } }], locations: [{ type: campus, name: c }, { type: annex, name: x }] }
 `)})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -82,11 +78,7 @@ func TestDryRunNamesTheTemplateAndTheWithdrawnRow(t *testing.T) {
 		`standard_template gone-pin: slot a pins product "withdrawn-panel"`,
 		`standard_template odd-standard: slot a accepts component type "hologram"`,
 		`standard_template odd-standard: declares metric "no-such-metric"`,
-		`location_template odd-places: places a campus under a floor`,
 		`standard_template display-only: slot panel pins product "boreal-cast-m1": a media-player`,
-		`location_template odd-places: names location type "annex"`,
-		`location_template odd-places: a system names system type "no-such-type"`,
-		`location_template odd-places: a system fills slot panel with product "boreal-cast-m1": a media-player`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("dry run missed %q; got:\n%s", want, all)

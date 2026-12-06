@@ -5226,45 +5226,6 @@ func generatedCommands() []*cobra.Command {
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
-				var fLabel string
-				var fName string
-				var fParent string
-				var fTemplate string
-				cmd := &cobra.Command{
-					Use:     "createFromTemplate",
-					Short:   "Start a subtree of locations from a template",
-					Long:    "Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, each built to the standard it names with a component of the product the template names for each slot, unattached (a slot the template names no product for lands empty, listed per system in empty_slots). One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.",
-					Example: "  omniglass location createFromTemplate --template template",
-					Args:    pathArgs(0),
-					RunE: func(cmd *cobra.Command, args []string) error {
-						path := fmt.Sprintf("/api/v1/locations:createFromTemplate")
-						body := map[string]any{}
-						if cmd.Flags().Changed("label") {
-							body["label"] = fLabel
-						}
-						if cmd.Flags().Changed("name") {
-							body["name"] = fName
-						}
-						if cmd.Flags().Changed("parent") {
-							body["parent"] = fParent
-						}
-						if cmd.Flags().Changed("template") {
-							body["template"] = fTemplate
-						}
-						return runAPICommand(cmd, "POST", path, body)
-					},
-				}
-				cmd.Flags().StringVar(&fLabel, "label", "", "The subtree root's label")
-				cmd.Flags().StringVar(&fName, "name", "", "The subtree root's name; omitted takes the template's, else its type's name rule mints one")
-				cmd.Flags().StringVar(&fParent, "parent", "", "The location the subtree sits under, by name or dotted path; omitted makes it a new top")
-				cmd.Flags().StringVar(&fTemplate, "template", "", "The location template, by name (a lab offers its own, ADR-3250)")
-				_ = cmd.MarkFlagRequired("template")
-				return cmd
-			}()
-			return cmd
-		}())
-		parent.AddCommand(func() *cobra.Command {
-			cmd := func() *cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "delete <name>",
 					Short:   "Delete a location",
@@ -10935,7 +10896,7 @@ func generatedCommands() []*cobra.Command {
 				cmd := &cobra.Command{
 					Use:     "list",
 					Short:   "List templates",
-					Long:    "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.",
+					Long:    "Lists the template catalog this binary ships, by name: the standard templates, the one kind it holds. A template is an example an operator clones: creating a standard from one (POST /standards:createFromTemplate) writes a standard the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.",
 					Example: "  omniglass template list",
 					Args:    pathArgs(0),
 					RunE: func(cmd *cobra.Command, args []string) error {
@@ -10950,7 +10911,7 @@ func generatedCommands() []*cobra.Command {
 						return runAPICommand(cmd, "GET", path, nil)
 					},
 				}
-				cmd.Flags().StringVar(&qKind, "kind", "", "Only templates of this kind; omitted lists every kind")
+				cmd.Flags().StringVar(&qKind, "kind", "", "Only templates of this kind; the catalog holds standard templates alone (ADR-3287), so it narrows nothing")
 				return cmd
 			}()
 			return cmd

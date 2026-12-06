@@ -77,13 +77,12 @@ func componentPiece(ctx context.Context, gw storage.Gateway, product string, inp
 }
 
 // SystemPlan is a system's plan from a standard: what CreatePlan lands, the
-// standard it builds to (and whether the plan creates it from its template),
-// a piece per component in the plan's order, and the slots it leaves empty.
+// standard it builds to, a piece per component in the plan's order, and the
+// slots it leaves empty.
 type SystemPlan struct {
-	Plan             storage.Plan
-	Standard         string
-	CreatesStandards bool
-	Pieces           []PlannedPiece
+	Plan     storage.Plan
+	Standard string
+	Pieces   []PlannedPiece
 	// EmptySlots are the slots the plan leaves empty, by name: one given no
 	// product, and every slot of a choice's alternate not taken.
 	EmptySlots []string
@@ -119,7 +118,7 @@ type SystemFromStandardRequest struct {
 // plan's EmptySlots, as does every slot of a choice's alternate not chosen.
 // The standard must be one the fleet holds (storage.ErrUnknownStandard
 // otherwise); nothing is chosen for the caller.
-func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, c *Catalog, req SystemFromStandardRequest) (SystemPlan, error) {
+func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, req SystemFromStandardRequest) (SystemPlan, error) {
 	if req.System.StandardID == nil || *req.System.StandardID == "" {
 		return SystemPlan{}, invalid("slots need a standard: name the standard_id whose slots they fill")
 	}
@@ -127,7 +126,7 @@ func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, c *Catalog,
 	if req.System.SystemTypeID != nil {
 		systemType = *req.System.SystemTypeID
 	}
-	ps, out, err := plannedStandardSystem(ctx, gw, c, *req.System.StandardID, systemType, req.Slots, false, req.Outpost)
+	ps, out, err := plannedStandardSystem(ctx, gw, *req.System.StandardID, systemType, req.Slots, req.Outpost)
 	if err != nil {
 		return out, err
 	}
@@ -138,15 +137,13 @@ func PlanSystemFromStandard(ctx context.Context, gw storage.Gateway, c *Catalog,
 	return out, nil
 }
 
-// plannedStandardSystem plans one system built to a standard, staffing each
-// slot with the product chosen for it; nothing is chosen for the caller
-// (ADR-3287). fromTemplate lets a standard the fleet does not hold be created
-// from the catalog's standard template of that name in the same write, which
-// only a location template does; a system create needs the standard held. It
-// sets everything but the system's own name, label and location.
-func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, standard, systemType string, choices map[string]SlotChoice, fromTemplate bool, outpost string) (storage.PlannedSystem, SystemPlan, error) {
+// plannedStandardSystem plans one system built to a standard the fleet
+// holds, staffing each slot with the product chosen for it; nothing is chosen
+// for the caller (ADR-3287). It sets everything but the system's own name,
+// label and location.
+func plannedStandardSystem(ctx context.Context, gw storage.Gateway, standard, systemType string, choices map[string]SlotChoice, outpost string) (storage.PlannedSystem, SystemPlan, error) {
 	out := SystemPlan{Standard: standard}
-	slots, err := standardSlots(ctx, gw, c, &out, fromTemplate)
+	slots, err := standardSlots(ctx, gw, &out)
 	if err != nil {
 		return storage.PlannedSystem{}, out, err
 	}
@@ -216,51 +213,26 @@ func plannedStandardSystem(ctx context.Context, gw storage.Gateway, c *Catalog, 
 }
 
 // standardSlots resolves the standard a system builds to, out.Standard by
-// name: the fleet's own when it holds one, else, when fromTemplate allows,
-// the catalog's standard template of that name, whose chain the plan creates
-// in the same write. A standard neither held nor allowed is
-// storage.ErrUnknownStandard, the system create's own refusal. It returns the
-// standard's slots as the planner reads them.
-func standardSlots(ctx context.Context, gw storage.Gateway, c *Catalog, out *SystemPlan, fromTemplate bool) ([]systemplan.Slot, error) {
-	var slots []systemplan.Slot
+// name or uuid: one the fleet holds, else storage.ErrUnknownStandard, the
+// system create's own refusal. It returns the standard's slots as the planner
+// reads them.
+func standardSlots(ctx context.Context, gw storage.Gateway, out *SystemPlan) ([]systemplan.Slot, error) {
 	held, err := gw.GetStandard(ctx, out.Standard)
 	switch {
-	case err == nil:
-		out.Standard = held.Name
-		rs, err := gw.ListSystemSlots(ctx, "standard", held.Name)
-		if err != nil {
-			return nil, fmt.Errorf("template: read %s's slots: %w", held.Name, err)
-		}
-		for _, r := range rs {
-			slots = append(slots, systemplan.Slot{Name: r.Name, Quorum: r.Quorum, Capacity: r.Capacity,
-				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Alternate: r.Alternate})
-		}
-	case errors.Is(err, storage.ErrTypeNotFound) && !fromTemplate:
-		return nil, fmt.Errorf("template: standard %q: %w", out.Standard, storage.ErrUnknownStandard)
 	case errors.Is(err, storage.ErrTypeNotFound):
-		st, err := c.GetKind(out.Standard, KindStandard)
-		if err != nil {
-			if errors.Is(err, ErrNotFound) {
-				return nil, fmt.Errorf("%w: standard %q", ErrNotFound, out.Standard)
-			}
-			return nil, err
-		}
-		chain, err := standardChain(ctx, gw, c, st)
-		if err != nil {
-			return nil, err
-		}
-		out.Plan.Standards = chain
-		out.CreatesStandards = true
-		for _, r := range st.Standard.Slots {
-			alt := ""
-			if r.Choice != "" {
-				alt = r.Choice + "/" + r.Alternate
-			}
-			slots = append(slots, systemplan.Slot{Name: r.Name, Quorum: r.Quorate(), Capacity: r.Capacity,
-				AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Alternate: alt})
-		}
-	default:
+		return nil, fmt.Errorf("template: standard %q: %w", out.Standard, storage.ErrUnknownStandard)
+	case err != nil:
 		return nil, fmt.Errorf("template: read standard %s: %w", out.Standard, err)
+	}
+	out.Standard = held.Name
+	rs, err := gw.ListSystemSlots(ctx, "standard", held.Name)
+	if err != nil {
+		return nil, fmt.Errorf("template: read %s's slots: %w", held.Name, err)
+	}
+	var slots []systemplan.Slot
+	for _, r := range rs {
+		slots = append(slots, systemplan.Slot{Name: r.Name, Quorum: r.Quorum, Capacity: r.Capacity,
+			AcceptedTypes: r.AcceptedTypes, PinnedProducts: r.PinnedProducts, Alternate: r.Alternate})
 	}
 	return slots, nil
 }
@@ -342,106 +314,6 @@ func planFills(ctx context.Context, gw storage.Gateway, slots []systemplan.Slot,
 	}), nil
 }
 
-// LocationRequest is POST /locations:createFromTemplate's input.
-type LocationRequest struct {
-	Template string
-	// Parent is the location the subtree sits under; empty for a new top.
-	Parent *string
-	// Name and Label name the subtree's root; an empty name takes the
-	// template's, else its type's name rule mints one.
-	Name  string
-	Label string
-}
-
-// LocationPlan is a location template's plan: what CreatePlan lands, and a piece
-// per component of the systems it carries (none attached: a location template
-// attaches nothing, so every component is listed as still to attach). Each
-// system is built to the standard the template names, a component of the
-// product it names for each slot; a slot it names none for lands empty
-// (ADR-3287).
-type LocationPlan struct {
-	Plan   storage.Plan
-	Pieces []PlannedPiece
-	// EmptySlots are each planned system's empty slots, in the plan's
-	// system order.
-	EmptySlots [][]string
-}
-
-// PlanLocations turns a location template and a request into a plan of a subtree
-// of locations and the systems in them. Every location's type must be one the
-// fleet holds, and each nested location's type must allow its parent's (the
-// fleet's effective allowed_parent_types, a fork of a shipped type
-// included); the root's placement under the parent is the create's own
-// check. Nothing is keyed on any particular type.
-func PlanLocations(ctx context.Context, gw storage.Gateway, c *Catalog, req LocationRequest) (LocationPlan, error) {
-	t, err := c.GetKind(req.Template, KindLocation)
-	if err != nil {
-		return LocationPlan{}, err
-	}
-	out := LocationPlan{Plan: storage.Plan{Template: t.Name}}
-	created := map[string]bool{}
-	var walk func(p *Location, key, parentKey, parentType string, root bool) error
-	walk = func(p *Location, key, parentKey, parentType string, root bool) error {
-		lt, err := gw.GetLocationType(ctx, p.Type)
-		if errors.Is(err, storage.ErrTypeNotFound) {
-			return invalid("%s names location type %s, which this fleet does not hold", t.Name, p.Type)
-		}
-		if err != nil {
-			return fmt.Errorf("template: read location type %s: %w", p.Type, err)
-		}
-		if parentType != "" && len(lt.AllowedParentTypes) > 0 && !contains(lt.AllowedParentTypes, parentType) {
-			return invalid("%s places a %s under a %s, which this fleet's %s type does not allow", t.Name, p.Type, parentType, p.Type)
-		}
-		name, label := p.Name, p.Label
-		if root {
-			if req.Name != "" {
-				name = req.Name
-			}
-			if req.Label != "" {
-				label = req.Label
-			}
-		}
-		if name == "" && lt.NameRule == nil {
-			return invalid("a %s needs a name: the type has no name rule to mint one", p.Type)
-		}
-		spec := storage.LocationSpec{Name: name, Label: label, LocationType: p.Type}
-		if root {
-			spec.ParentName = req.Parent
-		}
-		out.Plan.Locations = append(out.Plan.Locations, storage.PlannedLocation{Key: key, ParentKey: parentKey, Location: spec})
-		for _, s := range p.Systems {
-			choices := map[string]SlotChoice{}
-			for slot, product := range s.Slots {
-				choices[slot] = SlotChoice{Product: product}
-			}
-			ps, sp, err := plannedStandardSystem(ctx, gw, c, s.Standard, s.SystemType, choices, true, "")
-			if err != nil {
-				return err
-			}
-			ps.LocationKey, ps.System.Label = key, s.Label
-			for _, f := range sp.Plan.Standards {
-				if !created[f.Name] {
-					created[f.Name] = true
-					out.Plan.Standards = append(out.Plan.Standards, f)
-				}
-			}
-			out.Plan.Systems = append(out.Plan.Systems, ps)
-			out.Pieces = append(out.Pieces, sp.Pieces...)
-			out.EmptySlots = append(out.EmptySlots, append([]string{}, sp.EmptySlots...))
-		}
-		for i := range p.Locations {
-			if err := walk(&p.Locations[i], fmt.Sprintf("%s.%d", key, i), key, p.Type, false); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	if err := walk(t.Location, "0", "", "", true); err != nil {
-		return out, err
-	}
-	return out, nil
-}
-
 func contains(xs []string, x string) bool {
 	for _, v := range xs {
 		if v == x {
@@ -449,37 +321,4 @@ func contains(xs []string, x string) bool {
 		}
 	}
 	return false
-}
-
-// standardChain is the standards a system's standard needs, parents
-// first: the standard template, and each ancestor template the fleet holds
-// no standard of that name for. A variant's chain lands with it, since a
-// system cannot be built to half of one.
-func standardChain(ctx context.Context, gw storage.Gateway, c *Catalog, st *Template) ([]storage.StandardFromTemplate, error) {
-	var chain []storage.StandardFromTemplate
-	for cur := st; cur != nil; {
-		f, err := StandardSpec(cur, StandardOptions{})
-		if err != nil {
-			return nil, err
-		}
-		chain = append([]storage.StandardFromTemplate{f}, chain...)
-		parent := cur.Standard.Parent
-		if parent == "" {
-			break
-		}
-		if _, err := gw.GetStandard(ctx, parent); err == nil {
-			break
-		} else if !errors.Is(err, storage.ErrTypeNotFound) {
-			return nil, fmt.Errorf("template: read standard %s: %w", parent, err)
-		}
-		next, err := c.GetKind(parent, KindStandard)
-		if err != nil {
-			return nil, err
-		}
-		cur = next
-		if len(chain) > 32 {
-			return nil, invalid("the standard templates above %s form a cycle", st.Name)
-		}
-	}
-	return chain, nil
 }

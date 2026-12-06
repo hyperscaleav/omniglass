@@ -1,7 +1,6 @@
-import { For, Match, Show, Switch, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FieldRow from "./FieldRow";
-import LocationSelect from "./LocationSelect";
 import { Plus } from "./icons";
 import { useFormActions } from "../lib/formactions";
 import { useMe, can } from "../lib/auth";
@@ -11,46 +10,34 @@ import { nameStemError } from "../lib/validate";
 import { LOCATIONS_KEY, listLocations } from "../lib/locations";
 import { OUTPOSTS_KEY, listOutposts } from "../lib/outposts";
 import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { COMPONENTS_KEY } from "../lib/components";
-import { FLEET_VIEW_KEY } from "../lib/fleet";
 import {
   type StandardDraft,
-  type LocationsDraft,
   type Template,
-  createLocationsFromTemplate,
   createStandardFromTemplate,
   standardBody,
   landingHref,
   missingNeeds,
   permText,
   locationRef,
-  locationValue,
-  locationsBody,
   startNeeds,
 } from "../lib/templates";
 import { standardSlots, standardSlotsKey } from "../lib/system_slots";
 import { findCatalogRow } from "../lib/catalog_key";
 
 // StartFromTemplateForm (#1329): the "Start from this template" form a Drawer
-// hosts, one per kind, each posting to its own route: a standard template
-// posts POST /standards:createFromTemplate, a location template the same custom
-// method on /locations. A system is created from a standard instead
-// (SystemFromStandardForm), a component from its product (ADR-3287). What
-// lands is ordinary rows the operator owns; a refusal shows the API's own
-// detail, and nothing lands. A success hands back the created row's address
-// with the template's name riding along as ?from=, so the row's page can say it
-// is now the operator's. `location` is the default target a create flow carried in.
+// hosts for a standard template, the one kind (ADR-3287), posting POST
+// /standards:createFromTemplate. What lands is a standard the operator owns; a
+// refusal shows the API's own detail, and nothing lands. A success hands back
+// the standard's address with the template's name riding along as ?from=, so
+// its panel can say it is now the operator's. The form's shared pieces (the
+// submit lifecycle, the location and outpost pickers, the name and label
+// fields) are exported for the system create's From a standard
+// (SystemFromStandardForm).
 
-export type StartFormProps = { template: Template; all: Template[]; location?: string; onDone: (href: string) => void; onCancel?: () => void };
+export type StartFormProps = { template: Template; all: Template[]; onDone: (href: string) => void; onCancel?: () => void };
 
 export default function StartFromTemplateForm(props: StartFormProps): JSX.Element {
-  return (
-    <Switch>
-      <Match when={props.template.kind === "standard_template"}><StandardForm {...props} /></Match>
-      <Match when={props.template.kind === "location_template"}><LocationsForm {...props} /></Match>
-    </Switch>
-  );
+  return <StandardForm {...props} />;
 }
 
 export function ErrorAlert(props: { err: string | null }): JSX.Element {
@@ -114,9 +101,9 @@ export function useHeldSlots(byName: (name: string) => { namespace: string; id: 
 
 // What the form still lacks to start, given its own choices; an alert names
 // it and the submit is refused until it is empty.
-function useMissing(props: StartFormProps, held: (n: string) => boolean, choice: () => { standard?: string; address?: boolean }) {
+function useMissing(props: StartFormProps) {
   const me = useMe();
-  return createMemo(() => missingNeeds(startNeeds(props.template, { all: props.all, held, ...choice() }), (r, a) => can(me.data, r, a)));
+  return createMemo(() => missingNeeds(startNeeds(props.template), (r, a) => can(me.data, r, a)));
 }
 
 export function MissingAlert(props: { missing: readonly (readonly [string, string])[] }): JSX.Element {
@@ -127,15 +114,6 @@ export function MissingAlert(props: { missing: readonly (readonly [string, strin
       </div>
     </Show>
   );
-}
-
-// The hand-off extras the notice reads: the standards a start created and how
-// many components still wait to be attached.
-function extras(made: { standards_created?: string[] | null; to_attach?: string[] | null }): Record<string, string> {
-  const out: Record<string, string> = {};
-  if ((made.standards_created ?? []).length) out.created_standards = made.standards_created!.join(",");
-  if ((made.to_attach ?? []).length) out.unattached = String(made.to_attach!.length);
-  return out;
 }
 
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; needed: boolean }): JSX.Element {
@@ -179,8 +157,8 @@ export function LabelField(props: { value: string; onInput: (v: string) => void;
 
 function StandardForm(props: StartFormProps): JSX.Element {
   const qc = useQueryClient();
-  const { standards, held } = useHeldStandards();
-  const missing = useMissing(props, held, () => ({}));
+  const { standards } = useHeldStandards();
+  const missing = useMissing(props);
   const parentOf = () => props.template.standard?.parent ?? "";
   const [d, setD] = createSignal<StandardDraft>({ name: "", label: "", parent: "" });
   const set = (k: keyof StandardDraft, v: string) => setD({ ...d(), [k]: v });
@@ -216,8 +194,6 @@ function StandardForm(props: StartFormProps): JSX.Element {
   );
 }
 
-// --- component -------------------------------------------------------------------
-
 // Without endpoint:create nothing attaches: the address fields are not offered,
 // and the field that would hold them says why.
 export function NoAttach(): JSX.Element {
@@ -225,49 +201,5 @@ export function NoAttach(): JSX.Element {
     <FieldRow label="Address" info="Attaching writes an endpoint, which needs endpoint:create. Without it everything lands unattached, for someone who holds it to attach later.">
       <input class="input input-bordered w-full font-data" disabled placeholder="lands unattached (attaching needs endpoint:create)" />
     </FieldRow>
-  );
-}
-
-// --- system ----------------------------------------------------------------------
-
-// --- locations ----------------------------------------------------------------------
-
-function LocationsForm(props: StartFormProps): JSX.Element {
-  const qc = useQueryClient();
-  const parent = useCarriedLocation(props.location);
-  const { held } = useHeldStandards();
-  const missing = useMissing(props, held, () => ({}));
-  const [d, setD] = createSignal<Omit<LocationsDraft, "parent">>({ name: "", label: "" });
-  const set = (k: keyof Omit<LocationsDraft, "parent">, v: string) => setD({ ...d(), [k]: v });
-  const { busy, err, submit } = useSubmit(async () => {
-    const made = await createLocationsFromTemplate(locationsBody(props.template.name, { ...d(), parent: parent.value() }));
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: LOCATIONS_KEY }),
-      qc.invalidateQueries({ queryKey: SYSTEMS_KEY }),
-      qc.invalidateQueries({ queryKey: COMPONENTS_KEY }),
-      qc.invalidateQueries({ queryKey: STANDARDS_KEY }),
-      qc.invalidateQueries({ queryKey: FLEET_VIEW_KEY }),
-    ]);
-    const root = (made.locations ?? [])[0];
-    return landingHref(`/locations/${encodeURIComponent(root?.location_id ?? "")}`, props.template.name, extras(made));
-  }, props.onDone);
-  useFormActions().bind({
-    submitLabel: "Start locations",
-    submitIcon: Plus,
-    cancel: props.onCancel,
-    submit: () => void submit(),
-    busy,
-    disabled: () => missing().length > 0 || !!nameStemError(d().name.trim()),
-  });
-  return (
-    <form class="flex flex-col gap-4" data-testid="start-form-location" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <ErrorAlert err={err()} />
-      <MissingAlert missing={missing()} />
-      <FieldRow label="Parent location" info="The place the subtree sits under. Each location's type has to be allowed under its parent's; None makes the root a new top.">
-        <LocationSelect value={parent.value()} onChange={parent.set} addressOf={locationValue} enabled={parent.readable()} rootLabel="None (a new top)" />
-      </FieldRow>
-      <NameField value={d().name} onInput={(v) => set("name", v)} placeholder={props.template.location?.name || "minted from its type"} info="The root location's name. Empty takes the template's, else its type's name rule mints one." />
-      <LabelField value={d().label} onInput={(v) => set("label", v)} placeholder={entityLabel({ name: entityLabel(props.template), label: props.template.location?.label })} />
-    </form>
   );
 }

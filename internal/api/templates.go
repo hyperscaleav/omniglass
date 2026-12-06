@@ -67,38 +67,18 @@ type templateStandardBody struct {
 	Map        *templateMapBody       `json:"map,omitempty" doc:"The layout a conforming system's Map tab draws"`
 }
 
-type templateLocationSystemBody struct {
-	Standard   string            `json:"standard" doc:"The standard the system is built to"`
-	SystemType string            `json:"system_type,omitempty" doc:"The system_type it is classified as"`
-	Label      string            `json:"label,omitempty" doc:"The system's label"`
-	Slots      map[string]string `json:"slots,omitempty" doc:"The product each slot is filled with, by slot name; a slot not named lands empty"`
-}
-
-type templateLocationBody struct {
-	Type      string                       `json:"type" doc:"The location's location type"`
-	Name      string                       `json:"name,omitempty" doc:"The location's name; omitted where its type's name rule mints one, or the caller names it"`
-	Label     string                       `json:"label,omitempty" doc:"The location's label"`
-	Systems   []templateLocationSystemBody `json:"systems,omitempty" doc:"The systems that land in the location, each named by the standard it is built to"`
-	Locations []templateLocationBody       `json:"locations,omitempty" doc:"The locations nested under this one"`
-}
-
 type templateBody struct {
-	Kind        string                `json:"kind" enum:"standard_template,location_template" doc:"What the template creates"`
+	Kind        string                `json:"kind" enum:"standard_template" doc:"What the template creates: a standard, the one kind the catalog holds"`
 	Name        string                `json:"name" doc:"The template's name, unique across the catalog"`
 	Label       string                `json:"label" doc:"What an operator reads for the template"`
 	Description string                `json:"description,omitempty" doc:"What the template is for"`
 	Standard    *templateStandardBody `json:"standard,omitempty" doc:"A standard template's body: what creating a standard from it writes"`
-	Location    *templateLocationBody `json:"location,omitempty" doc:"A location template's body: the root of the subtree"`
 }
 
 func toTemplateBody(t *template.Template) templateBody {
 	out := templateBody{Kind: string(t.Kind), Name: t.Name, Label: t.Label, Description: t.Description}
-	switch {
-	case t.Standard != nil:
+	if t.Standard != nil {
 		out.Standard = toTemplateStandardBody(t.Standard)
-	case t.Location != nil:
-		p := toTemplateLocationBody(t.Location)
-		out.Location = &p
 	}
 	return out
 }
@@ -134,19 +114,8 @@ func toTemplateStandardBody(s *template.Standard) *templateStandardBody {
 	return out
 }
 
-func toTemplateLocationBody(p *template.Location) templateLocationBody {
-	out := templateLocationBody{Type: p.Type, Name: p.Name, Label: p.Label}
-	for _, s := range p.Systems {
-		out.Systems = append(out.Systems, templateLocationSystemBody{Standard: s.Standard, SystemType: s.SystemType, Label: s.Label, Slots: s.Slots})
-	}
-	for i := range p.Locations {
-		out.Locations = append(out.Locations, toTemplateLocationBody(&p.Locations[i]))
-	}
-	return out
-}
-
 type listTemplatesInput struct {
-	Kind string `query:"kind" enum:"standard_template,location_template" doc:"Only templates of this kind; omitted lists every kind"`
+	Kind string `query:"kind" enum:"standard_template" doc:"Only templates of this kind; the catalog holds standard templates alone (ADR-3287), so it narrows nothing"`
 }
 
 type listTemplatesOutput struct {
@@ -172,7 +141,7 @@ func registerTemplateRoutes(api huma.API, a *authenticator, cat *template.Catalo
 		Method:      http.MethodGet,
 		Path:        "/templates",
 		Summary:     "List templates",
-		Description: "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.",
+		Description: "Lists the template catalog this binary ships, by name: the standard templates, the one kind it holds. A template is an example an operator clones: creating a standard from one (POST /standards:createFromTemplate) writes a standard the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.",
 	}, "template", "read"), func(_ context.Context, in *listTemplatesInput) (*listTemplatesOutput, error) {
 		out := &listTemplatesOutput{}
 		list := cat.List(template.Kind(in.Kind))

@@ -3446,76 +3446,6 @@ export type CreateLocationTypeInputBody = {
   namespace?: string;
 };
 
-export type CreateLocationsFromTemplateInputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The subtree root's label */
-  label?: string;
-  /** The subtree root's name; omitted takes the template's, else its type's name rule mints one */
-  name?: string;
-  /** The location the subtree sits under, by name or dotted path; omitted makes it a new top */
-  parent?: string;
-  /**
-     * The location template, by name (a lab offers its own, ADR-3250)
-     * @minLength 1
-     */
-  template: string;
-};
-
-export type CreatedLocationBody = {
-  /** The location's name */
-  location: string;
-  /** The location's id, the stable address a link to it uses */
-  location_id: string;
-  /** The location it sits under, by name */
-  parent?: string;
-  /** Its location type */
-  type: string;
-};
-
-export type CreatedSystemBody = {
-  /**
-     * The slots left empty and understaffed: those the template names no product for, and every slot of a choice's alternate not filled
-     * @nullable
-     */
-  empty_slots: string[] | null;
-  /** The location it sits in */
-  location: string;
-  /** The standard it is built to */
-  standard: string;
-  /** The system's name */
-  system: string;
-  /** The system's id, the stable address a link to it uses */
-  system_id: string;
-};
-
-export type CreateLocationsFromTemplateOutputBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /**
-     * The locations created, parents first
-     * @nullable
-     */
-  locations: CreatedLocationBody[] | null;
-  /**
-     * The standards this write created from their templates
-     * @nullable
-     */
-  standards_created: string[] | null;
-  /**
-     * The systems created in them
-     * @nullable
-     */
-  systems: CreatedSystemBody[] | null;
-  /** The template it came from; recorded in the audit detail only */
-  template: string;
-  /**
-     * The components that landed with no endpoint, still to attach
-     * @nullable
-     */
-  to_attach: string[] | null;
-};
-
 export type CreateMeTokenInputBodyChannelsItem = typeof CreateMeTokenInputBodyChannelsItem[keyof typeof CreateMeTokenInputBodyChannelsItem];
 
 
@@ -6914,50 +6844,14 @@ export type ListTasksOutputBody = {
 };
 
 /**
- * What the template creates
+ * What the template creates: a standard, the one kind the catalog holds
  */
 export type TemplateBodyKind = typeof TemplateBodyKind[keyof typeof TemplateBodyKind];
 
 
 export const TemplateBodyKind = {
   standard_template: 'standard_template',
-  location_template: 'location_template',
 } as const;
-
-/**
- * The product each slot is filled with, by slot name; a slot not named lands empty
- */
-export type TemplateLocationSystemBodySlots = {[key: string]: string};
-
-export type TemplateLocationSystemBody = {
-  /** The system's label */
-  label?: string;
-  /** The product each slot is filled with, by slot name; a slot not named lands empty */
-  slots?: TemplateLocationSystemBodySlots;
-  /** The standard the system is built to */
-  standard: string;
-  /** The system_type it is classified as */
-  system_type?: string;
-};
-
-export type TemplateLocationBody = {
-  /** The location's label */
-  label?: string;
-  /**
-     * The locations nested under this one
-     * @nullable
-     */
-  locations?: TemplateLocationBody[] | null;
-  /** The location's name; omitted where its type's name rule mints one, or the caller names it */
-  name?: string;
-  /**
-     * The systems that land in the location, each named by the standard it is built to
-     * @nullable
-     */
-  systems?: TemplateLocationSystemBody[] | null;
-  /** The location's location type */
-  type: string;
-};
 
 export type TemplateAlternateBody = {
   /** What an operator reads for the alternate */
@@ -7063,19 +6957,17 @@ export type TemplateStandardBody = {
 };
 
 /**
- * An example you clone to start a standard or a set of locations, then own what you get. A system is created from a standard instead, a component from its product.
+ * An example standard you clone to start a standard of your own, then own what you get. A system is created from a standard instead, a component from its product.
  */
 export type TemplateBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** What the template is for */
   description?: string;
-  /** What the template creates */
+  /** What the template creates: a standard, the one kind the catalog holds */
   kind: TemplateBodyKind;
   /** What an operator reads for the template */
   label: string;
-  /** A location template's body: the root of the subtree */
-  location?: TemplateLocationBody;
   /** The template's name, unique across the catalog */
   name: string;
   /** A standard template's body: what creating a standard from it writes */
@@ -11572,7 +11464,7 @@ export type ListSystemPropertySeriesParams = {
 };
 
 export type ListTemplatesParams = {
-  /** Only templates of this kind; omitted lists every kind */
+  /** Only templates of this kind; the catalog holds standard templates alone (ADR-3287), so it narrows nothing */
   kind?: ListTemplatesKind;
 };
 
@@ -11581,7 +11473,6 @@ export type ListTemplatesKind = typeof ListTemplatesKind[keyof typeof ListTempla
 
 export const ListTemplatesKind = {
   standard_template: 'standard_template',
-  location_template: 'location_template',
 } as const;
 
 export type ListUsersParams = {
@@ -20503,50 +20394,6 @@ export const checkLocationName = async (checkNameInputBody: NonReadonly<CheckNam
 
 
 
-export type createLocationsFromTemplateResponse201 = {
-  data: CreateLocationsFromTemplateOutputBody
-  status: 201
-}
-
-export type createLocationsFromTemplateResponseDefault = {
-  data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
-}
-
-export type createLocationsFromTemplateResponseSuccess = (createLocationsFromTemplateResponse201) & {
-  headers: Headers;
-};
-export type createLocationsFromTemplateResponseError = (createLocationsFromTemplateResponseDefault) & {
-  headers: Headers;
-};
-
-export type createLocationsFromTemplateResponse = (createLocationsFromTemplateResponseSuccess | createLocationsFromTemplateResponseError)
-
-export const getCreateLocationsFromTemplateUrl = () => {
-
-
-
-
-  return `/locations:createFromTemplate`
-}
-
-/**
- * Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, each built to the standard it names with a component of the product the template names for each slot, unattached (a slot the template names no product for lands empty, listed per system in empty_slots). One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.
- * @summary Start a subtree of locations from a template
- */
-export const createLocationsFromTemplate = async (createLocationsFromTemplateInputBody: NonReadonly<CreateLocationsFromTemplateInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createLocationsFromTemplateResponse> => {
-
-  return ogFetch<createLocationsFromTemplateResponse>(getCreateLocationsFromTemplateUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createLocationsFromTemplateInputBody)
-  }
-);}
-
-
-
 export type previewLocationLabelsResponse200 = {
   data: LabelRecomputeOutputBody
   status: 200
@@ -27951,7 +27798,7 @@ export const getListTemplatesUrl = (params?: ListTemplatesParams,) => {
 }
 
 /**
- * Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.
+ * Lists the template catalog this binary ships, by name: the standard templates, the one kind it holds. A template is an example an operator clones: creating a standard from one (POST /standards:createFromTemplate) writes a standard the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.
  * @summary List templates
  */
 export const listTemplates = async (params?: ListTemplatesParams, options?: Parameters<typeof ogFetch>[1]): Promise<listTemplatesResponse> => {

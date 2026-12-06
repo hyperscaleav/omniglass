@@ -243,6 +243,7 @@ var retiredIdentifiers = []BannedTerm{
 	// System and component templates retired with a hard cut (ADR-3287): a
 	// system is created with a product per slot by POST /systems, a component
 	// from its product. The kind names, the prose and the removed routes go.
+	// The standard template is the one kind left.
 	{
 		Pattern:     regexp.MustCompile(`(?i)\bsystem[ _]templates?\b`),
 		Replacement: "a standard, and POST /systems given slots (a product per slot)",
@@ -256,6 +257,18 @@ var retiredIdentifiers = []BannedTerm{
 	{
 		Pattern:     regexp.MustCompile(`/(systems|components):createFromTemplate\b`),
 		Replacement: "POST /systems given slots, or POST /components",
+		Origin:      "ADR-3287",
+	},
+	// Location templates retired too (#3307): location types are customer
+	// data, so a shipped subtree assumes a layout; copying a subtree is #1330's.
+	{
+		Pattern:     regexp.MustCompile(`(?i)\blocation[ _]templates?\b`),
+		Replacement: "the fleet's own locations, created one at a time or in a batch (POST /locations:batchCreate)",
+		Origin:      "ADR-3287",
+	},
+	{
+		Pattern:     regexp.MustCompile(`/locations:createFromTemplate\b`),
+		Replacement: "POST /locations or POST /locations:batchCreate",
 		Origin:      "ADR-3287",
 	},
 

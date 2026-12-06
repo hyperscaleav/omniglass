@@ -1,20 +1,14 @@
 # The template catalog reads from the binary
 #
-# The catalog ships inside the binary: two kinds of example an operator can
-# start from, standards and subtrees of locations, none of them a row (#1323,
-# ADR-3287). List it by kind, read one whole, and an unknown name is a 404.
+# The catalog ships inside the binary: example standards an operator can
+# create a standard of their own from, none of them a row (#1323). The
+# standard template is the one kind (ADR-3287). List it, read one whole, and an
+# unknown name is a 404.
 
-Type "# The catalog, by kind: what this binary ships"
+Type "# The catalog: the example standards this binary ships"
 Enter
 Wait
-Type `omniglass template list | jq -r '.templates | group_by(.kind)[] | "\(.[0].kind): \(map(.name) | join(" "))"'`
-Enter
-Wait
-
-Type "# One kind at a time: the location templates and the standards their systems are built to"
-Enter
-Wait
-Type `omniglass template list --kind location_template | jq -c '.templates[] | {name, type: .location.type, rooms: [.location.locations[]?.name], systems: [.. | .systems? // empty | .[].standard]}'`
+Type `omniglass template list | jq -r '.templates[] | "\(.name): \(.standard.slots | length) slots\(if .standard.parent then ", a variant of \(.standard.parent)" else "" end)"'`
 Enter
 Wait
 

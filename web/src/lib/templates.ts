@@ -1,41 +1,29 @@
 import { api } from "../api/client";
-import type { CreateLocationsFromTemplateInputBody, CreateLocationsFromTemplateOutputBody, CreateStandardFromTemplateInputBody, TemplateBody, TemplateLocationBody, TemplateSlotBody } from "../api/api.gen";
-import type { Chip } from "./predicate";
+import type { CreateStandardFromTemplateInputBody, TemplateBody, TemplateSlotBody } from "../api/api.gen";
 
 // The template catalog's data layer (#827, #1329): the binary's shipped
-// templates, read-only, and the two routes that start something from one. A
-// template is an example an operator clones: creating a standard or a subtree
-// of locations from a template writes ordinary rows the operator owns, and
-// nothing points back at the template (ADR-0071). A system is created from a
-// standard instead (lib/system_from_standard), a component from its product
-// (ADR-3287). Shapes are
-// the generated client's; everything below the fetches is pure, so the page's
-// rules (which kinds a URL asks for, what a form posts, where a success lands)
-// are unit-tested without a server.
+// templates, read-only, and the route that starts a standard from one. The
+// standard template is the one kind left (ADR-3287): a system is created from a
+// standard with a product per slot (lib/system_from_standard), a component from
+// its product, and locations are the fleet's own. A template is an example an
+// operator clones: creating a standard from one writes a standard the operator
+// owns, and nothing points back at the template (ADR-0071). Shapes are the
+// generated client's; everything below the fetches is pure, so the page's rules
+// (what a form posts, where a success lands) are unit-tested without a server.
 
 export type Template = TemplateBody;
 export type TemplateKind = Template["kind"];
-export type TemplateLocation = TemplateLocationBody;
 export type TemplateSlot = TemplateSlotBody;
 
 export type StandardFromTemplateBody = CreateStandardFromTemplateInputBody;
-export type LocationsFromTemplateBody = CreateLocationsFromTemplateInputBody;
-export type LocationsFromTemplateResult = CreateLocationsFromTemplateOutputBody;
 
 // What a template is, in the words every surface that offers one teaches it
 // with (the Templates rail, the create dialogs' choice).
 export const TEMPLATE_HINT =
   "A template is an example you clone. Starting from one writes ordinary rows that are yours from that moment: nothing points back at the template, so a later release can change it without touching your fleet.";
 
-// The kinds in catalog order, and the one word an operator reads for each.
-export const TEMPLATE_KINDS: TemplateKind[] = ["standard_template", "location_template"];
-export const KIND_WORD: Record<TemplateKind, string> = {
-  standard_template: "standard",
-  location_template: "location",
-};
-
-// One cache entry for the whole catalog: the page and the Catalog's three
-// Templates counts read the same list and filter it by kind.
+// One cache entry for the whole catalog: the page and the Catalog's Templates
+// count read the same list.
 export const TEMPLATES_KEY = ["templates"] as const;
 
 export async function listTemplates(): Promise<Template[]> {
@@ -50,117 +38,14 @@ export async function createStandardFromTemplate(body: StandardFromTemplateBody)
   return data as { name: string };
 }
 
-export async function createLocationsFromTemplate(body: LocationsFromTemplateBody): Promise<LocationsFromTemplateResult> {
-  const { data, error } = await api.POST("/locations:createFromTemplate", { body });
-  if (error) throw error;
-  return data as LocationsFromTemplateResult;
-}
-
-// --- Which kinds, and where they are asked for ------------------------------
-
-const isKind = (s: string): s is TemplateKind => (TEMPLATE_KINDS as string[]).includes(s);
-
-// parseKinds reads `?kind=` (a comma list). Unknown words are dropped, the
-// order is the catalog's, and an empty answer means every kind.
-export function parseKinds(raw: string | string[] | undefined | null): TemplateKind[] {
-  const s = Array.isArray(raw) ? raw.join(",") : (raw ?? "");
-  const asked = new Set(s.split(",").map((x) => x.trim()).filter(isKind));
-  return TEMPLATE_KINDS.filter((k) => asked.has(k));
-}
-
-// templatesHref is the address of the Templates page filtered to kinds, with a
-// place to start at carried as the form's default target.
-export function templatesHref(kinds: TemplateKind[], location?: string): string {
-  const q = new URLSearchParams();
-  if (kinds.length) q.set("kind", kinds.join(","));
-  if (location) q.set("location", location);
-  const qs = q.toString().replace(/%2C/g, ",");
-  return `/templates${qs ? `?${qs}` : ""}`;
-}
-
-// The kind a fleet create flow starts from: a location's create starts from a
-// location template. A system starts from a standard instead, and a component
-// from its product (ADR-3287).
-export const CREATE_KIND: Record<"location", TemplateKind> = {
-  location: "location_template",
-};
-
-// The kind facet is the URL's: an equals chip on `kind` is the `?kind=` list,
-// and every other chip stays the page's own. kindChip builds the chip from the
-// URL; splitKindChip reads an edited chip set back into the two halves.
-export const KIND_FACET = "kind";
-
-export function kindChip(kinds: TemplateKind[]): Chip[] {
-  return kinds.length ? [{ key: KIND_FACET, op: "eq", values: [...kinds] }] : [];
-}
-
-export function splitKindChip(chips: Chip[]): { kinds: TemplateKind[]; rest: Chip[] } {
-  const kinds = new Set<TemplateKind>();
-  const rest: Chip[] = [];
-  for (const c of chips) {
-    if (c.key === KIND_FACET && c.op === "eq") {
-      for (const v of c.values) if (isKind(v)) kinds.add(v);
-    } else {
-      rest.push(c);
-    }
-  }
-  return { kinds: TEMPLATE_KINDS.filter((k) => kinds.has(k)), rest };
-}
-
-export function ofKinds(rows: Template[], kinds: TemplateKind[]): Template[] {
-  return kinds.length ? rows.filter((t) => kinds.includes(t.kind)) : rows;
-}
-
 // --- Who may start one ---------------------------------------------------------
 
-// The permission a kind's start route is gated by: each :createFromTemplate
-// writes the collection it is a custom method on.
-export const START_RESOURCE: Record<TemplateKind, "standard" | "location"> = {
-  standard_template: "standard",
-  location_template: "location",
-};
-
-// The full set a start needs, mirroring the routes (internal/api/from_template.go):
-// each route is gated by one create permission and then requires the rest of
-// what its pieces write, and a plan that creates a standard from its template
-// needs standard:create (the storage refuses it without). The form's own choices move the
-// set: an address needs endpoint:create, and a location template's system built to a
-// standard the fleet does not hold creates it from its template. held answers whether the
-// fleet holds a standard of that name.
+// What a start needs: POST /standards:createFromTemplate is gated by
+// standard:create, and writes nothing else.
 export type Perm = readonly [string, string];
-export type StartContext = {
-  all: Template[];
-  held: (standard: string) => boolean;
-  // Whether any address is entered (an attach).
-  address?: boolean;
-};
 
-const SYSTEM_NEEDS: Perm[] = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
-
-// The standards a location template's systems are built to.
-function locationStandards(p: TemplateLocation): string[] {
-  const out: string[] = [];
-  for (const r of locationTreeRows(p)) if (r.kind === "system") out.push(r.standard);
-  return out;
-}
-
-export function startNeeds(t: Template, ctx: StartContext): Perm[] {
-  const needs: Perm[] = [];
-  const add = (p: Perm) => { if (!needs.some((n) => n[0] === p[0] && n[1] === p[1])) needs.push(p); };
-  switch (t.kind) {
-    case "standard_template":
-      add(["standard", "create"]);
-      break;
-    case "location_template": {
-      add(["location", "create"]);
-      const stds = t.location ? locationStandards(t.location) : [];
-      const carries = t.location ? locationTreeRows(t.location).some((r) => r.kind === "system") : false;
-      if (carries) SYSTEM_NEEDS.forEach(add);
-      if (stds.some((s) => !ctx.held(s))) add(["standard", "create"]);
-      break;
-    }
-  }
-  return needs;
+export function startNeeds(_t: Template): Perm[] {
+  return [["standard", "create"]];
 }
 
 export function missingNeeds(needs: Perm[], allow: (resource: string, action: string) => boolean): Perm[] {
@@ -178,27 +63,7 @@ export function templateSummary(t: Template): string {
     const head = `${slots} ${slots === 1 ? "slot" : "slots"}`;
     return t.standard.parent ? `${head}, a variant of ${t.standard.parent}` : head;
   }
-  if (t.location) {
-    const rows = locationTreeRows(t.location);
-    const locations = rows.filter((r) => r.kind === "location").length;
-    const systems = rows.filter((r) => r.kind === "system").length;
-    const p = `${locations} ${locations === 1 ? "location" : "locations"}`;
-    return systems ? `${p}, ${systems} ${systems === 1 ? "system" : "systems"}` : p;
-  }
   return "";
-}
-
-// A location template's subtree, flattened in pre-order for the indented tree: a
-// location row, then the systems that land in it, then the locations beneath it.
-export type LocationTreeRow =
-  | { kind: "location"; depth: number; type: string; name?: string; label?: string }
-  | { kind: "system"; depth: number; standard: string; systemType?: string; label?: string };
-
-export function locationTreeRows(p: TemplateLocation, depth = 0): LocationTreeRow[] {
-  const out: LocationTreeRow[] = [{ kind: "location", depth, type: p.type, name: p.name, label: p.label }];
-  for (const s of p.systems ?? []) out.push({ kind: "system", depth: depth + 1, standard: s.standard, systemType: s.system_type, label: s.label });
-  for (const c of p.locations ?? []) out.push(...locationTreeRows(c, depth + 1));
-  return out;
 }
 
 // The quorum cell: "2" for an exact slot, "1 to 3" for a capped range, "2 or
@@ -223,12 +88,6 @@ export function standardBody(template: string, d: StandardDraft): StandardFromTe
   return { template, name: opt(d.name), label: opt(d.label), parent: opt(d.parent) };
 }
 
-export type LocationsDraft = { parent: string; name: string; label: string };
-
-export function locationsBody(template: string, d: LocationsDraft): LocationsFromTemplateBody {
-  return { template, parent: opt(d.parent), name: opt(d.name), label: opt(d.label) };
-}
-
 // An address with no outpost to place its endpoint on is refused by the API
 // (422); the form says so beside the outpost before submit.
 export function needsOutpost(d: { outpost: string; address?: string; addresses?: Record<string, string[]> }): boolean {
@@ -251,7 +110,7 @@ export function landingHref(base: string, template: string, extra: Record<string
 // --- Which place --------------------------------------------------------------
 
 // A location is offered and posted by its dotted path (hq.west.level-2), which the
-// start routes take and which is unique, so the form's choice reads the same in
+// system create takes and which is unique, so the form's choice reads the same in
 // a script as on screen; a row the list has not pathed yet falls back to its
 // uuid. locationRef resolves a carried default (the create flows carry a uuid) to
 // that value.

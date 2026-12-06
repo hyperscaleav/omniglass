@@ -1,7 +1,7 @@
 screenshots:
   - id: templates
-    path: /web/templates?kind=standard_template
-    alt: "The Templates page filtered to the Systems group's kind: every standard template, each row naming its kind and what it creates, with the rail's note that a template is an example you clone, then own."
+    path: /web/templates
+    alt: "The Templates page: the example standards, each row naming what it creates, with the rail's note that a template is an example you clone, then own."
   - id: templates-dialog
     path: /web/standards
     steps:

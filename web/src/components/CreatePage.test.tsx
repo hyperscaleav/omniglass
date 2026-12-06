@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
 import { Router, Route, useLocation } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CreatePage from "./CreatePage";
@@ -23,18 +23,14 @@ import { uuidFor } from "../lib/testids";
 import { toasts, clearToasts } from "../lib/toast";
 import { treeValue } from "../components/TreeSelect.testkit";
 
-// The fleet create page's two ways in (#1329): from scratch (the default, the
-// kind's own form) or from a template of the kind, inside the page rather than a
-// trip to the Templates catalog. The template face lists only the kind's
-// templates (a location template for a location), shows what the chosen one
-// creates, asks only what it needs, posts the kind's :createFromTemplate, and
-// lands on the created row's id with the notice. ?under= is the default location.
-// A system's second way in is from a standard (ADR-3287): the slots it pins to
-// one product get that component, posted as POST /systems given slots.
+// The fleet create page's ways in (#1329, ADR-3287): from scratch (the default,
+// the kind's own form), and for a system from a standard, walking its slots
+// (a slot pinning one product comes chosen) and posting POST /systems given
+// slots. ?under= is the default location. Locations and components have only
+// the scratch form: their templates retired.
 
 const catalog: Template[] = [
   { kind: "standard_template", name: "mr55", label: "Meeting Room 55", standard: { slots: [{ name: "main-display", label: "Main display", quorum: 1 }] } },
-  { kind: "location_template", name: "meeting-floor", label: "A floor of meeting rooms", location: { type: "floor", label: "Meeting floor" } },
 ];
 
 const hq: Location = { id: uuidFor("l-hq"), name: "hq", label: "HQ", location_type: "campus", path: "hq" };
@@ -113,12 +109,6 @@ function mount(path: string, me: Me = admin, standards: Standard[] = []) {
   ));
 }
 
-const fromTemplate = async () => {
-  fireEvent.click(await screen.findByRole("radio", { name: "From a template" }));
-  return (await screen.findByLabelText("Template")) as HTMLSelectElement;
-};
-const offered = (picker: HTMLSelectElement) => Array.from(picker.options).map((o) => o.value).filter(Boolean);
-
 describe("CreatePage's way back and its landing (#2465)", () => {
   afterEach(() => { vi.restoreAllMocks(); clearToasts(); });
 
@@ -149,7 +139,7 @@ describe("CreatePage's way back and its landing (#2465)", () => {
   });
 });
 
-describe("CreatePage's From a template", () => {
+describe("CreatePage's ways in", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("starts From scratch, the kind's own form", async () => {
@@ -157,43 +147,27 @@ describe("CreatePage's From a template", () => {
     mount("/systems/create");
     expect(await screen.findByRole("radio", { name: "From scratch" })).toBeChecked();
     expect(screen.getByTestId("entity-create-form")).toBeInTheDocument();
-    expect(screen.queryByTestId("template-create")).toBeNull();
   });
 
-  it("creates locations from a location template under the carried parent", async () => {
-    const posts = api({ "/locations:createFromTemplate": { template: "meeting-floor", locations: [{ location: "level-9", location_id: uuidFor("l-9"), type: "floor" }], systems: [], standards_created: [], to_attach: [] } });
-    mount(`/locations/create?under=${west.id}`);
-    const picker = await fromTemplate();
-    expect(offered(picker)).toEqual(["meeting-floor"]);
-    fireEvent.change(picker, { target: { value: "meeting-floor" } });
-    const form = await screen.findByTestId("start-form-location");
-    fireEvent.input(within(form).getByLabelText("Name"), { target: { value: "level-9" } });
-    fireEvent.click(screen.getByRole("button", { name: "Start locations" }));
-    await waitFor(() => expect(landed).toBe(`/locations/${uuidFor("l-9")}?from=meeting-floor`));
-    expect(posts.find((p) => p.url.includes("FromTemplate"))).toEqual({ url: expect.stringMatching(/\/locations:createFromTemplate$/), body: { template: "meeting-floor", parent: "hq.west", name: "level-9" } });
+  it("offers a location and a component no second way in: their templates retired (ADR-3287)", async () => {
+    api({});
+    mount("/locations/create");
+    await screen.findByTestId("entity-create-form");
+    expect(screen.queryByTestId("create-mode")).toBeNull();
+    cleanup();
+    mount("/components/create");
+    await screen.findByTestId("entity-create-form");
+    expect(screen.queryByTestId("create-mode")).toBeNull();
   });
 
   it("has a Cancel that goes back (#2465)", async () => {
     api({});
-    mount(`/locations/create?under=${west.id}`);
-    fireEvent.change(await fromTemplate(), { target: { value: "meeting-floor" } });
+    mount(`/systems/create?under=${west.id}`, admin, [mr55]);
+    fireEvent.click(await screen.findByRole("radio", { name: "From a standard" }));
+    fireEvent.change(await screen.findByLabelText("Standard"), { target: { value: "mr55" } });
     const cancel = await screen.findByRole("button", { name: "Cancel" });
     fireEvent.click(cancel);
     await waitFor(() => expect(landed).toBe(`/locations/${west.id}`));
-  });
-
-  it("hides the template choice from a caller who may not read templates", async () => {
-    api({});
-    mount("/locations/create", { ...admin, permissions: ["location:read", "location:create"] });
-    await screen.findByTestId("entity-create-form");
-    expect(screen.queryByRole("radio", { name: "From a template" })).toBeNull();
-  });
-
-  it("offers a component no second way in: it starts from its product", async () => {
-    api({});
-    mount("/components/create");
-    await screen.findByTestId("entity-create-form");
-    expect(screen.queryByTestId("create-mode")).toBeNull();
   });
 });
 

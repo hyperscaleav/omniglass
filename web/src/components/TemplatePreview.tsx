@@ -1,30 +1,23 @@
-import { For, Match, Show, Switch, type JSX } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 import Eyebrow from "./Eyebrow";
-import { Box, MapPin } from "./icons";
 import { entityLabel } from "../lib/entities";
 import {
   type Template,
   type TemplateSlot,
-  locationTreeRows,
   quorumText,
   valueText,
 } from "../lib/templates";
 
-// TemplatePreview (#1329): what a template creates, rendered from the template
-// body itself, never a description of it. Each kind reads its own body: a
-// standard its slots (quorum, accepted types, pins) and choices, a place its
-// subtree as an indented tree with the systems that land in it (each by its
-// standard).
-// `all` is the catalog, so a system reads as its standard template's label.
+// TemplatePreview (#1329): what a standard template creates, rendered from the
+// template body itself, never a description of it: its slots (quorum, accepted
+// types, pins), its choices and its contract lines. The standard template is
+// the one kind (ADR-3287).
 
 const CHIP = "badge badge-ghost badge-sm whitespace-nowrap font-data";
 
-export default function TemplatePreview(props: { template: Template; all: Template[] }): JSX.Element {
+export default function TemplatePreview(props: { template: Template }): JSX.Element {
   return (
-    <Switch>
-      <Match when={props.template.standard}>{(s) => <StandardPreview standard={s()} />}</Match>
-      <Match when={props.template.location}>{(p) => <LocationPreview template={props.template} all={props.all} location={p()} />}</Match>
-    </Switch>
+    <Show when={props.template.standard}>{(s) => <StandardPreview standard={s()} />}</Show>
   );
 }
 
@@ -132,43 +125,3 @@ function Contract(props: { label: string; lines?: NonNullable<Template["standard
   );
 }
 
-function LocationPreview(props: { template: Template; all: Template[]; location: NonNullable<Template["location"]> }): JSX.Element {
-  const rows = () => locationTreeRows(props.location);
-  const standardLabel = (name: string) => {
-    const t = props.all.find((x) => x.kind === "standard_template" && x.name === name);
-    return t ? entityLabel(t) : name;
-  };
-  return (
-    <section class="flex flex-col gap-1.5" data-testid="preview-location">
-      <Eyebrow label="Locations" hint="The subtree it creates, each location of a type this fleet holds, under a parent you choose, with the systems in it, each built to its standard with a component for every slot that pins one product. Each location's type has to be allowed under its parent's." />
-      <ul class="flex flex-col rounded-box border border-base-300 py-1 text-sm" role="tree" aria-label="Places it creates">
-        <For each={rows()}>
-          {(r) => (
-            <li role="treeitem" class="flex items-center gap-2 py-1 pr-3" style={{ "padding-left": `${12 + r.depth * 20}px` }} data-depth={r.depth}>
-              <Show
-                when={r.kind === "location" && r}
-                fallback={
-                  <>
-                    <span class="flex-none text-faint"><Box size={14} /></span>
-                    <span>{entityLabel({ name: standardLabel((r as { standard: string }).standard), label: (r as { label?: string }).label })}</span>
-                    <span class="badge badge-ghost badge-sm">system</span>
-                    <span class="ml-auto font-data text-xs text-muted">{(r as { standard: string }).standard}</span>
-                  </>
-                }
-              >
-                {(p) => (
-                  <>
-                    <span class="flex-none text-faint"><MapPin size={14} /></span>
-                    <span>{entityLabel({ name: p().name ?? "", label: p().label }) || "(named by its type)"}</span>
-                    <Show when={p().name}><span class="font-data text-xs text-faint">{p().name}</span></Show>
-                    <span class="ml-auto font-data text-xs text-muted">{p().type}</span>
-                  </>
-                )}
-              </Show>
-            </li>
-          )}
-        </For>
-      </ul>
-    </section>
-  );
-}

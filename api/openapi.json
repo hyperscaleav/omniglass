@@ -4687,107 +4687,6 @@
         ],
         "type": "object"
       },
-      "CreateLocationsFromTemplateInputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/CreateLocationsFromTemplateInputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "label": {
-            "description": "The subtree root's label",
-            "type": "string"
-          },
-          "name": {
-            "description": "The subtree root's name; omitted takes the template's, else its type's name rule mints one",
-            "type": "string"
-          },
-          "parent": {
-            "description": "The location the subtree sits under, by name or dotted path; omitted makes it a new top",
-            "type": "string"
-          },
-          "template": {
-            "description": "The location template, by name (a lab offers its own, ADR-3250)",
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "template"
-        ],
-        "type": "object"
-      },
-      "CreateLocationsFromTemplateOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "$schema": {
-            "description": "A URL to the JSON Schema for this object.",
-            "examples": [
-              "/api/v1/schemas/CreateLocationsFromTemplateOutputBody.json"
-            ],
-            "format": "uri",
-            "readOnly": true,
-            "type": "string"
-          },
-          "locations": {
-            "description": "The locations created, parents first",
-            "items": {
-              "$ref": "#/components/schemas/CreatedLocationBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "standards_created": {
-            "description": "The standards this write created from their templates",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "systems": {
-            "description": "The systems created in them",
-            "items": {
-              "$ref": "#/components/schemas/CreatedSystemBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "template": {
-            "description": "The template it came from; recorded in the audit detail only",
-            "type": "string"
-          },
-          "to_attach": {
-            "description": "The components that landed with no endpoint, still to attach",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "template",
-          "locations",
-          "systems",
-          "standards_created",
-          "to_attach"
-        ],
-        "type": "object"
-      },
       "CreateMeTokenInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -5959,72 +5858,6 @@
           "component_id",
           "product",
           "attached"
-        ],
-        "type": "object"
-      },
-      "CreatedLocationBody": {
-        "additionalProperties": false,
-        "properties": {
-          "location": {
-            "description": "The location's name",
-            "type": "string"
-          },
-          "location_id": {
-            "description": "The location's id, the stable address a link to it uses",
-            "type": "string"
-          },
-          "parent": {
-            "description": "The location it sits under, by name",
-            "type": "string"
-          },
-          "type": {
-            "description": "Its location type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "location",
-          "location_id",
-          "type"
-        ],
-        "type": "object"
-      },
-      "CreatedSystemBody": {
-        "additionalProperties": false,
-        "properties": {
-          "empty_slots": {
-            "description": "The slots left empty and understaffed: those the template names no product for, and every slot of a choice's alternate not filled",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "location": {
-            "description": "The location it sits in",
-            "type": "string"
-          },
-          "standard": {
-            "description": "The standard it is built to",
-            "type": "string"
-          },
-          "system": {
-            "description": "The system's name",
-            "type": "string"
-          },
-          "system_id": {
-            "description": "The system's id, the stable address a link to it uses",
-            "type": "string"
-          }
-        },
-        "required": [
-          "system",
-          "system_id",
-          "location",
-          "standard",
-          "empty_slots"
         ],
         "type": "object"
       },
@@ -20654,7 +20487,7 @@
       },
       "TemplateBody": {
         "additionalProperties": false,
-        "description": "An example you clone to start a standard or a set of locations, then own what you get. A system is created from a standard instead, a component from its product.",
+        "description": "An example standard you clone to start a standard of your own, then own what you get. A system is created from a standard instead, a component from its product.",
         "properties": {
           "$schema": {
             "description": "A URL to the JSON Schema for this object.",
@@ -20670,20 +20503,15 @@
             "type": "string"
           },
           "kind": {
-            "description": "What the template creates",
+            "description": "What the template creates: a standard, the one kind the catalog holds",
             "enum": [
-              "standard_template",
-              "location_template"
+              "standard_template"
             ],
             "type": "string"
           },
           "label": {
             "description": "What an operator reads for the template",
             "type": "string"
-          },
-          "location": {
-            "$ref": "#/components/schemas/TemplateLocationBody",
-            "description": "A location template's body: the root of the subtree"
           },
           "name": {
             "description": "The template's name, unique across the catalog",
@@ -20747,75 +20575,6 @@
         },
         "required": [
           "name"
-        ],
-        "type": "object"
-      },
-      "TemplateLocationBody": {
-        "additionalProperties": false,
-        "properties": {
-          "label": {
-            "description": "The location's label",
-            "type": "string"
-          },
-          "locations": {
-            "description": "The locations nested under this one",
-            "items": {
-              "$ref": "#/components/schemas/TemplateLocationBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "The location's name; omitted where its type's name rule mints one, or the caller names it",
-            "type": "string"
-          },
-          "systems": {
-            "description": "The systems that land in the location, each named by the standard it is built to",
-            "items": {
-              "$ref": "#/components/schemas/TemplateLocationSystemBody"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "type": {
-            "description": "The location's location type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type"
-        ],
-        "type": "object"
-      },
-      "TemplateLocationSystemBody": {
-        "additionalProperties": false,
-        "properties": {
-          "label": {
-            "description": "The system's label",
-            "type": "string"
-          },
-          "slots": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "The product each slot is filled with, by slot name; a slot not named lands empty",
-            "type": "object"
-          },
-          "standard": {
-            "description": "The standard the system is built to",
-            "type": "string"
-          },
-          "system_type": {
-            "description": "The system_type it is classified as",
-            "type": "string"
-          }
-        },
-        "required": [
-          "standard"
         ],
         "type": "object"
       },
@@ -33602,47 +33361,6 @@
         "x-omniglass-permission": "location:update"
       }
     },
-    "/locations:createFromTemplate": {
-      "post": {
-        "description": "Creates a subtree of locations from a location template under a parent location (or as a new top), each location's type checked against its parent type's allowed parents as this fleet has them (your fork of a shipped type included), each named by the template, the request (the root) or its type's name rule, and the systems the template puts in them, each built to the standard it names with a component of the product the template names for each slot, unattached (a slot the template names no product for lands empty, listed per system in empty_slots). One transaction: all of it or none, every piece in your own scope with its own audit row carrying from_template. Gated by location:create; when the subtree carries systems it also needs system:create, system:read, system:update, component:create and component:update, and standard:create when a standard is created from its template. A type this fleet does not hold, or a placement its types refuse, is a 422 naming the type or the pair.",
-        "operationId": "create-locations-from-template",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateLocationsFromTemplateInputBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CreateLocationsFromTemplateOutputBody"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Start a subtree of locations from a template",
-        "x-omniglass-mcp": {},
-        "x-omniglass-permission": "location:create"
-      }
-    },
     "/locations:previewLabels": {
       "post": {
         "description": "Lists exactly the rows a recompute would change, and leaves the fleet as it found it. Use it before :recomputeLabels to see the blast radius of a rule edit. Every generated label in the caller's read and update scope is re-rendered from its current rules and compared with what is stored; a label an operator typed by hand is never a candidate. Bounded by the same two scopes the apply is, so it never lists a row the apply would then refuse to touch. A location preview also lists the components and systems placed at every location whose label would move, because those go stale the moment it does. Gated by location:update, the same permission the apply needs: a preview is half of an edit rather than a report, and an operator who cannot apply has no use for it.",
@@ -41669,19 +41387,18 @@
     },
     "/templates": {
       "get": {
-        "description": "Lists the template catalog this binary ships, ordered by kind then name, optionally one kind. A template is an example an operator clones: creating from one (POST /standards:createFromTemplate, and the same method on locations) writes ordinary rows the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.",
+        "description": "Lists the template catalog this binary ships, by name: the standard templates, the one kind it holds. A template is an example an operator clones: creating a standard from one (POST /standards:createFromTemplate) writes a standard the operator owns, and nothing points back at the template. A system is created with the components of its slots by POST /systems given slots, a component from its product. Gated by template:read.",
         "operationId": "list-templates",
         "parameters": [
           {
-            "description": "Only templates of this kind; omitted lists every kind",
+            "description": "Only templates of this kind; the catalog holds standard templates alone (ADR-3287), so it narrows nothing",
             "explode": false,
             "in": "query",
             "name": "kind",
             "schema": {
-              "description": "Only templates of this kind; omitted lists every kind",
+              "description": "Only templates of this kind; the catalog holds standard templates alone (ADR-3287), so it narrows nothing",
               "enum": [
-                "standard_template",
-                "location_template"
+                "standard_template"
               ],
               "type": "string"
             }

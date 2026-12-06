@@ -1,87 +1,59 @@
 ---
 title: Templates
-description: "The Templates page: the examples Omniglass ships, what each one creates read from the template itself, starting a standard or a subtree of locations from one, and creating a system from a standard."
+description: "The Templates page: the example standards Omniglass ships, what each one creates read from the template itself, starting a standard of your own from one, and creating a system from a standard."
 sidebar:
   order: 303
 ---
 
 import SeededSet from '../../../../components/SeededSet.astro';
 
-A **template** is an example Omniglass ships that you clone. Starting from one writes ordinary rows
-that are **yours from that moment**: nothing points back at the template, so a later release can change
-it without touching your fleet. The model is [templates](/concepts/fleet/templates/).
+A **template** is an example standard Omniglass ships that you clone. Starting from one writes a
+standard that is **yours from that moment**: nothing points back at the template, so a later release can
+change it without touching your fleet. The standard template is the one kind there is
+([ADR-3287](/developer/architecture/decisions/adr-3287/)): a system is created from a standard, a
+component from its product, and locations are your fleet's own. The model is
+[templates](/concepts/fleet/templates/).
 
 ## The Templates page
 
 **Catalog: Templates** (`/templates`, with `template:read`, on every viewer's read floor) lists the
-whole catalog across its two kinds. Each group of the Catalog that has templates opens the page
-filtered to its own:
-
-- **Systems: Templates** opens the **standard templates**: a standard is the contract every system of it
-  is built to, and a system is created from a standard rather than a template (below).
-- **Locations: Templates** opens the **location templates**: a subtree of locations, each naming a location
-  type, with the systems that land in them, each named by the standard it is built to.
-
-The filter is the `kind` facet in the filter bar, and it lives in the address (`?kind=`), so a link
-carries it. Each row names its **kind** and, under **Creates**, what it writes.
+example standards. **Systems: Templates** in the Catalog opens it, beside the standards and system types,
+since a standard is the contract every system of it is built to. Each row names, under **Creates**, the
+slots it carries and the standard it is a variant of.
 
 ::screenshot{#templates}
 
-Pick a row to open its panel, which renders what the template creates **from the template itself**:
-
-- a **standard** template shows its **slots**, each with its quorum, the component types it accepts and
-  any products it is pinned to, then its **choices** (the first alternate is the template's default)
-  and the property and metric lines it declares;
-- a **location** template shows its subtree as an **indented tree**, each location with its location type and
-  the systems that land in it, each with the standard it is built to.
+Pick a row to open its panel, which renders what the template creates **from the template itself**: its
+**slots**, each with its quorum, the component types it accepts and any products it is pinned to, then
+its **choices** (the first alternate is the template's default) and the property and metric lines it
+declares.
 
 ## Start from one
 
-**Start from this template** in the panel's footer opens the kind's form. Every piece a start writes is
-written as you, so it needs every permission those writes need, not only the one its route is gated by:
+**Start from this template** in the panel's footer opens the standard form, which needs
+`standard:create`. A panel shown to someone without it names what is missing under **To start one**
+instead of offering the action.
 
-- a **standard** template needs `standard:create`;
-- a **location** template needs `location:create`, plus the system set when its subtree carries systems,
-  and `standard:create` when one of those systems' standards would be created from its template.
+Give the standard a **name** (empty takes the template's) and a **label**; a variant also asks for the
+standard it hangs off, by default yours named for the template's parent. A taken name or a missing
+parent is refused, and the form shows the refusal as the API words it.
 
-A panel shown to someone short of the set names what is missing under **To start one** instead of
-offering the action; the form names it too when a choice you make there (a standard to create, an
-address) needs more.
+On success the console lands on the new standard's panel with a note that names the template. The note
+rides the address you landed on, not the row: dismiss it and it is gone, and the standard's page never
+shows it otherwise, because nothing about the row remembers the template.
 
-- **A standard template** creates a standard. Give it a **name** (empty takes the template's) and a **label**; a
-  variant also asks for the standard it hangs off, by default yours named for the template's parent.
-  A taken name or a missing parent is refused, and the form shows the refusal as the API words it.
-- **A location template** asks for the **parent location** the subtree sits under (or none, for a new top) and
-  the root's **name** and **label**. Each location's type must be allowed under its parent's, as your
-  fleet has the location types; a placement your types refuse is refused, naming the pair. Each system
-  in the subtree is built to its standard with the products the template names per slot; a slot it
-  names no product for lands empty, to staff afterwards.
+## From the New standard drawer
 
-On success the console lands on what you
-created, the new standard's panel or the new root location, with a note that
-names the template and, where they apply, how many components need attaching and which standards the
-start also created. The note rides the address you landed on, not the row:
-dismiss it and it is gone, and the row's page never shows it otherwise, because nothing about the row
-remembers the template.
-
-## From the create dialogs
-
-You do not have to come to this page to use a template. **New location** (from **New** above an
-outline, or a row's **+**) and the **New standard** drawer each open on **From scratch**, the kind's own
-form, with **From a template** beside it. **New component** has no template: a component starts from its
-product, which carries its driver and defaults
-([ADR-3287](/developer/architecture/decisions/adr-3287/)). Choose **From a template**
-and the dialog lists that kind's templates (a location template for a new location), shows what the chosen
-one creates exactly as its panel here does, then asks only for the inputs that template needs, with the
-location you were creating in already chosen. It posts the same `:createFromTemplate` and lands on what it
-created with the same note. The choice is offered to anyone who may read templates, and the start is
-refused, naming what is missing, until you hold every permission it writes with.
+You do not have to come to this page to use a template. The **New standard** drawer opens on **From
+scratch** with **From a template** beside it. Choose **From a template** and the drawer lists the
+templates, shows what the chosen one creates exactly as its panel here does, then asks for the name,
+label and parent. It posts the same `POST /standards:createFromTemplate` and lands on what it created
+with the same note; the same operation is `omniglass standard createFromTemplate` from the
+[CLI](/reference/cli/). **New location** and **New component** have no template: a component starts from
+its product, which carries its driver and defaults, and a location from the location types your fleet
+uses.
 
 ::screenshot{#templates-dialog}
-
-Each form posts the `:createFromTemplate` custom method on its own collection (`POST
-/standards:createFromTemplate`, `/locations:createFromTemplate`). The same operations are `omniglass
-standard createFromTemplate` and `omniglass location createFromTemplate` from the [CLI](/reference/cli/).
 
 ## A system from a standard
 
@@ -98,26 +70,25 @@ one from the system type) and a **label**, and, with `endpoint:create`, an **out
 ::screenshot{#templates-system}
 
 **Create system** writes the system, a component of each chosen product (as many as its slot needs) and
-their slot assignments together, or none of it,
-and lands on the new system with a note saying how many components it got and how many slots are still
-empty. Those slots read understaffed until you assign a component. It needs `system:create`,
-`system:read`, `system:update`, `component:create` and `component:update`, and names what you lack
-before you submit. Products chosen in two alternates of one choice are refused, naming the choice. The
-same create is `POST /systems` given `slots`, or `omniglass system create --standard-id <standard>
---slots <product per slot>` from the CLI.
+their slot assignments together, or none of it, and lands on the new system with a note saying how many
+components it got and how many slots are still empty. Those slots read understaffed until you assign a
+component. With a product in any slot it needs `system:create`, `system:read`, `system:update`,
+`component:create` and `component:update`, and names what you lack before you submit; with every slot
+empty it is the plain create, which `system:create` alone admits. Products chosen in two alternates of
+one choice are refused, naming the choice. The same create is `POST /systems` given `slots`, or
+`omniglass system create --standard-id <standard> --slots <product per slot>` from the CLI.
 
 ## What ships
 
 Every install offers the standard templates, listed on
 [Standards](/admin-guide/catalog/standards/#start-from-a-template), each accepting its slots by
-component type. A location template's systems are built to standards that pin a product, and no device
-vendor's product ships, so no location template ships: create locations from scratch, and a system
-from a standard you created from a template. Writing a template of your own is tracked in
+component type. Writing a template of your own is tracked in
 [#1330](https://github.com/hyperscaleav/omniglass/issues/1330).
 
 A lab offers more. Its fictional brand universe is its own catalog
-([ADR-3250](/developer/architecture/decisions/adr-3250/)), and so are the templates that name it:
-the sized standard variants that pin a display, and a floor of systems built to them. A server in lab mode lists them beside the shipped ones; any other
-server neither lists nor creates from them. What a lab adds, rendered from the lab catalog:
+([ADR-3250](/developer/architecture/decisions/adr-3250/)), and so are the templates that name it: the
+sized standard variants that pin one of its displays. A server in lab mode lists them beside the shipped
+ones; any other server neither lists nor creates from them. What a lab adds, rendered from the lab
+catalog:
 
-<SeededSet kind="lab_templates" of="location_template" />
+<SeededSet kind="lab_templates" />

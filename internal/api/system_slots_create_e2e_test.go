@@ -126,67 +126,6 @@ func (f *instFixture) locationID(name string) string {
 	return id
 }
 
-func TestCreateLocationsFromTemplateAPI(t *testing.T) {
-	t.Parallel()
-	f := newInstFixture(t)
-	type out struct {
-		Locations []struct {
-			Location string `json:"location"`
-			Type     string `json:"type"`
-			Parent   string `json:"parent"`
-		} `json:"locations"`
-		Systems []struct {
-			System     string   `json:"system"`
-			Location   string   `json:"location"`
-			Standard   string   `json:"standard"`
-			EmptySlots []string `json:"empty_slots"`
-		} `json:"systems"`
-		ToAttach []string `json:"to_attach"`
-	}
-	var got out
-	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/locations:createFromTemplate",
-		map[string]any{"template": "meeting-floor", "parent": "hq", "name": "f3", "label": "Third floor"}, http.StatusCreated), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Locations) != 3 || got.Locations[0].Location != "f3" || got.Locations[0].Parent != "hq" || got.Locations[1].Parent != "f3" {
-		t.Fatalf("places = %+v, want f3 under hq with two rooms under it", got.Locations)
-	}
-	// Each system is built to the standard the template names, each slot
-	// filled with the product the template names for it (#3290, ADR-3287):
-	// every component to attach, no slot left empty.
-	if len(got.Systems) != 3 || len(got.ToAttach) != 10 {
-		t.Fatalf("systems = %+v to_attach %d, want three systems and ten components to attach", got.Systems, len(got.ToAttach))
-	}
-	if s := got.Systems[0]; s.Standard != "ds55" || len(s.EmptySlots) != 0 {
-		t.Fatalf("lobby sign = %+v, want ds55 with both slots filled", s)
-	}
-
-	// The root's type must allow the parent's: a floor under a room is refused, naming the pair.
-	room := got.Locations[1].Location
-	detail := string(f.c.do(f.owner, http.MethodPost, "/locations:createFromTemplate",
-		map[string]any{"template": "meeting-floor", "parent": "hq.f3." + room, "name": "f9"}, http.StatusUnprocessableEntity))
-	if !strings.Contains(detail, "floor is not allowed under room") {
-		t.Fatalf("placement refusal = %s", detail)
-	}
-	before := f.count(`select count(*) from location`)
-	// An operator who forks floor to allow it under a room is checked against their fork.
-	f.c.do(f.owner, http.MethodPatch, "/location-types/builtin/floor", map[string]any{"allowed_parent_types": []string{"building", "campus", "room"}}, http.StatusOK)
-	f.c.do(f.owner, http.MethodPost, "/locations:createFromTemplate",
-		map[string]any{"template": "meeting-floor", "parent": "hq.f3." + room, "name": "f9"}, http.StatusCreated)
-	if n := f.count(`select count(*) from location`); n != before+3 {
-		t.Fatalf("after the fork the subtree landed %d places, want 3", n-before)
-	}
-	// A parent the caller cannot read is a 404 whether it exists or not.
-	annexPlacer := f.split("annex-places", "annex")
-	f.c.do(annexPlacer, http.MethodPost, "/locations:createFromTemplate", map[string]any{"template": "meeting-floor", "parent": "hq", "name": "f1"}, http.StatusNotFound)
-	f.c.do(annexPlacer, http.MethodPost, "/locations:createFromTemplate", map[string]any{"template": "meeting-floor", "parent": "nowhere", "name": "f1"}, http.StatusNotFound)
-	// The root needs a name: no shipped type mints one.
-	f.c.do(f.owner, http.MethodPost, "/locations:createFromTemplate", map[string]any{"template": "meeting-floor", "parent": "annex"}, http.StatusUnprocessableEntity)
-	// A location-only caller cannot land the systems the subtree carries.
-	locOnly := f.user("loc-only", grant{scopeKind: "all"})
-	f.c.do(locOnly, http.MethodPost, "/locations:createFromTemplate", map[string]any{"template": "meeting-floor", "parent": "annex", "name": "f1"}, http.StatusForbidden)
-}
-
 // standardsHeld creates mr55 (and its parent) and ds55 (and its parent) from
 // their templates: a system is built only to a standard the fleet holds.
 func (f *instFixture) standardsHeld() {
@@ -368,15 +307,34 @@ func TestBatchCreateSystemsWithSlotsAPI(t *testing.T) {
 	f.c.do(noComp, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{{"name": "full-1", "standard_id": "mr55", "location": "hq", "slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-55"}}}}}, http.StatusForbidden)
 }
 
-// TestTheRetiredTemplateRoutesAreGone: system and component templates
-// retired with a hard cut (ADR-3287): their create routes are not served.
+// TestTheRetiredTemplateRoutesAreGone: system, component and location
+// templates retired with a hard cut (ADR-3287): their create routes are not
+// served, their kinds are refused, and the catalog holds standard templates
+// alone.
 func TestTheRetiredTemplateRoutesAreGone(t *testing.T) {
 	t.Parallel()
 	f := newInstFixture(t)
 	f.c.do(f.owner, http.MethodPost, "/systems:createFromTemplate", map[string]any{"template": "mr55-system", "location": "hq"}, http.StatusNotFound)
 	f.c.do(f.owner, http.MethodPost, "/components:createFromTemplate", map[string]any{"template": "boreal-edge-55", "location": "hq"}, http.StatusNotFound)
 	f.c.do(f.owner, http.MethodPost, "/systems:createFromStandard", map[string]any{"standard": "mr55", "location": "hq"}, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodPost, "/locations:createFromTemplate", map[string]any{"template": "meeting-floor", "parent": "hq", "name": "f9"}, http.StatusNotFound)
+	f.c.do(f.owner, http.MethodGet, "/templates?kind=location_template", nil, http.StatusUnprocessableEntity)
 	f.c.do(f.owner, http.MethodGet, "/templates?kind=system_template", nil, http.StatusUnprocessableEntity)
+	// The catalog holds standard templates alone (#3307).
+	var all struct {
+		Templates []struct {
+			Kind string `json:"kind"`
+			Name string `json:"name"`
+		} `json:"templates"`
+	}
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodGet, "/templates", nil, http.StatusOK), &all); err != nil {
+		t.Fatal(err)
+	}
+	for _, tm := range all.Templates {
+		if tm.Kind != "standard_template" {
+			t.Errorf("template %s is a %s, want only standard templates", tm.Name, tm.Kind)
+		}
+	}
 	f.c.do(f.owner, http.MethodGet, "/templates?kind=component_template", nil, http.StatusUnprocessableEntity)
 }
 

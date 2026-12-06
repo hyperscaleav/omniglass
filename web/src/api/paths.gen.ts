@@ -1798,16 +1798,6 @@ export interface paths {
       error: og.checkLocationNameResponseError["data"];
     };
   };
-  "/locations:createFromTemplate": {
-    post: {
-      path: never;
-      query: never;
-      body: NonNullable<Parameters<typeof og.createLocationsFromTemplate>[0]>;
-      bodyRequired: true;
-      data: og.createLocationsFromTemplateResponseSuccess["data"];
-      error: og.createLocationsFromTemplateResponseError["data"];
-    };
-  };
   "/locations:previewLabels": {
     post: {
       path: never;

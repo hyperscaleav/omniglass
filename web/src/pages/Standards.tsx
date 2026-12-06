@@ -229,7 +229,7 @@ function CreateStandardBody(p: { onCreated: (s: Standard) => void; close: () => 
         <CreateModeChoice mode={choice.mode()} onChange={choice.setMode} />
       </Show>
       <Show when={choice.mode() === "template"} fallback={<CreateStandardForm onCreated={p.onCreated} />}>
-        <TemplateCreate kind="standard_template" onDone={(href) => { p.close(); navigate(href); }} />
+        <TemplateCreate onDone={(href) => { p.close(); navigate(href); }} />
       </Show>
     </div>
   );

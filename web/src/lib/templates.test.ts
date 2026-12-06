@@ -1,29 +1,23 @@
 import { describe, it, expect } from "vitest";
 import {
   type Template,
-  kindChip,
   landingHref,
   needsOutpost,
-  ofKinds,
-  parseKinds,
   locationRef,
-  locationTreeRows,
   locationValue,
-  locationsBody,
   quorumText,
   missingNeeds,
   permText,
-  splitKindChip,
   standardBody,
   startNeeds,
   templateSummary,
-  templatesHref,
 } from "./templates";
 import { uuidFor } from "./testids";
 
-// The template catalog's pure rules (#1329): which kinds an address asks for,
-// what each kind's body says it creates, what each start form posts, and where
-// a success lands. The page and its forms are thin over these.
+// The template catalog's pure rules (#1329): what a standard template's body
+// says it creates, what the start form posts, and where a success lands. The
+// standard template is the one kind (ADR-3287). The page and its form are thin
+// over these.
 
 const std: Template = {
   kind: "standard_template",
@@ -37,68 +31,11 @@ const std: Template = {
     ],
   },
 };
-const location: Template = {
-  kind: "location_template",
-  name: "meeting-floor",
-  label: "A floor of meeting rooms",
-  location: {
-    type: "floor",
-    label: "Meeting floor",
-    systems: [{ standard: "ds55", system_type: "sign", label: "Lift lobby sign" }],
-    locations: [
-      { type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ standard: "mr55", system_type: "meeting" }] },
-      { type: "room", name: "mr-2", systems: [{ standard: "mr55", system_type: "meeting" }] },
-    ],
-  },
-};
-const all = [std, location];
-
-describe("which kinds an address asks for", () => {
-  it("reads a comma list in catalog order, dropping unknown words", () => {
-    // A retired kind (system_template, component_template, ADR-3287) reads as an unknown word.
-    expect(parseKinds("location_template,standard_template,system_template,component_template,room_template")).toEqual(["standard_template", "location_template"]);
-    expect(parseKinds(undefined)).toEqual([]);
-    expect(parseKinds(["location_template"])).toEqual(["location_template"]);
-  });
-
-  it("builds the filtered address with the place a create flow carried", () => {
-    expect(templatesHref(["standard_template", "location_template"])).toBe("/templates?kind=standard_template,location_template");
-    expect(templatesHref(["location_template"], "loc-uuid")).toBe("/templates?kind=location_template&location=loc-uuid");
-    expect(templatesHref([])).toBe("/templates");
-  });
-
-  it("keeps the kind chip in the URL and every other chip on the page", () => {
-    expect(kindChip(["location_template"])).toEqual([{ key: "kind", op: "eq", values: ["location_template"] }]);
-    expect(kindChip([])).toEqual([]);
-    const name = { key: "name", op: "contains" as const, values: ["mr"] };
-    const notKind = { key: "kind", op: "neq" as const, values: ["location_template"] };
-    expect(splitKindChip([{ key: "kind", op: "eq", values: ["location_template", "standard_template", "component_template"] }, name, notKind])).toEqual({
-      kinds: ["standard_template", "location_template"],
-      rest: [name, notKind],
-    });
-  });
-
-  it("filters rows to the kinds asked, every row when none is", () => {
-    expect(ofKinds(all, ["location_template"]).map((t) => t.name)).toEqual(["meeting-floor"]);
-    expect(ofKinds(all, [])).toHaveLength(2);
-  });
-});
 
 describe("what a template creates", () => {
-  it("summarizes each kind from its own body", () => {
+  it("summarizes a standard template from its own body", () => {
     expect(templateSummary(std)).toBe("2 slots, a variant of meeting-room");
-    expect(templateSummary(location)).toBe("3 locations, 3 systems");
-  });
-
-  it("flattens a location subtree in pre-order: a location, its systems, then the locations beneath", () => {
-    expect(locationTreeRows(location.location!).map((r) => [r.kind, r.depth, r.kind === "location" ? r.type : r.standard])).toEqual([
-      ["location", 0, "floor"],
-      ["system", 1, "ds55"],
-      ["location", 1, "room"],
-      ["system", 2, "mr55"],
-      ["location", 1, "room"],
-      ["system", 2, "mr55"],
-    ]);
+    expect(templateSummary({ ...std, standard: { slots: [{ name: "a", label: "A", quorum: 1 }] } })).toBe("1 slot");
   });
 
   it("reads a slot's quorum as exact, a range, or a floor", () => {
@@ -108,40 +45,19 @@ describe("what a template creates", () => {
   });
 });
 
-describe("what a start needs, mirroring the routes", () => {
-  const holds = (...names: string[]) => (n: string) => names.includes(n);
-  const ctx = { all, held: holds("mr55", "ds55") };
-  const sysSet = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
-
-  it("asks a standard for standard:create alone", () => {
-    expect(startNeeds(std, ctx)).toEqual([["standard", "create"]]);
-  });
-
-  it("asks places for location:create, and the system set when the subtree carries systems", () => {
-    // meeting-floor builds its systems to ds55 and mr55, both held here.
-    expect(startNeeds(location, ctx)).toEqual([["location", "create"], ...sysSet]);
-    expect(startNeeds(location, { ...ctx, held: holds() })).toEqual([["location", "create"], ...sysSet, ["standard", "create"]]);
-    const bare: Template = { kind: "location_template", name: "f", label: "F", location: { type: "floor" } };
-    expect(startNeeds(bare, ctx)).toEqual([["location", "create"]]);
-  });
-
-  it("names what a deploy-shaped caller lacks", () => {
-    const deploy = new Set(["location:create", "location:update", "system:create", "system:update", "component:create", "component:update", "system:read", "component:read"]);
-    const allow = (r: string, a: string) => deploy.has(`${r}:${a}`);
-    expect(missingNeeds(startNeeds(location, ctx), allow)).toEqual([]);
-    expect(permText(missingNeeds(startNeeds(location, { ...ctx, held: holds() }), allow))).toBe("standard:create");
-    expect(permText(missingNeeds(startNeeds(std, ctx), allow))).toBe("standard:create");
+describe("what a start needs, mirroring the route", () => {
+  it("asks standard:create alone, and names it to a caller who lacks it", () => {
+    expect(startNeeds(std)).toEqual([["standard", "create"]]);
+    const deploy = new Set(["location:create", "system:create", "component:create"]);
+    expect(permText(missingNeeds(startNeeds(std), (r, a) => deploy.has(`${r}:${a}`)))).toBe("standard:create");
+    expect(missingNeeds(startNeeds(std), () => true)).toEqual([]);
   });
 });
 
-describe("what each start form posts", () => {
+describe("what the start form posts", () => {
   it("creates a standard with only what the operator gave", () => {
     expect(standardBody("mr55", { name: " ", label: "", parent: "" })).toEqual({ template: "mr55", name: undefined, label: undefined, parent: undefined });
     expect(standardBody("mr55", { name: "mr55-east", label: "East rooms", parent: "meeting-room" })).toEqual({ template: "mr55", name: "mr55-east", label: "East rooms", parent: "meeting-room" });
-  });
-
-  it("starts locations under a parent, or as a new top", () => {
-    expect(locationsBody("meeting-floor", { parent: "", name: "level-9", label: "" })).toEqual({ template: "meeting-floor", parent: undefined, name: "level-9", label: undefined });
   });
 
   it("asks for an outpost exactly when an address is given", () => {
@@ -175,7 +91,6 @@ describe("which place", () => {
 
 describe("where a success lands", () => {
   it("carries the template's name as ?from= beside any other param", () => {
-    expect(landingHref("/systems/abc", "mr55-system")).toBe("/systems/abc?from=mr55-system");
     expect(landingHref("/standards", "mr55", { open: "mr55-2" })).toBe("/standards?open=mr55-2&from=mr55");
   });
 });

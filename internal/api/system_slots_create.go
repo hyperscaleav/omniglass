@@ -73,7 +73,7 @@ func plannedSystemOf(ctx context.Context, gw storage.Gateway, r createSystemInpu
 		}
 		choices[slot] = sc
 	}
-	sp, err := template.PlanSystemFromStandard(ctx, gw, nil, template.SystemFromStandardRequest{System: systemSpecOf(r), Outpost: r.Outpost, Slots: choices})
+	sp, err := template.PlanSystemFromStandard(ctx, gw, template.SystemFromStandardRequest{System: systemSpecOf(r), Outpost: r.Outpost, Slots: choices})
 	if err != nil {
 		return storage.PlannedSystem{}, sp, err
 	}
@@ -87,7 +87,7 @@ func mapSlotsCreateErr(err error) error {
 	if errors.Is(err, storage.ErrUnknownStandard) {
 		return mapSystemErr(storage.ErrUnknownStandard)
 	}
-	return mapFromTemplateErr(err)
+	return mapPlanErr(err)
 }
 
 // createdComponents is the answer's components for one planned system: each

@@ -228,13 +228,12 @@ func TestANonLabServerOffersNoLabTemplate(t *testing.T) {
 		}
 	}
 	c.do(owner, http.MethodGet, "/templates/mr55", nil, http.StatusNotFound)
-	c.do(owner, http.MethodGet, "/templates/meeting-floor", nil, http.StatusNotFound)
 	c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": "ds55"}, http.StatusNotFound)
 
 	labSrv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
 	defer labSrv.Close()
 	lc := &apiClient{t: t, ctx: ctx, base: labSrv.URL}
-	lc.do(owner, http.MethodGet, "/templates/meeting-floor", nil, http.StatusOK)
+	lc.do(owner, http.MethodGet, "/templates/mr55", nil, http.StatusOK)
 }
 
 // Every install ships the Simple Meeting Room standard template (#3284): a

@@ -14,34 +14,18 @@ describe("the catalog table", () => {
   });
 });
 
-// The Templates slots (#1329, closing #615, #616, #617): one page, two
-// filtered doors (component templates retired, ADR-3287), one shared list each
-// slot counts its own kinds of.
-describe("the catalog table's Templates slots", () => {
-  const rows = [
-    { kind: "component_template" }, { kind: "component_template" },
-    { kind: "standard_template" }, { kind: "standard_template" }, { kind: "location_template" },
-  ];
-
-  it("opens /templates filtered to each group's kinds, the Systems slot reaching standard templates", () => {
-    expect(entryHref(entry("Systems", "Templates"))).toBe("/templates?kind=standard_template");
-    expect(entryHref(entry("Locations", "Templates"))).toBe("/templates?kind=location_template");
-    for (const g of ["Systems", "Locations"]) expect(entry(g, "Templates").path).toBe("/templates");
-    expect(CATALOG_GROUPS.find((g) => g.header === "Components")!.entries.find((e) => e.label === "Templates")).toBeUndefined();
-  });
-
-  it("counts each slot's own kinds of the one shared list", () => {
-    expect(entryCount(entry("Systems", "Templates"), rows)).toBe(2);
-    expect(entryCount(entry("Locations", "Templates"), rows)).toBe(1);
-    expect(new Set(["Systems", "Locations"].map((g) => entry(g, "Templates").key!.join("/")))).toEqual(new Set(["templates"]));
-  });
-
-  it("lights a slot only on its own kinds, and an unfiltered entry on its route alone", () => {
-    const sys = entry("Systems", "Templates");
-    expect(entryActive(sys, "/web/templates", "?kind=standard_template")).toBe(true);
-    expect(entryActive(sys, "/web/templates", "?kind=location_template")).toBe(false);
-    expect(entryActive(sys, "/web/standards", "")).toBe(false);
-    expect(entryActive(entry("Systems", "Standards"), "/web/standards", "?open=mr55")).toBe(true);
+// The Templates slot (#1329): the standard templates are the one kind the
+// catalog holds (ADR-3287), so one plain entry beside the standards opens the
+// page and counts the list.
+describe("the catalog table's Templates slot", () => {
+  it("is one plain entry with the standards, and no other group has one", () => {
+    const t = entry("Systems", "Templates");
+    expect(entryHref(t)).toBe("/templates");
+    expect(entryCount(t, [{}, {}, {}])).toBe(3);
+    expect(entryActive(t, "/web/templates", "")).toBe(true);
+    for (const g of CATALOG_GROUPS) {
+      if (g.header !== "Systems") expect(g.entries.find((e) => e.label === "Templates")).toBeUndefined();
+    }
   });
 });
 

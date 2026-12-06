@@ -76,7 +76,7 @@ func TestBannedPatternsStaySane(t *testing.T) {
 		// form must stay legal: an operator really does start from a template.
 		"start from a template",
 		// ADR-0827 reclaims the bare kind names for the template catalog.
-		"standard_template", "location_template",
+		"standard_template",
 		"POST /standards:createFromTemplate", "an operator forks a shipped row",
 	}
 	for _, s := range current {
@@ -94,7 +94,8 @@ func TestBannedPatternsStaySane(t *testing.T) {
 // either pattern cannot silently switch the ban off.
 func TestTemplateRetirementStillBans(t *testing.T) {
 	for _, retired := range []string{"component_template_version", "system_template_version", "system_template_member", "POST /standards:fork", "POST /systems:instantiate",
-		"system_template", "component_template", "a system template", "POST /systems:createFromTemplate", "POST /components:createFromTemplate"} {
+		"system_template", "component_template", "a system template", "POST /systems:createFromTemplate", "POST /components:createFromTemplate",
+		"location_template", "a location template", "POST /locations:createFromTemplate"} {
 		hit := false
 		for _, term := range Banned {
 			if term.Pattern.FindString(retired) != "" {

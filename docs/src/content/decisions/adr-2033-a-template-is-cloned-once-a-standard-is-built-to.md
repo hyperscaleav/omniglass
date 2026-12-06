@@ -36,4 +36,4 @@ refs: [2033, 2028, 2065, 2034]
   (vendor-authored). Considered for the label string: **pattern**, which would add a second noun
   beside the `label_rule` already on the wire. The overlap a standard does have, with **system
   type** (both nest, both classify systems), is #2034's to settle.
-- **Amended (#3287):** the catalog holds two kinds, not four: `system_template` retires into the standard (a system is created by `POST /systems`, a product per slot) and `component_template` into the product ([ADR-3287](/developer/architecture/decisions/adr-3287/)).
+- **Amended (#3287):** the catalog holds one kind, not four, the `standard_template`: `system_template` retires into the standard (a system is created by `POST /systems`, a product per slot), `component_template` into the product, and `location_template` outright ([ADR-3287](/developer/architecture/decisions/adr-3287/)).

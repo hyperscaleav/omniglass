@@ -64,12 +64,9 @@ const PRIMED: [readonly string[], number][] = [
   [TAGS_KEY, 9],
 ];
 
-// The one template catalog list the two Templates slots share, each counting
-// its own kinds of it: 4 standard, 1 location.
-const TEMPLATE_ROWS = [
-  ...Array.from({ length: 4 }, (_, i) => ({ name: `st-${i}`, kind: "standard_template" })),
-  { name: "p-0", kind: "location_template" },
-];
+// The template catalog list the Templates slot counts: five standard templates,
+// the one kind (ADR-3287).
+const TEMPLATE_ROWS = Array.from({ length: 5 }, (_, i) => ({ name: `st-${i}`, kind: "standard_template" }));
 
 function mount(me: Me = owner, opts: { url?: string; skip?: (readonly string[])[] } = {}) {
   window.history.replaceState(null, "", opts.url ?? "/catalog");
@@ -138,8 +135,8 @@ describe("CatalogShell", () => {
       "/metrics", "/properties", "/event-types",
       "/command-types", "/event-rules", "/calc-rules", "/severity-levels", "/notifications", "/action-rules", "/notification-targets",
       "/vendors", "/products", "/drivers", "/component-types",
-      "/standards", "/system-types", "/templates?kind=standard_template",
-      "/location-types", "/templates?kind=location_template",
+      "/standards", "/system-types", "/templates",
+      "/location-types",
       "/tags",
     ]);
     // The location-type entry reads "Types" (the Locations header says where it lives).
@@ -175,12 +172,10 @@ describe("CatalogShell", () => {
     expect(nav().querySelector('a[href="/drivers"]')!.textContent).toBe("Drivers");
   });
 
-  it("renders the Templates slots live, each counting its own kinds of the one catalog list, and Notifications as a live link (#618)", () => {
+  it("renders the Templates slot live, counting the catalog list, and Notifications as a live link (#618)", () => {
     mount();
     expect([...nav().querySelectorAll("button[disabled]")]).toHaveLength(0);
-    const slot = (q: string) => nav().querySelector(`a[href="/templates?kind=${q}"]`)!;
-    expect(slot("standard_template").textContent).toBe("Templates4");
-    expect(slot("location_template").textContent).toBe("Templates1");
+    expect(nav().querySelector(`a[href="/templates"]`)!.textContent).toBe("Templates5");
     // Notifications went live (#618): a plain link with its count.
     const a = nav().querySelector(`a[href="/notifications"]`)!;
     expect(a.textContent).toContain("2");
@@ -191,17 +186,10 @@ describe("CatalogShell", () => {
     expect(rules.textContent).not.toContain("soon");
   });
 
-  it("lights only the Templates slot whose kinds are showing", () => {
-    mount(owner, { url: "/templates?kind=location_template" });
-    const active = [...nav().querySelectorAll("a.menu-active")].map((a) => a.getAttribute("href"));
-    expect(active).toEqual(["/templates?kind=location_template"]);
-    const current = [...nav().querySelectorAll('a[aria-current="page"]')].map((a) => a.getAttribute("href"));
-    expect(current).toEqual(["/templates?kind=location_template"]);
-  });
-
-  it("lights no Templates slot on the unfiltered catalog", () => {
+  it("lights the Templates slot on its page", () => {
     mount(owner, { url: "/templates" });
-    expect(nav().querySelectorAll('a[href^="/templates"].menu-active, a[href^="/templates"][aria-current]')).toHaveLength(0);
+    const active = [...nav().querySelectorAll("a.menu-active")].map((a) => a.getAttribute("href"));
+    expect(active).toEqual(["/templates"]);
   });
 
   it("offers no secret-types entry, per the standing ruling", () => {
@@ -212,7 +200,7 @@ describe("CatalogShell", () => {
 
   it("keeps every entry for a *:read floor viewer but Targets, the one slot off the read floor (#1346)", () => {
     mount(viewer);
-    expect(hrefs()).toHaveLength(20);
+    expect(hrefs()).toHaveLength(19);
     expect(hrefs()).toContain("/action-rules");
     // notification_target is a sensitive resource: *:read does not reach it.
     expect(hrefs()).not.toContain("/notification-targets");

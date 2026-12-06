@@ -2,6 +2,7 @@ package template_test
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -12,8 +13,7 @@ import (
 func TestShippedCatalogLoads(t *testing.T) {
 	cat := template.Shipped()
 	// The shipped catalog is the standards an install builds to by component
-	// type; every component, system and location template named a lab
-	// product, so they are the lab's (ADR-3250), and a lab offers every kind.
+	// type, the one kind there is (ADR-3287); a lab offers its own beside them.
 	if len(cat.List(template.KindStandard)) == 0 {
 		t.Error("the shipped catalog holds no standard_template")
 	}
@@ -52,8 +52,11 @@ func TestGetKindRefusesAnotherKind(t *testing.T) {
 	if _, err := cat.GetKind(std.Name, template.KindStandard); err != nil {
 		t.Fatalf("GetKind(%s, standard): %v", std.Name, err)
 	}
-	if _, err := cat.GetKind(std.Name, template.KindLocation); !errors.Is(err, template.ErrNotFound) {
+	if _, err := cat.GetKind(std.Name, template.Kind("location_template")); !errors.Is(err, template.ErrNotFound) {
 		t.Fatalf("GetKind(%s, location) = %v, want ErrNotFound", std.Name, err)
+	}
+	if !reflect.DeepEqual(template.Kinds, []template.Kind{template.KindStandard}) {
+		t.Fatalf("Kinds = %v, want the standard template alone (ADR-3287)", template.Kinds)
 	}
 	if _, err := cat.Get("no-such-template"); !errors.Is(err, template.ErrNotFound) {
 		t.Fatalf("Get(absent) = %v, want ErrNotFound", err)
@@ -87,17 +90,7 @@ func load(t *testing.T, body string) error {
 }
 
 func TestLoadAcceptsAWellFormedCatalog(t *testing.T) {
-	cat, err := template.Load(map[string][]byte{"t.yaml": []byte("templates:\n" + stdOK + `
-  - kind: location_template
-    name: floor
-    label: Floor
-    location:
-      type: floor
-      systems: [{ standard: base, system_type: meeting }]
-      locations:
-        - { type: room, name: a, systems: [{ standard: base }] }
-        - { type: room, name: b }
-`)})
+	cat, err := template.Load(map[string][]byte{"t.yaml": []byte("templates:\n" + stdOK)})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -127,21 +120,21 @@ func TestLoadRefuses(t *testing.T) {
     name: x
     label: X
     standard: { slots: [{ name: a, label: A }] }
-    location: { type: floor }`, "carries a location_template body"},
+    location: { type: floor }`, "location"},
 		{"no label", `
-  - kind: location_template
+  - kind: standard_template
     name: x
-    location: { type: floor }`, "no label"},
+    standard: { slots: [{ name: a, label: A }] }`, "no label"},
 		{"illegal name", `
-  - kind: location_template
+  - kind: standard_template
     name: Big X
     label: X
-    location: { type: floor }`, "not a legal name"},
+    standard: { slots: [{ name: a, label: A }] }`, "not a legal name"},
 		{"unknown field", `
-  - kind: location_template
+  - kind: standard_template
     name: x
     label: X
-    location: { type: floor, colour: red }`, "colour"},
+    standard: { slots: [{ name: a, label: A }], colour: red }`, "colour"},
 		{"duplicate name", stdOK + stdOK, `"base" is named twice`},
 		{"slot half a choice", `
   - kind: standard_template
@@ -170,25 +163,6 @@ func TestLoadRefuses(t *testing.T) {
     name: x
     label: X
     standard: { parent: nobody, slots: [{ name: a, label: A }] }`, `"nobody"`},
-		{"place builds a system to a location template", stdOK + `
-  - kind: location_template
-    name: c
-    label: C
-    location: { type: floor }
-  - kind: location_template
-    name: p
-    label: P
-    location: { type: floor, systems: [{ standard: c }] }`, "is a location_template, not a standard_template"},
-		{"place fills a slot its standard lacks", stdOK + `
-  - kind: location_template
-    name: p
-    label: P
-    location: { type: floor, systems: [{ standard: base, slots: { mixer: p } }] }`, `fills slot "mixer", which it does not declare`},
-		{"place answers a choice both ways", stdOK + `
-  - kind: location_template
-    name: p
-    label: P
-    location: { type: floor, systems: [{ standard: base, slots: { codec: p, bar: p } }] }`, "answers choice"},
 		{"component template retired", `
   - kind: component_template
     name: x
@@ -200,20 +174,14 @@ func TestLoadRefuses(t *testing.T) {
     standard:
       slots: [{ name: a, label: A }]
       map: { aspect: 1, positions: [{ slot: a, position: 1, x: 0.5, y: 0.5 }, { slot: a, position: 1, x: 0.2, y: 0.2 }] }`, "duplicate position a/1"},
-		{"place builds a system to a standard the catalog lacks", `
+		{"location template retired", `
   - kind: location_template
     name: p
-    label: P
-    location: { type: floor, systems: [{ standard: mr-55 }] }`, `builds to template: not in the catalog: "mr-55"`},
+    label: P`, `unknown kind "location_template"`},
 		{"system template retired", stdOK + `
   - kind: system_template
     name: s
     label: S`, `unknown kind "system_template"`},
-		{"place holds two locations of one name", `
-  - kind: location_template
-    name: p
-    label: P
-    location: { type: floor, locations: [{ type: room, name: a }, { type: room, name: a }] }`, `two locations named "a"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

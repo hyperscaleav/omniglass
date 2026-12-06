@@ -4,10 +4,9 @@ import { useNavigate, useSearchParams } from "@solidjs/router";
 import Button from "./Button";
 import FormActionBar from "./FormActionBar";
 import { EntityCreateForm } from "./EntityForm";
-import TemplateCreate, { CreateModeChoice, useTemplateChoice } from "./TemplateCreate";
+import { CreateModeChoice, useTemplateChoice } from "./TemplateCreate";
 import SystemFromStandardForm from "./SystemFromStandardForm";
 import { FormActionsContext, createFormActions } from "../lib/formactions";
-import { CREATE_KIND } from "../lib/templates";
 import { LOCATIONS_KEY, listLocations } from "../lib/locations";
 import { entityLabel } from "../lib/entities";
 import { pushToast } from "../lib/toast";
@@ -22,11 +21,12 @@ const KIND_NOUN = { location: "Location", system: "System", component: "Componen
 // off to the new row's Overview with a "created" notice: the operator made it,
 // so the next thing they want is to see it, not to be dropped into its editor.
 //
-// The page offers two ways in (#1329): from scratch, the default, or, for a
-// location, from a location template, carrying ?under= as the template's
-// default location. A system's second way in is from a standard, a product per
-// slot; a component has only the one, from its product (ADR-3287). The template face binds a form slot, so the page
-// hosts one and draws its rail inline, as the scratch form draws its own.
+// A system has a second way in (#1329, ADR-3287): from scratch, the default,
+// or from a standard, a product per slot, carrying ?under= as its default
+// location. A location and a component have only the scratch form (location
+// and component templates retired). The From a standard face binds a form
+// slot, so the page hosts one and draws its rail inline, as the scratch form
+// draws its own.
 export default function CreatePage(props: { kind: "location" | "system" | "component" }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -40,7 +40,7 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
     return place ? { href: `/locations/${encodeURIComponent(place.id)}`, label: entityLabel(place) } : { href: "/explore", label: "Explore" };
   });
   const back = () => navigate(origin().href);
-  const choice = useTemplateChoice(props.kind === "system" ? "standard" : props.kind === "location" ? "template" : undefined);
+  const choice = useTemplateChoice(props.kind === "system" ? "standard" : undefined);
   const actions = createFormActions();
   return (
     <section class="fade-in flex max-w-3xl flex-col gap-4">
@@ -63,26 +63,13 @@ export default function CreatePage(props: { kind: "location" | "system" | "compo
             />
           }
         >
-          <Show
-            when={props.kind !== "system"}
-            fallback={
-              <div class="flex flex-col gap-5">
-                <h2 class="text-lg font-semibold tracking-tight">New system from a standard</h2>
-                <FormActionsContext.Provider value={actions}>
-                  <SystemFromStandardForm location={under()} onDone={(href) => navigate(href)} onCancel={back} />
-                  <FormActionBar actions={actions} inline />
-                </FormActionsContext.Provider>
-              </div>
-            }
-          >
-            <div class="flex flex-col gap-5" data-testid="create-from-template">
-              <h2 class="text-lg font-semibold tracking-tight">New {props.kind} from a template</h2>
-              <FormActionsContext.Provider value={actions}>
-                <TemplateCreate kind={CREATE_KIND.location} location={under()} onDone={(href) => navigate(href)} onCancel={back} />
-                <FormActionBar actions={actions} inline />
-              </FormActionsContext.Provider>
-            </div>
-          </Show>
+          <div class="flex flex-col gap-5">
+            <h2 class="text-lg font-semibold tracking-tight">New system from a standard</h2>
+            <FormActionsContext.Provider value={actions}>
+              <SystemFromStandardForm location={under()} onDone={(href) => navigate(href)} onCancel={back} />
+              <FormActionBar actions={actions} inline />
+            </FormActionsContext.Provider>
+          </div>
         </Show>
       </div>
     </section>

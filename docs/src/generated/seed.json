@@ -5737,63 +5737,6 @@
      }
     ]
    }
-  },
-  {
-   "kind": "location_template",
-   "name": "meeting-floor",
-   "label": "A floor of meeting rooms",
-   "description": "A floor with two Meeting Room 55 spaces and a Digital Sign 55 by the lifts.",
-   "location": {
-    "type": "floor",
-    "label": "Meeting floor",
-    "systems": [
-     {
-      "standard": "ds55",
-      "system_type": "sign",
-      "label": "Lift lobby sign",
-      "slots": {
-       "panel": "boreal-edge-55",
-       "player": "boreal-cast-m1"
-      }
-     }
-    ],
-    "locations": [
-     {
-      "type": "room",
-      "name": "mr-1",
-      "label": "Meeting room 1",
-      "systems": [
-       {
-        "standard": "mr55",
-        "system_type": "meeting",
-        "slots": {
-         "main-display": "boreal-edge-55",
-         "scheduling-panel": "newtron-slate-5",
-         "touch-control": "newtron-panel-7",
-         "video-bar": "kestrel-vroom"
-        }
-       }
-      ]
-     },
-     {
-      "type": "room",
-      "name": "mr-2",
-      "label": "Meeting room 2",
-      "systems": [
-       {
-        "standard": "mr55",
-        "system_type": "meeting",
-        "slots": {
-         "main-display": "boreal-edge-55",
-         "scheduling-panel": "newtron-slate-5",
-         "touch-control": "newtron-panel-7",
-         "video-bar": "kestrel-vroom"
-        }
-       }
-      ]
-     }
-    ]
-   }
   }
  ],
  "label_rules": [

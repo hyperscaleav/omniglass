@@ -14,12 +14,11 @@ import { DRIVERS_KEY } from "../lib/drivers";
 import { SECRETS_KEY } from "../lib/secrets";
 import { uuidFor } from "../lib/testids";
 import { standardSlotsKey } from "../lib/system_slots";
-import { pickTree } from "../components/TreeSelect.testkit";
 
-// The Templates page (#1329): the catalog across four kinds, filtered by the
-// URL's ?kind=, each row a blade that renders what the template creates from
-// its own body, and "Start from this template" (gated by what it creates)
-// opening the kind's form, whose submit posts the kind's route and lands on the
+// The Templates page (#1329): the catalog of standard templates, the one kind
+// (ADR-3287), each row a blade that renders what the template creates from
+// its own body, and "Start from this template" (gated by standard:create)
+// opening the standard form, whose submit posts its route and lands on the
 // created row with ?from=. Data is seeded into the query cache.
 
 const catalog: Template[] = [
@@ -34,18 +33,12 @@ const catalog: Template[] = [
       choices: [{ name: "audio", label: "Audio", alternates: [{ name: "bar", label: "From the bar" }, { name: "dsp", label: "A DSP" }] }],
     },
   },
-  {
-    kind: "location_template", name: "meeting-floor", label: "A floor of meeting rooms",
-    location: { type: "floor", label: "Meeting floor", locations: [{ type: "room", name: "mr-1", label: "Meeting room 1", systems: [{ standard: "mr55", system_type: "meeting" }] }] },
-  },
 ];
 
 // Locations are offered and posted by dotted path; the create flows carry a uuid.
 const hq: Location = { id: uuidFor("l-hq"), name: "hq", label: "HQ", location_type: "campus", path: "hq" };
 const west: Location = { id: uuidFor("l-west"), name: "west", label: "West", location_type: "building", parent_id: hq.id, path: "hq.west" };
 const standards: Standard[] = [{ id: uuidFor("std-mr"), name: "meeting-room", label: "Meeting room", namespace: "local", official: false }];
-
-const LVL_ID = uuidFor("l-level-9");
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
@@ -64,9 +57,6 @@ const deploy: Me = {
   user: { id: "u-deploy", kind: "person" }, person: { username: "deploy" }, grants: [],
   permissions: ["*:read", ...["location", "system", "component"].flatMap((r) => ["create", "update", "rename", "move"].map((a) => `${r}:${a}`))],
 };
-
-// The fleet's own mr55, which a location template's system builds to.
-const mr55: Standard = { id: uuidFor("std-mr55"), name: "mr55", label: "Meeting Room 55", namespace: "local", official: false };
 
 function mount(path: string, me: Me = admin, held: Standard[] = standards, slots: Record<string, unknown[]> = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
@@ -108,23 +98,15 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 describe("Templates page", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("lists every kind, and teaches what a template is on the rail", async () => {
+  it("lists the standard templates, the one kind, and teaches what a template is on the rail", async () => {
     mount("/templates");
     expect(await screen.findByText("Meeting Room 55")).toBeInTheDocument();
-    expect(screen.getByText("A floor of meeting rooms")).toBeInTheDocument();
     expect(screen.getByTestId("template-teach")).toHaveTextContent("An example you clone, then own");
     expect(screen.getByText("2 slots, a variant of meeting-room")).toBeInTheDocument();
   });
 
-  it("filters to the kinds the URL asks for, the chip reading the kind's word", async () => {
-    mount("/templates?kind=location_template");
-    expect(await screen.findByText("A floor of meeting rooms")).toBeInTheDocument();
-    expect(screen.queryByText("Meeting Room 55")).toBeNull();
-    expect(screen.getAllByText("location").length).toBeGreaterThan(0);
-  });
-
   it("renders a standard template's slots and choices from its body", async () => {
-    mount("/templates?kind=standard_template");
+    mount("/templates");
     const b = await blade("Meeting Room 55");
     const preview = within(b).getByTestId("preview-standard");
     expect(within(preview).getByText("Video bar")).toBeInTheDocument();
@@ -133,28 +115,18 @@ describe("Templates page", () => {
     expect(within(b).getByText("A 55-inch meeting room.")).toBeInTheDocument();
   });
 
-  it("renders a location template as an indented tree with the systems that land in it", async () => {
-    mount("/templates?kind=location_template");
-    const b = await blade("A floor of meeting rooms");
-    const items = within(b).getAllByRole("treeitem");
-    expect(items.map((i) => i.getAttribute("data-depth"))).toEqual(["0", "1", "2"]);
-    expect(items[2]).toHaveTextContent("Meeting Room 55");
-    expect(items[2]).toHaveTextContent("mr55");
-  });
-
-  it("offers Start only to a caller who may create what it makes", async () => {
-    mount("/templates?kind=location_template", viewer);
-    const b = await blade("A floor of meeting rooms");
+  it("offers Start only to a caller who may create a standard", async () => {
+    mount("/templates", viewer);
+    const b = await blade("Meeting Room 55");
     expect(within(b).queryByRole("button", { name: /start from this template/i })).toBeNull();
-    // Every write the start makes, not only the route's own gate.
-    expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs location:create, system:create, system:update, component:create, component:update, standard:create");
+    expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs standard:create");
   });
 
   it("shows the API's refusal and lands nowhere", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
       json({ title: "Unprocessable Entity", status: 422, detail: "mr55 is a variant of meeting-room: create a standard from meeting-room first, or name the standard it hangs off as parent" }, 422),
     );
-    mount("/templates?kind=standard_template");
+    mount("/templates");
     const b = await blade("Meeting Room 55");
     fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
     const form = await screen.findByTestId("start-form-standard");
@@ -171,7 +143,7 @@ describe("Templates page", () => {
       sent = JSON.parse(await req.clone().text());
       return json({ id: uuidFor("std-east"), name: "mr55-east", label: "East", official: false }, 201);
     });
-    mount("/templates?kind=standard_template");
+    mount("/templates");
     const b = await blade("Meeting Room 55");
     fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
     const form = await screen.findByTestId("start-form-standard");
@@ -181,43 +153,8 @@ describe("Templates page", () => {
     expect(sent).toEqual({ template: "mr55", name: "mr55-east" });
   });
 
-  it("starts locations under a parent and lands on the subtree's root", async () => {
-    let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST") {
-        sent = JSON.parse(await req.clone().text());
-        return json({ template: "meeting-floor", locations: [{ location: "level-9", location_id: LVL_ID, type: "floor", parent: "west" }], systems: [], standards_created: [], to_attach: [] }, 201);
-      }
-      return json({});
-    });
-    mount("/templates?kind=location_template");
-    const b = await blade("A floor of meeting rooms");
-    fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
-    const form = await screen.findByTestId("start-form-location");
-    await pickTree(within(form).getByLabelText("Parent location"), "West");
-    fireEvent.input(within(form).getByLabelText("Name"), { target: { value: "level-9" } });
-    fireEvent.click(screen.getByRole("button", { name: /start locations/i }));
-    await waitFor(() => expect(landed).toBe(`/locations/${LVL_ID}?from=meeting-floor`));
-    expect(sent).toEqual({ template: "meeting-floor", parent: "hq.west", name: "level-9" });
-  });
-
-  it("names everything a deploy-shaped caller lacks, and offers no Start", async () => {
-    // mr55 is not held, so the floor's system would create it from its template: standard:create, which deploy lacks.
-    mount("/templates?kind=location_template", deploy);
-    const b = await blade("A floor of meeting rooms");
-    expect(within(b).queryByRole("button", { name: /start from this template/i })).toBeNull();
-    expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs standard:create");
-  });
-
-  it("lets deploy start a floor whose systems' standards it holds", async () => {
-    mount("/templates?kind=location_template", deploy, [...standards, mr55]);
-    const b = await blade("A floor of meeting rooms");
-    expect(within(b).getByRole("button", { name: /start from this template/i })).toBeInTheDocument();
-  });
-
   it("refuses a standard deploy cannot create, naming the permission", async () => {
-    mount("/templates?kind=standard_template", deploy);
+    mount("/templates", deploy);
     const b = await blade("Meeting Room 55");
     expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs standard:create");
   });

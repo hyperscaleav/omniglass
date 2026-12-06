@@ -12,55 +12,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/template"
 )
 
-const locationFixture = `templates:
-  - kind: location_template
-    name: annex-wing
-    label: An annex wing
-    location:
-      type: building
-      locations:
-        - { type: annex, name: a1 }
-  - kind: location_template
-    name: upside-down
-    label: Upside down
-    location:
-      type: room
-      locations:
-        - { type: floor, name: f1 }
-  - kind: location_template
-    name: plain-floor
-    label: A floor
-    location:
-      type: floor
-`
-
-// TestPlanLocationsRefusesWhatTheFleetCannotHold: a subtree naming a type the
-// fleet lacks is refused naming the type, a nesting its types refuse is
-// refused naming the pair, and a root with no name and no name rule is
-// refused naming the type. Nothing is keyed on any particular type: the
-// fixture's types are only what the seed happens to ship.
-func TestPlanLocationsRefusesWhatTheFleetCannotHold(t *testing.T) {
-	gw := seeded(t)
-	ctx := context.Background()
-	cat, err := template.Load(map[string][]byte{"p.yaml": []byte(locationFixture)})
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	for _, tc := range []struct{ tmpl, name, want string }{
-		{"annex-wing", "w", "names location type annex, which this fleet does not hold"},
-		{"upside-down", "r", "places a floor under a room"},
-		{"plain-floor", "", "a floor needs a name"},
-	} {
-		_, err := template.PlanLocations(ctx, gw, cat, template.LocationRequest{Template: tc.tmpl, Name: tc.name})
-		if !errors.Is(err, template.ErrInvalid) || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("%s: %v, want an ErrInvalid containing %q", tc.tmpl, err, tc.want)
-		}
-	}
-	if _, err := template.PlanLocations(ctx, gw, cat, template.LocationRequest{Template: "plain-floor", Name: "f1"}); err != nil {
-		t.Errorf("a named floor: %v", err)
-	}
-}
-
 // TestPlanSystemFromStandardStaffsTheChosenProducts: a system built to a
 // standard the fleet holds gets a component for each slot the operator chose
 // a product for, to the slot's quorum, and every other slot lands empty;
@@ -98,7 +49,7 @@ func TestPlanSystemFromStandardStaffsTheChosenProducts(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	plan := func(std string, slots map[string]template.SlotChoice) (template.SystemPlan, error) {
-		return template.PlanSystemFromStandard(ctx, gw, lab, template.SystemFromStandardRequest{System: storage.SystemSpec{StandardID: &std}, Slots: slots})
+		return template.PlanSystemFromStandard(ctx, gw, template.SystemFromStandardRequest{System: storage.SystemSpec{StandardID: &std}, Slots: slots})
 	}
 	slotsOf := func(sp template.SystemPlan) string {
 		var out []string
@@ -122,8 +73,8 @@ func TestPlanSystemFromStandardStaffsTheChosenProducts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
-	if len(sp.Plan.Standards) != 0 || sp.CreatesStandards || len(sp.Pieces) != 0 || len(sp.EmptySlots) != 4 {
-		t.Fatalf("no choices = %+v, want no standard created, no component and every slot empty", sp)
+	if len(sp.Pieces) != 0 || len(sp.EmptySlots) != 4 {
+		t.Fatalf("no choices = %+v, want no component and every slot empty", sp)
 	}
 	sp, err = plan("mr55", map[string]template.SlotChoice{"main-display": {Product: "boreal-edge-55"}, "video-bar": {Product: "kestrel-vroom"}})
 	if err != nil {
@@ -169,7 +120,7 @@ func TestPlanSystemFromStandardStaffsTheChosenProducts(t *testing.T) {
 		t.Fatalf("lobby with nothing chosen = %+v (%v), want nothing staffed", sp, err)
 	}
 	// Slots with no standard named are refused.
-	if _, err := template.PlanSystemFromStandard(ctx, gw, lab, template.SystemFromStandardRequest{Slots: map[string]template.SlotChoice{"a": {Product: "b"}}}); !errors.Is(err, template.ErrInvalid) {
+	if _, err := template.PlanSystemFromStandard(ctx, gw, template.SystemFromStandardRequest{Slots: map[string]template.SlotChoice{"a": {Product: "b"}}}); !errors.Is(err, template.ErrInvalid) {
 		t.Fatalf("slots with no standard: %v, want ErrInvalid", err)
 	}
 }
