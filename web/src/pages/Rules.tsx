@@ -24,7 +24,12 @@ import { Ban, Pencil, Plus, RotateCcw, Save, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
-import { useMe, canFleet, fleetView } from "../lib/auth";
+import { useMe, can, canFleet, fleetView } from "../lib/auth";
+import { PRODUCTS_KEY, listProducts } from "../lib/products";
+import { bindBody, bindRule } from "../lib/rule_bindings";
+import { invalidateRuleReads } from "../components/RuleBindings";
+import SegmentedControl from "../components/ui/SegmentedControl";
+import { toast } from "../components/ui/Toast";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
@@ -125,6 +130,8 @@ export const RULE_HINTS = {
     "A streak is a component waiting out a sustain: its samples point at fire or clear, and once the streak has held for the sustain the alarm opens or clears.",
   judged:
     "When the rule last judged a sample of its key arriving from a component it watches, to within 5s. A rule whose key has stopped arriving goes quiet here while its alarms stay as they were; a disabled rule judges nothing.",
+  applies:
+    "Where the rule applies once saved: on this component alone, or on every component of its product. Saving binds it there; a rule bound nowhere evaluates nothing. Bind it elsewhere from its blade.",
   official: "Official rules ship with Omniglass and update with it, so they are read-only. Author your own beside them.",
   enabled: "A disabled rule evaluates nothing, and disabling it clears the alarms it holds open (each stays in its component's history). Enabling it again judges the newest samples at once.",
   message: "The alarm's message. Blank uses the rule's label, or its name.",
@@ -133,6 +140,8 @@ export const RULE_HINTS = {
   deleted:
     "Deleted since the rule was written, so the rule matches nothing by it; the rest of what it watches still applies. Remove it to tidy the rule, or leave it: saving other changes keeps it as it is.",
 } as const;
+
+type ApplyTo = "component" | "product" | "none";
 
 const LIST_POLL_MS = 10_000;
 const DETAIL_POLL_MS = 5_000;
@@ -722,6 +731,25 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const componentTypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
+  const me = useMe();
+  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: !!p.prefill?.component }));
+  // Where a rule started from a component ("Alarm on this") applies once
+  // saved (#3257): on that component, on every component of its product, or
+  // nowhere yet. Saving binds it there in the same flow.
+  const startedOn = createMemo(() => (p.mode === "create" && p.prefill?.component ? (components.data ?? []).find((c) => c.id === p.prefill!.component) : undefined));
+  const startedProduct = createMemo(() => (products.data ?? []).find((x) => x.name === startedOn()?.product));
+  const applyChoices = createMemo(() => {
+    const c = startedOn();
+    if (!c) return [];
+    const out: { value: ApplyTo; label: string }[] = [];
+    if (can(me.data, "component", "update")) out.push({ value: "component", label: "This component" });
+    const pr = startedProduct();
+    if (pr && canFleet(me.data, "product", "update")) out.push({ value: "product", label: `Every ${entityLabel(pr)}` });
+    out.push({ value: "none", label: "Bind later" });
+    return out;
+  });
+  const [applyTo, setApplyTo] = createSignal<ApplyTo | null>(null);
+  const applied = (): ApplyTo => applyTo() ?? applyChoices()[0]?.value ?? "none";
   const [d, setD] = createStore<RuleDraft>(
     p.rule ? draftFromRule(p.rule) : { ...emptyDraft(), components: p.prefill?.component ? [p.prefill.component] : [] },
   );
@@ -901,6 +929,16 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     try {
       if (p.mode === "create") {
         const saved = await createEventRule(createBody(d, dataType()));
+        const where = applied();
+        const target = where === "component" ? startedOn()?.id : where === "product" && startedProduct() ? catalogAddress(startedProduct()!) : undefined;
+        if (where !== "none" && target) {
+          try {
+            await bindRule("component-event", saved, bindBody(where, target));
+            await invalidateRuleReads(qc);
+          } catch (e) {
+            toast.error("Saved the rule, but it is bound nowhere yet", { body: () => `${describeError(e)} Bind it from its blade.` });
+          }
+        }
         await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
         p.onSaved(saved);
         return;
@@ -981,6 +1019,18 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </div>
         {err("sampleKey")}
       </FieldRow>
+
+      <Show when={applyChoices().length > 1}>
+        <FieldRow label="Applies to" info={RULE_HINTS.applies}>
+          <SegmentedControl
+            label="Applies to"
+            data-testid="rule-applies-to"
+            options={applyChoices()}
+            value={applied()}
+            onChange={(v) => setApplyTo(v as ApplyTo)}
+          />
+        </FieldRow>
+      </Show>
 
       <Show
         when={d.fireExpr !== null}

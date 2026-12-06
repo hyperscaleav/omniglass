@@ -1068,6 +1068,65 @@ describe("the rule form, found and explained (#2432)", () => {
     expect((screen.getByLabelText("Fire value") as HTMLInputElement).placeholder).toBe("40");
   });
 
+  // "Alarm on this" (#3257): a rule started from a component is bound where
+  // the operator started, the component or every component of its product,
+  // in the same save.
+  describe("binds a rule started from a component where it started", () => {
+    const withProduct = fleet.map((c) => ({ ...c, product: "kestrel" }) as Component);
+    function start(writes: { method: string; url: string; body: unknown }[]) {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const req = input as Request;
+        if (req.method !== "GET") {
+          const body = await req.clone().json();
+          writes.push({ method: req.method, url: new URL(req.url).pathname, body });
+          return json({ ...hot, ...(body as object) });
+        }
+        if (req.url.endsWith("/products")) return json({ products: [{ id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true }] });
+        if (req.url.endsWith("/metrics")) return json({ metrics: own[uuidFor("d1a")].metrics });
+        if (req.url.endsWith("/properties")) return json({ properties: own[uuidFor("d1a")].properties });
+        if (req.url.endsWith("/state")) return json({ firings: [], open: [], pending: [] });
+        return json({ event_rules: [reach, hot] });
+      });
+      window.history.pushState({}, "", `/event-rules?new=1&reads=temperature-c&component=${uuidFor("d1a")}`);
+      mount(admin, [reach, hot], { components: withProduct, own });
+    }
+    async function fillAndSave() {
+      fireEvent.input(await waitFor(() => screen.getByLabelText("Name")), { target: { value: "panel-hot" } });
+      fireEvent.input(screen.getByLabelText("Fire value"), { target: { value: "40" } });
+      fireEvent.click(screen.getByText("Create rule").closest("button")!);
+    }
+
+    it("on the component by default", async () => {
+      const writes: { method: string; url: string; body: unknown }[] = [];
+      start(writes);
+      await waitFor(() => expect(screen.getByRole("radio", { name: "Every Kestrel VRoom" })).toBeInTheDocument());
+      expect(screen.getByRole("radio", { name: "This component" })).toBeChecked();
+      await fillAndSave();
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[0].url).toBe("/api/v1/event-rules");
+      expect(writes[1]).toMatchObject({ method: "POST", url: "/api/v1/event-rules/local/panel-hot/bindings", body: { component: uuidFor("d1a") } });
+    });
+
+    it("on every component of its product, when chosen", async () => {
+      const writes: { method: string; url: string; body: unknown }[] = [];
+      start(writes);
+      fireEvent.click(await waitFor(() => screen.getByRole("radio", { name: "Every Kestrel VRoom" })));
+      await fillAndSave();
+      await waitFor(() => expect(writes).toHaveLength(2));
+      expect(writes[1]).toMatchObject({ url: "/api/v1/event-rules/local/panel-hot/bindings", body: { product: "builtin/kestrel" } });
+    });
+
+    it("nowhere, when the operator binds it later", async () => {
+      const writes: { method: string; url: string; body: unknown }[] = [];
+      start(writes);
+      fireEvent.click(await waitFor(() => screen.getByRole("radio", { name: "Bind later" })));
+      await fillAndSave();
+      await waitFor(() => expect(writes).toHaveLength(1));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(writes).toHaveLength(1);
+    });
+  });
+
   it("states a rule in prose first, the expressions behind Show expression", async () => {
     mount();
     fireEvent.click(screen.getByText("Too hot"));
