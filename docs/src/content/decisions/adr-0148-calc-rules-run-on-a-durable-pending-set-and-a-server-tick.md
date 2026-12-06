@@ -71,8 +71,8 @@ summary: "Component calc rules run on a durable `calc_pending` set marked in the
   expression read the aggregate instance alone. A system member's record still carries its own
   aggregate value. The marking probe reads `calc_rule_input` by key id (the inputs' GIN index went with
   the jsonb column), so a property and a metric of one name mark only the rules reading that lane's key.
-- **Amended 2026-12-06 (#3311):** point 2's shared queue no longer holds. Every evaluator asks one
-  `EvaluationOwner` per owner key (a system is its own key; a component takes its primary system's,
+- **Amended 2026-12-06 (#3311):** point 2's shared queue no longer holds. The calc drain asks one
+  `EvaluationOwner` per owner key, as the system event rule sweep does (a system is its own key; a component takes its primary system's,
   else its location's, else the fleet's; [ADR-3224](/developer/architecture/decisions/adr-3224/)), and
   each replica's drain claims, heads and windows only the marks of the owner keys it holds, its depth
   counting those alone. Workers within one replica still share its marks under `SKIP LOCKED`, and no new
