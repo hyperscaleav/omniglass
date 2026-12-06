@@ -41,7 +41,11 @@ func DatabaseUnavailable(err error) bool {
 			return true
 		case pg.Code == "25006": // read-only transaction: a failover in progress
 			return true
-		case pg.Code == "53300": // too many connections
+		case strings.HasPrefix(pg.Code, "53"): // insufficient resources: disk full, out of memory, too many connections
+			return true
+		case strings.HasPrefix(pg.Code, "28"): // invalid authorization: a rotated password, an operator's fix away
+			return true
+		case pg.Code == "3D000": // database does not exist: not yet restored or created
 			return true
 		}
 		return false
