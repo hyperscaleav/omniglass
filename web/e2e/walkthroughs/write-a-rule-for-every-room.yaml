@@ -24,8 +24,8 @@ steps:
     caption: Raise it at high.
   - click: { role: button, name: Add rule, exact: true }
     caption: Add it. It is written into the rule catalog and bound to this standard, which must declare the slot it reads, and every room built to the standard is evaluated.
-  - wait: { selector: '[data-testid="standard-rule-display-dark"]', timeout: 15000 }
-    caption: The rule is listed with the keys it reads.
+  - wait: { selector: '[data-testid="effective-rule-display-dark"]', timeout: 15000 }
+    caption: The rule is listed among the standard's rules, bound here, with the slots it reads.
   - type: { target: 'input[aria-label="Preview against system"]', text: Hubble }
     caption: Preview the standard's rules against one room, writing nothing.
   - press: ArrowDown
