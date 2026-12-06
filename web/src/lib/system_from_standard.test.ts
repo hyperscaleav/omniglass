@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createdNote, pick, preselect, slotCount, slotProducts, standardSystemNeeds, systemFromStandardBody } from "./system_from_standard";
+import { createdNote, pick, pickingNote, preselect, slotCount, slotProducts, standardSystemNeeds, systemFromStandardBody } from "./system_from_standard";
 
 // Creating a system from a standard walks its slots (#3289, ruled 2026-12-05):
 // each slot offers the products it takes, a single pin comes pre-selected, and
@@ -67,12 +67,17 @@ describe("what the create posts", () => {
   });
 
   it("asks the component set only when a slot is given a product, and endpoint:create when an address is given", () => {
-    const reads = [["product", "read"], ["component_type", "read"]];
     const set = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
-    expect(standardSystemNeeds({ offered: false, chosen: false, address: false })).toEqual([["system", "create"]]);
-    expect(standardSystemNeeds({ offered: true, chosen: false, address: false })).toEqual([["system", "create"], ...reads]);
-    expect(standardSystemNeeds({ offered: true, chosen: true, address: false })).toEqual([...set, ...reads]);
-    expect(standardSystemNeeds({ offered: true, chosen: true, address: true })).toEqual([...set, ["endpoint", "create"], ...reads]);
+    expect(standardSystemNeeds({ chosen: false, address: false })).toEqual([["system", "create"]]);
+    expect(standardSystemNeeds({ chosen: true, address: false })).toEqual(set);
+    expect(standardSystemNeeds({ chosen: true, address: true })).toEqual([...set, ["endpoint", "create"]]);
+  });
+
+  it("names the reads picking products needs, without blocking the create", () => {
+    expect(pickingNote(true, true)).toBe("");
+    expect(pickingNote(false, true)).toBe("Picking products needs product:read.");
+    expect(pickingNote(true, false)).toBe("Picking products needs component_type:read.");
+    expect(pickingNote(false, false)).toBe("Picking products needs product:read and component_type:read.");
   });
 
   it("says what landed in plain words", () => {

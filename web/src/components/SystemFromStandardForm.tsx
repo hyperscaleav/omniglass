@@ -27,6 +27,7 @@ import {
   preselect,
   slotCount,
   slotProducts,
+  pickingNote,
   standardSystemNeeds,
   systemFromStandardBody,
 } from "../lib/system_from_standard";
@@ -63,9 +64,12 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   const slots = useHeldSlots(byName, () => d().standard);
   // The product each slot holds: the operator's pick, else the walk's pre-selection.
   const preset = createMemo(() => preselect(slots() ?? []));
+  // Without the reads the walk offers products from, nothing is chosen and
+  // the system lands with its slots empty.
+  const pickNote = () => pickingNote(can(me.data, "product", "read"), can(me.data, "component_type", "read"));
   const chosen = createMemo(() => {
     const out: Record<string, string> = {};
-    for (const r of slots() ?? []) out[r.name] = d().products[r.name] ?? preset()[r.name] ?? "";
+    for (const r of slots() ?? []) out[r.name] = pickNote() ? "" : (d().products[r.name] ?? preset()[r.name] ?? "");
     return out;
   });
   const choiceOf = (alt?: string) => (alt ? `One way of answering ${alt.split("/")[0]}: ${alt.split("/")[1]}. Fill one alternate's slots.` : undefined);
@@ -80,7 +84,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   const liveAddresses = () => Object.fromEntries(staffed().map((r) => [r.name, d().addresses[r.name] ?? []]));
   const anyAddress = () => Object.values(liveAddresses()).some((l) => l.some((a) => !!a.trim()));
   // The component permissions are asked only when a slot is given a product.
-  const missing = createMemo(() => missingNeeds([...standardSystemNeeds({ offered: (slots() ?? []).length > 0, chosen: staffed().length > 0, address: anyAddress() })], (r, a) => can(me.data, r, a)));
+  const missing = createMemo(() => missingNeeds([...standardSystemNeeds({ chosen: staffed().length > 0, address: anyAddress() })], (r, a) => can(me.data, r, a)));
   const noOutpost = () => needsOutpost({ outpost: d().outpost, addresses: liveAddresses() });
   const setAddress = (slot: string, i: number, count: number, v: string) => {
     const list = [...(d().addresses[slot] ?? Array.from({ length: count }, () => ""))];
@@ -120,6 +124,9 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
       <Show when={d().standard && slots()}>
         <section class="flex flex-col gap-2" data-testid="standard-create-slots">
           <Eyebrow label="Slots" hint="Choose the product for each slot: its pinned products when it pins any, else any product of a type it accepts. A slot pinned to one product comes chosen. Leave a slot with no component to fill it later; the system reads short on it until then." />
+          <Show when={(slots() ?? []).length > 0 && pickNote()}>
+            <p class="text-sm text-base-content/70">{pickNote()}</p>
+          </Show>
           <For each={slots() ?? []}>
             {(r) => (
               <FieldRow label={entityLabel(r)} info={choiceOf(r.alternate)} hint={slotCount(r) > 1 ? `${slotCount(r)} components` : undefined}>
@@ -130,7 +137,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
                   onChange={(e) => set("products", pick(slots() ?? [], chosen(), r.name, e.currentTarget.value))}
                 >
                   <option value="">No component</option>
-                  <For each={slotProducts(r, products.data ?? [], types.data ?? [])}>{(p) => <option value={p.name}>{entityLabel(p)}</option>}</For>
+                  <For each={pickNote() ? [] : slotProducts(r, products.data ?? [], types.data ?? [])}>{(p) => <option value={p.name}>{entityLabel(p)}</option>}</For>
                 </select>
               </FieldRow>
             )}

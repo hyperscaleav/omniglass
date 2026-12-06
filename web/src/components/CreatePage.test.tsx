@@ -256,13 +256,22 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
     await waitFor(() => expect(screen.queryByTestId("start-missing")).toBeNull());
   });
 
-  it("reads products and component types only when the caller may, and names those reads when a standard offers slots", async () => {
-    api({});
+  it("reads products and component types only when the caller may, and still creates the system with its slots empty without them", async () => {
+    const posts = api({ "/systems": { id: uuidFor("sys-d"), name: "room-d", standard: "mr55" } });
     const fetched = vi.mocked(globalThis.fetch);
-    mount("/systems/create", { ...admin, permissions: ["standard:read", "system:read", "location:read", "outpost:read", "system:create", "system:update"] }, [mr55], false);
+    mount("/systems/create", { ...admin, permissions: ["standard:read", "system:read", "location:read", "outpost:read", "system:create"] }, [mr55], false);
     fireEvent.change(await fromStandard(), { target: { value: "mr55" } });
-    expect(await screen.findByTestId("start-missing")).toHaveTextContent("product:read, component_type:read");
+    const walk = await screen.findByTestId("standard-create-slots");
+    expect(within(walk).getByText("Picking products needs product:read and component_type:read.")).toBeInTheDocument();
+    expect(Array.from((within(walk).getByLabelText("Product for Main Display") as HTMLSelectElement).options).map((o) => o.value)).toEqual([""]);
+    expect(screen.queryByTestId("start-missing")).toBeNull();
     const urls = fetched.mock.calls.map(([req]) => (req as Request).url);
     expect(urls.filter((u) => /\/(products|component-types)(\?|$)/.test(u))).toEqual([]);
+    fireEvent.input(within(screen.getByTestId("create-from-standard")).getByLabelText("Name"), { target: { value: "room-d" } });
+    const create = screen.getByRole("button", { name: "Create system" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    await waitFor(() => expect(landed).toBe(`/systems/${uuidFor("sys-d")}`));
+    expect(posts.find((p) => /\/systems$/.test(p.url))?.body).toEqual({ standard_id: "mr55", name: "room-d" });
   });
 });

@@ -148,16 +148,21 @@ export function systemFromStandardBody(d: StandardSystemDraft): SystemFromStanda
   };
 }
 
-// The permissions a create from a standard needs: system:create alone for a
-// standard offering no slot. A standard offering slots also needs product:read
-// and component_type:read, the reads the walk offers its products from; a
-// product chosen for any slot needs the component set, and an address
-// endpoint:create.
-export function standardSystemNeeds(at: { offered: boolean; chosen: boolean; address: boolean }): (readonly [string, string])[] {
-  const reads: (readonly [string, string])[] = at.offered ? [["product", "read"], ["component_type", "read"]] : [];
-  if (!at.chosen) return [["system", "create"], ...reads];
+// The permissions a create from a standard needs: system:create alone while
+// no slot is given a product; a product chosen for any slot needs the
+// component set, and an address endpoint:create. The reads the walk offers
+// products from do not block the create: without them every slot stays empty.
+export function standardSystemNeeds(at: { chosen: boolean; address: boolean }): (readonly [string, string])[] {
+  if (!at.chosen) return [["system", "create"]];
   const set: (readonly [string, string])[] = [["system", "create"], ["system", "read"], ["system", "update"], ["component", "create"], ["component", "update"]];
-  return [...set, ...(at.address ? [["endpoint", "create"] as const] : []), ...reads];
+  return at.address ? [...set, ["endpoint", "create"]] : set;
+}
+
+// The quiet line a walk shows when the caller may not read what it offers
+// products from, naming the reads; empty when it may.
+export function pickingNote(productRead: boolean, typeRead: boolean): string {
+  const lacking = [...(productRead ? [] : ["product:read"]), ...(typeRead ? [] : ["component_type:read"])];
+  return lacking.length ? `Picking products needs ${lacking.join(" and ")}.` : "";
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
