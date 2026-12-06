@@ -60,7 +60,7 @@
     {
       "n": 10,
       "kind": "wait",
-      "caption": "The value it would write on each component.",
+      "caption": "A row per component, the value it would write there, in the same panel every rule kind's preview answers in.",
       "still": "step-10.png"
     },
     {
@@ -109,8 +109,8 @@
   "poster": "step-17.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 59.3,
-    "bytes": 1001320,
-    "previewBytes": 722462
+    "seconds": 59.6,
+    "bytes": 1011150,
+    "previewBytes": 736794
   }
 }
