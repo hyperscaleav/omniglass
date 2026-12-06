@@ -71,8 +71,10 @@ func TestStepSkipsTheBeatWhenLivenessFails(t *testing.T) {
 	var fail error = errors.New("bus round trip: no responders")
 	s := New(st, egress.Options{}, "omniglass-a", "v1").WithLiveness(func(context.Context) error { return fail })
 
-	if wait := s.Step(context.Background()); wait != livenessRetry {
-		t.Errorf("a skipped beat waits %v, want the short retry %v", wait, livenessRetry)
+	// The server that failed its own check gives the beat up, so a healthier
+	// server takes the heartbeat's lease and beats instead (#3268).
+	if wait := s.Step(context.Background()); wait != clock.Release {
+		t.Errorf("a skipped beat returned %v, want clock.Release so a healthier server beats", wait)
 	}
 	if r.count() != 0 {
 		t.Fatalf("a beat went out with a failing liveness check (%d requests)", r.count())
@@ -121,14 +123,3 @@ func TestEnvelopeLeavesTheReplicaCountOut(t *testing.T) {
 	}
 }
 
-// TestSkippedBeatRetriesNoLaterThanTheInterval (#3268): a failed gate costs a
-// short retry, never more than the interval itself.
-func TestSkippedBeatRetriesNoLaterThanTheInterval(t *testing.T) {
-	t.Parallel()
-	r := newReceiver(t)
-	st := storeFor(t, r, 5)
-	s := New(st, egress.Options{}, "omniglass-a", "v1").WithLiveness(func(context.Context) error { return errors.New("down") })
-	if wait := s.Step(context.Background()); wait != 5*time.Second {
-		t.Errorf("a skipped beat on a 5 s interval waits %v, want 5s", wait)
-	}
-}
