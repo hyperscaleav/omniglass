@@ -104,6 +104,8 @@ describe("one answer for every rule kind", () => {
     expect(a.owners[0]).toMatchObject({ href: "/systems/s1", outcome: "would write 21.5", tone: "write" });
     expect(a.owners[0].lines).toEqual([{ text: "now 20" }, { tone: "quiet", text: "skipped t-2; 1 member you cannot read" }]);
     expect(a.owners[1]).toMatchObject({ outcome: "no value of temp", tone: "warn" });
+    const many = { ...r, owners: [{ ...r.owners[0], skipped: ["a", "b", "c", "d", "e", "f"].map((component) => ({ component })), skipped_hidden: 0 }] } as unknown as CalcPreview;
+    expect(fromCalcPreview(many, "system").owners[0].lines[1].text).toBe("skipped a, b, c, d and 2 more");
     const none = { ...r, owners: [], owners_total: 0 };
     expect(fromCalcPreview(none, "system", true).summary).toBe("It is bound nowhere you can read, so it computes nothing. Pick a standard or system to preview it there.");
     expect(fromCalcPreview(none, "component").summary).toBe("It reaches no component you can read.");

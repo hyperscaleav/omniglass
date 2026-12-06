@@ -171,6 +171,9 @@ export function fromSystemEventPreview(r: PreviewSystemEventRuleOutputBody, c: {
   };
 }
 
+// The most skipped members a calc row names; the rest are counted.
+const SKIPPED_NAMES = 4;
+
 function valueText(v: unknown): string {
   return v === undefined || v === null ? "" : typeof v === "string" ? v : JSON.stringify(v);
 }
@@ -186,7 +189,10 @@ export function fromCalcPreview(r: CalcPreview, kind: "component" | "system", wh
     const lines: PreviewLine[] = [];
     if (has && o.differs && o.current !== undefined && o.current !== null) lines.push({ text: `now ${valueText(o.current)}` });
     if (o.skipped.length + o.skipped_hidden > 0) {
-      lines.push({ tone: "quiet", text: `skipped ${[o.skipped.map((m) => m.component).join(", "), o.skipped_hidden > 0 ? hiddenWords(o.skipped_hidden, "member") : ""].filter(Boolean).join("; ")}` });
+      // A few named, the rest counted, as the rule's State rows say them.
+      const named = o.skipped.slice(0, SKIPPED_NAMES).map((m) => m.component).join(", ");
+      const more = o.skipped.length - SKIPPED_NAMES;
+      lines.push({ tone: "quiet", text: `skipped ${[named + (more > 0 ? ` and ${more} more` : ""), o.skipped_hidden > 0 ? hiddenWords(o.skipped_hidden, "member") : ""].filter(Boolean).join("; ")}` });
     }
     return {
       owner: o.owner, href: `/${kind === "system" ? "systems" : "components"}/${o.owner_id}`,

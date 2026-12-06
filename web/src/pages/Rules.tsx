@@ -181,7 +181,7 @@ function readsCell(r: EventRule, linked = false): JSX.Element {
   return (
     <span class="flex min-w-0 flex-col leading-snug">
       {/* The drawer opens the metric or property the rule judges; a list row stays plain text, since a row click already opens this drawer. */}
-      <Show when={linked} fallback={<Tooltip as="span" class="truncate font-data text-[12px]" content={r.sample_key}>{r.sample_key}</Tooltip>}>
+      <Show when={linked} fallback={<Tooltip as="span" class="block max-w-36 truncate font-data text-[12px]" content={r.sample_key}>{r.sample_key}</Tooltip>}>
         <CatalogRef kind={r.sample_lane === "property" ? "property" : "metric"} name={r.sample_key} />
       </Show>
       <span class="text-[11px] text-faint">{r.sample_lane}</span>
@@ -264,7 +264,7 @@ function tierBadge(tier: Row["tier"]): JSX.Element {
 function slotsCell(r: SystemEventRule): JSX.Element {
   return (
     <span class="flex min-w-0 flex-col leading-snug">
-      <Tooltip as="span" tabIndex={0} class="truncate font-data text-[12px]" content={readsSummary(r) || "no slot"}>
+      <Tooltip as="span" tabIndex={0} class="block max-w-36 truncate font-data text-[12px]" content={readsSummary(r) || "no slot"}>
         {(r.slots ?? []).join(", ") || "no slot"}
       </Tooltip>
       <span class="text-[11px] text-faint">{(r.slots ?? []).length === 1 ? "slot" : "slots"}</span>
@@ -318,7 +318,7 @@ export default function Rules(): JSX.Element {
         ? (
           <Show
             when={r.criteria_error}
-            fallback={<Truncate as="code" class="block max-w-44 font-data text-[12px]" text={r.fire_criteria.expr} />}
+            fallback={<Truncate as="code" class="block max-w-40 font-data text-[12px]" text={r.fire_criteria.expr} />}
           >
             {(e) => (
               <Tooltip as="span" tabIndex={0} data-criteria-error={r.name} class="text-[12px] leading-snug text-error" content={e().message}>
