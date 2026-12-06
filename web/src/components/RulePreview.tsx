@@ -173,7 +173,7 @@ export function PreviewAnswerView(p: { answer: PreviewAnswer }): JSX.Element {
                           <Show when={l.parts}>
                             {(parts) => (
                               <span class="flex flex-wrap gap-x-3 gap-y-0.5 font-data text-[11px] text-muted">
-                                <For each={parts()}>{(w) => <span data-testid="preview-part" class="max-w-full overflow-hidden text-ellipsis whitespace-nowrap" title={w}>{w}</span>}</For>
+                                <For each={parts()}>{(w) => <Tooltip as="span" data-testid="preview-part" class="max-w-full overflow-hidden text-ellipsis whitespace-nowrap" content={w}>{w}</Tooltip>}</For>
                               </span>
                             )}
                           </Show>
