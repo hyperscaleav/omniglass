@@ -42,11 +42,16 @@ export async function createStandardFromTemplate(body: StandardFromTemplateBody)
 // --- Who may start one ---------------------------------------------------------
 
 // What a start needs: POST /standards:createFromTemplate is gated by
-// standard:create, and writes nothing else.
+// standard:create; a template that carries system event rules writes them
+// and binds each to the new standard, so it also takes what those writes
+// take (#3333): rule:create, and the standard binding's rule:read,
+// standard:update and system:update.
 export type Perm = readonly [string, string];
 
-export function startNeeds(_t: Template): Perm[] {
-  return [["standard", "create"]];
+export function startNeeds(t: Template): Perm[] {
+  const needs: Perm[] = [["standard", "create"]];
+  if ((t.standard?.rules ?? []).length > 0) needs.push(["rule", "create"], ["rule", "read"], ["standard", "update"], ["system", "update"]);
+  return needs;
 }
 
 export function missingNeeds(needs: Perm[], allow: (resource: string, action: string) => boolean): Perm[] {

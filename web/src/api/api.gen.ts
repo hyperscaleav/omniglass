@@ -7456,6 +7456,11 @@ export type TemplateStandardBody = {
      */
   properties?: TemplateContractBody[] | null;
   /**
+     * The system event rules a standard created from it is bound to, by name; creating from a template that carries any also takes rule:create and the standard binding's permissions
+     * @nullable
+     */
+  rules?: string[] | null;
+  /**
      * The slots a conforming system needs filled
      * @nullable
      */
@@ -26347,7 +26352,7 @@ export const getCreateStandardFromTemplateUrl = () => {
 }
 
 /**
- * Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, taken here under standard:create alone because the rules are the template's shipped content. Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create.
+ * Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, so a template that carries rules also takes what they take, rule:create on an all-scope grant and the standard binding's rule:read, standard:update and all-scope system:update (else a 403 and nothing is written); a template with none takes standard:create alone. Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create, and by the rule writes when the template carries rules.
  * @summary Create a standard from a template
  */
 export const createStandardFromTemplate = async (createStandardFromTemplateInputBody: NonReadonly<CreateStandardFromTemplateInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createStandardFromTemplateResponse> => {

@@ -96,7 +96,11 @@ is `omniglass template list` and `omniglass template get <template>`.
 the template's slots, choices and contract lines, under a name the operator chooses (the template's by
 default; a taken name is a 409), audited as a create whose detail names the template. A variant is
 created only once the operator holds the standard it hangs off; otherwise a 422 names the template to
-create first. The CLI is `omniglass standard createFromTemplate`.
+create first. A template that carries system event rules writes them into the rule catalog and binds
+each to the new standard, so creating from it also takes what those writes take: `rule:create` on an
+all-scope grant and the standard binding's `rule:read`, `standard:update` and all-scope `system:update`
+(else a 403, and nothing is written). A template with none takes `standard:create` alone; the template
+read lists its `rules` by name. The CLI is `omniglass standard createFromTemplate`.
 
 **A system is created with its components.** `POST /systems` (and each request of `POST
 /systems:batchCreate`) takes an optional `slots`, a product per slot of the standard the system is built

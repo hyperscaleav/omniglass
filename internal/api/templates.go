@@ -65,6 +65,7 @@ type templateStandardBody struct {
 	Properties []templateContractBody `json:"properties,omitempty" doc:"The property contract lines a standard created from it declares"`
 	Metrics    []templateContractBody `json:"metrics,omitempty" doc:"The metric contract lines a standard created from it declares"`
 	Map        *templateMapBody       `json:"map,omitempty" doc:"The layout a conforming system's Map tab draws"`
+	Rules      []string               `json:"rules,omitempty" doc:"The system event rules a standard created from it is bound to, by name; creating from a template that carries any also takes rule:create and the standard binding's permissions"`
 }
 
 type templateBody struct {
@@ -103,6 +104,9 @@ func toTemplateStandardBody(s *template.Standard) *templateStandardBody {
 	}
 	for _, l := range s.Metrics {
 		out.Metrics = append(out.Metrics, templateContractBody{Name: l.Name, Default: l.Default, Required: l.Required})
+	}
+	for _, r := range s.Rules {
+		out.Rules = append(out.Rules, r.Name)
 	}
 	if s.Map != nil {
 		m := &templateMapBody{Aspect: s.Map.Aspect, Positions: []templateMapPositionBody{}}

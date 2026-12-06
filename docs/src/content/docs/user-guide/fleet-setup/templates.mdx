@@ -31,8 +31,10 @@ declares.
 ## Start from one
 
 **Start from this template** in the panel's footer opens the standard form, which needs
-`standard:create`. A panel shown to someone without it names what is missing under **To start one**
-instead of offering the action.
+`standard:create`. A template that ships system event rules writes them and binds them to the new
+standard, so it also needs `rule:create`, `rule:read`, `standard:update` and `system:update`. A panel
+shown to someone without what it needs names what is missing under **To start one** instead of offering
+the action.
 
 Give the standard a **name** (empty takes the template's) and a **label**; a variant also asks for the
 standard it hangs off, by default yours named for the template's parent. A taken name or a missing

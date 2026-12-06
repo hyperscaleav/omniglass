@@ -48,6 +48,13 @@ type StandardFromTemplate struct {
 	// catalog rule held to its slots; a rule another names in its explains
 	// comes first.
 	Rules []SystemEventRuleSpec
+	// RuleCreate and SystemUpdate are the caller's rule:create and
+	// system:update scopes. Rules are written into the catalog and bound to
+	// the standard, what the rule and binding routes write, so a template
+	// that carries any takes what those writes take: an all-scope grant of
+	// each (ErrSystemEventRuleForbidden otherwise). A template with no rules
+	// reads neither.
+	RuleCreate, SystemUpdate scope.Set
 }
 
 // TemplateSlot is one slot of a standard created from a template. Choice and Alternate name the alternate a
@@ -75,8 +82,9 @@ type standardFromTemplateAudit struct {
 // is ErrTypeExists; a missing parent is ErrTemplateParentMissing; a slot, type,
 // product, property or metric that does not resolve is the error its own
 // route would give (ErrSlotRefNotFound, ErrPropertyTypeNotFound,
-// ErrMetricTypeNotFound); an invalid map is ErrStandardMapInvalid. Nothing
-// lands on a refusal.
+// ErrMetricTypeNotFound); an invalid map is ErrStandardMapInvalid; rules
+// without an all-scope rule:create and system:update are
+// ErrSystemEventRuleForbidden. Nothing lands on a refusal.
 func (p *PG) CreateStandardFromTemplate(ctx context.Context, actorID string, f StandardFromTemplate) (*Standard, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -99,6 +107,9 @@ func (p *PG) CreateStandardFromTemplate(ctx context.Context, actorID string, f S
 func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorID string, f StandardFromTemplate) (*Standard, error) {
 	if err := ValidateName("standard", f.Name); err != nil {
 		return nil, err
+	}
+	if len(f.Rules) > 0 && (!f.RuleCreate.All || !f.SystemUpdate.All) {
+		return nil, ErrSystemEventRuleForbidden
 	}
 	if err := validateStandardMap(f.Map); err != nil {
 		return nil, err

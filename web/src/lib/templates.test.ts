@@ -55,6 +55,13 @@ describe("what a start needs, mirroring the route", () => {
     expect(permText(missingNeeds(startNeeds(std), (r, a) => deploy.has(`${r}:${a}`)))).toBe("standard:create");
     expect(missingNeeds(startNeeds(std), () => true)).toEqual([]);
   });
+
+  it("asks the rule writes too of a template that carries rules (#3333)", () => {
+    const withRules = { ...std, standard: { ...std.standard!, rules: [{ name: "no-picture-main-display" }] } } as unknown as Template;
+    expect(startNeeds(withRules)).toEqual([["standard", "create"], ["rule", "create"], ["rule", "read"], ["standard", "update"], ["system", "update"]]);
+    const maker = new Set(["standard:create"]);
+    expect(permText(missingNeeds(startNeeds(withRules), (r, a) => maker.has(`${r}:${a}`)))).toBe("rule:create, rule:read, standard:update, system:update");
+  });
 });
 
 describe("what the start form posts", () => {

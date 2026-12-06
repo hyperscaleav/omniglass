@@ -2,6 +2,7 @@ package template_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 
@@ -122,11 +123,44 @@ func TestATemplateRuleNameClashTakesAFreeSuffix(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := template.CreateStandardFromTemplate(ctx, gw, template.Shipped(), "", "meeting-room", template.StandardOptions{}); err != nil {
+	if _, err := template.CreateStandardFromTemplate(ctx, gw, template.Shipped(), "", "meeting-room", template.StandardOptions{RuleCreate: all, SystemUpdate: all}); err != nil {
 		t.Fatalf("creating meeting-room with both names held = %v, want it created", err)
 	}
 	rs, err := gw.EffectiveSystemEventRulesForStandard(ctx, "meeting-room")
 	if err != nil || len(rs) != 1 || rs[0].Rule.Name != "meeting-room-no-picture-main-display-2" {
 		t.Fatalf("meeting-room's rules = %+v (%v), want meeting-room-no-picture-main-display-2", rs, err)
+	}
+}
+
+// A template that carries rules writes them into the catalog and binds them
+// to the standard, so the Gateway holds the create to what those writes take
+// (#3333): without an all-scope rule:create and system:update it is
+// ErrSystemEventRuleForbidden and nothing lands; a template with no rules
+// takes neither.
+func TestATemplateWithRulesTakesTheRuleWritesInTheGateway(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, storagetest.NewDSN(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	for _, opt := range []template.StandardOptions{{}, {RuleCreate: all}, {SystemUpdate: all}} {
+		if _, err := template.CreateStandardFromTemplate(ctx, gw, template.Shipped(), "", "meeting-room", opt); !errors.Is(err, storage.ErrSystemEventRuleForbidden) {
+			t.Fatalf("meeting-room with %+v = %v, want ErrSystemEventRuleForbidden", opt, err)
+		}
+	}
+	if _, err := gw.GetStandard(ctx, "meeting-room"); !errors.Is(err, storage.ErrTypeNotFound) {
+		t.Fatalf("a refused create left meeting-room behind (%v)", err)
+	}
+	if _, err := template.CreateStandardFromTemplate(ctx, gw, template.Shipped(), "", "simple-meeting-room", template.StandardOptions{}); err != nil {
+		t.Fatalf("simple-meeting-room, which carries no rules, = %v, want it created", err)
+	}
+	if _, err := template.CreateStandardFromTemplate(ctx, gw, template.Shipped(), "", "meeting-room", template.StandardOptions{RuleCreate: all, SystemUpdate: all}); err != nil {
+		t.Fatalf("meeting-room with the rule writes = %v, want it created", err)
 	}
 }

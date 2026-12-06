@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -18,6 +19,10 @@ type StandardOptions struct {
 	Name   string
 	Label  string
 	Parent string
+	// RuleCreate and SystemUpdate are the caller's scopes, which a template
+	// carrying rules needs on an all-scope grant
+	// (storage.StandardFromTemplate).
+	RuleCreate, SystemUpdate scope.Set
 }
 
 // ErrNotAStandard is a standard asked of a template that is not a standard template.
@@ -36,6 +41,9 @@ func StandardSpec(t *Template, opt StandardOptions) (storage.StandardFromTemplat
 		Name:     orDefault(opt.Name, t.Name),
 		Label:    orDefault(opt.Label, t.Label),
 		Parent:   orDefault(opt.Parent, s.Parent),
+
+		RuleCreate:   opt.RuleCreate,
+		SystemUpdate: opt.SystemUpdate,
 	}
 	for _, c := range s.Choices {
 		spec := storage.SlotChoiceSpec{Name: c.Name, Label: c.Label}
@@ -130,7 +138,10 @@ func CreateAllStandards(ctx context.Context, gw storage.Gateway, c *Catalog, act
 					continue
 				}
 			}
-			if _, err := CreateStandardFromTemplate(ctx, gw, c, actorID, t.Name, StandardOptions{}); err != nil {
+			// The seed and the lab write as the platform, so the rules a
+			// template carries are theirs to write.
+			all := scope.Set{All: true}
+			if _, err := CreateStandardFromTemplate(ctx, gw, c, actorID, t.Name, StandardOptions{RuleCreate: all, SystemUpdate: all}); err != nil {
 				return created, fmt.Errorf("template: create %s from its template: %w", t.Name, err)
 			}
 			created = append(created, t.Name)
