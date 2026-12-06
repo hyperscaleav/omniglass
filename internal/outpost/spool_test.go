@@ -527,29 +527,34 @@ func TestSpoolDropsABatchPastItsAge(t *testing.T) {
 }
 
 // TestSpoolSendNeverWaitsOnTheStream: a send queues and returns, whatever the
-// stream's round trip, so a session's goroutine is never held shipping
-// everyone's batches, and the spool keeps several batches with the stream at
-// once, so it ships faster than one per round trip, still in order.
-// (Adapted for #1582: each batch is one group added and flushed.)
+// server's round trip, so a session's goroutine is never held shipping
+// everyone's batches, and the spool ships them one at a time, in order (#3300:
+// one batch in flight per outpost). (Adapted for #1582: each batch is one
+// group added and flushed.)
 func TestSpoolSendNeverWaitsOnTheStream(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	var shipped []string
-	// A stream 50 ms away: a batch is stored in the order it was published,
-	// and its ack arrives a round trip later.
+	var inflight, most int
+	// A server 50 ms away: a batch is stored in the order it was sent, and
+	// its ack arrives a round trip later.
 	publish := func(_ string, data []byte, _ string) (ackWait, error) {
 		tags, _ := batchTags(data)
 		mu.Lock()
 		shipped = append(shipped, tags...)
+		inflight++
+		most = max(most, inflight)
 		mu.Unlock()
 		acked := time.Now().Add(50 * time.Millisecond)
 		return func(context.Context) error {
 			time.Sleep(time.Until(acked))
+			mu.Lock()
+			inflight--
+			mu.Unlock()
 			return nil
 		}, nil
 	}
 	s := newTelemetrySpool("og.v1.telemetry.edge", "edge", publish)
-	start := time.Now()
 	// A send that waits on the stream takes at least the round trip, and so
 	// does every send after it; a scheduler stall under suite load delays a
 	// few. Count the sends that took a round trip, not one against a small
@@ -590,11 +595,11 @@ func TestSpoolSendNeverWaitsOnTheStream(t *testing.T) {
 	if err := s.drain(ctx); err != nil {
 		t.Fatalf("drain: %v", err)
 	}
-	if took := time.Since(start); took > 3*time.Second {
-		t.Fatalf("120 batches over a 50 ms round trip took %v: shipped one round trip at a time", took)
-	}
 	mu.Lock()
 	defer mu.Unlock()
+	if most != 1 {
+		t.Fatalf("%d batches were with the server at once, want one in flight", most)
+	}
 	if len(shipped) != 120 {
 		t.Fatalf("shipped %d groups, want 120", len(shipped))
 	}

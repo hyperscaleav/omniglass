@@ -414,3 +414,80 @@ func TestSeriesNewestIsAnIndexProbe(t *testing.T) {
 		}
 	}
 }
+
+// A durable state keeps its marks in Postgres (#3268): a server that takes
+// the reconcile lease from a dead one resumes where that one stopped, not a
+// bounded lookback back from the newest sample, so the drift a lapse of
+// passes left is found however many samples landed meanwhile. A state that
+// is not durable still starts from the lookback (the test above).
+func TestReconcileResumesFromPersistedMarks(t *testing.T) {
+	t.Parallel()
+	r := newStreakRig(t, "resumed", 10*time.Second)
+	ctx := context.Background()
+	held := func(instance string) bool {
+		t.Helper()
+		var n int
+		if err := r.f.conn.QueryRow(ctx, `select count(*) from event_rule_state s join event_rule e on e.id = s.rule_id
+			where e.name = 'resumed' and s.instance = $1`, instance).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	drop := func(instance string) {
+		t.Helper()
+		if _, err := r.f.conn.Exec(ctx, `delete from event_rule_state s using event_rule e where e.id = s.rule_id
+			and e.name = 'resumed' and s.instance = $1`, instance); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The first holder passes twice, then dies.
+	first := &storage.RuleReconcileState{Durable: true}
+	reconcile(t, r.f, first)
+	reconcile(t, r.f, first)
+
+	// While no server reconciles, a series drifts, and then more samples
+	// land than a lookback reaches back over.
+	r.observe(t, "tcp", "down", time.Now().UTC())
+	drop("tcp")
+	if _, err := r.f.conn.Exec(ctx, `select setval(pg_get_serial_sequence('public.property', 'id'), $1)`,
+		maxSampleID(t, r.f, "property")+storage.RuleReconcileLookback+10); err != nil {
+		t.Fatal(err)
+	}
+	r.observe(t, "icmp", "down", time.Now().UTC())
+	drop("icmp")
+
+	second := &storage.RuleReconcileState{Durable: true}
+	reconcile(t, r.f, second)
+	reconcile(t, r.f, second)
+	if !held("icmp") {
+		t.Fatal("the new holder left drift inside its lookback unhealed")
+	}
+	if !held("tcp") {
+		t.Fatal("the new holder did not resume from the old holder's marks: drift past the lookback was left")
+	}
+	if marks := storage.ExportRuleMarks(second); marks[0].Property == 0 {
+		t.Fatalf("after two passes the marks %+v still read from the start", marks)
+	}
+
+	// A pass the context cut short stores nothing: its marks are read again.
+	var stored int64
+	read := func() int64 {
+		t.Helper()
+		if err := r.f.conn.QueryRow(ctx, `select newer_property_id from rule_reconcile_mark`).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		return stored
+	}
+	want := read()
+	r.observe(t, "udp", "down", time.Now().UTC())
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_ = r.f.gw.ReconcileEventRules(cancelled, &storage.RuleReconcileState{Durable: true})
+	if got := read(); got != want {
+		t.Fatalf("a cancelled pass stored marks: newest property mark %d, want %d", got, want)
+	}
+	reconcile(t, r.f, &storage.RuleReconcileState{Durable: true})
+	if got := read(); got <= want {
+		t.Fatalf("a completed pass stored no marks: newest property mark %d, want past %d", got, want)
+	}
+}

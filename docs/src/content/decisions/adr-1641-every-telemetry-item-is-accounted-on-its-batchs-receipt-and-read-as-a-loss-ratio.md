@@ -1,12 +1,12 @@
 ---
 title: "Every telemetry item is accounted on its batch's receipt and read as a loss ratio"
 date: 2026-11-09
-status: "Accepted"
+status: "Accepted; superseded in part by [ADR-3300](/developer/architecture/decisions/adr-3300/) and [ADR-3302](/developer/architecture/decisions/adr-3302/) (the stream and consumer gauges; the loss ratio and the receipt's ledger stand)"
 summary: "Delivery is measured as one loss ratio per telemetry kind per hop, `(in - out) / in`, 0 healthy (#1641). A node's spool stamps each batch with a ledger (boot, dense seq, minted, resolved, per-kind count and running offset, field 16 of `TelemetryBatch`); the landing transaction writes the ledger and the committed pass's per-kind outcome on the batch's receipt. Refusals are loss, an unbound identity is accounted for (amended by ADR-1659), deduplicated items sit beside the ratio, a gap in a boot's seq belongs to its lower neighbor's window and reads as missing from the offsets, and a boot whose gaps could still fill reads unsettled with no ratio."
 refs: [1641, 1623, 453, 1595, 1639, 1640, 1625, 1628, 1691, 1692, 1696, 1698, 1699]
 ---
 
-- **Date:** 2026-11-09 | **Status:** Accepted | **Pages:** [messaging](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio), [nodes](/architecture/nodes/#delivery-a-batch-lands-once), [scaling](/developer/architecture/scaling/#ingest-one-batch-per-tick), [lab](/developer/contributing/lab/measuring/#reading-the-delivery-table)
+- **Date:** 2026-11-09 | **Status:** Accepted; superseded in part by [ADR-3300](/developer/architecture/decisions/adr-3300/) and [ADR-3302](/developer/architecture/decisions/adr-3302/) (the stream and consumer gauges; the loss ratio and the receipt's ledger stand) | **Pages:** [messaging](/developer/architecture/messaging/#accounting-every-item-the-loss-ratio), [nodes](/architecture/nodes/#delivery-a-batch-lands-once), [scaling](/developer/architecture/scaling/#ingest-one-batch-per-tick), [lab](/developer/contributing/lab/measuring/#reading-the-delivery-table)
 - **Decision:** (#1641, the first slice under #1623.)
   1. **One measurement, one shape.** Every kind (metric, property, event, log) at every hop reads
      `loss = (in - out) / in`, the kind a value and never part of a key. Out is the items accounted

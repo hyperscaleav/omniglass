@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"time"
 
@@ -58,6 +59,11 @@ type Store interface {
 	// ReconcileEventRules heals rule state that disagrees with a series'
 	// newest sample, reading samples past from.
 	ReconcileEventRules(ctx context.Context, st *storage.RuleReconcileState) error
+	// The clock's leases (ADR-0419 as amended, #3301): one row per job, judged by
+	// the database clock, the epoch the fencing token.
+	clock.Leases
+	// ReadLease reads a lease by name; ok is false when it was never taken.
+	ReadLease(ctx context.Context, name string) (storage.Lease, bool, error)
 	// EndTableInstances ends the table rows past their table's expiry, and
 	// those of tables no longer read, as of now (#2887).
 	EndTableInstances(ctx context.Context, now time.Time) (storage.TableInstanceEnds, error)
@@ -184,7 +190,9 @@ func (a *outpostAuth) Check(c server.ClientAuthentication) bool {
 		return false
 	}
 	sum := sha256.Sum256([]byte(pass))
-	ok, err := a.store.AuthenticateOutpost(context.Background(), name, hex.EncodeToString(sum[:]))
+	ctx, cancel := context.WithTimeout(context.Background(), authDeadline)
+	defer cancel()
+	ok, err := a.store.AuthenticateOutpost(ctx, name, hex.EncodeToString(sum[:]))
 	if err != nil || !ok {
 		return false
 	}

@@ -648,10 +648,6 @@ func SummarizeScale(r ScaleRun) ScaleReport {
 		out.DeliveryEndToEnd = EndToEndOf(out.Delivery)
 		out.ScheduleSkips = d.ScheduleByOutpost
 		out.ScheduleOutposts = d.OutpostNames
-		if !d.StreamClear {
-			_, why := d.Backlog.Settled(d.Published)
-			out.DeliveryNote = "unsettled: the telemetry stream had not settled when the settle ran out: " + why
-		}
 	}
 	if w.SamplesLanded > 0 {
 		out.WALBytesPerSample = float64(w.WALBytes) / float64(w.SamplesLanded)

@@ -24,8 +24,10 @@ type foldSample struct {
 }
 
 // newMetricFoldRig is a fold rig with a float metric to fold (fold-rtt).
-func newMetricFoldRig(t *testing.T) *evalRig {
-	r := newFoldRig(t)
+func newMetricFoldRig(t *testing.T) *evalRig { return newMetricFoldRigAt(t, time.Time{}) }
+
+func newMetricFoldRigAt(t *testing.T, at time.Time) *evalRig {
+	r := newFoldRigAt(t, at)
 	if _, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "fold-rtt", DataType: "float"}); err != nil {
 		t.Fatal(err)
 	}

@@ -54,11 +54,7 @@ func TestCommandPullAgainstAStoppedBusLandsTheFailureCount(t *testing.T) {
 		t.Fatalf("reconnect as the outpost: %v", err)
 	}
 	defer nc.Close()
-	js, err := newOutpostJetStream(nc)
-	if err != nil {
-		t.Fatalf("jetstream: %v", err)
-	}
-	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", jetStreamPublish(js))
+	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", requestPublish(nc))
 	if err := spool.send(&ogv1.TelemetryBatch{OutpostId: "edge-1", OutpostSelf: &ogv1.OutpostSelf{Metrics: report}}); err != nil {
 		t.Fatalf("send the report: %v", err)
 	}

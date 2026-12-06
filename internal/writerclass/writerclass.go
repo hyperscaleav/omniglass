@@ -191,8 +191,9 @@ const (
 	DBTransactionOldestAge             = "db-transaction-oldest-age"
 )
 
-// The server's pipeline keys (#1628): how far behind ingest is, how deep the
-// telemetry consumer, the calc queue and the notification outbox stand, and
+// The server's pipeline keys (#1628): how far behind ingest is, how busy the
+// landing pool runs and how often it turns a request away, how deep the
+// calc queue and the notification outbox stand, and
 // whether the bus request-reply paths and the sweeps are failing, over a
 // report window, landed by the server on its own platform component. Every
 // failure count has the count it is a share of: a drop or an ack failure of
@@ -205,11 +206,7 @@ const (
 	IngestBatchCount            = "ingest-batch-count"
 	IngestSampleCount           = "ingest-sample-count"
 	IngestLaneBusy              = "ingest-lane-busy"
-	BusConsumerPending          = "bus-consumer-pending"
-	BusConsumerAckPending       = "bus-consumer-ack-pending"
-	BusConsumerRedelivered      = "bus-consumer-redelivered"
-	BusConsumerAckFloor         = "bus-consumer-ack-floor"
-	BusStreamLastSeq            = "bus-stream-last-seq"
+	IngestBusyReplyCount        = "ingest-busy-reply-count"
 	BusTelemetryAckFailureCount = "bus-telemetry-ack-failure-count"
 	BusWorklistPullCount        = "bus-worklist-pull-count"
 	BusWorklistReplyBytesMax    = "bus-worklist-reply-bytes-max"
@@ -387,11 +384,7 @@ var platform = map[string]string{
 	IngestBatchCount:            serverPipelineWriter,
 	IngestSampleCount:           serverPipelineWriter,
 	IngestLaneBusy:              serverPipelineWriter,
-	BusConsumerPending:          serverPipelineWriter,
-	BusConsumerAckPending:       serverPipelineWriter,
-	BusConsumerRedelivered:      serverPipelineWriter,
-	BusConsumerAckFloor:         serverPipelineWriter,
-	BusStreamLastSeq:            serverPipelineWriter,
+	IngestBusyReplyCount:        serverPipelineWriter,
 	BusTelemetryAckFailureCount: serverPipelineWriter,
 	BusWorklistPullCount:        serverPipelineWriter,
 	BusWorklistReplyBytesMax:    serverPipelineWriter,

@@ -38,13 +38,9 @@ const healthyPlatformView = `{
                    {"key": "ingest-lag-max", "instance": "", "value": 1.5, "observed_at": "2026-11-17T11:59:30Z"},
                    {"key": "push-lane-refusal-count", "instance": "", "value": 0, "observed_at": "2026-11-17T11:59:30Z"}]},
       {"name": "queues", "label": "Queues",
-       "keys": [{"name": "bus-consumer-pending", "label": "Telemetry Backlog"},
-                {"name": "bus-consumer-ack-floor", "label": "Telemetry Ack Floor"},
-                {"name": "bus-stream-last-seq", "label": "Telemetry Stream Head"},
+       "keys": [{"name": "ingest-busy-reply-count", "label": "Ingest Busy Replies"},
                 {"name": "ingest-lane-busy", "label": "Ingest Lane Busy", "unit": "ratio"}],
-       "figures": [{"key": "bus-consumer-pending", "instance": "", "value": 3, "observed_at": "2026-11-17T11:59:30Z"},
-                   {"key": "bus-consumer-ack-floor", "instance": "", "value": 1000, "observed_at": "2026-11-17T11:59:30Z"},
-                   {"key": "bus-stream-last-seq", "instance": "", "value": 1004, "observed_at": "2026-11-17T11:59:30Z"},
+       "figures": [{"key": "ingest-busy-reply-count", "instance": "", "value": 3, "observed_at": "2026-11-17T11:59:30Z"},
                    {"key": "ingest-lane-busy", "instance": "", "value": 0.125, "observed_at": "2026-11-17T11:59:30Z"}]},
       {"name": "retention", "label": "Retention",
        "keys": [{"name": "db-size", "label": "Database Size", "unit": "bytes"},
@@ -143,14 +139,11 @@ func TestPlatformHealthReadsAHealthyPlatform(t *testing.T) {
 	if s.Version != "v9.9.9" || s.UptimeSeconds == nil || *s.UptimeSeconds != 7200 {
 		t.Fatalf("server identity = version %q uptime %v, want v9.9.9 and 7200 s", s.Version, s.UptimeSeconds)
 	}
-	if s.Backlog == nil || *s.Backlog != 4 {
-		t.Fatalf("backlog = %v, want the stream head less the ack floor, 4", s.Backlog)
-	}
 	got := map[string]float64{}
 	for _, f := range s.Figures {
 		got[f.Key] = f.Value
 	}
-	for key, want := range map[string]float64{"ingest-lag": 0.25, "ingest-lag-max": 1.5, "ingest-lane-busy": 0.125, "bus-consumer-pending": 3, "db-size": 2147483648, "db-pool-wait-count": 0} {
+	for key, want := range map[string]float64{"ingest-lag": 0.25, "ingest-lag-max": 1.5, "ingest-lane-busy": 0.125, "ingest-busy-reply-count": 3, "db-size": 2147483648, "db-pool-wait-count": 0} {
 		if v, ok := got[key]; !ok || v != want {
 			t.Errorf("figure %s = %v (present %v), want %v", key, v, ok, want)
 		}
@@ -166,15 +159,6 @@ func TestPlatformHealthReadsAHealthyPlatform(t *testing.T) {
 	}
 	if r.Pipeline.EndToEnd.Newest == nil || *r.Pipeline.EndToEnd.Newest != 0 {
 		t.Fatalf("end to end = %+v, want newest 0", r.Pipeline.EndToEnd)
-	}
-}
-
-func TestPlatformHealthBacklogNeedsBothPositions(t *testing.T) {
-	v := platformFixture(t)
-	figs := v.Servers[0].Groups[2].Figures
-	v.Servers[0].Groups[2].Figures = figs[:1] // pending only: no head, no floor
-	if b := readPlatformHealth(v).Servers[0].Backlog; b != nil {
-		t.Fatalf("backlog = %v with no stream positions, want absent", *b)
 	}
 }
 
@@ -296,8 +280,6 @@ func TestPlatformWindowDeltasAndRates(t *testing.T) {
 			switch f.Key {
 			case "db-size":
 				f.Value += 2 * 1048576
-			case "bus-stream-last-seq":
-				f.Value += 600
 			}
 		}
 	}
@@ -312,10 +294,6 @@ func TestPlatformWindowDeltasAndRates(t *testing.T) {
 	db := got["db-size|"]
 	if db.Delta != 2*1048576 || db.PerMinute == nil || *db.PerMinute != 1048576 {
 		t.Fatalf("db-size = %+v, want delta 2 MiB at 1 MiB a minute", db)
-	}
-	seq := got["bus-stream-last-seq|"]
-	if seq.Delta != 600 || seq.PerMinute == nil || *seq.PerMinute != 300 {
-		t.Fatalf("stream head = %+v, want 600 at 300 a minute", seq)
 	}
 	if tb, ok := got["table-bytes|metric_sample"]; !ok || tb.Delta != 0 {
 		t.Fatalf("table-bytes = %+v (present %v), want a zero delta per table", tb, ok)
@@ -422,7 +400,7 @@ func TestPlatformHealthCommandWindow(t *testing.T) {
 			return healthyPlatformView
 		}
 		return strings.Replace(strings.Replace(healthyPlatformView,
-			`"value": 1004, "observed_at": "2026-11-17T11:59:30Z"`, `"value": 1064, "observed_at": "2026-11-17T12:00:30Z"`, 1),
+			`"value": 2147483648, "observed_at": "2026-11-17T11:59:00Z"`, `"value": 2147483708, "observed_at": "2026-11-17T12:00:00Z"`, 1),
 			`"read_at": "2026-11-17T12:00:00Z"`, `"read_at": "2026-11-17T12:01:00Z"`, 1)
 	})
 	out, _, err := runPlatformHealth(t, srv.URL, "--window", "20ms", "--json")
@@ -440,14 +418,14 @@ func TestPlatformHealthCommandWindow(t *testing.T) {
 		t.Fatalf("window = %+v, want 60 s between the reads", r.Window)
 	}
 	for _, f := range r.Window.Figures {
-		if f.Key == "bus-stream-last-seq" {
+		if f.Key == "db-size" {
 			if f.Delta != 60 || f.PerMinute == nil || *f.PerMinute != 60 {
-				t.Fatalf("stream head = %+v, want 60 at 60 a minute", f)
+				t.Fatalf("db size = %+v, want 60 at 60 a minute", f)
 			}
 			return
 		}
 	}
-	t.Fatalf("window lacks the stream head: %+v", r.Window.Figures)
+	t.Fatalf("window lacks the database size: %+v", r.Window.Figures)
 }
 
 func TestPlatformHealthCommandPageLoads(t *testing.T) {

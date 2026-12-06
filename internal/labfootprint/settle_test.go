@@ -2,46 +2,72 @@ package labfootprint
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 )
 
-// A settle whose ack floor does not move reads the receipts once, and again
-// once per floor advance, however many polls it makes before the bound (#1947).
-func TestSettleDeliveryReadsReceiptsOncePerFloorAdvance(t *testing.T) {
+// On the request path nothing publishes to a stream, so the server gauges no
+// stream position (#3302): the settle rests on the outposts' ledger alone. A
+// boot whose later batch landed with its resolved reaching past the window has
+// every window batch landed or dropped (an outpost holds one batch in flight
+// and sends the next only after the commit's reply), so the read settles at its
+// first poll and reports figures, with no backlog gauge read at all.
+func TestSettleDeliverySettlesOnTheLedgerAloneOverTheRequestPath(t *testing.T) {
 	t.Parallel()
-	at := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
-	w := delivery.Window{From: at, To: at.Add(5 * time.Minute)}
-	clock := at.Add(10 * time.Minute)
-	// The head is never reached, so the stream never clears and the loop runs to its bound.
-	floors := []float64{10, 10, 10, 20, 20, 30, 30, 30}
-	poll := 0
-	var receiptReads int
-	r := settleReads{
-		receipts: func(context.Context) ([]delivery.Receipt, error) { receiptReads++; return nil, nil },
-		backlog: func(context.Context) Backlog {
-			f := floors[min(poll, len(floors)-1)]
-			return Backlog{
-				{At: w.To.Add(time.Second), Head: 100, SeenHead: true},
-				{At: w.To.Add(2 * time.Second), Head: 100, Floor: f, SeenHead: true, SeenFloor: true},
-			}
-		},
-		now:   func() time.Time { return clock },
-		sleep: func(context.Context, time.Duration) error { poll++; clock = clock.Add(time.Second); return nil },
+	m := func(n, before uint64) delivery.Declared {
+		return delivery.Declared{delivery.Metric: {Count: n, Before: before}}
 	}
-	d, err := settleDelivery(context.Background(), w, time.Duration(len(floors)-1)*time.Second, time.Second, r)
+	w := delivery.Window{From: at(0), To: at(600)}
+	rs := []delivery.Receipt{receipt("b1", 1, 100, m(10, 0), nil), receipt("b1", 2, 700, m(10, 10), nil)}
+	clock := at(900)
+	polls := 0
+	r := settleReads{
+		receipts: func(context.Context) ([]delivery.Receipt, error) { return rs, nil },
+		now:      func() time.Time { return clock },
+		sleep:    func(context.Context, time.Duration) error { polls++; clock = clock.Add(5 * time.Second); return nil },
+	}
+	d, err := settleDelivery(context.Background(), w, time.Minute, 5*time.Second, r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if poll != len(floors)-1 {
-		t.Fatalf("polled %d times, want the loop to run to its bound (%d)", poll, len(floors)-1)
+	if polls != 0 {
+		t.Fatalf("polled %d times, want the first poll to settle", polls)
 	}
-	if receiptReads != 3 {
-		t.Fatalf("read receipts %d times, want 3 (the first poll, and floors 20 and 30)", receiptReads)
+	rep := SummarizeScale(ScaleRun{Window: 10 * time.Minute, Delivery: d})
+	if len(rep.DeliveryUnsettled) != 0 || rep.DeliveryNote != "" || len(rep.Delivery) == 0 {
+		t.Fatalf("unsettled %+v, note %q, rows %+v; want the boot read", rep.DeliveryUnsettled, rep.DeliveryNote, rep.Delivery)
 	}
-	if d.StreamClear {
-		t.Fatal("the stream cleared with the floor short of the head")
+}
+
+// A boot whose proving batch has not landed keeps the settle polling, and the
+// poll that reads it ends the settle.
+func TestSettleDeliveryPollsUntilTheLedgerResolves(t *testing.T) {
+	t.Parallel()
+	m := func(n, before uint64) delivery.Declared {
+		return delivery.Declared{delivery.Metric: {Count: n, Before: before}}
+	}
+	w := delivery.Window{From: at(0), To: at(600)}
+	open := []delivery.Receipt{receipt("b1", 1, 100, m(10, 0), nil)}
+	closed := append(slices.Clone(open), receipt("b1", 2, 700, m(10, 10), nil))
+	clock := at(900)
+	polls := 0
+	r := settleReads{
+		receipts: func(context.Context) ([]delivery.Receipt, error) {
+			if polls < 2 {
+				return open, nil
+			}
+			return closed, nil
+		},
+		now:   func() time.Time { return clock },
+		sleep: func(context.Context, time.Duration) error { polls++; clock = clock.Add(time.Second); return nil },
+	}
+	if _, err := settleDelivery(context.Background(), w, time.Minute, time.Second, r); err != nil {
+		t.Fatal(err)
+	}
+	if polls != 2 {
+		t.Fatalf("polled %d times, want 2 (settled by the third read)", polls)
 	}
 }

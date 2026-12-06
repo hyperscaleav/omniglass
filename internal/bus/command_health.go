@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -33,31 +34,29 @@ func (s *Server) recordCommandQueueHealth(ctx context.Context, since time.Time) 
 	return read.Now, s.store.RecordPlatformMetrics(ctx, rows)
 }
 
-// startCommandHealth writes the command queue health every commandHealthEvery
-// on a goroutine of its own, holding the window between passes. A failed pass
-// is logged and the next one reads afresh.
-func (s *Server) startCommandHealth() {
-	ctx, cancel := context.WithCancel(context.Background())
-	s.stopCommandHealth = cancel
-	s.sweepDone.Add(1)
-	go func() {
-		defer s.sweepDone.Done()
-		t := time.NewTicker(commandHealthEvery)
-		defer t.Stop()
-		var since time.Time
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				pass, done := context.WithTimeout(ctx, commandHealthTimeout)
-				next, err := s.recordCommandQueueHealth(pass, since)
-				done()
-				since = next
-				if err != nil && ctx.Err() == nil {
-					slog.Warn("command queue health write failed", "facility", "command", "error", err.Error())
-				}
-			}
+// commandHealthJob is the clock's name for the command queue health write.
+const commandHealthJob = "command-health"
+
+// startCommandHealth puts the command queue health write on the clock
+// (ADR-0419): every commandHealthEvery, on whichever server holds the job's
+// lease, holding the window between its passes. A server that takes the lease
+// starts with no window, so its first pass writes the gauges alone: the counts
+// of the interval the lease moved in are lost rather than counted twice. A
+// failed pass is logged and the next one reads afresh.
+func (s *Server) startCommandHealth() error {
+	var since time.Time
+	var heldUnder uint64
+	return s.clock.Register(clock.Job{Name: commandHealthJob, Every: commandHealthEvery, Run: func(ctx context.Context, f clock.Fire) time.Duration {
+		if f.Token != heldUnder {
+			since, heldUnder = time.Time{}, f.Token
 		}
-	}()
+		pass, done := context.WithTimeout(ctx, commandHealthTimeout)
+		next, err := s.recordCommandQueueHealth(pass, since)
+		done()
+		since = next
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("command queue health write failed", "facility", "command", "error", err.Error())
+		}
+		return 0
+	}})
 }

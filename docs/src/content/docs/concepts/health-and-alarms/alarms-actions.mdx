@@ -625,7 +625,9 @@ signal whose absence is the alarm, watched from outside.
 
 The server sends a signed request to a webhook [target](#notification-targets-where-a-message-goes)
 every interval, built and signed by the notification pipeline (a target with no `hmac-key` bound is
-refused, never sent unsigned), sent through the egress contract, and audited; setting it up is on
+refused, never sent unsigned), sent through the egress contract, and audited. One beat goes out per
+deployment, whatever the number of servers, and only from a server whose database, bus and ticks are
+working, so a beat that arrives says more than the process is up. Setting it up is on
 [notifications](/admin-guide/automation/notifications/#a-heartbeat-for-the-server-itself). Omniglass does not host the
 receiver.
 

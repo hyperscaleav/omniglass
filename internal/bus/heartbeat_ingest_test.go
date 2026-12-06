@@ -7,7 +7,11 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	"google.golang.org/protobuf/proto"
 )
 
 // landOrderStore records each landing the consumer starts and the order batches
@@ -38,17 +42,16 @@ func (s *landOrderStore) snapshot() (attempts int, landed []string) {
 	return s.attempts, append([]string(nil), s.landed...)
 }
 
-// TestALateBatchBehindAFoldIsHeldByItsHeartbeat: a late batch waiting on the
-// block lock for several times the stream's ack wait (and past the five
-// deliveries the wait would otherwise spend) is delivered once, not once per
-// ack wait; the publisher's next batch, behind it on the one ack-pending slot,
-// is not delivered until it lands, and lands after it (ADR-1529 decision 9,
-// ADR-0311). Real Postgres and JetStream. One server's handler runs a batch
-// at a time, so without the heartbeat the redeliveries queue behind the first
-// and are each landed as a no-op once it returns (8 landings here, not 2); the
-// order breaks only where another server takes the slot once the deliveries
-// are spent, which the heartbeat prevents by never letting them be spent.
-func TestALateBatchBehindAFoldIsHeldByItsHeartbeat(t *testing.T) {
+// TestALateStoredBatchBehindAFoldIsHeldByItsHeartbeat: the boot drain of an
+// earlier release's stream lands a stored batch that waits on the block lock
+// for several times the durable's ack wait (and past the five deliveries the
+// wait would otherwise spend) once, not once per ack wait; the next stored
+// batch, behind it on the one ack-pending slot, is not delivered until it
+// lands, and lands after it (ADR-1529 decision 9, ADR-0311). Real Postgres and
+// JetStream. The drain's handler runs a batch at a time, so without the
+// heartbeat the redeliveries queue behind the first and are each landed as a
+// no-op once it returns (8 landings here, not 2).
+func TestALateStoredBatchBehindAFoldIsHeldByItsHeartbeat(t *testing.T) {
 	const ackWait, hold = 400 * time.Millisecond, 3 * time.Second // hold is 7.5 ack waits, past 5 deliveries
 	restore := bus.SetTelemetryAckWait(ackWait)
 	defer restore()
@@ -60,12 +63,37 @@ func TestALateBatchBehindAFoldIsHeldByItsHeartbeat(t *testing.T) {
 		values (now() + interval '1 hour', now() - interval '1 hour')`); err != nil {
 		t.Fatalf("set the trend mark: %v", err)
 	}
-	store := &landOrderStore{PG: f.gw}
-	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, store)
+
+	// The earlier release's stream holds both batches, on the push subject.
+	dir := t.TempDir()
+	restore2 := bus.ForceJetStream() // the old release ran JetStream on every boot
+	old, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, f.gw)
+	restore2()
 	if err != nil {
-		t.Fatalf("start bus: %v", err)
+		t.Fatalf("start the old release's bus: %v", err)
 	}
-	defer srv.Shutdown()
+	if err := old.CreateLegacyTelemetryStream(); err != nil {
+		old.Shutdown()
+		t.Fatalf("create the legacy stream: %v", err)
+	}
+	nc, err := nats.Connect(old.ClientURL(), nats.Token(old.InternalToken()))
+	if err != nil {
+		old.Shutdown()
+		t.Fatalf("connect: %v", err)
+	}
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []string{"held", "next"} {
+		raw, _ := proto.Marshal(pushBatch(tag))
+		if _, err := collection.PublishBatch(f.ctx, js, collection.APITelemetrySubject, raw, "old-"+tag, 10*time.Second); err != nil {
+			old.Shutdown()
+			t.Fatalf("store %s on the stream: %v", tag, err)
+		}
+	}
+	nc.Close()
+	old.Shutdown()
 
 	fold, err := f.conn.Begin(f.ctx)
 	if err != nil {
@@ -75,26 +103,35 @@ func TestALateBatchBehindAFoldIsHeldByItsHeartbeat(t *testing.T) {
 	if _, err := fold.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended('metric_block:fold', 0))`); err != nil {
 		t.Fatal(err)
 	}
+
+	store := &landOrderStore{PG: f.gw}
+	booted := make(chan *bus.Server, 1)
 	start := time.Now()
-	for _, tag := range []string{"held", "next"} {
-		if err := srv.PublishTelemetry(f.ctx, pushBatch(tag)); err != nil {
-			t.Fatalf("publish %s: %v", tag, err)
+	go func() {
+		srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, store)
+		if err != nil {
+			t.Errorf("boot over the legacy stream: %v", err)
 		}
-	}
-	time.Sleep(hold - time.Since(start))
+		booted <- srv
+	}()
+	time.Sleep(hold)
 	if attempts, landed := store.snapshot(); attempts != 1 || len(landed) != 0 {
-		t.Fatalf("after %s behind the fold the consumer started %d landings and finished %v, want the one batch waiting, started once and the next not delivered",
+		t.Fatalf("after %s behind the fold the drain started %d landings and finished %v, want the one batch waiting, started once and the next not delivered",
 			time.Since(start).Round(time.Millisecond), attempts, landed)
 	}
 	if err := fold.Commit(f.ctx); err != nil {
 		t.Fatal(err)
 	}
+	srv := <-booted
+	if srv == nil {
+		t.FailNow()
+	}
+	defer srv.Shutdown()
 
 	f.waitLanded(t, "held")
 	f.waitLanded(t, "next")
-	f.waitDrained(t, srv)
 	if attempts, landed := store.snapshot(); attempts != 2 || len(landed) != 2 || landed[0] != "held" || landed[1] != "next" {
-		t.Errorf("the consumer started %d landings and finished %v, want one landing each and held before next", attempts, landed)
+		t.Errorf("the drain started %d landings and finished %v, want one landing each and held before next", attempts, landed)
 	}
 	f.assertOnce(t, "held", 2)
 	f.assertOnce(t, "next", 2)

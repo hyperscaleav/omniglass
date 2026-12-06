@@ -35,8 +35,19 @@ Two things hold the state, and a restore needs both:
   with no recovery. Read it out after the first install and keep it outside the cluster
   ([the encryption key](/deployment/helm/#the-encryption-key)).
 
-The server's data volume holds the embedded bus's store, so a batch acknowledged before a restart lands
-after it ([durable state](/deployment/helm/#the-data-volume)). It is not the system of record.
+The server's data volume holds the embedded bus's store, which a current release keeps nothing in: a
+batch is acknowledged only after its commit, and the outpost holds it until then
+([durable state](/deployment/helm/#the-data-volume)). It is not the system of record.
+
+## Running more than one server
+
+The servers' embedded bus members can join as one core NATS cluster, so outposts reconnect through
+another member when one is lost ([a clustered bus](/developer/architecture/messaging/#a-clustered-bus)).
+Core NATS needs no quorum, so two servers suffice. Give each server a unique `OMNIGLASS_SERVER_NAME`,
+point `OMNIGLASS_BUS_CLUSTER_ADDR` and `OMNIGLASS_BUS_ROUTES` at each other, and share one
+`OMNIGLASS_BUS_CLUSTER_SECRET`. Keep the route network private: routes carry the secret but are not
+encrypted yet (#3293). The Helm chart does not do this yet (#3274), and several servers are not
+supported until the [high-availability epic](https://github.com/hyperscaleav/omniglass/issues/3218) lands.
 
 ## Upgrades and rollback
 
@@ -46,6 +57,14 @@ pod fails there rather than serve on a schema it does not know ([how it boots](/
 
 Migrations only move forward. Back up the database before an upgrade; a `helm rollback` to an image older
 than the schema stops at `migrate`, so roll back the image only together with that backup, or roll forward.
+
+An install upgraded from a release that stored telemetry in the bus's own store lands what the store still
+holds at its first boot and then deletes it. Drain on a single member first, then cluster: a member
+started clustered refuses to boot over a store that still holds those batches (it names the
+`OG_TELEMETRY` stream and this step), because a clustered member runs no JetStream to land them. Boot the
+upgraded member once as a single member, with no cluster port, and wait for the log line that says the
+stream is drained and deleted; then start it clustered. A fresh install, or one whose store holds nothing,
+has no step to take.
 
 ## Sizing PostgreSQL
 
@@ -185,7 +204,7 @@ Mapping a provider's groups to Omniglass groups is built: see
 ## Limits today
 
 - **Bundled Postgres is for previews.** It is an `emptyDir` and loses its data on a pod restart, and the install notes do not warn about it; only the chart's `values.yaml` comments call it a disposable preview. Tracked in [#1291](https://github.com/hyperscaleav/omniglass/issues/1291).
-- **Readiness is process-level.** The server's readiness probe (`/api/v1/healthz`) checks that the process answers and the database responds, not the bus or its consumer, so a rollout does not wait on them. Tracked in [#1290](https://github.com/hyperscaleav/omniglass/issues/1290).
+- **Readiness is process-level.** The server's readiness probe (`/api/v1/healthz`) checks that the process answers and the database responds, not the bus or the landing pool, so a rollout does not wait on them. Tracked in [#1290](https://github.com/hyperscaleav/omniglass/issues/1290).
 - **No measured resource profiles.** The chart ships one fixed default `server.resources` (a 64Mi request, a 256Mi limit), not profiles sized from measurement, and the connection pool is capped only by `pool_max_conns` in your DSN (pgx's default otherwise). Size the database as above and watch the server's own memory. Tracked in [#1293](https://github.com/hyperscaleav/omniglass/issues/1293).
 - **No chart hardening or built-in TLS.** The chart has no optional network policy or restricted pod security, and the server does not terminate TLS or verify a client certificate itself; terminate TLS at your ingress or proxy. Tracked in [#1294](https://github.com/hyperscaleav/omniglass/issues/1294) and [#1295](https://github.com/hyperscaleav/omniglass/issues/1295).
 - **Broad trusted-proxy default.** `OMNIGLASS_TRUSTED_PROXIES` defaults to loopback and private ranges, and the chart does not declare its ingress range, so set it explicitly behind a proxy. Tracked in [#1231](https://github.com/hyperscaleav/omniglass/issues/1231).

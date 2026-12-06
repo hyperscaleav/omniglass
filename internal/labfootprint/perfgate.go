@@ -378,7 +378,7 @@ func exactFamilies() []exactFamily {
 				slices.SortFunc(out, func(a, b exactReading) int { return strings.Compare(a.Name, b.Name) })
 				return out
 			}},
-		{Family: "ingest_backlog_growth", About: "the telemetry stream's backlog growth in batches when it rose at every report from the window's start by more than ten seconds of the fleet's batches (#1896): ingest behind its arrivals",
+		{Family: "ingest_backlog_growth", About: "the telemetry requests the server answered busy, per report, when the count rose at every report from the window's start by more than ten seconds of the fleet's batches (#1896, #3302): ingest behind its arrivals",
 			Read: func(r ScaleReport) []exactReading {
 				t := r.IngestBacklog
 				if !t.Measured {
@@ -388,7 +388,7 @@ func exactFamilies() []exactFamily {
 				}
 				x := exactReading{Name: "ingest_backlog_growth", Value: t.Growth}
 				if t.Growth > 0 {
-					x.Note = fmt.Sprintf("the stream's backlog rose at each of %d reports, from %s to %s batches: a lane is behind its arrivals, or one batch is held unlanded (see redeliveries)", t.Reads, count(t.First), count(t.Last))
+					x.Note = fmt.Sprintf("the server's busy replies rose at each of %d reports, from %s to %s: the landing pool is behind its arrivals, and the outposts hold the rest in their spools", t.Reads, count(t.First), count(t.Last))
 				}
 				return []exactReading{x}
 			}},

@@ -264,6 +264,12 @@
       "labelled": false
     },
     {
+      "table": "lease",
+      "shape": "fixed key, declared by the platform",
+      "reason": "keyed by the name of a job the code registers on the clock, a closed set the binary declares",
+      "labelled": false
+    },
+    {
       "table": "location",
       "shape": "key-bearing",
       "labelled": true
@@ -489,6 +495,11 @@
       "shape": "key-bearing",
       "proved_elsewhere": "seeded only, no create path on the gateway",
       "labelled": true
+    },
+    {
+      "table": "rule_reconcile_mark",
+      "shape": "id only",
+      "labelled": false
     },
     {
       "table": "secret",

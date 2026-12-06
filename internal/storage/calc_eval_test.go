@@ -17,8 +17,10 @@ type evalRig struct {
 	comp string
 }
 
-func newEvalRig(t *testing.T) *evalRig {
-	r := newCalcRig(t)
+func newEvalRig(t *testing.T) *evalRig { return newEvalRigAt(t, time.Time{}) }
+
+func newEvalRigAt(t *testing.T, at time.Time) *evalRig {
+	r := newCalcRigAt(t, at)
 	c, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "calc-target"}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)

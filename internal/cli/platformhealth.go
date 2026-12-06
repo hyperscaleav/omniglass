@@ -133,7 +133,7 @@ func decodePlatformView(body []byte) (platformView, error) {
 // and how the database is holding.
 var platformHeadlineKeys = []string{
 	"ingest-lag", "ingest-lag-max", "ingest-lane-busy", "db-pool-wait-count",
-	"bus-consumer-pending", "bus-consumer-ack-pending", "calc-pending-depth", "outbox-queued-depth",
+	"ingest-busy-reply-count", "calc-pending-depth", "outbox-queued-depth",
 	"db-size", "retention-behind", "retention-pass-failure-count", "metric-oldest-day-age",
 }
 
@@ -159,16 +159,13 @@ type platformReading struct {
 }
 
 type platformServerReading struct {
-	Name          string              `json:"name"`
-	Health        string              `json:"health"`
-	Version       string              `json:"version,omitempty"`
-	StartedAt     *time.Time          `json:"started_at,omitempty"`
-	UptimeSeconds *float64            `json:"uptime_seconds,omitempty"`
-	Alarms        []platformViewAlarm `json:"alarms"`
-	// Backlog is the telemetry stream's head less its ack floor: the items
-	// published that ingest has not yet acknowledged.
-	Backlog *float64              `json:"backlog,omitempty"`
-	Figures []platformFigureValue `json:"figures"`
+	Name          string                `json:"name"`
+	Health        string                `json:"health"`
+	Version       string                `json:"version,omitempty"`
+	StartedAt     *time.Time            `json:"started_at,omitempty"`
+	UptimeSeconds *float64              `json:"uptime_seconds,omitempty"`
+	Alarms        []platformViewAlarm   `json:"alarms"`
+	Figures       []platformFigureValue `json:"figures"`
 }
 
 type platformFigureValue struct {
@@ -301,7 +298,7 @@ func readPlatformHealth(v platformView) platformReading {
 }
 
 // readPlatformServer is one server's part of the reading: its identity, its
-// alarms, its headline figures at every instance, and its telemetry backlog.
+// alarms and its headline figures at every instance.
 func readPlatformServer(s platformViewServer, readAt time.Time) platformServerReading {
 	out := platformServerReading{
 		Name: s.Name, Health: s.Health, Version: s.Version, StartedAt: s.StartedAt,
@@ -329,12 +326,6 @@ func readPlatformServer(s platformViewServer, readAt time.Time) platformServerRe
 			}
 			out.Figures = append(out.Figures, platformFigureValue{Key: key, Label: label, Instance: f.Instance, Value: f.Value, Unit: k.Unit})
 		}
-	}
-	head, okHead := serverFigure(s, "bus-stream-last-seq", "")
-	floor, okFloor := serverFigure(s, "bus-consumer-ack-floor", "")
-	if okHead && okFloor {
-		b := head.Value - floor.Value
-		out.Backlog = &b
 	}
 	return out
 }
@@ -371,9 +362,8 @@ func platformFailureKey(key string) bool {
 }
 
 // platformWindowKeys are the figures a window reads as growth: the database
-// and its tables, and the telemetry stream's head and ack floor, whose rates
-// are what ingest is asked to carry and what it does carry.
-var platformWindowKeys = []string{"db-size", "table-bytes", "bus-stream-last-seq", "bus-consumer-ack-floor"}
+// and its tables.
+var platformWindowKeys = []string{"db-size", "table-bytes"}
 
 // platformWindow is how the growth figures moved between two readings.
 type platformWindow struct {
@@ -506,7 +496,7 @@ func newPlatformCmd() *cobra.Command {
 			"when any health is not healthy, an alarm is open, or the newest windows lost work end to end.\n\n" +
 			"It reads through the API alone with --server and --token, so it works against any deployment.\n" +
 			"The view is gated by outpost:read; a part the token cannot read prints as not visible to you,\n" +
-			"never as zero. --window reads twice and adds the database's and the telemetry stream's growth\n" +
+			"never as zero. --window reads twice and adds the database's growth\n" +
 			"and rates; --every samples on an interval and writes one JSON line a sample, to --append or\n" +
 			"stdout; --page-clients times the console's system page under concurrent clients.",
 		Example: "  omniglass platform health\n" +
@@ -778,9 +768,6 @@ func (r platformReading) table(w io.Writer) {
 				label += " (" + f.Instance + ")"
 			}
 			fmt.Fprintf(tw, "  %s\t%s\n", label, formatPlatformValue(f.Value, f.Unit))
-		}
-		if s.Backlog != nil {
-			fmt.Fprintf(tw, "  Telemetry Unacked\t%s\n", formatPlatformValue(*s.Backlog, ""))
 		}
 	}
 

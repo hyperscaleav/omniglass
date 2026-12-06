@@ -16,7 +16,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 )
 
 // DefaultHeartbeat is how often an outpost checks in, and runs every task that
@@ -176,20 +175,18 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	}
 	defer nc.Close()
 	logger.Info("connected to bus", "facility", "enrollment", "url", creds.NatsURL)
-	// Every telemetry publish goes through the spool (#453, #454): a JetStream
-	// publish that waits for the stream's ack, a batch it has not acked held
-	// and shipped on the next tick under the id it was minted with. A tick's
-	// task groups ride one batch (#1582), flushed on the spool's own timer, at
-	// its byte threshold, and by every drain below.
-	js, err := newOutpostJetStream(nc)
-	if err != nil {
-		return collection.WorklistReply{}, fmt.Errorf("outpost: jetstream: %w", err)
-	}
+	// Every telemetry send goes through the spool (#453, #454, #3300): a
+	// request a server answers after the Postgres commit, one batch in flight,
+	// a batch no server has acked held and sent again, backing off with
+	// jitter, under the id it was minted with. A tick's task groups ride one
+	// batch (#1582), flushed on the spool's own timer, at its byte threshold,
+	// and by every drain below.
 	tally := cfg.Tally
 	if tally == nil {
 		tally = collection.NewRequestTally()
 	}
-	spool := newTelemetrySpool(collection.TelemetrySubject(cfg.Name), cfg.Name, jetStreamPublish(js))
+	spool := newTelemetrySpool(collection.TelemetrySubject(cfg.Name), cfg.Name, requestPublish(nc))
+	spool.backoff = jitteredAckBackoff
 	spool.tally = tally
 	spool.flushBytes = flushBytesFor(nc.MaxPayload())
 
@@ -676,24 +673,21 @@ func connectBus(url, user, password, name string) (*nats.Conn, error) {
 		// a connection that gave up would leave the outpost running and its
 		// spool never shipping again until a restart lost it (#454).
 		nats.MaxReconnects(-1),
-		// Nothing published during an outage is buffered to send after it:
-		// such a publish fails at once and the spool holds it. One
-		// connection delivers in the order publishes were made, so with no
-		// buffer across a reconnect a batch never lands ahead of an earlier
-		// one that failed, and the spool's window stays in order (a
-		// transition-only property series depends on it). The heartbeat
-		// and a command's report are loss-tolerant by design.
+		// Nothing sent during an outage is buffered to send after it: such a
+		// request fails at once and the spool holds it. With no buffer
+		// across a reconnect a batch is never sent behind one that failed
+		// (the spool has one in flight in any case, so a transition-only
+		// property series sees its batches in order). The heartbeat is
+		// loss-tolerant by design.
 		nats.ReconnectBufSize(-1),
 	)
 }
 
-// newOutpostJetStream is the outpost's JetStream context, the spool's publisher:
-// each batch's ack is waited on for spoolPublishTimeout, and the window the
-// spool keeps with the stream fits under its pending cap.
-func newOutpostJetStream(nc *nats.Conn) (jetstream.JetStream, error) {
-	return jetstream.New(nc,
-		jetstream.WithPublishAsyncTimeout(spoolPublishTimeout),
-		jetstream.WithPublishAsyncMaxPending(2*spoolWindow))
+// jitteredAckBackoff is the spool's wait before the attempt-th retry of a send
+// no server acked: collection.AckBackoff, jittered so outposts that failed
+// together do not retry together.
+func jitteredAckBackoff(attempt int) time.Duration {
+	return collection.AckBackoff(attempt, rand.Float64())
 }
 
 // pullWorklist runs the worklist request-reply and decodes the reply. The

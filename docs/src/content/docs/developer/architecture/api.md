@@ -164,7 +164,7 @@ and for validation an `errors` array of `{location, message, value}`
 | 409 | a conflict: a name already taken in its bucket, an ambiguous name, a stale or racing write |
 | 422 | well-formed but invalid, naming the field or the rule |
 | 429 | too many at once (open watches, waiting commands) |
-| 503 | a dependency is not there to take it (no telemetry stream, no assistant model) |
+| 503 | a dependency is not there to take it (a push that no landing committed, no assistant model) |
 
 The 403 and 404 split by where the target sits in the caller's
 [scope](/concepts/access/identity-access/): a target the caller cannot read is a 404, so the API never
@@ -270,8 +270,8 @@ An agent reaches the view binding through its generated tool, `run-views`, besid
 ## The outpost path is the NATS contract
 
 An outpost calls the API once, to claim its enrollment (`POST /outposts:claim`), and is answered with
-where to reach the bus. Everything after that, telemetry up and commands down, rides NATS subjects on
-JetStream, typed and versioned like this document: see [messaging](/developer/architecture/messaging/) and
+where to reach the bus. Everything after that, telemetry up and commands down, rides NATS subjects (core
+request and reply, no JetStream), typed and versioned like this document: see [messaging](/developer/architecture/messaging/) and
 [outposts](/concepts/collection/outposts/).
 
 ## Limits today
