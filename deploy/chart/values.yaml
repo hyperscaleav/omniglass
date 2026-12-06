@@ -5,6 +5,8 @@ image:
   pullPolicy: IfNotPresent
 
 server:
+  # Must stay 1 until the bus is shared (#3218): each server embeds its own
+  # JetStream store, so the chart refuses more than one replica.
   replicas: 1
   # Session cookies are marked Secure (https-only) by default: every documented
   # chart deployment is TLS-fronted at the edge. Set false only for a
