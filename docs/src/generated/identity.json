@@ -240,6 +240,12 @@
       "labelled": false
     },
     {
+      "table": "lease",
+      "shape": "fixed key, declared by the platform",
+      "reason": "keyed by the name of a job the code registers on the clock, a closed set the binary declares",
+      "labelled": false
+    },
+    {
       "table": "location",
       "shape": "key-bearing",
       "labelled": true

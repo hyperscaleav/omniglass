@@ -32,6 +32,7 @@ func leaseGW(t *testing.T) (*storage.PG, *pgx.Conn) {
 }
 
 func TestLeaseTakenOnceUntilExpiry(t *testing.T) {
+	t.Parallel()
 	gw, _ := leaseGW(t)
 	ctx := context.Background()
 	e1, _, _, ok, err := gw.TakeLease(ctx, "job", "a", 400*time.Millisecond, time.Minute)
@@ -61,6 +62,7 @@ func TestLeaseTakenOnceUntilExpiry(t *testing.T) {
 }
 
 func TestLeaseReleaseKeepsEpochAndSchedule(t *testing.T) {
+	t.Parallel()
 	gw, _ := leaseGW(t)
 	ctx := context.Background()
 	e, _, _, _, _ := gw.TakeLease(ctx, "job", "a", time.Minute, time.Hour)
@@ -85,6 +87,7 @@ func TestLeaseReleaseKeepsEpochAndSchedule(t *testing.T) {
 }
 
 func TestLeaseTakeClampsASkewedSchedule(t *testing.T) {
+	t.Parallel()
 	gw, conn := leaseGW(t)
 	ctx := context.Background()
 	if _, err := conn.Exec(ctx, `insert into public.lease (name, holder, epoch, expires_at, ran_at, next_at)
