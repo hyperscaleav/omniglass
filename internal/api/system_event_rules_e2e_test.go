@@ -86,8 +86,28 @@ func TestSystemEventRuleAPI(t *testing.T) {
 		t.Fatalf("created %+v", created)
 	}
 	c.do(ownerTok, http.MethodPost, "/system-event-rules", rule, http.StatusConflict)
-	c.do(viewer, http.MethodGet, "/system-event-rules", nil, http.StatusOK)
-	c.do(viewer, http.MethodGet, "/system-event-rules/local/ser-dark", nil, http.StatusOK)
+	// Its live state rides the row as a component event rule's does (#3329):
+	// clear while it holds nothing.
+	var listed struct {
+		Rules []map[string]any `json:"system_event_rules"`
+	}
+	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/system-event-rules", nil, http.StatusOK), &listed); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(c.do(viewer, http.MethodGet, "/system-event-rules/local/ser-dark", nil, http.StatusOK), &got); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range append(listed.Rules, got) {
+		if r["name"] != "ser-dark" {
+			continue
+		}
+		for _, k := range []string{"firing", "open_alarms", "pending_streaks"} {
+			if v, ok := r[k].(float64); !ok || v != 0 {
+				t.Fatalf("%s = %v, want 0 on a rule holding nothing", k, r[k])
+			}
+		}
+	}
 	c.do(viewer, http.MethodPatch, "/system-event-rules/local/ser-dark", map[string]any{"label": "x"}, http.StatusForbidden)
 	const bindings = "/system-event-rules/local/ser-dark/bindings"
 

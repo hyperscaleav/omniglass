@@ -173,7 +173,7 @@ List system event rules
 omniglass system-event-rule list
 ```
 
-Lists the system event rules, the catalog of evaluations over a standard's slots together, by name. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.
+Lists the system event rules, the catalog of evaluations over a standard's slots together, by name, each with its live state (firing, open_alarms, pending_streaks) counted on the systems the caller's system:read admits. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.
 
 Example:
 

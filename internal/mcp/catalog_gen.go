@@ -1174,7 +1174,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "list-system-event-rule",
 		Title:       "List system event rules",
-		Description: "Lists the system event rules, the catalog of evaluations over a standard's slots together, by name. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.",
+		Description: "Lists the system event rules, the catalog of evaluations over a standard's slots together, by name, each with its live state (firing, open_alarms, pending_streaks) counted on the systems the caller's system:read admits. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.",
 		Method:      "GET",
 		Path:        "/system-event-rules",
 		Permission:  "rule:read",

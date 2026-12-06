@@ -1596,8 +1596,12 @@ func (UnimplementedGateway) SetAssignmentRoute(context.Context, string, string, 
 	return nil
 }
 
-func (UnimplementedGateway) ListSystemEventRules(context.Context) ([]SystemEventRule, error) {
+func (UnimplementedGateway) ListSystemEventRules(context.Context, scope.Set) ([]SystemEventRule, error) {
 	return nil, nil
+}
+
+func (UnimplementedGateway) CountSystemEventRuleState(context.Context, *SystemEventRule, scope.Set) error {
+	return nil
 }
 
 func (UnimplementedGateway) GetSystemEventRule(context.Context, string) (*SystemEventRule, error) {

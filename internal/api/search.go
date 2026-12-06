@@ -238,7 +238,7 @@ func searchCatalog(ctx context.Context, a *authenticator, gw storage.Gateway, te
 			all = append(all, searchCatalogBody{Kind: "event_rule", Name: r.Name, Label: r.Label, Detail: r.SampleKey})
 		}
 		add(all)
-		sys, err := gw.ListSystemEventRules(ctx)
+		sys, err := gw.ListSystemEventRules(ctx, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, err
 		}

@@ -48,6 +48,9 @@ type systemEventRuleBody struct {
 	Reads          []systemEventRuleReadBody `json:"reads" doc:"The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system"`
 	Variables      []string                  `json:"variables" doc:"The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the system evaluated; a write of one evaluates again the systems under it"`
 	CriteriaError  *criteriaErrorBody        `json:"criteria_error,omitempty" required:"false" doc:"Why the rule's criteria no longer compile against the catalog (a key retired), with the criteria, line and column; absent when they do. While present the rule evaluates nothing, and it can still be disabled or deleted"`
+	Firing         int                       `json:"firing" doc:"How many firings the rule holds right now, one per system and fill, whether or not it opens an alarm, on the systems the caller's system:read admits"`
+	OpenAlarms     int                       `json:"open_alarms" doc:"How many system alarms the rule opened are still open right now, on the systems the caller's system:read admits"`
+	PendingStreaks int                       `json:"pending_streaks" doc:"How many of the rule's streaks are waiting out a sustain right now, on the systems the caller's system:read admits"`
 	CreatedAt      time.Time                 `json:"created_at"`
 	UpdatedAt      time.Time                 `json:"updated_at"`
 }
@@ -65,7 +68,8 @@ func toSystemEventRuleBody(r *storage.SystemEventRule) systemEventRuleBody {
 		FireCriteria: criteriaBody{Expr: r.FireCriteria}, ClearCriteria: exprBody(nonEmpty(r.ClearCriteria)), FireSustain: r.FireSustain.String(),
 		ClearSustain: r.ClearSustain.String(), Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType,
 		Message: r.Message, Enabled: r.Enabled, Explains: orEmpty(r.Explains), Slots: orEmpty(r.Slots), Reads: readBodies(r.Reads), Variables: orEmpty(r.Variables),
-		CriteriaError: toCriteriaErrorBody(r.CriteriaError), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		CriteriaError: toCriteriaErrorBody(r.CriteriaError), Firing: r.Firing, OpenAlarms: r.OpenAlarms, PendingStreaks: r.PendingStreaks,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
 // SystemEventRuleSpecBody is the rule spec create and update share. It is
@@ -188,9 +192,9 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodGet,
 		Path:        "/system-event-rules",
 		Summary:     "List system event rules",
-		Description: "Lists the system event rules, the catalog of evaluations over a standard's slots together, by name. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.",
+		Description: "Lists the system event rules, the catalog of evaluations over a standard's slots together, by name, each with its live state (firing, open_alarms, pending_streaks) counted on the systems the caller's system:read admits. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, _ *struct{}) (*listSystemEventRulesOutput, error) {
-		rs, err := gw.ListSystemEventRules(ctx)
+		rs, err := gw.ListSystemEventRules(ctx, a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapSystemEventRuleErr(err)
 		}
@@ -213,6 +217,9 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		r, err := gw.GetSystemEventRule(ctx, in.Name)
 		if err != nil {
 			return nil, mapSystemEventRuleErr(err)
+		}
+		if err := gw.CountSystemEventRuleState(ctx, r, a.scopeFor(ctx, "system", "read")); err != nil {
+			return nil, err
 		}
 		return &systemEventRuleOutput{Body: toSystemEventRuleBody(r)}, nil
 	})

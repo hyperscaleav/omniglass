@@ -203,17 +203,17 @@ function severityCell(severity: string | undefined): JSX.Element {
     : <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content="Records its events and raises no alarm">informational</Tooltip>;
 }
 
-// The live state at a glance, from the counts on the list row: firings
-// in the info hue, open alarms in the error hue, streaks in the warning
-// hue, and a quiet "clear" when the rule holds nothing right now. A disabled
-// rule says so first (disabling ended what it held). Its (i) says when it
-// last judged a sample, which tells a quiet rule from one whose key has
-// stopped arriving; the (i) stops its click so opening the hint does not
-// open the row.
-function RuleLive(p: { rule: EventRule }): JSX.Element {
-  const open = () => p.rule.open_alarms;
-  const pending = () => p.rule.pending_streaks;
-  const firing = () => p.rule.firing;
+// The live state at a glance, from the counts the server puts on either
+// tier's row (one rendering, #3329): firings in the info hue, open alarms in
+// the error hue, streaks in the warning hue, and a quiet "clear" when the
+// rule holds nothing right now. A disabled rule says so first (disabling
+// ended what it held). A component rule's (i) says when it last judged a
+// sample, which tells a quiet rule from one whose key has stopped arriving;
+// the (i) stops its click so opening the hint does not open the row.
+function RuleLive(p: { rule: Row }): JSX.Element {
+  const open = () => p.rule.open_alarms ?? 0;
+  const pending = () => p.rule.pending_streaks ?? 0;
+  const firing = () => p.rule.firing ?? 0;
   return (
     <span class="inline-flex flex-wrap items-center gap-1" data-live={p.rule.name}>
       <Show when={!p.rule.enabled}>
@@ -231,9 +231,13 @@ function RuleLive(p: { rule: EventRule }): JSX.Element {
       <Show when={p.rule.enabled && firing() === 0 && open() === 0 && pending() === 0}>
         <span class="text-[12px] text-faint">clear</span>
       </Show>
-      <span class="inline-flex" onClick={(e) => e.stopPropagation()}>
-        <InfoTip label={`when ${p.rule.name} last judged a sample`} text={judgedWords(p.rule.last_judged_at)} />
-      </span>
+      <Show when={p.rule.tier === "component" ? p.rule : undefined}>
+        {(c) => (
+          <span class="inline-flex" onClick={(e) => e.stopPropagation()}>
+            <InfoTip label={`when ${c().name} last judged a sample`} text={judgedWords(c().last_judged_at)} />
+          </span>
+        )}
+      </Show>
     </span>
   );
 }
@@ -348,9 +352,7 @@ export default function Rules(): JSX.Element {
     { key: "severity", label: "Severity", width: "92px", sortVal: (r) => r.severity ?? "", cell: (r) => (r.tier === "system" ? systemSeverityCell(r) : severityCell(r.severity)) },
     {
       key: "live", label: "Live", width: "100px",
-      cell: (r) => (r.tier === "system"
-        ? (r.enabled ? <span class="text-[12px] text-faint">enabled</span> : <span class="badge badge-ghost badge-sm">disabled</span>)
-        : <RuleLive rule={r} />),
+      cell: (r) => <RuleLive rule={r} />,
     },
     { key: "official", label: "Origin", width: "84px", sortVal: (r) => String(r.official), cell: (r) => originBadge(r.official) },
   ];

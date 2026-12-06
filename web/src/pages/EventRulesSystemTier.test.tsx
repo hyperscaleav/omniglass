@@ -25,12 +25,13 @@ const rule = (over: Partial<SystemEventRule>): SystemEventRule => ({
   fire_criteria: { expr: 'slot.display["power-state"] == "on" && slot.display["signal-state"] == "absent"' },
   fire_sustain: "15s", clear_sustain: "0s", severity: "high", fire_event_type: "rule-fired", clear_event_type: "rule-cleared",
   enabled: true, explains: [], slots: ["display"], reads: [{ slot: "display", key: "power-state" }, { slot: "display", key: "signal-state" }],
-  variables: [], created_at: "", updated_at: "",
+  variables: [], firing: 2, open_alarms: 1, pending_streaks: 0, created_at: "", updated_at: "",
   ...over,
 });
 const rules: SystemEventRule[] = [
   rule({}),
-  rule({ id: uuidFor("ser-quiet"), name: "quiet-room", label: "Quiet room", severity: undefined, enabled: false, slots: ["mic"], reads: [{ slot: "mic", key: "muted" }],
+  rule({ id: uuidFor("ser-idle"), name: "idle-room", label: "Idle room", firing: 0, open_alarms: 0 }),
+  rule({ id: uuidFor("ser-quiet"), name: "quiet-room", label: "Quiet room", severity: undefined, enabled: false, firing: 0, open_alarms: 0, slots: ["mic"], reads: [{ slot: "mic", key: "muted" }],
     fire_criteria: { expr: 'slot.mic["muted"] == "true"' }, criteria_error: { field: "fire_criteria", line: 1, column: 5, message: "slot mic is not declared" } }),
 ];
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [{ role: "owner", scope_kind: "all" }] };
@@ -103,6 +104,18 @@ describe("Event rules page, system tier", () => {
     const c = screen.getByText("Too hot").closest("tr")!;
     expect(within(c).getByText("component")).toBeTruthy();
     expect(screen.getAllByText("disabled").length).toBeGreaterThan(0);
+  });
+
+  it("shows a system rule's live state as a component rule's: its firings and open alarms, clear when it holds nothing", () => {
+    routes();
+    mount();
+    const live = (label: string) => screen.getByText(label).closest("tr")!.querySelector("[data-live]") as HTMLElement;
+    expect(live("No picture on the display").textContent).toContain("2 firing");
+    expect(live("No picture on the display").textContent).toContain("1 open");
+    expect(live("Idle room").textContent).toContain("clear");
+    expect(live("Quiet room").textContent).toContain("disabled");
+    for (const l of ["No picture on the display", "Idle room", "Quiet room", "Too hot"]) expect(live(l).textContent).not.toContain("enabled");
+    expect(live("Too hot").textContent).toContain("clear");
   });
 
   it("filters the list by tier", async () => {

@@ -126,16 +126,19 @@ Each row is a rule: its **name** (label above), what it **reads** (the sample ke
 its **criteria** in words ("reads above 40 °C for 1m", "clears on the opposite"), its **severity** in
 the level's color (or a grey **informational** chip for a rule that raises no alarm), its **live**
 state, and its **origin** (official or custom). The live column counts ride on the list itself, which
-refreshes every 10 seconds:
+refreshes every 10 seconds. A system rule's row reads the same way, counted on systems instead of
+components:
 
-- **N firing**: the rule's firings right now, one per component and endpoint where it is firing.
-  Every rule fires, informational or not.
-- **N open**: alarms the rule raised that are still open, one per component and endpoint.
-- **N pending**: components whose samples point at fire (or clear) and are waiting out the sustain.
+- **N firing**: the rule's firings right now, one per component and endpoint (or system and slot
+  member) where it is firing. Every rule fires, informational or not.
+- **N open**: alarms the rule raised that are still open, one per component and endpoint (or system
+  and slot member).
+- **N pending**: components (or systems) whose samples point at fire (or clear) and are waiting out
+  the sustain.
 - **disabled**: the rule evaluates nothing, and holds nothing open (disabling cleared it).
 - **clear**: enabled, and holding nothing right now.
 
-The **(i)** at the end of each live cell says when the rule **last judged a sample** ("Last judged a
+The **(i)** at the end of a component rule's live cell says when the rule **last judged a sample** ("Last judged a
 sample 12s ago (to within 5s)"), or that it has not judged one yet ("Has not judged a sample yet"). That is what tells a quiet rule from a deaf one: a rule reading
 **clear** that judged a sample seconds ago is watching a healthy fleet, while one that has not judged
 anything for an hour reads a key that has stopped arriving (a probe removed, a collector down) and

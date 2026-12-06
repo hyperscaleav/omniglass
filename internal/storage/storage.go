@@ -1226,7 +1226,10 @@ type Gateway interface {
 	// System event rules (#3205, #3253): a catalog of evaluations over a
 	// standard's slots, bound to standards and systems. A write needs an
 	// all-scope grant (action), as a component event rule's does.
-	ListSystemEventRules(ctx context.Context) ([]SystemEventRule, error)
+	// ListSystemEventRules lists every rule with its live state counted over
+	// the systems visible admits; CountSystemEventRuleState counts one's.
+	ListSystemEventRules(ctx context.Context, visible scope.Set) ([]SystemEventRule, error)
+	CountSystemEventRuleState(ctx context.Context, r *SystemEventRule, visible scope.Set) error
 	GetSystemEventRule(ctx context.Context, ref string) (*SystemEventRule, error)
 	CreateSystemEventRule(ctx context.Context, actorID string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)
 	UpdateSystemEventRule(ctx context.Context, actorID, ref string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)

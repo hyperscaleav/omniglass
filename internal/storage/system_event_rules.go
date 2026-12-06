@@ -64,6 +64,14 @@ type SystemEventRule struct {
 	CriteriaError *CriteriaFault
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	// The rule's live state as counts, read beside it as a component event
+	// rule's are (#3329, one model), never authored: its firings (one per
+	// system and fill, a firing or an open alarm it raised), the system
+	// alarms it holds open, and its streaks waiting out a sustain, each on
+	// a system the reader's system read scope admits.
+	Firing         int
+	OpenAlarms     int
+	PendingStreaks int
 
 	fireTypeID, clearTypeID string
 	// criteriaFrom names the bindings an effective copy's criteria came
@@ -279,8 +287,9 @@ func markSystemRuleCompileErrors(ctx context.Context, q querier, rs []SystemEven
 }
 
 // ListSystemEventRules lists the catalog's system event rules by name: a
-// catalog read, every namespace.
-func (p *PG) ListSystemEventRules(ctx context.Context) ([]SystemEventRule, error) {
+// catalog read, every namespace, each with its live state counted over the
+// systems the visible scope admits.
+func (p *PG) ListSystemEventRules(ctx context.Context, visible scope.Set) ([]SystemEventRule, error) {
 	rows, err := p.pool.Query(ctx, `select `+systemEventRuleCols+` from system_event_rule r order by r.name, r.namespace`)
 	if err != nil {
 		return nil, fmt.Errorf("storage: list system event rules: %w", err)
@@ -298,7 +307,63 @@ func (p *PG) ListSystemEventRules(ctx context.Context) ([]SystemEventRule, error
 	if out == nil {
 		out = []SystemEventRule{}
 	}
+	if err := countSystemRuleStates(ctx, p.pool, out, visible); err != nil {
+		return nil, err
+	}
 	return out, markSystemRuleCompileErrors(ctx, p.pool, out)
+}
+
+// CountSystemEventRuleState reads one rule's live state as counts, over the
+// systems the visible scope admits.
+func (p *PG) CountSystemEventRuleState(ctx context.Context, r *SystemEventRule, visible scope.Set) error {
+	one := []SystemEventRule{*r}
+	if err := countSystemRuleStates(ctx, p.pool, one, visible); err != nil {
+		return err
+	}
+	r.Firing, r.OpenAlarms, r.PendingStreaks = one[0].Firing, one[0].OpenAlarms, one[0].PendingStreaks
+	return nil
+}
+
+// countSystemRuleStates fills each rule's live counts in one query: a firing
+// is a firing row or an open alarm the rule raised with none beside it (one
+// raised before firings were recorded), as heldOn reads them.
+func countSystemRuleStates(ctx context.Context, q querier, rs []SystemEventRule, visible scope.Set) error {
+	if len(rs) == 0 {
+		return nil
+	}
+	ids := make([]string, len(rs))
+	for i := range rs {
+		ids[i] = rs[i].ID
+	}
+	f := newReadFilter(systemTable, visible, 2)
+	rows, err := q.Query(ctx, f.With+`select r.id::text,
+		(select count(*) from system_event_rule_firing x where x.rule_id = r.id and `+f.Pred("x.system_id")+`)
+		+ (select count(*) from alarm a where a.system_event_rule_id = r.id and a.cleared_at is null and a.system_id is not null
+			and a.dedup_key like 'standard-rule:%' and `+f.Pred("a.system_id")+`
+			and not exists (select 1 from system_event_rule_firing x where x.system_id = a.system_id and x.rule_id = r.id
+				and 'standard-rule:' || x.rule_id::text || ':' || x.identity = a.dedup_key)),
+		(select count(*) from alarm a where a.system_event_rule_id = r.id and a.cleared_at is null and a.system_id is not null
+			and `+f.Pred("a.system_id")+`),
+		(select count(*) from system_event_rule_state st where st.rule_id = r.id and `+f.Pred("st.system_id")+`)
+		from system_event_rule r where r.id = any($1::uuid[])`, append([]any{ids}, f.Args...)...)
+	if err != nil {
+		return fmt.Errorf("storage: count system event rule state: %w", err)
+	}
+	defer rows.Close()
+	at := make(map[string]int, len(rs))
+	for i := range rs {
+		at[rs[i].ID] = i
+	}
+	for rows.Next() {
+		var id string
+		var firing, open, pending int
+		if err := rows.Scan(&id, &firing, &open, &pending); err != nil {
+			return fmt.Errorf("storage: count system event rule state: %w", err)
+		}
+		r := &rs[at[id]]
+		r.Firing, r.OpenAlarms, r.PendingStreaks = firing, open, pending
+	}
+	return rows.Err()
 }
 
 // GetSystemEventRule reads one rule by ref: its name along the search path,

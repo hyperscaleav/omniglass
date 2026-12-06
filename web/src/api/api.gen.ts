@@ -7101,6 +7101,8 @@ export type SystemEventRuleBody = {
   fire_event_type: string;
   /** How long fire must hold before the rule fires, a Go duration (0s fires at once) */
   fire_sustain: string;
+  /** How many firings the rule holds right now, one per system and fill, whether or not it opens an alarm, on the systems the caller's system:read admits */
+  firing: number;
   /** The rule's uuid, the stable form of name */
   id: string;
   label?: string;
@@ -7112,6 +7114,10 @@ export type SystemEventRuleBody = {
   namespace: string;
   /** Shipped with the platform: read-only, overridden per binding */
   official: boolean;
+  /** How many system alarms the rule opened are still open right now, on the systems the caller's system:read admits */
+  open_alarms: number;
+  /** How many of the rule's streaks are waiting out a sustain right now, on the systems the caller's system:read admits */
+  pending_streaks: number;
   /**
      * The keys the rule reads on each slot, derived from its criteria: a member's sample of one of them evaluates the rule on its system
      * @nullable
@@ -26760,7 +26766,7 @@ export const getListSystemEventRuleUrl = () => {
 }
 
 /**
- * Lists the system event rules, the catalog of evaluations over a standard's slots together, by name. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.
+ * Lists the system event rules, the catalog of evaluations over a standard's slots together, by name, each with its live state (firing, open_alarms, pending_streaks) counted on the systems the caller's system:read admits. A rule applies where it is bound (GET /system-event-rules/{namespace}/{name}/bindings). Rules read like a catalog: every rule is listed whatever the caller's scope. Gated by rule:read.
  * @summary List system event rules
  */
 export const listSystemEventRule = async ( options?: Parameters<typeof ogFetch>[1]): Promise<listSystemEventRuleResponse> => {
