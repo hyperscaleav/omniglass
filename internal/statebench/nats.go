@@ -103,7 +103,105 @@ func startNATSOnce(dir string, n int, syncAlways bool) (*natsHome, error) {
 		h.stop()
 		return nil, err
 	}
+	if n > 1 {
+		// Nothing is created until the JetStream meta group has a leader.
+		if err := waitFor(context.Background(), "JetStream meta leader", readyTimeout, func(c context.Context) (bool, error) {
+			_, err := h.js.AccountInfo(c)
+			return err == nil, err
+		}); err != nil {
+			h.stop()
+			return nil, err
+		}
+	}
 	return h, nil
+}
+
+// readyTimeout bounds each wait for a cluster to elect a leader.
+const readyTimeout = 60 * time.Second
+
+// waitFor polls check until it reports true, or until timeout, when it fails
+// naming what it waited for, how long, and the last error check returned. A
+// check's error is transient (a stream not yet created, no responders while a
+// leader is elected) and is retried. A context that ends returns its error.
+func waitFor(ctx context.Context, what string, timeout time.Duration, check func(context.Context) (bool, error)) error {
+	start := time.Now()
+	var last error
+	for {
+		actx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		ok, err := check(actx)
+		cancel()
+		if ok {
+			return nil
+		}
+		if err != nil {
+			last = err
+		}
+		if ctx.Err() != nil {
+			return fmt.Errorf("%s: %w", what, ctx.Err())
+		}
+		if time.Since(start) > timeout {
+			waited := time.Since(start).Round(time.Millisecond)
+			if last != nil {
+				return fmt.Errorf("%s: not ready after waiting %s: %w", what, waited, last)
+			}
+			return fmt.Errorf("%s: not ready after waiting %s", what, waited)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// clusterReady reports whether a stream or consumer has a leader and, for
+// replicas > 1, every follower current. A nil cluster is a lone server.
+func clusterReady(ci *jetstream.ClusterInfo, replicas int) bool {
+	if ci == nil {
+		return replicas <= 1
+	}
+	if ci.Leader == "" {
+		return false
+	}
+	if replicas <= 1 {
+		return true
+	}
+	if len(ci.Replicas) < replicas-1 {
+		return false
+	}
+	for _, r := range ci.Replicas {
+		if !r.Current {
+			return false
+		}
+	}
+	return true
+}
+
+// waitStreamReady waits until the named stream has a leader and its replicas
+// are current, so the first publish or get finds a responder.
+func (h *natsHome) waitStreamReady(ctx context.Context, name string, replicas int) error {
+	return waitFor(ctx, "stream "+name+" leader", readyTimeout, func(c context.Context) (bool, error) {
+		st, err := h.js.Stream(c, name)
+		if err != nil {
+			return false, err
+		}
+		info, err := st.Info(c)
+		if err != nil {
+			return false, err
+		}
+		return clusterReady(info.Cluster, replicas), nil
+	})
+}
+
+// waitConsumerReady is waitStreamReady for a consumer of stream.
+func (h *natsHome) waitConsumerReady(ctx context.Context, stream, consumer string, replicas int) error {
+	return waitFor(ctx, "consumer "+stream+"/"+consumer+" leader", readyTimeout, func(c context.Context) (bool, error) {
+		cons, err := h.js.Consumer(c, stream, consumer)
+		if err != nil {
+			return false, err
+		}
+		info, err := cons.Info(c)
+		if err != nil {
+			return false, err
+		}
+		return clusterReady(info.Cluster, replicas), nil
+	})
 }
 
 func freePort() (int, error) {
@@ -162,6 +260,9 @@ func (h *natsHome) runKV(ctx context.Context, home string, storage jetstream.Sto
 		return err
 	}); err != nil {
 		return nil, fmt.Errorf("%s: create bucket: %w", home, err)
+	}
+	if err := h.waitStreamReady(ctx, "KV_"+bucket, replicas); err != nil {
+		return nil, fmt.Errorf("%s: %w", home, err)
 	}
 	revs := make([]uint64, s.Keys)
 	for i := 0; i < s.Keys; i++ {
@@ -223,6 +324,9 @@ func (h *natsHome) runStream(ctx context.Context, home string, storage jetstream
 	}); err != nil {
 		return nil, fmt.Errorf("%s: create stream: %w", home, err)
 	}
+	if err := h.waitStreamReady(ctx, name, replicas); err != nil {
+		return nil, fmt.Errorf("%s: %w", home, err)
+	}
 	disk := diskCounter(storage)
 	pub, err := timed(home, OpPublish, size, 1, s.Warmup, s.Iterations, disk, "disk", func(i int) error {
 		_, err := h.js.Publish(ctx, subj+"."+key(i, s.Keys), value(size, i))
@@ -246,6 +350,9 @@ func (h *natsHome) runStream(ctx context.Context, home string, storage jetstream
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%s: consumer: %w", home, err)
+	}
+	if err := h.waitConsumerReady(ctx, name, "drain", replicas); err != nil {
+		return nil, fmt.Errorf("%s: %w", home, err)
 	}
 	fetch, err := timed(home, OpFetch, size, s.Batch, max(1, s.Warmup/s.Batch), fetches, nil, "", func(int) error {
 		batch, err := cons.FetchNoWait(s.Batch)
