@@ -186,7 +186,8 @@ alone, and **Bind a rule** binds a catalog rule here. The
 [event rules page](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console) walks the same
 editor.
 
-**Upgrading.** The selector a rule once carried is retired (a breaking change): the upgrade splits rules
+**Upgrading.** The selector a rule once carried is retired (a breaking change,
+[ADR-3224](/developer/architecture/decisions/adr-3224/)): the upgrade splits rules
 by tier, keeps their ids so a calculated sample still names its rule, and turns each selector into
 bindings. A component rule's listed components become component bindings, its component types become
 bindings on those types' products (subtypes included), and an empty selector becomes a binding on each

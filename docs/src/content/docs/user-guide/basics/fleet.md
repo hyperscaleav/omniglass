@@ -545,7 +545,7 @@ component, the card is read-only. The CLI does the same with `omniglass componen
 ::walkthrough{#add-a-dependency}
 
 **Event rules** and **Calc rules** list every rule that applies to this component, each with how it
-reaches it (**bound here**, **through its product**, or through a transport for a shipped probe rule),
+reaches it (**bound here**, **through its product**, or through a transport),
 its severity and whether it is enabled, and how many of its fields this component overrides. Open a
 rule to read each field as it applies here, marked **inherited** (from the rule, its product or the
 transport) or **overridden here**, and the rule's bindings. With update on this component,

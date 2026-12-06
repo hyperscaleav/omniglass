@@ -633,7 +633,7 @@ export type AguiResumeInput = {
  };
 
 /**
- * What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200)
+ * What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200)
  */
 export type AlarmBodyOwnerKind = typeof AlarmBodyOwnerKind[keyof typeof AlarmBodyOwnerKind];
 
@@ -644,7 +644,7 @@ export const AlarmBodyOwnerKind = {
 } as const;
 
 /**
- * Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a standard rule, on a system's); absent when an operator raised it
+ * Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a system event rule, on a system's); absent when an operator raised it
  */
 export type AlarmBodyRaisedByRuleKind = typeof AlarmBodyRaisedByRuleKind[keyof typeof AlarmBodyRaisedByRuleKind];
 
@@ -657,7 +657,7 @@ export const AlarmBodyRaisedByRuleKind = {
 export type AlarmRootBody = {
   /** When the root alarm cleared; absent while it is open */
   cleared_at?: string;
-  /** The root alarm's component, by name; empty when the root is a system's own alarm (a standard rule's that explains this one, #3209) */
+  /** The root alarm's component, by name; empty when the root is a system's own alarm (a system event rule's that explains this one, #3209) */
   component: string;
   /** That component's uuid; empty for a system's own alarm */
   component_id: string;
@@ -713,16 +713,16 @@ export type AlarmBody = {
   /** That location's dotted ancestor path, root first (for example boi.17c) */
   location_path?: string;
   message: string;
-  /** What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200) */
+  /** What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200) */
   owner_kind: AlarmBodyOwnerKind;
   /** When this alarm stopped being a consequence and became a root of its own: its root cleared and it was still failing once its rule's fire sustain had run since. root_alarm still names the outage that once explained it. Absent otherwise */
   promoted_at?: string;
   raised_at: string;
-  /** The rule that raised the alarm, by name: an event rule on a component's alarm, a standard rule on a system's; absent when an operator raised it */
+  /** The rule that raised the alarm, by name: an event rule on a component's alarm, a system event rule on a system's; absent when an operator raised it */
   raised_by_rule?: string;
   /** The raising rule's uuid */
   raised_by_rule_id?: string;
-  /** Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a standard rule, on a system's); absent when an operator raised it */
+  /** Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a system event rule, on a system's); absent when an operator raised it */
   raised_by_rule_kind?: AlarmBodyRaisedByRuleKind;
   /** The root alarm this one is (or, once promoted, was) a consequence of: the nearest upstream in outage, a chain of outages naming one root. Absent for a root, and when the root's component is outside the caller's component:read (consequential still says it is one) */
   root_alarm?: AlarmRootBody;
@@ -4697,7 +4697,7 @@ export type EffectiveSlotBody = {
   positions: number[] | null;
   quorum: number;
   /**
-     * assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A standard rule reads it as slot.<name>.route_instance
+     * assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance
      * @nullable
      */
   route_instances: string[] | null;
@@ -5633,7 +5633,7 @@ export type FleetHealthOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * A system's own open alarms (#3200): a standard rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component
+     * A system's own open alarms (#3200): a system event rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component
      * @nullable
      */
   alarms?: AlarmBody[] | null;
@@ -6338,7 +6338,7 @@ export type NotificationBody = {
   status: NotificationBodyStatus;
   /** The rendered subject */
   subject: string;
-  /** The system a system's alarm is on, by name (a standard rule's evaluation over its slots); absent for a component's alarm */
+  /** The system a system's alarm is on, by name (a system event rule's evaluation over its slots); absent for a component's alarm */
   system?: string;
   /** That system's uuid */
   system_id?: string;
@@ -7124,7 +7124,7 @@ export type SystemSlotBody = {
   alternate?: string;
   /** The most components the slot will accept; null means no upper bound beyond quorum */
   capacity?: number;
-  /** The input a display or projector slot is expected to show (for example hdmi1), a declaration a standard rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it */
+  /** The input a display or projector slot is expected to show (for example hdmi1), a declaration a system event rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it */
   expected_input?: string;
   /** What an impaired slot means for its system: outage, degraded, or none */
   impact: string;
@@ -10135,7 +10135,7 @@ export type SearchOutputBody = {
 export type SetAssignmentRouteInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
-  /** The control processor output feeding this component in this slot (for example out1), which a standard rule reads as slot.<name>.route_instance; empty or absent clears it */
+  /** The control processor output feeding this component in this slot (for example out1), which a system event rule reads as slot.<name>.route_instance; empty or absent clears it */
   route_instance?: string;
 };
 
@@ -10444,7 +10444,7 @@ export type SlotSpecBody = {
      * @minimum 1
      */
   capacity?: number;
-  /** The input a display or projector slot is expected to show (for example hdmi1), which a standard rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask */
+  /** The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask */
   expected_input?: string;
   /** What an impaired slot means for its system; degraded on first declare. The same broken component matters differently depending on the slot it was filling: a dead confidence monitor is not a dead main display */
   impact?: SlotSpecBodyImpact;
@@ -12823,7 +12823,7 @@ export const getListAlarmsUrl = (params?: ListAlarmsParams,) => {
 }
 
 /**
- * What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.
+ * What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.
  * @summary List the fleet's alarms
  */
 export const listAlarms = async (params?: ListAlarmsParams, options?: Parameters<typeof ogFetch>[1]): Promise<listAlarmsResponse> => {
@@ -22884,7 +22884,7 @@ export const getListNotificationUrl = (params?: ListNotificationParams,) => {
 }
 
 /**
- * The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a standard rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
+ * The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a system event rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
  * @summary List notifications
  */
 export const listNotification = async (params?: ListNotificationParams, options?: Parameters<typeof ogFetch>[1]): Promise<listNotificationResponse> => {
@@ -27965,7 +27965,7 @@ export const getListSystemAlarmsUrl = (name: string,
 }
 
 /**
- * Every member's alarms and the system's own (a standard rule's, naming its slots) in one read, newest first, each naming its component or its system: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
+ * Every member's alarms and the system's own (a system event rule's, naming its slots) in one read, newest first, each naming its component or its system: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.
  * @summary List a system's members' alarms
  */
 export const listSystemAlarms = async (name: string,
@@ -28011,7 +28011,7 @@ export const getAcknowledgeSystemAlarmUrl = (name: string,
 }
 
 /**
- * Records that a human has seen a system's own alarm (a standard rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.
+ * Records that a human has seen a system's own alarm (a system event rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.
  * @summary Acknowledge a system's alarm
  */
 export const acknowledgeSystemAlarm = async (name: string,
@@ -28057,7 +28057,7 @@ export const getSnoozeSystemAlarmUrl = (name: string,
 }
 
 /**
- * Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.
+ * Snoozes a system's own alarm (a system event rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.
  * @summary Snooze a system's alarm
  */
 export const snoozeSystemAlarm = async (name: string,
@@ -29016,7 +29016,7 @@ export const getSetSystemSlotRouteUrl = (name: string,
 }
 
 /**
- * Records which control processor output feeds this component in this slot of this system (for example out1), the route_instance a standard rule reads to compare what the processor routes with what the display shows; an empty route_instance clears it. Output numbering is per installation, so it is the system's assignment that carries it. A component that does not fill the slot is a 404. Gated by system:update, and also needs component:update, as assigning does: an occupant outside the caller's component:read is a 404, a readable one outside component:update a 403.
+ * Records which control processor output feeds this component in this slot of this system (for example out1), the route_instance a system event rule reads to compare what the processor routes with what the display shows; an empty route_instance clears it. Output numbering is per installation, so it is the system's assignment that carries it. A component that does not fill the slot is a 404. Gated by system:update, and also needs component:update, as assigning does: an occupant outside the caller's component:read is a 404, a readable one outside component:update a 403.
  * @summary Set the route feeding a component in a slot
  */
 export const setSystemSlotRoute = async (name: string,
@@ -29064,7 +29064,7 @@ export const getOverrideSystemSlotUrl = (name: string,
 }
 
 /**
- * Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
+ * Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system event rules bound to it evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.
  * @summary Override a slot's expected input in a system
  */
 export const overrideSystemSlot = async (name: string,

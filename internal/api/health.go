@@ -177,7 +177,7 @@ type fleetHealthOutput struct {
 		FirstRecordedAt *time.Time             `json:"first_recorded_at,omitempty" doc:"When this owner's health was first recorded; absent if never. How long it has been watched, whatever the range"`
 		Cause           string                 `json:"cause,omitempty" enum:"own,impacted" doc:"Why the health is what it is: impacted when every alarm pulling the owner down is a consequence of an upstream outage (the owner reads Outage, impacted by the root), own otherwise. The health's worst-wins order never moves for it. Absent while healthy (#3102)"`
 		RootAlarm       *alarmRootBody         `json:"root_alarm,omitempty" doc:"The earliest root alarm the owner sits under, impacted or mixed: the alarm whose outage explains it. Absent for none, and when its component is outside the caller's component:read (cause still says impacted)"`
-		Alarms          []alarmBody            `json:"alarms,omitempty" doc:"A system's own open alarms (#3200): a standard rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component"`
+		Alarms          []alarmBody            `json:"alarms,omitempty" doc:"A system's own open alarms (#3200): a system event rule's evaluations over its slots together, each naming its slots and, within the caller's component:read, the members it evaluated. They move the health beside the slots, by their level's health effect. Absent for a location and a component"`
 	}
 }
 

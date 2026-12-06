@@ -68,7 +68,7 @@
       {
        "name": "rule",
        "type": "string",
-       "doc": "The rule that raised it, by name (an event rule, or a standard rule on a system's alarm); empty for an alarm an operator raised"
+       "doc": "The rule that raised it, by name (an event rule, or a system event rule on a system's alarm); empty for an alarm an operator raised"
       },
       {
        "name": "link",

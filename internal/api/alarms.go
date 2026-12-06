@@ -37,16 +37,16 @@ import (
 
 type alarmBody struct {
 	ID          string          `json:"id"`
-	OwnerKind   string          `json:"owner_kind" enum:"component,system" doc:"What the alarm is on: a component, or a system for a standard rule's evaluation over its slots together (#3200)"`
+	OwnerKind   string          `json:"owner_kind" enum:"component,system" doc:"What the alarm is on: a component, or a system for a system event rule's evaluation over its slots together (#3200)"`
 	Component   string          `json:"component" doc:"The component the alarm is on, by name; empty for a system's alarm"`
 	ComponentID string          `json:"component_id" doc:"The component's uuid, the stable form of component; empty for a system's alarm"`
 	System      string          `json:"system,omitempty" doc:"The system a system's alarm is on, by name; absent for a component's alarm"`
 	SystemID    string          `json:"system_id,omitempty" doc:"That system's uuid"`
 	Slots       []alarmSlotBody `json:"slots,omitempty" doc:"The slots a system's alarm is about, each with the member it evaluated; a member outside the caller's component:read is left unnamed, its slot still named. Absent for a component's alarm"`
 	// The rule that raised the alarm (#919), absent on a hand-raised one.
-	RaisedByRule     string     `json:"raised_by_rule,omitempty" doc:"The rule that raised the alarm, by name: an event rule on a component's alarm, a standard rule on a system's; absent when an operator raised it"`
+	RaisedByRule     string     `json:"raised_by_rule,omitempty" doc:"The rule that raised the alarm, by name: an event rule on a component's alarm, a system event rule on a system's; absent when an operator raised it"`
 	RaisedByRuleID   string     `json:"raised_by_rule_id,omitempty" doc:"The raising rule's uuid"`
-	RaisedByRuleKind string     `json:"raised_by_rule_kind,omitempty" enum:"event,standard" doc:"Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a standard rule, on a system's); absent when an operator raised it"`
+	RaisedByRuleKind string     `json:"raised_by_rule_kind,omitempty" enum:"event,standard" doc:"Which kind of rule raised it: event (an event rule, on a component's alarm) or standard (a system event rule, on a system's); absent when an operator raised it"`
 	Severity         string     `json:"severity" doc:"The severity level the alarm was raised at, by name (see /severity-levels)"`
 	Message          string     `json:"message"`
 	DedupKey         string     `json:"dedup_key" doc:"What the alarm is about: one open alarm per (component, dedup_key)"`
@@ -100,7 +100,7 @@ func toAlarmSlotBodies(slots []storage.AlarmSlot) []alarmSlotBody {
 // outage explains it.
 type alarmRootBody struct {
 	ID          string     `json:"id" doc:"The root alarm's id"`
-	Component   string     `json:"component" doc:"The root alarm's component, by name; empty when the root is a system's own alarm (a standard rule's that explains this one, #3209)"`
+	Component   string     `json:"component" doc:"The root alarm's component, by name; empty when the root is a system's own alarm (a system event rule's that explains this one, #3209)"`
 	ComponentID string     `json:"component_id" doc:"That component's uuid; empty for a system's own alarm"`
 	Message     string     `json:"message" doc:"The root alarm's message"`
 	RaisedAt    *time.Time `json:"raised_at,omitempty" doc:"When the root alarm was raised: the outage's start"`
@@ -353,7 +353,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/alarms",
 		Summary:     "List the fleet's alarms",
-		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.",
+		Description: "What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.",
 	}, []string{"component", "read"}, []string{"system", "read"}), func(ctx context.Context, in *listFleetAlarmsInput) (*listFleetAlarmsOutput, error) {
 		limit := in.Limit
 		if limit <= 0 {
@@ -404,7 +404,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodGet,
 		Path:        "/systems/{name}/alarms",
 		Summary:     "List a system's members' alarms",
-		Description: "Every member's alarms and the system's own (a standard rule's, naming its slots) in one read, newest first, each naming its component or its system: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
+		Description: "Every member's alarms and the system's own (a system event rule's, naming its slots) in one read, newest first, each naming its component or its system: the active ones whatever their age, and those cleared in the last 30 days, capped at 500. With since (and optionally until) it is instead every alarm raised during that range, active or cleared, the same cap applying. It is what a system's Timeline reads to lay its alarms on the axis, one request however many members the system has. It names only the alarms on members the caller's component:read admits. since after until is a 400. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
 	}, "system", "read"), func(ctx context.Context, in *systemAlarmsInput) (*systemAlarmsOutput, error) {
 		if err := alarmRangeErr(in.Since, in.Until); err != nil {
 			return nil, err
@@ -552,7 +552,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodPost,
 		Path:        "/systems/{name}/alarms/{id}:acknowledge",
 		Summary:     "Acknowledge a system's alarm",
-		Description: "Records that a human has seen a system's own alarm (a standard rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.",
+		Description: "Records that a human has seen a system's own alarm (a system event rule's), as acknowledging a component's alarm does: nothing else changes, health is not recomputed, and acknowledging twice keeps the first person and time. Gated by alarm:acknowledge, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, and one it can read but not acknowledge on is a 403.",
 	}, "alarm", "acknowledge"), func(ctx context.Context, in *clearAlarmInput) (*alarmOutput, error) {
 		sysID, err := gw.ResolveActionTarget(ctx, "system", in.Name,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "alarm", "acknowledge"))
@@ -572,7 +572,7 @@ func registerAlarmRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		Method:      http.MethodPost,
 		Path:        "/systems/{name}/alarms/{id}:snooze",
 		Summary:     "Snooze a system's alarm",
-		Description: "Snoozes a system's own alarm (a standard rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.",
+		Description: "Snoozes a system's own alarm (a system event rule's), by its system and dedup_key, for a duration from now (1m to 7d), exactly as snoozing a component's alarm does: its notifications are written suppressed until the snooze ends, and an alarm still raised when it ends is announced again. Gated by alarm:snooze, whose scope is resolved on the system tier from that permission; a system outside the caller's system:read is a non-disclosing 404, one it can read but not snooze on a 403.",
 	}, "alarm", "snooze"), func(ctx context.Context, in *snoozeAlarmInput) (*alarmOutput, error) {
 		d, err := parseSnoozeDuration(in.Body.Duration)
 		if err != nil {

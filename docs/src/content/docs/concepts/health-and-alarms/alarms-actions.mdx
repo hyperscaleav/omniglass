@@ -124,7 +124,7 @@ criteria hold and **clears** when they stop (#819, #918;
 There is no separate alarm rule.
 
 ```yaml
-event_rule:
+component_event_rule:
   name: reach-lost
   sample_key: endpoint-reachable       # a property (text) or a metric (number)
   fire_criteria: { expr: 'value == "down"' }
@@ -141,19 +141,20 @@ Writing one, field by field, is on [rules](/admin-guide/automation/rules/#write-
 
 ### Where a rule applies: bindings
 
-A rule applies where a **binding** reaches (#3252, #3254). A binding names exactly one point:
+A rule applies where a **binding** reaches. A binding names exactly one point:
 
 - a **product**: every component of that product;
 - a **component**: that one component;
 - a **transport**: every endpoint on that transport, so a probe sample whose instance names one of a
-  component's endpoints on it. Only an official rule binds to a transport.
+  component's endpoints on it.
 
 A rule bound nowhere evaluates nowhere, and one rule bound to two products evaluates on both with no
 copy. A binding must **fit**: a product must report the rule's key (its contract declares it, its driver
 emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only
 some transports' probes land, such as `tcp-connect-time`, needs an endpoint on such a transport), as must
-a component's product; the platform's own products report the platform keys landed on them. A binding that
-does not fit is refused, naming the key.
+a component's product; the platform's own products report the platform keys landed on them. A transport
+must probe the key. A binding that does not fit is refused, naming the key. Every rule kind binds this
+way, and the reasons are [ADR-3224](/developer/architecture/decisions/adr-3224/).
 
 A binding may **override** the rule there: its `enabled`, its `severity`, its criteria and its sustains,
 each left empty to inherit. The bindings reaching a component merge field by field, most specific first:
@@ -375,7 +376,7 @@ Event rules do not judge a system-owned sample.
 
 ## The `system_event_rule`
 
-A **system event rule** is the system tier's event rule (#3224, #3253): it evaluates a system's slots
+A **system event rule** is the system tier's event rule: it evaluates a system's slots
 together rather than one component's sample. It has the same shape (fire and clear criteria, sustains,
 a required fire event type, an optional clear event type, an optional severity) and the same place in
 the model: a namespaced catalog entry, bound where it applies, overridden per binding.
@@ -781,7 +782,7 @@ catalog is `severity_level`.
   notes={{
     product_id: 'Binds every component of the product; exactly one of product_id, component_id and transport is set',
     component_id: 'Binds one component',
-    transport: 'Binds every endpoint on the transport, by name; an official rule only',
+    transport: 'Binds every endpoint on the transport, by name; its probe must land the rule\'s key',
     rule_revision_id: 'The rule version it follows; NULL follows the current one',
     enabled: 'Overrides whether the rule evaluates here; NULL inherits. The rule\'s own enabled is the global switch',
     severity: 'Overrides the level its alarm is raised at here; NULL inherits',

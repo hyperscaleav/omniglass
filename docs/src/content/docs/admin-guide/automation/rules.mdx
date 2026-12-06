@@ -338,7 +338,8 @@ Two behaviors follow from acting on edges:
 ## Bind a rule
 
 A rule applies where it is **bound**, and nowhere else: a rule you create is bound nowhere until you
-bind it. A binding names one point:
+bind it. Event and calc rules, at the component and the system tier, all bind the same way
+([ADR-3224](/developer/architecture/decisions/adr-3224/)). A binding names one point:
 
 - a **product**: every component of that product, now and later;
 - a **component**: that one component;

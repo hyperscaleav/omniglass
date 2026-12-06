@@ -74,6 +74,8 @@ and a room that runs warm sets `max-temperature` at its own location and changes
   newest samples are judged at once by each such event rule, and a system is marked due for its next
   evaluation. A component or system that moves (a new location, parent or primary system), and the owners
   a deleted owner's variables reached, are evaluated again the same way. An owner elsewhere is untouched.
+  This one re-evaluation rule serves every rule kind
+  ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
   The compiled criteria are kept: the values are the program's input, not part of it.
 - **Protected.** The last row of a variable a rule reads cannot be deleted, on its own or with the owner
   it belongs to, and a row of another type cannot be created under its name: each is refused (409)

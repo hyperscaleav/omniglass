@@ -221,7 +221,8 @@ truth, a worn lamp or a due filter.
 (`/system-event-rules`, in the `local` namespace for yours), written once, and applies where it is
 **bound**: to a **standard** (every system built to it) or to one **system**. One rule bound to three
 standards evaluates on all their rooms without a copy. A system reached both through its standard and
-through a binding of its own evaluates the rule once and opens one alarm.
+through a binding of its own evaluates the rule once and opens one alarm. Every rule kind binds this
+way ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
 
 A rule is shaped like an event rule: a **fire criteria**, an optional **clear criteria** (absent, it
 clears on the negation of fire), fire and clear **sustains**, a **fire event type** (required;

@@ -43,7 +43,7 @@
   },
   {
    "name": "Rule",
-   "summary": "The rule that raised it, by name: an event rule on a component's alarm, a standard rule on a system's; empty for an alarm an operator raised."
+   "summary": "The rule that raised it, by name: an event rule on a component's alarm, a system event rule on a system's; empty for an alarm an operator raised."
   },
   {
    "name": "Link",
@@ -51,7 +51,7 @@
   },
   {
    "name": "System",
-   "summary": "The system a system's alarm is on, by name (a standard rule's evaluation over its slots); empty on a component's alarm."
+   "summary": "The system a system's alarm is on, by name (a system event rule's evaluation over its slots); empty on a component's alarm."
   },
   {
    "name": "SystemLabel",

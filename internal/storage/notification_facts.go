@@ -77,7 +77,7 @@ var alarmFactKeys = []labelKey[alarmFactRow]{
 	{Name: "Transition", Summary: "The edge this message is about: raised or cleared.", value: func(f alarmFactRow) string { return f.transition }},
 	{Name: "RaisedAt", Summary: "When the alarm was raised, RFC 3339 in UTC.", value: func(f alarmFactRow) string { return factTime(&f.raisedAt) }},
 	{Name: "ClearedAt", Summary: "When it was cleared, RFC 3339 in UTC; empty while it is raised.", value: func(f alarmFactRow) string { return factTime(f.clearedAt) }},
-	{Name: "Rule", Summary: "The rule that raised it, by name: an event rule on a component's alarm, a standard rule on a system's; empty for an alarm an operator raised.", value: func(f alarmFactRow) string { return f.rule }},
+	{Name: "Rule", Summary: "The rule that raised it, by name: an event rule on a component's alarm, a system event rule on a system's; empty for an alarm an operator raised.", value: func(f alarmFactRow) string { return f.rule }},
 	{Name: "Link", Summary: "The alarm's page in the console (its component's, or its system's for a system's alarm), built on the notification.console_url setting; empty while that is unset.", value: func(f alarmFactRow) string {
 		if f.consoleURL == "" {
 			return ""
@@ -87,7 +87,7 @@ var alarmFactKeys = []labelKey[alarmFactRow]{
 		}
 		return strings.TrimRight(f.consoleURL, "/") + "/components/" + f.componentID
 	}},
-	{Name: "System", Summary: "The system a system's alarm is on, by name (a standard rule's evaluation over its slots); empty on a component's alarm.", value: func(f alarmFactRow) string { return f.system }},
+	{Name: "System", Summary: "The system a system's alarm is on, by name (a system event rule's evaluation over its slots); empty on a component's alarm.", value: func(f alarmFactRow) string { return f.system }},
 	{Name: "SystemLabel", Summary: "How that system reads: its label, else its name; empty on a component's alarm.", value: func(f alarmFactRow) string {
 		if f.systemLabel != "" {
 			return f.systemLabel

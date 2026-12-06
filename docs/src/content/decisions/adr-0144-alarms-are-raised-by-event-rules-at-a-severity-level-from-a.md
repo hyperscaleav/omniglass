@@ -1,7 +1,7 @@
 ---
 title: "Alarms are raised by event rules, at a severity level from a ranked registry"
 date: 2026-10-18
-status: "Accepted; amended (#977): the dedup key names the rule by uuid, and a rule's name is renameable"
+status: "Accepted; amended (#977): the dedup key names the rule by uuid, and a rule's name is renameable; amended (#3224): a rule applies where it is bound"
 summary: "Alarms are raised by event rules (one table per rule kind, `rule:*` authoring, `raised_by_rule_id`, one alarm per endpoint) at a severity level from a ranked registry referenced by name; `critical` became `high`, the outage floor"
 ---
 
@@ -68,3 +68,7 @@ summary: "Alarms are raised by event rules (one table per rule kind, `rule:*` au
   posed the five forks with the concrete DDL and the architect approved every recommendation
   (2026-10-18). ADR-0050 had fixed severity at three values with a CHECK; the registry supersedes that
   part of it.
+- **Amended 2026-12-06 (#3224):** `event_rule` is now `component_event_rule`, and its selector is
+  retired: a rule applies where a binding reaches it, a product, a component or a transport
+  ([ADR-3224](/developer/architecture/decisions/adr-3224/)). Writing a rule still takes `rule:*` on an
+  all-scope grant; a binding takes its point's own permission.
