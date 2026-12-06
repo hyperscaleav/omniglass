@@ -1,6 +1,6 @@
 ---
 title: Calculations
-description: "How calc rules are built: a rule derives one key on each component or system it selects from aliased inputs folded by an expression, checked acyclic at write and run on a durable pending set."
+description: "How calc rules are built: a rule derives one key on each component or system a binding reaches, from aliased inputs folded by an expression, checked acyclic at write and run on a durable pending set."
 sidebar:
   order: 602
 ---
@@ -30,9 +30,9 @@ Parsing a raw payload into samples is not a rule: it is a driver's job at the ed
 A calc rule is a catalog row (#995,
 [ADR-0147](/developer/architecture/decisions/adr-0147/)):
 
-- **`owner_kind`**, fixed at create: `component` or `system`. Its **`selector`** has the event rule's
-  shape over that kind: types (subtypes included) and owners by id, both empty for every owner.
-- **`inputs`**: one to sixteen `{alias, key}` pairs (#1018), one `calc_rule_input` row each. The key is
+- **The tier it computes on**, which is the catalog it lives in ([below](#two-catalogs-one-for-each-tier)),
+  never a field of the rule: a component rule or a system rule.
+- **`inputs`**: one to sixteen `{alias, key}` pairs (#1018), one input row each. The key is
   a registered property or metric, written by name or uuid and **held by its id**, so renaming the key
   changes nothing and a key a rule reads cannot be deleted. The alias is the name the expression binds
   it by. A component rule's input may carry a `window_seconds` ([below](#windowed-inputs)), and any
@@ -45,9 +45,61 @@ A calc rule is a catalog row (#995,
 
 Rules read like a catalog, gated `rule:read` on any grant, and are written with `rule:*` on an all-scope
 grant, as event rules are; every write is audited on the rule's uuid and returns it. The routes are on
-[the API](/developer/architecture/api/), and the console authors, previews and reads them under
+[the API](/developer/architecture/api/), and the console lists both catalogs and authors, previews and
+reads their rules (their bindings are not in the console, [below](#limits-today)) under
 **Catalog > Actions > Calc rules** (#999), linking a calculated value on a component or a system back to
 its rule.
+
+### Two catalogs, one for each tier
+
+The rules split by the tier they compute on (#3256), the split event rules have
+([alarms and actions](/concepts/health-and-alarms/alarms-actions/)):
+
+| Catalog | Table | API | Computes | Over |
+| --- | --- | --- | --- | --- |
+| component calc rules | `component_calc_rule` | `/calc-rules` | per component | its own keys |
+| system calc rules | `system_calc_rule` | `/system-calc-rules` | per system | its slot-bound members and its own series |
+
+The two have one shape and the same operations (list, get, create, update, `:rename`, delete, `/state`,
+`:preview`), and the catalog says the tier: there is no `owner_kind` to give at create. This page's
+rules, checks and state hold for both, except where a tier is named.
+
+### Bindings: where a rule computes
+
+A rule computes only where a **binding** reaches it (#3256; the selector of types and owners a rule once
+carried is retired, a breaking change). A new rule is bound nowhere and computes nothing. A binding points
+a rule at:
+
+- **for a component rule**: a **product** (every component built from it) or a **component**;
+- **for a system rule**: a **standard** (every system built to it) or a **system**.
+
+Bindings are `{base}/{namespace}/{name}/bindings` (list, create) and
+`{base}/{namespace}/{name}/bindings/{binding}` (PATCH, DELETE), `{base}` being `/calc-rules` or
+`/system-calc-rules`, a binding addressed as `product:<name>`, `component:<name>`, `standard:<name>`,
+`system:<name>` or its uuid. The effective read of a point lists the rules that compute there, each field
+marked as from the rule or from a binding: `/products/{namespace}/{id}/calc-rules`,
+`/components/{name}/calc-rules`, `/standards/{namespace}/{id}/system-calc-rules` and
+`/systems/{name}/system-calc-rules`.
+
+- **Overrides.** A binding may override the rule's `enabled` and its `reduce`: the whole expression,
+  over the rule's own inputs, yielding its output's type. The most specific binding wins field by field:
+  the owner's own, then its product's or standard's, then the rule. An owner reached twice (through its
+  product and its own binding) computes once. Inputs and the output key are the rule's alone, with no
+  per-binding override: they are what the rule reads and writes, so the key graph and the one-writer
+  check stay on the rule.
+- **A binding must fit.** A component rule's every input key must be one the product reports: its
+  contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key (a
+  component binding also counts its own endpoints' drivers); else a 422 names the key. A system rule that
+  reads members' keys needs the standard (or the system, or its standard) to declare slots, else a 422.
+- **Binding computes at once, unbinding clears.** Binding marks the bound owners, so the rule computes
+  over the values already stored; unbinding drops the rule's state and pending work on the owners no
+  other binding reaches. A rule edit that would leave a binding's overriding reduce failing to compile is
+  refused, naming the binding.
+- **Permissions.** Binding takes `rule:read` plus the point's own write permission: `product:update`,
+  `component:update` scoped to the component, `standard:update`, `system:update` scoped to the system. A
+  product or standard binding takes an all-scope grant. An overriding reduce on a system binding reads
+  every member's keys, so it also takes `component:read` over every member of the system. Every binding
+  write is audited.
 
 ### What a reduce may say
 
@@ -62,6 +114,16 @@ bindings, list functions and budget are in the generated sites table there.
   text or bool, a tie to the value that sorts first), `any` and `all` (over bools, or with a predicate),
   `len` and `count` (a predicate's matches). A list of records with a `value` field folds by that field,
   so `avg(rtt)` over a window is the mean of its samples.
+- **A variable reads down the cascade.** The reduce reads a [variable](/concepts/values/variables/) as
+  `var["<name>"]` (`var.<name>` for a name with no hyphen), resolved down the owner's
+  [cascade](/concepts/values/cascade/) (platform, location, system, component) as a rule's criteria
+  are ([expressions](/concepts/rules/expressions/#reading-a-variable)). It is checked at save where it
+  evaluates: the whole catalog for a rule's own reduce or a product or standard binding's, which takes
+  `variable:read` on an all-scope grant, and the one owner's cascade for a component or system binding.
+  The rule records the variables it reads, and a variable write (or an owner moving location, parent or
+  primary system) marks the bound owners again, so they recompute with no new sample. A variable that
+  does not resolve to a number on an owner leaves the rule writing nothing there, with the reason in its
+  state.
 - **The result must be the output key's type**, else a type error. A name no alias binds is refused at
   its position, naming it (the console offers to bind it to a key); a `let` that would shadow an alias is
   refused where it is declared.
@@ -74,7 +136,7 @@ The named reducers a rule once chose from (`average`, `min`, `count` and the res
 An alias is an identifier (a letter or underscore, then letters, digits or underscores) of at most 64
 characters, unique in the rule, and **not reserved**: no keyword, no builtin or list function name
 (admitted at a site or not, so admitting one later never changes a stored rule), and none of the names
-the calc site keeps (`component`, `has`, `members`, `system`, `value`). The console's form holds the same
+the calc site keeps (`component`, `has`, `members`, `system`, `value`, `var`). The console's form holds the same
 rules, generated from the server's, and fills an alias from its key's name in snake_case:
 `tcp-connect-time` reads as `tcp_connect_time`.
 
@@ -93,14 +155,19 @@ Every write is refused, with a 422 naming the field, when:
   window ([ADR-3171](/developer/architecture/decisions/adr-3171/)); a native probe key belongs to the
   outpost and `health` to the rollup
   ([the writer class](/concepts/telemetry/properties/#who-writes-a-key-the-writer-class)).
-- **its output is a key another enabled rule writes.** Two writers would mix their values on an owner.
+- **its output is a key another enabled rule writes where they could meet.** Two writers would mix their
+  values on an owner. Two enabled rules may write one key only if their bindings cannot meet on an owner:
+  they split it by product (or standard) or by component (or system), never both, since a component can
+  move to another product. Otherwise a 422 names the other rule. To compute one owner differently,
+  override the rule's reduce there.
 - **its output is a key a collection or a command writes.** Once a rule outputs a key it is of the
   `calc` writer class, and the reverse is held too: a driver spec emitting it, a command type targeting
   it, or a push carrying it is refused at its own write
   ([ADR-0161](/developer/architecture/decisions/adr-0161/)).
 
-The graph and the one-writer check are key-level and ignore owner kinds. That can refuse a rule that
-would never meet the other on an owner, but never admits a loop, so it is deliberate.
+The cycle graph is key-level and spans both catalogs: it can refuse a rule that would never meet the
+other on an owner, but never admits a loop, so it is deliberate. The one-writer check is per owner, as
+above.
 
 A patch is judged on what it changes: unchanged inputs and reduce are not recompiled, so a rule whose
 input key was since retyped stays editable. A stored reduce that no longer compiles is not silent: every
@@ -114,10 +181,10 @@ A rule runs where samples are written, on a durable pending set and a server tic
 ([ADR-0148](/developer/architecture/decisions/adr-0148/)):
 
 - **Marking.** The sample-write transaction, the same one in which event rules judge each sample, inserts
-  a mark in `calc_pending` for every enabled rule that reads one of the batch's keys on an owner it
-  selects. An index probe of `calc_rule_input` finds them, so a batch no rule reads pays nothing more. A
-  mark already present keeps its time, so a burst is one computation. Creating, enabling or editing a
-  rule marks every owner it selects that already holds one of its inputs, so a rule over stable values
+  a mark in the tier's pending table for every enabled rule that reads one of the batch's keys on an
+  owner a binding reaches. An index probe of the rule inputs finds them, so a batch no rule reads pays nothing more. A
+  mark already present keeps its time, so a burst is one computation. Creating a binding, and enabling or editing
+  a rule, marks every owner it reaches that already holds one of its inputs, so a rule over stable values
   computes at once. A product edit or reclassification that moves a component's type marks the rules it
   came into and drops the state of those it left.
 - **The tick.** Every server drains due marks once a second, oldest first, up to 500 a pass under a 10 s
@@ -179,7 +246,7 @@ peak, and `count(rtt, .value > 50)` how many samples crossed 50.
 - **Time.** The window is in the samples' own timestamps against the server's clock, so a collector
   whose clock lags by more than the window has no sample in it.
 - **Aging out.** A window moves with no new sample, so its value must too. Each computation records in
-  `calc_rule_state.window_due_at` when its oldest kept sample leaves the window, and the tick marks every
+  the rule state's `window_due_at` when its oldest kept sample leaves the window, and the tick marks every
   owner whose due time has passed. An empty window is a missing input.
 - **Preview** weighs a windowed input as a range read, so a windowed candidate previews fewer owners.
 
@@ -340,7 +407,7 @@ location's, then the platform's. With none bound anywhere, the default is the bu
   another location or under another parent, or a binding goes with its deleted owner) reaches the
   figure within a minute.
 - **A write re-marks.** Creating, changing or deleting a `calc-window` at any rung marks every enabled
-  rule reading the default on every owner it selects, in the variable write's transaction, so its next
+  rule reading the default on every owner a binding reaches, in the variable write's transaction, so its next
   computation reads the new window without waiting for a sample or the minute's refresh.
 - **Validated at the write.** A `calc-window` that is not `json`, or whose value is not a window (an
   unknown window, an unknown zone, an unknown field), is refused at the variable write with a 422 saying
@@ -353,7 +420,7 @@ location's, then the platform's. With none bound anywhere, the default is the bu
   default could not read over its fold's tier is refused at the variable write (a 422 naming the rule),
   and so is deleting the platform's `calc-window` when the `last_30d` fallback it leaves is past such a
   rule's tier. A binding at a lower rung is not refused at its write (which rules read it depends on
-  which owners they select under it).
+  which owners they reach under it).
 - **The guarantee is the computation.** Every computation checks the window it resolved against its
   fold's tier, and one that reaches past it records the rule's error on that owner and writes no value,
   naming the rung the window came from (`a location's calc-window`, never the location: a reader of the
@@ -375,7 +442,7 @@ retention is refused, naming the limit; within it, an absent previous is told fr
 
 ### System rules
 
-A **system rule** derives on each system it selects from the system's **slot-bound members**: the
+A **system rule** (the `/system-calc-rules` catalog, bound to a standard or a system) derives on each system a binding reaches from the system's **slot-bound members**: the
 components assigned to one of its slots, the same set the health rollup resolves. A member's sample marks
 every system rule reading its key on the systems it staffs; assigning, unassigning, declaring or
 withdrawing a slot, and creating, retyping or re-standarding a system, mark the system's rules.
@@ -412,13 +479,13 @@ Event rules judge component samples only, so a system rule's output cannot raise
 
 ## State and preview
 
-A rule's **state**, `GET /calc-rules/{namespace}/{name}/state`, is what it last did on each owner: the value, when
+A rule's **state**, `GET /calc-rules/{namespace}/{name}/state` (`/system-calc-rules/...` for a system rule), is what it last did on each owner: the value, when
 and at which version, the inputs missing, members skipped and instances left out as stale, an error, and
 whether the owner is pending. It lists failing owners first, then pending, then those it wrote nothing
 for, then those holding a value, at most `limit` (100 by default, up to 1,000), with the `total`. It is
 fenced to the owners the caller may read, and a member the caller may not read is counted, never named.
 
-A **preview**, `POST /calc-rules:preview`, computes a candidate now on up to 200 owners the caller may
+A **preview**, `POST /calc-rules:preview` (`/system-calc-rules:preview`), computes a candidate now on up to 200 owners the caller may
 read, with the reduce the tick runs, in a read-only transaction: the value it would write, the current
 output and whether they differ, and what was missing. A candidate is checked as a save would be, so a
 rule that could not be saved is refused before it is. On a system with a member the caller may not read,
@@ -427,17 +494,18 @@ reads each list only whole (`avg(t)`, `len(members)`) is previewed.
 
 ## Storage
 
-The physical layout lives on [storage](/developer/architecture/storage/). A calc rule is its `calc_rule` row and
-its `calc_rule_input` rows; `calc_pending` holds the marks the tick drains, `calc_rule_state` what
-each rule last did on each owner, `calc_fold_hour` each combinable fold's kept closed hours, and
-`calc_fold_dirty` the hours a late sample changed after they were kept. `version` is a single integer that bumps on update, so a backtest that
+The physical layout lives on [storage](/developer/architecture/storage/). A component calc rule is its
+`component_calc_rule` row and its `component_calc_rule_input` rows, with its `component_calc_rule_binding`
+rows and `component_calc_rule_variable_read` rows (the variables its reduces read, for the re-mark on a
+variable write); `component_calc_rule_pending` holds the marks the tick drains,
+`component_calc_rule_state` what each rule last did on each owner and `component_calc_rule_fold_hour`
+each combinable fold's kept closed hours. A system calc rule has the same set under `system_calc_rule`.
+`calc_fold_dirty` holds the hours a late sample changed after they were kept. `version` is a single integer that bumps on update, so a backtest that
 pins a rule version is a later additive widening.
 
 <SchemaTable
-  table="calc_rule"
+  table="component_calc_rule"
   notes={{
-    owner_kind: 'component or system, fixed at create',
-    selector: 'Types (subtypes included) and owners by id; empty, every owner',
     reduce: 'The expression folding the inputs, {"expr": "..."}',
     output_lane: 'Which catalog the output key is in; the matching type id column holds it',
     version: 'Bumps on every update that changes something',
@@ -445,7 +513,25 @@ pins a rule version is a later additive widening.
 />
 
 <SchemaTable
-  table="calc_rule_input"
+  table="component_calc_rule_binding"
+  notes={{
+    product_id: 'The product whose components the rule computes on; exactly one of this and component_id is set',
+    component_id: 'The one component the rule computes on',
+    enabled: 'Overrides the rule\'s enabled; NULL inherits',
+    reduce: 'Overrides the rule\'s reduce, over its own inputs; NULL inherits',
+  }}
+/>
+
+<SchemaTable
+  table="component_calc_rule_variable_read"
+  notes={{
+    binding_id: 'The binding whose reduce reads the variable; NULL when the rule\'s own reduce does',
+    variable_name: 'The variable name the reduce reads, which a write of it marks the bound owners for',
+  }}
+/>
+
+<SchemaTable
+  table="component_calc_rule_input"
   notes={{
     alias: 'The name the reduce binds this input by',
     lane: 'Which catalog the key is in; the matching type id column holds it by id',
@@ -458,7 +544,7 @@ pins a rule version is a later additive widening.
 />
 
 <SchemaTable
-  table="calc_fold_hour"
+  table="component_calc_rule_fold_hour"
   notes={{
     position: 'The input whose fold kept the hour',
     hour: 'The period\'s start: a UTC day\'s, or an hour\'s',
@@ -482,14 +568,14 @@ pins a rule version is a later additive widening.
 />
 
 <SchemaTable
-  table="calc_pending"
+  table="component_calc_rule_pending"
   notes={{
     marked_at: 'When the owner was first marked; a mark already present keeps its time',
   }}
 />
 
 <SchemaTable
-  table="calc_rule_state"
+  table="component_calc_rule_state"
   notes={{
     missing: 'The inputs with no value on this owner at the last computation',
     skipped: 'A system rule\'s members with no value of an input',
@@ -504,11 +590,13 @@ pins a rule version is a later additive widening.
 
 ## Limits today
 
+- **Bindings are written outside the console.** The console lists both catalogs and authors their rules, but neither shows a rule's bindings nor writes them, and a product's, component's, standard's or system's page does not list its effective calc rules: bind, override and read them from the CLI or the API. Tracked in [#3257](https://github.com/hyperscaleav/omniglass/issues/3257).
+- **A variable reads as a number only.** A calc reduce's `var` binds `int` and `float` variables; a `string`, `bool` or `json` variable cannot be read. Tracked in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294).
 - **Windowed inputs are partial.** A `window_seconds` input cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
 - **A system rule cannot alarm.** Event rules judge component samples only, so a system rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **No standard rung for the default window.** A standard cannot bind the `calc-window` its systems read; a location, system or component can. Tracked in [#3197](https://github.com/hyperscaleav/omniglass/issues/3197).
 - **One span in a rule's state.** A rule with several fold inputs records the first fold input's span and coverage only. Tracked in [#3198](https://github.com/hyperscaleav/omniglass/issues/3198).
-- **A local `calc-window` marks fleet-wide.** A `calc-window` written at a location, system or component marks every rule reading the default on every owner it selects, not only the owners under that binding. Tracked in [#3199](https://github.com/hyperscaleav/omniglass/issues/3199).
+- **A local `calc-window` marks fleet-wide.** A `calc-window` written at a location, system or component marks every rule reading the default on every owner a binding reaches, not only the owners under that variable. Tracked in [#3199](https://github.com/hyperscaleav/omniglass/issues/3199).
 - **Percentiles and `time_above` read every sample in the window, each minute.** Their cost on one owner is the window's samples per series: at most `retention.metric_days` of them, so at the default 14 days and a 30-second cadence, 40,320 samples per owner per minute, sorted for a percentile. Tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166).
 - **Percentiles and threshold time stop at raw retention.** `p50`, `p95`, `p99` and `time_above` read the samples alone, so their window cannot reach past `retention.metric_days` (or the metric type's own). Tracked in [#3166](https://github.com/hyperscaleav/omniglass/issues/3166).

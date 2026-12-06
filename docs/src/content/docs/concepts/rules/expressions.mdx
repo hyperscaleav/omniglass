@@ -27,7 +27,7 @@ the builtins it admits, and its run budget. The table below is generated from th
 - **criteria**: an [event rule's](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule) fire and clear criteria,
   over one sample (`value`, `key`, `instance`, `component`), the component's variables (`var`, see
   [below](#reading-a-variable)) and, for a trend rule, its `window` and `age`.
-- **calc**: a [calc rule's](/concepts/rules/calculations/) reduce. Its bindings are authored with each
+- **calc**: a [calc rule's](/concepts/rules/calculations/) reduce, which reads the owner's variables through `var` too. Its bindings are authored with each
   rule: every input by its alias as the list of its values, from a struct type built when the rule is
   written, so the table describes them rather than listing them.
 - **standard**: a [system event rule's](/admin-guide/catalog/standards/#system-event-rules) fire and clear
@@ -51,17 +51,18 @@ site's bindings, builtins and budget.
 
 ## Reading a variable
 
-An event rule's criteria, and a system event rule's, read a [variable](/concepts/values/variables/) by
+An event rule's criteria, a system event rule's and a [calc rule's](/concepts/rules/calculations/) reduce read a [variable](/concepts/values/variables/) by
 its name in brackets: `value > var["max-temperature"]` (or `var.hysteresis` for a name with no hyphen).
 The value is resolved down the [cascade](/concepts/values/cascade/) for the owner being evaluated: a
 component's (platform, its location, its primary system, the component) for an event rule, a system's
-(platform, its location, the system) for a system event rule. So one shipped rule serves every room,
+(platform, its location, the system) for a system event rule, and the cascade of the
+component or system a calc rule computes on (platform, location, system, component). So one shipped rule serves every room,
 and a room that runs warm sets `max-temperature` at its own location and changes only its own threshold.
 
 - **A number.** `var` binds a variable whose value is an `int` or a `float`, read as a number. A name is
   always a constant, so what a rule reads is known when it is saved.
 - **Checked at save, where it evaluates.** A name must resolve to a number where the criteria will be
-  evaluated: for a rule, or a binding to a product, transport or standard, anywhere in the catalog; for a
+  evaluated: for a rule (an event rule, or a calc rule's own reduce), or a binding to a product, transport or standard, anywhere in the catalog; for a
   binding to one component or system, down that owner's cascade. One that does not, or resolves to a
   `string`, `bool` or `json` there, refuses the save with the criteria, line and column, as any compile
   fault is, and a name that exists only beyond that owner answers exactly as one that exists nowhere.
@@ -196,8 +197,7 @@ it runs.
 
 ## Limits today
 
-- **A variable reads as a number only.** `var` binds `int` and `float` variables; a `string`, `bool` or `json` variable cannot be read by criteria. Tracked in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294).
-- **Calc rules do not read variables.** A calc rule's reduce has no `var`. Tracked in [#3256](https://github.com/hyperscaleav/omniglass/issues/3256).
+- **A variable reads as a number only.** `var` binds `int` and `float` variables; a `string`, `bool` or `json` variable cannot be read by criteria or by a calc reduce. Tracked in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294).
 - **No expressions in drivers.** A driver emit transforms with `cast`, `scale` and enum `map` only, and a driver function has no guard, so a driver cannot compute a value (`raw / 100.0`) or skip a step on a condition. Binary and raw-TCP protocols have no frame `encode` or `decode` helpers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
 - **Few expression sites.** Rule `scope`, views and lists `filter`, dynamic group membership and calc `filter`, `worst` and `time_in_state` are not expression sites, so an operator cannot write those as expressions. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **No unit conversion or divergence.** An expression reads a key in its canonical unit only (no `convert`), and there is no `disagree` for comparing two sources of one key. Tracked in [#2609](https://github.com/hyperscaleav/omniglass/issues/2609).
