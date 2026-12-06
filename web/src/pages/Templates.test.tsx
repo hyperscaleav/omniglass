@@ -33,6 +33,7 @@ const catalog: Template[] = [
       choices: [{ name: "audio", label: "Audio", alternates: [{ name: "bar", label: "From the bar" }, { name: "dsp", label: "A DSP" }] }],
     },
   },
+  { kind: "standard_template", name: "meeting-room", label: "Meeting Room", standard: { slots: [{ name: "video-bar", label: "Video bar", quorum: 1 }] } },
 ];
 
 // Locations are offered and posted by dotted path; the create flows carry a uuid.
@@ -102,7 +103,8 @@ describe("Templates page", () => {
     mount("/templates");
     expect(await screen.findByText("Meeting Room 55")).toBeInTheDocument();
     expect(screen.getByTestId("template-teach")).toHaveTextContent("An example you clone, then own");
-    expect(screen.getByText("2 slots, a variant of meeting-room")).toBeInTheDocument();
+    // A variant names its parent by the parent template's label.
+    expect(screen.getByText("2 slots, a variant of Meeting Room")).toBeInTheDocument();
   });
 
   it("renders a standard template's slots and choices from its body", async () => {
@@ -113,6 +115,9 @@ describe("Templates page", () => {
     expect(within(preview).getByText("boreal-edge-55")).toBeInTheDocument();
     expect(within(preview).getByText("From the bar (default)")).toBeInTheDocument();
     expect(within(b).getByText("A 55-inch meeting room.")).toBeInTheDocument();
+    // The blade's Variant of names the parent by label too, not its slug.
+    expect(within(b).getByText("Meeting Room")).toBeInTheDocument();
+    expect(within(b).queryByText("meeting-room")).toBeNull();
   });
 
   it("offers Start only to a caller who may create a standard", async () => {

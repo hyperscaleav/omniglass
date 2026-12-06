@@ -112,6 +112,11 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
   const ui = useContext(TemplatesUiContext);
   const templates = useQuery(() => ({ queryKey: TEMPLATES_KEY, queryFn: listTemplates }));
   const row = () => (templates.data ?? []).find((t) => t.name === p.name);
+  // The parent named as the Creates column names it: its template's label.
+  const parentLabel = (name: string) => {
+    const t = (templates.data ?? []).find((x) => x.name === name);
+    return t ? entityLabel(t) : name;
+  };
   // What the route asks of a start: standard:create.
   const missing = createMemo(() => {
     const t = row();
@@ -133,7 +138,7 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
           <div class="grid grid-cols-2 gap-3 text-sm">
             <KVStacked bind="name" value={<span class="font-data">{t().name}</span>} />
             <Show when={t().standard?.parent}>
-              <KVStacked label="Variant of" mono hint="A variant is created only once you hold the standard it hangs off." value={t().standard!.parent!} />
+              <KVStacked label="Variant of" hint="A variant is created only once you hold the standard it hangs off." value={parentLabel(t().standard!.parent!)} />
             </Show>
             <Show when={!mayStart()}>
               <KVStacked label="To start one" hint="Starting one writes every piece as you, so it needs each permission those writes need." value={<span data-testid="start-needs" class="font-data text-xs text-muted">needs {permText(missing())}</span>} />

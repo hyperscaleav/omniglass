@@ -76,6 +76,13 @@ describe("SlotEditor on a standard", () => {
     expect(within(row).getByRole("link", { name: "Video Bar" }).getAttribute("href")).toBe("/component-types?open=video-bar");
   });
 
+  it("lists the slots in the standard's declared order, as the API serves them, not by name", () => {
+    const { getByText } = mount();
+    const table = getByText("table-mic");
+    const main = getByText("main-display");
+    expect(table.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   // The editor owns a fixed set of fields and sends them all, so its save has
   // to name them all in the mask: without one, a field the operator EMPTIED
   // (the last pinned product, a capacity, the labels) arrives as an empty
