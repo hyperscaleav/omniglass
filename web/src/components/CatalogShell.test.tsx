@@ -133,7 +133,7 @@ describe("CatalogShell", () => {
     expect(hrefs()).toEqual([
       "/catalog",
       "/metrics", "/properties", "/event-types",
-      "/command-types", "/event-rules", "/calc-rules", "/severity-levels", "/notifications", "/action-rules", "/notification-targets",
+      "/command-types", "/event-rules", "/system-event-rules", "/calc-rules", "/severity-levels", "/notifications", "/action-rules", "/notification-targets",
       "/vendors", "/products", "/drivers", "/component-types",
       "/standards", "/system-types", "/templates",
       "/location-types",
@@ -200,7 +200,7 @@ describe("CatalogShell", () => {
 
   it("keeps every entry for a *:read floor viewer but Targets, the one slot off the read floor (#1346)", () => {
     mount(viewer);
-    expect(hrefs()).toHaveLength(19);
+    expect(hrefs()).toHaveLength(20);
     expect(hrefs()).toContain("/action-rules");
     // notification_target is a sensitive resource: *:read does not reach it.
     expect(hrefs()).not.toContain("/notification-targets");

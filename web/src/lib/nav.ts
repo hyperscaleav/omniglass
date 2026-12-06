@@ -188,6 +188,7 @@ export const OFF_RAIL: { path: string; label: string; hint: string; resource?: s
   { path: "/command-types", label: "Commands", resource: "command_type", hint: "The do catalog: what a component can be told, with a target and a settle window." },
   { path: "/tags", label: "Tags", resource: "tag", hint: "The governed tag key vocabulary applied across the fleet." },
   { path: "/event-rules", label: "Event rules", resource: "rule", hint: "The event rules: what each one reads, when it opens and clears an alarm, and what it holds open right now." },
+  { path: "/system-event-rules", label: "System event rules", resource: "rule", hint: "The system event rules: each one's evaluation over a standard's slots together, where it is bound, and what it would do on a system now." },
   { path: "/calc-rules", label: "Calc rules", resource: "rule", hint: "The calc rules: what each derives a value from, how it folds its inputs, and what it last computed on each owner." },
   { path: "/severity-levels", label: "Severity levels", resource: "severity_level", hint: "The severity levels: how bad an alarm is, ranked, each with its color and whether it takes its component out." },
   { path: "/notifications", label: "Notifications", resource: "notification_type", hint: "The notification types: what a message about an alarm says, as a subject and a text, previewed against a real alarm." },

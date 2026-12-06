@@ -234,11 +234,11 @@ describe("words", () => {
     expect([ENTITIES.product.choice, ENTITIES.component.choice, ENTITIES.standard.choice, ENTITIES.system.choice, ENTITIES.transport.choice]).toEqual(["A product", "One component", "A standard", "One system", "A transport"]);
   });
 
-  it("links a kind's rule to its catalog page, and a system event rule to none", () => {
+  it("links every kind's rule to its catalog page, a system event rule's too (#3329)", () => {
     expect(KINDS["component-event"].page).toBe("event_rule");
     expect(KINDS["component-calc"].page).toBe("calc_rule");
     expect(KINDS["system-calc"].page).toBe("system_calc_rule");
-    expect(KINDS["system-event"].page).toBeUndefined();
+    expect(KINDS["system-event"].page).toBe("system_event_rule");
   });
 
   it("counts the fields overridden at a point", () => {

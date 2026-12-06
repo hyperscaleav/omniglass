@@ -203,9 +203,11 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
     const r = (standardRules.data ?? []).find((x) => x.name === name);
     return r ? ruleLabel(r) : name;
   };
-  const rulesHref = () => {
-    const std = standardRow();
-    return std?.namespace ? drawerHref("standard", catalogAddress(std)) : undefined;
+  // A system alarm's rule opens on the System event rules page (#3329), by
+  // its namespace and name where the system's rules name it.
+  const ruleHref = (name: string) => {
+    const r = (standardRules.data ?? []).find((x) => x.name === name);
+    return drawerHref("system_event_rule", r?.rule_namespace ? catalogAddress({ namespace: r.rule_namespace, name }) : name);
   };
   const mapDecl = createMemo(() => {
     const raw = (standardRow() as { map?: unknown } | undefined)?.map;
@@ -494,9 +496,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                 {/* The rule's label only where it adds to the message:
                                     a shipped rule's label is often its message. */}
                                 <Show when={a.rule && ruleWords(a.rule).trim().toLowerCase() !== a.message.trim().toLowerCase()}>
-                                  <Show when={rulesHref()} fallback={<span data-testid="why-rule" class="font-data text-xs text-base-content/80">{ruleWords(a.rule)}</span>}>
-                                    {(href) => <A data-testid="why-rule" href={href()} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</A>}
-                                  </Show>
+                                  <A data-testid="why-rule" href={ruleHref(a.rule)} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</A>
                                 </Show>
                                 {/* The slots by name: on the system's own page a slot
                                     names its member; the members ride the tooltip. */}

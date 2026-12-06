@@ -14,6 +14,7 @@ import { NOTIFICATION_TARGETS_KEY, listNotificationTargets } from "./notificatio
 import { ACTION_RULES_KEY, listActionRules } from "./action_rules";
 import { CALC_RULES_KEY, listCalcRules } from "./calc_rules";
 import { EVENT_RULES_KEY, listEventRules } from "./event_rules";
+import { SYSTEM_EVENT_RULES_KEY, listSystemEventRules } from "./system_event_rules";
 import { severityLevelsKey, listSeverityLevels } from "./severity";
 import { TAGS_KEY, listTags } from "./tags";
 import { TEMPLATES_KEY, listTemplates } from "./templates";
@@ -111,6 +112,8 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
     entries: [
       { label: "Commands", path: "/command-types", gate: ["command_type", "read"], key: COMMAND_TYPES_KEY, list: listCommandTypes },
       { label: "Event rules", path: "/event-rules", gate: ["rule", "read"], key: EVENT_RULES_KEY, list: listEventRules },
+      // The system event rules (#3329): the rules over a standard's slots.
+      { label: "System event rules", path: "/system-event-rules", gate: ["rule", "read"], key: SYSTEM_EVENT_RULES_KEY, list: listSystemEventRules },
       // The calc rules (#999), each catalog its own page beside the rules.
       { label: "Calc rules", path: "/calc-rules", gate: ["rule", "read"], key: CALC_RULES_KEY, list: listCalcRules },
       // The levels a rule raises at, beside the rules (#921).

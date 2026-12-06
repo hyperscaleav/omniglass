@@ -668,7 +668,7 @@ describe("the Why strip holds the system's own alarms", () => {
     seedSystemHealth(qc, SID, { ...health, alarms: [kid, root] } as unknown as FleetHealth);
     qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("sd-std"), namespace: "local", name: "huddle-room", label: "Huddle Room Standard" }]);
     qc.setQueryData([...systemRulesKey(SID)], [
-      { name: "no-picture", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: "x" }, fire_sustain: "0s", clear_sustain: "0s", explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
+      { name: "no-picture", rule_namespace: "local", label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: "x" }, fire_sustain: "0s", clear_sustain: "0s", explains: [], reads: [], standard: "huddle-room", created_at: "", updated_at: "" },
     ]);
     return qc;
   };
@@ -680,6 +680,8 @@ describe("the Why strip holds the system's own alarms", () => {
     expect(rows.map((r) => r.getAttribute("data-alarm"))).toEqual(["sa-root", "sa-kid"]);
     expect(rows[1].getAttribute("data-nested")).toBe("true");
     expect(within(rows[1]).getByTestId("why-rule")).toHaveTextContent("No picture on the display");
+    // The rule opens on its own catalog page, not the standard's (#3329).
+    expect(within(rows[1]).getByTestId("why-rule").getAttribute("href")).toMatch(/\/system-event-rules\?open=local%2Fno-picture$/);
     // The slots by name; their members ride the tooltip.
     expect(within(rows[1]).getByTestId("why-slots")).toHaveTextContent(/^display, source$/);
     // Nested under its root, it names no root: the indent says what explains it.

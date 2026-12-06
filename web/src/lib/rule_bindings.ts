@@ -77,7 +77,7 @@ const CALC_FIELDS: FieldSpec[] = [
 export const KINDS: Record<RuleKind, KindConfig> = {
   "component-event": { noun: "event rule", title: "Event rules", points: ["product", "component", "transport"], fields: EVENT_FIELDS, page: "event_rule", subjectVerb: "reads" },
   "component-calc": { noun: "calc rule", title: "Calc rules", points: ["product", "component"], fields: CALC_FIELDS, page: "calc_rule", subjectVerb: "writes" },
-  "system-event": { noun: "system event rule", title: "Event rules", points: ["standard", "system"], fields: EVENT_FIELDS, subjectVerb: "reads" },
+  "system-event": { noun: "system event rule", title: "Event rules", points: ["standard", "system"], fields: EVENT_FIELDS, page: "system_event_rule", subjectVerb: "reads" },
   "system-calc": { noun: "system calc rule", title: "Calc rules", points: ["standard", "system"], fields: CALC_FIELDS, page: "system_calc_rule", subjectVerb: "writes" },
 };
 

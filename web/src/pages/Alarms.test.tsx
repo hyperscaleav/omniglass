@@ -85,8 +85,9 @@ describe("Alarms page", () => {
   it("links an alarm back to the rule that raised it, and holds the rows to one rule from the address (#2432)", async () => {
     mount(me(OPERATOR));
     await screen.findByText("no signal");
+    // By the rule's uuid, so a rename since keeps the link (#3329).
     const link = screen.getByRole("link", { name: "fan-slow-rule" });
-    expect(link).toHaveAttribute("href", "/event-rules?open=fan-slow-rule");
+    expect(link).toHaveAttribute("href", `/event-rules?open=${uuidFor("fan-slow-rule")}`);
     // A hand-raised alarm has no rule to link.
     expect(screen.getAllByRole("link", { name: /rule/i })).toHaveLength(1);
   });
@@ -369,12 +370,11 @@ describe("Alarms page, a system's alarm", () => {
     for (const a of document.querySelectorAll("a")) expect(a.getAttribute("href") ?? "").not.toContain("/components//");
   });
 
-  it("opens an event rule only for an event rule's alarm; a standard rule is named, not linked there", async () => {
+  it("opens each alarm's rule on its own catalog page: a system rule's on System event rules (#3329)", async () => {
     mount(me(OPERATOR), "/", rows);
     await screen.findByText("no picture on the display");
     expect(screen.getByRole("link", { name: "fan-slow-rule" })).toHaveAttribute("href", "/event-rules?open=fan-slow-rule");
-    expect(screen.queryByRole("link", { name: "no-picture" })).toBeNull();
-    expect(screen.getByText("no-picture")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "no-picture" })).toHaveAttribute("href", `/system-event-rules?open=${uuidFor("no-picture")}`);
   });
 
   it("acknowledges and snoozes a system's alarm on the system's routes", async () => {
