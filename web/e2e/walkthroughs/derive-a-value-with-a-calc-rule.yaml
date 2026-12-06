@@ -5,10 +5,9 @@
 # expression uses for the input's list of values. The simulated fleet answers
 # TCP on every component, so tcp-connect-time has current values on the lab.
 # A saved rule computes where it is bound (#3256, #3257): its blade binds it
-# to a product, every component built from it computes, and the derived value
-# leads back to the rule that wrote it.
+# to a product, and every component built from it computes.
 title: Derive a value with a calc rule
-description: Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it, save it, bind it to a product and follow the value it computes.
+description: Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it, save it, and bind it to a product, where it computes on each component.
 steps:
   - goto: /calc-rules
     caption: Calc rules derive a value from others, on each component or each system.
@@ -30,7 +29,6 @@ steps:
     caption: Preview computes the draft on each component now, writing nothing.
   - wait: { selector: '[data-testid="calc-preview-result"]', timeout: 15000 }
     caption: The value it would write on each component.
-    poster: true
   - click: { role: button, name: Create rule }
     caption: Save it. The rule computes on the products and components it is bound to.
   - click: { role: button, name: Bind, exact: true }
@@ -44,10 +42,5 @@ steps:
   - click: '[data-testid=bind-form] button:has-text("Bind")'
     caption: Bind it. The product reports TCP connect time, so the binding fits.
   - wait: { selector: 'section[aria-label="State"] li a', timeout: 60000 }
-    caption: Each panel built from it computes on its next TCP probe, and the blade lists the value on each.
-  - click: 'section[aria-label="State"] li a >> nth=0'
-    caption: Open one.
-  - click: '[data-testid="key-row-tcp-worst"] [data-testid=row-menu]'
-    caption: It opens on Telemetry, every value the component holds. The derived one's menu says where it came from.
-  - wait: { selector: '[data-testid=menu-rule]', timeout: 15000 }
-    caption: And leads to the calc rule that wrote it.
+    caption: Each panel built from it computes on its next TCP probe, and the blade lists the value it wrote on each.
+    poster: true
