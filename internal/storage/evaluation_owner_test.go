@@ -129,6 +129,10 @@ func TestAComponentCalcMarkIsDrainedByItsOwnerKey(t *testing.T) {
 	}
 	done := map[string]bool{}
 	for _, s := range steps {
+		// The resolution an evaluator calls agrees with the claim's.
+		if k, err := r.gw.ExportOwnerKeyOf(r.ctx, rules.OwnerComponent, r.ids[s.comp]); err != nil || k != s.key {
+			t.Fatalf("owner key of %s = %v (%v), want %v", s.comp, k, err, s.key)
+		}
 		r.gw.ExportSetEvaluationOwner(holding(s.key))
 		r.drain()
 		done[s.comp] = true

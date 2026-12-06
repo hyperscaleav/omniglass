@@ -116,7 +116,7 @@ func ownerKeyOf(ctx context.Context, q querier, kind, id string) (OwnerKey, erro
 		return LocationKey(id), nil
 	case rules.OwnerComponent:
 		var s string
-		if err := q.QueryRow(ctx, `select `+ownerKeySQL("'component'", "$1::uuid", "null::uuid")).Scan(&s); err != nil {
+		if err := q.QueryRow(ctx, `select `+ownerKeySQL("'component'", "$1::uuid", "null::uuid"), id).Scan(&s); err != nil {
 			return OwnerKey{}, fmt.Errorf("storage: owner key of component %s: %w", id, err)
 		}
 		return parseOwnerKey(s)

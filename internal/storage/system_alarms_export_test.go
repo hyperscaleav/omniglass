@@ -71,3 +71,9 @@ func ExportSystemRuleLockKey(ruleID string) string { return systemRuleLockKey(ru
 // ExportSetEvaluationOwner makes o the process's evaluation owner (#3311), nil
 // for soleOwner again.
 func (p *PG) ExportSetEvaluationOwner(o EvaluationOwner) { p.owner = o }
+
+// ExportOwnerKeyOf is the owner key of an owner (#3311), as every evaluator
+// resolves it.
+func (p *PG) ExportOwnerKeyOf(ctx context.Context, kind, id string) (OwnerKey, error) {
+	return ownerKeyOf(ctx, p.pool, kind, id)
+}
