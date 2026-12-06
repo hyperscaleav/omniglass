@@ -227,16 +227,6 @@ func systemFields(levels []*systemBindingRow) map[string]EffectiveField {
 	return fieldProvenance(overrideFields, bl)
 }
 
-// effectiveFingerprint is what a rule's evaluation on a system turns on:
-// whether it evaluates there and, if so, its merged criteria, severity and
-// sustains. A binding write ends what the rule held where it moved.
-func effectiveFingerprint(e SystemEventRule, on bool) string {
-	if !on {
-		return "off"
-	}
-	return strings.Join([]string{e.FireCriteria, e.ClearCriteria, e.Severity, e.FireSustain.String(), e.ClearSustain.String()}, "\x00")
-}
-
 // --- binding reads -----------------------------------------------------------
 
 const systemBindingSelect = `select b.id::text, b.rule_id::text, r.name, r.namespace,
@@ -493,10 +483,17 @@ func systemsReached(ctx context.Context, q querier, pt systemPoint) ([]string, e
 	return scanNames(rows, "systems of a standard")
 }
 
-// ruleFingerprints is, per system, what a rule's evaluation there turns on
-// (effectiveFingerprint): a binding write's before or after picture.
-func ruleFingerprints(ctx context.Context, q querier, r SystemEventRule, systems []string) (map[string]string, error) {
-	out := make(map[string]string, len(systems))
+// effectiveAt is a rule as the bindings reaching one system make it there,
+// and whether it evaluates there at all.
+type effectiveAt struct {
+	rule SystemEventRule
+	on   bool
+}
+
+// ruleFingerprints is, per system, the rule as its bindings make it there
+// (effectiveSystemRule): a write's before or after picture.
+func ruleFingerprints(ctx context.Context, q querier, r SystemEventRule, systems []string) (map[string]effectiveAt, error) {
+	out := make(map[string]effectiveAt, len(systems))
 	if len(systems) == 0 {
 		return out, nil
 	}
@@ -521,31 +518,57 @@ func ruleFingerprints(ctx context.Context, q querier, r SystemEventRule, systems
 		return nil, err
 	}
 	for _, s := range systems {
-		out[s] = effectiveFingerprint(effectiveSystemRule(r, levelsOf(by[s])))
+		e, on := effectiveSystemRule(r, levelsOf(by[s]))
+		out[s] = effectiveAt{rule: e, on: on}
 	}
 	return out, nil
 }
 
 // settleSystemBindingWrite is a binding write's settle, in its transaction:
-// on each system it reaches where the rule's evaluation moved (it stopped
-// evaluating, or its criteria, severity or sustains changed), what the rule
-// held ends (each firing with its clear event, each alarm with reason rule);
-// every system it reaches is marked due, durably, so the next sweep evaluates
-// it under the bindings as they now stand.
-func (p *PG) settleSystemBindingWrite(ctx context.Context, tx pgx.Tx, actorID string, r SystemEventRule, systems []string, before map[string]string) error {
+// the rule as it now applies on each system it reaches is settled against
+// what it held there (settleSystemRule).
+func (p *PG) settleSystemBindingWrite(ctx context.Context, tx pgx.Tx, actorID string, r SystemEventRule, systems []string, before map[string]effectiveAt) error {
 	after, err := ruleFingerprints(ctx, tx, r, systems)
 	if err != nil {
 		return err
 	}
-	var moved []string
+	return p.settleSystemRule(ctx, tx, actorID, systems, before, after, "its binding changed")
+}
+
+// settleSystemRule brings what a rule holds on each of systems in line with
+// a write that moved it from before to after there (#3333), as a component
+// event rule's write settles (settleRuleWrite), so an edit never ends and
+// reopens what still holds: where it stopped evaluating, what it held ends
+// (each firing with its clear event, each alarm with reason rule, why
+// saying which write); where its criteria or sustains changed, its streaks
+// start over; where its severity turned off, each alarm it holds open
+// resolves and the firing stays, and where it turned on, each firing opens
+// its alarm, neither writing an edge; a change from one level to another
+// leaves an open alarm at the level it was raised at. Every system is then
+// marked due, durably, so the next sweep evaluates it under the rule as it
+// now applies: a firing whose condition still holds is kept, one that no
+// longer holds clears as resolved. The caller holds the rule's evaluating
+// lock exclusive.
+func (p *PG) settleSystemRule(ctx context.Context, tx pgx.Tx, actorID string, systems []string, before, after map[string]effectiveAt, why string) error {
 	for _, s := range systems {
-		if before[s] != after[s] {
-			moved = append(moved, s)
+		b, a := before[s], after[s]
+		r := a.rule
+		if !a.on {
+			if err := p.endSystemRuleFirings(ctx, tx, actorID, &r, []string{s}, why); err != nil {
+				return err
+			}
+			continue
 		}
-	}
-	if len(moved) > 0 {
-		if err := p.endSystemRuleFirings(ctx, tx, actorID, &r, moved, "its binding changed"); err != nil {
-			return err
+		if !b.on || b.rule.FireCriteria != r.FireCriteria || b.rule.ClearCriteria != r.ClearCriteria ||
+			b.rule.FireSustain != r.FireSustain || b.rule.ClearSustain != r.ClearSustain {
+			if _, err := tx.Exec(ctx, `delete from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid`, r.ID, s); err != nil {
+				return fmt.Errorf("storage: reset rule %s streaks on %s: %w", r.Name, s, err)
+			}
+		}
+		if b.on && (b.rule.Severity == "") != (r.Severity == "") {
+			if err := p.settleSystemSeverity(ctx, tx, actorID, r, s); err != nil {
+				return err
+			}
 		}
 	}
 	if len(systems) == 0 {
@@ -553,10 +576,63 @@ func (p *PG) settleSystemBindingWrite(ctx context.Context, tx pgx.Tx, actorID st
 	}
 	tag, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) select unnest($1::uuid[]) on conflict (system_id) do nothing`, systems)
 	if err != nil {
-		return fmt.Errorf("storage: mark a binding's systems due: %w", err)
+		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
 	}
 	standardRuleMarks.Add(tag.RowsAffected())
 	return nil
+}
+
+// settleSystemSeverity carries a rule's severity, turned on or off on one
+// system, to what it holds there: turned off, each alarm it holds open
+// resolves and its firing stays; turned on, each firing with no open alarm
+// opens one at the new severity. Neither writes a fire or clear event: the
+// firing did not move.
+func (p *PG) settleSystemSeverity(ctx context.Context, tx pgx.Tx, actorID string, r SystemEventRule, systemID string) error {
+	held, err := heldOn(ctx, tx, systemID)
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(held))
+	for k, h := range held {
+		if h.ruleID == r.ID {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	sys := ownerRef{ID: systemID}
+	for _, k := range keys {
+		h := held[k]
+		switch {
+		case r.Severity == "" && h.alarmID != "":
+			if _, err := p.clearSystemAlarmTx(ctx, tx, actorID, sys, h.alarmID, ClearReasonRule, "its rule's severity was turned off"); err != nil {
+				return err
+			}
+		case r.Severity != "" && h.alarmID == "" && h.firing:
+			slots := identitySlots(h.identity)
+			root, err := explainingRoot(ctx, tx, systemID, r.Name, slots)
+			if err != nil {
+				return err
+			}
+			id := r.ID
+			if _, _, err := p.raiseSystemAlarmTx(ctx, tx, actorID, sys, SystemAlarmSpec{Severity: r.Severity, Message: standardRuleMessage(r),
+				DedupKey: standardRuleDedup(r.ID, h.identity), Slots: slots, StandardRuleID: &id, RootAlarmID: root}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// identitySlots reads a fill's identity (slot=member,...) back into the
+// alarm slots it names.
+func identitySlots(identity string) []AlarmSlot {
+	var out []AlarmSlot
+	for _, part := range strings.Split(identity, ",") {
+		if slot, comp, ok := strings.Cut(part, "="); ok {
+			out = append(out, AlarmSlot{Slot: slot, ComponentID: comp})
+		}
+	}
+	return out
 }
 
 func mapSystemBindingWriteErr(err error) error {

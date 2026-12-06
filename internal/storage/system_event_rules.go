@@ -480,9 +480,11 @@ func lockSystemEventRule(ctx context.Context, tx pgx.Tx, ref string) (*SystemEve
 // spec sets. A changed criteria is held to every binding of the rule (each
 // standard it reaches must declare the slots it reads, and each binding's
 // overriding criteria must still compile beside it), else the edit is refused
-// naming the binding. Disabling it, or changing its criteria, severity or
-// sustains, ends what it held (its firings, with their clear events, and its
-// open alarms, reason rule), and every system it reaches is evaluated again.
+// naming the binding. Every system it reaches or holds anything on is
+// settled in place (settleSystemRule): disabled, it ends what it held (its
+// firings, with their clear events, and its open alarms, reason rule);
+// otherwise what still holds under the edit is kept and the system is
+// evaluated again.
 // It needs an all-scope grant. Audited.
 func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error) {
 	if !action.All {
@@ -527,16 +529,23 @@ func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spe
 	if err := writeAuditRes(ctx, tx, actorID, "update", "system_event_rule", out.ID, before, out); err != nil {
 		return nil, err
 	}
-	// A rule whose criteria, severity or sustains changed no longer stands
-	// behind what it raised before: it ends, and the rule evaluates again (a
-	// still-failing system fires at once under the new rule).
-	if !out.Enabled || systemRuleMoved(before, out) {
-		reason := map[bool]string{true: "the rule was changed", false: "the rule was disabled"}[out.Enabled]
-		if err := p.endSystemRuleFirings(ctx, tx, actorID, before, nil, reason); err != nil {
-			return nil, err
-		}
+	// The rule evaluates again in place on every system it reaches or holds
+	// anything on (#3333), as a component event rule's edit does: what still
+	// holds is kept, what no longer holds clears, a severity turned on or
+	// off carries to its firings, and disabled it ends what it held.
+	systems, err := ruleSystems(ctx, tx, out.ID)
+	if err != nil {
+		return nil, err
 	}
-	if err := markRuleSystemsDue(ctx, tx, out.ID); err != nil {
+	was, err := ruleFingerprints(ctx, tx, *before, systems)
+	if err != nil {
+		return nil, err
+	}
+	is, err := ruleFingerprints(ctx, tx, *out, systems)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.settleSystemRule(ctx, tx, actorID, systems, was, is, map[bool]string{true: "the rule was changed", false: "the rule was disabled"}[out.Enabled]); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -548,11 +557,20 @@ func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spe
 	return out, nil
 }
 
-// systemRuleMoved reports whether a rule's evaluation, or what it writes,
-// changed.
-func systemRuleMoved(a, b *SystemEventRule) bool {
-	return a.FireCriteria != b.FireCriteria || a.ClearCriteria != b.ClearCriteria || a.Severity != b.Severity ||
-		a.FireSustain != b.FireSustain || a.ClearSustain != b.ClearSustain
+// ruleSystems is every system a rule's bindings reach, and every system it
+// holds a firing or an open alarm on, by id.
+func ruleSystems(ctx context.Context, q querier, ruleID string) ([]string, error) {
+	rows, err := q.Query(ctx, `select s.id::text from system s join system_event_rule_binding b on b.rule_id = $1::uuid
+			and (b.system_id = s.id or b.standard_id = s.standard_id)
+		union
+		select system_id::text from system_event_rule_firing where rule_id = $1::uuid
+		union
+		select system_id::text from alarm where system_event_rule_id = $1::uuid and cleared_at is null and system_id is not null
+		order by 1`, ruleID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: a rule's systems: %w", err)
+	}
+	return scanNames(rows, "a rule's systems")
 }
 
 // DeleteSystemEventRule withdraws an operator's rule and its bindings,

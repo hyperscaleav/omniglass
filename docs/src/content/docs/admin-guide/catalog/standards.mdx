@@ -270,6 +270,13 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
 - **A binding must fit.** Binding a rule to a standard that does not declare every slot it reads (for a
   system, the system's own standard) is refused with a 422 naming the slot. An edit to a bound rule is
   held to its bindings the same way, and refused naming the binding.
+- **An edit evaluates again in place**, as an event rule's does on components. Editing a rule's
+  criteria, severity or sustains, or a binding's override of them, keeps an alarm whose condition still
+  holds open (the same alarm, its acknowledgement kept, no second fire event) and clears one whose
+  condition no longer holds as resolved on the next evaluation. A severity turned off resolves the open
+  alarms and keeps the firings; one turned on opens an alarm for each firing; a change from one level to
+  another leaves an open alarm at the level it was raised at. Disabling a rule, or a binding's override
+  disabling it, ends what it held.
 - **What it writes.** When a rule fires on a system it writes its fire event owned by the system (read
   on the system's events, `GET /systems/{name}/events`), and when it clears its clear event; with a
   severity it also opens the system's alarm while it is fired, the events naming the alarm. A rule with
