@@ -97,9 +97,9 @@ type Standard struct {
 // Rule is one system event rule a template ships (#3210, #3253): the
 // operator's own catalog rule once the standard is created, bound to it.
 type Rule struct {
-	Name        string   `yaml:"name" json:"name"`
-	Label       string   `yaml:"label" json:"label"`
-	Description string   `yaml:"description,omitempty" json:"description,omitempty"`
+	Name        string `yaml:"name" json:"name"`
+	Label       string `yaml:"label" json:"label"`
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 	// FireCriteria and ClearCriteria are {expr} objects and FireSustain and
 	// ClearSustain Go durations, the shape POST /system-event-rules takes
 	// (#3329); no clear criteria clears on the negation of fire, and an
