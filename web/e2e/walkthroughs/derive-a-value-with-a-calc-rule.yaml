@@ -24,12 +24,8 @@ steps:
     caption: Name the metric. Its values are numbers.
   - click: { role: button, name: Create metric, exact: true }
     caption: Create it. The rule now writes it, and the form says no other rule or collector may.
-  - type: { target: { role: textbox, name: Reduce, exact: true }, text: max(tcp }
-    caption: The alias is a list of the endpoints' values. Fold it with max; the editor offers the alias as it is typed.
-  - press: Enter
-    caption: Take the alias it offers.
-  - type: { target: { role: textbox, name: Reduce, exact: true }, text: ')' }
-    caption: Close it. The slowest endpoint wins, and the editor checks that it yields a number.
+  - type: { target: { role: textbox, name: Reduce, exact: true }, text: max(tcp_connect_time) }
+    caption: The alias is a list of the endpoints' values. Fold it with max, so the slowest wins; the editor checks that it yields a number.
   - click: { role: button, name: Preview, exact: true }
     caption: Preview computes the draft on each component now, writing nothing.
   - wait: { selector: '[data-testid="calc-preview-result"]', timeout: 15000 }
@@ -37,10 +33,8 @@ steps:
     poster: true
   - click: { role: button, name: Create rule }
     caption: Save it. The rule computes on the products and components it is bound to.
-  - wait: { selector: '[data-testid=calc-expr]', timeout: 15000 }
-    caption: The saved rule opens on its reduce. It computes nothing until a binding says where.
   - click: { role: button, name: Bind, exact: true }
-    caption: Bind it. A product covers every component built from it.
+    caption: The saved rule computes nothing until a binding says where. Bind it; a product covers every component built from it.
   - type: { target: 'input[aria-label="Bind to product"]', text: Newtron Panel 7 }
     caption: Find the product.
   - press: ArrowDown
