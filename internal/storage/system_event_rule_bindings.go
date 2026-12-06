@@ -963,6 +963,7 @@ type EffectiveSystemEventRule struct {
 	Rule     SystemEventRule
 	Fields   map[string]EffectiveField
 	BoundVia []string
+	Here     *HereBinding
 }
 
 // systemRulesByID reads rules by id, in name order.
@@ -986,7 +987,7 @@ func systemRulesByID(ctx context.Context, q querier, ids []string) ([]SystemEven
 // effectiveOn merges each rule's levels and compiles the merged criteria
 // against the standard (none when standardID is ""), naming where each field
 // came from.
-func effectiveOn(ctx context.Context, q querier, standardID string, rs []SystemEventRule, by map[string][]systemBindingRow) ([]EffectiveSystemEventRule, error) {
+func effectiveOn(ctx context.Context, q querier, standardID string, rs []SystemEventRule, by map[string][]systemBindingRow, here string) ([]EffectiveSystemEventRule, error) {
 	out := []EffectiveSystemEventRule{}
 	var spec *rules.StandardEnvSpec
 	if standardID != "" {
@@ -1006,13 +1007,17 @@ func effectiveOn(ctx context.Context, q querier, standardID string, rs []SystemE
 			e.CompileError = err.Error()
 		}
 		var via []string
+		var at *HereBinding
 		for _, l := range levels {
 			if l != nil {
 				via = append(via, l.Level)
+				if l.Level == here {
+					at = &HereBinding{ID: l.ID}
+				}
 			}
 		}
 		slices.Sort(via)
-		out = append(out, EffectiveSystemEventRule{Rule: e, Fields: systemFields(levels), BoundVia: via})
+		out = append(out, EffectiveSystemEventRule{Rule: e, Fields: systemFields(levels), BoundVia: via, Here: at})
 	}
 	return out, nil
 }
@@ -1050,7 +1055,7 @@ func (p *PG) EffectiveSystemEventRulesForStandard(ctx context.Context, standard 
 	if err != nil {
 		return nil, err
 	}
-	return effectiveOn(ctx, p.pool, stdID, rs, by)
+	return effectiveOn(ctx, p.pool, stdID, rs, by, bindStandard)
 }
 
 // EffectiveSystemEventRulesForSystem is every rule bound to a system (its
@@ -1078,5 +1083,5 @@ func (p *PG) EffectiveSystemEventRulesForSystem(ctx context.Context, system stri
 	if s.StandardID != nil {
 		std = *s.StandardID
 	}
-	return effectiveOn(ctx, tx, std, rs, by)
+	return effectiveOn(ctx, tx, std, rs, by, bindSystem)
 }

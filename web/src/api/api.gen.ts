@@ -1412,6 +1412,79 @@ export type BatchCreateSystemsOutputBody = {
   validate_only: boolean;
 };
 
+export type CalcReduceBody = {
+  /**
+     * An expression over the inputs by alias, each bound as the list of its current values (one per instance on a component, every member's on a system), yielding the output key's type: max(tcp), avg(temp), any(call) || max(people) > 0
+     * @minLength 1
+     */
+  expr: string;
+};
+
+export type CalcOverridesBody = {
+  /** Whether the rule computes here; absent inherits (the rule's own enabled is still the global switch) */
+  enabled?: boolean;
+  /** The reduce here, the rule's whole expression over its own inputs for these owners; absent inherits */
+  reduce?: CalcReduceBody;
+};
+
+/**
+ * What the binding names: a product (every component built from it) or a component for a component rule; a standard (every system built to it) or a system for a system rule
+ */
+export type CalcRuleBindingBodyPoint = typeof CalcRuleBindingBodyPoint[keyof typeof CalcRuleBindingBodyPoint];
+
+
+export const CalcRuleBindingBodyPoint = {
+  product: 'product',
+  component: 'component',
+  standard: 'standard',
+  system: 'system',
+} as const;
+
+export type CalcRuleBindingBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The binding's address in the bindings routes: its point and name (product:<name>, component:<name>, standard:<name>, system:<name>) */
+  address: string;
+  created_at: string;
+  /** The binding's uuid */
+  id: string;
+  /** What the binding overrides of its rule; an absent field inherits */
+  overrides: CalcOverridesBody;
+  /** What the binding names: a product (every component built from it) or a component for a component rule; a standard (every system built to it) or a system for a system rule */
+  point: CalcRuleBindingBodyPoint;
+  /** The point's uuid (a product's, component's, standard's or system's). Two components or systems may share a name, so a client matches a point by this */
+  point_id?: string;
+  /** The point, by name */
+  point_name: string;
+  /** The rule it binds, by name */
+  rule: string;
+  /** The rule's namespace */
+  rule_namespace: string;
+  updated_at: string;
+};
+
+export type CalcBindingViewRow = {
+  /**
+     * What the caller may do to this binding: update (its overrides) and delete, by the checks the writes take; a UI hint, the server still enforces
+     * @nullable
+     */
+  actions: string[] | null;
+  /** The binding, exactly as the bindings list answers it */
+  binding: CalcRuleBindingBody;
+};
+
+export type CalcBindingsViewOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The points the caller may bind the rule at; at one component or system, only a row the caller may update, as that row's own actions say. A UI hint, the server still enforces
+     * @nullable
+     */
+  bind_points: string[] | null;
+  /** @nullable */
+  bindings: CalcBindingViewRow[] | null;
+};
+
 export type CalcErrorBody = {
   /** The registered diagnostic that gave it, when one did (documented on the expressions page) */
   code?: string;
@@ -1495,21 +1568,6 @@ export type CalcMemberBody = {
   component_id: string;
   /** The input key the member held no value of */
   key: string;
-};
-
-export type CalcReduceBody = {
-  /**
-     * An expression over the inputs by alias, each bound as the list of its current values (one per instance on a component, every member's on a system), yielding the output key's type: max(tcp), avg(temp), any(call) || max(people) > 0
-     * @minLength 1
-     */
-  expr: string;
-};
-
-export type CalcOverridesBody = {
-  /** Whether the rule computes here; absent inherits (the rule's own enabled is still the global switch) */
-  enabled?: boolean;
-  /** The reduce here, the rule's whole expression over its own inputs for these owners; absent inherits */
-  reduce?: CalcReduceBody;
 };
 
 /**
@@ -1683,40 +1741,6 @@ export type CalcPreviewOutputBody = {
 export type CalcReduceInput = {
   /** An expression over the rule's inputs by alias yielding its output key's type; absent, on a patch, inherits the rule's reduce again */
   expr?: string;
-};
-
-/**
- * What the binding names: a product (every component built from it) or a component for a component rule; a standard (every system built to it) or a system for a system rule
- */
-export type CalcRuleBindingBodyPoint = typeof CalcRuleBindingBodyPoint[keyof typeof CalcRuleBindingBodyPoint];
-
-
-export const CalcRuleBindingBodyPoint = {
-  product: 'product',
-  component: 'component',
-  standard: 'standard',
-  system: 'system',
-} as const;
-
-export type CalcRuleBindingBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The binding's address in the bindings routes: its point and name (product:<name>, component:<name>, standard:<name>, system:<name>) */
-  address: string;
-  created_at: string;
-  /** The binding's uuid */
-  id: string;
-  /** What the binding overrides of its rule; an absent field inherits */
-  overrides: CalcOverridesBody;
-  /** What the binding names: a product (every component built from it) or a component for a component rule; a standard (every system built to it) or a system for a system rule */
-  point: CalcRuleBindingBodyPoint;
-  /** The point, by name */
-  point_name: string;
-  /** The rule it binds, by name */
-  rule: string;
-  /** The rule's namespace */
-  rule_namespace: string;
-  updated_at: string;
 };
 
 /**
@@ -4470,28 +4494,29 @@ export type DriverBody = {
 /**
  * The rule's own value (rule), or the binding at that point that overrides it
  */
-export type EffectiveCalcFieldBodyFrom = typeof EffectiveCalcFieldBodyFrom[keyof typeof EffectiveCalcFieldBodyFrom];
+export type EffectiveFieldBodyFrom = typeof EffectiveFieldBodyFrom[keyof typeof EffectiveFieldBodyFrom];
 
 
-export const EffectiveCalcFieldBodyFrom = {
+export const EffectiveFieldBodyFrom = {
   rule: 'rule',
   product: 'product',
   component: 'component',
+  transport: 'transport',
   standard: 'standard',
   system: 'system',
 } as const;
 
-export type EffectiveCalcFieldBody = {
+export type EffectiveFieldBody = {
   /** The overriding binding's uuid */
   binding_id?: string;
   /** The rule's own value (rule), or the binding at that point that overrides it */
-  from: EffectiveCalcFieldBodyFrom;
+  from: EffectiveFieldBodyFrom;
 };
 
 /**
  * Where each overridable field (enabled, reduce) came from: inherited from the rule, or overridden by a binding
  */
-export type EffectiveCalcRuleBodyFields = {[key: string]: EffectiveCalcFieldBody};
+export type EffectiveCalcRuleBodyFields = {[key: string]: EffectiveFieldBody};
 
 export type EffectiveCalcRuleBody = {
   /**
@@ -4505,6 +4530,10 @@ export type EffectiveCalcRuleBody = {
   enabled: boolean;
   /** Where each overridable field (enabled, reduce) came from: inherited from the rule, or overridden by a binding */
   fields: EffectiveCalcRuleBodyFields;
+  /** The binding at the point read, when the rule has one there: the binding an override here writes to */
+  here_binding_id?: string;
+  /** The binding at the point read ships with the platform: overridden, never removed */
+  here_binding_official?: boolean;
   /** The key the rule writes */
   output_key: string;
   /** The reduce in force here */
@@ -4514,24 +4543,16 @@ export type EffectiveCalcRuleBody = {
   rule_namespace: string;
 };
 
-/**
- * The rule's own value (rule), or the binding at that point that overrides it
- */
-export type EffectiveFieldBodyFrom = typeof EffectiveFieldBodyFrom[keyof typeof EffectiveFieldBodyFrom];
-
-
-export const EffectiveFieldBodyFrom = {
-  rule: 'rule',
-  component: 'component',
-  product: 'product',
-  transport: 'transport',
-} as const;
-
-export type EffectiveFieldBody = {
-  /** The overriding binding's uuid */
-  binding_id?: string;
-  /** The rule's own value (rule), or the binding at that point that overrides it */
-  from: EffectiveFieldBodyFrom;
+export type EffectiveCalcRulesViewOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * What the caller may do to rules of this kind here: bind (make, override and remove a binding here), by the checks the writes take; a UI hint, the server still enforces
+     * @nullable
+     */
+  actions: string[] | null;
+  /** @nullable */
+  calc_rules: EffectiveCalcRuleBody[] | null;
 };
 
 /**
@@ -4556,12 +4577,28 @@ export type EffectiveEventRuleBody = {
   fields: EffectiveEventRuleBodyFields;
   fire_criteria: CriteriaBody;
   fire_sustain: string;
+  /** The binding at the point read (the product, or the component), when the rule has one there: the binding an override here writes to */
+  here_binding_id?: string;
+  /** The binding at the point read ships with the platform: overridden, never removed */
+  here_binding_official?: boolean;
   /** The rule, by name */
   rule: string;
   rule_namespace: string;
   sample_key: string;
   /** The severity its alarm is raised at here; absent, informational */
   severity?: string;
+};
+
+export type EffectiveEventRulesViewOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * What the caller may do to rules of this kind here: bind (make, override and remove a binding here), by the checks the writes take; a UI hint, the server still enforces
+     * @nullable
+     */
+  actions: string[] | null;
+  /** @nullable */
+  event_rules: EffectiveEventRuleBody[] | null;
 };
 
 export type SecretFieldBody = {
@@ -4690,6 +4727,10 @@ export type EffectiveSystemEventRuleBody = {
   fire_criteria: string;
   fire_event_type: string;
   fire_sustain_seconds: number;
+  /** The binding at the point read (the standard, or the system), when the rule has one there: the binding an override here writes to */
+  here_binding_id?: string;
+  /** The binding at the point read ships with the platform: overridden, never removed */
+  here_binding_official?: boolean;
   label?: string;
   message?: string;
   /** Shipped with the platform: read-only, overridden per binding */
@@ -4704,6 +4745,18 @@ export type EffectiveSystemEventRuleBody = {
   rule_namespace: string;
   /** The severity level the system's alarm opens at here; absent, the rule writes its events alone */
   severity?: string;
+};
+
+export type EffectiveSystemEventRulesViewOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * What the caller may do to rules of this kind here: bind (make, override and remove a binding here), by the checks the writes take; a UI hint, the server still enforces
+     * @nullable
+     */
+  actions: string[] | null;
+  /** @nullable */
+  system_event_rules: EffectiveSystemEventRuleBody[] | null;
 };
 
 export type ResolvedTagBody = {
@@ -4987,6 +5040,86 @@ export type ErrorModel = {
   type?: string;
 };
 
+export type OverridesBody = {
+  /** The clear criteria here; absent inherits */
+  clear_criteria?: CriteriaBody;
+  /** The clear sustain here, a Go duration; absent inherits */
+  clear_sustain?: string;
+  /** Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch) */
+  enabled?: boolean;
+  /** The fire criteria here; absent inherits */
+  fire_criteria?: CriteriaBody;
+  /** The fire sustain here, a Go duration; absent inherits */
+  fire_sustain?: string;
+  /** The severity level the alarm is raised at here, by name; absent inherits */
+  severity?: string;
+};
+
+/**
+ * What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only)
+ */
+export type EventRuleBindingBodyPoint = typeof EventRuleBindingBodyPoint[keyof typeof EventRuleBindingBodyPoint];
+
+
+export const EventRuleBindingBodyPoint = {
+  product: 'product',
+  component: 'component',
+  transport: 'transport',
+} as const;
+
+export type EventRuleBindingBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The binding's address in the bindings routes: its point and name (product:<name>, component:<name>, transport:<name>) */
+  address: string;
+  /** The component, by name, when the point is a component */
+  component?: string;
+  created_at: string;
+  /** The binding's uuid */
+  id: string;
+  /** Shipped with the platform: it takes overrides, and is disabled rather than deleted */
+  official: boolean;
+  /** What the binding overrides of its rule; an absent field inherits */
+  overrides: OverridesBody;
+  /** What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only) */
+  point: EventRuleBindingBodyPoint;
+  /** The point's uuid (a product's or a component's); absent for a transport. Two components may share a name, so a client matches a point by this */
+  point_id?: string;
+  /** The point, by name */
+  point_name: string;
+  /** The product, by name, when the point is a product */
+  product?: string;
+  /** The rule it binds, by name */
+  rule: string;
+  /** The rule's namespace */
+  rule_namespace: string;
+  /** The transport, when the point is a transport */
+  transport?: string;
+  updated_at: string;
+};
+
+export type EventBindingViewRow = {
+  /**
+     * What the caller may do to this binding: update (its overrides) and delete (never a shipped binding), by the checks the writes take; a UI hint, the server still enforces
+     * @nullable
+     */
+  actions: string[] | null;
+  /** The binding, exactly as the bindings list answers it */
+  binding: EventRuleBindingBody;
+};
+
+export type EventBindingsViewOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The points the caller may bind the rule at; at one component or system, only a row the caller may update, as that row's own actions say. A UI hint, the server still enforces
+     * @nullable
+     */
+  bind_points: string[] | null;
+  /** @nullable */
+  bindings: EventBindingViewRow[] | null;
+};
+
 /**
  * One point-in-time occurrence on a component, typed by an event type.
  */
@@ -5017,60 +5150,6 @@ export type EventBody = {
   ts: string;
   /** Where the occurrence came from (#2864): the event rule that derived it, the command that caused it, or the driver, poll or listener and conduit that caught it */
   value_origin?: ValueOriginBody;
-};
-
-/**
- * What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only)
- */
-export type EventRuleBindingBodyPoint = typeof EventRuleBindingBodyPoint[keyof typeof EventRuleBindingBodyPoint];
-
-
-export const EventRuleBindingBodyPoint = {
-  product: 'product',
-  component: 'component',
-  transport: 'transport',
-} as const;
-
-export type OverridesBody = {
-  /** The clear criteria here; absent inherits */
-  clear_criteria?: CriteriaBody;
-  /** The clear sustain here, a Go duration; absent inherits */
-  clear_sustain?: string;
-  /** Whether the rule evaluates here; absent inherits (the rule's own enabled is still the global switch) */
-  enabled?: boolean;
-  /** The fire criteria here; absent inherits */
-  fire_criteria?: CriteriaBody;
-  /** The fire sustain here, a Go duration; absent inherits */
-  fire_sustain?: string;
-  /** The severity level the alarm is raised at here, by name; absent inherits */
-  severity?: string;
-};
-
-export type EventRuleBindingBody = {
-  /** A URL to the JSON Schema for this object. */
-  readonly $schema?: string;
-  /** The binding's address in the bindings routes: its point and name (product:<name>, component:<name>, transport:<name>) */
-  address: string;
-  /** The component, by name, when the point is a component */
-  component?: string;
-  created_at: string;
-  /** The binding's uuid */
-  id: string;
-  /** Shipped with the platform: it takes overrides, and is disabled rather than deleted */
-  official: boolean;
-  /** What the binding overrides of its rule; an absent field inherits */
-  overrides: OverridesBody;
-  /** What the binding names: a product (every component of it), a component, or a transport (every endpoint on it; an official rule only) */
-  point: EventRuleBindingBodyPoint;
-  /** The product, by name, when the point is a product */
-  product?: string;
-  /** The rule it binds, by name */
-  rule: string;
-  /** The rule's namespace */
-  rule_namespace: string;
-  /** The transport, when the point is a transport */
-  transport?: string;
-  updated_at: string;
 };
 
 /**
@@ -7129,6 +7208,10 @@ export type SystemEventRuleBindingBody = {
   overrides: SystemOverridesBody;
   /** What the binding names: a standard (every system built to it) or a system */
   point: SystemEventRuleBindingBodyPoint;
+  /** The point's uuid (a standard's or a system's). Two systems may share a name, so a client matches a point by this */
+  point_id: string;
+  /** The point, by name */
+  point_name: string;
   /** The rule it binds, by name */
   rule: string;
   /** The rule's namespace */
@@ -10421,6 +10504,28 @@ export type SystemAlarmsOutputBody = {
   /** @nullable */
   alarms: AlarmBody[] | null;
   system: string;
+};
+
+export type SystemBindingViewRow = {
+  /**
+     * What the caller may do to this binding: update (its overrides) and delete, by the checks the writes take; a UI hint, the server still enforces
+     * @nullable
+     */
+  actions: string[] | null;
+  /** The binding, exactly as the bindings list answers it */
+  binding: SystemEventRuleBindingBody;
+};
+
+export type SystemBindingsViewOutputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * The points the caller may bind the rule at; at one component or system, only a row the caller may update, as that row's own actions say. A UI hint, the server still enforces
+     * @nullable
+     */
+  bind_points: string[] | null;
+  /** @nullable */
+  bindings: SystemBindingViewRow[] | null;
 };
 
 export type SystemEventBody = {
@@ -14761,7 +14866,7 @@ export const getCreateCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes an all-scope grant.
+ * Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes component:update on an all-scope grant.
  * @summary Bind a calc rule
  */
 export const createCalcRuleBinding = async (namespace: string,
@@ -14809,7 +14914,7 @@ export const getDeleteCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.
  * @summary Unbind a calc rule
  */
 export const deleteCalcRuleBinding = async (namespace: string,
@@ -14857,7 +14962,7 @@ export const getUpdateCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.
+ * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.
  * @summary Override a calc rule where it is bound
  */
 export const updateCalcRuleBinding = async (namespace: string,
@@ -19318,7 +19423,7 @@ export const getCreateEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes an all-scope grant, since it reaches components past any one scope.
+ * Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.
  * @summary Bind an event rule
  */
 export const createEventRuleBinding = async (namespace: string,
@@ -19366,7 +19471,7 @@ export const getDeleteEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. Hard delete: the row is removed.
  * @summary Unbind an event rule
  */
 export const deleteEventRuleBinding = async (namespace: string,
@@ -19414,7 +19519,7 @@ export const getUpdateEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant.
+ * Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant.
  * @summary Override an event rule where it is bound
  */
 export const updateEventRuleBinding = async (namespace: string,
@@ -26613,7 +26718,7 @@ export const getCreateSystemCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant.
+ * Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant.
  * @summary Bind a system calc rule
  */
 export const createSystemCalcRuleBinding = async (namespace: string,
@@ -26661,7 +26766,7 @@ export const getDeleteSystemCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.
  * @summary Unbind a system calc rule
  */
 export const deleteSystemCalcRuleBinding = async (namespace: string,
@@ -26709,7 +26814,7 @@ export const getUpdateSystemCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.
+ * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.
  * @summary Override a system calc rule where it is bound
  */
 export const updateSystemCalcRuleBinding = async (namespace: string,
@@ -27176,7 +27281,7 @@ export const getCreateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.
+ * Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.
  * @summary Bind a system event rule
  */
 export const createSystemEventRuleBinding = async (namespace: string,
@@ -27224,7 +27329,7 @@ export const getDeleteSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.
  * @summary Unbind a system event rule
  */
 export const deleteSystemEventRuleBinding = async (namespace: string,
@@ -27272,7 +27377,7 @@ export const getUpdateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the members it reads, else a 403: on a system binding every member filling a slot it reads, on a standard binding an all-scope grant.
+ * Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the members it reads, else a 403: on a system binding every member filling a slot it reads, on a standard binding an all-scope grant.
  * @summary Override a system event rule where it is bound
  */
 export const updateSystemEventRuleBinding = async (namespace: string,
@@ -32536,6 +32641,140 @@ export const renameVendor = async (namespace: string,
 
 
 
+export type getCalcRuleBindingsViewResponse200 = {
+  data: CalcBindingsViewOutputBody
+  status: 200
+}
+
+export type getCalcRuleBindingsViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getCalcRuleBindingsViewResponseSuccess = (getCalcRuleBindingsViewResponse200) & {
+  headers: Headers;
+};
+export type getCalcRuleBindingsViewResponseError = (getCalcRuleBindingsViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getCalcRuleBindingsViewResponse = (getCalcRuleBindingsViewResponseSuccess | getCalcRuleBindingsViewResponseError)
+
+export const getGetCalcRuleBindingsViewUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/views/calc-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * A calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
+ * @summary Read a calc rule's bindings, with what the caller may do
+ */
+export const getCalcRuleBindingsView = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getCalcRuleBindingsViewResponse> => {
+
+  return ogFetch<getCalcRuleBindingsViewResponse>(getGetCalcRuleBindingsViewUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getComponentCalcRulesViewResponse200 = {
+  data: EffectiveCalcRulesViewOutputBody
+  status: 200
+}
+
+export type getComponentCalcRulesViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getComponentCalcRulesViewResponseSuccess = (getComponentCalcRulesViewResponse200) & {
+  headers: Headers;
+};
+export type getComponentCalcRulesViewResponseError = (getComponentCalcRulesViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getComponentCalcRulesViewResponse = (getComponentCalcRulesViewResponseSuccess | getComponentCalcRulesViewResponseError)
+
+export const getGetComponentCalcRulesViewUrl = (name: string,) => {
+
+
+
+
+  return `/views/components/${name}/calc-rules`
+}
+
+/**
+ * The component's calc rules exactly as its calc rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's component read scope is a 404. Gated by component:read.
+ * @summary Read the calc rules bound to a component, with what the caller may do
+ */
+export const getComponentCalcRulesView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentCalcRulesViewResponse> => {
+
+  return ogFetch<getComponentCalcRulesViewResponse>(getGetComponentCalcRulesViewUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getComponentEventRulesViewResponse200 = {
+  data: EffectiveEventRulesViewOutputBody
+  status: 200
+}
+
+export type getComponentEventRulesViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getComponentEventRulesViewResponseSuccess = (getComponentEventRulesViewResponse200) & {
+  headers: Headers;
+};
+export type getComponentEventRulesViewResponseError = (getComponentEventRulesViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getComponentEventRulesViewResponse = (getComponentEventRulesViewResponseSuccess | getComponentEventRulesViewResponseError)
+
+export const getGetComponentEventRulesViewUrl = (name: string,) => {
+
+
+
+
+  return `/views/components/${name}/event-rules`
+}
+
+/**
+ * The component's event rules exactly as its event rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's component read scope is a 404. Gated by component:read.
+ * @summary Read the event rules bound to a component, with what the caller may do
+ */
+export const getComponentEventRulesView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentEventRulesViewResponse> => {
+
+  return ogFetch<getComponentEventRulesViewResponse>(getGetComponentEventRulesViewUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type getComponentGlanceViewResponse200 = {
   data: ComponentGlanceBody
   status: 200
@@ -32570,6 +32809,52 @@ export const getGetComponentGlanceViewUrl = (name: string,) => {
 export const getComponentGlanceView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getComponentGlanceViewResponse> => {
 
   return ogFetch<getComponentGlanceViewResponse>(getGetComponentGlanceViewUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getEventRuleBindingsViewResponse200 = {
+  data: EventBindingsViewOutputBody
+  status: 200
+}
+
+export type getEventRuleBindingsViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getEventRuleBindingsViewResponseSuccess = (getEventRuleBindingsViewResponse200) & {
+  headers: Headers;
+};
+export type getEventRuleBindingsViewResponseError = (getEventRuleBindingsViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getEventRuleBindingsViewResponse = (getEventRuleBindingsViewResponseSuccess | getEventRuleBindingsViewResponseError)
+
+export const getGetEventRuleBindingsViewUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/views/event-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * An event rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
+ * @summary Read an event rule's bindings, with what the caller may do
+ */
+export const getEventRuleBindingsView = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getEventRuleBindingsViewResponse> => {
+
+  return ogFetch<getEventRuleBindingsViewResponse>(getGetEventRuleBindingsViewUrl(namespace,name),
   {
     ...options,
     method: 'GET'
@@ -32712,6 +32997,282 @@ export const getPlatformSimulationView = async ( options?: Parameters<typeof ogF
 
 
 
+export type getProductCalcRulesViewResponse200 = {
+  data: EffectiveCalcRulesViewOutputBody
+  status: 200
+}
+
+export type getProductCalcRulesViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getProductCalcRulesViewResponseSuccess = (getProductCalcRulesViewResponse200) & {
+  headers: Headers;
+};
+export type getProductCalcRulesViewResponseError = (getProductCalcRulesViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getProductCalcRulesViewResponse = (getProductCalcRulesViewResponseSuccess | getProductCalcRulesViewResponseError)
+
+export const getGetProductCalcRulesViewUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/views/products/${namespace}/${id}/calc-rules`
+}
+
+/**
+ * The product's calc rules exactly as its calc rules list answers them, and whether the caller may bind, override and unbind there. Gated by product:read.
+ * @summary Read the calc rules bound to a product, with what the caller may do
+ */
+export const getProductCalcRulesView = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<getProductCalcRulesViewResponse> => {
+
+  return ogFetch<getProductCalcRulesViewResponse>(getGetProductCalcRulesViewUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getProductEventRulesViewResponse200 = {
+  data: EffectiveEventRulesViewOutputBody
+  status: 200
+}
+
+export type getProductEventRulesViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getProductEventRulesViewResponseSuccess = (getProductEventRulesViewResponse200) & {
+  headers: Headers;
+};
+export type getProductEventRulesViewResponseError = (getProductEventRulesViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getProductEventRulesViewResponse = (getProductEventRulesViewResponseSuccess | getProductEventRulesViewResponseError)
+
+export const getGetProductEventRulesViewUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/views/products/${namespace}/${id}/event-rules`
+}
+
+/**
+ * The product's event rules exactly as its event rules list answers them, and whether the caller may bind, override and unbind there. Gated by product:read.
+ * @summary Read the event rules bound to a product, with what the caller may do
+ */
+export const getProductEventRulesView = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<getProductEventRulesViewResponse> => {
+
+  return ogFetch<getProductEventRulesViewResponse>(getGetProductEventRulesViewUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStandardSystemCalcRulesViewResponse200 = {
+  data: EffectiveCalcRulesViewOutputBody
+  status: 200
+}
+
+export type getStandardSystemCalcRulesViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getStandardSystemCalcRulesViewResponseSuccess = (getStandardSystemCalcRulesViewResponse200) & {
+  headers: Headers;
+};
+export type getStandardSystemCalcRulesViewResponseError = (getStandardSystemCalcRulesViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getStandardSystemCalcRulesViewResponse = (getStandardSystemCalcRulesViewResponseSuccess | getStandardSystemCalcRulesViewResponseError)
+
+export const getGetStandardSystemCalcRulesViewUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/views/standards/${namespace}/${id}/system-calc-rules`
+}
+
+/**
+ * The standard's system calc rules exactly as its system calc rules list answers them, and whether the caller may bind, override and unbind there. Gated by standard:read.
+ * @summary Read the system calc rules bound to a standard, with what the caller may do
+ */
+export const getStandardSystemCalcRulesView = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<getStandardSystemCalcRulesViewResponse> => {
+
+  return ogFetch<getStandardSystemCalcRulesViewResponse>(getGetStandardSystemCalcRulesViewUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getStandardSystemEventRulesViewResponse200 = {
+  data: EffectiveSystemEventRulesViewOutputBody
+  status: 200
+}
+
+export type getStandardSystemEventRulesViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getStandardSystemEventRulesViewResponseSuccess = (getStandardSystemEventRulesViewResponse200) & {
+  headers: Headers;
+};
+export type getStandardSystemEventRulesViewResponseError = (getStandardSystemEventRulesViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getStandardSystemEventRulesViewResponse = (getStandardSystemEventRulesViewResponseSuccess | getStandardSystemEventRulesViewResponseError)
+
+export const getGetStandardSystemEventRulesViewUrl = (namespace: string,
+    id: string,) => {
+
+
+
+
+  return `/views/standards/${namespace}/${id}/system-event-rules`
+}
+
+/**
+ * The standard's system event rules exactly as its system event rules list answers them, and whether the caller may bind, override and unbind there. Gated by standard:read.
+ * @summary Read the system event rules bound to a standard, with what the caller may do
+ */
+export const getStandardSystemEventRulesView = async (namespace: string,
+    id: string, options?: Parameters<typeof ogFetch>[1]): Promise<getStandardSystemEventRulesViewResponse> => {
+
+  return ogFetch<getStandardSystemEventRulesViewResponse>(getGetStandardSystemEventRulesViewUrl(namespace,id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getSystemCalcRuleBindingsViewResponse200 = {
+  data: CalcBindingsViewOutputBody
+  status: 200
+}
+
+export type getSystemCalcRuleBindingsViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemCalcRuleBindingsViewResponseSuccess = (getSystemCalcRuleBindingsViewResponse200) & {
+  headers: Headers;
+};
+export type getSystemCalcRuleBindingsViewResponseError = (getSystemCalcRuleBindingsViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemCalcRuleBindingsViewResponse = (getSystemCalcRuleBindingsViewResponseSuccess | getSystemCalcRuleBindingsViewResponseError)
+
+export const getGetSystemCalcRuleBindingsViewUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/views/system-calc-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * A system calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
+ * @summary Read a system calc rule's bindings, with what the caller may do
+ */
+export const getSystemCalcRuleBindingsView = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemCalcRuleBindingsViewResponse> => {
+
+  return ogFetch<getSystemCalcRuleBindingsViewResponse>(getGetSystemCalcRuleBindingsViewUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getSystemEventRuleBindingsViewResponse200 = {
+  data: SystemBindingsViewOutputBody
+  status: 200
+}
+
+export type getSystemEventRuleBindingsViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemEventRuleBindingsViewResponseSuccess = (getSystemEventRuleBindingsViewResponse200) & {
+  headers: Headers;
+};
+export type getSystemEventRuleBindingsViewResponseError = (getSystemEventRuleBindingsViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemEventRuleBindingsViewResponse = (getSystemEventRuleBindingsViewResponseSuccess | getSystemEventRuleBindingsViewResponseError)
+
+export const getGetSystemEventRuleBindingsViewUrl = (namespace: string,
+    name: string,) => {
+
+
+
+
+  return `/views/system-event-rules/${namespace}/${name}/bindings`
+}
+
+/**
+ * A system event rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
+ * @summary Read a system event rule's bindings, with what the caller may do
+ */
+export const getSystemEventRuleBindingsView = async (namespace: string,
+    name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemEventRuleBindingsViewResponse> => {
+
+  return ogFetch<getSystemEventRuleBindingsViewResponse>(getGetSystemEventRuleBindingsViewUrl(namespace,name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export type getSystemGlanceViewResponse200 = {
   data: SystemGlanceBody
   status: 200
@@ -32746,6 +33307,94 @@ export const getGetSystemGlanceViewUrl = (name: string,) => {
 export const getSystemGlanceView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemGlanceViewResponse> => {
 
   return ogFetch<getSystemGlanceViewResponse>(getGetSystemGlanceViewUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getSystemSystemCalcRulesViewResponse200 = {
+  data: EffectiveCalcRulesViewOutputBody
+  status: 200
+}
+
+export type getSystemSystemCalcRulesViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemSystemCalcRulesViewResponseSuccess = (getSystemSystemCalcRulesViewResponse200) & {
+  headers: Headers;
+};
+export type getSystemSystemCalcRulesViewResponseError = (getSystemSystemCalcRulesViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemSystemCalcRulesViewResponse = (getSystemSystemCalcRulesViewResponseSuccess | getSystemSystemCalcRulesViewResponseError)
+
+export const getGetSystemSystemCalcRulesViewUrl = (name: string,) => {
+
+
+
+
+  return `/views/systems/${name}/system-calc-rules`
+}
+
+/**
+ * The system's system calc rules exactly as its system calc rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's system read scope is a 404. Gated by system:read.
+ * @summary Read the system calc rules bound to a system, with what the caller may do
+ */
+export const getSystemSystemCalcRulesView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemSystemCalcRulesViewResponse> => {
+
+  return ogFetch<getSystemSystemCalcRulesViewResponse>(getGetSystemSystemCalcRulesViewUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type getSystemSystemEventRulesViewResponse200 = {
+  data: EffectiveSystemEventRulesViewOutputBody
+  status: 200
+}
+
+export type getSystemSystemEventRulesViewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getSystemSystemEventRulesViewResponseSuccess = (getSystemSystemEventRulesViewResponse200) & {
+  headers: Headers;
+};
+export type getSystemSystemEventRulesViewResponseError = (getSystemSystemEventRulesViewResponseDefault) & {
+  headers: Headers;
+};
+
+export type getSystemSystemEventRulesViewResponse = (getSystemSystemEventRulesViewResponseSuccess | getSystemSystemEventRulesViewResponseError)
+
+export const getGetSystemSystemEventRulesViewUrl = (name: string,) => {
+
+
+
+
+  return `/views/systems/${name}/system-event-rules`
+}
+
+/**
+ * The system's system event rules exactly as its system event rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's system read scope is a 404. Gated by system:read.
+ * @summary Read the system event rules bound to a system, with what the caller may do
+ */
+export const getSystemSystemEventRulesView = async (name: string, options?: Parameters<typeof ogFetch>[1]): Promise<getSystemSystemEventRulesViewResponse> => {
+
+  return ogFetch<getSystemSystemEventRulesViewResponse>(getGetSystemSystemEventRulesViewUrl(name),
   {
     ...options,
     method: 'GET'

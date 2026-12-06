@@ -1370,7 +1370,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind a calc rule",
-						Long:    "Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes an all-scope grant.",
+						Long:    "Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes component:update on an all-scope grant.",
 						Example: "  omniglass calc-rule binding create <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -1416,7 +1416,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a calc rule",
-						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
 						Example: "  omniglass calc-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -1460,7 +1460,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override a calc rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.",
 						Example: "  omniglass calc-rule binding update <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4584,7 +4584,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind an event rule",
-						Long:    "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes an all-scope grant, since it reaches components past any one scope.",
+						Long:    "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.",
 						Example: "  omniglass event-rule binding create <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4642,7 +4642,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind an event rule",
-						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. Hard delete: the row is removed.",
 						Example: "  omniglass event-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -4690,7 +4690,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override an event rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant.",
 						Example: "  omniglass event-rule binding update <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10810,7 +10810,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind a system calc rule",
-						Long:    "Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant.",
+						Long:    "Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant.",
 						Example: "  omniglass system-calc-rule binding create <name>",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10856,7 +10856,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a system calc rule",
-						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
 						Example: "  omniglass system-calc-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10900,7 +10900,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override a system calc rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.",
 						Example: "  omniglass system-calc-rule binding update <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11251,7 +11251,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "create <name>",
 						Short:   "Bind a system event rule",
-						Long:    "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.",
+						Long:    "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.",
 						Example: "  omniglass system-event-rule binding create no-picture-main-display",
 						Args:    pathArgs(1),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11305,7 +11305,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a system event rule",
-						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
 						Example: "  omniglass system-event-rule binding delete no-picture-main-display standard:meeting-room",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -11353,7 +11353,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override a system event rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the members it reads, else a 403: on a system binding every member filling a slot it reads, on a standard binding an all-scope grant.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the members it reads, else a 403: on a system binding every member filling a slot it reads, on a standard binding an all-scope grant.",
 						Example: "  omniglass system-event-rule binding update no-picture-main-display standard:meeting-room",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -13451,6 +13451,131 @@ func generatedCommands() []*cobra.Command {
 		}
 		parent.AddCommand(func() *cobra.Command {
 			parent := &cobra.Command{
+				Use:   "calc-rule",
+				Short: "Commands for the calc-rule resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "binding",
+					Short: "Commands for the binding resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read a calc rule's bindings, with what the caller may do",
+							Long:    "A calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.",
+							Example: "  omniglass view calc-rule binding list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "calc-rules", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/calc-rules/%s/%s/bindings", ns0, key0)
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "component",
+				Short: "Commands for the component resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "calc-rule",
+					Short: "Commands for the calc-rule resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read the calc rules bound to a component, with what the caller may do",
+							Long:    "The component's calc rules exactly as its calc rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's component read scope is a 404. Gated by component:read.\n\nArguments:\n  <name>  The component (for component calc rules) or system (for system calc rules), by name or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass view component calc-rule list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/views/components/%s/calc-rules", pathSegment(args[0]))
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "event-rule",
+					Short: "Commands for the event-rule resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read the event rules bound to a component, with what the caller may do",
+							Long:    "The component's event rules exactly as its event rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's component read scope is a 404. Gated by component:read.\n\nArguments:\n  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass view component event-rule list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/views/components/%s/event-rules", pathSegment(args[0]))
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "event-rule",
+				Short: "Commands for the event-rule resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "binding",
+					Short: "Commands for the binding resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read an event rule's bindings, with what the caller may do",
+							Long:    "An event rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.",
+							Example: "  omniglass view event-rule binding list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "event-rules", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/event-rules/%s/%s/bindings", ns0, key0)
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
 				Use:   "fleet",
 				Short: "Commands for the fleet resource",
 			}
@@ -13522,6 +13647,69 @@ func generatedCommands() []*cobra.Command {
 			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "product",
+				Short: "Commands for the product resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "calc-rule",
+					Short: "Commands for the calc-rule resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <id>",
+							Short:   "Read the calc rules bound to a product, with what the caller may do",
+							Long:    "The product's calc rules exactly as its calc rules list answers them, and whether the caller may bind, override and unbind there. Gated by product:read.",
+							Example: "  omniglass view product calc-rule list generic-device",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "products", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/products/%s/%s/calc-rules", ns0, key0)
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "event-rule",
+					Short: "Commands for the event-rule resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <id>",
+							Short:   "Read the event rules bound to a product, with what the caller may do",
+							Long:    "The product's event rules exactly as its event rules list answers them, and whether the caller may bind, override and unbind there. Gated by product:read.",
+							Example: "  omniglass view product event-rule list generic-device",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "products", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/products/%s/%s/event-rules", ns0, key0)
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fBindings string
 				cmd := &cobra.Command{
@@ -13544,6 +13732,194 @@ func generatedCommands() []*cobra.Command {
 				return cmd
 			}()
 			return cmd
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "standard",
+				Short: "Commands for the standard resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "system-calc-rule",
+					Short: "Commands for the system-calc-rule resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <id>",
+							Short:   "Read the system calc rules bound to a standard, with what the caller may do",
+							Long:    "The standard's system calc rules exactly as its system calc rules list answers them, and whether the caller may bind, override and unbind there. Gated by standard:read.",
+							Example: "  omniglass view standard system-calc-rule list generic-device",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/standards/%s/%s/system-calc-rules", ns0, key0)
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "system-event-rule",
+					Short: "Commands for the system-event-rule resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <id>",
+							Short:   "Read the system event rules bound to a standard, with what the caller may do",
+							Long:    "The standard's system event rules exactly as its system event rules list answers them, and whether the caller may bind, override and unbind there. Gated by standard:read.",
+							Example: "  omniglass view standard system-event-rule list meeting-room",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "standards", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/standards/%s/%s/system-event-rules", ns0, key0)
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "system",
+				Short: "Commands for the system resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "system-calc-rule",
+					Short: "Commands for the system-calc-rule resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read the system calc rules bound to a system, with what the caller may do",
+							Long:    "The system's system calc rules exactly as its system calc rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's system read scope is a 404. Gated by system:read.\n\nArguments:\n  <name>  The component (for component calc rules) or system (for system calc rules), by name or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass view system system-calc-rule list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/views/systems/%s/system-calc-rules", pathSegment(args[0]))
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "system-event-rule",
+					Short: "Commands for the system-event-rule resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read the system event rules bound to a system, with what the caller may do",
+							Long:    "The system's system event rules exactly as its system event rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's system read scope is a 404. Gated by system:read.\n\nArguments:\n  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.",
+							Example: "  omniglass view system system-event-rule list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								path := fmt.Sprintf("/api/v1/views/systems/%s/system-event-rules", pathSegment(args[0]))
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "system-calc-rule",
+				Short: "Commands for the system-calc-rule resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "binding",
+					Short: "Commands for the binding resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read a system calc rule's bindings, with what the caller may do",
+							Long:    "A system calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.",
+							Example: "  omniglass view system-calc-rule binding list <name>",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "system-calc-rules", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/system-calc-rules/%s/%s/bindings", ns0, key0)
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			return parent
+		}())
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "system-event-rule",
+				Short: "Commands for the system-event-rule resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				parent := &cobra.Command{
+					Use:   "binding",
+					Short: "Commands for the binding resource",
+				}
+				parent.AddCommand(func() *cobra.Command {
+					cmd := func() *cobra.Command {
+						cmd := &cobra.Command{
+							Use:     "list <name>",
+							Short:   "Read a system event rule's bindings, with what the caller may do",
+							Long:    "A system event rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.",
+							Example: "  omniglass view system-event-rule binding list no-picture-main-display",
+							Args:    pathArgs(1),
+							RunE: func(cmd *cobra.Command, args []string) error {
+								ns0, key0, err := catalogAddress(cmd, "system-event-rules", args[0])
+								if err != nil {
+									return err
+								}
+								path := fmt.Sprintf("/api/v1/views/system-event-rules/%s/%s/bindings", ns0, key0)
+								return runAPICommand(cmd, "GET", path, nil)
+							},
+						}
+						return cmd
+					}()
+					return cmd
+				}())
+				return parent
+			}())
+			return parent
 		}())
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {

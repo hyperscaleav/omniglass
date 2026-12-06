@@ -831,10 +831,11 @@ type EffectiveCalcRule struct {
 	Rule     CalcRule
 	Fields   map[string]EffectiveField
 	BoundVia []string
+	Here     *HereBinding
 }
 
 // effectiveCalcRules merges each bound rule's levels.
-func (p *PG) effectiveCalcRules(ctx context.Context, q querier, t calcTier, by map[string][]calcBindingRow) ([]EffectiveCalcRule, error) {
+func (p *PG) effectiveCalcRules(ctx context.Context, q querier, t calcTier, by map[string][]calcBindingRow, here string) ([]EffectiveCalcRule, error) {
 	ids := make([]string, 0, len(by))
 	for id := range by {
 		ids = append(ids, id)
@@ -857,13 +858,17 @@ func (p *PG) effectiveCalcRules(ctx context.Context, q querier, t calcTier, by m
 		e, _ := effectiveCalc(r, levels)
 		p.withCalcNotes(&e)
 		var via []string
+		var at *HereBinding
 		for _, l := range levels {
 			if l != nil {
 				via = append(via, l.Level)
+				if l.Level == here {
+					at = &HereBinding{ID: l.ID}
+				}
 			}
 		}
 		slices.Sort(via)
-		out = append(out, EffectiveCalcRule{Rule: e, Fields: calcFields(levels), BoundVia: via})
+		out = append(out, EffectiveCalcRule{Rule: e, Fields: calcFields(levels), BoundVia: via, Here: at})
 	}
 	return out, nil
 }
@@ -904,7 +909,7 @@ func (p *PG) EffectiveCalcRulesForPoint(ctx context.Context, kind, point string)
 	for _, b := range bs {
 		by[b.RuleID] = append(by[b.RuleID], b)
 	}
-	return p.effectiveCalcRules(ctx, p.pool, t, by)
+	return p.effectiveCalcRules(ctx, p.pool, t, by, t.broadPoint)
 }
 
 // EffectiveCalcRulesForOwner is every calc rule bound to an owner (its own
@@ -939,5 +944,5 @@ func (p *PG) EffectiveCalcRulesForOwner(ctx context.Context, kind, owner string,
 	if err != nil {
 		return nil, err
 	}
-	return p.effectiveCalcRules(ctx, tx, t, by)
+	return p.effectiveCalcRules(ctx, tx, t, by, t.narrowPoint)
 }

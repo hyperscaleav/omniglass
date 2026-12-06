@@ -1824,6 +1824,68 @@
         ],
         "type": "object"
       },
+      "CalcBindingViewRow": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "What the caller may do to this binding: update (its overrides) and delete, by the checks the writes take; a UI hint, the server still enforces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "binding": {
+            "$ref": "#/components/schemas/CalcRuleBindingBody",
+            "description": "The binding, exactly as the bindings list answers it"
+          }
+        },
+        "required": [
+          "binding",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "CalcBindingsViewOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/CalcBindingsViewOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bind_points": {
+            "description": "The points the caller may bind the rule at; at one component or system, only a row the caller may update, as that row's own actions say. A UI hint, the server still enforces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/CalcBindingViewRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bindings",
+          "bind_points"
+        ],
+        "type": "object"
+      },
       "CalcErrorBody": {
         "additionalProperties": false,
         "properties": {
@@ -2379,6 +2441,10 @@
               "standard",
               "system"
             ],
+            "type": "string"
+          },
+          "point_id": {
+            "description": "The point's uuid (a product's, component's, standard's or system's). Two components or systems may share a name, so a client matches a point by this",
             "type": "string"
           },
           "point_name": {
@@ -6903,30 +6969,6 @@
         ],
         "type": "object"
       },
-      "EffectiveCalcFieldBody": {
-        "additionalProperties": false,
-        "properties": {
-          "binding_id": {
-            "description": "The overriding binding's uuid",
-            "type": "string"
-          },
-          "from": {
-            "description": "The rule's own value (rule), or the binding at that point that overrides it",
-            "enum": [
-              "rule",
-              "product",
-              "component",
-              "standard",
-              "system"
-            ],
-            "type": "string"
-          }
-        },
-        "required": [
-          "from"
-        ],
-        "type": "object"
-      },
       "EffectiveCalcRuleBody": {
         "additionalProperties": false,
         "properties": {
@@ -6950,10 +6992,18 @@
           },
           "fields": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/EffectiveCalcFieldBody"
+              "$ref": "#/components/schemas/EffectiveFieldBody"
             },
             "description": "Where each overridable field (enabled, reduce) came from: inherited from the rule, or overridden by a binding",
             "type": "object"
+          },
+          "here_binding_id": {
+            "description": "The binding at the point read, when the rule has one there: the binding an override here writes to",
+            "type": "string"
+          },
+          "here_binding_official": {
+            "description": "The binding at the point read ships with the platform: overridden, never removed",
+            "type": "boolean"
           },
           "output_key": {
             "description": "The key the rule writes",
@@ -6979,6 +7029,44 @@
           "reduce",
           "fields",
           "bound_via"
+        ],
+        "type": "object"
+      },
+      "EffectiveCalcRulesViewOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/EffectiveCalcRulesViewOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "actions": {
+            "description": "What the caller may do to rules of this kind here: bind (make, override and remove a binding here), by the checks the writes take; a UI hint, the server still enforces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "calc_rules": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveCalcRuleBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "calc_rules",
+          "actions"
         ],
         "type": "object"
       },
@@ -7023,6 +7111,14 @@
           "fire_sustain": {
             "type": "string"
           },
+          "here_binding_id": {
+            "description": "The binding at the point read (the product, or the component), when the rule has one there: the binding an override here writes to",
+            "type": "string"
+          },
+          "here_binding_official": {
+            "description": "The binding at the point read ships with the platform: overridden, never removed",
+            "type": "boolean"
+          },
           "rule": {
             "description": "The rule, by name",
             "type": "string"
@@ -7051,6 +7147,44 @@
         ],
         "type": "object"
       },
+      "EffectiveEventRulesViewOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/EffectiveEventRulesViewOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "actions": {
+            "description": "What the caller may do to rules of this kind here: bind (make, override and remove a binding here), by the checks the writes take; a UI hint, the server still enforces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "event_rules": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveEventRuleBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "event_rules",
+          "actions"
+        ],
+        "type": "object"
+      },
       "EffectiveFieldBody": {
         "additionalProperties": false,
         "properties": {
@@ -7062,9 +7196,11 @@
             "description": "The rule's own value (rule), or the binding at that point that overrides it",
             "enum": [
               "rule",
-              "component",
               "product",
-              "transport"
+              "component",
+              "transport",
+              "standard",
+              "system"
             ],
             "type": "string"
           }
@@ -7483,6 +7619,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "here_binding_id": {
+            "description": "The binding at the point read (the standard, or the system), when the rule has one there: the binding an override here writes to",
+            "type": "string"
+          },
+          "here_binding_official": {
+            "description": "The binding at the point read ships with the platform: overridden, never removed",
+            "type": "boolean"
+          },
           "label": {
             "type": "string"
           },
@@ -7528,6 +7672,44 @@
           "reads",
           "fields",
           "bound_via"
+        ],
+        "type": "object"
+      },
+      "EffectiveSystemEventRulesViewOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/EffectiveSystemEventRulesViewOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "actions": {
+            "description": "What the caller may do to rules of this kind here: bind (make, override and remove a binding here), by the checks the writes take; a UI hint, the server still enforces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "system_event_rules": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveSystemEventRuleBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "system_event_rules",
+          "actions"
         ],
         "type": "object"
       },
@@ -7930,6 +8112,68 @@
         },
         "type": "object"
       },
+      "EventBindingViewRow": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "What the caller may do to this binding: update (its overrides) and delete (never a shipped binding), by the checks the writes take; a UI hint, the server still enforces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "binding": {
+            "$ref": "#/components/schemas/EventRuleBindingBody",
+            "description": "The binding, exactly as the bindings list answers it"
+          }
+        },
+        "required": [
+          "binding",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "EventBindingsViewOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/EventBindingsViewOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bind_points": {
+            "description": "The points the caller may bind the rule at; at one component or system, only a row the caller may update, as that row's own actions say. A UI hint, the server still enforces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/EventBindingViewRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bindings",
+          "bind_points"
+        ],
+        "type": "object"
+      },
       "EventBody": {
         "additionalProperties": false,
         "description": "One point-in-time occurrence on a component, typed by an event type.",
@@ -8042,6 +8286,14 @@
             ],
             "type": "string"
           },
+          "point_id": {
+            "description": "The point's uuid (a product's or a component's); absent for a transport. Two components may share a name, so a client matches a point by this",
+            "type": "string"
+          },
+          "point_name": {
+            "description": "The point, by name",
+            "type": "string"
+          },
           "product": {
             "description": "The product, by name, when the point is a product",
             "type": "string"
@@ -8068,6 +8320,7 @@
           "rule",
           "rule_namespace",
           "point",
+          "point_name",
           "address",
           "official",
           "overrides",
@@ -20334,6 +20587,68 @@
         ],
         "type": "object"
       },
+      "SystemBindingViewRow": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "What the caller may do to this binding: update (its overrides) and delete, by the checks the writes take; a UI hint, the server still enforces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "binding": {
+            "$ref": "#/components/schemas/SystemEventRuleBindingBody",
+            "description": "The binding, exactly as the bindings list answers it"
+          }
+        },
+        "required": [
+          "binding",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "SystemBindingsViewOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/SystemBindingsViewOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bind_points": {
+            "description": "The points the caller may bind the rule at; at one component or system, only a row the caller may update, as that row's own actions say. A UI hint, the server still enforces",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/SystemBindingViewRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "bindings",
+          "bind_points"
+        ],
+        "type": "object"
+      },
       "SystemBody": {
         "additionalProperties": false,
         "description": "The unit Omniglass monitors, a set of components in one location that works as one, with one health of its own.",
@@ -20563,6 +20878,14 @@
             ],
             "type": "string"
           },
+          "point_id": {
+            "description": "The point's uuid (a standard's or a system's). Two systems may share a name, so a client matches a point by this",
+            "type": "string"
+          },
+          "point_name": {
+            "description": "The point, by name",
+            "type": "string"
+          },
           "rule": {
             "description": "The rule it binds, by name",
             "type": "string"
@@ -20593,6 +20916,8 @@
           "rule",
           "rule_namespace",
           "point",
+          "point_id",
+          "point_name",
           "address",
           "overrides",
           "created_at",
@@ -27615,7 +27940,7 @@
         "x-omniglass-permission": "rule:read"
       },
       "post": {
-        "description": "Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes an all-scope grant.",
+        "description": "Binds a rule to exactly one point: a product (every component of it) or a component, with any overrides of its enabled and its reduce there. The rule must fit the point: every input key must be one the product reports (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product or its own endpoints' drivers, else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one component: two rules writing one key split it by product or by component, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every component the binding reaches computes on the next tick over the values already stored; one reached through both its product and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. Audited. Gated by rule:read plus product:update for a product or component:update (scoped to the component) for a component; a product binding also takes component:update on an all-scope grant.",
         "operationId": "create-calc-rule-binding",
         "parameters": [
           {
@@ -27678,7 +28003,7 @@
     },
     "/calc-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
         "operationId": "delete-calc-rule-binding",
         "parameters": [
           {
@@ -27736,7 +28061,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.",
+        "description": "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with component:update on an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.",
         "operationId": "update-calc-rule-binding",
         "parameters": [
           {
@@ -32911,7 +33236,7 @@
         "x-omniglass-permission": "rule:read"
       },
       "post": {
-        "description": "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes an all-scope grant, since it reaches components past any one scope.",
+        "description": "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.",
         "operationId": "create-event-rule-binding",
         "parameters": [
           {
@@ -32975,7 +33300,7 @@
     },
     "/event-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. Hard delete: the row is removed.",
         "operationId": "delete-event-rule-binding",
         "parameters": [
           {
@@ -33034,7 +33359,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant.",
+        "description": "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant.",
         "operationId": "update-event-rule-binding",
         "parameters": [
           {
@@ -40767,7 +41092,7 @@
         "x-omniglass-permission": "rule:read"
       },
       "post": {
-        "description": "Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant.",
+        "description": "Binds a rule to exactly one point: a standard (every system of it) or a system, with any overrides of its enabled and its reduce there. The rule must fit the point: a rule reading its members' keys needs slots for members to fill, declared by the standard (for a system, on it or its standard), else a 422 naming the key. An enabled rule may not share its output key with another enabled rule where their bindings could meet on one system: two rules writing one key split it by standard or by system, never both (a 422 naming the other rule). A second binding of the rule to one point is a 409. Every system the binding reaches computes on the next tick over the values already stored; one reached through both its standard and its own binding computes once. An overriding reduce compiles as the rule's own does (a 422 at body.reduce.expr), and one reading a variable takes variable:read over where it computes. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant.",
         "operationId": "create-system-calc-rule-binding",
         "parameters": [
           {
@@ -40830,7 +41155,7 @@
     },
     "/system-calc-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
         "operationId": "delete-system-calc-rule-binding",
         "parameters": [
           {
@@ -40888,7 +41213,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.",
+        "description": "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce reads every member's keys, so it also takes component:read over the members it reads, else a 403: every member of the system on a system binding, an all-scope grant on a standard binding (every member of every system built to it, now and later). An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.",
         "operationId": "update-system-calc-rule-binding",
         "parameters": [
           {
@@ -41423,7 +41748,7 @@
         "x-omniglass-permission": "rule:read"
       },
       "post": {
-        "description": "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.",
+        "description": "Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.",
         "operationId": "create-system-event-rule-binding",
         "parameters": [
           {
@@ -41489,7 +41814,7 @@
     },
     "/system-event-rules/{namespace}/{name}/bindings/{binding}": {
       "delete": {
-        "description": "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
+        "description": "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event, each alarm with reason rule); a system still reached through its other level is evaluated again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system. Hard delete: the row is removed.",
         "operationId": "delete-system-event-rule-binding",
         "parameters": [
           {
@@ -41550,7 +41875,7 @@
         "x-removal": "hard"
       },
       "patch": {
-        "description": "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the members it reads, else a 403: on a system binding every member filling a slot it reads, on a standard binding an all-scope grant.",
+        "description": "Patches a binding's overrides: an absent field is unchanged, null inherits the rule's value again, and a value overrides it. Overriding criteria are held to the binding's standard, as at bind (a 422 names the slot, or the criteria, line and column). Where the rule's evaluation moved on a system the binding reaches (it stopped evaluating, or its criteria, severity or sustains changed), what it held there ends (each firing with its clear event, each alarm with reason rule), and every system it reaches is evaluated again. An official rule's binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with system:update on an all-scope grant, or system:update scoped to the system; an overriding criteria also takes component:read over the members it reads, else a 403: on a system binding every member filling a slot it reads, on a standard binding an all-scope grant.",
         "operationId": "update-system-event-rule-binding",
         "parameters": [
           {
@@ -47229,6 +47554,142 @@
         "x-omniglass-permission": "vendor:rename"
       }
     },
+    "/views/calc-rules/{namespace}/{name}/bindings": {
+      "get": {
+        "description": "A calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.",
+        "operationId": "get-calc-rule-bindings-view",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The rule's name (its uuid is accepted too)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The rule's name (its uuid is accepted too)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcBindingsViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read a calc rule's bindings, with what the caller may do",
+        "x-omniglass-permission": "rule:read"
+      }
+    },
+    "/views/components/{name}/calc-rules": {
+      "get": {
+        "description": "The component's calc rules exactly as its calc rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's component read scope is a 404. Gated by component:read.",
+        "operationId": "get-component-calc-rules-view",
+        "parameters": [
+          {
+            "description": "The component (for component calc rules) or system (for system calc rules), by name or dotted address",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component (for component calc rules) or system (for system calc rules), by name or dotted address",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveCalcRulesViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the calc rules bound to a component, with what the caller may do",
+        "x-omniglass-permission": "component:read"
+      }
+    },
+    "/views/components/{name}/event-rules": {
+      "get": {
+        "description": "The component's event rules exactly as its event rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's component read scope is a 404. Gated by component:read.",
+        "operationId": "get-component-event-rules-view",
+        "parameters": [
+          {
+            "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveEventRulesViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the event rules bound to a component, with what the caller may do",
+        "x-omniglass-permission": "component:read"
+      }
+    },
     "/views/components/{name}/glance": {
       "get": {
         "description": "The component's At a glance: every key some value of which the driver that produced it stars (its own endpoints' drivers, and a conduit's driver for a value it fanned out here), ordered by that driver's name then its star order, with the component's property, metric and instance rows for those keys exactly as its properties, metrics and instances reads answer them. Starring is worked out from each value's stored provenance, so the caller needs no driver:read. Gated by component:read; an out-of-scope component is a non-disclosing 404.",
@@ -47269,6 +47730,58 @@
         },
         "summary": "Read a component's values worth seeing first",
         "x-omniglass-permission": "component:read"
+      }
+    },
+    "/views/event-rules/{namespace}/{name}/bindings": {
+      "get": {
+        "description": "An event rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.",
+        "operationId": "get-event-rule-bindings-view",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The rule's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The rule's name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventBindingsViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read an event rule's bindings, with what the caller may do",
+        "x-omniglass-permission": "rule:read"
       }
     },
     "/views/fleet": {
@@ -47361,6 +47874,333 @@
         "x-omniglass-permission": "simulation:read"
       }
     },
+    "/views/products/{namespace}/{id}/calc-rules": {
+      "get": {
+        "description": "The product's calc rules exactly as its calc rules list answers them, and whether the caller may bind, override and unbind there. Gated by product:read.",
+        "operationId": "get-product-calc-rules-view",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The product (for component calc rules) or standard (for system calc rules), by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The product (for component calc rules) or standard (for system calc rules), by name or uuid",
+              "examples": [
+                "generic-device"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveCalcRulesViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the calc rules bound to a product, with what the caller may do",
+        "x-omniglass-permission": "product:read"
+      }
+    },
+    "/views/products/{namespace}/{id}/event-rules": {
+      "get": {
+        "description": "The product's event rules exactly as its event rules list answers them, and whether the caller may bind, override and unbind there. Gated by product:read.",
+        "operationId": "get-product-event-rules-view",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The product's name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The product's name or uuid",
+              "examples": [
+                "generic-device"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveEventRulesViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the event rules bound to a product, with what the caller may do",
+        "x-omniglass-permission": "product:read"
+      }
+    },
+    "/views/standards/{namespace}/{id}/system-calc-rules": {
+      "get": {
+        "description": "The standard's system calc rules exactly as its system calc rules list answers them, and whether the caller may bind, override and unbind there. Gated by standard:read.",
+        "operationId": "get-standard-system-calc-rules-view",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The product (for component calc rules) or standard (for system calc rules), by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The product (for component calc rules) or standard (for system calc rules), by name or uuid",
+              "examples": [
+                "generic-device"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveCalcRulesViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the system calc rules bound to a standard, with what the caller may do",
+        "x-omniglass-permission": "standard:read"
+      }
+    },
+    "/views/standards/{namespace}/{id}/system-event-rules": {
+      "get": {
+        "description": "The standard's system event rules exactly as its system event rules list answers them, and whether the caller may bind, override and unbind there. Gated by standard:read.",
+        "operationId": "get-standard-system-event-rules-view",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The standard, by name or uuid",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The standard, by name or uuid",
+              "examples": [
+                "meeting-room"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveSystemEventRulesViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the system event rules bound to a standard, with what the caller may do",
+        "x-omniglass-permission": "standard:read"
+      }
+    },
+    "/views/system-calc-rules/{namespace}/{name}/bindings": {
+      "get": {
+        "description": "A system calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.",
+        "operationId": "get-system-calc-rule-bindings-view",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The rule's name (its uuid is accepted too)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The rule's name (its uuid is accepted too)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcBindingsViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read a system calc rule's bindings, with what the caller may do",
+        "x-omniglass-permission": "rule:read"
+      }
+    },
+    "/views/system-event-rules/{namespace}/{name}/bindings": {
+      "get": {
+        "description": "A system event rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.",
+        "operationId": "get-system-event-rule-bindings-view",
+        "parameters": [
+          {
+            "description": "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)",
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The rule's name",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The rule's name",
+              "examples": [
+                "no-picture-main-display"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemBindingsViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read a system event rule's bindings, with what the caller may do",
+        "x-omniglass-permission": "rule:read"
+      }
+    },
     "/views/systems/{name}/glance": {
       "get": {
         "description": "The system's At a glance: its own starred values (a value a conduit's driver stars and fanned out to the system, a room's call state say) and, for each member the caller's component:read admits, that member's, each as the component glance view answers it. A member holding no starred value is left out. Gated by system:read; an out-of-scope system is a non-disclosing 404.",
@@ -47400,6 +48240,90 @@
           }
         },
         "summary": "Read a system's values worth seeing first, and each member's",
+        "x-omniglass-permission": "system:read"
+      }
+    },
+    "/views/systems/{name}/system-calc-rules": {
+      "get": {
+        "description": "The system's system calc rules exactly as its system calc rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's system read scope is a 404. Gated by system:read.",
+        "operationId": "get-system-system-calc-rules-view",
+        "parameters": [
+          {
+            "description": "The component (for component calc rules) or system (for system calc rules), by name or dotted address",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The component (for component calc rules) or system (for system calc rules), by name or dotted address",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveCalcRulesViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the system calc rules bound to a system, with what the caller may do",
+        "x-omniglass-permission": "system:read"
+      }
+    },
+    "/views/systems/{name}/system-event-rules": {
+      "get": {
+        "description": "The system's system event rules exactly as its system event rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's system read scope is a 404. Gated by system:read.",
+        "operationId": "get-system-system-event-rules-view",
+        "parameters": [
+          {
+            "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The system's name, or a dotted address (e.g. boi.17c.$sys.av)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveSystemEventRulesViewOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the system event rules bound to a system, with what the caller may do",
         "x-omniglass-permission": "system:read"
       }
     },

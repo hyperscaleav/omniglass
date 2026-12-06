@@ -15,6 +15,15 @@ type EffectiveField struct {
 	BindingID string
 }
 
+// HereBinding is the binding at the point an effective read is made at (the
+// product, component, standard or system read), when the rule has one there
+// (#3257): the one a console writes an override to, found by its id, never by
+// a point name another placement may share.
+type HereBinding struct {
+	ID       string
+	Official bool
+}
+
 // boundLevel is one binding reaching an owner as the merge reads it: the
 // point it binds at, its id, and which overridable fields it sets.
 type boundLevel struct {

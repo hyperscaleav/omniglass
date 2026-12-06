@@ -4134,6 +4134,36 @@ export interface paths {
       error: og.renameVendorResponseError["data"];
     };
   };
+  "/views/calc-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getCalcRuleBindingsViewResponseSuccess["data"];
+      error: og.getCalcRuleBindingsViewResponseError["data"];
+    };
+  };
+  "/views/components/{name}/calc-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentCalcRulesViewResponseSuccess["data"];
+      error: og.getComponentCalcRulesViewResponseError["data"];
+    };
+  };
+  "/views/components/{name}/event-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentEventRulesViewResponseSuccess["data"];
+      error: og.getComponentEventRulesViewResponseError["data"];
+    };
+  };
   "/views/components/{name}/glance": {
     get: {
       path: { "name": string };
@@ -4142,6 +4172,16 @@ export interface paths {
       bodyRequired: false;
       data: og.getComponentGlanceViewResponseSuccess["data"];
       error: og.getComponentGlanceViewResponseError["data"];
+    };
+  };
+  "/views/event-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getEventRuleBindingsViewResponseSuccess["data"];
+      error: og.getEventRuleBindingsViewResponseError["data"];
     };
   };
   "/views/fleet": {
@@ -4174,6 +4214,66 @@ export interface paths {
       error: og.getPlatformSimulationViewResponseError["data"];
     };
   };
+  "/views/products/{namespace}/{id}/calc-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getProductCalcRulesViewResponseSuccess["data"];
+      error: og.getProductCalcRulesViewResponseError["data"];
+    };
+  };
+  "/views/products/{namespace}/{id}/event-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getProductEventRulesViewResponseSuccess["data"];
+      error: og.getProductEventRulesViewResponseError["data"];
+    };
+  };
+  "/views/standards/{namespace}/{id}/system-calc-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getStandardSystemCalcRulesViewResponseSuccess["data"];
+      error: og.getStandardSystemCalcRulesViewResponseError["data"];
+    };
+  };
+  "/views/standards/{namespace}/{id}/system-event-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getStandardSystemEventRulesViewResponseSuccess["data"];
+      error: og.getStandardSystemEventRulesViewResponseError["data"];
+    };
+  };
+  "/views/system-calc-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemCalcRuleBindingsViewResponseSuccess["data"];
+      error: og.getSystemCalcRuleBindingsViewResponseError["data"];
+    };
+  };
+  "/views/system-event-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemEventRuleBindingsViewResponseSuccess["data"];
+      error: og.getSystemEventRuleBindingsViewResponseError["data"];
+    };
+  };
   "/views/systems/{name}/glance": {
     get: {
       path: { "name": string };
@@ -4182,6 +4282,26 @@ export interface paths {
       bodyRequired: false;
       data: og.getSystemGlanceViewResponseSuccess["data"];
       error: og.getSystemGlanceViewResponseError["data"];
+    };
+  };
+  "/views/systems/{name}/system-calc-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemSystemCalcRulesViewResponseSuccess["data"];
+      error: og.getSystemSystemCalcRulesViewResponseError["data"];
+    };
+  };
+  "/views/systems/{name}/system-event-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemSystemEventRulesViewResponseSuccess["data"];
+      error: og.getSystemSystemEventRulesViewResponseError["data"];
     };
   };
   "/views/windowed-value": {

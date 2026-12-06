@@ -221,9 +221,10 @@ func reportedBySQL(k string) string {
 }
 
 // fitsProduct reports whether a rule's key is one the product's components
-// report: a key the product's contract declares or its driver emits, a probe
-// key (every endpoint is probed, whatever its product), or a key a component
-// calc rule derives.
+// report: a key the product's contract declares or its driver emits, an
+// outpost observation every endpoint carries (pointReports first holds a key
+// only some transports' probes land to the endpoints on them), or a key a
+// component calc rule derives.
 func fitsProduct(ctx context.Context, q querier, productID, key string) (bool, error) {
 	if probekeys.IsNative(key) {
 		return true, nil
@@ -846,6 +847,17 @@ type EffectiveEventRule struct {
 	Rule     EventRule
 	Fields   map[string]EffectiveField
 	BoundVia []string
+	Here     *HereBinding
+}
+
+// hereIn is the binding at level among a rule's levels, nil for none.
+func hereIn(levels []*bindingRow, level string) *HereBinding {
+	for _, l := range levels {
+		if l != nil && l.Level == level {
+			return &HereBinding{ID: l.ID, Official: l.Official}
+		}
+	}
+	return nil
 }
 
 // effectiveFields names each overridable field's source at levels (most
@@ -914,7 +926,7 @@ func (p *PG) EffectiveEventRulesForProduct(ctx context.Context, product string) 
 		levels := levelsFor(rows, r, "")
 		e, _ := effectiveRule(r, levels)
 		p.withCriteriaNotes(&e)
-		out = append(out, EffectiveEventRule{Rule: e, Fields: effectiveFields(levels), BoundVia: []string{bindProduct}})
+		out = append(out, EffectiveEventRule{Rule: e, Fields: effectiveFields(levels), BoundVia: []string{bindProduct}, Here: hereIn(levels, bindProduct)})
 	}
 	return out, nil
 }
@@ -971,7 +983,7 @@ func (p *PG) EffectiveEventRulesForComponent(ctx context.Context, component stri
 		levels := levelsFor(rows, r, instance)
 		e, _ := effectiveRule(r, levels)
 		p.withCriteriaNotes(&e)
-		out = append(out, EffectiveEventRule{Rule: e, Fields: effectiveFields(levels), BoundVia: via})
+		out = append(out, EffectiveEventRule{Rule: e, Fields: effectiveFields(levels), BoundVia: via, Here: hereIn(levels, bindComponent)})
 	}
 	return out, nil
 }

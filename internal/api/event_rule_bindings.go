@@ -32,6 +32,8 @@ type eventRuleBindingBody struct {
 	Product       string        `json:"product,omitempty" doc:"The product, by name, when the point is a product"`
 	Component     string        `json:"component,omitempty" doc:"The component, by name, when the point is a component"`
 	Transport     string        `json:"transport,omitempty" doc:"The transport, when the point is a transport"`
+	PointID       string        `json:"point_id,omitempty" doc:"The point's uuid (a product's or a component's); absent for a transport. Two components may share a name, so a client matches a point by this"`
+	PointName     string        `json:"point_name" doc:"The point, by name"`
 	Address       string        `json:"address" doc:"The binding's address in the bindings routes: its point and name (product:<name>, component:<name>, transport:<name>)"`
 	Official      bool          `json:"official" doc:"Shipped with the platform: it takes overrides, and is disabled rather than deleted"`
 	Overrides     overridesBody `json:"overrides" doc:"What the binding overrides of its rule; an absent field inherits"`
@@ -65,11 +67,20 @@ func toEventRuleBindingBody(b *storage.EventRuleBinding) eventRuleBindingBody {
 		CreatedAt: b.CreatedAt, UpdatedAt: b.UpdatedAt}
 	switch b.Point {
 	case "product":
-		out.Address = "product:" + b.Product
+		out.Address, out.PointID, out.PointName = "product:"+b.Product, b.ProductID, b.Product
 	case "component":
-		out.Address = "component:" + b.Component
+		out.Address, out.PointID, out.PointName = "component:"+b.Component, b.ComponentID, b.Component
 	default:
-		out.Address = "transport:" + b.Transport
+		out.Address, out.PointName = "transport:"+b.Transport, b.Transport
+	}
+	return out
+}
+
+// eventBindingBodies renders bindings as the routes return them.
+func eventBindingBodies(bs []storage.EventRuleBinding) []eventRuleBindingBody {
+	out := make([]eventRuleBindingBody, 0, len(bs))
+	for i := range bs {
+		out = append(out, toEventRuleBindingBody(&bs[i]))
 	}
 	return out
 }
@@ -116,9 +127,10 @@ type updateEventRuleBindingInput struct {
 	RawBody []byte
 }
 
-// effectiveFieldBody says where one field of an effective rule came from.
+// effectiveFieldBody says where one field of an effective rule came from, the
+// same for every rule kind (#3257): the rule, or the binding at a point.
 type effectiveFieldBody struct {
-	From      string `json:"from" enum:"rule,component,product,transport" doc:"The rule's own value (rule), or the binding at that point that overrides it"`
+	From      string `json:"from" enum:"rule,product,component,transport,standard,system" doc:"The rule's own value (rule), or the binding at that point that overrides it"`
 	BindingID string `json:"binding_id,omitempty" doc:"The overriding binding's uuid"`
 }
 
@@ -135,6 +147,8 @@ type effectiveEventRuleBody struct {
 	Fields        map[string]effectiveFieldBody `json:"fields" doc:"Where each overridable field (enabled, severity, fire_criteria, clear_criteria, fire_sustain, clear_sustain) came from: inherited from the rule, or overridden by a binding"`
 	BoundVia      []string                      `json:"bound_via" doc:"The points binding the rule here: component, product, transport:<name>"`
 	CriteriaError *criteriaErrorBody            `json:"criteria_error,omitempty" required:"false" doc:"Why the criteria in force here do not compile; absent when they compile. While present the rule holds here: it judges nothing"`
+	HereBindingID string                        `json:"here_binding_id,omitempty" doc:"The binding at the point read (the product, or the component), when the rule has one there: the binding an override here writes to"`
+	HereOfficial  bool                          `json:"here_binding_official,omitempty" doc:"The binding at the point read ships with the platform: overridden, never removed"`
 }
 
 type listEffectiveEventRulesOutput struct {
@@ -156,6 +170,9 @@ func toEffectiveBodies(es []storage.EffectiveEventRule) []effectiveEventRuleBody
 		}
 		for k, f := range e.Fields {
 			b.Fields[k] = effectiveFieldBody{From: f.From, BindingID: f.BindingID}
+		}
+		if e.Here != nil {
+			b.HereBindingID, b.HereOfficial = e.Here.ID, e.Here.Official
 		}
 		out = append(out, b)
 	}
@@ -245,10 +262,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 			return nil, mapEventRuleBindingErr(err)
 		}
 		out := &listEventRuleBindingsOutput{}
-		out.Body.Bindings = make([]eventRuleBindingBody, 0, len(bs))
-		for i := range bs {
-			out.Body.Bindings = append(out.Body.Bindings, toEventRuleBindingBody(&bs[i]))
-		}
+		out.Body.Bindings = eventBindingBodies(bs)
 		return out, nil
 	})
 
@@ -258,7 +272,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 		Path:          "/event-rules/{namespace}/{name}/bindings",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Bind an event rule",
-		Description:   "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or it is a probe key), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes an all-scope grant, since it reaches components past any one scope.",
+		Description:   "Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it; an official probe rule only), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is judged at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.",
 	}, []string{"component", "update"}, []string{"product", "update"}), "rule", "update"), func(ctx context.Context, in *createEventRuleBindingInput) (*eventRuleBindingOutput, error) {
 		b := in.Body
 		point := "product"
@@ -289,7 +303,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 		Method:      http.MethodPatch,
 		Path:        "/event-rules/{namespace}/{name}/bindings/{binding}",
 		Summary:     "Override an event rule where it is bound",
-		Description: "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant.",
+		Description: "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is judged again: an override changing the criteria, the severity or a sustain re-judges there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant.",
 	}, []string{"component", "update"}, []string{"product", "update"}), "rule", "update"), func(ctx context.Context, in *updateEventRuleBindingInput) (*eventRuleBindingOutput, error) {
 		cur, err := gw.GetEventRuleBinding(ctx, in.Name, in.Binding, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -317,7 +331,7 @@ func registerEventRuleBindingRoutes(api huma.API, a *authenticator, gw storage.G
 		Path:          "/event-rules/{namespace}/{name}/bindings/{binding}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unbind an event rule",
-		Description:   "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding with an all-scope grant.",
+		Description:   "Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant.",
 	}), []string{"component", "update"}, []string{"product", "update"}), "rule", "update"), func(ctx context.Context, in *eventRuleBindingPathInput) (*struct{}, error) {
 		cur, err := gw.GetEventRuleBinding(ctx, in.Name, in.Binding, a.scopeFor(ctx, "component", "read"))
 		if err != nil {

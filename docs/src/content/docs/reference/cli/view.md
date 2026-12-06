@@ -11,6 +11,104 @@ sidebar:
 
 Commands for the view resource
 
+### `omniglass view calc-rule`
+
+Commands for the calc-rule resource
+
+#### `omniglass view calc-rule binding`
+
+Commands for the binding resource
+
+##### `omniglass view calc-rule binding list`
+
+Read a calc rule's bindings, with what the caller may do
+
+```
+omniglass view calc-rule binding list <name>
+```
+
+A calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
+
+Example:
+
+```sh
+omniglass view calc-rule binding list <name>
+```
+
+### `omniglass view component`
+
+Commands for the component resource
+
+#### `omniglass view component calc-rule`
+
+Commands for the calc-rule resource
+
+##### `omniglass view component calc-rule list`
+
+Read the calc rules bound to a component, with what the caller may do
+
+```
+omniglass view component calc-rule list <name>
+```
+
+The component's calc rules exactly as its calc rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's component read scope is a 404. Gated by component:read.
+
+Arguments:
+  <name>  The component (for component calc rules) or system (for system calc rules), by name or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass view component calc-rule list <name>
+```
+
+#### `omniglass view component event-rule`
+
+Commands for the event-rule resource
+
+##### `omniglass view component event-rule list`
+
+Read the event rules bound to a component, with what the caller may do
+
+```
+omniglass view component event-rule list <name>
+```
+
+The component's event rules exactly as its event rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's component read scope is a 404. Gated by component:read.
+
+Arguments:
+  <name>  The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass view component event-rule list <name>
+```
+
+### `omniglass view event-rule`
+
+Commands for the event-rule resource
+
+#### `omniglass view event-rule binding`
+
+Commands for the binding resource
+
+##### `omniglass view event-rule binding list`
+
+Read an event rule's bindings, with what the caller may do
+
+```
+omniglass view event-rule binding list <name>
+```
+
+An event rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
+
+Example:
+
+```sh
+omniglass view event-rule binding list <name>
+```
+
 ### `omniglass view fleet`
 
 Commands for the fleet resource
@@ -71,6 +169,50 @@ Example:
 omniglass view platform simulation list
 ```
 
+### `omniglass view product`
+
+Commands for the product resource
+
+#### `omniglass view product calc-rule`
+
+Commands for the calc-rule resource
+
+##### `omniglass view product calc-rule list`
+
+Read the calc rules bound to a product, with what the caller may do
+
+```
+omniglass view product calc-rule list <id>
+```
+
+The product's calc rules exactly as its calc rules list answers them, and whether the caller may bind, override and unbind there. Gated by product:read.
+
+Example:
+
+```sh
+omniglass view product calc-rule list generic-device
+```
+
+#### `omniglass view product event-rule`
+
+Commands for the event-rule resource
+
+##### `omniglass view product event-rule list`
+
+Read the event rules bound to a product, with what the caller may do
+
+```
+omniglass view product event-rule list <id>
+```
+
+The product's event rules exactly as its event rules list answers them, and whether the caller may bind, override and unbind there. Gated by product:read.
+
+Example:
+
+```sh
+omniglass view product event-rule list generic-device
+```
+
 ### `omniglass view run`
 
 Read the history of one or more view bindings
@@ -89,6 +231,148 @@ Example:
 
 ```sh
 omniglass view run --bindings <json>
+```
+
+### `omniglass view standard`
+
+Commands for the standard resource
+
+#### `omniglass view standard system-calc-rule`
+
+Commands for the system-calc-rule resource
+
+##### `omniglass view standard system-calc-rule list`
+
+Read the system calc rules bound to a standard, with what the caller may do
+
+```
+omniglass view standard system-calc-rule list <id>
+```
+
+The standard's system calc rules exactly as its system calc rules list answers them, and whether the caller may bind, override and unbind there. Gated by standard:read.
+
+Example:
+
+```sh
+omniglass view standard system-calc-rule list generic-device
+```
+
+#### `omniglass view standard system-event-rule`
+
+Commands for the system-event-rule resource
+
+##### `omniglass view standard system-event-rule list`
+
+Read the system event rules bound to a standard, with what the caller may do
+
+```
+omniglass view standard system-event-rule list <id>
+```
+
+The standard's system event rules exactly as its system event rules list answers them, and whether the caller may bind, override and unbind there. Gated by standard:read.
+
+Example:
+
+```sh
+omniglass view standard system-event-rule list meeting-room
+```
+
+### `omniglass view system`
+
+Commands for the system resource
+
+#### `omniglass view system system-calc-rule`
+
+Commands for the system-calc-rule resource
+
+##### `omniglass view system system-calc-rule list`
+
+Read the system calc rules bound to a system, with what the caller may do
+
+```
+omniglass view system system-calc-rule list <name>
+```
+
+The system's system calc rules exactly as its system calc rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's system read scope is a 404. Gated by system:read.
+
+Arguments:
+  <name>  The component (for component calc rules) or system (for system calc rules), by name or dotted address; a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass view system system-calc-rule list <name>
+```
+
+#### `omniglass view system system-event-rule`
+
+Commands for the system-event-rule resource
+
+##### `omniglass view system system-event-rule list`
+
+Read the system event rules bound to a system, with what the caller may do
+
+```
+omniglass view system system-event-rule list <name>
+```
+
+The system's system event rules exactly as its system event rules list answers them, and whether the caller may bind, override and unbind there. Out of the caller's system read scope is a 404. Gated by system:read.
+
+Arguments:
+  <name>  The system's name, or a dotted address (e.g. boi.17c.$sys.av); a name more than one row you can see answers to is refused with a 409 listing each match; pass its uuid or its dotted address instead.
+
+Example:
+
+```sh
+omniglass view system system-event-rule list <name>
+```
+
+### `omniglass view system-calc-rule`
+
+Commands for the system-calc-rule resource
+
+#### `omniglass view system-calc-rule binding`
+
+Commands for the binding resource
+
+##### `omniglass view system-calc-rule binding list`
+
+Read a system calc rule's bindings, with what the caller may do
+
+```
+omniglass view system-calc-rule binding list <name>
+```
+
+A system calc rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
+
+Example:
+
+```sh
+omniglass view system-calc-rule binding list <name>
+```
+
+### `omniglass view system-event-rule`
+
+Commands for the system-event-rule resource
+
+#### `omniglass view system-event-rule binding`
+
+Commands for the binding resource
+
+##### `omniglass view system-event-rule binding list`
+
+Read a system event rule's bindings, with what the caller may do
+
+```
+omniglass view system-event-rule binding list <name>
+```
+
+A system event rule's bindings exactly as its bindings list answers them, each with what the caller may do to it, and the points the caller may bind it at. Gated by rule:read.
+
+Example:
+
+```sh
+omniglass view system-event-rule binding list no-picture-main-display
 ```
 
 ### `omniglass view watch`
