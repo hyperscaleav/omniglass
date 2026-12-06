@@ -36,7 +36,13 @@ Wait
 Type `omniglass metric-type create --name huddle-temp-mean --data-type float | jq -c '{name}'`
 Enter
 Wait
-Type `omniglass calc-rule create --name huddle-temp --owner-kind system --inputs '[{"alias":"t","key":"room-sensor-temperature"}]' --reduce '{"expr":"avg(t)"}' --output-key huddle-temp-mean | jq -c '{name, owner_kind, output_key}'`
+Type `omniglass system-calc-rule create --name huddle-temp --inputs '[{"alias":"t","key":"room-sensor-temperature"}]' --reduce '{"expr":"avg(t)"}' --output-key huddle-temp-mean | jq -c '{name, owner_kind, output_key}'`
+Enter
+Wait
+Type "# It computes where it is bound"
+Enter
+Wait
+Type `omniglass system-calc-rule binding create huddle-temp --system "$s" | jq -c '{rule, address}'`
 Enter
 Wait
 Type `for side in left:21 right:24; do omniglass telemetry push --owner "{\"kind\":\"component\",\"ref\":\"huddle-panel-${side%%:*}\"}" --metrics "[{\"name\":\"room-sensor-temperature\",\"value\":${side##*:}}]" | jq -c .accepted; done`

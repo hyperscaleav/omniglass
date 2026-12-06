@@ -30,17 +30,26 @@ Wait
 Type `omniglass metric-type create --name outlets-read --data-type float | jq -c '{name}'`
 Enter
 Wait
-Type `omniglass calc-rule create --name amp-outlet --owner-kind component --selector "{\"components\":[\"$p\"]}" --inputs '[{"alias":"amp","key":"outlet-state","instance":"3"}]' --reduce '{"expr":"amp[0]"}' --output-key amp-outlet | jq -c '{name, inputs: [.inputs[] | {alias, key, instance} | with_entries(select(.value != null))]}'`
+Type `omniglass calc-rule create --name amp-outlet --inputs '[{"alias":"amp","key":"outlet-state","instance":"3"}]' --reduce '{"expr":"amp[0]"}' --output-key amp-outlet | jq -c '{name, inputs: [.inputs[] | {alias, key, instance} | with_entries(select(.value != null))]}'`
 Enter
 Wait
-Type `omniglass calc-rule create --name outlets-read --owner-kind component --selector "{\"components\":[\"$p\"]}" --inputs '[{"alias":"outlets","key":"outlet-state"}]' --reduce '{"expr":"len(outlets) * 1.0"}' --output-key outlets-read | jq -c '{name, inputs: [.inputs[] | {alias, key, instance} | with_entries(select(.value != null))]}'`
+Type "# Each computes where it is bound: the PDU"
+Enter
+Wait
+Type `omniglass calc-rule binding create amp-outlet --component "$p" | jq -c '{rule, address}'`
+Enter
+Wait
+Type `omniglass calc-rule create --name outlets-read --inputs '[{"alias":"outlets","key":"outlet-state"}]' --reduce '{"expr":"len(outlets) * 1.0"}' --output-key outlets-read | jq -c '{name, inputs: [.inputs[] | {alias, key, instance} | with_entries(select(.value != null))]}'`
+Enter
+Wait
+Type `omniglass calc-rule binding create outlets-read --component "$p" | jq -c '{rule, address}'`
 Enter
 Wait
 
 Type "# One key at one outlet twice is a key read twice"
 Enter
 Wait
-Type `omniglass calc-rule create --name twice --owner-kind component --inputs '[{"alias":"a","key":"outlet-state","instance":"3"},{"alias":"b","key":"outlet-state","instance":"3"}]' --reduce '{"expr":"a[0] + b[0]"}' --output-key amp-outlet 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '.errors[0] | "\(.location): \(.message)"' || true`
+Type `omniglass calc-rule create --name twice --inputs '[{"alias":"a","key":"outlet-state","instance":"3"},{"alias":"b","key":"outlet-state","instance":"3"}]' --reduce '{"expr":"a[0] + b[0]"}' --output-key amp-outlet 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '.errors[0] | "\(.location): \(.message)"' || true`
 Enter
 Wait
 

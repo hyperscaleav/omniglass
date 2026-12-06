@@ -34,7 +34,13 @@ Wait
 Type `omniglass metric-type create --name amp-on-default --data-type float | jq -c '{name}'`
 Enter
 Wait
-Type `omniglass calc-rule create --name amp-on-default --owner-kind component --selector "{\"components\":[\"$p\"]}" --inputs '[{"alias":"on","key":"outlet-state","instance":"3","window":"default","fold":"time_in_state(\"on\")"}]' --reduce '{"expr":"on * 100"}' --output-key amp-on-default | jq -c '.inputs[] | {alias, key, window, fold}'`
+Type `omniglass calc-rule create --name amp-on-default --inputs '[{"alias":"on","key":"outlet-state","instance":"3","window":"default","fold":"time_in_state(\"on\")"}]' --reduce '{"expr":"on * 100"}' --output-key amp-on-default | jq -c '.inputs[] | {alias, key, window, fold}'`
+Enter
+Wait
+Type "# It computes where it is bound"
+Enter
+Wait
+Type `omniglass calc-rule binding create amp-on-default --component "$p" | jq -c '{rule, address}'`
 Enter
 Wait
 Hide
