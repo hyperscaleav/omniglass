@@ -467,6 +467,12 @@
       "labelled": true
     },
     {
+      "table": "rule_reconcile_mark",
+      "shape": "fixed key, declared by the platform",
+      "reason": "one row, the event rule reconcile's marks, keyed by a constant the table's own CHECK pins",
+      "labelled": false
+    },
+    {
       "table": "secret",
       "shape": "key-bearing",
       "labelled": true

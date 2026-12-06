@@ -57,6 +57,9 @@ var Subsystems = []Cluster{
 		// platform_server maps a server's identity to the platform component
 		// its own measures land on (#1627), as an outpost's row does an outpost's.
 		"platform_server",
+		// lease is who runs each of the clock's jobs (#3301, ADR-0419): one row per
+		// job, judged by the database clock, the epoch the fencing token.
+		"lease",
 		// sim_impairment is what an operator broke on a simulated device (#889),
 		// applied by the simulator beside its outpost.
 		"sim_impairment",

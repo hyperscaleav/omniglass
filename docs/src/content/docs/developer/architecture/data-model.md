@@ -575,6 +575,10 @@ collection: {
     property_type_id: uuid {constraint: foreign_key}
     system_id: uuid {constraint: foreign_key}
   }
+  lease: {
+    shape: sql_table
+    name: text {constraint: primary_key}
+  }
   outpost: {
     shape: sql_table
     user_id: uuid {constraint: primary_key}
