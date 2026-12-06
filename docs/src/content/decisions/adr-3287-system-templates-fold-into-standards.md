@@ -29,8 +29,8 @@ refs: [3287, 3288, 3289, 3290, 3291, 3295, 3307, 3284]
   - **Location template** (retires): a shipped location template must name location types, and location
     types are customer data (the fleet's own vocabulary), so it either assumes a layout many fleets lack
     or is empty. "Copy this subtree" belongs to operator-authored templates and save-as-template, #1330.
-    The lab's `meeting-floor` goes with it, and so does what served only it: the per-system
-    `empty_slots` answer, its dry run, and the planner's creating of a standard from its template in the
+    The lab's `meeting-floor` goes with it, and so does what served only it: the location create's
+    per-system `empty_slots` answer, its dry run, and the planner's creating of a standard from its template in the
     same write (the plan's standards step).
 
   **Route shape.** The slots ride the existing create rather than a new verb: they are part of creating

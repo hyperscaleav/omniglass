@@ -132,8 +132,8 @@ describe("Locations create-as-route", () => {
     expect(await screen.findByTestId("explore-page")).toBeTruthy();
   });
 
-  // The other way in (#1329): the create page itself offers a template beside
-  // from scratch (the flow is pinned in components/CreatePage.test.tsx).
+  // Location templates retired (ADR-3287): the create page offers the scratch
+  // form alone (the ways in are pinned in components/CreatePage.test.tsx).
   it("offers the scratch form alone: location templates retired (ADR-3287)", async () => {
     mount(`/locations/create?under=${hq.id}`);
     await screen.findByText("New location");

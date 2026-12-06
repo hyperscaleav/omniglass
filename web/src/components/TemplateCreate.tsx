@@ -14,16 +14,17 @@ import { useMe, can } from "../lib/auth";
 import { TEMPLATES_KEY, TEMPLATE_HINT, listTemplates, templateSummary } from "../lib/templates";
 
 // The create dialogs' two ways in (#1329): from scratch (the kind's own form) or
-// from a template. CreateModeChoice is the choice, offered only to a caller who
-// may read templates; TemplateCreate is the template face: a picker of the
-// kind's templates, what the chosen one creates (TemplatePreview, the same render
-// the Templates panel shows), and only the inputs it needs (StartFromTemplateForm,
-// the same form the Templates page opens), which binds the host's action rail.
+// a second way, From a template on the New standard drawer and From a standard
+// on New system (ADR-3287). CreateModeChoice is the choice; TemplateCreate is
+// the template face: a picker of the standard templates, what the chosen one
+// creates (TemplatePreview, the same render the Templates panel shows), and the
+// standard form (StartFromTemplateForm, the same form the Templates page opens),
+// which binds the host's action rail.
 
 export type CreateMode = "scratch" | "template" | "standard";
 
-// The second way in: a template for a location, a standard for a system, none
-// for a component, which starts from its product (ADR-3287). A template is
+// The second way in: a template for a standard, a standard for a system, none
+// for a location or a component (ADR-3287). A template is
 // offered to a caller who may read templates, a standard to one who may read
 // standards.
 export function useTemplateChoice(second?: "template" | "standard") {

@@ -425,7 +425,7 @@ var retiredIdentifiers = []BannedTerm{
 		// modal, and "no binding places", where the identity verb is the
 		// collection term. Placed and placement never match: the boundary sits after place.
 		Pattern:     regexp.MustCompile(`(?i)\bplace_templates?\b|\bplaces?\b`),
-		Replacement: "location (the entity: a location, the location card, a subtree of locations, location_template)",
+		Replacement: "location (the entity: a location, the location card, a subtree of locations)",
 		Origin:      "ADR-2030",
 		Allow: regexp.MustCompile(`(?i)` +
 			`\bin (?:the first |one |two |both |several |many |N |the same |the right |the wrong |its |their )?places?\b|\bin-place\b|` +

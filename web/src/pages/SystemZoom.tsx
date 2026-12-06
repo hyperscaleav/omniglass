@@ -3,7 +3,6 @@ import { useLocation, useNavigate, useParams } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
 import DetailGate from "../components/DetailGate";
-import TemplateNotice from "../components/TemplateNotice";
 import BladeStack from "../components/BladeStack";
 import SystemDetail from "../components/SystemDetail";
 import { BladesContext, createBladeController } from "../lib/blades";
@@ -63,8 +62,6 @@ export default function SystemZoom() {
   return (
     <BladesContext.Provider value={blades}>
     <Page title={title()} name={system()?.name} trail={crumbs()} kind={{ key: "systems", label: "Systems", href: "/systems" }}>
-      {/* A create from a template lands here with ?from= (#1329). */}
-      <TemplateNotice />
       <DetailGate
         noun="system"
         missing={missing()}

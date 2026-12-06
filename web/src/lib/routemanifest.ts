@@ -101,8 +101,8 @@ export const ROUTE_MANIFEST: RouteEntry[] = [
   { path: "/location-types", shell: "catalog", page: "LocationTypes", smoke: "/location-types" },
   { path: "/secret-types", shell: "catalog", page: "SecretTypes", smoke: "/secret-types" },
   { path: "/tags", shell: "catalog", page: "Tags", smoke: "/tags" },
-  // The template catalog (#1329): one page across the four kinds, which the
-  // Components, Systems and Locations groups' Templates slots open filtered.
+  // The template catalog (#1329): the example standards, the one kind
+  // (ADR-3287), which the Systems group's Templates slot opens.
   { path: "/templates", shell: "catalog", page: "Templates", smoke: "/templates" },
   // The notification types (#618), the commands' outbound peer.
   { path: "/notifications", shell: "catalog", page: "Notifications", smoke: "/notifications" },

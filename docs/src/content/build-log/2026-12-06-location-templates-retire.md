@@ -8,8 +8,8 @@ The `location_template` kind leaves the catalog with a hard cut, with the lab's 
 types are customer data, so a shipped subtree assumes a layout many fleets lack, and copying a subtree a
 fleet already has is #1330's. `POST /locations:createFromTemplate` and its CLI command are removed,
 `location_template` is no longer a kind `GET /templates` accepts, and the console's New location offers
-the scratch form alone. What served only the location templates goes with them: the per-system
-`empty_slots` answer, the build's location dry run, the planner's creating of a standard from its
+the scratch form alone. What served only the location templates goes with them: the location create's
+per-system `empty_slots` answer (a system create given slots keeps its own), the build's location dry run, the planner's creating of a standard from its
 template in the same write (and the plan's standards step, `storage.Plan.Standards`). The standard
 template is now the only kind: `GET /templates` lists the example standards, the Templates page drops
 its kind filter and column, and the Catalog keeps one Templates slot, with the standards. (#3290 first
