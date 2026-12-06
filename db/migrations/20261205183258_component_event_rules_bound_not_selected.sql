@@ -10,9 +10,10 @@
 --   - an empty selector (every component) becomes a binding on each product
 --     reporting the rule's key (its contract, its driver's emits, or a sample
 --     its components already hold), or, for an official rule on a probe key,
---     on each transport whose probe lands it; an operator's rule on a probe key, which every
---     endpoint is probed for, or on a key no product reports yet, binds to
---     every product.
+--     on each transport whose probe lands it; an operator's rule on a key
+--     every endpoint's probe lands binds to every product, on a key only
+--     some transports' probes land to each product with an endpoint on such
+--     a transport, and on a key no product reports yet to every product.
 -- Rules, firings, streaks and alarms are untouched.
 
 ALTER TABLE public.component_event_rule_binding ADD COLUMN IF NOT EXISTS transport text;
@@ -85,7 +86,9 @@ BEGIN
     ON CONFLICT (rule_id, transport) WHERE transport IS NOT NULL DO NOTHING;
 
     -- Any other rule that watched every component: each product reporting
-    -- its key, or every product for an operator's rule on a probe key. A
+    -- its key, every product for an operator's rule on a key every probe
+    -- lands, or each product with an endpoint on a transport whose probe
+    -- lands it for a key only some probes land (#3257). A
     -- sample a component already holds counts as reporting; the metric
     -- series are read only where the narrow metric lane stands.
     held := '';
@@ -98,13 +101,30 @@ BEGIN
     SELECT r.id, p.id, r.official
       FROM public.component_event_rule r
       JOIN public.product p ON (
-            (NOT r.official AND r.sample_key = ANY (ARRAY['collection-failed', 'endpoint-authenticated', 'endpoint-reachable',
-                'endpoint-rejection', 'endpoint-rejection-reason', 'endpoint-responsive', 'endpoint-responsive-reason',
-                'hold-expiry-count', 'http-response-time', 'icmp-reachable', 'icmp-rtt-avg', 'poll-cpu-time', 'poll-due-count',
-                'poll-duration', 'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count',
-                'push-unclaimed-count', 'session-reason', 'session-state', 'snmp-response-time', 'ssh-handshake-time',
-                'ssh-host-key', 'tcp-connect-time', 'tcp-open', 'telnet-response-time', 'tls-certificate',
-                'tls-certificate-days-left', 'tls-certificate-expiry', 'tls-handshake-time', 'udp-response-time']))
+            (NOT r.official AND r.sample_key = ANY (ARRAY['collection-failed', 'endpoint-reachable', 'endpoint-rejection', 'endpoint-rejection-reason', 'hold-expiry-count', 'poll-cpu-time', 'poll-due-count', 'poll-duration', 'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count', 'push-unclaimed-count', 'session-reason', 'session-state', 'ssh-host-key', 'tls-certificate']))
+         OR (NOT r.official AND EXISTS (SELECT 1 FROM (VALUES
+              ('icmp', 'icmp-reachable'), ('icmp', 'icmp-rtt-avg'), ('tcp', 'tcp-open'),
+              ('tcp', 'tcp-connect-time'), ('tls', 'tcp-open'), ('tls', 'tcp-connect-time'),
+              ('tls', 'tls-handshake-time'), ('tls', 'endpoint-responsive'),
+              ('tls', 'tls-certificate-expiry'), ('tls', 'tls-certificate-days-left'),
+              ('udp', 'endpoint-responsive'), ('udp', 'endpoint-responsive-reason'),
+              ('udp', 'udp-response-time'), ('telnet', 'tcp-open'), ('telnet', 'tcp-connect-time'),
+              ('telnet', 'telnet-response-time'), ('telnet', 'endpoint-responsive'), ('ssh', 'tcp-open'),
+              ('ssh', 'tcp-connect-time'), ('ssh', 'ssh-handshake-time'), ('ssh', 'endpoint-responsive'),
+              ('ssh', 'endpoint-authenticated'), ('http', 'tcp-open'), ('http', 'tcp-connect-time'),
+              ('http', 'http-response-time'), ('http', 'endpoint-responsive'), ('https', 'tcp-open'),
+              ('https', 'tcp-connect-time'), ('https', 'tls-handshake-time'),
+              ('https', 'http-response-time'), ('https', 'endpoint-responsive'),
+              ('https', 'tls-certificate-expiry'), ('https', 'tls-certificate-days-left'),
+              ('websocket', 'tcp-open'), ('websocket', 'tcp-connect-time'),
+              ('websocket', 'http-response-time'), ('websocket', 'endpoint-responsive'), ('wss', 'tcp-open'),
+              ('wss', 'tcp-connect-time'), ('wss', 'tls-handshake-time'), ('wss', 'http-response-time'),
+              ('wss', 'endpoint-responsive'), ('wss', 'tls-certificate-expiry'),
+              ('wss', 'tls-certificate-days-left'), ('snmp', 'endpoint-responsive'),
+              ('snmp', 'endpoint-responsive-reason'), ('snmp', 'snmp-response-time'),
+              ('snmp', 'endpoint-authenticated')
+             ) pk(transport, key) JOIN public.endpoint e ON e.transport = pk.transport JOIN public.component c ON c.id = e.component
+             WHERE pk.key = r.sample_key AND c.product_id = p.id))
          OR EXISTS (SELECT 1 FROM public.product_property pp JOIN public.property_type t ON t.id = pp.property_type_id
                      WHERE pp.product_id = p.id AND t.name = r.sample_key)
          OR EXISTS (SELECT 1 FROM public.product_metric pm JOIN public.metric_type t ON t.id = pm.metric_type_id

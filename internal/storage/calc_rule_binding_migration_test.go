@@ -118,6 +118,30 @@ func TestCalcRulesSplitByTierAndBound(t *testing.T) {
 	// other standards.
 	mustExec(t, conn, `insert into system (name, standard_id) values ('cm-sys-c', (select id from standard where name = 'cm-bare'))`)
 	mustExec(t, conn, `insert into system_slot (owner_kind, name, system_id) values ('system', 'cm-own', (select id from system where name = 'cm-sys-c'))`)
+	// A rule on a key only some transports' probes land fits only the
+	// products whose components have an endpoint on such a transport
+	// (#3257): tcp-connect-time binds where a component answers tcp, never
+	// an snmp-only product.
+	mustExec(t, conn, `insert into metric_type (name, data_type) select 'tcp-connect-time', 'float'
+		where not exists (select 1 from metric_type where name = 'tcp-connect-time')`)
+	mustExec(t, conn, `insert into metric_type (name, data_type) values ('pk-out', 'float')`)
+	mustExec(t, conn, `insert into component_type (name) values ('pk-type')`)
+	mustExec(t, conn, `insert into product (name, kind, component_type_id) values
+		('pk-tcp', 'device', (select id from component_type where name = 'pk-type')),
+		('pk-snmp', 'device', (select id from component_type where name = 'pk-type'))`)
+	mustExec(t, conn, `insert into component (name, product_id) values ('pk-tcp-c', (select id from product where name = 'pk-tcp')),
+		('pk-snmp-c', (select id from product where name = 'pk-snmp'))`)
+	mustExec(t, conn, `insert into endpoint (name, transport, component, params) values
+		('tcp', 'tcp', (select id from component where name = 'pk-tcp-c'), '{}'::jsonb),
+		('snmp', 'snmp', (select id from component where name = 'pk-snmp-c'), '{}'::jsonb)`)
+	var pk string
+	if err := conn.QueryRow(ctx, `insert into calc_rule (name, owner_kind, selector, reduce, output_lane, output_metric_type_id)
+		values ('pk-rule', 'component', '{}', '{"expr": "max(t)"}', 'metric', (select id from metric_type where name = 'pk-out'))
+		returning id::text`).Scan(&pk); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(t, conn, `insert into calc_rule_input (rule_id, position, alias, lane, metric_type_id)
+		values ($1::uuid, 0, 't', 'metric', (select id from metric_type where name = 'tcp-connect-time'))`, pk)
 	// Live work on each tier, which the split carries.
 	mustExec(t, conn, `insert into calc_rule_state (rule_id, owner_kind, component_id, computed_at, rule_version, value)
 		values ($1::uuid, 'component', $2::uuid, now(), 1, '21')`, listed, one)
@@ -131,6 +155,10 @@ func TestCalcRulesSplitByTierAndBound(t *testing.T) {
 	rows := func(sql string) string {
 		t.Helper()
 		return strings.Join(snapshotRows(t, conn, sql, true), "\n")
+	}
+	if got := rows(`select p.name from component_calc_rule_binding b join component_calc_rule r on r.id = b.rule_id
+			join product p on p.id = b.product_id where r.name = 'pk-rule' and p.name like 'pk-%'`); got != "pk-tcp" {
+		t.Errorf("the tcp-connect-time rule binds %q, want only the product answering tcp", got)
 	}
 	if got, want := rows(`select r.name || ' ' || coalesce(p.name, c.name) from component_calc_rule r
 			join component_calc_rule_binding b on b.rule_id = r.id

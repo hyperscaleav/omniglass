@@ -363,16 +363,33 @@ BEGIN
     -- (fitCalcRule, pointReports and fitsProduct, spelled out here as this
     -- migration ships). A component rule fits a product reporting every one
     -- of its inputs. The probe keys and the platform products' keys are the
-    -- registries' lists (probekeys.Native, writerclass) as they stand.
+    -- registries' lists (probekeys.Native, writerclass) as they stand: a key
+    -- every probe lands fits any product, a key only some transports' probes
+    -- land (calc_fit_probe, the transport registry's pairs) a product with an
+    -- endpoint on such a transport (#3257).
+    CREATE TEMP TABLE calc_fit_probe (transport text, key text) ON COMMIT DROP;
+    INSERT INTO calc_fit_probe (transport, key) VALUES
+        ('icmp', 'icmp-reachable'), ('icmp', 'icmp-rtt-avg'), ('tcp', 'tcp-open'),
+        ('tcp', 'tcp-connect-time'), ('tls', 'tcp-open'), ('tls', 'tcp-connect-time'),
+        ('tls', 'tls-handshake-time'), ('tls', 'endpoint-responsive'), ('tls', 'tls-certificate-expiry'),
+        ('tls', 'tls-certificate-days-left'), ('udp', 'endpoint-responsive'),
+        ('udp', 'endpoint-responsive-reason'), ('udp', 'udp-response-time'), ('telnet', 'tcp-open'),
+        ('telnet', 'tcp-connect-time'), ('telnet', 'telnet-response-time'),
+        ('telnet', 'endpoint-responsive'), ('ssh', 'tcp-open'), ('ssh', 'tcp-connect-time'),
+        ('ssh', 'ssh-handshake-time'), ('ssh', 'endpoint-responsive'), ('ssh', 'endpoint-authenticated'),
+        ('http', 'tcp-open'), ('http', 'tcp-connect-time'), ('http', 'http-response-time'),
+        ('http', 'endpoint-responsive'), ('https', 'tcp-open'), ('https', 'tcp-connect-time'),
+        ('https', 'tls-handshake-time'), ('https', 'http-response-time'), ('https', 'endpoint-responsive'),
+        ('https', 'tls-certificate-expiry'), ('https', 'tls-certificate-days-left'),
+        ('websocket', 'tcp-open'), ('websocket', 'tcp-connect-time'), ('websocket', 'http-response-time'),
+        ('websocket', 'endpoint-responsive'), ('wss', 'tcp-open'), ('wss', 'tcp-connect-time'),
+        ('wss', 'tls-handshake-time'), ('wss', 'http-response-time'), ('wss', 'endpoint-responsive'),
+        ('wss', 'tls-certificate-expiry'), ('wss', 'tls-certificate-days-left'),
+        ('snmp', 'endpoint-responsive'), ('snmp', 'endpoint-responsive-reason'),
+        ('snmp', 'snmp-response-time'), ('snmp', 'endpoint-authenticated');
     CREATE TEMP TABLE calc_fit_key (scope text, key text) ON COMMIT DROP;
     INSERT INTO calc_fit_key (scope, key)
-    SELECT 'probe', k FROM unnest(ARRAY[
-            'collection-failed', 'endpoint-authenticated', 'endpoint-reachable', 'endpoint-rejection', 'endpoint-rejection-reason', 'endpoint-responsive',
-            'endpoint-responsive-reason', 'hold-expiry-count', 'http-response-time', 'icmp-reachable', 'icmp-rtt-avg', 'poll-cpu-time',
-            'poll-due-count', 'poll-duration', 'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count',
-            'push-unclaimed-count', 'session-reason', 'session-state', 'snmp-response-time', 'ssh-handshake-time', 'ssh-host-key',
-            'tcp-connect-time', 'tcp-open', 'telnet-response-time', 'tls-certificate', 'tls-certificate-days-left', 'tls-certificate-expiry',
-            'tls-handshake-time', 'udp-response-time']) k
+    SELECT 'probe', k FROM unnest(ARRAY['collection-failed', 'endpoint-reachable', 'endpoint-rejection', 'endpoint-rejection-reason', 'hold-expiry-count', 'poll-cpu-time', 'poll-due-count', 'poll-duration', 'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count', 'push-unclaimed-count', 'session-reason', 'session-state', 'ssh-host-key', 'tls-certificate']) k
     UNION ALL
     SELECT 'omniglass-server', k FROM unnest(ARRAY[
             'bus-consumer-ack-floor', 'bus-consumer-ack-pending', 'bus-consumer-pending', 'bus-consumer-redelivered', 'bus-request-count', 'bus-request-failure-count',
@@ -421,6 +438,9 @@ BEGIN
              LEFT JOIN public.metric_type imt ON imt.id = i.metric_type_id
             WHERE i.rule_id = r.id AND NOT (
                   EXISTS (SELECT 1 FROM calc_fit_key f WHERE f.scope = 'probe' AND f.key = coalesce(ipt.name, imt.name))
+               OR EXISTS (SELECT 1 FROM calc_fit_probe fp JOIN public.endpoint e ON e.transport = fp.transport
+                            JOIN public.component pc ON pc.id = e.component
+                           WHERE fp.key = coalesce(ipt.name, imt.name) AND pc.product_id = p.id)
                OR (p.namespace = 'builtin' AND EXISTS (SELECT 1 FROM calc_fit_key f WHERE f.scope = p.name AND f.key = coalesce(ipt.name, imt.name)))
                OR EXISTS (SELECT 1 FROM public.product_property pp JOIN public.property_type t ON t.id = pp.property_type_id
                            WHERE pp.product_id = p.id AND t.name = coalesce(ipt.name, imt.name))

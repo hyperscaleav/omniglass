@@ -45,6 +45,10 @@ func newVarRig(t *testing.T) *varRig {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
+	// Each is pinged: icmp-rtt-avg is a key only the icmp probe lands, so a
+	// rule on it fits where an icmp endpoint is (#3257).
+	mustExec(t, f.conn, `insert into endpoint (name, transport, component, params)
+		select 'icmp', 'icmp', id, '{}'::jsonb from component where name in ('e-1', 'w-1')`)
 	r.variable("platform", "", "max-rtt", "float", "100")
 	if _, err := f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "rtt-high", SampleKey: "icmp-rtt-avg",
 		Fire: rules.Criteria{Expr: `value > var["max-rtt"]`}, Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared",
@@ -623,6 +627,9 @@ func TestAVariableWriteAndDeletingItsOwnerNeverDeadlock(t *testing.T) {
 	if _, err := blocker.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportRuleSeriesLockKey(rule.ID, w1.ID, "tcp")); err != nil {
 		t.Fatal(err)
 	}
+	// w-1's ping endpoint goes first: a component owning endpoints is not
+	// deleted, and the delete is what this exercises.
+	mustExec(t, r.f.conn, `delete from endpoint where component = (select id from component where name = 'w-1')`)
 	waitFor := lockWaiters(t, r.ctx, r.f.dsn)
 	written := make(chan error, 1)
 	go func() {
@@ -749,6 +756,9 @@ func TestDeletingTheOwnerOfAVariablesLastRowIsRefused(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value > var["w-limit"]`}, FireEventType: "rule-fired", VariableRead: r.f.all}, r.f.all); err != nil {
 		t.Fatal(err)
 	}
+	// w-1's ping endpoint goes first: a component owning endpoints is not
+	// deleted, and the delete is what this exercises.
+	mustExec(t, r.f.conn, `delete from endpoint where component = (select id from component where name = 'w-1')`)
 	err := r.f.gw.DeleteComponent(r.ctx, "", "w-1", r.f.all, r.f.all)
 	if !errors.Is(err, storage.ErrVariableInUse) {
 		t.Fatalf("deleting the owner of w-limit's last row: err = %v, want ErrVariableInUse", err)

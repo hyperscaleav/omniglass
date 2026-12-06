@@ -13,8 +13,9 @@ import (
 // list binds each component; a type binds each product of that type or one
 // beneath it; an empty selector binds each product reporting the key (its
 // contract, its driver's emits), or each transport whose probe lands the key
-// for an official probe rule, or every product for an operator's probe rule. Rolled back, the
-// selector returns, rebuilt from the component bindings.
+// for an official probe rule, or, for an operator's rule on a key only some
+// probes land, the products answering on such a transport (#3257). Rolled
+// back, the selector returns, rebuilt from the component bindings.
 
 const ruleBindingVersion = "20261205183258"
 
@@ -63,6 +64,18 @@ func TestEventRuleSelectorsBecomeBindings(t *testing.T) {
 	rule("bm-held", "bm-sampled", "metric", `{}`, false)
 	rule("bm-probe-shipped", "endpoint-reachable", "property", `{}`, true)
 	rule("bm-probe-local", "tcp-open", "property", `{}`, false)
+	// A key only some transports' probes land (#3257): an operator's rule on
+	// tcp-connect-time binds the products whose components answer tcp, never
+	// one that answers only snmp.
+	mustExec(t, conn, `insert into product (name, kind, component_type_id) values
+		('bm-tcp', 'device', (select id from component_type where name = 'bm-other')),
+		('bm-snmp', 'device', (select id from component_type where name = 'bm-other'))`)
+	mustExec(t, conn, `insert into component (name, product_id) values ('bm-tcp-c', (select id from product where name = 'bm-tcp')),
+		('bm-snmp-c', (select id from product where name = 'bm-snmp'))`)
+	mustExec(t, conn, `insert into endpoint (name, transport, component, params) values
+		('tcp', 'tcp', (select id from component where name = 'bm-tcp-c'), '{}'::jsonb),
+		('snmp', 'snmp', (select id from component where name = 'bm-snmp-c'), '{}'::jsonb)`)
+	rule("bm-probe-tcp", "tcp-connect-time", "metric", `{}`, false)
 
 	if err := migrate.Run(dsn); err != nil {
 		t.Fatalf("migrate forward: %v", err)
@@ -97,14 +110,8 @@ func TestEventRuleSelectorsBecomeBindings(t *testing.T) {
 	expect("bm-probe-shipped", "transport:http (official)", "transport:https (official)", "transport:icmp (official)",
 		"transport:snmp (official)", "transport:ssh (official)", "transport:tcp (official)", "transport:telnet (official)",
 		"transport:tls (official)", "transport:udp (official)", "transport:websocket (official)", "transport:wss (official)")
-	var products, local int
-	if err := conn.QueryRow(ctx, `select (select count(*) from product), (select count(*) from component_event_rule_binding b
-		join component_event_rule r on r.id = b.rule_id where r.name = 'bm-probe-local' and b.product_id is not null)`).Scan(&products, &local); err != nil {
-		t.Fatal(err)
-	}
-	if local != products {
-		t.Errorf("the operator's probe rule binds %d products, want every one (%d)", local, products)
-	}
+	expect("bm-probe-local", "product:bm-tcp")
+	expect("bm-probe-tcp", "product:bm-tcp")
 	var selector bool
 	if err := conn.QueryRow(ctx, `select exists (select 1 from information_schema.columns where table_name = 'component_event_rule' and column_name = 'selector')`).Scan(&selector); err != nil || selector {
 		t.Errorf("the selector column is still there (%v)", err)

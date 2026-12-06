@@ -10,6 +10,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -111,7 +112,15 @@ func TestAVariableInUseRefusalNamesOnlyReadableRules(t *testing.T) {
 	}
 	json.Unmarshal(c.do(ownerTok, http.MethodPost, "/locations", map[string]any{"name": "east", "location_type": "campus"}, http.StatusCreated), &east)
 	c.do(ownerTok, http.MethodPost, "/locations", map[string]any{"name": "west", "location_type": "campus"}, http.StatusCreated)
-	c.do(ownerTok, http.MethodPost, "/components", map[string]any{"name": "w-1", "location": "west", "product": "generic-device"}, http.StatusCreated)
+	var w1 struct {
+		ID string `json:"id"`
+	}
+	json.Unmarshal(c.do(ownerTok, http.MethodPost, "/components", map[string]any{"name": "w-1", "location": "west", "product": "generic-device"}, http.StatusCreated), &w1)
+	// w-1 is pinged: icmp-rtt-avg is a key only the icmp probe lands, so a
+	// rule on it fits where an icmp endpoint is (#3257).
+	if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: "icmp", Component: &w1.ID, Params: []byte(`{"target":"127.0.0.1"}`)}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
+	}
 	c.do(ownerTok, http.MethodPost, "/variables", varReq("max-rtt", "float", "platform", "", 100), http.StatusCreated)
 	c.do(ownerTok, http.MethodPost, "/event-rules", map[string]any{"name": "catalog-reader", "sample_key": "room-temperature",
 		"fire_criteria": map[string]any{"expr": `value > var["max-rtt"]`}, "fire_event_type": "rule-fired"}, http.StatusCreated)

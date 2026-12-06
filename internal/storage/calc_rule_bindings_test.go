@@ -242,3 +242,31 @@ func TestCalcReduceReadsVariables(t *testing.T) {
 		t.Fatalf("after the variable moved to 5: %q, want 25 with no new sample", got)
 	}
 }
+
+// A calc rule reading a key only some transports' probes land fits the same
+// way an event rule does (#3257): only where an endpoint is on such a
+// transport.
+func TestACalcRuleOnAProbeKeyFitsOnlyWhereItsTransportProbes(t *testing.T) {
+	t.Parallel()
+	r := newBindRig(t)
+	mustExec(t, r.conn, `insert into endpoint (name, transport, component, params) values ('snmp', 'snmp', $1::uuid, '{}'::jsonb)`, r.comps[0])
+	spec := storage.CalcRuleSpec{Name: "worst-connect", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "tcp", Key: "tcp-connect-time"}}, Reduce: rules.CalcReduce{Expr: "max(tcp)"}, OutputKey: "avg-temp"}
+	if _, err := r.createUnbound(spec); err != nil {
+		t.Fatal(err)
+	}
+	bind := func(p storage.CalcRulePoint) error {
+		_, err := r.gw.CreateCalcRuleBinding(r.ctx, "", "component", "worst-connect", storage.CalcRuleBindingSpec{CalcRulePoint: p}, r.all, r.all, r.all)
+		return err
+	}
+	if err := bind(storage.CalcRulePoint{Product: r.product}); !errors.Is(err, storage.ErrCalcRuleBindingUnfit) || !strings.Contains(err.Error(), "tcp-connect-time") {
+		t.Fatalf("an snmp-only product: %v, want ErrCalcRuleBindingUnfit naming tcp-connect-time", err)
+	}
+	mustExec(t, r.conn, `insert into endpoint (name, transport, component, params) values ('tcp', 'tcp', $1::uuid, '{}'::jsonb)`, r.comps[1])
+	if err := bind(storage.CalcRulePoint{Component: r.compsNames[0]}); !errors.Is(err, storage.ErrCalcRuleBindingUnfit) {
+		t.Fatalf("the snmp-only component: %v, want ErrCalcRuleBindingUnfit", err)
+	}
+	if err := bind(storage.CalcRulePoint{Product: r.product}); err != nil {
+		t.Fatalf("a product one of whose components answers tcp: %v", err)
+	}
+}

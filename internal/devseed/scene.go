@@ -332,7 +332,7 @@ func (k Scene) impairments(compIDs map[string]string) (map[string]impair.Impairm
 	return faultImpairments(k.Doc, compIDs)
 }
 
-// seedSceneConfig seeds the scene's people and configuration, its rules and its
+// seedSceneConfig seeds the scene's people and configuration and its
 // property values: what holds with or without a collecting outpost.
 func seedSceneConfig(ctx context.Context, gw storage.Gateway, actorID string, k Scene, locIDs, compIDs map[string]string) error {
 	if err := seedPeopleAndConfig(ctx, gw, actorID, k.Doc, locIDs); err != nil {
@@ -341,13 +341,19 @@ func seedSceneConfig(ctx context.Context, gw storage.Gateway, actorID string, k 
 	if err := seedPropertyValues(ctx, gw, actorID, k.Doc, compIDs); err != nil {
 		return err
 	}
+	return seedSubscriptions(ctx, gw, actorID, k.Doc)
+}
+
+// seedSceneRules seeds the scene's calc and event rules and binds each where
+// it fits, after every endpoint: a rule on a key only some transports' probes
+// land fits only the products whose components have an endpoint on such a
+// transport (#3257), so binding before the endpoints would bind nothing on a
+// first seed and bind them on the next.
+func seedSceneRules(ctx context.Context, gw storage.Gateway, actorID string, k Scene) error {
 	if err := seedCalcRules(ctx, gw, actorID, k.Doc); err != nil {
 		return err
 	}
-	if err := seedEventRules(ctx, gw, actorID, k.Doc); err != nil {
-		return err
-	}
-	return seedSubscriptions(ctx, gw, actorID, k.Doc)
+	return seedEventRules(ctx, gw, actorID, k.Doc)
 }
 
 // seedSceneTelemetry lands the scene's worked telemetry, each block its own

@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 )
 
 // The binding points every rule kind shares (#3224, #3252, #3253, #3256): a
@@ -84,11 +86,35 @@ func resolveComponentPoint(ctx context.Context, tx pgx.Tx, product, component st
 }
 
 // pointReports is whether a key is one the components a product or component
-// point reaches report: a key the product's contract declares or its driver
-// emits, a probe key, or a key a component calc rule derives (fitsProduct);
+// point reaches report: a key a transport's probe lands where they have an
+// endpoint on that transport, a key the product's contract declares or its
+// driver emits, an outpost observation every endpoint carries, or a key a
+// component calc rule derives (fitsProduct);
 // a component also reports a key its own endpoints' drivers emit, whatever
 // its product's driver. The fit check every component rule kind binds by.
 func pointReports(ctx context.Context, q querier, pt resolvedPoint, key string) (bool, error) {
+	// A key only some transports' probes land reaches only the components
+	// with an endpoint on such a transport (#3257): tcp-connect-time fits the
+	// products whose components answer tcp, never an snmp-only display. A
+	// component binding counts that component's endpoints, a product
+	// binding any of its components'. A key every probe lands
+	// (endpoint-reachable) fits as any outpost observation does, endpoints
+	// declared or not yet.
+	if trs := transport.Probing(key); len(trs) > 0 && !landedByEveryProbe(key) {
+		var ok bool
+		var err error
+		if pt.kind == bindComponent {
+			err = q.QueryRow(ctx, `select exists (select 1 from endpoint e where e.component = $1::uuid and e.transport = any($2))`,
+				pt.componentID, trs).Scan(&ok)
+		} else {
+			err = q.QueryRow(ctx, `select exists (select 1 from endpoint e join component c on c.id = e.component
+				where c.product_id = $1::uuid and e.transport = any($2))`, pt.productID, trs).Scan(&ok)
+		}
+		if err != nil {
+			return false, fmt.Errorf("storage: whether %s is probed for %q: %w", pt.display, key, err)
+		}
+		return ok, nil
+	}
 	ok, err := fitsProduct(ctx, q, pt.productID, key)
 	if err != nil || ok || pt.kind != bindComponent {
 		return ok, err
@@ -101,6 +127,16 @@ func pointReports(ctx context.Context, q querier, pt resolvedPoint, key string) 
 		return false, fmt.Errorf("storage: whether a component reports %q: %w", key, err)
 	}
 	return ok, nil
+}
+
+// landedByEveryProbe is whether every transport that probes lands key.
+func landedByEveryProbe(key string) bool {
+	for _, t := range transport.All() {
+		if len(t.ProbeKeys) > 0 && !slices.Contains(t.ProbeKeys, key) {
+			return false
+		}
+	}
+	return true
 }
 
 // lockSystemPoint resolves a system rule binding's point and takes its rows

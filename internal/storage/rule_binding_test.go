@@ -566,3 +566,26 @@ func TestARuleEditRechecksItsOverrides(t *testing.T) {
 		t.Errorf("the edit with the override lifted: %v", err)
 	}
 }
+
+// A key only some transports' probes land fits only where an endpoint is on
+// such a transport (#3257): a rule on tcp-connect-time binds to a product one
+// of whose components answers tcp, and to that component, never to a product
+// or a component that answers only snmp.
+func TestAProbeKeyFitsOnlyWhereItsTransportProbes(t *testing.T) {
+	t.Parallel()
+	r := newEventBindRig(t)
+	mustExec(t, r.f.conn, `insert into endpoint (name, transport, component, params) select 'tcp', 'tcp', id, '{}'::jsonb from component where name = 'a-1'`)
+	mustExec(t, r.f.conn, `insert into endpoint (name, transport, component, params) select 'snmp', 'snmp', id, '{}'::jsonb from component where name = 'b-1'`)
+	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "slow-connect", SampleKey: "tcp-connect-time",
+		Fire: criteria("gt", 1), FireEventType: "rule-fired"}, r.f.all); err != nil {
+		t.Fatal(err)
+	}
+	for what, spec := range map[string]storage.EventRuleBindingSpec{"product b": {Product: r.b.Name}, "component b-1": {Component: "b-1"}, "component a-2": {Component: "a-2"}} {
+		_, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", "slow-connect", spec, r.f.all, r.f.all)
+		if !errors.Is(err, storage.ErrEventRuleBindingUnfit) || !strings.Contains(err.Error(), `"tcp-connect-time"`) {
+			t.Errorf("binding to %s, no tcp endpoint: %v, want ErrEventRuleBindingUnfit naming tcp-connect-time", what, err)
+		}
+	}
+	r.bind("slow-connect", storage.EventRuleBindingSpec{Product: r.a.Name})
+	r.bind("slow-connect", storage.EventRuleBindingSpec{Component: "a-1"})
+}
