@@ -98,8 +98,9 @@ marked as from the rule or from a binding: `/products/{namespace}/{id}/calc-rule
   reads members' keys needs the standard (or the system, or its standard) to declare slots, else a 422.
 - **Binding computes at once, unbinding clears.** Binding marks the bound owners, so the rule computes
   over the values already stored; unbinding drops the rule's state and pending work on the owners no
-  other binding reaches. A rule edit that would leave a binding's overriding reduce failing to compile is
-  refused, naming the binding.
+  other binding reaches. A rule edit is held to every binding as a bind is: changed inputs a binding's
+  point does not report, or an overriding reduce that would no longer compile, refuse the edit, naming
+  the binding when you can read the component or system it is on, and no binding otherwise.
 - **Permissions.** Binding takes `rule:read` plus the point's own write permission: `product:update`,
   `component:update` scoped to the component, `standard:update`, `system:update` scoped to the system. A
   product or standard binding takes an all-scope grant. An overriding reduce on a system binding reads

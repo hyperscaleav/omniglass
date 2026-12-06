@@ -494,7 +494,11 @@ func TestCalcRuleCycle(t *testing.T) {
 		t.Fatalf("enabling the closing rule: %v, want a cycle refusal", err)
 	}
 	// Repointing doubled away from avg-temp opens the loop, and closing may
-	// then be enabled.
+	// then be enabled. The products it is bound to report the new input, as
+	// an inputs edit must fit every binding (#3329).
+	mustExec(t, r.conn, `insert into product_metric (product_id, metric_type_id)
+		select p.id, m.id from product p, metric_type m where m.name = 'room-temperature'
+		on conflict do nothing`)
 	inputs := []rules.CalcInput{{Alias: "a", Key: "room-temperature"}}
 	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "doubled", storage.CalcRulePatch{Inputs: &inputs}, r.all); err != nil {
 		t.Fatal(err)

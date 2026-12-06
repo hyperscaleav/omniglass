@@ -903,12 +903,13 @@ func (p *PG) DeleteSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 	return err
 }
 
-// checkSystemRuleBindings holds every binding of r to r as an edit leaves
+// refitSystemRuleBindings holds every binding of r to r as an edit leaves
 // it: the criteria in force at each binding (its overrides over r's) must
 // fit its standard, so a rule edit never leaves a system evaluating criteria
-// that no longer compile there. A refusal names the binding
-// (ErrSystemEventRuleInvalid).
-func checkSystemRuleBindings(ctx context.Context, tx pgx.Tx, r SystemEventRule) error {
+// that no longer compile there. A refusal is a *RuleBindingsUnfitError naming
+// every such binding (ErrSystemEventRuleInvalid), which the API redacts to
+// what the caller may read (#3329); the component tiers refit the same way.
+func refitSystemRuleBindings(ctx context.Context, tx pgx.Tx, r SystemEventRule) error {
 	rows, err := tx.Query(ctx, systemBindingSelect+` where b.rule_id = $1::uuid order by b.id`, r.ID)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s bindings: %w", r.Name, err)
@@ -917,10 +918,11 @@ func checkSystemRuleBindings(ctx context.Context, tx pgx.Tx, r SystemEventRule) 
 	if err != nil {
 		return fmt.Errorf("storage: rule %s bindings: %w", r.Name, err)
 	}
+	u := unfitBindings{sentinel: ErrSystemEventRuleInvalid}
 	for _, b := range bs {
-		std, binding := b.StandardID, "standard "+b.Standard
+		std, binding, ownerKind := b.StandardID, "standard "+b.Standard, ""
 		if b.Point == bindSystem {
-			binding = "system " + b.System
+			binding, ownerKind = "system "+b.System, "system"
 			if err := tx.QueryRow(ctx, `select coalesce(standard_id::text, '') from system where id = $1::uuid`, b.SystemID).Scan(&std); err != nil {
 				return fmt.Errorf("storage: standard of system %s: %w", b.System, err)
 			}
@@ -932,24 +934,26 @@ func checkSystemRuleBindings(ctx context.Context, tx pgx.Tx, r SystemEventRule) 
 		clear := overrideValue(r.ClearCriteria, b.Overrides.ClearCriteria)
 		named, err := rules.SlotsNamed(fire, clear)
 		if err != nil {
-			return invalidSystemRule("its binding to %s no longer fits the rule: %v; change or lift it first", binding, err)
+			u.add(binding, ownerKind, b.SystemID, err)
+			continue
 		}
 		declared, err := standardSlots(ctx, tx, std)
 		if err != nil {
 			return err
 		}
 		if m := missingSlot(named, declared); m != "" {
-			return invalidSystemRule("its binding to %s no longer fits the rule: the standard there does not declare slot %q; change or lift the binding first", binding, m)
+			u.add(binding, ownerKind, b.SystemID, fmt.Errorf("the standard there does not declare slot %q", m))
+			continue
 		}
 		spec, err := catalogEnvSpec(ctx, tx, declared)
 		if err != nil {
 			return err
 		}
 		if _, err := rules.CompileStandard(spec, fire, clear); err != nil {
-			return invalidSystemRule("its binding to %s no longer fits the rule: %v; change or lift it first", binding, err)
+			u.add(binding, ownerKind, b.SystemID, err)
 		}
 	}
-	return nil
+	return u.err()
 }
 
 // --- effective reads ---------------------------------------------------------

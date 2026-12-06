@@ -693,14 +693,15 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 	if err := prepareEventRule(ctx, tx, &r, check); err != nil {
 		return nil, err
 	}
-	// What the rule judges moved: its bindings' override criteria are held
-	// to it too (#3252), and the variables it reads to the catalog and the
+	// What the rule judges moved: its bindings are refit to it (#3252,
+	// #3329: each point to a changed key, each override's criteria to the
+	// criteria), and the variables it reads held to the catalog and the
 	// caller's read of them (#3255) when the criteria changed.
+	if err := refitEventRuleBindings(ctx, tx, r, check.key, check.criteria); err != nil {
+		return nil, err
+	}
 	var vars []string
 	if check.criteria {
-		if err := checkOverridesOn(ctx, tx, r); err != nil {
-			return nil, err
-		}
 		varRead := patch.VariableRead
 		if sameRuleJSON(r.FireCriteria, old.FireCriteria) && sameRuleJSON(r.ClearCriteria, old.ClearCriteria) {
 			varRead = scope.Set{All: true}

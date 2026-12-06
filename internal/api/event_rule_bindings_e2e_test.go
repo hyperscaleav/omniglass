@@ -182,12 +182,13 @@ func TestEventRuleBindingAPI(t *testing.T) {
 	c.do(ownerTok, http.MethodPatch, "/event-rules/builtin/reachability-lost/bindings/transport:tcp", map[string]any{"enabled": false}, http.StatusOK)
 	c.do(ownerTok, http.MethodPatch, "/event-rules/builtin/reachability-lost", map[string]any{"label": "x"}, http.StatusConflict)
 
-	// A rule edit that its bindings' override criteria would no longer
-	// compile under is refused, naming the binding.
+	// A rule edit its bindings would no longer fit is refused, naming the
+	// first: the component's point reports no room-temperature (#3329), and
+	// the product's override criteria would no longer compile under it.
 	c.do(ownerTok, http.MethodPatch, bindings+"/product:generic-device", map[string]any{"fire_criteria": map[string]any{"expr": `value == "gone"`}}, http.StatusOK)
 	if body := c.do(ownerTok, http.MethodPatch, "/event-rules/local/bind-me", map[string]any{"sample_key": "room-temperature",
-		"fire_criteria": map[string]any{"expr": "value > 30.0"}}, http.StatusUnprocessableEntity); !strings.Contains(string(body), "generic-device") {
-		t.Errorf("a rule edit an override no longer fits: %s, want the binding named", body)
+		"fire_criteria": map[string]any{"expr": "value > 30.0"}}, http.StatusUnprocessableEntity); !strings.Contains(string(body), "component bind-site-a-c") {
+		t.Errorf("a rule edit its bindings no longer fit: %s, want the binding named", body)
 	}
 	c.do(ownerTok, http.MethodPatch, bindings+"/product:generic-device", map[string]any{"fire_criteria": map[string]any{}}, http.StatusOK)
 

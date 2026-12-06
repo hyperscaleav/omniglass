@@ -798,27 +798,59 @@ func (p *PG) DeleteCalcRuleBinding(ctx context.Context, actorID, kind, rule, bin
 	return tx.Commit(ctx)
 }
 
-// checkCalcOverridesOn holds every binding of r overriding its reduce to r
-// as an edit leaves it: the overriding reduce must compile on r's inputs and
-// output, so a rule edit never leaves an owner computing a reduce that no
-// longer compiles there. A refusal names the binding (ErrCalcRuleInvalid).
-func checkCalcOverridesOn(ctx context.Context, tx pgx.Tx, r CalcRule) error {
+// refitCalcRuleBindings holds every binding of r to r as an edit leaves it,
+// by the fit a bind takes (#3329), as the event tiers refit theirs: on
+// changed inputs (inputs), each binding's point must fit them (fitCalcRule);
+// on a changed shape (inputs, reduce or output), each overriding reduce must
+// compile on r's inputs and output. So an edit never leaves an owner a rule no
+// longer fits, or computing a reduce that no longer compiles. A refusal is a
+// *RuleBindingsUnfitError naming every such binding (ErrCalcRuleInvalid),
+// which the API redacts to what the caller may read.
+func refitCalcRuleBindings(ctx context.Context, tx pgx.Tx, r CalcRule, inputs, shape bool) error {
+	if !inputs && !shape {
+		return nil
+	}
 	t := calcTierOf(r.OwnerKind)
-	rows, err := tx.Query(ctx, t.bindingSelect()+` where b.rule_id = $1::uuid and b.reduce is not null order by b.id`, r.ID)
+	rows, err := tx.Query(ctx, t.bindingSelect()+` where b.rule_id = $1::uuid order by b.id`, r.ID)
 	if err != nil {
-		return fmt.Errorf("storage: calc rule %s overrides: %w", r.Name, err)
+		return fmt.Errorf("storage: calc rule %s bindings: %w", r.Name, err)
 	}
 	bs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (CalcRuleBinding, error) { return scanCalcBinding(row) })
 	if err != nil {
-		return fmt.Errorf("storage: calc rule %s overrides: %w", r.Name, err)
+		return fmt.Errorf("storage: calc rule %s bindings: %w", r.Name, err)
 	}
+	u := unfitBindings{sentinel: ErrCalcRuleInvalid}
 	for _, b := range bs {
+		pt := calcPoint{kind: b.Point, display: b.Point + " " + b.PointName}
+		ownerKind, ownerID := "", ""
+		if b.narrow() {
+			pt.narrowID, ownerKind, ownerID = b.PointID, string(t.ownerTable), b.PointID
+			var broad *string
+			if err := tx.QueryRow(ctx, `select `+t.broadCol+`::text from `+string(t.ownerTable)+` where id = $1::uuid`, b.PointID).Scan(&broad); err != nil {
+				return fmt.Errorf("storage: the broad point of %s: %w", pt.display, err)
+			}
+			if broad != nil {
+				pt.ownerBroadID = *broad
+			}
+		} else {
+			pt.broadID = b.PointID
+		}
+		if inputs {
+			if err := fitCalcRule(ctx, tx, r, pt); errors.Is(err, ErrCalcRuleBindingUnfit) {
+				u.add(pt.display, ownerKind, ownerID, err, ErrCalcRuleBindingUnfit)
+				continue
+			} else if err != nil {
+				return err
+			}
+		}
+		if b.Overrides.Reduce == nil {
+			continue
+		}
 		if _, err := rules.CompileCalc(r.OwnerKind, typedInputs(r), *b.Overrides.Reduce, r.outputType); err != nil {
-			return fmt.Errorf("%w: the reduce its binding to %s %s overrides no longer compiles against the rule: %v; change or lift the override first",
-				ErrCalcRuleInvalid, b.Point, b.PointName, err)
+			u.add(pt.display, ownerKind, ownerID, fmt.Errorf("the reduce it overrides no longer compiles against the rule: %w", err))
 		}
 	}
-	return nil
+	return u.err()
 }
 
 // --- effective reads ---------------------------------------------------------

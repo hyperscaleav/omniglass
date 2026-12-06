@@ -570,6 +570,18 @@ func checkCalcWriters(ctx context.Context, q querier, r CalcRule, outIDs [2]any,
 
 // inputKeys are a rule's inputs' keys as rules.InputName tells them, so two
 // inputs on one key at two instances are told apart.
+// inputFit is what of a rule's inputs its fit at a point reads (fitCalcRule):
+// each input's key and whether it folds its own series, sorted. An edit
+// moving neither (a window, an instance, an alias) fits where it did.
+func inputFit(inputs []rules.CalcInput) []string {
+	out := make([]string, len(inputs))
+	for i, in := range inputs {
+		out[i] = fmt.Sprintf("%s/%t", in.Key, in.Fold != "")
+	}
+	slices.Sort(out)
+	return out
+}
+
 func inputKeys(inputs []rules.CalcInput) []string {
 	out := make([]string, len(inputs))
 	for i, in := range inputs {
@@ -796,9 +808,9 @@ func sameAuthoredCalc(a, b CalcRule) bool {
 
 // UpdateCalcRule patches an operator rule of a tier, bumping its version,
 // audited; it needs an all-scope update grant. A patch that changes nothing
-// writes nothing. Every binding overriding the reduce is held to the rule as
-// the patch leaves it (checkCalcOverridesOn), so an edit never leaves an owner
-// computing a reduce that no longer compiles.
+// writes nothing. Every binding is refit to the rule as the patch leaves it
+// (refitCalcRuleBindings), so an edit never leaves an owner the rule no longer
+// fits, or computing a reduce that no longer compiles.
 func (p *PG) UpdateCalcRule(ctx context.Context, actorID, kind, ref string, patch CalcRulePatch, action scope.Set) (*CalcRule, error) {
 	if !action.All {
 		return nil, ErrCalcRuleForbidden
@@ -864,10 +876,8 @@ func (p *PG) UpdateCalcRule(ctx context.Context, actorID, kind, ref string, patc
 			return nil, err
 		}
 	}
-	if shapeChanged {
-		if err := checkCalcOverridesOn(ctx, tx, r); err != nil {
-			return nil, err
-		}
+	if err := refitCalcRuleBindings(ctx, tx, r, !slices.Equal(inputFit(r.Inputs), inputFit(old.Inputs)), shapeChanged); err != nil {
+		return nil, err
 	}
 	reduce, err := calcArgs(r)
 	if err != nil {

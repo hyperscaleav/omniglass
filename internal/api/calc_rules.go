@@ -248,7 +248,7 @@ func (c calcCatalog) register(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodPatch,
 		Path:        c.path + "/{namespace}/{name}",
 		Summary:     "Update a " + c.noun,
-		Description: "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one " + c.owner + " (a 422 naming that rule). A changed rule must still fit every binding overriding its reduce: an edit that would leave an override failing to compile is a 422 naming the binding. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every " + c.owner + " its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+		Description: "Patches a rule (an absent field is unchanged), bumping its version; a patch that changes nothing writes nothing. What changed is checked as on create: changed inputs, reduce or output recompile, a changed output must be one no collection writes, and an enabled rule may not close a cycle, nor share its output key with another enabled rule where their bindings could meet on one " + c.owner + " (a 422 naming that rule). A changed rule must still fit every binding: changed inputs a binding's point does not report, or an override whose reduce no longer compiles, is a 422 naming the binding when the caller reads the " + c.owner + " it is on, and no binding otherwise. Enabling a disabled rule recompiles it and checks both, so a rule carrying calc_error cannot be enabled (422). Every " + c.owner + " its bindings reach computes again at the new version. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateCalcRuleInput) (*calcRuleOutput, error) {
 		b := in.Body
 		patch := storage.CalcRulePatch{Label: b.Label, Description: b.Description, OutputKey: b.OutputKey, Enabled: b.Enabled,
@@ -262,6 +262,9 @@ func (c calcCatalog) register(api huma.API, a *authenticator, gw storage.Gateway
 		}
 		r, err := gw.UpdateCalcRule(ctx, actorID(ctx), c.kind, in.Name, patch, a.scopeFor(ctx, "rule", "update"))
 		if err != nil {
+			if e := a.unfitBindings(ctx, gw, err); e != nil {
+				return nil, e
+			}
 			return nil, mapCalcRuleErr(err)
 		}
 		return &calcRuleOutput{Body: toCalcRuleBody(r)}, nil

@@ -431,7 +431,7 @@ func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spe
 		return nil, err
 	}
 	if compile {
-		if err := checkSystemRuleBindings(ctx, tx, r); err != nil {
+		if err := refitSystemRuleBindings(ctx, tx, r); err != nil {
 			return nil, err
 		}
 	}

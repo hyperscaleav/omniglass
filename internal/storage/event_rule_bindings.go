@@ -225,25 +225,43 @@ func resolvePoint(ctx context.Context, tx pgx.Tx, r EventRule, spec EventRuleBin
 		if !ok {
 			return resolvedPoint{}, invalidBinding("transport %q is not one this server speaks", spec.Transport)
 		}
-		if fit && !slices.Contains(tr.ProbeKeys, r.SampleKey) {
-			return resolvedPoint{}, fmt.Errorf("%w: the %s probe does not report %q; bind the rule to the transports or products that do",
-				ErrEventRuleBindingUnfit, spec.Transport, r.SampleKey)
+		pt := resolvedPoint{kind: bindTransport, transport: tr.Name, display: "transport " + spec.Transport}
+		if fit {
+			if err := eventPointFits(ctx, tx, pt, r.SampleKey); err != nil {
+				return resolvedPoint{}, err
+			}
 		}
-		return resolvedPoint{kind: bindTransport, transport: spec.Transport, display: "transport " + spec.Transport}, nil
+		return pt, nil
 	}
 	pt, err := resolveComponentPoint(ctx, tx, spec.Product, spec.Component, read, action, eventBindingErrs)
 	if err != nil || !fit {
 		return pt, err
 	}
-	ok, err := pointReports(ctx, tx, pt, r.SampleKey)
+	return pt, eventPointFits(ctx, tx, pt, r.SampleKey)
+}
+
+// eventPointFits is the fit a component event rule binds by: a transport
+// must probe the rule's key, a product or component report it
+// (pointReports). A refusal is ErrEventRuleBindingUnfit naming the key; a
+// bind and a rule edit (refitEventRuleBindings) hold a point to the same.
+func eventPointFits(ctx context.Context, q querier, pt resolvedPoint, key string) error {
+	if pt.kind == bindTransport {
+		tr, ok := transport.ByName(pt.transport)
+		if !ok || !slices.Contains(tr.ProbeKeys, key) {
+			return fmt.Errorf("%w: the %s probe does not report %q; bind the rule to the transports or products that do",
+				ErrEventRuleBindingUnfit, pt.transport, key)
+		}
+		return nil
+	}
+	ok, err := pointReports(ctx, q, pt, key)
 	if err != nil {
-		return pt, err
+		return err
 	}
 	if !ok {
-		return pt, fmt.Errorf("%w: %s does not report %q (no contract declares it and no driver of it emits it)",
-			ErrEventRuleBindingUnfit, pt.display, r.SampleKey)
+		return fmt.Errorf("%w: %s does not report %q (no contract declares it and no driver of it emits it)",
+			ErrEventRuleBindingUnfit, pt.display, key)
 	}
-	return pt, nil
+	return nil
 }
 
 // prepareOverrides validates a binding's overrides against its rule: each
@@ -300,29 +318,61 @@ func prepareOverrides(ctx context.Context, q querier, r EventRule, ov *EventRule
 	return nil
 }
 
-// checkOverridesOn holds every binding of r whose override carries criteria
-// to r as an edit leaves it: the override's criteria (the rule's for a side
-// it leaves) must compile on r's key and lane and agree with its sample
-// window, so a rule edit never leaves a component judging criteria that no
-// longer compile. A refusal names the binding (ErrEventRuleInvalid).
-func checkOverridesOn(ctx context.Context, tx pgx.Tx, r EventRule) error {
-	rows, err := tx.Query(ctx, bindingSelect+` where b.rule_id = $1::uuid and (b.fire_criteria is not null or b.clear_criteria is not null)
-		order by b.id`, r.ID)
+// refitEventRuleBindings holds every binding of r to r as an edit leaves it,
+// by the fit a bind takes (#3329): on a changed key (key), each binding's
+// point must report it (eventPointFits); on changed criteria (criteria),
+// each binding's override carrying criteria must compile on r's key and lane
+// beside them and agree with its sample window (prepareOverrides). So an edit
+// never leaves a binding where its rule no longer fits, at any tier (the
+// system tier refits the same way, refitSystemRuleBindings). A refusal is a
+// *RuleBindingsUnfitError naming every such binding (ErrEventRuleInvalid),
+// which the API redacts to what the caller may read.
+func refitEventRuleBindings(ctx context.Context, tx pgx.Tx, r EventRule, key, criteria bool) error {
+	if !key && !criteria {
+		return nil
+	}
+	rows, err := tx.Query(ctx, bindingSelect+` where b.rule_id = $1::uuid order by b.id`, r.ID)
 	if err != nil {
-		return fmt.Errorf("storage: rule %s overrides: %w", r.Name, err)
+		return fmt.Errorf("storage: rule %s bindings: %w", r.Name, err)
 	}
 	bs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (EventRuleBinding, error) { return scanBinding(row) })
 	if err != nil {
-		return fmt.Errorf("storage: rule %s overrides: %w", r.Name, err)
+		return fmt.Errorf("storage: rule %s bindings: %w", r.Name, err)
 	}
+	u := unfitBindings{sentinel: ErrEventRuleInvalid}
 	for _, b := range bs {
+		pt := resolvedPoint{kind: b.Point, productID: b.ProductID, componentID: b.ComponentID, transport: b.Transport,
+			display: b.Point + " " + b.Product + b.Component + b.Transport}
+		ownerKind := ""
+		if b.Point == bindComponent {
+			ownerKind = "component"
+			var product *string
+			if err := tx.QueryRow(ctx, `select product_id::text from component where id = $1::uuid`, b.ComponentID).Scan(&product); err != nil {
+				return fmt.Errorf("storage: product of component %s: %w", b.Component, err)
+			}
+			if product != nil {
+				pt.productID = *product
+			}
+		}
+		if key {
+			if err := eventPointFits(ctx, tx, pt, r.SampleKey); errors.Is(err, ErrEventRuleBindingUnfit) {
+				u.add(pt.display, ownerKind, b.ComponentID, err, ErrEventRuleBindingUnfit)
+				continue
+			} else if err != nil {
+				return err
+			}
+		}
+		if b.Overrides.Fire == nil && b.Overrides.Clear == nil {
+			continue
+		}
 		ov := EventRuleOverrides{Fire: b.Overrides.Fire, Clear: b.Overrides.Clear}
-		if err := prepareOverrides(ctx, tx, r, &ov); err != nil {
-			return invalidRule("the override on its binding to %s %s%s%s no longer fits the rule: %v; change or lift it first",
-				b.Point, b.Product, b.Component, b.Transport, err)
+		if err := prepareOverrides(ctx, tx, r, &ov); errors.Is(err, ErrEventRuleBindingInvalid) {
+			u.add(pt.display, ownerKind, b.ComponentID, err, ErrEventRuleBindingInvalid)
+		} else if err != nil {
+			return err
 		}
 	}
-	return nil
+	return u.err()
 }
 
 func overrideArgs(ov EventRuleOverrides) ([]any, error) {
