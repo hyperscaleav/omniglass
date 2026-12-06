@@ -401,14 +401,48 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 	var all []computed
 	var ids []string
 	work := 0
+	plans := map[string]calcPlan{r.Reduce.Expr: plan}
+	skipped := 0
 	for i, o := range owners {
-		if i >= calcPreviewOwnerCap {
+		if i-skipped >= calcPreviewOwnerCap {
 			pv.Truncated = true
 			break
 		}
 		if p.calcHook != nil {
 			if err := p.calcHook("preview"); err != nil {
 				return nil, err
+			}
+		}
+		// A saved rule computes on each owner as its bindings there make it
+		// (#3333): the reduce the most specific override sets, unless the
+		// draft gives one, and not at all where they switch it off.
+		er, plan := r, plan
+		if r.ID != "" {
+			levels, err := calcLevelsOn(ctx, tx, r, o.owner.id)
+			if err != nil {
+				return nil, err
+			}
+			e, on := effectiveCalc(r, levels)
+			if !on && slices.ContainsFunc(levels, func(l *calcBindingRow) bool { return l != nil }) {
+				pv.OwnersTotal--
+				skipped++
+				continue
+			}
+			if !spec.ReduceGiven && e.Reduce.Expr != r.Reduce.Expr {
+				er.Reduce = e.Reduce
+				var ok bool
+				if plan, ok = plans[er.Reduce.Expr]; !ok {
+					var fault string
+					if plan, fault, err = p.calcPlan(ctx, tx, er); err != nil {
+						return nil, err
+					}
+					if fault != "" {
+						all = append(all, computed{row: CalcPreviewOwner{OwnerKind: o.owner.kind, OwnerID: o.owner.id, OwnerName: o.name, Missing: []string{},
+							Error: "the reduce its binding here sets does not compile: " + fault}})
+						continue
+					}
+					plans[er.Reduce.Expr] = plan
+				}
 			}
 		}
 		members, hidden := 1, 0
@@ -457,7 +491,7 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 			break
 		}
 		work += cost
-		res, err := p.reduceWith(ctx, tx, r, o.owner, plan)
+		res, err := p.reduceWith(ctx, tx, er, o.owner, plan)
 		if err != nil {
 			return nil, err
 		}

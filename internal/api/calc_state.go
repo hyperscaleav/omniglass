@@ -197,7 +197,7 @@ func (c calcCatalog) registerState(api huma.API, a *authenticator, gw storage.Ga
 		if len(spec.Inputs) == 0 || spec.Reduce.Expr == "" || spec.OutputKey == "" {
 			return nil, huma.Error422UnprocessableEntity("a new rule's preview needs inputs, a reduce and an output_key")
 		}
-		spec.VariableRead = a.scopeFor(ctx, "variable", "read")
+		spec.VariableRead, spec.ReduceGiven = a.scopeFor(ctx, "variable", "read"), cand.Reduce != nil
 		pv, err := gw.PreviewCalcRule(ctx, spec, a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"))
 		if err != nil {
 			return nil, mapCalcRuleErr(err)

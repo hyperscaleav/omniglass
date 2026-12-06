@@ -101,6 +101,11 @@ type CalcRuleSpec struct {
 	// Point is, on a preview, the binding point to compute over (empty: the
 	// saved rule's bindings, else every owner in scope); never stored.
 	Point CalcRulePoint
+	// ReduceGiven is, on a preview of a saved rule, whether the draft gave
+	// the reduce: it then stands in for every owner's binding override;
+	// otherwise each owner computes by the reduce its bindings put in force
+	// (#3333). Never stored.
+	ReduceGiven bool
 }
 
 // CalcRulePatch carries an update; nil is unchanged. The owner kind is fixed

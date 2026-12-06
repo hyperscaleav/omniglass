@@ -944,14 +944,20 @@ func (p *PG) PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePre
 		return nil, err
 	}
 	set := &SystemEventRulePreviewSet{Rule: r.Name, Owners: []SystemEventRulePreview{}, OwnersTotal: len(systems), OwnerCap: rulePreviewOwnerCap}
+	skipped := 0
 	for i, sys := range systems {
-		if i >= rulePreviewOwnerCap {
+		if i-skipped >= rulePreviewOwnerCap {
 			set.Truncated = true
 			break
 		}
 		pv, err := p.previewOnSystem(ctx, r, sys.id, sys.name, sys.standardID, spec, compRead, varRead)
 		if err != nil {
 			return nil, err
+		}
+		if pv == nil {
+			skipped++
+			set.OwnersTotal--
+			continue
 		}
 		set.Owners = append(set.Owners, *pv)
 		set.OwnersJudged++
@@ -1016,8 +1022,14 @@ func (p *PG) previewOnSystem(ctx context.Context, r *SystemEventRule, sysID, sys
 		if err != nil {
 			return nil, err
 		}
-		e, _ = effectiveSystemRule(*r, levelsOf(reaching[r.ID]))
+		var on bool
+		e, on = effectiveSystemRule(*r, levelsOf(reaching[r.ID]))
 		pv.Bound = len(reaching[r.ID]) > 0
+		if pv.Bound && !on && r.Enabled {
+			// Its bindings switch the rule off here: not evaluated, as on
+			// every rule kind's preview (#3333).
+			return nil, nil
+		}
 	}
 	fire, clear := e.FireCriteria, e.ClearCriteria
 	if draft.FireCriteria != nil {

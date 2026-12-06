@@ -164,8 +164,15 @@ func TestEveryRuleKindPreviewsAtAPointOrItsBindings(t *testing.T) {
 		}
 		return a
 	}
+	bindingAt := map[string]string{}
 	for _, k := range kinds {
-		c.do(owner, http.MethodPost, k.route+"/local/"+k.rule+"/bindings", map[string]any{k.narrow: k.bound}, http.StatusCreated)
+		var made struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(c.do(owner, http.MethodPost, k.route+"/local/"+k.rule+"/bindings", map[string]any{k.narrow: k.bound}, http.StatusCreated), &made); err != nil || made.ID == "" {
+			t.Fatalf("%s: binding create answered no id (%v)", k.route, err)
+		}
+		bindingAt[k.route] = made.ID
 		got := ask(k.route, map[string]any{"name": k.rule})
 		if got.Rule != k.rule || len(got.Owners) != 1 || got.Owners[0].Owner != k.bound || got.Owners[0].OwnerID == "" {
 			t.Errorf("%s: by its bindings the preview reads %+v, want %s alone", k.route, got, k.bound)
@@ -175,6 +182,52 @@ func TestEveryRuleKindPreviewsAtAPointOrItsBindings(t *testing.T) {
 			t.Errorf("%s: at %s the preview reads %+v", k.route, k.other, got)
 		}
 	}
+	// Each owner reads the rule as its bindings make it (#3333): an owner a
+	// binding switches the rule off on is not evaluated, at every kind.
+	for _, k := range kinds {
+		c.do(owner, http.MethodPost, k.route+"/local/"+k.rule+"/bindings", map[string]any{k.narrow: k.other, "enabled": false}, http.StatusCreated)
+		if got := ask(k.route, map[string]any{"name": k.rule, k.narrow: k.other}); len(got.Owners) != 0 || *got.OwnersTotal != 0 {
+			t.Errorf("%s: where a binding switches it off the preview reads %+v, want nothing evaluated", k.route, got)
+		}
+	}
+	// A binding's overriding criteria or reduce is the one in force there,
+	// unless the body gives its own.
+	c.do(owner, http.MethodPatch, "/event-rules/local/pp-ce/bindings/"+bindingAt["/event-rules"], map[string]any{"fire_criteria": map[string]any{"expr": "value > 50"}}, http.StatusOK)
+	c.do(owner, http.MethodPatch, "/calc-rules/local/pp-cc/bindings/"+bindingAt["/calc-rules"], map[string]any{"reduce": map[string]any{"expr": "max(t) + 1"}}, http.StatusOK)
+	var ev struct {
+		Owners []struct {
+			Owner   string            `json:"owner"`
+			InForce []json.RawMessage `json:"in_force"`
+		} `json:"owners"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "pp-ce"}, http.StatusOK), &ev); err != nil {
+		t.Fatal(err)
+	}
+	if len(ev.Owners) != 1 || len(ev.Owners[0].InForce) != 0 {
+		t.Errorf("under its binding's value > 50, 40 holds nothing in force; the preview reads %+v", ev.Owners)
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "pp-ce", "fire_criteria": map[string]any{"expr": "value > 30"}}, http.StatusOK), &ev); err != nil {
+		t.Fatal(err)
+	}
+	if len(ev.Owners) != 1 || len(ev.Owners[0].InForce) != 1 {
+		t.Errorf("the body's value > 30 stands in for the binding's; the preview reads %+v", ev.Owners)
+	}
+	var cc struct {
+		Owners []struct {
+			Owner string          `json:"owner"`
+			Value json.RawMessage `json:"value"`
+		} `json:"owners"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/calc-rules:preview", map[string]any{"name": "pp-cc"}, http.StatusOK), &cc); err != nil {
+		t.Fatal(err)
+	}
+	if len(cc.Owners) != 1 || string(cc.Owners[0].Value) != "41" {
+		t.Errorf("under its binding's max(t) + 1 the calc preview reads %+v, want 41", cc.Owners)
+	}
+	// An event rule also binds at a transport, and previews there.
+	c.do(owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "pp-ce", "transport": "icmp"}, http.StatusOK)
+	c.do(owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "pp-ce", "transport": "no-such-transport"}, http.StatusUnprocessableEntity)
+
 	// The component event preview no longer takes a selector of types and
 	// components: its body names a point, as every kind's does.
 	c.do(owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "pp-ce", "selector": map[string]any{"components": []string{"pp-c2"}}},

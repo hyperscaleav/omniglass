@@ -211,14 +211,18 @@ sits.
   the generic pair; a pair the catalog already models (`call-started` / `call-ended`) says what
   happened instead.
 - **Preview at**: where the preview evaluates the draft, a **product** (every component built from it) or
-  one **component**, the same points a rule binds at. Left empty, a saved rule previews where it is
+  one **component**. A rule also binds at a **transport**, and the preview route takes that point too
+  (`transport` on `POST /event-rules:preview`: the series of the endpoints on it). On each component a
+  saved rule reads as its bindings there make it: a binding's overriding criteria are the ones in
+  force unless the draft changes them, and a component a binding switches the rule off on is not
+  evaluated. Left empty, a saved rule previews where it is
   bound and a new one on every component you can read. Components are found by typing, and each
   option shows where the component sits (its location and system), since a fleet repeats labels:
   forty panels can all be `Display 1`. It is not saved: a rule applies where it is
   [bound](#bind-a-rule).
 - **Instance**: shown when the preview is at one component that has several values of the key
   it reads (an outlet, a port: one row of a table its endpoint reads), listing them with the missing
-  ones marked. **Every instance** judges each one on its own; naming one stores the criteria wrapped
+  ones marked. **Every instance** evaluates each one on its own; naming one stores the criteria wrapped
   in it, `instance == "3" && (value == "off")`, the shape the outlet migration wrote for the rules
   that named `outlet-3-state`, and such a rule opens back into the instance and the comparison inside.
 - **Message**, **Description**, **Enabled**.

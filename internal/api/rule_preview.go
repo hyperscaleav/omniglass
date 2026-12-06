@@ -12,11 +12,15 @@ import (
 
 // One preview for every rule kind (#3329): POST /<catalog>:preview takes a
 // rule (a saved one by name, edited by any fields the body gives, or a new
-// one the body spells) and where to judge it: at the point given (a product
-// or a component for a component rule, a standard or a system for a system
-// rule), else where the saved rule's bindings reach, else on every owner of
-// the kind. It answers one owner row per component or system judged, by the
-// owner's name and uuid, under one envelope: how many owners were judged of
+// one the body spells) and where to evaluate it: at the point given (a
+// product, a component or a transport for a component event rule, a product
+// or a component for a component calc rule, a standard or a system for a
+// system rule), else where the saved rule's bindings reach, else on every
+// owner of the kind. On each owner a saved rule reads as its bindings there
+// make it, field by field, the body's fields standing in for those it gives,
+// and an owner its bindings switch the rule off on is not evaluated. It
+// answers one owner row per component or system evaluated, by the
+// owner's name and uuid, under one envelope: how many owners were evaluated of
 // how many, the cap and whether it bit. A row's other fields are what the
 // kind's evaluation says: an event rule's edges and firings, a calc rule's
 // value.
@@ -37,11 +41,10 @@ type previewEventRuleInput struct {
 		Name          string         `json:"name,omitempty" required:"false" doc:"A saved rule to preview, by name or uuid: evaluated where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule"`
 		Product       string         `json:"product,omitempty" required:"false" doc:"Evaluate it on the components of this product, by name or uuid"`
 		Component     string         `json:"component,omitempty" required:"false" doc:"Evaluate it on this component, by name"`
+		Transport     string         `json:"transport,omitempty" required:"false" doc:"Evaluate it on the series of the endpoints on this transport, as a binding there reaches them, by name"`
 		SampleKey     string         `json:"sample_key,omitempty" required:"false" doc:"The property or metric the candidate reads; required for a new rule"`
 		FireCriteria  *criteriaInput `json:"fire_criteria,omitempty" required:"false" doc:"The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule"`
 		ClearCriteria *criteriaInput `json:"clear_criteria,omitempty" required:"false" doc:"The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria"`
-		FireSustain   string         `json:"fire_sustain,omitempty" required:"false" doc:"Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone"`
-		ClearSustain  string         `json:"clear_sustain,omitempty" required:"false" doc:"Accepted and ignored, like fire_sustain"`
 	}
 }
 
@@ -79,10 +82,11 @@ func registerEventRulePreviewRoute(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPost,
 		Path:        "/event-rules:preview",
 		Summary:     "Preview an event rule",
-		Description: "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.",
+		Description: "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *previewEventRuleInput) (*previewEventRuleOutput, error) {
 		b := in.Body
-		spec := storage.RulePreviewSpec{SampleKey: b.SampleKey, Product: b.Product, Component: b.Component, VariableRead: a.scopeFor(ctx, "variable", "read")}
+		spec := storage.RulePreviewSpec{SampleKey: b.SampleKey, Product: b.Product, Component: b.Component, Transport: b.Transport,
+			FireGiven: b.FireCriteria != nil, ClearGiven: b.ClearCriteria != nil, VariableRead: a.scopeFor(ctx, "variable", "read")}
 		out := &previewEventRuleOutput{}
 		if b.Name != "" {
 			saved, err := gw.GetEventRule(ctx, b.Name, a.scopeFor(ctx, "component", "read"))
