@@ -368,6 +368,12 @@ terms:
     schema: CalcRuleBody
     permission: rule
     nav: /calc-rules
+  - word: system calc rule
+    plural: system calc rules
+    definition: A calc rule that derives a value on each system it is bound to, from its members' values or the system's own.
+    audience: admin
+    collection: system-calc-rules
+    permission: rule
   - word: action rule
     plural: action rules
     definition: A rule that decides when a notification about an alarm is sent, and to which targets.

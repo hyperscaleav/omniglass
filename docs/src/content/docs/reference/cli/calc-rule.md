@@ -48,7 +48,7 @@ Unbind a calc rule
 omniglass calc-rule binding delete <name> <binding>
 ```
 
-Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant. Hard delete: the row is removed.
+Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.
 
 Example:
 
@@ -80,12 +80,12 @@ Override a calc rule where it is bound
 omniglass calc-rule binding update <name> <binding> [flags]
 ```
 
-Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant.
+Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--enabled` | string | (none) | Whether the rule computes here; null inherits again |
-| `--reduce` | string | (none) | The reduce here; an empty object {} inherits again |
+| `--reduce` | string | (none) | The reduce here, {expr}; an empty object {} or null inherits again |
 
 Example:
 

@@ -1680,6 +1680,11 @@ export type CalcPreviewOutputBody = {
   truncated: boolean;
 };
 
+export type CalcReduceInput = {
+  /** An expression over the rule's inputs by alias yielding its output key's type; absent, on a patch, inherits the rule's reduce again */
+  expr?: string;
+};
+
 /**
  * What the binding names: a product (every component built from it) or a component for a component rule; a standard (every system built to it) or a system for a system rule
  */
@@ -2831,7 +2836,7 @@ export type CreateCalcRuleBindingInputBody = {
   /** A component rule: bind every component built from this product, by name or uuid; give exactly one point */
   product?: string;
   /** Override the reduce here: an expression over the rule's own inputs yielding its output's type */
-  reduce?: CalcReduceBody;
+  reduce?: CalcReduceInput;
   /** A system rule: bind every system built to this standard, by name or uuid */
   standard?: string;
   /** A system rule: bind this system, by name */
@@ -10738,8 +10743,8 @@ export type UpdateCalcRuleBindingInputBody = {
      * @nullable
      */
   enabled?: boolean | null;
-  /** The reduce here; an empty object {} inherits again */
-  reduce?: CalcReduceBody;
+  /** The reduce here, {expr}; an empty object {} or null inherits again */
+  reduce?: CalcReduceInput;
 };
 
 export type UpdateCalcRuleInputBody = {
@@ -14804,7 +14809,7 @@ export const getDeleteCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.
  * @summary Unbind a calc rule
  */
 export const deleteCalcRuleBinding = async (namespace: string,
@@ -14852,7 +14857,7 @@ export const getUpdateCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant.
+ * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.
  * @summary Override a calc rule where it is bound
  */
 export const updateCalcRuleBinding = async (namespace: string,
@@ -26656,7 +26661,7 @@ export const getDeleteSystemCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a standard binding with an all-scope grant. Hard delete: the row is removed.
+ * Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.
  * @summary Unbind a system calc rule
  */
 export const deleteSystemCalcRuleBinding = async (namespace: string,
@@ -26704,7 +26709,7 @@ export const getUpdateSystemCalcRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce on a system binding reads every member's keys, so it also takes component:read over every member of the system, else a 403. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a standard binding with an all-scope grant.
+ * Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce on a system binding reads every member's keys, so it also takes component:read over every member of the system, else a 403. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.
  * @summary Override a system calc rule where it is bound
  */
 export const updateSystemCalcRuleBinding = async (namespace: string,

@@ -230,7 +230,7 @@ func (c calcCatalog) registerBindings(api huma.API, a *authenticator, gw storage
 		Method:      http.MethodPatch,
 		Path:        c.path + "/{namespace}/{name}/bindings/{binding}",
 		Summary:     "Override a " + c.noun + " where it is bound",
-		Description: "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every " + c.owner + " the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there." + reduceRead + " An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a " + c.broad + " binding with an all-scope grant.",
+		Description: "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every " + c.owner + " the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there." + reduceRead + " An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: " + c.broad + ":update with an all-scope grant for a " + c.broad + " binding, " + c.narrow + ":update (scoped to the " + c.narrow + ") for a " + c.narrow + " binding.",
 	}, []string{c.narrow, "update"}, []string{c.broad, "update"}), func(ctx context.Context, in *updateCalcRuleBindingInput) (*calcRuleBindingOutput, error) {
 		cur, err := gw.GetCalcRuleBinding(ctx, c.kind, in.Name, in.Binding, a.scopeFor(ctx, c.owner, "read"))
 		if err != nil {
@@ -258,7 +258,7 @@ func (c calcCatalog) registerBindings(api huma.API, a *authenticator, gw storage
 		Path:          c.path + "/{namespace}/{name}/bindings/{binding}",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Unbind a " + c.noun,
-		Description:   "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a " + c.owner + " still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a " + c.broad + " binding with an all-scope grant.",
+		Description:   "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a " + c.owner + " still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: " + c.broad + ":update with an all-scope grant for a " + c.broad + " binding, " + c.narrow + ":update (scoped to the " + c.narrow + ") for a " + c.narrow + " binding.",
 	}), []string{c.narrow, "update"}, []string{c.broad, "update"}), func(ctx context.Context, in *calcRuleBindingPathInput) (*struct{}, error) {
 		cur, err := gw.GetCalcRuleBinding(ctx, c.kind, in.Name, in.Binding, a.scopeFor(ctx, c.owner, "read"))
 		if err != nil {

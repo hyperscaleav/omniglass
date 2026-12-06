@@ -48,7 +48,7 @@ Unbind a system calc rule
 omniglass system-calc-rule binding delete <name> <binding>
 ```
 
-Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a standard binding with an all-scope grant. Hard delete: the row is removed.
+Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.
 
 Example:
 
@@ -80,12 +80,12 @@ Override a system calc rule where it is bound
 omniglass system-calc-rule binding update <name> <binding> [flags]
 ```
 
-Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce on a system binding reads every member's keys, so it also takes component:read over every member of the system, else a 403. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a standard binding with an all-scope grant.
+Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce on a system binding reads every member's keys, so it also takes component:read over every member of the system, else a 403. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--enabled` | string | (none) | Whether the rule computes here; null inherits again |
-| `--reduce` | string | (none) | The reduce here; an empty object {} inherits again |
+| `--reduce` | string | (none) | The reduce here, {expr}; an empty object {} or null inherits again |
 
 Example:
 

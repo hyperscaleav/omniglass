@@ -1416,7 +1416,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a calc rule",
-						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a component still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding. Hard delete: the row is removed.",
 						Example: "  omniglass calc-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -1460,7 +1460,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override a calc rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a product binding with an all-scope grant.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every component the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update with an all-scope grant for a product binding, component:update (scoped to the component) for a component binding.",
 						Example: "  omniglass calc-rule binding update <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -1480,7 +1480,7 @@ func generatedCommands() []*cobra.Command {
 						},
 					}
 					cmd.Flags().StringVar(&fEnabled, "enabled", "", "Whether the rule computes here; null inherits again")
-					cmd.Flags().StringVar(&fReduce, "reduce", "", "The reduce here; an empty object {} inherits again")
+					cmd.Flags().StringVar(&fReduce, "reduce", "", "The reduce here, {expr}; an empty object {} or null inherits again")
 					return cmd
 				}()
 				return cmd
@@ -10856,7 +10856,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "delete <name> <binding>",
 						Short:   "Unbind a system calc rule",
-						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission, a standard binding with an all-scope grant. Hard delete: the row is removed.",
+						Long:    "Removes a binding: the rule no longer computes where only it reached, and its state and pending work there go; a system still reached through its other point computes again under it. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding. Hard delete: the row is removed.",
 						Example: "  omniglass system-calc-rule binding delete <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10900,7 +10900,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "update <name> <binding>",
 						Short:   "Override a system calc rule where it is bound",
-						Long:    "Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for the reduce) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce on a system binding reads every member's keys, so it also takes component:read over every member of the system, else a 403. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission, a standard binding with an all-scope grant.",
+						Long:    "Patches a binding's overrides: an absent field is unchanged, null (for the reduce, null or an empty object {}) inherits the rule's value again, and a value overrides it. A reduce compiles on the rule's inputs and output (a 422 at body.reduce.expr with its line and column). Every system the binding reaches computes again on the next tick; one an override turns the rule off on drops the rule's state there. An overriding reduce on a system binding reads every member's keys, so it also takes component:read over every member of the system, else a 403. An official rule's bindings take overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: standard:update with an all-scope grant for a standard binding, system:update (scoped to the system) for a system binding.",
 						Example: "  omniglass system-calc-rule binding update <name> product:generic-device",
 						Args:    pathArgs(2),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -10920,7 +10920,7 @@ func generatedCommands() []*cobra.Command {
 						},
 					}
 					cmd.Flags().StringVar(&fEnabled, "enabled", "", "Whether the rule computes here; null inherits again")
-					cmd.Flags().StringVar(&fReduce, "reduce", "", "The reduce here; an empty object {} inherits again")
+					cmd.Flags().StringVar(&fReduce, "reduce", "", "The reduce here, {expr}; an empty object {} or null inherits again")
 					return cmd
 				}()
 				return cmd
