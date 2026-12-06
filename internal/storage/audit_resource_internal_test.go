@@ -9,6 +9,7 @@ import (
 // itself, a retired one the name its kind writes now, and the calc tiers'
 // shared old name both tiers.
 func TestCurrentAuditResources(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string][]string{
 		"component_event_rule":         {"component_event_rule"},
 		"event_rule":                   {"component_event_rule"},
