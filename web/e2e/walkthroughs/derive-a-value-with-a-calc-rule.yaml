@@ -33,7 +33,7 @@ steps:
     caption: Save it. The rule computes on the products and components it is bound to.
   - click: { role: button, name: Bind, exact: true }
     caption: The saved rule computes nothing until a binding says where. Bind it; a product covers every component built from it.
-  - type: { target: 'input[aria-label="Bind to product"]', text: Newtron Panel 7 }
+  - type: { target: 'input[aria-label="Bind to product"]', text: Newtron Panel }
     caption: Find the product.
   - press: ArrowDown
     caption: The touch panel in the meeting rooms and classrooms. Each answers TCP.
