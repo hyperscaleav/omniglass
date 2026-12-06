@@ -308,12 +308,13 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
 		OperationID:   "create-system",
+		Extensions:    mcpExposed(),
 		Method:        http.MethodPost,
 		Path:          "/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a system",
-		Description:   "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, and endpoint:create when a slot attaches), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
-	}, "system", "create"), "component", "create"), func(ctx context.Context, in *createSystemInput) (*createSystemOutput, error) {
+		Description:   "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
+	}, "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemInput) (*createSystemOutput, error) {
 		if len(in.Body.Slots) > 0 {
 			return createSystemWithSlots(ctx, a, gw, in.Body)
 		}

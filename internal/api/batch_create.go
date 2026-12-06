@@ -178,8 +178,8 @@ func registerBatchCreateRoutes(api huma.API, a *authenticator, gw storage.Gatewa
 		Summary:       "Create many systems in one write",
 		Description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. " +
 			fmt.Sprintf("A batch carries at most %d requests; more is a 413 naming the limit, so split a bigger import (by building). ", batchRowLimit) +
-			"Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches).",
-	}, "system", "create"), "component", "create"), func(ctx context.Context, in *batchCreateSystemsInput) (*batchCreateSystemsOutput, error) {
+			"Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names).",
+	}, "system", "create"), "secret", "bind"), func(ctx context.Context, in *batchCreateSystemsInput) (*batchCreateSystemsOutput, error) {
 		ctx, id, status, err := batchStart(ctx, len(in.Body.Requests), in.Body.ValidateOnly)
 		if err != nil {
 			return nil, err

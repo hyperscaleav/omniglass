@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -32,6 +34,7 @@ var instRoles = map[string][]string{
 	"annex-comp-placed":    []string{"component:create,update,read"},
 	"annex-reader":         []string{"system:create,read,update", "component:create,update,read"},
 	"annex-reader-placed":  []string{"location:read"},
+	"no-bind":              []string{"system:create,read,update", "component:create,update,read", "location:read", "endpoint:create", "secret:read"},
 }
 
 type instFixture struct {
@@ -48,7 +51,8 @@ func newInstFixture(t *testing.T) *instFixture {
 	t.Helper()
 	dsn := labSeededDSN(t)
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, dsn)
+	// A secret provider, so a test can hold a secret an attach names.
+	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatalf("open gateway: %v", err)
 	}
@@ -274,6 +278,29 @@ func TestCreateSystemWithSlotsAPI(t *testing.T) {
 	}
 	if len(got.Components) != 1 || !got.Components[0].Attached {
 		t.Fatalf("attached create = %+v, want one attached component", got)
+	}
+
+	// A caller who may read a secret but not bind it, naming it in an attach
+	// input, is refused (403) and nothing lands: the attach binds its secret
+	// under the caller's secret:bind scope, as an endpoint create does. The
+	// owner, who holds secret:bind, attaches with it.
+	if _, err := f.gw.CreateSecret(f.ctx, "", storage.SecretSpec{Name: "std-comm", SecretType: "snmp-community", OwnerKind: "platform",
+		Fields: map[string]string{"community": "public"}}, scope.Set{All: true}, true); err != nil {
+		t.Fatalf("create secret: %v", err)
+	}
+	withSecret := map[string]any{"standard_id": "mr55", "location": "hq", "system_type_id": "meeting", "outpost": "edge-1",
+		"slots": map[string]any{"main-display": map[string]any{"product": "boreal-edge-55", "attach": []map[string]string{{"host": "10.30.0.6", "community": "std-comm"}}}}}
+	before = rows()
+	noBind := f.user("no-bind", grant{scopeKind: "all"})
+	f.c.do(noBind, http.MethodPost, "/systems", withSecret, http.StatusForbidden)
+	if n := rows(); n != before {
+		t.Fatalf("a refused secret attach left %d rows", n-before)
+	}
+	if err := json.Unmarshal(f.c.do(f.owner, http.MethodPost, "/systems", withSecret, http.StatusCreated), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Components) != 1 || !got.Components[0].Attached {
+		t.Fatalf("the owner's attach with a secret = %+v, want it attached", got)
 	}
 
 	// Refusals, nothing landing: a product the slot does not take (422 naming

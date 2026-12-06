@@ -62,7 +62,7 @@ An agent token can never reveal or copy a secret's plaintext, whatever its roles
 with credentials only through the routes that use them server-side (polling an endpoint, issuing a
 command), so it knows a credential is present and never what it is. Otherwise it may do what you
 may: with `secret:bind` it can attach an endpoint with a secret input, edit the address, outpost or
-secret of an endpoint that has one, create a system from a standard that attaches with a secret, or add a
+secret of an endpoint that has one, create a system whose slots attach with a secret, or add a
 simulated component that needs one, exactly as you could. Binding chooses where a credential goes, so
 decide in your MCP client whether such a tool runs always, asks first, or never (an admin can also
 refuse it to every agent: [what an agent may do](#what-an-agent-may-do)); every write the
