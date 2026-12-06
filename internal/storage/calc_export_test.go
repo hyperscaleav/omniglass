@@ -40,7 +40,7 @@ func (p *PG) WriteMetricHeld(ctx context.Context, w KeyWriter, evs []MetricSampl
 // for keys given as lane:name.
 func ExportCalcProbeSQL(keys []string) (string, []string, []string) {
 	lanes, names := calcProbeArgs(keys)
-	return calcProbeSQL(componentCalc), lanes, names
+	return calcProbeSQL, lanes, names
 }
 
 // SetCalcPreviewOwnerCap lowers the calc preview's owner cap for a test,

@@ -160,32 +160,31 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 		inputs map[string]bool
 	}
 	var found []candidate
-	for _, t := range calcTiers {
-		rows, err := tx.Query(ctx, calcProbeSQL(t), lanes, names, exceptRule)
-		if err != nil {
+	rows, err := tx.Query(ctx, calcProbeSQL, lanes, names, exceptRule)
+	if err != nil {
+		return fmt.Errorf("storage: find calc rules to mark: %w", err)
+	}
+	for rows.Next() {
+		var c candidate
+		var kind string
+		var ins []string
+		if err := rows.Scan(&kind, &c.id, &ins); err != nil {
+			rows.Close()
 			return fmt.Errorf("storage: find calc rules to mark: %w", err)
 		}
-		for rows.Next() {
-			var c candidate
-			var ins []string
-			if err := rows.Scan(&c.id, &ins); err != nil {
-				rows.Close()
-				return fmt.Errorf("storage: find calc rules to mark: %w", err)
-			}
-			if t.kind == rules.OwnerSystem {
-				systemRules = append(systemRules, c.id)
-				continue
-			}
-			c.inputs = map[string]bool{}
-			for _, in := range ins {
-				c.inputs[in] = true
-			}
-			found = append(found, c)
+		if kind == rules.OwnerSystem {
+			systemRules = append(systemRules, c.id)
+			continue
 		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
+		c.inputs = map[string]bool{}
+		for _, in := range ins {
+			c.inputs[in] = true
 		}
+		found = append(found, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
 	}
 	if len(systemRules) > 0 {
 		if err := markSystemRulesBySamples(ctx, tx, systemRules, marks); err != nil {
@@ -1246,24 +1245,28 @@ func markCalcRuleOwners(ctx context.Context, tx pgx.Tx, r CalcRule, owners []str
 	return nil
 }
 
-// calcProbeSQL finds a tier's enabled rules reading any of a write's keys
-// (lane:name, resolved to their ids in the catalogs), except the write's own
-// rule, with each rule's input keys as lane:name: an index probe of the
-// tier's inputs by key id (TestCalcProbeUsesTheInputIndexes), so a write no
-// rule reads pays for nothing more.
-func calcProbeSQL(t calcTier) string {
-	return `with k(lane, name) as (select * from unnest($1::text[], $2::text[])),
-	pk as (select pt.id from property_type pt join k on k.lane = 'property' and k.name = pt.name),
-	mk as (select mt.id from metric_type mt join k on k.lane = 'metric' and k.name = mt.name),
-	hit as (select i.rule_id from ` + t.input + ` i join pk on i.property_type_id = pk.id
-		union select i.rule_id from ` + t.input + ` i join mk on i.metric_type_id = mk.id)
-	select r.id::text,
+// calcProbeSQL finds the enabled rules of both tiers reading any of a
+// write's keys (lane:name, resolved to their ids in the catalogs), except the
+// write's own rule, each with its tier and its input keys as lane:name: one
+// statement, an index probe of each tier's inputs by key id
+// (TestCalcProbeUsesTheInputIndexes), so a write no rule reads pays for
+// nothing more and a landing batch probes once (#1928).
+var calcProbeSQL = func() string {
+	parts := make([]string, len(calcTiers))
+	for i, t := range calcTiers {
+		parts[i] = `(select '` + t.kind + `', r.id::text,
 		(select array_agg(i.lane || ':' || coalesce(ipt.name, imt.name)) from ` + t.input + ` i
 			left join property_type ipt on ipt.id = i.property_type_id left join metric_type imt on imt.id = i.metric_type_id
 			where i.rule_id = r.id)
-	from ` + t.rule + ` r join hit on hit.rule_id = r.id
-	where r.enabled and r.id::text <> $3 order by r.id`
-}
+	from ` + t.rule + ` r join (select i.rule_id from ` + t.input + ` i join pk on i.property_type_id = pk.id
+		union select i.rule_id from ` + t.input + ` i join mk on i.metric_type_id = mk.id) hit on hit.rule_id = r.id
+	where r.enabled and r.id::text <> $3 order by r.id)`
+	}
+	return `with k(lane, name) as (select * from unnest($1::text[], $2::text[])),
+	pk as (select pt.id from property_type pt join k on k.lane = 'property' and k.name = pt.name),
+	mk as (select mt.id from metric_type mt join k on k.lane = 'metric' and k.name = mt.name)
+	` + strings.Join(parts, "\n\tunion all ")
+}()
 
 // markSystemRulesBySamples marks, for the system rules a write's keys
 // reach, every system a binding of the rule reaches that a sampled component
