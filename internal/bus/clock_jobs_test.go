@@ -2,13 +2,11 @@ package bus
 
 import (
 	"context"
-	"encoding/json"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/collection"
@@ -16,31 +14,17 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
-// Jobs that moved onto the clock (ADR-0419, #3268): each is a key in the clock's
-// bucket, held by the server that runs it, and does its work when held.
+// Jobs that moved onto the clock (ADR-0419, #3268): each is a row in the lease
+// table, held by the server that runs it, and does its work when held.
 
-// clockHolderOf is who holds job's lease in srv's bus, empty when the key does
-// not exist or was released.
+// clockHolderOf is who holds job's lease, empty when it was never taken or was
+// released.
 func clockHolderOf(ctx context.Context, srv *Server, job string) string {
-	js, err := jetstream.New(srv.nc)
-	if err != nil {
+	l, ok, err := srv.store.ReadLease(ctx, job)
+	if err != nil || !ok {
 		return ""
 	}
-	kv, err := js.KeyValue(ctx, clock.Bucket)
-	if err != nil {
-		return ""
-	}
-	e, err := kv.Get(ctx, job)
-	if err != nil {
-		return ""
-	}
-	var rec struct {
-		Holder string `json:"holder"`
-	}
-	if json.Unmarshal(e.Value(), &rec) != nil {
-		return ""
-	}
-	return rec.Holder
+	return l.Holder
 }
 
 // runsOnTheClock starts a server over st and waits for job's lease to be held

@@ -360,13 +360,9 @@ func (s *Server) subscribe() error {
 var clockLease time.Duration
 
 // startClock registers the jobs that run on one server at a time and starts
-// the clock that holds their leases in the bus's key-value store (ADR-0419).
+// the clock that holds their leases in Postgres (ADR-0419).
 func (s *Server) startClock() error {
-	js, err := jetstream.New(s.nc)
-	if err != nil {
-		return fmt.Errorf("bus: clock: %w", err)
-	}
-	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Lease: clockLease, Replicas: s.replicas})
+	s.clock = clock.New(clock.Config{Leases: s.store, Holder: clockHolder(), Lease: clockLease})
 	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge, s.startDiscovery} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
@@ -385,8 +381,8 @@ func (s *Server) startClock() error {
 	return nil
 }
 
-// clockHolder names this process among the servers sharing the clock's
-// bucket: the host, the process and a random suffix, so a restarted process
+// clockHolder names this process among the servers sharing the lease table:
+// the host, the process and a random suffix, so a restarted process
 // on the same host is a new holder and waits out its predecessor's lease.
 func clockHolder() string {
 	host, _ := os.Hostname()

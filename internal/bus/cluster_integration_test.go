@@ -111,9 +111,6 @@ func TestThreeServersShareOneBusAndSurviveLosingANode(t *testing.T) {
 		t.Fatalf("OG_TELEMETRY replicas %d with %d followers, want 3 with 2", info.Config.Replicas, len(info.Cluster.Replicas))
 	}
 
-	// So is the clock's lease bucket (ADR-0419), once a node's clock has made it.
-	waitBucketReplicas(t, srvs[1], "OG_CLOCK", 3)
-
 	// The outpost learned the other nodes from the cluster, not from its
 	// configuration: it was given one URL.
 	if len(nc.DiscoveredServers()) < 2 {
@@ -221,39 +218,6 @@ func waitReceipts(t *testing.T, r ledgerRig, want int) {
 			t.Fatalf("%d cluster batches landed, want %d", n, want)
 		}
 		time.Sleep(100 * time.Millisecond)
-	}
-}
-
-// waitBucketReplicas waits for the key-value bucket to exist and checks its
-// replica count.
-func waitBucketReplicas(t *testing.T, srv *bus.Server, bucket string, want int) {
-	t.Helper()
-	nc, err := nats.Connect(srv.ClientURL(), nats.Token(srv.InternalToken()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer nc.Close()
-	js, _ := jetstream.New(nc)
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		kv, err := js.KeyValue(ctx, bucket)
-		if err == nil {
-			st, serr := kv.Status(ctx)
-			cancel()
-			if serr != nil {
-				t.Fatal(serr)
-			}
-			if got := st.(*jetstream.KeyValueBucketStatus).StreamInfo().Config.Replicas; got != want {
-				t.Fatalf("%s replicas %d, want %d", bucket, got, want)
-			}
-			return
-		}
-		cancel()
-		if time.Now().After(deadline) {
-			t.Fatalf("bucket %s never made: %v", bucket, err)
-		}
-		time.Sleep(200 * time.Millisecond)
 	}
 }
 

@@ -1251,6 +1251,19 @@ func (UnimplementedGateway) SweepEventRules(context.Context, time.Time) error { 
 func (UnimplementedGateway) ReconcileEventRules(context.Context, *RuleReconcileState) error {
 	return nil
 }
+
+// A gateway that does not implement the lease store holds no lease, so no job
+// runs on its clock.
+func (UnimplementedGateway) TakeLease(context.Context, string, string, time.Duration, time.Duration) (int64, time.Time, time.Duration, bool, error) {
+	return 0, time.Time{}, 0, false, nil
+}
+func (UnimplementedGateway) RenewLease(context.Context, string, string, int64, time.Duration, *time.Duration) (bool, error) {
+	return false, nil
+}
+func (UnimplementedGateway) ReleaseLease(context.Context, string, string, int64) error { return nil }
+func (UnimplementedGateway) ReadLease(context.Context, string) (Lease, bool, error) {
+	return Lease{}, false, nil
+}
 func (UnimplementedGateway) EndTableInstances(context.Context, time.Time) (TableInstanceEnds, error) {
 	return TableInstanceEnds{}, nil
 }
