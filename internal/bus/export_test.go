@@ -193,3 +193,11 @@ func ForceJetStream() (restore func()) {
 
 // JetStreamEnabled is whether the bus member runs JetStream.
 func (s *Server) JetStreamEnabled() bool { return s.ns.JetStreamEnabled() }
+
+// SetCallbackDeadlines shortens the bounds on a control-plane callback and on
+// an outpost authentication; it returns the restore.
+func SetCallbackDeadlines(callback, auth time.Duration) (restore func()) {
+	pc, pa := callbackDeadline, authDeadline
+	callbackDeadline, authDeadline = callback, auth
+	return func() { callbackDeadline, authDeadline = pc, pa }
+}

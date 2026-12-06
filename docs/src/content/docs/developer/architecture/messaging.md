@@ -139,7 +139,11 @@ claim per command. A claimed command whose reply never reaches the outpost (a re
 server lost after its commit) is redelivered after the redelivery wait (30 s), and the outpost's memory of each
 command's outcome makes the repeat harmless. A pull that loses the claim returns without the command, so if
 the winner's reply was lost the command waits out that wait. A server that stops drops any heartbeat already
-buffered to it, which the outpost's next heartbeat recovers. A command's status is a request the server
+buffered to it, which the outpost's next heartbeat recovers. Each of these handlers bounds its database work (10 s; an outpost's
+authentication 5 s), because a subscription runs its messages one at a time and a database cut off at the network
+would otherwise hold every message behind it: a call that runs out fails as a database error does, so a heartbeat
+is dropped, a command pull goes unanswered for the outpost to repeat, a status is answered retry, and the
+authentication is refused. A command's status is a request the server
 answers after it has recorded it, and the outpost sends it again until it does
 ([ADR-3300](/developer/architecture/decisions/adr-3300/)); a status for a command already stamped is acked
 and changes nothing, so a copy sent to a second server is harmless. A second server takes its share of the telemetry requests by joining the same group

@@ -241,6 +241,18 @@ func New(cfg Config, store Store) (*Server, error) {
 //     (the sim list's registry record, the sim hits).
 const controlPlaneQueue = "omniglass-server"
 
+// callbackDeadline bounds the store work of one control-plane callback (a
+// heartbeat, a command pull or report, a sim list). NATS runs one
+// subscription's callbacks serially, so a call stuck on a database cut off at
+// the network would hold every later message on that subscription; past the
+// bound the call fails as any database error does on its path (#3325).
+var callbackDeadline = 10 * time.Second
+
+// authDeadline bounds the store call of one outpost authentication: a stuck
+// call would hold a connecting client, so past it the client is refused, as
+// on a database error (#3325).
+var authDeadline = 5 * time.Second
+
 // subscribe opens the internal client and wires the two server-side handlers.
 func (s *Server) subscribe() error {
 	nc, err := nats.Connect(s.ns.ClientURL(), nats.Token(s.internalToken), nats.Name("omniglass-server"))
@@ -275,7 +287,9 @@ func (s *Server) subscribe() error {
 		outpost := collection.OutpostFromSubject(msg.Subject)
 		// The subject grant guarantees this outpost published only its own subject,
 		// so the extracted name is trusted.
-		s.recordHeartbeat(context.Background(), outpost)
+		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
+		defer cancel()
+		s.recordHeartbeat(ctx, outpost)
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe heartbeat: %w", err)
@@ -289,7 +303,9 @@ func (s *Server) subscribe() error {
 		if msg.Reply == "" || !strings.HasPrefix(msg.Reply, collection.InboxPrefix(outpost)+".") {
 			return
 		}
-		s.answerCommands(context.Background(), outpost, msg.Respond)
+		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
+		defer cancel()
+		s.answerCommands(ctx, outpost, msg.Respond)
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe command queue: %w", err)
@@ -301,7 +317,9 @@ func (s *Server) subscribe() error {
 	// placement before stamping.
 	cs, err := nc.QueueSubscribe(collection.CommandStatusWildcard, controlPlaneQueue, func(msg *nats.Msg) {
 		outpost := collection.OutpostFromSubject(msg.Subject)
-		word := s.recordCommandStatus(context.Background(), outpost, msg.Data)
+		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
+		word := s.recordCommandStatus(ctx, outpost, msg.Data)
+		cancel()
 		// The same confused-deputy guard as the worklist's: the reply is sent
 		// by the full-permission client, so it is honored only inside the
 		// outpost's own inbox. A report sent with no reply (an outpost from
@@ -700,7 +718,9 @@ func (s *Server) subscribeSim() error {
 		outpost := collection.OutpostFromSubject(msg.Subject)
 		var req collection.SimlistRequest
 		_ = json.Unmarshal(msg.Data, &req) // an empty request states no capabilities
-		devices, err := s.store.OutpostSimDevices(context.Background(), outpost, scope.Set{All: true})
+		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
+		defer cancel()
+		devices, err := s.store.OutpostSimDevices(ctx, outpost, scope.Set{All: true})
 		if err != nil {
 			return // read failed; the simulator re-pulls
 		}
@@ -721,14 +741,16 @@ func (s *Server) subscribeSim() error {
 			return
 		}
 		// The outpost's own simulator sees everything placed on its outpost.
-		devices, err := s.store.OutpostSimDevices(context.Background(), outpost, scope.Set{All: true})
+		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
+		defer cancel()
+		devices, err := s.store.OutpostSimDevices(ctx, outpost, scope.Set{All: true})
 		if err != nil {
 			return // read failed; drop, the simulator re-pulls
 		}
 		// The webhook subscriptions of the components it simulates
 		// (ADR-1370): only here, and only from a lab-marked database for a
 		// component in the simulated block (the gateway's fence).
-		hooks, err := s.store.OutpostSimWebhooks(context.Background(), outpost)
+		hooks, err := s.store.OutpostSimWebhooks(ctx, outpost)
 		if err != nil {
 			return // read failed; drop, the simulator re-pulls
 		}
