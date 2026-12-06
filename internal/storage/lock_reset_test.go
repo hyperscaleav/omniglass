@@ -17,6 +17,7 @@ import (
 // with the pass's setting. An unbounded reset here held a server's shutdown
 // forever, since the clock waits for its running job (#3302).
 func TestResetLockTimeoutIsBoundedOnADeadConnection(t *testing.T) {
+	t.Parallel()
 	if HarnessDSN == nil {
 		t.Fatal("HarnessDSN is nil: the external TestMain no longer assigns it")
 	}
