@@ -3166,7 +3166,7 @@
     "rules": [
      {
       "name": "no-picture-class-display",
-      "label": "No picture on the Main Display",
+      "label": "No picture on the classroom's Main Display",
       "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
       "fire_criteria": {
        "expr": "slot[\"class-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"class-display\"][\"video-input\"] == slot[\"class-display\"].expected_input \u0026\u0026 slot[\"class-display\"][\"signal-state\"] == \"absent\""
@@ -3192,7 +3192,7 @@
      },
      {
       "name": "routing-class-display",
-      "label": "Routing mismatch on the Main Display",
+      "label": "Routing mismatch on the classroom's Main Display",
       "description": "The control processor routes one source to the output feeding the Main Display while it shows another input. Explains the no-picture alarm it causes.",
       "fire_criteria": {
        "expr": "slot[\"control-system\"][\"selected-source\"][slot[\"class-display\"].route_instance] != slot[\"class-display\"][\"video-input\"]"
@@ -4258,7 +4258,7 @@
     "rules": [
      {
       "name": "no-picture-class-display",
-      "label": "No picture on the Main Display",
+      "label": "No picture on the classroom's Main Display",
       "description": "The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
       "fire_criteria": {
        "expr": "slot[\"class-display\"][\"power-state\"] == \"on\" \u0026\u0026 slot[\"class-display\"][\"video-input\"] == slot[\"class-display\"].expected_input \u0026\u0026 slot[\"class-display\"][\"signal-state\"] == \"absent\""

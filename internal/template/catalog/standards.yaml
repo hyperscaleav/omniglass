@@ -304,7 +304,7 @@ templates:
           - { slot: touch-control, position: 1, x: 0.14, y: 0.6 }
       rules:
         - name: no-picture-class-display
-          label: No picture on the Main Display
+          label: No picture on the classroom's Main Display
           description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
           fire_criteria: { expr: 'slot["class-display"]["power-state"] == "on" && slot["class-display"]["video-input"] == slot["class-display"].expected_input && slot["class-display"]["signal-state"] == "absent"' }
           clear_criteria: { expr: 'slot["class-display"]["signal-state"] == "present" || slot["class-display"]["video-input"] != slot["class-display"].expected_input' }
@@ -318,7 +318,7 @@ templates:
           fire_sustain: 15s
           severity: high
         - name: routing-class-display
-          label: Routing mismatch on the Main Display
+          label: Routing mismatch on the classroom's Main Display
           description: The control processor routes one source to the output feeding the Main Display while it shows another input. Explains the no-picture alarm it causes.
           fire_criteria: { expr: 'slot["control-system"]["selected-source"][slot["class-display"].route_instance] != slot["class-display"]["video-input"]' }
           clear_criteria: { expr: 'slot["control-system"]["selected-source"][slot["class-display"].route_instance] == slot["class-display"]["video-input"]' }
@@ -366,7 +366,7 @@ templates:
           - { slot: document-camera, position: 1, x: 0.26, y: 0.3 }
       rules:
         - name: no-picture-class-display
-          label: No picture on the Main Display
+          label: No picture on the classroom's Main Display
           description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
           fire_criteria: { expr: 'slot["class-display"]["power-state"] == "on" && slot["class-display"]["video-input"] == slot["class-display"].expected_input && slot["class-display"]["signal-state"] == "absent"' }
           clear_criteria: { expr: 'slot["class-display"]["signal-state"] == "present" || slot["class-display"]["video-input"] != slot["class-display"].expected_input' }

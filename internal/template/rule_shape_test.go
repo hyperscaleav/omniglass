@@ -70,16 +70,22 @@ func TestATemplateRuleRefusesTheRetiredShape(t *testing.T) {
 // Every rule a shipped or lab template ships under one name is defined the
 // same way in each (#3329): a difference, even in its description, would
 // split it into two catalog rules under one label (the classroom's
-// no-picture-projection did), which the console lists as twins.
+// no-picture-projection did), which the console lists as twins; and two
+// different rules never share a label, for the same reason.
 func TestATemplateRuleNameIsOneDefinition(t *testing.T) {
 	for _, cat := range []*template.Catalog{template.Shipped(), labcatalog.Templates()} {
 		seen := map[string]template.Rule{}
+		labels := map[string]string{}
 		for _, tpl := range cat.List(template.KindStandard) {
 			for _, r := range tpl.Standard.Rules {
 				if prev, ok := seen[r.Name]; ok && !reflect.DeepEqual(prev, r) {
 					t.Errorf("%s: rule %s differs from another template's rule of that name", tpl.Name, r.Name)
 				}
 				seen[r.Name] = r
+				if other, ok := labels[r.Label]; ok && other != r.Name {
+					t.Errorf("%s: rule %s is labelled %q, as %s is", tpl.Name, r.Name, r.Label, other)
+				}
+				labels[r.Label] = r.Name
 			}
 		}
 	}
