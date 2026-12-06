@@ -127,19 +127,21 @@ export default function RuleFields(p: {
 
   return (
     <div class="flex flex-col gap-1.5" data-testid={`rule-fields-${p.rule.rule}`}>
-      <ul class="flex flex-col divide-y divide-base-300/60">
+      <ul class="@container flex flex-col divide-y divide-base-300/60">
         <For each={KINDS[p.rule.kind].fields}>
           {(f) => (
-            <li class="grid grid-cols-[6.5rem_1fr_auto] items-baseline gap-x-3 py-1 text-[12px]" data-field={f.key} data-origin={origin(f.key).overridden ? "overridden" : "inherited"}>
+            <li class="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-0.5 py-1 text-[12px] @2xl:grid-cols-[6.5rem_1fr_auto]" data-field={f.key} data-origin={origin(f.key).overridden ? "overridden" : "inherited"}>
               <span class="text-faint">{f.label}</span>
-              <Show when={editing() === f.key} fallback={<span class="min-w-0"><Read f={f} /></span>}>
-                <span class="flex min-w-0 flex-wrap items-center gap-1.5">
+              {/* A narrow host (a catalog blade) gives the value its own line
+                  under the label; a wide one (a fleet page) one row. */}
+              <Show when={editing() === f.key} fallback={<span class="order-3 col-span-2 min-w-0 @2xl:order-2 @2xl:col-span-1"><Read f={f} /></span>}>
+                <span class="order-3 col-span-2 flex min-w-0 flex-wrap items-center gap-1.5 @2xl:order-2 @2xl:col-span-1">
                   <Control f={f} />
                   <Button square size="xs" intent="action" icon={Check} label={`Save ${f.label} for ${p.rule.rule}`} title="Save the override" loading={busy()} onClick={() => save(f)} />
                   <Button square size="xs" icon={X} label={`Cancel ${f.label} for ${p.rule.rule}`} title="Cancel" onClick={() => { setEditing(null); setErr(null); }} />
                 </span>
               </Show>
-              <span class="flex items-center justify-end gap-1">
+              <span class="order-2 flex items-center justify-end gap-1 @2xl:order-3">
                 <Show
                   when={origin(f.key).overridden}
                   fallback={
