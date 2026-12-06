@@ -357,7 +357,7 @@ func (p *PG) createSystemEventRuleTx(ctx context.Context, tx pgx.Tx, actorID str
 	if err != nil {
 		return nil, err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "create", "standard_rule", ruleID, nil, out); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "create", "system_event_rule", ruleID, nil, out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -439,7 +439,7 @@ func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spe
 	if err != nil {
 		return nil, err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "standard_rule", out.ID, before, out); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "update", "system_event_rule", out.ID, before, out); err != nil {
 		return nil, err
 	}
 	// A rule whose criteria, severity or sustains changed no longer stands
@@ -498,7 +498,7 @@ func (p *PG) DeleteSystemEventRule(ctx context.Context, actorID, ref string, act
 	if _, err := tx.Exec(ctx, `delete from system_event_rule where id = $1::uuid`, before.ID); err != nil {
 		return fmt.Errorf("storage: delete system event rule %s: %w", before.Name, err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "standard_rule", before.ID, before, nil); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "system_event_rule", before.ID, before, nil); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

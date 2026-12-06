@@ -256,7 +256,7 @@ func TestBindingDeleteReleases(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.expectAlarms("a-1", "released")
-	if n := count(t, r.f.conn, `select count(*) from audit_log where resource = 'event_rule_binding'
+	if n := count(t, r.f.conn, `select count(*) from audit_log where resource = 'component_event_rule_binding'
 		and coalesce(new, old)->>'Rule' = 'released'`); n != 2 {
 		t.Errorf("%d binding audit rows, want the create and the delete", n)
 	}

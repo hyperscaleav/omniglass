@@ -468,16 +468,20 @@ var retiredIdentifiers = []BannedTerm{
 	// view binding's entity selector and the preview's components are live.
 	{
 		// A catalog reference's kind (the console's drawer page) keeps the
-		// spellings event_rule and calc_rule as JSON enum values: a live API
+		// spellings event_rule and calc_rule as JSON enum values, and an audit
+		// row written before the rename keeps them as its resource: a live
 		// value, not a table, so a quoted one passes.
 		Pattern:     regexp.MustCompile(`\bevent_rule\b|\bcalc_rule\b`),
 		Replacement: "component_event_rule, component_calc_rule or system_calc_rule: the catalog of the rule's tier",
 		Origin:      "ADR-3224",
 		Allow:       regexp.MustCompile(`"(?:event|calc)_rule"`),
 	}, {
+		// An audit row written before the rename keeps standard_rule as its
+		// resource, a live stored value, so a quoted one passes.
 		Pattern:     regexp.MustCompile(`(?i)\bstandard_rule\b|\bstandard[ -]rules?\b|/standards/[^\s/]+/[^\s/]+/rules\b`),
 		Replacement: "system event rule (system_event_rule), bound to the standard; its routes are /system-event-rules and its bindings",
 		Origin:      "ADR-3224",
+		Allow:       regexp.MustCompile(`"standard_rule"`),
 	}, {
 		Pattern:     regexp.MustCompile("(?i)\\brules?(?:'s|s')? selectors?\\b|\\bcalc rules?(?:'s|s')? `?owner_kind`?"),
 		Replacement: "a binding (a rule applies where a binding reaches it; a calc rule's tier is its catalog)",

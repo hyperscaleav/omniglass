@@ -69,7 +69,7 @@ Recent audit-trail events, newest first, each with the actor and, for an imperso
 | `channel` | string | no | Filter to the events that arrived through one channel; direct is a plain API call, with no channel |
 | `client` | string | no | Filter to the events whose declared MCP client contains this term, case-insensitively |
 | `limit` | integer | no | Max rows to return, newest first (default 100, capped at 500) |
-| `resource` | string | no | Filter to one resource kind (e.g. auth, user_grant) |
+| `resource` | string | no | Filter to one resource kind (e.g. auth, user_grant), by its current name or a retired one: either matches the kind's rows written under both |
 | `verb` | string | no | Filter to one verb (e.g. login, create) |
 
 ## `list-component-types`

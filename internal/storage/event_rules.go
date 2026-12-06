@@ -586,7 +586,7 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 	if err := p.settleRuleWrite(ctx, tx, actorID, nil, created); err != nil {
 		return nil, err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "create", "event_rule", created.ID, nil, created); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "create", "component_event_rule", created.ID, nil, created); err != nil {
 		return nil, err
 	}
 	if err := countRuleState(ctx, tx, &created, scope.Set{All: true}); err != nil {
@@ -740,7 +740,7 @@ func (p *PG) UpdateEventRule(ctx context.Context, actorID, name string, patch Ev
 	if err := p.settleRuleWrite(ctx, tx, actorID, &old, updated); err != nil {
 		return nil, err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "event_rule", old.ID, old, updated); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "update", "component_event_rule", old.ID, old, updated); err != nil {
 		return nil, err
 	}
 	if err := countRuleState(ctx, tx, &updated, scope.Set{All: true}); err != nil {
@@ -785,7 +785,7 @@ func (p *PG) RenameEventRule(ctx context.Context, actorID, name, newName string,
 	if err != nil {
 		return nil, mapRuleWriteErr(err, name)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "rename", "event_rule", old.ID, old, renamed); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "rename", "component_event_rule", old.ID, old, renamed); err != nil {
 		return nil, err
 	}
 	if err := countRuleState(ctx, tx, &renamed, scope.Set{All: true}); err != nil {
@@ -822,7 +822,7 @@ func (p *PG) DeleteEventRule(ctx context.Context, actorID, name string, action s
 	if _, err := tx.Exec(ctx, `delete from component_event_rule where id = $1`, old.ID); err != nil {
 		return fmt.Errorf("storage: delete event rule %q: %w", name, err)
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "event_rule", old.ID, old, nil); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "component_event_rule", old.ID, old, nil); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

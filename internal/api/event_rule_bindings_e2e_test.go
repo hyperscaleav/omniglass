@@ -201,7 +201,7 @@ func TestEventRuleBindingAPI(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 	var audited int
-	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'event_rule_binding'`).Scan(&audited); err != nil {
+	if err := conn.QueryRow(ctx, `select count(*) from audit_log where resource = 'component_event_rule_binding'`).Scan(&audited); err != nil {
 		t.Fatal(err)
 	}
 	if audited != 8 {

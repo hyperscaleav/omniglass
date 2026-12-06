@@ -1387,6 +1387,10 @@
             "description": "The name and version the MCP client declared about itself, recorded as asserted; absent when there is none",
             "type": "string"
           },
+          "current_resource": {
+            "description": "The name the resource's kind goes by now: resource itself, unless the row was written under a name since retired",
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
@@ -1419,7 +1423,8 @@
           "id",
           "ts",
           "verb",
-          "resource"
+          "resource",
+          "current_resource"
         ],
         "type": "object"
       },
@@ -25778,12 +25783,12 @@
             }
           },
           {
-            "description": "Filter to one resource kind (e.g. auth, user_grant)",
+            "description": "Filter to one resource kind (e.g. auth, user_grant), by its current name or a retired one: either matches the kind's rows written under both",
             "explode": false,
             "in": "query",
             "name": "resource",
             "schema": {
-              "description": "Filter to one resource kind (e.g. auth, user_grant)",
+              "description": "Filter to one resource kind (e.g. auth, user_grant), by its current name or a retired one: either matches the kind's rows written under both",
               "type": "string"
             }
           },

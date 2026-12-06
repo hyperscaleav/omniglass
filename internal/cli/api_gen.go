@@ -562,7 +562,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().IntVar(&qLimit, "limit", 0, "Max rows to return, newest first (default 100, capped at 500)")
-				cmd.Flags().StringVar(&qResource, "resource", "", "Filter to one resource kind (e.g. auth, user_grant)")
+				cmd.Flags().StringVar(&qResource, "resource", "", "Filter to one resource kind (e.g. auth, user_grant), by its current name or a retired one: either matches the kind's rows written under both")
 				cmd.Flags().StringVar(&qVerb, "verb", "", "Filter to one verb (e.g. login, create)")
 				cmd.Flags().StringVar(&qBefore, "before", "", "Only events strictly older than this RFC3339 timestamp (paging backward)")
 				cmd.Flags().StringVar(&qAgent, "agent", "", "Filter to the events one agent took on its person's behalf (the name its agent token was minted with)")

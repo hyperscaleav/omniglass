@@ -1038,6 +1038,9 @@ components:
         client:
           description: The name and version the MCP client declared about itself, recorded as asserted; absent when there is none
           type: string
+        current_resource:
+          description: "The name the resource's kind goes by now: resource itself, unless the row was written under a name since retired"
+          type: string
         id:
           type: string
         new:
@@ -1061,6 +1064,7 @@ components:
         - ts
         - verb
         - resource
+        - current_resource
       type: object
     AuditListOutputBody:
       additionalProperties: false
@@ -19093,12 +19097,12 @@ paths:
             description: Max rows to return, newest first (default 100, capped at 500)
             format: int64
             type: integer
-        - description: Filter to one resource kind (e.g. auth, user_grant)
+        - description: "Filter to one resource kind (e.g. auth, user_grant), by its current name or a retired one: either matches the kind's rows written under both"
           explode: false
           in: query
           name: resource
           schema:
-            description: Filter to one resource kind (e.g. auth, user_grant)
+            description: "Filter to one resource kind (e.g. auth, user_grant), by its current name or a retired one: either matches the kind's rows written under both"
             type: string
         - description: Filter to one verb (e.g. login, create)
           explode: false

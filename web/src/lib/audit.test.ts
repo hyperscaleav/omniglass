@@ -28,6 +28,17 @@ describe("auditFilterKeys", () => {
   it("filters by resource (exact)", () => {
     expect(shown([{ key: "resource", op: "eq", values: ["auth"] }])).toEqual(["1", "3"]);
   });
+  it("filters a kind by its current name, rows written under a retired one included", () => {
+    const renamed = [
+      ev({ id: "old", verb: "create", resource: "event_rule", current_resource: "component_event_rule", resource_id: "r-1" }),
+      ev({ id: "new", verb: "rename", resource: "component_event_rule", current_resource: "component_event_rule", resource_id: "r-1" }),
+      ev({ id: "other", verb: "create", resource: "system_event_rule", current_resource: "system_event_rule" }),
+    ];
+    const hit = (v: string) => renamed.filter(buildPredicate(auditFilterKeys, [{ key: "resource", op: "eq", values: [v] }])).map((e) => e.id);
+    expect(hit("component_event_rule")).toEqual(["old", "new"]);
+    const byKey = Object.fromEntries(auditFilterKeys.map((k) => [k.key, k]));
+    expect(byKey.resource.values!(renamed)).toEqual(["component_event_rule", "system_event_rule"]);
+  });
   it("filters by id (resource_id substring), empty on rows without one", () => {
     expect(shown([{ key: "id", op: "contains", values: ["cmp_"] }])).toEqual(["2"]);
     expect(shown([{ key: "id", op: "contains", values: ["grant"] }])).toEqual(["4"]);

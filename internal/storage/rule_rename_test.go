@@ -64,7 +64,7 @@ func TestRuleRename(t *testing.T) {
 		from alarm where id = '`+alarm+`'`); got != wantKey+" "+id+" true" {
 		t.Fatalf("after the rename the alarm reads %q, want it open, keyed and raised by the uuid", got)
 	}
-	if n := count(t, r.f.conn, `select count(*) from audit_log where resource = 'event_rule' and verb = 'rename' and resource_id = '`+id+`'
+	if n := count(t, r.f.conn, `select count(*) from audit_log where resource = 'component_event_rule' and verb = 'rename' and resource_id = '`+id+`'
 		and old->>'Name' = 'before' and new->>'Name' = 'after'`); n != 1 {
 		t.Fatalf("%d rename audit rows keyed on the uuid, want 1", n)
 	}

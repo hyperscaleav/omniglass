@@ -988,6 +988,8 @@ export type AuditEventBody = {
   channel?: string;
   /** The name and version the MCP client declared about itself, recorded as asserted; absent when there is none */
   client?: string;
+  /** The name the resource's kind goes by now: resource itself, unless the row was written under a name since retired */
+  current_resource: string;
   id: string;
   /** The row image after the write, absent on a delete */
   new?: unknown;
@@ -11565,7 +11567,7 @@ export const ListAlarmsSnoozed = {
 export type ListAuditLogParams = {
   /** Max rows to return, newest first (default 100, capped at 500) */
   limit?: number;
-  /** Filter to one resource kind (e.g. auth, user_grant) */
+  /** Filter to one resource kind (e.g. auth, user_grant), by its current name or a retired one: either matches the kind's rows written under both */
   resource?: string;
   /** Filter to one verb (e.g. login, create) */
   verb?: string;

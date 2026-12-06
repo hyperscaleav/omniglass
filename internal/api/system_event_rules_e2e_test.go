@@ -180,7 +180,7 @@ func TestSystemEventRuleAPI(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 	var audited, rules int
-	if err := conn.QueryRow(ctx, `select count(*) filter (where resource = 'system_event_rule_binding'), count(*) filter (where resource = 'standard_rule')
+	if err := conn.QueryRow(ctx, `select count(*) filter (where resource = 'system_event_rule_binding'), count(*) filter (where resource = 'system_event_rule')
 		from audit_log`).Scan(&audited, &rules); err != nil {
 		t.Fatal(err)
 	}

@@ -511,7 +511,7 @@ func (p *PG) createBinding(ctx context.Context, actorID, rule string, spec Event
 	if err := p.settleBindingWrite(ctx, tx, actorID, r, comps, before); err != nil {
 		return nil, err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "create", "event_rule_binding", created.ID, nil, created); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "create", "component_event_rule_binding", created.ID, nil, created); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -697,7 +697,7 @@ func (p *PG) UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding 
 	if err := p.settleBindingWrite(ctx, tx, actorID, r, comps, before); err != nil {
 		return nil, err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "event_rule_binding", old.ID, old, updated); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "update", "component_event_rule_binding", old.ID, old, updated); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -737,7 +737,7 @@ func (p *PG) DeleteEventRuleBinding(ctx context.Context, actorID, rule, binding 
 	if err := p.settleBindingWrite(ctx, tx, actorID, r, comps, before); err != nil {
 		return err
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "delete", "event_rule_binding", old.ID, old, nil); err != nil {
+	if err := writeAuditRes(ctx, tx, actorID, "delete", "component_event_rule_binding", old.ID, old, nil); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

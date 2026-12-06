@@ -14,6 +14,10 @@ export type AuditEvent = {
   real_actor_name?: string;
   verb: string;
   resource: string;
+  // The name the resource's kind goes by now: resource itself unless the row
+  // was written under a name since retired (a rule kind took its catalog's
+  // name, #3224), so one kind's rows facet together across the rename.
+  current_resource?: string;
   resource_id?: string;
   // The row images the write recorded (#473): a create carries only new, a
   // delete only old, an update both; auth events carry neither. The server
@@ -119,9 +123,14 @@ export function resourceLabel(e: AuditEvent): string {
 
 const uniqSorted = (xs: string[]): string[] => [...new Set(xs.filter(Boolean))].sort();
 
+// resourceKind is the name a row's kind goes by now, the one the resource
+// facet groups and filters on, so a rule's history before and after its kind
+// took its catalog's name reads as one list.
+export const resourceKind = (e: AuditEvent): string => e.current_resource || e.resource;
+
 // auditFilterKeys are the faceted-search fields for the audit trail, consumed by
 // the shared FilterBar exactly as the inventory list views do: who (the acting
-// user), action (the verb), resource (the kind), id (the resource id), and
+// user), action (the verb), resource (the kind, by its current name), id (the resource id), and
 // how it arrived: channel (direct or mcp), the client an MCP caller declared,
 // and the agent that acted.
 // Matching is client-side over the loaded rows via lib/predicate. `who` is the
@@ -133,7 +142,7 @@ export const auditFilterKeys: FilterKey<AuditEvent>[] = [
   // identity too, so a search finds either the impersonator or their target.
   { key: "who", type: "string", hint: "substring", get: (e) => (e.real_actor ? `${accountableLabel(e)} ${actorLabel(e)}` : accountableLabel(e)), values: (rows) => uniqSorted(rows.map(accountableLabel)) },
   { key: "action", type: "string", hint: "exact", get: (e) => e.verb, values: (rows) => uniqSorted(rows.map((e) => e.verb)) },
-  { key: "resource", type: "string", hint: "exact", get: (e) => e.resource, values: (rows) => uniqSorted(rows.map((e) => e.resource)) },
+  { key: "resource", type: "string", hint: "exact", get: resourceKind, values: (rows) => uniqSorted(rows.map(resourceKind)) },
   { key: "id", type: "string", hint: "substring", get: (e) => `${resourceLabel(e)} ${e.resource_id ?? ""}` },
   // Every known channel is offered, direct included: it is the channel most
   // rows have, and the one that answers "what did NOT come through an agent?".

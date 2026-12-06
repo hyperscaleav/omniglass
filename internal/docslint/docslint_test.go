@@ -906,3 +906,15 @@ func TestADR3224KeepsTheCatalogRefKind(t *testing.T) {
 		t.Error("the table name passed")
 	}
 }
+
+// TestADR3224KeepsTheRetiredAuditResources passes the audit resource a rule
+// row written before the rename keeps, quoted, while the bare name still
+// fails.
+func TestADR3224KeepsTheRetiredAuditResources(t *testing.T) {
+	if msgs := scanLine("rows keep `\"standard_rule\"` and `\"event_rule\"`"); len(msgs) != 0 {
+		t.Errorf("a quoted retired audit resource fired: %v", msgs)
+	}
+	if msgs := scanLine("the `standard_rule` table"); len(msgs) == 0 {
+		t.Error("the bare table name passed")
+	}
+}
