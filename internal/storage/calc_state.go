@@ -339,8 +339,10 @@ type CalcPreview struct {
 // else every owner of the rule's kind. The candidate is then checked as a
 // save would check it (prepareCalcRule: it compiles, closes no cycle, takes
 // no key a collection writes), so a rule that could not be saved is refused
-// here with the same error; given a saved rule's name it is judged as an
-// edit of that rule. The candidate is compiled and the key catalog read once;
+// here with the same error, and, where the point given (or a saved rule's
+// bindings) reaches an owner another enabled rule writing the key reaches,
+// refused as a bind there is (checkCalcWriters); given a saved rule's name it
+// is judged as an edit of that rule. The candidate is compiled and the key catalog read once;
 // a component preview computes on the components holding one of its inputs,
 // as the tick would mark them.
 func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components, systems scope.Set) (*CalcPreview, error) {
@@ -367,6 +369,11 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 	}
 	var outIDs [2]any
 	if err := p.prepareCalcRule(ctx, tx, &r, calcCheckAll, &outIDs); err != nil {
+		return nil, err
+	}
+	// Where it would be bound (the point given, a saved rule's bindings), the
+	// one-writer check a bind runs there.
+	if err := checkCalcWriters(ctx, tx, r, outIDs, reach.broadID, reach.narrowID); err != nil {
 		return nil, err
 	}
 	plan, fault, err := p.calcPlan(ctx, tx, r)
@@ -495,6 +502,9 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 type calcReach struct {
 	pred string
 	arg  string
+	// broadID and narrowID are the point given, a product or standard, or a
+	// component or system, by uuid: where the candidate would be bound.
+	broadID, narrowID string
 }
 
 // previewReach resolves a preview's point, in the caller's read scope: a
@@ -527,26 +537,26 @@ func previewReach(ctx context.Context, tx pgx.Tx, r CalcRule, pt CalcRulePoint, 
 		if err != nil {
 			return calcReach{}, invalidCalc("point", "component %q does not exist", pt.Component)
 		}
-		return calcReach{pred: "o.id = $1::uuid", arg: c.ID}, nil
+		return calcReach{pred: "o.id = $1::uuid", arg: c.ID, narrowID: c.ID}, nil
 	case pt.System != "":
 		s, err := scopedByNameInScope(ctx, tx, systemConfig, pt.System, "system", systems)
 		if err != nil {
 			return calcReach{}, invalidCalc("point", "system %q does not exist", pt.System)
 		}
-		return calcReach{pred: "o.id = $1::uuid", arg: s.ID}, nil
+		return calcReach{pred: "o.id = $1::uuid", arg: s.ID, narrowID: s.ID}, nil
 	case pt.Standard != "":
 		id, _, err := standardRef(ctx, tx, pt.Standard)
 		if err != nil {
 			return calcReach{}, invalidCalc("point", "standard %q does not exist", pt.Standard)
 		}
-		return calcReach{pred: "o.standard_id = $1::uuid", arg: id}, nil
+		return calcReach{pred: "o.standard_id = $1::uuid", arg: id, broadID: id}, nil
 	}
 	var id string
 	if err := tx.QueryRow(ctx, `select x.id::text from `+refRows("product", pt.Product)+` x where x.`+catalogRefCol(pt.Product)+` = $1`,
 		pt.Product).Scan(&id); err != nil {
 		return calcReach{}, invalidCalc("point", "product %q does not exist", pt.Product)
 	}
-	return calcReach{pred: "o.product_id = $1::uuid", arg: id}, nil
+	return calcReach{pred: "o.product_id = $1::uuid", arg: id, broadID: id}, nil
 }
 
 type previewOwner struct {

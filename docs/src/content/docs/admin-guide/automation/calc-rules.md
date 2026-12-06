@@ -87,8 +87,9 @@ lists the first twelve; **and N more** shows the rest.
 **Preview** computes the draft now, on owners you can read, with the same reduce
 the server runs, without saving or writing anything: the value it would write on each, whether that
 differs from what the owner holds, and what it found no value of. A draft the server would refuse to
-save (a cycle with another rule's output, a second writer of the key, a reduce that does not compile) is
-refused by the preview with the same reason. The owners that already hold a value come first, then by
+save (a cycle with another rule's output, a reduce that does not compile), or to bind where you preview
+it (another enabled rule already writing the key on the owners that point reaches), is refused by the
+preview with the same reason. The owners that already hold a value come first, then by
 name, and a preview computes at most 200 owners and says so (those holding a value are never the ones
 left out). An expression that can read one member's own value (an element of a list, a member's record)
 is not previewed on a system with a member you cannot read; the preview says how many of its members are
