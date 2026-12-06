@@ -1799,13 +1799,17 @@ func (p *PG) loadRuleMarks(ctx context.Context, st *RuleReconcileState) (bool, e
 }
 
 // saveRuleMarks stores st's marks, for the pass that just completed. A pass
-// the context cut short stores nothing, so its marks are read again.
+// the context cut short stores nothing, so its marks are read again. Each
+// mark only moves forward, so a lagging former holder's save cannot undo the
+// survivor's.
 func (p *PG) saveRuleMarks(ctx context.Context, st *RuleReconcileState) error {
 	_, err := p.pool.Exec(ctx, `insert into rule_reconcile_mark (older_property_id, older_metric_id, newer_property_id, newer_metric_id)
 		values ($1, $2, $3, $4)
-		on conflict (only_row) do update set older_property_id = excluded.older_property_id,
-			older_metric_id = excluded.older_metric_id, newer_property_id = excluded.newer_property_id,
-			newer_metric_id = excluded.newer_metric_id, updated_at = now()`,
+		on conflict (only_row) do update set
+			older_property_id = greatest(rule_reconcile_mark.older_property_id, excluded.older_property_id),
+			older_metric_id = greatest(rule_reconcile_mark.older_metric_id, excluded.older_metric_id),
+			newer_property_id = greatest(rule_reconcile_mark.newer_property_id, excluded.newer_property_id),
+			newer_metric_id = greatest(rule_reconcile_mark.newer_metric_id, excluded.newer_metric_id), updated_at = now()`,
 		st.marks[0].Property, st.marks[0].Metric, st.marks[1].Property, st.marks[1].Metric)
 	if err != nil {
 		return fmt.Errorf("storage: rule reconcile marks: %w", err)

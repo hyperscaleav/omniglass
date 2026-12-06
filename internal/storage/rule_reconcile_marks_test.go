@@ -84,3 +84,28 @@ func TestReconcileResumeIsBoundedByTheLookback(t *testing.T) {
 		}
 	}
 }
+
+// TestSavedMarksNeverMoveBackward (#3268): a lagging former holder that saves
+// after the survivor must not write older marks over the survivor's.
+func TestSavedMarksNeverMoveBackward(t *testing.T) {
+	t.Parallel()
+	r := newStreakRig(t, "monotonic", 10*time.Second)
+	ctx := context.Background()
+	st := &storage.RuleReconcileState{Durable: true}
+	reconcile(t, r.f, st)
+	ahead := maxSampleID(t, r.f, "property") + 500
+	aheadMetric := maxSampleID(t, r.f, "metric") + 500
+	if _, err := r.f.conn.Exec(ctx, `update rule_reconcile_mark set older_property_id = $1, newer_property_id = $1,
+		older_metric_id = $2, newer_metric_id = $2`, ahead, aheadMetric); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(t, r.f, st) // the lagging holder saves its own, older marks
+	var op, np, om, nm int64
+	if err := r.f.conn.QueryRow(ctx, `select older_property_id, newer_property_id, older_metric_id, newer_metric_id from rule_reconcile_mark`).
+		Scan(&op, &np, &om, &nm); err != nil {
+		t.Fatal(err)
+	}
+	if op != ahead || np != ahead || om != aheadMetric || nm != aheadMetric {
+		t.Fatalf("a lagging save moved the stored marks back: property %d/%d (want %d), metric %d/%d (want %d)", op, np, ahead, om, nm, aheadMetric)
+	}
+}
