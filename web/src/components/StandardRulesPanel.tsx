@@ -1,24 +1,21 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
-import SeverityBadge from "./SeverityBadge";
 import Picker, { type PickerOption } from "./ui/Picker";
-import Tooltip from "./ui/Tooltip";
-import { Check, Pencil, Plus, Trash, X } from "./icons";
+import { Check, Pencil, Plus, X } from "./icons";
+import EffectiveRules from "./EffectiveRules";
+import { invalidateRuleReads } from "./RuleBindings";
 import {
   catalogRuleKey,
   changedFields,
   createStandardRule,
   getCatalogRule,
-  setEnabledHere,
   fillOutcome,
-  listStandardRules,
   previewStandardRules,
   readingWords,
   readsWords,
   ruleLabel,
   standardRulesKey,
-  unbindStandardRule,
   updateStandardRule,
   type StandardRule,
   type StandardRuleFill,
@@ -29,29 +26,28 @@ import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { useSeverity } from "../lib/severity";
 import { entityLabel } from "../lib/entities";
-import { useMe, can } from "../lib/auth";
+import { useMe, can, canFleet } from "../lib/auth";
+import { effectiveKey, listEffective } from "../lib/rule_bindings";
 import { BladeEditContext } from "../lib/blades";
 import { describeError } from "../lib/format";
-import { confirmAction } from "../lib/confirm";
 
-// StandardRulesPanel (#3211, #3253) is the standard blade's Rules panel: the
-// system event rules bound to the standard, evaluations over its slots
-// together (#3200). Each rule reads keys on the members filling its slots and,
-// evaluated on every conforming system at once, raises its alarm on the
-// system, naming the slots and members it evaluated. The panel lists them as
-// the standard's binding makes them (label, severity, enabled, the keys each
-// reads, a rule that no longer compiles here as a warning), previews them
-// against one conforming system as it reads now (what each member reports and
-// whether each rule would fire, clear or hold there, or why it does not
-// apply), and lets an author add one (a catalog rule bound to the standard),
-// edit one (the catalog rule, so every standard bound to it reads the edit)
-// or remove one (unbinding it from this standard). Binding overrides are
-// authored on the rule (#3257).
+// StandardRulesPanel (#3211, #3253, #3257) is the standard blade's Rules
+// panel: the system and calc rules bound to the standard, as the effective
+// rules list (EffectiveRules) shows them for every entity, each field
+// inherited or overridden, with overrides, binds and unbinds on the standard
+// on standard:update. A system event rule evaluates a conforming system's
+// slots together (#3200), reading the keys on the members filling them, and
+// raises its alarm on the system. What this panel adds through the list's
+// slots is the standard's own: the keys each rule reads and its criteria, a
+// preview against one conforming system as it reads now (what each member
+// reports and whether each rule would fire, clear or hold there, or why it
+// does not apply), and catalog authoring while the hosting blade is in edit
+// mode: adding a rule (a catalog rule bound to the standard in one write) and
+// editing one (the catalog rule, so every standard bound to it reads the edit).
 //
 // It is a sibling of SlotEditor and follows its conventions: writes are
-// immediate, the controls render only while the hosting blade is in edit
-// mode, and an official standard's rules are read-only. The preview is a read
-// (standard:read) and is offered in either mode.
+// immediate, and an official standard's rules are read-only in the catalog.
+// The preview is a read (standard:read) and is offered in either mode.
 
 type Draft = {
   label: string;
@@ -271,55 +267,41 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   const qc = useQueryClient();
   const me = useMe();
   const std = () => ({ namespace: props.namespace, id: props.id });
-  const key = () => standardRulesKey(std());
+  const entity = () => ({ kind: "standard" as const, id: props.id, namespace: props.namespace });
+  // The same read the effective-rules list makes, shared through the cache:
+  // the preview evaluates exactly the rows it shows.
   const q = useQuery(() => ({
-    queryKey: key(),
-    queryFn: () => listStandardRules(std()),
-    // Edited inline: a focus refetch would rebuild the rows under an edit.
+    queryKey: effectiveKey("system-event", "standard", props.id),
+    queryFn: () => listEffective("system-event", entity()),
     refetchOnWindowFocus: false,
   }));
-  const rows = createMemo(() => [...(q.data ?? [])].sort((a, b) => a.name.localeCompare(b.name)));
+  const rows = createMemo(() => [...(q.data ?? [])].map((r) => r.raw as StandardRule).map((r) => ({ ...r, name: r.rule })));
+  const byName = createMemo(() => new Map(rows().map((r) => [r.name, r])));
 
   const blade = useContext(BladeEditContext);
   const bladeEditing = () => !!blade?.editing();
   // Adding a rule writes the catalog and binds it to the standard; editing
-  // writes the catalog rule; removing unbinds it here.
+  // writes the catalog rule. Both are catalog authoring, so they wait for the
+  // blade's edit mode. Overrides and binds on the standard are the effective
+  // rules' own, on standard:update.
   const canAuthor = () => bladeEditing() && !props.official && can(me.data, "standard", "update") && can(me.data, "rule", "update");
+  const canOverride = () => can(me.data, "rule", "read") && canFleet(me.data, "standard", "update");
 
-  const [err, setErr] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
   const [editing, setEditing] = createSignal<string | null>(null);
   createEffect((was: boolean | undefined) => {
     const now = bladeEditing();
-    if (was && !now) { setEditing(null); setErr(null); }
+    if (was && !now) setEditing(null);
     return now;
   });
 
   // A rule's write closes or raises system alarms: the health and the queue
-  // read them, so both refresh with the list.
+  // read them, so both refresh with the lists.
   const refresh = () => Promise.all([
-    qc.invalidateQueries({ queryKey: key() }),
+    invalidateRuleReads(qc),
+    qc.invalidateQueries({ queryKey: standardRulesKey(std()) }),
     qc.invalidateQueries({ queryKey: [...SYSTEM_HEALTH_PREFIX] }),
     qc.invalidateQueries({ queryKey: [...FLEET_ALARMS_PREFIX] }),
   ]);
-
-  async function act(write: () => Promise<unknown>) {
-    setBusy(true);
-    setErr(null);
-    try {
-      await write();
-      await refresh();
-    } catch (e) {
-      setErr(describeError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function remove(r: StandardRule) {
-    if (!(await confirmAction({ title: `Remove the rule "${r.name}" from this standard?`, body: "Its open alarms on every conforming system clear first. The rule stays in the catalog.", confirmLabel: "Remove rule", tone: "danger" }))) return;
-    await act(() => unbindStandardRule(std(), r));
-    if (editing() === r.name) setEditing(null);
-  }
 
   // The preview: a conforming system, chosen by the reader, evaluated as it reads now.
   const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
@@ -330,15 +312,49 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
   );
   const [system, setSystem] = createSignal<string | null>(null);
   const preview = useQuery(() => ({
-    queryKey: [...key(), "preview", system() ?? "", rows().map((r) => r.name).join(",")],
+    queryKey: [...standardRulesKey(std()), "preview", system() ?? "", rows().map((r) => r.name).join(",")],
     queryFn: () => previewStandardRules(rows(), system()!),
     enabled: !!system(),
     staleTime: 0,
   }));
   const labelOf = (name: string) => {
-    const r = rows().find((x) => x.name === name);
+    const r = byName().get(name);
     return r ? ruleLabel(r) : name;
   };
+
+  const Preview = () => (
+    <Show when={rows().length}>
+      <div class="flex flex-col gap-1.5 pt-1">
+        <span class="text-[10.5px] uppercase tracking-wide text-faint">Preview</span>
+        <Picker
+          options={conforming()}
+          value={system()}
+          onChange={setSystem}
+          aria-label="Preview against system"
+          placeholder="Evaluate the rules against a conforming system…"
+          emptyText="No system is built to this standard."
+        />
+        <Show when={preview.error}><ErrorLine message={describeError(preview.error)} /></Show>
+        <Show when={preview.data}>
+          {(d) => (
+            <div data-testid="rule-preview" class="divide-y divide-base-300 rounded-box border border-base-300">
+              <For each={d()}>
+                {(pr) => (
+                  <div class="flex flex-col px-3 py-2">
+                    <span class="text-sm">{labelOf(pr.rule)}</span>
+                    <Show when={pr.error}>{(e) => <span class="text-xs text-warning">Does not compile: {e()}</span>}</Show>
+                    <div class="divide-y divide-base-300/60">
+                      <For each={pr.fills}>{(b) => <FillRow b={b} />}</For>
+                    </div>
+                  </div>
+                )}
+              </For>
+            </div>
+          )}
+        </Show>
+      </div>
+    </Show>
+  );
 
   return (
     <div class="flex flex-col gap-2" data-testid="standard-rules">
@@ -350,101 +366,43 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
         A rule evaluates a conforming system's slots together, reading what the members filling them report
         (slot.display["power"]), and raises its alarm on the system, naming the slots and members it evaluated.
       </p>
-
-      <ErrorLine message={err()} />
-      <Show when={q.error}><ErrorLine message={describeError(q.error)} /></Show>
-      <Show when={!q.isLoading && !q.error && !rows().length}>
-        <p class="text-sm text-faint">This standard declares no rules.</p>
-      </Show>
-
-      <Show when={rows().length}>
-        <div class="divide-y divide-base-300 overflow-hidden rounded-box border border-base-300">
-          <For each={rows()}>
-            {(r) => (
-              <div class="flex flex-col gap-1.5 px-3 py-2" data-testid={`standard-rule-${r.name}`}>
-                <div class="flex flex-wrap items-start gap-2">
-                  {/* The label wraps rather than truncate: it is the rule's
-                      meaning. Its name sits under it, the handle a criteria's
-                      explains and the API use. */}
-                  <span class="flex min-w-56 flex-1 flex-col">
-                    <span class="break-words text-sm">{ruleLabel(r)}</span>
-                    <Show when={r.label && r.label !== r.name}>
-                      <span class="truncate font-data text-[11px] text-faint">{r.name}</span>
+      <EffectiveRules
+        entity={entity()}
+        names={[props.id, `${props.namespace}/${props.id}`]}
+        canEdit={canOverride()}
+        rowActions={(r) => (
+          <Show when={r.kind === "system-event" && canAuthor() && editing() !== r.rule && byName().get(r.rule)?.official === false}>
+            <Button square size="xs" icon={Pencil} label={`Edit ${r.rule}`} title="Edit the rule in the catalog" onClick={() => setEditing(r.rule)} />
+          </Show>
+        )}
+        rowExtra={(r) => (
+          <Show when={r.kind === "system-event" && byName().get(r.rule)}>
+            {(sr) => (
+              <Show
+                when={canAuthor() && editing() === r.rule}
+                fallback={
+                  <div class="flex flex-col gap-0.5">
+                    <Show when={(sr().reads ?? []).length}>
+                      <span data-testid="rule-reads" class="text-[11px] text-muted"><span class="text-[10.5px] uppercase tracking-wide text-faint">reads </span><span class="font-data">{readsWords(sr().reads)}</span></span>
                     </Show>
-                  </span>
-                  <Show when={r.severity} fallback={<span class="badge badge-sm badge-ghost shrink-0">events only</span>}>
-                    {(sev) => <SeverityBadge name={sev()} />}
-                  </Show>
-                  <Tooltip as="span" tabIndex={0} class={`badge badge-sm shrink-0 ${r.enabled ? "badge-healthy" : "badge-ghost"}`} content={r.enabled ? "It evaluates every conforming system" : "It evaluates nothing, and raises no alarm"}>
-                    {r.enabled ? "enabled" : "disabled"}
-                  </Tooltip>
-                  <Show when={canAuthor()}>
-                    <Button size="xs" intent="quiet" label={`${r.enabled ? "Disable" : "Enable"} ${r.name}`} title={r.enabled ? "Disable on this standard: its open alarms here clear" : "Enable on this standard"} disabled={busy()} onClick={() => void act(() => setEnabledHere(std(), r, !r.enabled))}>
-                      {r.enabled ? "Disable" : "Enable"}
-                    </Button>
-                    <Show when={editing() !== r.name}>
-                      <Button square size="xs" icon={Pencil} label={`Edit ${r.name}`} title="Edit" onClick={() => { setEditing(r.name); setErr(null); }} />
-                    </Show>
-                    <Button square size="xs" icon={Trash} label={`Remove ${r.name}`} title="Remove from this standard" disabled={busy()} onClick={() => void remove(r)} />
-                  </Show>
-                </div>
-                <Show when={r.compile_error}>
-                  {(e) => <div role="alert" class="alert alert-warning alert-soft py-1 text-xs"><span>Does not compile, so it evaluates nothing: {e()}</span></div>}
-                </Show>
-                <Show
-                  when={canAuthor() && editing() === r.name}
-                  fallback={
-                    <div class="flex flex-col gap-0.5">
-                      <Show when={(r.reads ?? []).length}>
-                        <span data-testid="rule-reads" class="text-[11px] text-muted"><span class="text-[10.5px] uppercase tracking-wide text-faint">reads </span><span class="font-data">{readsWords(r.reads)}</span></span>
-                      </Show>
-                      <code class="font-data text-[11px] break-words text-base-content/70">{r.fire_criteria}</code>
-                    </div>
-                  }
-                >
-                  <RuleEditForm std={std()} rule={r} onWritten={refresh} onClose={() => setEditing(null)} />
-                </Show>
-              </div>
-            )}
-          </For>
-        </div>
-      </Show>
-
-      <Show when={canAuthor()}>
-        <RuleAddRow std={std()} onWritten={refresh} />
-      </Show>
-
-      <Show when={rows().length}>
-        <div class="flex flex-col gap-1.5 pt-1">
-          <span class="text-[10.5px] uppercase tracking-wide text-faint">Preview</span>
-          <Picker
-            options={conforming()}
-            value={system()}
-            onChange={setSystem}
-            aria-label="Preview against system"
-            placeholder="Evaluate the rules against a conforming system…"
-            emptyText="No system is built to this standard."
-          />
-          <Show when={preview.error}><ErrorLine message={describeError(preview.error)} /></Show>
-          <Show when={preview.data}>
-            {(d) => (
-              <div data-testid="rule-preview" class="divide-y divide-base-300 rounded-box border border-base-300">
-                <For each={d()}>
-                  {(pr) => (
-                    <div class="flex flex-col px-3 py-2">
-                      <span class="text-sm">{labelOf(pr.rule)}</span>
-                      <Show when={pr.error}>{(e) => <span class="text-xs text-warning">Does not compile: {e()}</span>}</Show>
-                      <div class="divide-y divide-base-300/60">
-                        <For each={pr.fills}>{(b) => <FillRow b={b} />}</For>
-                      </div>
-                    </div>
-                  )}
-                </For>
-              </div>
+                    <code class="font-data text-[11px] break-words text-base-content/70">{sr().fire_criteria}</code>
+                  </div>
+                }
+              >
+                <RuleEditForm std={std()} rule={sr()} onWritten={refresh} onClose={() => setEditing(null)} />
+              </Show>
             )}
           </Show>
-        </div>
-      </Show>
+        )}
+        footer={(kind) => (
+          <Show when={kind === "system-event"}>
+            <Show when={canAuthor()}>
+              <RuleAddRow std={std()} onWritten={refresh} />
+            </Show>
+            <Preview />
+          </Show>
+        )}
+      />
     </div>
   );
 }
