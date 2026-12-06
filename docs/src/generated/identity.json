@@ -474,8 +474,7 @@
     },
     {
       "table": "rule_reconcile_mark",
-      "shape": "fixed key, declared by the platform",
-      "reason": "one row, the event rule reconcile's marks, keyed by a constant the table's own CHECK pins",
+      "shape": "id only",
       "labelled": false
     },
     {

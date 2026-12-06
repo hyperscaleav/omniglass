@@ -266,7 +266,7 @@ var IdentityShapes = map[string]TableIdentity{
 	// reserved_key mirrors the keys writerclass reserves (#1447): the code
 	// declares the set, and the boot seed holds the table to it.
 	"reserved_key":        {Shape: ShapeFixedKey, Reason: "keyed by a name writerclass reserves, a closed set the code declares and the boot seed reconciles the table to"},
-	"rule_reconcile_mark": {Shape: ShapeFixedKey, Reason: "one row, the event rule reconcile's marks, keyed by a constant the table's own CHECK pins"},
+	"rule_reconcile_mark": {Shape: ShapeIDOnly},
 	// lease is the clock's job leases (#3301): the code declares each job's name.
 	"lease": {Shape: ShapeFixedKey, Reason: "keyed by the name of a job the code registers on the clock, a closed set the binary declares"},
 }
