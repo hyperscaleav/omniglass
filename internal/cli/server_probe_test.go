@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/hyperscaleav/omniglass/internal/notifier"
 )
 
 type writeProberFunc func(context.Context) error
@@ -25,5 +27,14 @@ func TestDatabaseWriteProbeNeedsNoServerComponent(t *testing.T) {
 	bad := databaseWriteProbe(writeProberFunc(func(context.Context) error { return errors.New("read-only") }))
 	if err := bad.Check(context.Background()); err == nil {
 		t.Fatal("probe passed on a database that cannot write")
+	}
+}
+
+// TestTickMaxAgeOutlastsAPass (#3268): a notifier pass may run its full
+// timeout, so the gate's age limit is a multiple of it, not equal.
+func TestTickMaxAgeOutlastsAPass(t *testing.T) {
+	t.Parallel()
+	if tickMaxAge < 3*notifier.PassTimeout {
+		t.Fatalf("tickMaxAge %v is under three notifier passes (%v each)", tickMaxAge, notifier.PassTimeout)
 	}
 }

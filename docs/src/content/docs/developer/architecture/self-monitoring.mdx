@@ -178,8 +178,8 @@ With several servers sharing a database the heartbeat is **one per deployment**:
 and a survivor takes over within the lease plus a step if that server stops. A beat is a claim that
 the deployment is alive, so the holder sends it only after a **liveness check** passes: a write to
 the database, a round trip through the bus, and the calc tick and the notification tick each having
-finished a pass within the last minute (each records when its last pass finished, in memory). A
-failing check skips the beat and logs which part failed, so a server that cannot write, reach its
+finished a pass within the last three minutes (a notification pass may itself run a minute; each records when its last pass finished, in memory). A
+failing check skips the beat, logs which part failed and tries again in 15 seconds, so a server that cannot write, reach its
 bus or turn its ticks goes quiet and the receiver's alarm on the absence fires. The beat does not
 yet carry the count of bus members; that waits on per-member presence
 ([#3272](https://github.com/hyperscaleav/omniglass/issues/3272)).

@@ -47,7 +47,7 @@ server running it, so it runs on every server by design.
 | settlement | 5 s | per-server loop | settles commands past their settle window, then acts on event rule streaks held for their sustain ([ADR-0144](/developer/architecture/decisions/adr-0144/)); its stamp is the server's own ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself)) |
 | sweep ages | 10 s | per-server loop | writes each server's own `rule-sweep-age` |
 | orphan flush | 1 min | per-server loop | writes the orphaned-batch counts this server saw on each outpost row |
-| rule reconcile | 1 min | clock | event rule state against the newest samples, healing a rare race, read from marks kept in Postgres so a survivor resumes where the holder stopped; once at start too |
+| rule reconcile | 1 min | clock | event rule state against the newest samples, healing a rare race, read from marks kept in Postgres so a survivor resumes where the holder stopped, never further back than a fixed window of ids; it runs when due, not at every boot |
 | check-in age | 15 s | clock | every claimed outpost's `checkin-age` |
 | command queue health | 15 s | clock | the fleet's command queue health, on each outpost's platform component |
 | receipt prune | 1 h | clock | telemetry receipts older than a day |

@@ -374,11 +374,14 @@ func startBus(c config.Config, gw *storage.PG, partitions int, componentID strin
 
 // tickMaxAge is how long a shared tick may go without finishing a pass before
 // the heartbeat's liveness gate reads it as stalled: far past the calc tick's
-// one second and the notification tick's two, and past a pass's own deadline.
-const tickMaxAge = time.Minute
+// one second and the notification tick's two, and several times a pass's own
+// deadline (a notifier pass may run its full 60 s).
+const tickMaxAge = 3 * time.Minute
 
 // writeProber is a database that can prove it accepts writes.
-type writeProber interface{ ProbeWrite(ctx context.Context) error }
+type writeProber interface {
+	ProbeWrite(ctx context.Context) error
+}
 
 // databaseWriteProbe is the liveness gate's database probe: a write the
 // database must be a writable primary to accept, depending on no row and no

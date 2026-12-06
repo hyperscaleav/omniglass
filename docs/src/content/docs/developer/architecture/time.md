@@ -35,7 +35,8 @@ A server that stops hands its leases straight to a survivor; after a crash a sur
 lease plus a step (about 40 s at most). A job that is long-running, such as the worklist nudge forwarder,
 runs until its context ends, which is when the lease is lost or the clock stops, so only the holder listens.
 A job that does not run at every boot keeps its due time in the bucket: a server restarted inside the hour
-keeps sample retention's recorded due time. The clock does not hold up boot: each job retries until the bus is
+keeps sample retention's recorded due time. The same holds for the rule reconcile, the receipt prune, switch port
+discovery and the heartbeat: each runs when due, not once at every boot. The clock does not hold up boot: each job retries until the bus is
 ready. A fire's outcome goes to the server component's log lines, not an event row.
 
 | loop | every | where | what time passing does |
