@@ -1235,9 +1235,10 @@ func resetCalcRuleWork(ctx context.Context, tx pgx.Tx, r CalcRule) error {
 func markCalcRuleOwners(ctx context.Context, tx pgx.Tx, r CalcRule, owners []string) error {
 	t := calcTierOf(r.OwnerKind)
 	held := "true"
-	var metricIDs, propertyIDs []string
+	args := []any{r.ID, owners}
 	if t.kind == rules.OwnerComponent {
-		metricIDs, propertyIDs = inputTypeIDs(r.Inputs)
+		metricIDs, propertyIDs := inputTypeIDs(r.Inputs)
+		args = append(args, metricIDs, propertyIDs)
 		held = `(` + metricHeldSQL("o.id", "any($3::uuid[])") + `
 				or exists (select 1 from property x where x.component_id = o.id and x.property_type_id = any($4::uuid[])))`
 	}
@@ -1246,7 +1247,7 @@ func markCalcRuleOwners(ctx context.Context, tx pgx.Tx, r CalcRule, owners []str
 		where ($2::uuid[] is null or o.id = any($2::uuid[])) and `+t.boundSQL("$1::uuid", "o")+` and `+held+`
 		order by o.id
 		on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`,
-		r.ID, owners, metricIDs, propertyIDs); err != nil {
+		args...); err != nil {
 		return fmt.Errorf("storage: mark a calc rule's owners: %w", err)
 	}
 	return nil
