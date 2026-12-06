@@ -122,4 +122,3 @@ func TestEnvelopeLeavesTheReplicaCountOut(t *testing.T) {
 		}
 	}
 }
-
