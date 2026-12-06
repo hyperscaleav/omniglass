@@ -8,6 +8,7 @@ import ImpactedBy from "./ImpactedBy";
 import { rootSuffix, rootWords } from "../lib/consequence";
 import HealthHistory from "./HealthHistory";
 import Eyebrow from "./Eyebrow";
+import EffectiveRules from "./EffectiveRules";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
 import MemberRows from "./MemberRows";
@@ -612,6 +613,21 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       <MemberRows rows={members().rows} groups={members().groups} onOpen={openComponent} />
                     </Show>
                   </section>
+                  {/* The rules evaluated on the system (#3257), as they apply
+                      here, field by field inherited or overridden, authored on
+                      its update permission. */}
+                  <Show when={systemName()}>
+                    {(name) => (
+                      <section data-testid="system-rules" class="flex flex-col gap-2">
+                        <EffectiveRules
+                          entity={{ kind: "system", id: id() }}
+                          names={[name()]}
+                          parent={standardRow() ? entityLabel(standardRow()!) : standard()}
+                          canEdit={can(me.data, "rule", "read") && can(me.data, "system", "update")}
+                        />
+                      </section>
+                    )}
+                  </Show>
                   <Show when={mapDecl()}>
                     {(decl) => (
                       // SystemMap pads itself; the negative margin lines its
