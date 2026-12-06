@@ -12,11 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/transport"
-	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 // EventRuleBinding binds a component event rule to one point (#3252, #3254):
@@ -202,41 +200,6 @@ func lockBoundRule(ctx context.Context, tx pgx.Tx, name string) (EventRule, erro
 		return r, fmt.Errorf("storage: read event rule %q: %w", name, err)
 	}
 	return r, nil
-}
-
-// reportedBySQL is whether the product row p reports the key $k (an SQL
-// expression): its contract declares it, or its driver emits it, bare or at
-// an instance, or it is a platform product and the platform lands the key on
-// its components (writerclass: a platform key is reserved, so no contract
-// declares it, ADR-0161).
-func reportedBySQL(k string) string {
-	return `((p.namespace = 'builtin' and p.name = '` + ServerProductName + `' and ` + k + ` = any(` + textArrayLiteral(writerclass.ServerComponentKeys()) + `))
-		or (p.namespace = 'builtin' and p.name = '` + OutpostProductName + `' and ` + k + ` = any(` + textArrayLiteral(writerclass.OutpostComponentKeys()) + `))
-		or exists (select 1 from product_property pp join property_type t on t.id = pp.property_type_id where pp.product_id = p.id and t.name = ` + k + `)
-		or exists (select 1 from product_metric pm join metric_type t on t.id = pm.metric_type_id where pm.product_id = p.id and t.name = ` + k + `)
-		or exists (select 1 from driver d
-			cross join lateral jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
-			cross join lateral jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
-			where d.id = p.driver_id and (e->>'name' = ` + k + ` or left(e->>'name', length(` + k + `) + 1) = ` + k + ` || '[')))`
-}
-
-// fitsProduct reports whether a rule's key is one the product's components
-// report: a key the product's contract declares or its driver emits, an
-// outpost observation every endpoint carries (pointReports first holds a key
-// only some transports' probes land to the endpoints on them), or a key a
-// component calc rule derives.
-func fitsProduct(ctx context.Context, q querier, productID, key string) (bool, error) {
-	if probekeys.IsNative(key) {
-		return true, nil
-	}
-	var ok bool
-	if err := q.QueryRow(ctx, `select exists (select 1 from product p where p.id = $1::uuid and `+reportedBySQL("$2")+`)
-		or exists (select 1 from component_calc_rule c left join property_type pt on pt.id = c.output_property_type_id
-			left join metric_type mt on mt.id = c.output_metric_type_id
-			where coalesce(pt.name, mt.name) = $2)`, productID, key).Scan(&ok); err != nil {
-		return false, fmt.Errorf("storage: whether a product reports %q: %w", key, err)
-	}
-	return ok, nil
 }
 
 // resolvePoint resolves a spec's one point (resolveComponentPoint, or a

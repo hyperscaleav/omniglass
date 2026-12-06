@@ -3,14 +3,18 @@ package seed_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/internal/transport"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 // TestSeedShipsARuleDisabled boots the seed and reads each official event
@@ -146,5 +150,90 @@ func TestSeedBindsEveryOfficialRule(t *testing.T) {
 	b, err := gw.GetEventRuleBinding(ctx, "reachability-lost", "transport:tcp", all)
 	if err != nil || b.Overrides.Enabled == nil || *b.Overrides.Enabled {
 		t.Errorf("a second boot touched the override on a shipped binding: %+v (%v)", b, err)
+	}
+}
+
+// TestPlatformRulesFitThePlatformProductsOnly reads where the seed binds each
+// shipped rule on a platform key, and where such a key fits (#3258): the
+// platform keys a product reports are data (writerclass), read by the one
+// fit every binding takes, so a rule on a key the server lands on itself is
+// bound to the server product, one on a key landed on an outpost's
+// component to the outpost product, and to no other product; an operator's
+// rule on such a key binds to that platform product and is refused,
+// naming the key, on any other.
+func TestPlatformRulesFitThePlatformProductsOnly(t *testing.T) {
+	t.Parallel()
+	dsn := storagetest.NewDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	all := scope.Set{All: true}
+	if err := seed.Run(ctx, gw); err != nil {
+		t.Fatal(err)
+	}
+	server, outpost := writerclass.ServerComponentKeys(), writerclass.OutpostComponentKeys()
+	rs, err := gw.ListEventRules(ctx, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, r := range rs {
+		onServer, onOutpost := slices.Contains(server, r.SampleKey), slices.Contains(outpost, r.SampleKey)
+		if !r.Official || (!onServer && !onOutpost) {
+			continue
+		}
+		checked++
+		bs, err := gw.ListEventRuleBindings(ctx, r.Name, all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, b := range bs {
+			got = append(got, b.Point+":"+b.Product+b.Transport)
+		}
+		var want []string
+		if onOutpost {
+			want = append(want, "product:"+storage.OutpostProductName)
+		}
+		if onServer {
+			want = append(want, "product:"+storage.ServerProductName)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s on %s binds %v, want exactly %v", r.Name, r.SampleKey, got, want)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no shipped rule reads a platform key")
+	}
+
+	// An operator's rule on a key only the server lands on itself fits the
+	// server product, and no other.
+	var key string
+	for _, k := range server {
+		if !slices.Contains(outpost, k) {
+			key = k
+			break
+		}
+	}
+	if key == "" {
+		t.Fatal("no platform key lands on the server alone")
+	}
+	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: "platform-fit", SampleKey: key,
+		Fire: rules.Criteria{Expr: "true"}, FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateEventRuleBinding(ctx, "", "platform-fit", storage.EventRuleBindingSpec{Product: storage.ServerProductName}, all, all); err != nil {
+		t.Errorf("binding a rule on %s to the server product: %v", key, err)
+	}
+	for _, p := range []string{storage.OutpostProductName, storagetest.MintProduct(t, ctx, gw, "display").Name} {
+		_, err := gw.CreateEventRuleBinding(ctx, "", "platform-fit", storage.EventRuleBindingSpec{Product: p}, all, all)
+		if !errors.Is(err, storage.ErrEventRuleBindingUnfit) || !strings.Contains(err.Error(), `"`+key+`"`) {
+			t.Errorf("binding a rule on %s to %s: %v, want ErrEventRuleBindingUnfit naming the key", key, p, err)
+		}
 	}
 }

@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/transport"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 // The binding points every rule kind shares (#3224, #3252, #3253, #3256): a
@@ -125,6 +129,68 @@ func pointReports(ctx context.Context, q querier, pt resolvedPoint, key string) 
 		where e.component = $1::uuid and (x->>'name' = $2 or left(x->>'name', length($2) + 1) = $2 || '['))`,
 		pt.componentID, key).Scan(&ok); err != nil {
 		return false, fmt.Errorf("storage: whether a component reports %q: %w", key, err)
+	}
+	return ok, nil
+}
+
+// platformReported is the keys each platform product's components report,
+// as data from writerclass: the platform lands a platform key on its own
+// components, and a platform key is reserved, so no contract declares it
+// (ADR-0161). The one fit reads it as a product's declared keys, rendered
+// once as a relation (namespace, product, key).
+var platformReported = sync.OnceValue(func() string {
+	var rows []string
+	for _, pk := range []struct {
+		product string
+		keys    []string
+	}{
+		{ServerProductName, writerclass.ServerComponentKeys()},
+		{OutpostProductName, writerclass.OutpostComponentKeys()},
+	} {
+		for _, k := range pk.keys {
+			rows = append(rows, "('"+NamespaceBuiltin+"', '"+pk.product+"', '"+strings.ReplaceAll(k, "'", "''")+"')")
+		}
+	}
+	return `(values ` + strings.Join(rows, ", ") + `) pk(namespace, product, key)`
+})
+
+// productKeysSQL is the keys the product row p reports, as an SQL relation
+// (key, emitted): those its contract declares (a property or metric), those
+// the platform lands on a platform product's components (platformReported),
+// and those its driver emits (emitted: matched bare or at an instance).
+func productKeysSQL() string {
+	return `select pk.key, false from ` + platformReported() + ` where pk.namespace = p.namespace and pk.product = p.name
+		union all select t.name, false from product_property pp join property_type t on t.id = pp.property_type_id where pp.product_id = p.id
+		union all select t.name, false from product_metric pm join metric_type t on t.id = pm.metric_type_id where pm.product_id = p.id
+		union all select e->>'name', true from driver d
+			cross join lateral jsonb_array_elements(coalesce(d.spec->'polls', '[]'::jsonb) || coalesce(d.spec->'listeners', '[]'::jsonb)) f
+			cross join lateral jsonb_array_elements(coalesce(f->'emits', '[]'::jsonb)) e
+			where d.id = p.driver_id`
+}
+
+// reportedBySQL is whether the product row p reports the key k (an SQL
+// expression): k is among productKeysSQL's, or, for a driver's emit, an
+// instance of it (k[...]).
+func reportedBySQL(k string) string {
+	return `exists (select 1 from (` + productKeysSQL() + `) rk(key, emitted)
+		where rk.key = ` + k + ` or (rk.emitted and left(rk.key, length(` + k + `) + 1) = ` + k + ` || '['))`
+}
+
+// fitsProduct reports whether a rule's key is one the product's components
+// report: one of the product's keys (reportedBySQL), an outpost observation
+// every endpoint carries (pointReports first holds a key only some
+// transports' probes land to the endpoints on them), or a key a component
+// calc rule derives.
+func fitsProduct(ctx context.Context, q querier, productID, key string) (bool, error) {
+	if probekeys.IsNative(key) {
+		return true, nil
+	}
+	var ok bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from product p where p.id = $1::uuid and `+reportedBySQL("$2")+`)
+		or exists (select 1 from component_calc_rule c left join property_type pt on pt.id = c.output_property_type_id
+			left join metric_type mt on mt.id = c.output_metric_type_id
+			where coalesce(pt.name, mt.name) = $2)`, productID, key).Scan(&ok); err != nil {
+		return false, fmt.Errorf("storage: whether a product reports %q: %w", key, err)
 	}
 	return ok, nil
 }
