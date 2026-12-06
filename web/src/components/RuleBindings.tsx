@@ -96,7 +96,7 @@ export function PointRef(p: { point: PointKind; name: string }): JSX.Element {
   if (p.point === "product" || p.point === "standard") return <CatalogRef kind={p.point} name={p.name} />;
   return (
     <Show when={fleetHit()} fallback={<span class="font-data">{p.name}</span>}>
-      {(r) => <A href={`/${p.point === "component" ? "components" : "systems"}/${r().id}`} class="link link-hover">{entityLabel(r())}</A>}
+      {(r) => <A href={`/${p.point === "component" ? "components" : "systems"}/${r().id}`} class="text-primary underline-offset-2 hover:underline">{entityLabel(r())}</A>}
     </Show>
   );
 }

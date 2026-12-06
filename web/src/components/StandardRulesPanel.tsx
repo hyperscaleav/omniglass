@@ -13,7 +13,6 @@ import {
   fillOutcome,
   previewStandardRules,
   readingWords,
-  readsWords,
   ruleLabel,
   standardRulesKey,
   updateStandardRule,
@@ -381,12 +380,7 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
               <Show
                 when={canAuthor() && editing() === r.rule}
                 fallback={
-                  <div class="flex flex-col gap-0.5">
-                    <Show when={(sr().reads ?? []).length}>
-                      <span data-testid="rule-reads" class="text-[11px] text-muted"><span class="text-[10.5px] uppercase tracking-wide text-faint">reads </span><span class="font-data">{readsWords(sr().reads)}</span></span>
-                    </Show>
-                    <code class="font-data text-[11px] break-words text-base-content/70">{sr().fire_criteria}</code>
-                  </div>
+                  <code class="font-data text-[11px] break-words text-base-content/70">{sr().fire_criteria}</code>
                 }
               >
                 <RuleEditForm std={std()} rule={sr()} onWritten={refresh} onClose={() => setEditing(null)} />

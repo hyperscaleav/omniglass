@@ -100,7 +100,7 @@ describe("a standard's rules (#3211)", () => {
     expect(within(a).getByText("No picture on the display")).toBeInTheDocument();
     expect(within(a).getByText("High")).toBeInTheDocument();
     expect(within(a).getByText("enabled")).toBeInTheDocument();
-    expect(within(a).getByTestId("rule-reads")).toHaveTextContent("display: power, input-signal");
+    expect(a).toHaveTextContent("reads display.power, display.input-signal");
     const b = row("routing-mismatch");
     expect(within(b).getByText("disabled")).toBeInTheDocument();
     expect(within(b).getByRole("alert")).toHaveTextContent("slot switcher is not declared");
