@@ -313,7 +313,7 @@ export default function Rules(): JSX.Element {
     {
       key: "criteria",
       label: "Criteria",
-      width: "230px",
+      width: "200px",
       cell: (r) => (r.tier === "system"
         ? (
           <Show
@@ -345,7 +345,7 @@ export default function Rules(): JSX.Element {
           </Show>
         )),
     },
-    { key: "severity", label: "Severity", width: "88px", sortVal: (r) => r.severity ?? "", cell: (r) => (r.tier === "system" ? systemSeverityCell(r) : severityCell(r.severity)) },
+    { key: "severity", label: "Severity", width: "100px", sortVal: (r) => r.severity ?? "", cell: (r) => (r.tier === "system" ? systemSeverityCell(r) : severityCell(r.severity)) },
     {
       key: "live", label: "Live", width: "120px",
       cell: (r) => (r.tier === "system"
@@ -361,6 +361,10 @@ export default function Rules(): JSX.Element {
         <FlatList<Row>
           config={{
             entity: { name: "event rule", plural: "event rules" },
+            // Two tiers' cells differ in shape (a key, or a standard's slots):
+            // the columns hold their widths so neither tier's widest cell
+            // pushes the live state and origin out of the list.
+            fixedLayout: true,
             rows,
             loading: () => rules.isPending || systemRules.isPending,
             error: () => rules.error ?? systemRules.error,
