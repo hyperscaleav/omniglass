@@ -1448,10 +1448,24 @@
               "array",
               "null"
             ]
+          },
+          "retired_resources": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "description": "Each retired resource name with the names a resource filter typed with it matches now (current_resource): rows written before a kind took its catalog's name read under the new one",
+            "type": "object"
           }
         },
         "required": [
-          "events"
+          "events",
+          "retired_resources"
         ],
         "type": "object"
       },

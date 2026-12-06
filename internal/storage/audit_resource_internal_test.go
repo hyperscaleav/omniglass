@@ -28,3 +28,21 @@ func TestCurrentAuditResources(t *testing.T) {
 		}
 	}
 }
+
+// The retired names, each with the names it now matches, are one map the API
+// sends the console, so a typed filter resolves the way the server's does.
+func TestRetiredAuditResourceNames(t *testing.T) {
+	t.Parallel()
+	got := RetiredAuditResourceNames()
+	for old := range retiredAuditResources {
+		if !slices.Equal(got[old], currentAuditResources(old)) {
+			t.Errorf("%s maps to %q, want %q", old, got[old], currentAuditResources(old))
+		}
+	}
+	if !slices.Equal(got["calc_rule"], []string{"component_calc_rule", "system_calc_rule"}) {
+		t.Errorf("calc_rule maps to %q, want both calc tiers", got["calc_rule"])
+	}
+	if len(got) != len(retiredAuditResources)+1 {
+		t.Errorf("%d retired names, want %d", len(got), len(retiredAuditResources)+1)
+	}
+}

@@ -15,6 +15,15 @@ const keys: FilterKey<Row>[] = [
 
 const apply = (chips: Chip[]) => rows.filter(buildPredicate(keys, chips));
 
+describe("buildPredicate resolve", () => {
+  it("matches a typed value through what it resolves to", () => {
+    const keys = [{ key: "kind", type: "string" as const, get: (r: { k: string }) => r.k, resolve: (v: string) => (v === "old" ? ["a", "b"] : [v]) }];
+    const rows = [{ k: "a" }, { k: "b" }, { k: "c" }];
+    expect(rows.filter(buildPredicate(keys, [{ key: "kind", op: "eq", values: ["old"] }]))).toEqual([{ k: "a" }, { k: "b" }]);
+    expect(rows.filter(buildPredicate(keys, [{ key: "kind", op: "eq", values: ["c"] }]))).toEqual([{ k: "c" }]);
+  });
+});
+
 describe("faceted predicate", () => {
   it("within a key, values are OR", () => {
     // type = display OR camera -> all three

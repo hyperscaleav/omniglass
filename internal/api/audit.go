@@ -54,6 +54,9 @@ type auditEventBody struct {
 type auditListOutput struct {
 	Body struct {
 		Events []auditEventBody `json:"events"`
+		// RetiredResources resolves an old spelling the way the resource
+		// filter does (#3329), so a client filtering rows itself agrees.
+		RetiredResources map[string][]string `json:"retired_resources" doc:"Each retired resource name with the names a resource filter typed with it matches now (current_resource): rows written before a kind took its catalog's name read under the new one"`
 	}
 }
 
@@ -86,6 +89,7 @@ func registerAuditRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			return nil, huma.Error500InternalServerError("list audit log")
 		}
 		out := &auditListOutput{}
+		out.Body.RetiredResources = storage.RetiredAuditResourceNames()
 		out.Body.Events = make([]auditEventBody, 0, len(entries))
 		for _, e := range entries {
 			out.Body.Events = append(out.Body.Events, auditEventBody{

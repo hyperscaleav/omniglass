@@ -3,7 +3,7 @@ import Page from "../components/Page";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Button from "../components/Button";
 import KVStacked from "../components/KVStacked";
-import { type AuditEvent, AUDIT_PAGE, AUDIT_LOADING_ROWS, auditFilterKeys, listAuditLog, actorLabel, accountableLabel, resourceLabel, channelOf } from "../lib/audit";
+import { type AuditEvent, AUDIT_PAGE, AUDIT_LOADING_ROWS, auditFilterKeysWith, listAuditLog, actorLabel, accountableLabel, resourceLabel, channelOf } from "../lib/audit";
 import { diffFields, humanizeField, isTimestamp, type DiffRow } from "../lib/auditdiff";
 import Time from "../components/Time";
 import Tooltip from "../components/ui/Tooltip";
@@ -224,6 +224,8 @@ export default function Audit() {
   const [loading, setLoading] = createSignal(true);
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [done, setDone] = createSignal(false);
+  // The retired resource names the server resolves, so the filter does too.
+  const [retired, setRetired] = createSignal<Record<string, string[]>>({});
 
   // load fetches one page, newest first; with a `before` cursor it pages backward
   // and appends. A short page means there is nothing older left.
@@ -232,7 +234,8 @@ export default function Audit() {
     older ? setLoadingOlder(true) : setLoading(true);
     setError(null);
     try {
-      const page = await listAuditLog({ before, limit: AUDIT_PAGE });
+      const { events: page, retired: names } = await listAuditLog({ before, limit: AUDIT_PAGE });
+      setRetired(names);
       setRows((prev) => (older ? [...prev, ...page] : page));
       if (page.length < AUDIT_PAGE) setDone(true);
     } catch (e) {
@@ -263,7 +266,7 @@ export default function Audit() {
           // the card keeps the footer where the first paint put it (#1461).
           fill: true,
           error,
-          filterKeys: auditFilterKeys,
+          filterKeys: () => auditFilterKeysWith(retired()),
           filterPlaceholder: "filter by who, action, resource, id, channel, client",
           columns,
           empty: "No events yet.",

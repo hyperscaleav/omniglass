@@ -39,6 +39,18 @@ func currentAuditResources(resource string) []string {
 	return []string{resource}
 }
 
+// RetiredAuditResourceNames is every retired resource name with the names a
+// filter typed with it matches now (currentAuditResources): the one source a
+// client resolves an old spelling from, so its filter and the server's agree.
+func RetiredAuditResourceNames() map[string][]string {
+	out := make(map[string][]string, len(retiredAuditResources)+1)
+	for old := range retiredAuditResources {
+		out[old] = currentAuditResources(old)
+	}
+	out[retiredCalcRuleResource] = currentAuditResources(retiredCalcRuleResource)
+	return out
+}
+
 // currentAuditResourceSQL is the SQL for the name an audit row's kind goes by
 // now, over the audit_log alias a: its stored name unless that name is
 // retired. A calc_rule row's tier is its image's owner kind (OwnerKind, the

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { auditFilterKeys, actorLabel, accountableLabel, resourceLabel, type AuditEvent } from "./audit";
+import { auditFilterKeys, auditFilterKeysWith, actorLabel, accountableLabel, resourceLabel, type AuditEvent } from "./audit";
 import { buildPredicate, type Chip } from "./predicate";
 
 // The audit facets are the console's shared faceted search applied to the trail:
@@ -38,6 +38,21 @@ describe("auditFilterKeys", () => {
     expect(hit("component_event_rule")).toEqual(["old", "new"]);
     const byKey = Object.fromEntries(auditFilterKeys.map((k) => [k.key, k]));
     expect(byKey.resource.values!(renamed)).toEqual(["component_event_rule", "system_event_rule"]);
+  });
+  it("resolves a retired name the way the server does, from the map the server sends", () => {
+    const renamed = [
+      ev({ id: "old", verb: "create", resource: "event_rule", current_resource: "component_event_rule", resource_id: "r-1" }),
+      ev({ id: "new", verb: "rename", resource: "component_event_rule", current_resource: "component_event_rule", resource_id: "r-1" }),
+      ev({ id: "calc-c", verb: "create", resource: "component_calc_rule", current_resource: "component_calc_rule" }),
+      ev({ id: "calc-s", verb: "create", resource: "calc_rule", current_resource: "system_calc_rule" }),
+      ev({ id: "other", verb: "create", resource: "system_event_rule", current_resource: "system_event_rule" }),
+    ];
+    const keys = auditFilterKeysWith({ event_rule: ["component_event_rule"], calc_rule: ["component_calc_rule", "system_calc_rule"], standard_rule: ["system_event_rule"] });
+    const hit = (v: string) => renamed.filter(buildPredicate(keys, [{ key: "resource", op: "eq", values: [v] }])).map((e) => e.id);
+    expect(hit("event_rule")).toEqual(["old", "new"]);
+    expect(hit("calc_rule")).toEqual(["calc-c", "calc-s"]);
+    expect(hit("standard_rule")).toEqual(["other"]);
+    expect(hit("component_event_rule")).toEqual(["old", "new"]);
   });
   it("filters by id (resource_id substring), empty on rows without one", () => {
     expect(shown([{ key: "id", op: "contains", values: ["cmp_"] }])).toEqual(["2"]);

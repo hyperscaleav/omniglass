@@ -1003,11 +1003,18 @@ export type AuditEventBody = {
   verb: string;
 };
 
+/**
+ * Each retired resource name with the names a resource filter typed with it matches now (current_resource): rows written before a kind took its catalog's name read under the new one
+ */
+export type AuditListOutputBodyRetiredResources = {[key: string]: string[] | null};
+
 export type AuditListOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /** @nullable */
   events: AuditEventBody[] | null;
+  /** Each retired resource name with the names a resource filter typed with it matches now (current_resource): rows written before a kind took its catalog's name read under the new one */
+  retired_resources: AuditListOutputBodyRetiredResources;
 };
 
 export type AuthSettings = {

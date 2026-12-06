@@ -41,6 +41,9 @@ export type FilterKey<T> = {
   values?: (rows: T[]) => string[]; // autocomplete + facet catalog
   valueLabel?: (v: string) => string;
   presence?: boolean; // offers the value-less exists / absent operators (a tag facet)
+  // resolve turns a typed value into the values it means (an old spelling to
+  // the names it goes by now); absent, a value means itself.
+  resolve?: (value: string) => string[];
 };
 
 export type Chip = { key: string; op: OpKey; values: string[] };
@@ -149,7 +152,8 @@ export function buildPredicate<T>(keys: FilterKey<T>[], chips: Chip[]): (row: T)
       const v = spec.get(row);
       // A value-less presence chip carries no values; test the operator once.
       if (valueless(c.op)) return matchOp(c.op, v, "");
-      return c.values.some((val) => matchOp(c.op, v, val));
+      const values = spec.resolve ? c.values.flatMap(spec.resolve) : c.values;
+      return values.some((val) => matchOp(c.op, v, val));
     });
 }
 

@@ -55,7 +55,8 @@ export const AUDIT_PAGE = 100;
 export const AUDIT_LOADING_ROWS = 12;
 
 // listAuditLog fetches one page, newest first. `before` (an RFC3339 timestamp)
-// pages backward for load-older; `limit` bounds the page. `resource`/`verb` are the
+// pages backward for load-older; `limit` bounds the page, and the retired
+// resource names it carries come back beside the rows. `resource`/`verb` are the
 // server-side narrowing the API also supports (the console filters client-side, so
 // it does not use them today, but they stay wired for callers that want them).
 export async function listAuditLog(params?: {
@@ -63,7 +64,7 @@ export async function listAuditLog(params?: {
   verb?: string;
   before?: string;
   limit?: number;
-}): Promise<AuditEvent[]> {
+}): Promise<{ events: AuditEvent[]; retired: Record<string, string[]> }> {
   const q: Record<string, string | number> = {};
   if (params?.resource) q.resource = params.resource;
   if (params?.verb) q.verb = params.verb;
@@ -71,7 +72,9 @@ export async function listAuditLog(params?: {
   if (params?.limit) q.limit = params.limit;
   const { data, error } = await api.GET("/audit-log", Object.keys(q).length ? { params: { query: q } } : {});
   if (error) throw error;
-  return (data?.events ?? []) as AuditEvent[];
+  const retired: Record<string, string[]> = {};
+  for (const [old, now] of Object.entries(data?.retired_resources ?? {})) retired[old] = now ?? [];
+  return { events: (data?.events ?? []) as AuditEvent[], retired };
 }
 
 // actorLabel resolves an event's actor to something human: the username if the
@@ -137,12 +140,15 @@ export const resourceKind = (e: AuditEvent): string => e.current_resource || e.r
 // substring default so a bare term searches the actor. Time is navigated by
 // load-older + newest-first, not a facet (the predicate compares gt/lt
 // numerically, so an ISO-timestamp facet needs a date-aware operator first).
-export const auditFilterKeys: FilterKey<AuditEvent>[] = [
+// retired maps each retired resource name to the names it matches now, as GET
+// /audit-log sends it (retired_resources): the server's own resolution, so a
+// chip typed with an old name filters as its resource filter does.
+export const auditFilterKeysWith = (retired: Record<string, string[]>): FilterKey<AuditEvent>[] => [
   // `who` matches the accountable actor and, for an impersonated row, the assumed
   // identity too, so a search finds either the impersonator or their target.
   { key: "who", type: "string", hint: "substring", get: (e) => (e.real_actor ? `${accountableLabel(e)} ${actorLabel(e)}` : accountableLabel(e)), values: (rows) => uniqSorted(rows.map(accountableLabel)) },
   { key: "action", type: "string", hint: "exact", get: (e) => e.verb, values: (rows) => uniqSorted(rows.map((e) => e.verb)) },
-  { key: "resource", type: "string", hint: "exact", get: resourceKind, values: (rows) => uniqSorted(rows.map(resourceKind)) },
+  { key: "resource", type: "string", hint: "exact", get: resourceKind, values: (rows) => uniqSorted(rows.map(resourceKind)), resolve: (v) => retired[v] ?? [v] },
   { key: "id", type: "string", hint: "substring", get: (e) => `${resourceLabel(e)} ${e.resource_id ?? ""}` },
   // Every known channel is offered, direct included: it is the channel most
   // rows have, and the one that answers "what did NOT come through an agent?".
@@ -150,3 +156,6 @@ export const auditFilterKeys: FilterKey<AuditEvent>[] = [
   { key: "client", type: "string", hint: "substring", get: (e) => e.client ?? "", values: (rows) => uniqSorted(rows.map((e) => e.client ?? "")) },
   { key: "agent", type: "string", hint: "exact", get: (e) => e.agent ?? "", values: (rows) => uniqSorted(rows.map((e) => e.agent ?? "")) },
 ];
+
+// auditFilterKeys resolves no retired name: until the first page names them.
+export const auditFilterKeys = auditFilterKeysWith({});
