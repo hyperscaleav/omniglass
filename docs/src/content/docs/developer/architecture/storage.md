@@ -207,7 +207,8 @@ The first pass starts at the oldest transition kept, or the longest property win
 later.
 
 **Kept fold hours.** A combinable calc fold (`avg`, `sum`, `count`, `min`, `max`, `first`, `last`,
-`rate`) keeps its span's closed periods' partials in `calc_fold_hour`: a row per whole UTC day the trend
+`rate`) keeps its span's closed periods' partials in its tier's table, `component_calc_rule_fold_hour` or
+`system_calc_rule_fold_hour`: a row per whole UTC day the trend
 compaction has closed (`span_hours` 24) and per other closed hour (1), per (rule, input, owner), so a fold
 over a month or a year reads its kept rows and only the samples of its open tail and partial edge hour,
 not every trend row and a day of raw samples each minute
