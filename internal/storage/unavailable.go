@@ -20,16 +20,23 @@ func DatabaseUnavailable(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) ||
-		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return true
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
 	var conn *pgconn.ConnectError
 	if errors.As(err, &conn) {
+		return true
+	}
+	// A deadline that ran out is the landing's own, not an unreachable
+	// database (that is a connect failure, above): the batch was too big to
+	// land in time, and it must count toward its abandon bound or one such
+	// batch would answer busy forever and hold its outpost's spool head.
+	// context.DeadlineExceeded is also a net.Error, so it is ruled out first.
+	if errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
 		return true
 	}
 	var pg *pgconn.PgError

@@ -22,7 +22,8 @@ func TestDatabaseUnavailable(t *testing.T) {
 		want bool
 	}{
 		{"nil", nil, false},
-		{"deadline on the landing", fmt.Errorf("land: %w", context.DeadlineExceeded), true},
+		{"deadline on the landing", fmt.Errorf("land: %w", context.DeadlineExceeded), false},
+		{"connect that ran into the deadline", fmt.Errorf("acquire: %w", errors.Join(&pgconn.ConnectError{}, context.DeadlineExceeded)), true},
 		{"canceled", context.Canceled, true},
 		{"connection refused", &net.OpError{Op: "dial", Err: errors.New("connection refused")}, true},
 		{"eof", io.ErrUnexpectedEOF, true},

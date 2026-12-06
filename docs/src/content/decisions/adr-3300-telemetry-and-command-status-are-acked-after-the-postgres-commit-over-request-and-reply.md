@@ -44,10 +44,13 @@ refs: [3300, 3218, 311, 1641, 1896]
      the receipt's key, the subject and the batch id, is the one the lanes wrote. The delivery bound moves
      from five deliveries to 100 failed landings, which the outpost counts in an `Og-Attempt` header and
      counts only on replies that said a landing failed while the database answered: a landing that fails because the
-     database is away (a connection or acquire failure, a deadline, a shutdown or recovery, a read-only
-     failover, classified by `storage.DatabaseUnavailable`) or because the server is stopping is answered `busy`, never
-     counted, so an outage of any length loses nothing the spool holds,
-     and one batch that can never land is still recorded `abandoned` and acked rather than held at the
+     database is away (a connection or acquire failure, a shutdown or recovery, a read-only
+     failover, resources exhausted, bad credentials or a missing database, classified by `storage.DatabaseUnavailable`) or because the server is stopping is answered `busy`, never
+     counted, so an outage of any length loses nothing the spool holds. Each landing runs under a two-minute
+     deadline, so a database cut off at the network frees its slot instead of holding it for the operating
+     system's TCP timeout; a landing that runs out its own deadline is answered `retry` and counted (a batch
+     too big to land in time must not answer `busy` for ever and hold its outpost's spool head), while a
+     failure to connect or acquire stays `busy`. One batch that can never land is still recorded `abandoned` and acked rather than held at the
      head of an outpost's spool for good.
   6. **A reply goes only to the outpost's own inbox.** The reply is sent by the server's full-permission
      client, so, as the worklist's, it is honored only when it lands inside `_INBOX.<outpost>.`; a

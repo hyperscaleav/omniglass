@@ -21,13 +21,14 @@ const (
 	AckOK = "ok"
 	// AckBusy is a server that cannot take the batch now and holds nothing
 	// against it: its landing pool is full, the database is away (a
-	// connection failure, a deadline, a shutdown or recovery, a read-only
+	// connection failure, a shutdown or recovery, a read-only
 	// failover), or the server is stopping. The outpost backs off and sends
 	// again, and the answer never counts toward the bound that abandons a
 	// batch, so an outage of any length loses nothing the spool holds.
 	AckBusy = "busy"
 	// AckRetry is a landing that failed while the database answered (a
-	// constraint or data error, a catalog read that fails on the data): the
+	// constraint or data error, a catalog read that fails on the data, a landing
+	// that ran out its own deadline): the
 	// outpost backs off and sends again, and counts it toward the bound that
 	// abandons a batch no landing can take.
 	AckRetry = "retry"
