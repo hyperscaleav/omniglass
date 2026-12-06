@@ -1,7 +1,7 @@
 {
   "id": "derive-a-value-with-a-calc-rule",
   "title": "Derive a value with a calc rule",
-  "description": "Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview and save it, and find the derived value on a component, linked to its rule.",
+  "description": "Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it and save it.",
   "steps": [
     {
       "n": 1,
@@ -78,33 +78,21 @@
     {
       "n": 13,
       "kind": "click",
-      "caption": "Save it. The rule computes again whenever an input changes.",
+      "caption": "Save it. The rule computes on the products and components it is bound to.",
       "still": "step-13.png"
     },
     {
       "n": 14,
-      "kind": "click",
-      "caption": "Its blade lists the value it last computed on each component. Open one.",
-      "still": "step-14.png"
-    },
-    {
-      "n": 15,
-      "kind": "click",
-      "caption": "It opens on Telemetry, every value the component holds. The derived one's menu says where it came from.",
-      "still": "step-15.png"
-    },
-    {
-      "n": 16,
       "kind": "wait",
-      "caption": "And leads to the calc rule that wrote it.",
-      "still": "step-16.png"
+      "caption": "The saved rule opens on its reduce. It computes nothing until a binding says where.",
+      "still": "step-14.png"
     }
   ],
   "poster": "step-12.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 56.9,
-    "bytes": 1009149,
-    "previewBytes": 787190
+    "seconds": 45.3,
+    "bytes": 809358,
+    "previewBytes": 622336
   }
 }
