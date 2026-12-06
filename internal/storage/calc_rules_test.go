@@ -26,13 +26,20 @@ type calcRig struct {
 	dsn  string
 }
 
-func newCalcRig(t *testing.T) *calcRig {
+func newCalcRig(t *testing.T) *calcRig { return newCalcRigAt(t, time.Time{}) }
+
+// newCalcRigAt is newCalcRig with the database's clock stopped at at (a zero
+// at leaves it running), so a test reads "now" from the clock it is given.
+func newCalcRigAt(t *testing.T, at time.Time) *calcRig {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	ctx := context.Background()
 	dsn := storagetest.NewDSN(t)
+	if !at.IsZero() {
+		storagetest.StopClock(t, dsn, at)
+	}
 	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
