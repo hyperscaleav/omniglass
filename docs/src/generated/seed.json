@@ -4102,6 +4102,30 @@
   },
   {
    "kind": "standard_template",
+   "name": "simple-meeting-room",
+   "label": "Simple Meeting Room",
+   "description": "A meeting space with a display and a video bar.",
+   "standard": {
+    "slots": [
+     {
+      "name": "display",
+      "label": "Display",
+      "accepted_types": [
+       "display"
+      ]
+     },
+     {
+      "name": "video-bar",
+      "label": "Video Bar",
+      "accepted_types": [
+       "video-bar"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "standard_template",
    "name": "small-classroom",
    "label": "Small Classroom",
    "description": "The classroom's flat-panel tier, up to about thirty seats: a large flat panel and touch control, the panel's own audio, no voice lift, and a lectern PC and document camera at the lectern. Create Classroom from its template first.",

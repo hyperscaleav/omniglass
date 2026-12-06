@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -230,4 +231,59 @@ func TestANonLabServerOffersNoLabTemplate(t *testing.T) {
 	defer labSrv.Close()
 	lc := &apiClient{t: t, ctx: ctx, base: labSrv.URL}
 	lc.do(owner, http.MethodGet, "/templates/mr55-system", nil, http.StatusOK)
+}
+
+// Every install ships the Simple Meeting Room standard template (#3284): a
+// server that is not a lab lists it, and creating a standard from it on the
+// boot seed alone lands its display and video bar slots, each accepting its
+// component type, with no product pinned.
+func TestANonLabServerCreatesTheSimpleMeetingRoomStandard(t *testing.T) {
+	t.Parallel()
+	dsn := seededDSN(t)
+	ctx := context.Background()
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open gateway: %v", err)
+	}
+	defer gw.Close()
+	owner := bootstrapOwnerTok(t, ctx, gw)
+	srv := httptest.NewServer(api.NewHandler(gw))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
+
+	var list struct {
+		Templates []template.Template `json:"templates"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/templates?kind=standard_template", nil, http.StatusOK), &list); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tm := range list.Templates {
+		names = append(names, tm.Name)
+	}
+	if !slices.Contains(names, "simple-meeting-room") {
+		t.Fatalf("a non-lab server lists standard templates %v, without simple-meeting-room", names)
+	}
+
+	c.do(owner, http.MethodPost, "/standards:createFromTemplate", map[string]any{"template": "simple-meeting-room"}, http.StatusCreated)
+	var slots struct {
+		Slots []struct {
+			Name           string   `json:"name"`
+			AcceptedTypes  []string `json:"accepted_types"`
+			PinnedProducts []string `json:"pinned_products"`
+		} `json:"slots"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/standards/local/simple-meeting-room/slots", nil, http.StatusOK), &slots); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range slots.Slots {
+		got[r.Name] = strings.Join(r.AcceptedTypes, ",")
+		if len(r.PinnedProducts) != 0 {
+			t.Errorf("slot %s pins %v, want no product pinned", r.Name, r.PinnedProducts)
+		}
+	}
+	if len(got) != 2 || got["display"] != "display" || got["video-bar"] != "video-bar" {
+		t.Fatalf("slots = %v, want display accepting display and video-bar accepting video-bar", got)
+	}
 }

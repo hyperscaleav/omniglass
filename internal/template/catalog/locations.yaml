@@ -11,5 +11,6 @@
 # template naming a type the fleet lacks is refused naming it.
 #
 # None ships: every one named a lab product, so they are the lab's
-# (internal/labcatalog/templates, ADR-3250). An operator writes their own.
+# (internal/labcatalog/templates, ADR-3250). An operator cannot write their
+# own yet (#1330).
 templates: []

@@ -53,6 +53,18 @@ templates:
           fire_sustain_seconds: 15
           severity: high
   - kind: standard_template
+    name: simple-meeting-room
+    label: Simple Meeting Room
+    description: A meeting space with a display and a video bar.
+    standard:
+      slots:
+        - name: display
+          label: Display
+          accepted_types: [display]
+        - name: video-bar
+          label: Video Bar
+          accepted_types: [video-bar]
+  - kind: standard_template
     name: divisible-conference
     label: Divisible Conference
     description: >-
