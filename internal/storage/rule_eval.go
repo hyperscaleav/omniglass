@@ -1680,7 +1680,7 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 				return err
 			}
 			for i := range st.marks {
-				st.marks[i].Metric = min(st.marks[i].Metric, newest)
+				st.marks[i].Metric = min(max(st.marks[i].Metric, newest-RuleReconcileLookback, 0), newest)
 			}
 		}
 		since = st.marks[0].Metric
@@ -1706,9 +1706,13 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 	}
 	if resumed {
 		// Marks stored past the newest id (a restored database, a reset
-		// sequence) would hide every sample until the ids caught up.
+		// sequence) would hide every sample until the ids caught up; marks
+		// stored far behind (a long outage) would make the pass scan the
+		// whole range under its deadline, a timeout saving nothing, so each
+		// pass is floored at the lookback a fresh start reads.
+		floor := lookback(to)
 		for i := range st.marks {
-			st.marks[i] = RuleMark{Property: min(st.marks[i].Property, to.Property), Metric: min(st.marks[i].Metric, to.Metric)}
+			st.marks[i] = RuleMark{Property: min(max(st.marks[i].Property, floor.Property), to.Property), Metric: min(max(st.marks[i].Metric, floor.Metric), to.Metric)}
 		}
 	}
 	from := st.marks[0].Min(st.marks[1])

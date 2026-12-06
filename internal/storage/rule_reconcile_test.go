@@ -413,10 +413,10 @@ func TestSeriesNewestIsAnIndexProbe(t *testing.T) {
 }
 
 // A durable state keeps its marks in Postgres (#3268): a server that takes
-// the reconcile lease from a dead one resumes where that one stopped, not a
-// bounded lookback back from the newest sample, so the drift a lapse of
-// passes left is found however many samples landed meanwhile. A state that
-// is not durable still starts from the lookback (the test above).
+// the reconcile lease from a dead one resumes where that one stopped, never
+// further back than the lookback from the newest sample (a pass is bounded
+// however long the outage, TestReconcileResumeIsBoundedByTheLookback). A state
+// that is not durable starts from the lookback (the test above).
 func TestReconcileResumesFromPersistedMarks(t *testing.T) {
 	t.Parallel()
 	r := newStreakRig(t, "resumed", 10*time.Second)
@@ -459,8 +459,8 @@ func TestReconcileResumesFromPersistedMarks(t *testing.T) {
 	if !held("icmp") {
 		t.Fatal("the new holder left drift inside its lookback unhealed")
 	}
-	if !held("tcp") {
-		t.Fatal("the new holder did not resume from the old holder's marks: drift past the lookback was left")
+	if held("tcp") {
+		t.Fatal("the new holder read past the lookback: a long outage must not widen a pass beyond a fresh start")
 	}
 	if marks := storage.ExportRuleMarks(second); marks[0].Property == 0 {
 		t.Fatalf("after two passes the marks %+v still read from the start", marks)
