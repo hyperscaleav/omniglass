@@ -122,6 +122,7 @@ type createSystemEventRuleInput struct {
 		CatalogCreateNamespace
 		Name     string `json:"name" minLength:"1" doc:"The rule's name (lowercase kebab)"`
 		Standard string `json:"standard,omitempty" required:"false" doc:"Bind the new rule to this standard, by name or uuid, in the same write: a standard that does not declare a slot the rule reads refuses the create (422 naming the slot) and leaves no rule. Takes what a standard binding takes: rule:read and standard:update with an all-scope grant"`
+		System   string `json:"system,omitempty" required:"false" doc:"Bind the new rule to this system, by name, in the same write, as standard does; takes what a system binding takes: rule:read and system:update over the system"`
 		SystemEventRuleSpecBody
 	}
 }
@@ -291,7 +292,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Path:          "/system-event-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a system event rule",
-		Description:   "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard to bind it to in the same write: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.",
+		Description:   "Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>[\"<key>\"] reads a member's current value of a property or metric by its exact name, slot.<name>[\"<key>\"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.",
 	}, "rule", "create"), func(ctx context.Context, in *createSystemEventRuleInput) (*systemEventRuleOutput, error) {
 		spec, err := in.Body.spec(in.Body.Name)
 		if err != nil {
@@ -300,17 +301,22 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		spec.VariableRead = a.scopeFor(ctx, "variable", "read")
 		spec.ComponentRead = a.scopeFor(ctx, "component", "read")
 		spec.SystemRead, spec.SystemUpdate = a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")
-		if in.Body.Standard != "" {
-			if err := a.systemBindingGate(ctx, "standard"); err != nil {
+		if in.Body.Standard != "" || in.Body.System != "" {
+			point := "standard"
+			if in.Body.System != "" {
+				point = "system"
+			}
+			if err := a.systemBindingGate(ctx, point); err != nil {
 				return nil, err
 			}
-			spec.BindStandard = in.Body.Standard
+			spec.BindStandard, spec.BindSystem = in.Body.Standard, in.Body.System
 		}
 		r, err := gw.CreateSystemEventRule(ctx, actorID(ctx), spec, a.scopeFor(ctx, "rule", "create"))
 		if err != nil {
 			if errors.Is(err, storage.ErrSystemEventRuleBindingUnfit) || errors.Is(err, storage.ErrSystemEventRuleBindingInvalid) ||
-				errors.Is(err, storage.ErrSystemEventRuleBindingExists) {
-				return nil, mapSystemEventRuleBindingErr(err)
+				errors.Is(err, storage.ErrSystemEventRuleBindingExists) || errors.Is(err, storage.ErrSystemNotFound) ||
+				errors.Is(err, storage.ErrSystemForbidden) {
+				return nil, mapSystemEventRuleBindingCreateErr(err)
 			}
 			return nil, mapSystemEventRuleErr(err)
 		}
@@ -416,7 +422,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPost,
 		Path:        "/system-event-rules:preview",
 		Summary:     "Preview a system event rule",
-		Description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
+		Description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *previewSystemEventRuleInput) (*previewSystemEventRuleOutput, error) {
 		b := in.Body
 		spec := storage.SystemEventRulePreviewSpec{Name: b.Name, Standard: b.Standard, System: b.System}

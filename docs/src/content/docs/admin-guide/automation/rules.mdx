@@ -572,7 +572,10 @@ A key that is not a registered property or metric, a criterion that does not com
 name, or a result that is not true or false; the 422 names the criterion, line and column), or a
 severity level that does not exist is refused with a 422; a name already taken is a 409 (on create and
 on rename); an official rule refuses every write, a rename included, with a 409. Every write is audited,
-and every write answers the rule with its `id`, the handle a client keeps across renames.
+and every write answers the rule with its `id`, the handle a client keeps across renames. A create may
+bind the new rule in the same write, as every rule kind's create may (`--product`, `--component` or
+`--transport`, held to what the bind takes); a point the rule does not fit refuses the create and leaves
+no rule.
 
 ### When a variable changes
 

@@ -106,10 +106,11 @@ type SystemEventRuleSpec struct {
 	// Explains names the rules whose alarms this rule's alarm explains on a
 	// slot both name (#3209); nil leaves it.
 	Explains []string
-	// BindStandard, on a create, binds the new rule to this standard (a name
-	// or uuid) in the same transaction, so a bind the standard refuses leaves
-	// no rule behind. Ignored on an update.
-	BindStandard string
+	// BindStandard or BindSystem, on a create, binds the new rule to this
+	// standard (a name or uuid) or system (a name) in the same transaction,
+	// so a bind the point refuses leaves no rule behind, as every rule
+	// kind's create may (#3333). Ignored on an update.
+	BindStandard, BindSystem string
 	// VariableRead is the caller's variable read scope (#3255): criteria
 	// reading a variable need it over every owner they evaluate on
 	// (ErrCriteriaVariableForbidden). It grants nothing else.
@@ -120,7 +121,7 @@ type SystemEventRuleSpec struct {
 	// ErrSystemEventRuleCriteriaForbidden).
 	ComponentRead scope.Set
 	// SystemRead and SystemUpdate are the caller's system read and update
-	// scopes, the point scopes BindStandard's bind is held to, as a bind on
+	// scopes, the point scopes the create's bind is held to, as a bind on
 	// its own is.
 	SystemRead, SystemUpdate scope.Set
 }
@@ -406,10 +407,10 @@ func (p *PG) CreateSystemEventRule(ctx context.Context, actorID string, spec Sys
 	if err != nil {
 		return nil, err
 	}
-	if spec.BindStandard != "" {
+	if spec.BindStandard != "" || spec.BindSystem != "" {
 		// The rule is this transaction's alone until it commits, so taking
-		// the standard's row after it breaks no lock order.
-		if _, err := p.createSystemBindingTx(ctx, tx, actorID, out.ID, SystemEventRuleBindingSpec{Standard: spec.BindStandard, VariableRead: spec.VariableRead},
+		// the point's rows after it breaks no lock order.
+		if _, err := p.createSystemBindingTx(ctx, tx, actorID, out.ID, SystemEventRuleBindingSpec{Standard: spec.BindStandard, System: spec.BindSystem, VariableRead: spec.VariableRead},
 			spec.SystemRead, spec.SystemUpdate, spec.ComponentRead); err != nil {
 			return nil, err
 		}
@@ -944,8 +945,8 @@ type SystemEventRuleSlotReading struct {
 // compiles alone against the catalog first (ErrSystemEventRuleInvalid, with
 // its position); against a system's standard it may still not compile
 // there, which that system's Error says. Systems resolve in read (a system
-// point out of scope is ErrSystemNotFound, one built to no standard
-// ErrSystemNotConforming); members are named only within compRead; criteria
+// point that does not exist or is out of scope is ErrSystemEventRuleInvalid
+// naming it, one built to no standard ErrSystemNotConforming); members are named only within compRead; criteria
 // reading variables evaluate only on a system varRead covers (its Error says
 // so on another).
 func (p *PG) PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePreviewSpec, read, compRead, varRead scope.Set) (*SystemEventRulePreviewSet, error) {
@@ -1009,11 +1010,13 @@ func previewSystems(ctx context.Context, q querier, ruleID string, spec SystemEv
 	pred, arg := "s.standard_id is not null and $1::bool", any(true)
 	switch {
 	case spec.Standard != "" && spec.System != "":
-		return nil, invalidSystemRule("a preview judges at one point at most: a standard or a system")
+		return nil, invalidSystemRule("a preview evaluates at one point at most: a standard or a system")
 	case spec.System != "":
+		// A name that does not exist and one the caller may not read are the
+		// same refusal, a 422 as on every rule kind's preview (#3333).
 		sys, err := scopedByNameInScope(ctx, q, systemConfig, spec.System, "system", read)
 		if err != nil {
-			return nil, err
+			return nil, invalidSystemRule("system %q: %v", spec.System, ErrSystemNotFound)
 		}
 		if sys.StandardID == nil {
 			return nil, ErrSystemNotConforming

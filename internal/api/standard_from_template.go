@@ -23,9 +23,12 @@ type createStandardFromTemplateInput struct {
 
 // registerStandardFromTemplate wires POST /standards:createFromTemplate over cat: one standard of
 // the caller's own, written whole from a standard template in one
-// transaction (#827, ADR-0827). It writes nothing the standard's own routes
-// could not, so it is gated by standard:create, and the template's name is
-// recorded in the audit detail and nowhere else.
+// transaction (#827, ADR-0827). Beside the standard it writes the template's
+// system event rules into the catalog (one a template already wrote is
+// reused) and binds each to the new standard, so it writes what the rule and
+// binding routes would too; the rules are the template's shipped content,
+// not the caller's own, and the route is gated by standard:create alone. The
+// template's name is recorded in the audit detail and nowhere else.
 func registerStandardFromTemplate(api huma.API, a *authenticator, gw storage.Gateway, cat *template.Catalog) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID:   "create-standard-from-template",
@@ -35,6 +38,7 @@ func registerStandardFromTemplate(api huma.API, a *authenticator, gw storage.Gat
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a standard from a template",
 		Description: "Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). " +
+			"In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, taken here under standard:create alone because the rules are the template's shipped content. " +
 			"Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. " +
 			"The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. " +
 			"A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. " +

@@ -120,6 +120,14 @@ type EventRuleSpec struct {
 	// reading a variable need it over every owner they evaluate on
 	// (ErrCriteriaVariableForbidden). It grants nothing else.
 	VariableRead scope.Set
+	// Bind, on a create, binds the new rule at this point (its Product,
+	// Component or Transport) in the same transaction, as every rule kind's
+	// create may (#3333): a point the rule does not fit refuses the create
+	// and leaves no rule. BindRead and BindAction are the caller's component
+	// read and update scopes the bind is held to, as CreateEventRuleBinding
+	// holds them.
+	Bind                 *EventRuleBindingSpec
+	BindRead, BindAction scope.Set
 }
 
 // EventRulePatch carries an update; nil is unchanged. ClearNegates, when
@@ -578,6 +586,13 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "component_event_rule", created.ID, nil, created); err != nil {
 		return nil, err
+	}
+	if spec.Bind != nil {
+		// The rule is this transaction's alone until it commits, so taking
+		// the point's rows after it breaks no lock order.
+		if _, err := p.createBindingTx(ctx, tx, actorID, created.ID, *spec.Bind, spec.BindRead, spec.BindAction, true); err != nil {
+			return nil, err
+		}
 	}
 	if err := countRuleState(ctx, tx, &created, scope.Set{All: true}); err != nil {
 		return nil, err

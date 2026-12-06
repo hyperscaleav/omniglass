@@ -26,14 +26,14 @@ const mean: CalcRule = {
   id: uuidFor("calc-room-mean"), name: "room-mean", label: "Room mean", owner_kind: "system",
   inputs: [{ alias: "t", key: "room-temperature", key_id: uuidFor("mt-room-temperature"), lane: "metric" }],
   reduce: { expr: "avg(t)" },
-  output_key: "avg-temp", output_lane: "metric", enabled: true, namespace: "local", official: false, version: 2,
+  output_key: "avg-temp", output_lane: "metric", enabled: true, namespace: "local", official: false, version: 2, variables: [],
   created_at: "2026-10-21T00:00:00Z", updated_at: "2026-10-21T00:00:00Z",
   owners_computed: 2, owners_pending: 1, owners_unsupported: 1, owners_failed: 0,
 };
 const busy: CalcRule = {
   id: uuidFor("calc-busy"), name: "busy", label: "Busy", owner_kind: "component",
   inputs: [{ alias: "call", key: "in-call", key_id: uuidFor("pt-in-call"), lane: "property" }, { alias: "n", key: "occupancy-count", key_id: uuidFor("mt-occupancy-count"), lane: "metric" }],
-  reduce: { expr: "any(call) || max(n) > 0" }, output_key: "busy-flag", output_lane: "property", enabled: false, namespace: "local", official: false, version: 1,
+  reduce: { expr: "any(call) || max(n) > 0" }, output_key: "busy-flag", output_lane: "property", enabled: false, namespace: "local", official: false, version: 1, variables: [],
   created_at: "2026-10-21T00:00:00Z", updated_at: "2026-10-21T00:00:00Z",
   owners_computed: 0, owners_pending: 0, owners_unsupported: 0, owners_failed: 0,
   calc_error: { field: "reduce.expr", line: 1, column: 6, message: "unknown name call" },

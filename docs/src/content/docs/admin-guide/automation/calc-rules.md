@@ -138,7 +138,10 @@ count** fixes it in one click before the rule is saved.
 | Unbind, Unbind here | `omniglass calc-rule binding delete <name> <binding>` | `DELETE /calc-rules/{namespace}/{name}/bindings/{binding}` |
 
 System rules are the same operations under `omniglass system-calc-rule` and `/system-calc-rules`. The
-CLI's `--owner-kind` is gone: the catalog says the tier.
+CLI's `--owner-kind` is gone: the catalog says the tier. A create may bind the new rule in the same
+write, as every rule kind's create may: `--product` or `--component` on a component rule, `--standard`
+or `--system` on a system rule, held to what the bind takes; a point the rule does not fit refuses the
+create and leaves no rule. A rule reads back with the `variables` its reduce reads.
 
 ```sh
 omniglass metric-type create --name rtt-worst --data-type float --unit ms --label "Worst RTT"

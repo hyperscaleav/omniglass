@@ -1821,6 +1821,11 @@ export type CalcRuleBody = {
   reduce: CalcReduceBody;
   /** When the rule was last written */
   updated_at: string;
+  /**
+     * The variables the reduce reads by name (var["<name>"]), sorted, each resolved for the owner computed; a write of one computes again the owners under it, as every rule kind's variables do
+     * @nullable
+     */
+  variables: string[] | null;
   /** Bumps on every update */
   version: number;
 };
@@ -2895,6 +2900,8 @@ export type CreateCalcRuleBindingInputBody = {
 export type CreateCalcRuleInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** Bind the new rule to this component, by name, in the same write */
+  component?: string;
   /** What the rule derives and why */
   description?: string;
   /** Defaults to true */
@@ -2925,6 +2932,8 @@ export type CreateCalcRuleInputBody = {
      * @minLength 1
      */
   output_key: string;
+  /** Bind the new rule to this product, by name or uuid, in the same write; a point the rule does not fit refuses the create and leaves no rule. Takes what the bind takes */
+  product?: string;
   /** An expression over the inputs by alias */
   reduce: CalcReduceBody;
 };
@@ -3219,6 +3228,8 @@ export type CreateEventRuleInputBody = {
   clear_event_type?: string;
   /** A Go duration; empty is 0s */
   clear_sustain?: string;
+  /** Bind the new rule to this component, by name, in the same write */
+  component?: string;
   /** What the rule watches for and why */
   description?: string;
   /** Defaults to true */
@@ -3246,6 +3257,8 @@ export type CreateEventRuleInputBody = {
      * @pattern ^[a-z0-9][a-z0-9-]*$
      */
   namespace?: string;
+  /** Bind the new rule to this product, by name or uuid, in the same write; a point the rule does not fit refuses the create and leaves no rule. Takes what the bind takes */
+  product?: string;
   /**
      * The property or metric the rule reads
      * @minLength 1
@@ -3255,6 +3268,8 @@ export type CreateEventRuleInputBody = {
   sample_window?: string;
   /** The severity level the alarm is raised at, by name; absent or empty, the rule is informational and raises no alarm */
   severity?: string;
+  /** Bind the new rule to this transport, by name, in the same write */
+  transport?: string;
 };
 
 export type CreateEventTypeInputBody = {
@@ -3913,6 +3928,47 @@ export type CreateStandardInputBody = {
   parent_standard_id?: string;
 };
 
+export type CreateSystemCalcRuleInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** What the rule derives and why */
+  description?: string;
+  /** Defaults to true */
+  enabled?: boolean;
+  /**
+     * The keys the rule reads, each by a unique alias its reduce uses; health may not be one
+     * @minItems 1
+     * @maxItems 16
+     * @nullable
+     */
+  inputs: CalcInputBody[] | null;
+  /** A human label */
+  label?: string;
+  /**
+     * The rule's name (lowercase letters, digits, hyphens)
+     * @minLength 1
+     * @maxLength 100
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  name: string;
+  /**
+     * The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  namespace?: string;
+  /**
+     * The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), and not a key a driver's emits or a command type write
+     * @minLength 1
+     */
+  output_key: string;
+  /** An expression over the inputs by alias */
+  reduce: CalcReduceBody;
+  /** Bind the new rule to this standard, by name or uuid, in the same write; a point the rule does not fit refuses the create and leaves no rule. Takes what the bind takes */
+  standard?: string;
+  /** Bind the new rule to this system, by name, in the same write */
+  system?: string;
+};
+
 export type ExprInput = {
   /** The criterion, an expression over the standard's slots yielding true or false; an empty object names none */
   expr?: string;
@@ -3981,6 +4037,8 @@ export type CreateSystemEventRuleInputBody = {
   severity?: string;
   /** Bind the new rule to this standard, by name or uuid, in the same write: a standard that does not declare a slot the rule reads refuses the create (422 naming the slot) and leaves no rule. Takes what a standard binding takes: rule:read and standard:update with an all-scope grant */
   standard?: string;
+  /** Bind the new rule to this system, by name, in the same write, as standard does; takes what a system binding takes: rule:read and system:update over the system */
+  system?: string;
 };
 
 export type CreateSystemTypeInputBody = {
@@ -11394,7 +11452,7 @@ export type ValidateDriverOutputBody = {
 };
 
 /**
- * For calc, what the rule derives on: each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component
+ * Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422
  */
 export type ValidateExpressionInputBodyOwnerKind = typeof ValidateExpressionInputBodyOwnerKind[keyof typeof ValidateExpressionInputBodyOwnerKind];
 
@@ -11416,6 +11474,17 @@ export const ValidateExpressionInputBodySite = {
   criteria: 'criteria',
 } as const;
 
+/**
+ * For calc, the rule's tier, named as the routes name it (/calc-rules for component, /system-calc-rules for system): each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component
+ */
+export type ValidateExpressionInputBodyTier = typeof ValidateExpressionInputBodyTier[keyof typeof ValidateExpressionInputBodyTier];
+
+
+export const ValidateExpressionInputBodyTier = {
+  component: 'component',
+  system: 'system',
+} as const;
+
 export type ValidateExpressionInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -11426,12 +11495,14 @@ export type ValidateExpressionInputBody = {
   inputs?: CalcInputBody[] | null;
   /** The sample key that types the expression (required at both sites). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield */
   key?: string;
-  /** For calc, what the rule derives on: each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component */
+  /** Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422 */
   owner_kind?: ValidateExpressionInputBodyOwnerKind;
   /** Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria */
   site: ValidateExpressionInputBodySite;
   /** The expression */
   source: string;
+  /** For calc, the rule's tier, named as the routes name it (/calc-rules for component, /system-calc-rules for system): each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component */
+  tier?: ValidateExpressionInputBodyTier;
 };
 
 /**
@@ -14600,7 +14671,7 @@ export const getCreateCalcRuleUrl = () => {
 }
 
 /**
- * Authors a catalog rule that derives its output key on each component a binding of it reaches (bind it at /calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a catalog rule that derives its output key on each component a binding of it reaches (bind it at /calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as the list of its current values (one per instance). Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. A product or component in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a product binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create a calc rule
  */
 export const createCalcRule = async (createCalcRuleInputBody: NonReadonly<CreateCalcRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createCalcRuleResponse> => {
@@ -19113,7 +19184,7 @@ export const getCreateEventRuleUrl = () => {
 }
 
 /**
- * Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create an event rule
  */
 export const createEventRule = async (createEventRuleInputBody: NonReadonly<CreateEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEventRuleResponse> => {
@@ -19850,7 +19921,7 @@ export const getValidateExpressionUrl = () => {
 }
 
 /**
- * Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and owner_kind, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
+ * Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
  * @summary Validate an expression
  */
 export const validateExpression = async (validateExpressionInputBody: NonReadonly<ValidateExpressionInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<validateExpressionResponse> => {
@@ -26276,7 +26347,7 @@ export const getCreateStandardFromTemplateUrl = () => {
 }
 
 /**
- * Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create.
+ * Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). In the same transaction it writes the template's system event rules into the system event rule catalog (a rule an earlier template already wrote, the same in every field, is reused; one that differs gets its own name, <standard>-<rule>) and binds each to the new standard, each write audited: what POST /system-event-rules and its bindings route would write, taken here under standard:create alone because the rules are the template's shipped content. Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create.
  * @summary Create a standard from a template
  */
 export const createStandardFromTemplate = async (createStandardFromTemplateInputBody: NonReadonly<CreateStandardFromTemplateInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createStandardFromTemplateResponse> => {
@@ -26364,17 +26435,17 @@ export const getCreateSystemCalcRuleUrl = () => {
 }
 
 /**
- * Authors a catalog rule that derives its output key on each system a binding of it reaches (bind it at /system-calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as every slot-bound member's current values, with members records beside them. Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors a catalog rule that derives its output key on each system a binding of it reaches (bind it at /system-calc-rules/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, each bound as every slot-bound member's current values, with members records beside them. Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var["<name>"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409. Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does. A standard or system in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a standard binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create a system calc rule
  */
-export const createSystemCalcRule = async (createCalcRuleInputBody: NonReadonly<CreateCalcRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemCalcRuleResponse> => {
+export const createSystemCalcRule = async (createSystemCalcRuleInputBody: NonReadonly<CreateSystemCalcRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemCalcRuleResponse> => {
 
   return ogFetch<createSystemCalcRuleResponse>(getCreateSystemCalcRuleUrl(),
   {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(createCalcRuleInputBody)
+    body: JSON.stringify(createSystemCalcRuleInputBody)
   }
 );}
 
@@ -26927,7 +26998,7 @@ export const getCreateSystemEventRuleUrl = () => {
 }
 
 /**
- * Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>["<key>"] reads a member's current value of a property or metric by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard to bind it to in the same write: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.
+ * Authors an evaluation over a standard's slots together, compiled at save against the slots it names and the catalog: slot.<name>["<key>"] reads a member's current value of a property or metric by its exact name, slot.<name>["<key>"][<instance>] one instance of it, and slot.<name>.expected_input, .route_instance and .member the slot's declarations. A key the catalog does not hold, or an expression that does not compile, is a 422 naming the field, line and column. It names the event type it writes on the system when it fires (required) and, optionally, when it clears; with a severity it also opens the system's alarm while it is fired, and without one it writes its events alone. A new rule is bound nowhere unless the body names a standard or a system to bind it to in the same write, as every rule kind's create may: bind it to a standard or a system (POST /system-event-rules/{namespace}/{name}/bindings) for it to evaluate. A name already taken is a 409. Its criteria evaluate over the members of every system it is bound to, now and later, so writing them also takes component:read on an all-scope grant (else a 403), as an override on a standard binding does; the same-write bind to a standard takes the bind's own system scopes. Audited. Gated by rule:create, with an all-scope grant.
  * @summary Create a system event rule
  */
 export const createSystemEventRule = async (createSystemEventRuleInputBody: NonReadonly<CreateSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemEventRuleResponse> => {
@@ -27393,7 +27464,7 @@ export const getPreviewSystemEventRuleUrl = () => {
 }
 
 /**
- * Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.
+ * Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point that does not exist and one out of it are the same 422, as on every rule kind's preview; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.
  * @summary Preview a system event rule
  */
 export const previewSystemEventRule = async (previewSystemEventRuleInputBody: NonReadonly<PreviewSystemEventRuleInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<previewSystemEventRuleResponse> => {

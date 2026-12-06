@@ -37,6 +37,6 @@ steps:
     caption: The 30 seconds is named, and why the preview cannot apply it, so the counts read as the most the rule would have done.
     poster: true
   - click: { role: button, name: Create rule }
-    caption: Save it. It is bound to this panel, so it judges every sample the panel reports from now on.
+    caption: Save it. It is bound to this panel, so it evaluates every sample the panel reports from now on.
   - wait: { selector: 'aside[data-blade] a:has-text("alarms page")', timeout: 10000 }
     caption: Its drawer reads in words first, with a link to the alarms it raises; the expressions sit behind Show expression.

@@ -233,3 +233,115 @@ func TestEveryRuleKindPreviewsAtAPointOrItsBindings(t *testing.T) {
 	c.do(owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "pp-ce", "selector": map[string]any{"components": []string{"pp-c2"}}},
 		http.StatusUnprocessableEntity)
 }
+
+// Every rule kind answers one API shape (#3333): a create binds at a point of
+// its tier in the same write (one the rule does not fit refuses the create
+// and leaves no rule), a preview at a point the caller cannot resolve is a
+// 422, a calc rule names the variables it reads as every kind does, a preview
+// body refuses a field it does not take, and /expressions:validate names a calc
+// rule's tier the way the routes do.
+func TestEveryRuleKindTakesOneAPIShape(t *testing.T) {
+	t.Parallel()
+	f := newStaffingFixture(t)
+	c, owner, gw := f.c, f.owner, f.gw
+	all := scope.Set{All: true}
+	std := "os-std"
+	if err := gw.UpsertStandard(f.ctx, storage.Standard{Name: std}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.SetSystemSlot(f.ctx, "", "standard", std, storage.SystemSlotSpec{Name: "sensor", Quorum: 1}); err != nil {
+		t.Fatal(err)
+	}
+	calcProduct(t, c, owner, "os-dev", []string{"builtin/room-temperature"}, nil)
+	for _, m := range []string{"os-comp-out", "os-sys-out", "os-unfit-out"} {
+		c.do(owner, http.MethodPost, "/metric-types", map[string]any{"name": m, "data_type": "float"}, http.StatusCreated)
+	}
+	product := "os-dev"
+	if _, err := gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "os-c1", ProductName: &product}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "os-s1", StandardID: &std}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	c.do(owner, http.MethodPost, "/variables", varReq("os-offset", "float", "platform", "", 1), http.StatusCreated)
+	calc := func(name, out string) map[string]any {
+		return map[string]any{"name": name, "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}},
+			"reduce": map[string]any{"expr": `max(t) + var["os-offset"]`}, "output_key": out}
+	}
+	with := func(body map[string]any, k, v string) map[string]any {
+		out := map[string]any{k: v}
+		for key, val := range body {
+			out[key] = val
+		}
+		return out
+	}
+	kinds := []struct {
+		route, narrow, at string
+		body              map[string]any
+	}{
+		{"/event-rules", "component", "os-c1", map[string]any{"name": "os-ce", "sample_key": "room-temperature",
+			"fire_criteria": map[string]any{"expr": "value > 30"}, "fire_event_type": "rule-fired"}},
+		{"/system-event-rules", "system", "os-s1", map[string]any{"name": "os-se",
+			"fire_criteria": map[string]any{"expr": `slot.sensor["signal-state"] == "absent"`}, "fire_event_type": "rule-fired"}},
+		{"/calc-rules", "component", "os-c1", calc("os-cc", "os-comp-out")},
+		{"/system-calc-rules", "system", "os-s1", calc("os-sc", "os-sys-out")},
+	}
+	for _, k := range kinds {
+		name := k.body["name"].(string)
+		c.do(owner, http.MethodPost, k.route, with(k.body, k.narrow, k.at), http.StatusCreated)
+		var bs struct {
+			Bindings []json.RawMessage `json:"bindings"`
+		}
+		if err := json.Unmarshal(c.do(owner, http.MethodGet, k.route+"/local/"+name+"/bindings", nil, http.StatusOK), &bs); err != nil {
+			t.Fatal(err)
+		}
+		if len(bs.Bindings) != 1 {
+			t.Errorf("%s: created at %s %s, it holds %d bindings, want 1", k.route, k.narrow, k.at, len(bs.Bindings))
+		}
+		c.do(owner, http.MethodPost, k.route+":preview", map[string]any{"name": name, k.narrow: "no-such-" + k.narrow}, http.StatusUnprocessableEntity)
+	}
+	// A point the rule does not fit (a system whose standard declares no
+	// slot it reads; a component that reports no input) leaves no rule.
+	if _, err := gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "os-bare"}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	c.do(owner, http.MethodPost, "/system-event-rules", with(map[string]any{"name": "os-se-unfit",
+		"fire_criteria": map[string]any{"expr": `slot.sensor["signal-state"] == "absent"`}, "fire_event_type": "rule-fired"}, "system", "os-bare"),
+		http.StatusUnprocessableEntity)
+	c.do(owner, http.MethodGet, "/system-event-rules/local/os-se-unfit", nil, http.StatusNotFound)
+	if _, err := gw.CreateComponent(f.ctx, "", storage.ComponentSpec{Name: "os-bare-c"}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	c.do(owner, http.MethodPost, "/calc-rules", with(calc("os-unfit", "os-unfit-out"), "component", "os-bare-c"), http.StatusUnprocessableEntity)
+	c.do(owner, http.MethodGet, "/calc-rules/local/os-unfit", nil, http.StatusNotFound)
+
+	for _, route := range []string{"/calc-rules/local/os-cc", "/system-calc-rules/local/os-sc"} {
+		var r struct {
+			Variables []string `json:"variables"`
+		}
+		if err := json.Unmarshal(c.do(owner, http.MethodGet, route, nil, http.StatusOK), &r); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Variables) != 1 || r.Variables[0] != "os-offset" {
+			t.Errorf("%s reads variables %v, want [os-offset]", route, r.Variables)
+		}
+	}
+	c.do(owner, http.MethodPost, "/event-rules:preview", map[string]any{"name": "os-ce", "fire_sustain": "1m"}, http.StatusUnprocessableEntity)
+
+	var chk struct {
+		Bindings []struct {
+			Name string `json:"name"`
+		} `json:"bindings"`
+	}
+	if err := json.Unmarshal(c.do(owner, http.MethodPost, "/expressions:validate", map[string]any{"site": "calc", "source": "max(t)", "key": "os-sys-out",
+		"tier": "system", "inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}}}, http.StatusOK), &chk); err != nil {
+		t.Fatal(err)
+	}
+	members := false
+	for _, b := range chk.Bindings {
+		members = members || b.Name == "members"
+	}
+	if !members {
+		t.Errorf("a system tier's check binds %+v, want members among them", chk.Bindings)
+	}
+}

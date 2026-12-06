@@ -101,6 +101,13 @@ type CalcRuleSpec struct {
 	// Point is, on a preview, the binding point to compute over (empty: the
 	// saved rule's bindings, else every owner in scope); never stored.
 	Point CalcRulePoint
+	// Bind, on a create, binds the new rule at this point in the same
+	// transaction, as every rule kind's create may (#3333): a point the rule
+	// does not fit refuses the create and leaves no rule. BindRead and
+	// BindAction are the caller's owner read and update scopes the bind is
+	// held to, as CreateCalcRuleBinding holds them.
+	Bind                 *CalcRuleBindingSpec
+	BindRead, BindAction scope.Set
 	// ReduceGiven is, on a preview of a saved rule, whether the draft gave
 	// the reduce: it then stands in for every owner's binding override;
 	// otherwise each owner computes by the reduce its bindings put in force
@@ -791,6 +798,13 @@ func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSp
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", t.rule, created.ID, nil, created); err != nil {
 		return nil, err
+	}
+	if spec.Bind != nil {
+		// The rule is this transaction's alone until it commits, so taking
+		// the point's rows after it breaks no lock order.
+		if _, err := p.createCalcBindingTx(ctx, tx, actorID, created.OwnerKind, created.ID, *spec.Bind, spec.BindRead, spec.BindAction, spec.ComponentRead, true); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("storage: commit create calc rule: %w", err)

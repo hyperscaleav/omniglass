@@ -501,6 +501,18 @@ func (p *PG) createBinding(ctx context.Context, actorID, rule string, spec Event
 		return nil, fmt.Errorf("storage: begin bind event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	created, err := p.createBindingTx(ctx, tx, actorID, rule, spec, read, action, fit)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("storage: commit bind event rule: %w", err)
+	}
+	return created, nil
+}
+
+// createBindingTx is createBinding in the caller's transaction.
+func (p *PG) createBindingTx(ctx context.Context, tx pgx.Tx, actorID, rule string, spec EventRuleBindingSpec, read, action scope.Set, fit bool) (*EventRuleBinding, error) {
 	// The names its override reads, locked first (rule_variables.go).
 	if err := lockVariableNames(ctx, tx, criteriaSources(spec.Overrides.Fire, spec.Overrides.Clear)...); err != nil {
 		return nil, err
@@ -563,9 +575,6 @@ func (p *PG) createBinding(ctx context.Context, actorID, rule string, spec Event
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", "component_event_rule_binding", created.ID, nil, created); err != nil {
 		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("storage: commit bind event rule: %w", err)
 	}
 	return &created, nil
 }

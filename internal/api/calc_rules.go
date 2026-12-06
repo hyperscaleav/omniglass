@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -66,6 +67,7 @@ type calcRuleBody struct {
 	Errors       int                 `json:"owners_failed" doc:"How many owners the caller may read the rule last failed on (on the list)"`
 	CalcError    *calcErrorBody      `json:"calc_error,omitempty" required:"false" doc:"Why the stored reduce does not compile against the catalogs as they are now (an input key deleted or retyped, or an expression a newer diagnostic refuses); absent when it compiles. While present the rule cannot be enabled"`
 	CalcWarnings []calcErrorBody     `json:"calc_warnings,omitempty" required:"false" doc:"The warnings the stored reduce compiles with (a likely mistake, such as an input it never names), each with its code; notes only, never a fault: the rule computes all the same"`
+	Variables    []string            `json:"variables" doc:"The variables the reduce reads by name (var[\"<name>\"]), sorted, each resolved for the owner computed; a write of one computes again the owners under it, as every rule kind's variables do"`
 }
 
 // calcErrorBody is a stored rule's compile error.
@@ -81,7 +83,7 @@ func toCalcRuleBody(r *storage.CalcRule) calcRuleBody {
 	b := calcRuleBody{ID: r.ID, Name: r.Name, Label: r.Label, Description: r.Description,
 		Reduce:    calcReduceBody{Expr: r.Reduce.Expr},
 		OutputKey: r.OutputKey, OutputLane: string(r.OutputLane), Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official), Version: r.Version,
-		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, Variables: reduceVariables(r.Reduce.Expr)}
 	if f := r.CalcError; f != nil {
 		b.CalcError = &calcErrorBody{Field: f.Field, Line: f.Line, Column: f.Column, Message: f.Message, Code: f.Code}
 	}
@@ -117,16 +119,35 @@ type calcRuleNameInput struct {
 	Name string `path:"name" doc:"The rule's name (its uuid is accepted too)"`
 }
 
+// CalcRuleCreateBody is the rule both tiers' create takes. Exported so Huma
+// lists an embedded copy's fields in the schema.
+type CalcRuleCreateBody struct {
+	CatalogCreateNamespace
+	Name        string          `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The rule's name (lowercase letters, digits, hyphens)"`
+	Label       string          `json:"label,omitempty" required:"false" doc:"A human label"`
+	Description string          `json:"description,omitempty" required:"false" doc:"What the rule derives and why"`
+	Inputs      []calcInputBody `json:"inputs" minItems:"1" maxItems:"16" doc:"The keys the rule reads, each by a unique alias its reduce uses; health may not be one"`
+	Reduce      calcReduceBody  `json:"reduce" doc:"An expression over the inputs by alias"`
+	OutputKey   string          `json:"output_key" minLength:"1" doc:"The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), and not a key a driver's emits or a command type write"`
+	Enabled     *bool           `json:"enabled,omitempty" required:"false" doc:"Defaults to true"`
+}
+
+// createCalcRuleInput and createSystemCalcRuleInput are a create's body on
+// each tier: the rule, and optionally one point of the tier to bind it at in
+// the same write, as every rule kind's create takes it (#3333).
 type createCalcRuleInput struct {
 	Body struct {
-		CatalogCreateNamespace
-		Name        string          `json:"name" minLength:"1" maxLength:"100" pattern:"^[a-z0-9][a-z0-9-]*$" doc:"The rule's name (lowercase letters, digits, hyphens)"`
-		Label       string          `json:"label,omitempty" required:"false" doc:"A human label"`
-		Description string          `json:"description,omitempty" required:"false" doc:"What the rule derives and why"`
-		Inputs      []calcInputBody `json:"inputs" minItems:"1" maxItems:"16" doc:"The keys the rule reads, each by a unique alias its reduce uses; health may not be one"`
-		Reduce      calcReduceBody  `json:"reduce" doc:"An expression over the inputs by alias"`
-		OutputKey   string          `json:"output_key" minLength:"1" doc:"The property or metric the rule writes: its type pins the reduce's result. Not a reserved key (a native probe key, health), and not a key a driver's emits or a command type write"`
-		Enabled     *bool           `json:"enabled,omitempty" required:"false" doc:"Defaults to true"`
+		CalcRuleCreateBody
+		Product   string `json:"product,omitempty" required:"false" doc:"Bind the new rule to this product, by name or uuid, in the same write; a point the rule does not fit refuses the create and leaves no rule. Takes what the bind takes"`
+		Component string `json:"component,omitempty" required:"false" doc:"Bind the new rule to this component, by name, in the same write"`
+	}
+}
+
+type createSystemCalcRuleInput struct {
+	Body struct {
+		CalcRuleCreateBody
+		Standard string `json:"standard,omitempty" required:"false" doc:"Bind the new rule to this standard, by name or uuid, in the same write; a point the rule does not fit refuses the create and leaves no rule. Takes what the bind takes"`
+		System   string `json:"system,omitempty" required:"false" doc:"Bind the new rule to this system, by name, in the same write"`
 	}
 }
 
@@ -224,25 +245,48 @@ func (c calcCatalog) register(api huma.API, a *authenticator, gw storage.Gateway
 		reduceDoc = "each bound as every slot-bound member's current values, with members records beside them"
 		memberRead = " Its reduce reads the members of every system it is bound to, now and later, so writing its inputs or reduce also takes component:read on an all-scope grant (else a 403), as an overriding reduce on a standard binding does."
 	}
-	huma.Register(api, a.gated(huma.Operation{
+	createOp := huma.Operation{
 		OperationID:   "create-" + c.op,
 		Method:        http.MethodPost,
 		Path:          c.path,
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a " + c.noun,
-		Description:   "Authors a catalog rule that derives its output key on each " + c.owner + " a binding of it reaches (bind it at " + c.path + "/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, " + reduceDoc + ". Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var[\"<name>\"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409." + memberRead + " Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.",
-	}, "rule", "create"), func(ctx context.Context, in *createCalcRuleInput) (*calcRuleOutput, error) {
-		b := in.Body
+		Description:   "Authors a catalog rule that derives its output key on each " + c.owner + " a binding of it reaches (bind it at " + c.path + "/{namespace}/{name}/bindings: a new rule is bound nowhere and computes nothing) from its aliased inputs, reduced by an expression over the aliases, " + reduceDoc + ". Every input key must be registered (by name or uuid; the rule holds it by uuid) and health may not be one; each alias is an identifier of at most 64, not a keyword, a builtin or list function's name, or a site binding (component, has, members, system, value, var), and unique; the reduce must compile and yield the output key's type (a 422 placed at body.reduce.expr with its line and column, and the name when it is one no alias binds); it may read the owner's cascaded number variables as var[\"<name>\"], each of which must resolve somewhere as a number (a 422 at its line and column), which takes variable:read over every owner (all-scope); the output must be a registered key that is not health and that no collection writes (a native probe's key, or one a driver declares among its emits); an enabled rule may not close a cycle in the graph from every enabled rule's input keys to its output key, across both tiers (a 422 naming the chain of keys). A list or get carries calc_error when a stored reduce no longer compiles. A name already taken in the catalog is a 409." + memberRead + " A " + c.broad + " or " + c.narrow + " in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's update permission, a " + c.broad + " binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Returns the rule with its uuid. Audited. Gated by rule:create, with an all-scope grant.",
+	}
+	create := func(ctx context.Context, b CalcRuleCreateBody, point storage.CalcRulePoint) (*calcRuleOutput, error) {
 		spec := storage.CalcRuleSpec{Name: b.Name, Label: b.Label, Description: b.Description, OwnerKind: c.kind,
 			Inputs: fromCalcInputs(b.Inputs), Reduce: rules.CalcReduce{Expr: b.Reduce.Expr},
 			OutputKey: b.OutputKey, Enabled: b.Enabled, VariableRead: a.scopeFor(ctx, "variable", "read"),
 			ComponentRead: a.scopeFor(ctx, "component", "read")}
+		if point != (storage.CalcRulePoint{}) {
+			at := c.broad
+			if point.Component != "" || point.System != "" {
+				at = c.narrow
+			}
+			if err := a.calcBindingGate(ctx, c, at); err != nil {
+				return nil, err
+			}
+			spec.Bind = &storage.CalcRuleBindingSpec{CalcRulePoint: point, VariableRead: spec.VariableRead}
+			spec.BindRead, spec.BindAction = a.scopeFor(ctx, c.owner, "read"), a.scopeFor(ctx, c.owner, "update")
+		}
 		r, err := gw.CreateCalcRule(ctx, actorID(ctx), spec, a.scopeFor(ctx, "rule", "create"))
 		if err != nil {
+			if isCalcBindingRefusal(err) {
+				return nil, mapCalcRuleBindingCreateErr(err)
+			}
 			return nil, mapCalcRuleErr(err)
 		}
 		return &calcRuleOutput{Body: toCalcRuleBody(r)}, nil
-	})
+	}
+	if c.kind == rules.OwnerSystem {
+		huma.Register(api, a.gated(createOp, "rule", "create"), func(ctx context.Context, in *createSystemCalcRuleInput) (*calcRuleOutput, error) {
+			return create(ctx, in.Body.CalcRuleCreateBody, storage.CalcRulePoint{Standard: in.Body.Standard, System: in.Body.System})
+		})
+	} else {
+		huma.Register(api, a.gated(createOp, "rule", "create"), func(ctx context.Context, in *createCalcRuleInput) (*calcRuleOutput, error) {
+			return create(ctx, in.Body.CalcRuleCreateBody, storage.CalcRulePoint{Product: in.Body.Product, Component: in.Body.Component})
+		})
+	}
 
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "update-" + c.op,
@@ -356,4 +400,23 @@ func mapCalcRuleErr(err error) error {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
 	return huma.Error500InternalServerError("calc rule operation failed")
+}
+
+// isCalcBindingRefusal is a create's same-write bind refused as a bind is.
+func isCalcBindingRefusal(err error) bool {
+	return errors.Is(err, storage.ErrCalcRuleBindingUnfit) || errors.Is(err, storage.ErrCalcRuleBindingInvalid) ||
+		errors.Is(err, storage.ErrCalcRuleBindingExists) || errors.Is(err, storage.ErrComponentNotFound) ||
+		errors.Is(err, storage.ErrComponentForbidden) || errors.Is(err, storage.ErrSystemNotFound) ||
+		errors.Is(err, storage.ErrSystemForbidden)
+}
+
+// reduceVariables is the variables a reduce reads, by name, sorted, each once.
+func reduceVariables(expr string) []string {
+	reads, _ := rules.VariableReads("", expr)
+	out := make([]string, 0, len(reads))
+	for _, r := range reads {
+		out = append(out, r.Name)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

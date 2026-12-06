@@ -153,6 +153,9 @@ type createEventRuleInput struct {
 		ClearEventType string         `json:"clear_event_type,omitempty" required:"false" doc:"The event type the rule writes when it clears, by name (rule-cleared is the generic one); absent, it writes none"`
 		Message        string         `json:"message,omitempty" required:"false" doc:"The alarm message; empty uses the label or the name"`
 		Enabled        *bool          `json:"enabled,omitempty" required:"false" doc:"Defaults to true"`
+		Product        string         `json:"product,omitempty" required:"false" doc:"Bind the new rule to this product, by name or uuid, in the same write; a point the rule does not fit refuses the create and leaves no rule. Takes what the bind takes"`
+		Component      string         `json:"component,omitempty" required:"false" doc:"Bind the new rule to this component, by name, in the same write"`
+		Transport      string         `json:"transport,omitempty" required:"false" doc:"Bind the new rule to this transport, by name, in the same write"`
 	}
 }
 
@@ -235,7 +238,7 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/event-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an event rule",
-		Description:   "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.",
+		Description:   "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.",
 	}, "rule", "create"), func(ctx context.Context, in *createEventRuleInput) (*eventRuleOutput, error) {
 		b := in.Body
 		fire, err := fromCriteriaBody(b.FireCriteria)
@@ -261,8 +264,25 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if spec.SampleWindow, err = parseSustain("sample_window", b.SampleWindow); err != nil {
 			return nil, err
 		}
+		if b.Product != "" || b.Component != "" || b.Transport != "" {
+			point := "product"
+			switch {
+			case b.Component != "":
+				point = "component"
+			case b.Transport != "":
+				point = "transport"
+			}
+			if err := a.bindingGate(ctx, point); err != nil {
+				return nil, err
+			}
+			spec.Bind = &storage.EventRuleBindingSpec{Product: b.Product, Component: b.Component, Transport: b.Transport, VariableRead: spec.VariableRead}
+			spec.BindRead, spec.BindAction = a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update")
+		}
 		r, err := gw.CreateEventRule(ctx, actorID(ctx), spec, a.scopeFor(ctx, "rule", "create"))
 		if err != nil {
+			if isEventBindingRefusal(err) {
+				return nil, mapEventRuleBindingCreateErr(err)
+			}
 			return nil, mapEventRuleErr(err)
 		}
 		return rereadEventRule(ctx, a, gw, r.Name)
@@ -481,4 +501,11 @@ func mapEventRuleErr(err error) error {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
 	return huma.Error500InternalServerError("event rule operation failed")
+}
+
+// isEventBindingRefusal is a create's same-write bind refused as a bind is.
+func isEventBindingRefusal(err error) bool {
+	return errors.Is(err, storage.ErrEventRuleBindingUnfit) || errors.Is(err, storage.ErrEventRuleBindingInvalid) ||
+		errors.Is(err, storage.ErrEventRuleBindingExists) || errors.Is(err, storage.ErrComponentNotFound) ||
+		errors.Is(err, storage.ErrComponentForbidden)
 }

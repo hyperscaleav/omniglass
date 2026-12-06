@@ -561,12 +561,24 @@ func (p *PG) createCalcBinding(ctx context.Context, actorID, kind, rule string, 
 	if err := checkCalcKind(kind); err != nil {
 		return nil, err
 	}
-	t := calcTierOf(kind)
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin bind calc rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	created, err := p.createCalcBindingTx(ctx, tx, actorID, kind, rule, spec, read, action, compRead, fit)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("storage: commit bind calc rule: %w", err)
+	}
+	return created, nil
+}
+
+// createCalcBindingTx is createCalcBinding in the caller's transaction.
+func (p *PG) createCalcBindingTx(ctx context.Context, tx pgx.Tx, actorID, kind, rule string, spec CalcRuleBindingSpec, read, action, compRead scope.Set, fit bool) (*CalcRuleBinding, error) {
+	t := calcTierOf(kind)
 	var src string
 	if spec.Overrides.Reduce != nil {
 		src = spec.Overrides.Reduce.Expr
@@ -636,9 +648,6 @@ func (p *PG) createCalcBinding(ctx context.Context, actorID, kind, rule string, 
 	}
 	if err := writeAuditRes(ctx, tx, actorID, "create", t.binding, created.ID, nil, created); err != nil {
 		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("storage: commit bind calc rule: %w", err)
 	}
 	return &created, nil
 }
