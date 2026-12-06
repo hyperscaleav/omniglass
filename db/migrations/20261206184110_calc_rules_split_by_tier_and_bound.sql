@@ -392,18 +392,18 @@ BEGIN
     SELECT 'probe', k FROM unnest(ARRAY['collection-failed', 'endpoint-reachable', 'endpoint-rejection', 'endpoint-rejection-reason', 'hold-expiry-count', 'poll-cpu-time', 'poll-due-count', 'poll-duration', 'poll-failure-count', 'poll-held-count', 'poll-skipped-count', 'push-message-count', 'push-unclaimed-count', 'session-reason', 'session-state', 'ssh-host-key', 'tls-certificate']) k
     UNION ALL
     SELECT 'omniglass-server', k FROM unnest(ARRAY[
-            'bus-consumer-ack-floor', 'bus-consumer-ack-pending', 'bus-consumer-pending', 'bus-consumer-redelivered', 'bus-request-count', 'bus-request-failure-count',
-            'bus-stream-last-seq', 'bus-telemetry-ack-failure-count', 'bus-worklist-pull-count', 'bus-worklist-reply-bytes-max', 'calc-fold-count', 'calc-fold-duration',
-            'calc-fold-rows', 'calc-pass-duration', 'calc-pending-depth', 'calc-served-count', 'data-dir-disk-used-ratio', 'db-connection-count',
-            'db-connection-idle-in-transaction-count', 'db-connection-limit', 'db-pool-acquire-count', 'db-pool-acquired', 'db-pool-idle', 'db-pool-max',
-            'db-pool-total', 'db-pool-wait-count', 'db-pool-wait-duration', 'db-size', 'db-slow-query-count', 'db-transaction-oldest-age',
-            'delivery-in-count', 'delivery-loss-ratio', 'delivery-out-count', 'http-request-count', 'http-request-duration', 'http-request-duration-max',
-            'ingest-batch-count', 'ingest-lag', 'ingest-lag-max', 'ingest-lane-busy', 'ingest-sample-count', 'metric-block-mark-lag',
-            'metric-oldest-day-age', 'metric-partition-count', 'metric-partition-created-count', 'metric-partition-dropped-count', 'metric-trend-mark-lag', 'outbox-due-age',
-            'outbox-queued-depth', 'process-cpu-seconds', 'process-fd-count', 'process-gc-pause', 'process-goroutine-count', 'process-heap-size',
-            'process-uptime', 'push-lane-publish-count', 'push-lane-refusal-count', 'push-lane-turn-wait-max', 'push-lane-turn-wait-p99', 'retention-behind',
-            'retention-deleted-count', 'retention-pass-duration', 'retention-pass-failure-count', 'retention-window-days', 'rule-sweep-age', 'server-started-at',
-            'server-version', 'sweep-count', 'sweep-duration', 'sweep-failure-count', 'table-bytes']) k
+            'bus-request-count', 'bus-request-failure-count', 'bus-telemetry-ack-failure-count', 'bus-worklist-pull-count', 'bus-worklist-reply-bytes-max', 'calc-fold-count',
+            'calc-fold-duration', 'calc-fold-rows', 'calc-pass-duration', 'calc-pending-depth', 'calc-served-count', 'data-dir-disk-used-ratio',
+            'db-connection-count', 'db-connection-idle-in-transaction-count', 'db-connection-limit', 'db-pool-acquire-count', 'db-pool-acquired', 'db-pool-idle',
+            'db-pool-max', 'db-pool-total', 'db-pool-wait-count', 'db-pool-wait-duration', 'db-size', 'db-slow-query-count',
+            'db-transaction-oldest-age', 'delivery-in-count', 'delivery-loss-ratio', 'delivery-out-count', 'http-request-count', 'http-request-duration',
+            'http-request-duration-max', 'ingest-batch-count', 'ingest-busy-reply-count', 'ingest-lag', 'ingest-lag-max', 'ingest-lane-busy',
+            'ingest-sample-count', 'metric-block-mark-lag', 'metric-oldest-day-age', 'metric-partition-count', 'metric-partition-created-count', 'metric-partition-dropped-count',
+            'metric-trend-mark-lag', 'outbox-due-age', 'outbox-queued-depth', 'process-cpu-seconds', 'process-fd-count', 'process-gc-pause',
+            'process-goroutine-count', 'process-heap-size', 'process-uptime', 'push-lane-publish-count', 'push-lane-refusal-count', 'push-lane-turn-wait-max',
+            'push-lane-turn-wait-p99', 'retention-behind', 'retention-deleted-count', 'retention-pass-duration', 'retention-pass-failure-count', 'retention-window-days',
+            'rule-sweep-age', 'server-started-at', 'server-version', 'sweep-count', 'sweep-duration', 'sweep-failure-count',
+            'table-bytes']) k
     UNION ALL
     SELECT 'omniglass-outpost', k FROM unnest(ARRAY[
             'checkin-age', 'command-dispatch-latency', 'command-execution-latency', 'command-expired-count', 'command-pending-age', 'command-pending-count',

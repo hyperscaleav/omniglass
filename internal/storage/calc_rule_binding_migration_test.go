@@ -225,3 +225,49 @@ func TestCalcRulesSplitByTierAndBound(t *testing.T) {
 		t.Errorf("rolled back, the listed rule reads %q", got)
 	}
 }
+
+// The split's fit reads the server's keys as main's writer registry holds
+// them (#3329): a rule on ingest-busy-reply-count, which the server reports,
+// binds the server's product; one on bus-consumer-pending, a key the server
+// no longer reports, does not.
+func TestCalcRulesSplitFitTheServersCurrentKeys(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	ctx := context.Background()
+	dsn := storagetest.NewDSN(t)
+	if err := migrate.RollbackBelow(dsn, calcRuleBindingVersion); err != nil {
+		t.Fatalf("roll back below the split: %v", err)
+	}
+	conn := connectDSN(t, dsn)
+	mustExec(t, conn, `insert into metric_type (name, data_type) values ('ingest-busy-reply-count', 'float'), ('bus-consumer-pending', 'float'),
+		('cs-out-a', 'float'), ('cs-out-b', 'float') on conflict do nothing`)
+	mustExec(t, conn, `insert into component_type (name) values ('cs-type') on conflict do nothing`)
+	mustExec(t, conn, `insert into product (namespace, name, kind, component_type_id, official)
+		values ('builtin', 'omniglass-server', 'device', (select id from component_type where name = 'cs-type'), true)
+		on conflict do nothing`)
+	for _, r := range []struct{ name, in, out string }{{"cs-busy", "ingest-busy-reply-count", "cs-out-a"}, {"cs-pending", "bus-consumer-pending", "cs-out-b"}} {
+		var id string
+		if err := conn.QueryRow(ctx, `insert into calc_rule (name, owner_kind, selector, reduce, output_lane, output_metric_type_id)
+			values ($1, 'component', '{}', '{"expr": "avg(t)"}', 'metric', (select id from metric_type where name = $2)) returning id::text`,
+			r.name, r.out).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		mustExec(t, conn, `insert into calc_rule_input (rule_id, position, alias, lane, metric_type_id)
+			values ($1::uuid, 0, 't', 'metric', (select id from metric_type where name = $2))`, id, r.in)
+	}
+	if err := migrate.Run(dsn); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	for rule, want := range map[string]int{"cs-busy": 1, "cs-pending": 0} {
+		var n int
+		if err := conn.QueryRow(ctx, `select count(*) from component_calc_rule_binding b join component_calc_rule r on r.id = b.rule_id
+			join product p on p.id = b.product_id where r.name = $1 and p.namespace = 'builtin' and p.name = 'omniglass-server'`, rule).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != want {
+			t.Errorf("%s: %d bindings on the server's product, want %d", rule, n, want)
+		}
+	}
+}
