@@ -427,7 +427,7 @@ func TestReconcileResumesFromPersistedMarks(t *testing.T) {
 	held := func(instance string) bool {
 		t.Helper()
 		var n int
-		if err := r.f.conn.QueryRow(ctx, `select count(*) from event_rule_state s join event_rule e on e.id = s.rule_id
+		if err := r.f.conn.QueryRow(ctx, `select count(*) from component_event_rule_state s join component_event_rule e on e.id = s.rule_id
 			where e.name = 'resumed' and s.instance = $1`, instance).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
@@ -435,7 +435,7 @@ func TestReconcileResumesFromPersistedMarks(t *testing.T) {
 	}
 	drop := func(instance string) {
 		t.Helper()
-		if _, err := r.f.conn.Exec(ctx, `delete from event_rule_state s using event_rule e where e.id = s.rule_id
+		if _, err := r.f.conn.Exec(ctx, `delete from component_event_rule_state s using component_event_rule e where e.id = s.rule_id
 			and e.name = 'resumed' and s.instance = $1`, instance); err != nil {
 			t.Fatal(err)
 		}
