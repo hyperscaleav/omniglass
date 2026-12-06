@@ -33,7 +33,7 @@ import (
 // abandoned and acked, so one batch that can never land does not hold every
 // batch behind it (an outpost has one in flight). The outpost counts only
 // the replies that said a landing failed (not a busy server, a lost reply or
-// a dead one), so a database that stalls for minutes loses nothing.
+// a dead one, or a database that is away, which is answered busy), so an outage loses nothing.
 const maxRequestAttempts = 100
 
 // landSlot takes a landing slot without waiting, or reports the pool full.
@@ -95,8 +95,9 @@ func (s *Server) onTelemetryRequest(msg *nats.Msg) {
 		return
 	}
 	if s.landClosed.Load() {
-		// Told to stop: the outpost sends it to a server that is up.
-		_ = respond(collection.AckRetry)
+		// Told to stop: the outpost sends it to a server that is up, and the
+		// stop is no failure of the batch to count.
+		_ = respond(collection.AckBusy)
 		return
 	}
 	release, ok := s.landSlot()
@@ -174,6 +175,10 @@ func (m *ackMsg) answer(word string) error {
 // finish answers retry if handleTelemetry returned without answering, so an
 // outpost is never left to time out on a batch the server has let go of.
 func (m *ackMsg) finish() { _ = m.answer(collection.AckRetry) }
+
+// unavailable answers busy: the landing failed because the database is away,
+// not because of the batch, so the outpost sends it again without counting it.
+func (m *ackMsg) unavailable() error { return m.answer(collection.AckBusy) }
 
 // maxAttempts is the bound nakOrTerm abandons a failing batch at.
 func (m *ackMsg) maxAttempts() uint64 { return maxRequestAttempts }

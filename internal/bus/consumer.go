@@ -1081,6 +1081,14 @@ func tallySamples(t *delivery.Tally, ev *ogv1.TelemetryBatch, o delivery.Outcome
 // other failure is redelivered, bounded (nakOrTerm). A refused batch's items
 // read refused-batch.
 func (s *Server) failed(msg jetstream.Msg, b termed, items map[delivery.Kind]int, err error) {
+	// A database that is away is no fault of the batch: on a request it is
+	// answered busy, which the outpost does not count toward the bound that
+	// abandons a batch (#3300).
+	if u, ok := msg.(interface{ unavailable() error }); ok && storage.DatabaseUnavailable(err) {
+		slog.Warn("telemetry batch not landed, the database is unavailable", "subject", msg.Subject(), "error", err.Error())
+		_ = u.unavailable()
+		return
+	}
 	if storage.IsRefusedWrite(err) {
 		s.term(msg, b, delivery.RefusedBatch, items)
 		slog.Warn("telemetry batch refused, dropped", "subject", msg.Subject(), "error", err.Error())

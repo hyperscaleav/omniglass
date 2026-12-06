@@ -78,8 +78,8 @@ takes each request. It answers with one word:
 | Word | Meaning | The outpost |
 | --- | --- | --- |
 | `ok` | the batch committed, or its receipt held it to a no-op, or it was refused for good and the refusal recorded | drops it from the spool |
-| `busy` | the server's landing pool is full and it took nothing | backs off and sends it again |
-| `retry` | the landing failed in a way a retry may change (the database away) | backs off and sends it again |
+| `busy` | the server cannot take it now and holds nothing against it: its landing pool is full, the database is away, or the server is stopping | backs off and sends it again, uncounted |
+| `retry` | the landing failed while the database answered (a constraint or data error) | backs off and sends it again, counted toward the abandon bound |
 | `refused` | the request can never be taken (no batch id) | drops it |
 
 **One batch in flight per outpost.** An outpost sends the head of its spool and waits for its word

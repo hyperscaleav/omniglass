@@ -19,11 +19,17 @@ const (
 	// id, or was refused for good and its refusal recorded. The outpost drops
 	// the batch.
 	AckOK = "ok"
-	// AckBusy is a server whose landing pool is full: it took nothing, and the
-	// outpost backs off and sends again.
+	// AckBusy is a server that cannot take the batch now and holds nothing
+	// against it: its landing pool is full, the database is away (a
+	// connection failure, a deadline, a shutdown or recovery, a read-only
+	// failover), or the server is stopping. The outpost backs off and sends
+	// again, and the answer never counts toward the bound that abandons a
+	// batch, so an outage of any length loses nothing the spool holds.
 	AckBusy = "busy"
-	// AckRetry is a landing that failed for a reason a retry may change (the
-	// database away, a catalog read): the outpost backs off and sends again.
+	// AckRetry is a landing that failed while the database answered (a
+	// constraint or data error, a catalog read that fails on the data): the
+	// outpost backs off and sends again, and counts it toward the bound that
+	// abandons a batch no landing can take.
 	AckRetry = "retry"
 	// AckRefused is a request the server will never take (no batch id, a
 	// reply inbox that is not the outpost's own): the outpost drops it.
