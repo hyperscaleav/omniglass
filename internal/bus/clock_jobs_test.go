@@ -10,6 +10,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/hyperscaleav/omniglass/internal/clock"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 // Jobs that moved onto the clock (ADR-0419, #3268): each is a key in the clock's
@@ -73,4 +75,27 @@ func (r *receiptStore) PruneTelemetryReceipts(context.Context, time.Time, int) (
 func TestReceiptPruneRunsOnTheClock(t *testing.T) {
 	st := &receiptStore{}
 	runsOnTheClock(t, st, "receipt-prune", func() bool { return st.pruned.Load() > 0 })
+}
+
+type checkinStore struct {
+	fakeStore
+	wrote atomic.Int64
+}
+
+func (c *checkinStore) OutpostCheckins(context.Context) ([]storage.OutpostCheckin, error) {
+	return []storage.OutpostCheckin{{Outpost: "a", ComponentID: "ca", Since: time.Now().Add(-time.Minute)}}, nil
+}
+
+func (c *checkinStore) RecordPlatformMetrics(_ context.Context, rows []storage.PlatformMetric) error {
+	for _, r := range rows {
+		if r.Key == writerclass.CheckinAge {
+			c.wrote.Add(1)
+		}
+	}
+	return nil
+}
+
+func TestCheckinAgeRunsOnTheClock(t *testing.T) {
+	st := &checkinStore{}
+	runsOnTheClock(t, st, "checkin-age", func() bool { return st.wrote.Load() > 0 })
 }

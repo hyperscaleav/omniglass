@@ -105,7 +105,6 @@ type Server struct {
 	stopDiscovery     context.CancelFunc // ends the switch port discovery pass (#2875)
 	stopCalc          context.CancelFunc // ends the calc tick
 	stopNudge         context.CancelFunc // ends the worklist nudge forwarder (#1945)
-	stopCheckinAge    context.CancelFunc // ends the check-in age timer (#1625)
 	stopPeerSweep     context.CancelFunc // ends the peer sweep age timer (#1986)
 	sweepClock        *sweepClock        // when the event rule sweep last completed (#1986)
 	stopCommandHealth context.CancelFunc // ends the command queue health timer (#1626)
@@ -314,7 +313,6 @@ func (s *Server) subscribe() error {
 		return err
 	}
 	s.startSettlementSweep()
-	s.startCheckinAge()
 	s.startPeerSweepAges()
 	s.startCommandHealth()
 	s.startRuleReconcile()
@@ -365,7 +363,7 @@ func (s *Server) startClock() error {
 		return fmt.Errorf("bus: clock: %w", err)
 	}
 	s.clock = clock.New(clock.Config{JS: js, Holder: clockHolder(), Replicas: s.replicas})
-	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune} {
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
 		}
@@ -443,9 +441,6 @@ func (s *Server) Shutdown() {
 	}
 	if s.stopNudge != nil {
 		s.stopNudge()
-	}
-	if s.stopCheckinAge != nil {
-		s.stopCheckinAge()
 	}
 	if s.stopPeerSweep != nil {
 		s.stopPeerSweep()

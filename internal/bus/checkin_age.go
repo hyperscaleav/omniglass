@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -45,29 +46,22 @@ func (s *Server) recordCheckinAges(ctx context.Context, now time.Time) error {
 	return s.store.RecordPlatformMetrics(ctx, checkinAges(outposts, now))
 }
 
-// startCheckinAge writes the check-in ages every checkinAgeEvery on a
-// goroutine of its own, so a slow pass never holds the settlement sweep. A
-// failed pass is logged and the next one writes the age afresh.
-func (s *Server) startCheckinAge() {
-	ctx, cancel := context.WithCancel(context.Background())
-	s.stopCheckinAge = cancel
-	s.sweepDone.Add(1)
-	go func() {
-		defer s.sweepDone.Done()
-		t := time.NewTicker(checkinAgeEvery)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case now := <-t.C:
-				pass, done := context.WithTimeout(ctx, checkinAgeTimeout)
-				err := s.recordCheckinAges(pass, now)
-				done()
-				if err != nil && ctx.Err() == nil {
-					slog.Warn("checkin age write failed", "facility", "outpost", "error", err.Error())
-				}
-			}
+// checkinAgeJob is the clock's name for the check-in age write.
+const checkinAgeJob = "checkin-age"
+
+// startCheckinAge puts the check-in age write on the clock (ADR-0419): every
+// checkinAgeEvery, on whichever server holds the job's lease, so one series
+// per outpost is written however many servers run. A failed pass is logged
+// and the next one writes the age afresh; a pass run twice writes the same
+// age twice a moment apart.
+func (s *Server) startCheckinAge() error {
+	return s.clock.Register(clock.Job{Name: checkinAgeJob, Every: checkinAgeEvery, Run: func(ctx context.Context, _ clock.Fire) time.Duration {
+		pass, done := context.WithTimeout(ctx, checkinAgeTimeout)
+		err := s.recordCheckinAges(pass, time.Now())
+		done()
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("checkin age write failed", "facility", "outpost", "error", err.Error())
 		}
-	}()
+		return 0
+	}})
 }
