@@ -168,6 +168,7 @@ var platformHistoryExempt = map[string]string{
 	writerclass.IngestLagMax:         windowUnwritten,
 	writerclass.IngestBatchCount:     windowUnwritten,
 	writerclass.IngestSampleCount:    windowUnwritten,
+	writerclass.IngestBusyReplyCount: windowUnwritten,
 	writerclass.PushLaneRefusalCount: windowUnwritten,
 	writerclass.PushLanePublishCount: windowUnwritten,
 	writerclass.PushLaneTurnWaitP99:  windowUnwritten,

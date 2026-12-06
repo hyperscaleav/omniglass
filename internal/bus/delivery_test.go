@@ -443,7 +443,7 @@ func (f deliveryFixture) readDelivery(t *testing.T, w delivery.Window) ([]labfoo
 	if err != nil {
 		t.Fatalf("parse receipts: %v", err)
 	}
-	out, unsettled, ended := labfootprint.DeliveryOf(labfootprint.DeliveryRead{Read: true, Window: w, Receipts: receipts, StreamClear: true})
+	out, unsettled, ended := labfootprint.DeliveryOf(labfootprint.DeliveryRead{Read: true, Window: w, Receipts: receipts})
 	if len(ended) > 0 {
 		t.Fatalf("a boot read as ended by a later boot: %+v", ended)
 	}

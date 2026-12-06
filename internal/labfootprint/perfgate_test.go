@@ -641,8 +641,8 @@ func TestComparePerfGrowingBacklogFails(t *testing.T) {
 			r.IngestBacklog = BacklogTrend{Measured: true, Reads: 6, First: 6500, Last: 10600, Max: 10600, Growth: 4100, Slack: 30}
 		}, "rose at each of 6 reports, from 6,500 to 10,600"},
 		{"not measured", func(r *ScaleReport) {
-			r.IngestBacklog = BacklogTrend{Reason: "the server gauged the stream in 2 reports in the window"}
-		}, "not measured: the server gauged the stream in 2 reports"},
+			r.IngestBacklog = BacklogTrend{Reason: "the server counted its busy replies in 2 reports in the window"}
+		}, "not measured: the server counted its busy replies in 2 reports"},
 		{"a report from before the figure", func(r *ScaleReport) { r.IngestBacklog = BacklogTrend{} },
 			"a build before #1896 recorded none"},
 	}

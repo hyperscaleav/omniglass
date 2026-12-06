@@ -46,7 +46,7 @@ func TestASpoolOverflowReadsAsTheOutpostHopsLoss(t *testing.T) {
 
 	w := delivery.Window{From: from, To: to}
 	rows, unsettled, ended := labfootprint.DeliveryOf(labfootprint.DeliveryRead{
-		Read: true, Window: w, Receipts: readReceipts(t, r, w), StreamClear: true})
+		Read: true, Window: w, Receipts: readReceipts(t, r, w)})
 	if len(unsettled) != 0 || len(ended) != 0 {
 		t.Fatalf("unsettled %v ended %v, want the boot settled by its batch after the window", unsettled, ended)
 	}
@@ -151,7 +151,7 @@ func TestAGroupOverTheBusMaxPayloadShipsSplit(t *testing.T) {
 
 	w := delivery.Window{From: from, To: to}
 	rows, unsettled, ended := labfootprint.DeliveryOf(labfootprint.DeliveryRead{
-		Read: true, Window: w, Receipts: readReceipts(t, r, w), StreamClear: true})
+		Read: true, Window: w, Receipts: readReceipts(t, r, w)})
 	if len(unsettled) != 0 || len(ended) != 0 {
 		t.Fatalf("unsettled %v ended %v, want the boot settled", unsettled, ended)
 	}

@@ -357,7 +357,7 @@ func TestServerKeysAreTheProcesssAlone(t *testing.T) {
 // (#1628) are platform keys only the process writes, and an outpost naming one on
 // its outpost-self lane is refused.
 func TestServerPipelineKeysAreTheProcesssAlone(t *testing.T) {
-	keys := []string{IngestLag, IngestLagMax, IngestBatchCount, IngestSampleCount, IngestLaneBusy,
+	keys := []string{IngestLag, IngestLagMax, IngestBatchCount, IngestSampleCount, IngestLaneBusy, IngestBusyReplyCount,
 		BusConsumerPending, BusConsumerAckPending, BusConsumerRedelivered, BusTelemetryAckFailureCount,
 		BusWorklistPullCount, BusWorklistReplyBytesMax, BusRequestCount,
 		BusRequestFailureCount, CalcPendingDepth, CalcServedCount, CalcPassDuration, CalcFoldCount, CalcFoldRows, CalcFoldDuration, OutboxQueuedDepth,

@@ -230,3 +230,30 @@ func TestFailureCountsLandAZeroBesideTheirAttempts(t *testing.T) {
 		t.Fatalf("an unconfirmed ack counts %v, want 1", n)
 	}
 }
+
+// TestBusySamplerCountsEachWindowsBusyReplies (#3302): the busy replies the
+// landing pool answered are counted per report window, the window's own and
+// not the running total, and a window with none still writes its 0, so the lab
+// reads a trend over every report, not only the busy ones.
+func TestBusySamplerCountsEachWindowsBusyReplies(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	rec := platformmetric.NewRecorder(func() time.Time { return now })
+	var total int64 = 5
+	sample := busySampler(func() int64 { return total })
+	key := [2]string{writerclass.IngestBusyReplyCount, ""}
+
+	sample(pipelineMetrics{rec})
+	if v, ok := flushed(rec)[key]; !ok || v != 0 {
+		t.Fatalf("a window with no busy replies wrote %v (%v), want its 0", v, ok)
+	}
+	total = 12
+	sample(pipelineMetrics{rec})
+	if v := flushed(rec)[key]; v != 7 {
+		t.Fatalf("a window that answered 7 busy wrote %v, want 7 (the window's, not the running total)", v)
+	}
+	total = 3
+	sample(pipelineMetrics{rec})
+	if v, ok := flushed(rec)[key]; !ok || v != 0 {
+		t.Fatalf("a lower running total (a fresh tally) wrote %v (%v), want 0", v, ok)
+	}
+}

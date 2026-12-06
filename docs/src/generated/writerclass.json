@@ -108,6 +108,7 @@
       "http-request-duration",
       "http-request-duration-max",
       "ingest-batch-count",
+      "ingest-busy-reply-count",
       "ingest-lag",
       "ingest-lag-max",
       "ingest-lane-busy",

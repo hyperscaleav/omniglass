@@ -347,6 +347,10 @@ metric_types:
     unit: ratio
     label: Ingest Lane Busy
     description: Share of the report window the telemetry lane spent handling batches; near 1 the lane is saturated and the consumer backlog grows.
+  - name: ingest-busy-reply-count
+    data_type: int
+    label: Ingest Busy Replies
+    description: Telemetry requests the server answered busy over the report window because every landing slot was taken. The outpost keeps the batch in its spool and sends it again, so this counts the push-back, not a loss. Written 0 in a window with none; a count that rises at every report means the landing pool is behind its arrivals.
   - name: bus-consumer-pending
     data_type: int
     label: Telemetry Backlog

@@ -293,6 +293,21 @@ func worklistSampler(read func() WorklistCounts) func(pipelineMetrics) {
 	}
 }
 
+// busySampler counts each window's busy replies (requests the landing pool
+// answered busy, #3302) from read, the server's running total, keeping the last
+// read so each window counts only its own. It writes the count even at 0, as a
+// failure count is, so every report window carries the figure.
+func busySampler(read func() int64) func(pipelineMetrics) {
+	prev := read()
+	return func(m pipelineMetrics) {
+		cur := read()
+		if m.rec != nil {
+			m.rec.Count(writerclass.IngestBusyReplyCount, "", float64(max(cur-prev, 0)))
+		}
+		prev = cur
+	}
+}
+
 // poolBusy is the fraction of the landing pool's capacity (slots landings at
 // once, over wall) the landings held between two readings of its tally
 // (#3300). Pure.
@@ -304,14 +319,17 @@ func poolBusy(prev, cur LaneTally, slots int, wall time.Duration) float64 {
 }
 
 // Sampler is the bus's window-close reading for a platformmetric.Reporter:
-// the landing pool's busy fraction, the window's worklist pulls by outcome and
+// the landing pool's busy fraction and the busy replies it answered, the
+// window's worklist pulls by outcome and
 // its largest worklist reply.
 func (s *Server) Sampler() platformmetric.Sampler {
 	worklist := worklistSampler(s.WorklistCounts)
+	busy := busySampler(s.IngestBusy)
 	prevPool, prevAt := s.landBusy.read(), time.Now()
 	return func(ctx context.Context, r *platformmetric.Recorder) {
 		m := pipelineMetrics{r}
 		worklist(m)
+		busy(m)
 		now := time.Now()
 		pool := s.landBusy.read()
 		m.gauge(writerclass.IngestLaneBusy, "", poolBusy(prevPool, pool, s.IngestSlots(), now.Sub(prevAt)))

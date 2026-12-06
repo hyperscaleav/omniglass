@@ -145,6 +145,7 @@ var PlatformServerGroups = []PlatformServerGroup{
 		{Name: writerclass.OutboxQueuedDepth},
 		{Name: writerclass.OutboxDueAge},
 		{Name: writerclass.IngestLaneBusy},
+		{Name: writerclass.IngestBusyReplyCount, Window: true},
 		{Name: writerclass.SweepFailureCount, Of: writerclass.SweepCount, Window: true},
 		{Name: writerclass.SweepCount, Window: true},
 		{Name: writerclass.RuleSweepAge},
@@ -288,6 +289,7 @@ var PlatformRuleExemptions = map[string]string{
 	writerclass.OutboxQueuedDepth:           exNoRule,
 	writerclass.OutboxDueAge:                exNoRule,
 	writerclass.IngestLaneBusy:              "no rule yet, #1977",
+	writerclass.IngestBusyReplyCount:        exNoRule,
 	writerclass.SweepFailureCount:           exNoRule,
 
 	// Retention.

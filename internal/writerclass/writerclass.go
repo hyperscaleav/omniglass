@@ -205,6 +205,7 @@ const (
 	IngestBatchCount            = "ingest-batch-count"
 	IngestSampleCount           = "ingest-sample-count"
 	IngestLaneBusy              = "ingest-lane-busy"
+	IngestBusyReplyCount        = "ingest-busy-reply-count"
 	BusConsumerPending          = "bus-consumer-pending"
 	BusConsumerAckPending       = "bus-consumer-ack-pending"
 	BusConsumerRedelivered      = "bus-consumer-redelivered"
@@ -387,6 +388,7 @@ var platform = map[string]string{
 	IngestBatchCount:            serverPipelineWriter,
 	IngestSampleCount:           serverPipelineWriter,
 	IngestLaneBusy:              serverPipelineWriter,
+	IngestBusyReplyCount:        serverPipelineWriter,
 	BusConsumerPending:          serverPipelineWriter,
 	BusConsumerAckPending:       serverPipelineWriter,
 	BusConsumerRedelivered:      serverPipelineWriter,
