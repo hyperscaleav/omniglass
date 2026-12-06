@@ -465,6 +465,9 @@ func TestStoredSpecsAndTasksCarryNoReservedEmit(t *testing.T) {
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "avg-uptime"}, all); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.gw.BindCalcRuleEverywhere(f.ctx, rules.OwnerComponent, "uptime-avg"); err != nil {
+		t.Fatal(err)
+	}
 	spec := `{"version":1,"transport":"tcp","inputs":[{"name":"host","kind":"string","required":true}],
 		"polls":[{"name":"status","schedule":{"every":"30s"},"request":{"line":"GET STATUS"},
 		"emits":[{"name":"video-input","extract":{"regex":"^INPUT (\\S+)$"}}]}]}`

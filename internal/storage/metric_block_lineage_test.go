@@ -260,6 +260,9 @@ func (r *blockRig) calcRig() *storage.CalcRule {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	if err := r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerComponent, "blk-rule"); err != nil {
+		r.t.Fatal(err)
+	}
 	return rule
 }
 
@@ -309,7 +312,7 @@ func TestALateCalculatedSampleMergesIntoTheBlockOfItsLineage(t *testing.T) {
 		t.Fatalf("before the late samples the blocks are %v, want %v", got, want)
 	}
 	r.writeCalc(rule, calcAt(spacedAt(r.day(1), 200, 10).Add(time.Millisecond), -1))
-	edited, err := r.gw.UpdateCalcRule(r.ctx, "", rule.ID, storage.CalcRulePatch{Reduce: &rules.CalcReduce{Expr: "max(x)"}}, scope.Set{All: true})
+	edited, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, rule.ID, storage.CalcRulePatch{Reduce: &rules.CalcReduce{Expr: "max(x)"}}, scope.Set{All: true})
 	if err != nil {
 		t.Fatal(err)
 	}

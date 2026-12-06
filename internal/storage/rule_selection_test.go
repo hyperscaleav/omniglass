@@ -295,6 +295,9 @@ func TestUpdateComponentRetypeMarksBeforeItJudges(t *testing.T) {
 		OutputKey: "avg-temp"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, "bar-mean"); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.gw.InsertMetricSamples(ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component",
 		OwnerID: "bar-1", Key: "room-temperature", Value: 21, Source: "test", TS: time.Now()}}); err != nil {
 		t.Fatal(err)
@@ -308,9 +311,9 @@ func TestUpdateComponentRetypeMarksBeforeItJudges(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ingest.Rollback(ctx) }()
-	if _, err := ingest.Exec(ctx, `insert into calc_pending (rule_id, owner_kind, component_id)
-		select r.id, 'component', $1::uuid from calc_rule r where r.name = 'bar-mean'
-		on conflict on constraint calc_pending_key do update set marked_at = calc_pending.marked_at`, compID); err != nil {
+	if _, err := ingest.Exec(ctx, `insert into component_calc_rule_pending (rule_id, owner_kind, component_id)
+		select r.id, 'component', $1::uuid from component_calc_rule r where r.name = 'bar-mean'
+		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at`, compID); err != nil {
 		t.Fatal(err)
 	}
 	p := f.displays

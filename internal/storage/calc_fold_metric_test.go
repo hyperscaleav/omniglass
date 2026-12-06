@@ -404,7 +404,7 @@ func TestCalcFoldMetricTierCheckedAtCompute(t *testing.T) {
 	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"metric_days": 7, "trend_days": 20}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -412,7 +412,7 @@ func TestCalcFoldMetricTierCheckedAtCompute(t *testing.T) {
 		"rtt-p95": "p95 over last_14d reaches 14 days; metric samples are kept 7 days (retention.metric_days)",
 		"rtt-avg": "avg over last_30d reaches 30 days; hourly metric trends are kept 20 days (retention.trend_days)",
 	} {
-		got := scalar(t, r.conn, `select s.error || ' | ' || (s.value is null)::text from calc_rule_state s join calc_rule c on c.id = s.rule_id
+		got := scalar(t, r.conn, `select s.error || ' | ' || (s.value is null)::text from component_calc_rule_state s join component_calc_rule c on c.id = s.rule_id
 			where c.name = '`+rule+`'`)
 		if !strings.Contains(got, says) || !strings.HasSuffix(got, "| true") {
 			t.Errorf("%s state %q, want the fold refused at compute saying %q, and no value", rule, got, says)

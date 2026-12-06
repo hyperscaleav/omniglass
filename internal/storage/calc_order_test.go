@@ -69,7 +69,7 @@ func TestCalcRuleStateOrderAndLimit(t *testing.T) {
 	r.temp("m4", "", 1)
 	r.drain()
 	r.occupancy("m4", 12) // pending again
-	all, err := r.gw.CalcRuleState(r.ctx, "ratio", r.all, r.all, 0)
+	all, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "ratio", r.all, r.all, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestCalcRuleStateOrderAndLimit(t *testing.T) {
 	if got := len(names); got != 4 || names[0] != "m1" || names[1] != "m4" || names[2] != "m3" || names[3] != "m2" || all.Total != 4 {
 		t.Fatalf("state order %v (total %d), want m1 (error), m4 (pending), m3 (missing), m2 (valued)", names, all.Total)
 	}
-	two, err := r.gw.CalcRuleState(r.ctx, "ratio", r.all, r.all, 2)
+	two, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "ratio", r.all, r.all, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

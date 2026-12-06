@@ -22,7 +22,7 @@ func TestCalcRuleState(t *testing.T) {
 	r := newSystemRig(t)
 	r.assign("sys-1", "left", "m1")
 	r.assign("sys-1", "right", "m2")
-	r.systemRule("kind-mean", storage.CalcRuleSelector{SystemTypes: []string{"kind-a"}}, rules.CalcReduce{Expr: "avg(t)"})
+	r.systemRule("kind-mean", []string{"sys-1", "sys-2"}, rules.CalcReduce{Expr: "avg(t)"})
 	r.temp("m1", "", 20)
 	r.drain()
 	// A component rule on two components, one of them still pending.
@@ -44,7 +44,7 @@ func TestCalcRuleState(t *testing.T) {
 
 	// The fleet view of the system rule: sys-1 computed (m2 skipped, by
 	// name), sys-2 with no members.
-	all, err := r.gw.CalcRuleState(r.ctx, "kind-mean", r.all, r.all, 0)
+	all, err := r.gw.CalcRuleState(r.ctx, rules.OwnerSystem, "kind-mean", r.all, r.all, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestCalcRuleState(t *testing.T) {
 	}
 
 	// A viewer of sys-1 and m1 alone: sys-1 only, m2 a count, never a name.
-	scoped, err := r.gw.CalcRuleState(r.ctx, "kind-mean", self(r.ids["m1"]), self(r.ids["sys-1"]), 0)
+	scoped, err := r.gw.CalcRuleState(r.ctx, rules.OwnerSystem, "kind-mean", self(r.ids["m1"]), self(r.ids["sys-1"]), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestCalcRuleState(t *testing.T) {
 	}
 
 	// The component rule: m4 pending again, m3 not; a viewer of m3 sees m3.
-	echo, err := r.gw.CalcRuleState(r.ctx, "echo", r.all, r.all, 0)
+	echo, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "echo", r.all, r.all, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,11 +86,11 @@ func TestCalcRuleState(t *testing.T) {
 			t.Errorf("echo on %s: %+v, want value 2, pending %v", o.OwnerName, o, want)
 		}
 	}
-	one, err := r.gw.CalcRuleState(r.ctx, "echo", self(r.ids["m3"]), scope.Set{}, 0)
+	one, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "echo", self(r.ids["m3"]), scope.Set{}, 0)
 	if err != nil || len(one.Owners) != 1 || one.Owners[0].OwnerName != "m3" {
 		t.Fatalf("a viewer of m3: %+v (%v)", one, err)
 	}
-	if _, err := r.gw.CalcRuleState(r.ctx, "nobody", r.all, r.all, 0); !errors.Is(err, storage.ErrCalcRuleNotFound) {
+	if _, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "nobody", r.all, r.all, 0); !errors.Is(err, storage.ErrCalcRuleNotFound) {
 		t.Errorf("an unknown rule: %v", err)
 	}
 }
@@ -99,8 +99,9 @@ func TestCalcRuleState(t *testing.T) {
 func (r *evalRig) tableCounts() string {
 	r.t.Helper()
 	return scalar(r.t, r.conn, `select (select count(*) from `+storagetest.MetricRows+` metric)::text || ',' || (select count(*) from property)::text || ',' ||
-		(select count(*) from calc_pending)::text || ',' || (select count(*) from calc_rule_state)::text || ',' ||
-		(select count(*) from audit_log)::text || ',' || (select count(*) from calc_rule)::text`)
+		(select count(*) from component_calc_rule_pending)::text || ',' || (select count(*) from component_calc_rule_state)::text || ',' ||
+		(select count(*) from system_calc_rule_pending)::text || ',' || (select count(*) from system_calc_rule_state)::text || ',' ||
+		(select count(*) from audit_log)::text || ',' || (select count(*) from component_calc_rule)::text || ',' || (select count(*) from system_calc_rule)::text`)
 }
 
 // TestCalcPreview proves a candidate rule is computed for each selected
@@ -118,7 +119,7 @@ func TestCalcPreview(t *testing.T) {
 	r.temp("m1", "", 20)
 	r.temp("m2", "", 30)
 	r.drain()
-	spec := storage.CalcRuleSpec{OwnerKind: rules.OwnerSystem, Selector: storage.CalcRuleSelector{SystemTypes: []string{"kind-a"}},
+	spec := storage.CalcRuleSpec{OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}
 	before := r.tableCounts()
 	pv, err := r.gw.PreviewCalcRule(r.ctx, spec, r.all, r.all)
@@ -138,12 +139,15 @@ func TestCalcPreview(t *testing.T) {
 	if o := got["sys-2"]; o.Value != nil || len(o.Missing) != 1 || len(o.Skipped) != 1 {
 		t.Fatalf("sys-2 preview %+v, want missing with m3 skipped", o)
 	}
-	if pv.OwnersTotal != 2 || pv.OwnersJudged != 2 || pv.Truncated {
-		t.Fatalf("preview bounds %+v, want 2 of 2", pv)
+	// A candidate with no point and no saved bindings computes over every
+	// system in scope.
+	systems := count(t, r.conn, `select count(*) from system`)
+	if pv.OwnersTotal != systems || pv.OwnersJudged != systems || pv.Truncated {
+		t.Fatalf("preview bounds %+v, want %d of %d", pv, systems, systems)
 	}
 	// The tick writes what the preview said.
 	spec.Name = "kind-mean"
-	if _, err := r.create(spec); err != nil {
+	if _, err := r.createAt(spec, storage.CalcRulePoint{System: "sys-1"}, storage.CalcRulePoint{System: "sys-2"}); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -176,6 +180,7 @@ func TestCalcPreview(t *testing.T) {
 	// reduce that does not compile, a cycle.
 	other := spec
 	other.Name = "another"
+	other.Point = storage.CalcRulePoint{System: "sys-1"} // a candidate is judged where it would be bound (#3256)
 	if _, err := r.gw.PreviewCalcRule(r.ctx, other, r.all, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) || !strings.Contains(err.Error(), "kind-mean") {
 		t.Errorf("a second writer: %v", err)
 	}
@@ -203,9 +208,9 @@ func TestCalcLineageAndCounts(t *testing.T) {
 	r := newSystemRig(t)
 	r.assign("sys-1", "left", "m1")
 	r.temp("m1", "", 20)
-	r.systemRule("kind-mean", storage.CalcRuleSelector{SystemTypes: []string{"kind-a"}}, rules.CalcReduce{Expr: "avg(t)"})
+	r.systemRule("kind-mean", []string{"sys-1", "sys-2"}, rules.CalcReduce{Expr: "avg(t)"})
 	r.drain()
-	rule, err := r.gw.GetCalcRule(r.ctx, "kind-mean")
+	rule, err := r.gw.GetCalcRule(r.ctx, rules.OwnerSystem, "kind-mean")
 	if err != nil {
 		t.Fatal(err)
 	}

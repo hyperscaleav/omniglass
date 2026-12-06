@@ -179,6 +179,9 @@ func TestAQualifiedSampleIsHeldToItsOwnRowsWriter(t *testing.T) {
 		OutputKey: "calc-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
 	}
+	if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, "calc"); err != nil {
+		t.Fatalf("bind the calc rule: %v", err)
+	}
 	w := storage.PushWriter()
 	if err := gw.InsertMetricSamples(ctx, w, []storage.MetricSampleWrite{
 		{OwnerKind: "component", OwnerID: "codec-1", Key: "calc-out", Value: 1},
@@ -224,6 +227,9 @@ func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 		OutputKey: "calc-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
 	}
+	if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, "calc"); err != nil {
+		t.Fatalf("bind the calc rule: %v", err)
+	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -231,7 +237,7 @@ func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close(ctx) })
 	pending := func() int {
 		var n int
-		if err := conn.QueryRow(ctx, `select count(*) from calc_pending`).Scan(&n); err != nil {
+		if err := conn.QueryRow(ctx, `select count(*) from component_calc_rule_pending`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -300,6 +306,9 @@ func TestAQualifiedSampleOfTheBareRowIsJudgedAndNeverFallsBackToOg(t *testing.T)
 		OutputKey: "calc-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
 	}
+	if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, "calc"); err != nil {
+		t.Fatalf("bind the calc rule: %v", err)
+	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -317,10 +326,10 @@ func TestAQualifiedSampleOfTheBareRowIsJudgedAndNeverFallsBackToOg(t *testing.T)
 	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "local", Writer: storage.PushWriter(), Metrics: []storage.MetricSampleWrite{sample}}); err != nil {
 		t.Fatalf("land local/calc-in: %v", err)
 	}
-	if n := count(`select count(*) from calc_pending`); n != 1 {
+	if n := count(`select count(*) from component_calc_rule_pending`); n != 1 {
 		t.Errorf("local/calc-in, the row calc-in reaches, marked %d calc rules pending, want 1", n)
 	}
-	if err := gw.DeleteCalcRule(ctx, "", "calc", all); err != nil {
+	if err := gw.DeleteCalcRule(ctx, "", rules.OwnerComponent, "calc", all); err != nil {
 		t.Fatalf("delete calc rule: %v", err)
 	}
 	if err := gw.DeleteMetricType(ctx, "", "calc-in"); err != nil {

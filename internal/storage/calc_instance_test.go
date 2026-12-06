@@ -30,7 +30,7 @@ func TestCalcInputReadsANamedInstance(t *testing.T) {
 	if in := rule.Inputs[0]; in.Instance != "north" || in.Key != "room-temperature" {
 		t.Fatalf("input %+v, want room-temperature held at north", in)
 	}
-	if got, err := r.gw.GetCalcRule(r.ctx, "north-temp"); err != nil || got.Inputs[0].Instance != "north" {
+	if got, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "north-temp"); err != nil || got.Inputs[0].Instance != "north" {
 		t.Fatalf("read back %+v (%v), want the north instance kept", got, err)
 	}
 	r.drain()
@@ -75,7 +75,7 @@ func TestCalcInputReadsANamedInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.drain()
-	live, err := r.gw.CalcRuleState(r.ctx, "east-temp", r.all, r.all, 10)
+	live, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "east-temp", r.all, r.all, 10)
 	if err != nil || len(live.Owners) != 1 || !slices.Equal(live.Owners[0].Missing, []string{"room-temperature[east]"}) {
 		t.Fatalf("east-temp state %+v (%v), want room-temperature[east] missing", live, err)
 	}
@@ -86,11 +86,11 @@ func TestCalcInputReadsANamedInstance(t *testing.T) {
 	// The same inputs again are no change; an input with no instance reads
 	// every instance, as before.
 	same := []rules.CalcInput{{Alias: "t", Key: "room-temperature", Instance: "north"}}
-	if up, err := r.gw.UpdateCalcRule(r.ctx, "", "north-temp", storage.CalcRulePatch{Inputs: &same}, r.all); err != nil || up.Version != 1 {
+	if up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "north-temp", storage.CalcRulePatch{Inputs: &same}, r.all); err != nil || up.Version != 1 {
 		t.Fatalf("the same inputs: %+v (%v), want no change (version 1)", up, err)
 	}
 	every := []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}
-	if up, err := r.gw.UpdateCalcRule(r.ctx, "", "north-temp", storage.CalcRulePatch{Inputs: &every}, r.all); err != nil || up.Version != 2 || up.Inputs[0].Instance != "" {
+	if up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "north-temp", storage.CalcRulePatch{Inputs: &every}, r.all); err != nil || up.Version != 2 || up.Inputs[0].Instance != "" {
 		t.Fatalf("dropping the instance: %+v (%v), want version 2 reading every instance", up, err)
 	}
 	r.drain()

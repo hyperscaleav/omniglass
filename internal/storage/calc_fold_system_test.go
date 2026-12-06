@@ -56,7 +56,7 @@ func (r *systemRig) systemFoldState(rule, system string) (value float64, ok bool
 	r.t.Helper()
 	var v *string
 	if err := r.conn.QueryRow(r.ctx, `select s.value::text, s.missing::text, s.covered_from, s.window_due_at
-		from calc_rule_state s join calc_rule c on c.id = s.rule_id where c.name = $1 and s.system_id = $2::uuid`, rule, r.ids[system]).
+		from system_calc_rule_state s join system_calc_rule c on c.id = s.rule_id where c.name = $1 and s.system_id = $2::uuid`, rule, r.ids[system]).
 		Scan(&v, &missing, &from, &due); err != nil {
 		r.t.Fatalf("state of %s on %s: %v", rule, system, err)
 	}
@@ -112,10 +112,9 @@ func TestCalcSystemFoldsItsOwnHealth(t *testing.T) {
 		Inputs: []rules.CalcInput{healthFold("previous(day)")}, Reduce: rules.CalcReduce{Expr: "avail * 100"}, OutputKey: "availability"}); err != nil {
 		t.Fatalf("a system rule folding health: %v, want it admitted", err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-avail-temp", OwnerKind: rules.OwnerSystem,
-		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
-		Inputs:   []rules.CalcInput{healthFold("previous(day)"), {Alias: "t", Key: "room-temperature"}},
-		Reduce:   rules.CalcReduce{Expr: "avail * 100 + max(t) + len(members)"}, OutputKey: "avg-temp"}); err != nil {
+	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-avail-temp", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{healthFold("previous(day)"), {Alias: "t", Key: "room-temperature"}},
+		Reduce: rules.CalcReduce{Expr: "avail * 100 + max(t) + len(members)"}, OutputKey: "avg-temp"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -142,11 +141,11 @@ func TestCalcSystemFoldsItsOwnHealth(t *testing.T) {
 		t.Fatalf("%d health rows a rule wrote, want none", n)
 	}
 
-	live, err := r.gw.CalcRuleState(r.ctx, "sys-avail", r.all, r.all, 0)
+	live, err := r.gw.CalcRuleState(r.ctx, rules.OwnerSystem, "sys-avail", r.all, r.all, 0)
 	if err != nil || len(live.Owners) < 3 {
 		t.Fatalf("state %+v, %v; want every selected system (the seeded platform system too)", live, err)
 	}
-	hidden, err := r.gw.CalcRuleState(r.ctx, "sys-avail", r.all, scope.Set{}, 0)
+	hidden, err := r.gw.CalcRuleState(r.ctx, rules.OwnerSystem, "sys-avail", r.all, scope.Set{}, 0)
 	if err != nil || len(hidden.Owners) != 0 || hidden.Total != 0 {
 		t.Fatalf("state outside the systems' scope %+v, %v; want no owner", hidden, err)
 	}
@@ -190,9 +189,8 @@ func TestCalcSystemFoldRollsOver(t *testing.T) {
 	r.healthAt("sys-1", "down", now.Add(-10*time.Hour))
 	r.healthAt("sys-1", "healthy", now.Add(-4*time.Hour))
 	r.healthAt("sys-1", "down", now.Add(-2*time.Hour))
-	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-rolling", OwnerKind: rules.OwnerSystem,
-		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
-		Inputs:   []rules.CalcInput{healthFold("last_6h")}, Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}); err != nil {
+	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-rolling", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{healthFold("last_6h")}, Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -207,7 +205,7 @@ func TestCalcSystemFoldRollsOver(t *testing.T) {
 		where system_id = $1::uuid and property_type_id = (select id from property_type where name = 'health')`, r.ids["sys-1"]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update system_calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.drain(); n != 1 {
@@ -227,15 +225,13 @@ func TestCalcSystemOwnSampleMarksItsFold(t *testing.T) {
 	t.Parallel()
 	r := newSystemFoldRig(t)
 	r.assign("sys-1", "left", "m1")
-	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-mode-fold", OwnerKind: rules.OwnerSystem,
-		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
-		Inputs:   []rules.CalcInput{{Alias: "on", Key: "mode", WindowExpr: "day", Fold: `time_in_state("on")`}},
-		Reduce:   rules.CalcReduce{Expr: "on"}, OutputKey: "availability"}); err != nil {
+	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-mode-fold", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{{Alias: "on", Key: "mode", WindowExpr: "day", Fold: `time_in_state("on")`}},
+		Reduce: rules.CalcReduce{Expr: "on"}, OutputKey: "availability"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-mode-plain", OwnerKind: rules.OwnerSystem,
-		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
-		Inputs:   []rules.CalcInput{{Alias: "m", Key: "mode"}}, Reduce: rules.CalcReduce{Expr: "len(m) * 1.0"}, OutputKey: "avg-temp"}); err != nil {
+	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-mode-plain", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{{Alias: "m", Key: "mode"}}, Reduce: rules.CalcReduce{Expr: "len(m) * 1.0"}, OutputKey: "avg-temp"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -248,10 +244,10 @@ func TestCalcSystemOwnSampleMarksItsFold(t *testing.T) {
 		Key: "mode", Value: "on", Source: "test", TS: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_pending p join calc_rule c on c.id = p.rule_id where c.name = 'sys-mode-fold'`); n != 0 {
+	if n := count(t, r.conn, `select count(*) from system_calc_rule_pending p join system_calc_rule c on c.id = p.rule_id where c.name = 'sys-mode-fold'`); n != 0 {
 		t.Fatalf("%d marks of the fold by a member's sample, want none: a fold reads the system's own series", n)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_pending p join calc_rule c on c.id = p.rule_id where c.name = 'sys-mode-plain'`); n != 1 {
+	if n := count(t, r.conn, `select count(*) from system_calc_rule_pending p join system_calc_rule c on c.id = p.rule_id where c.name = 'sys-mode-plain'`); n != 1 {
 		t.Fatalf("%d marks of the plain rule by a member's sample, want one", n)
 	}
 	r.drain()
@@ -259,11 +255,11 @@ func TestCalcSystemOwnSampleMarksItsFold(t *testing.T) {
 		Key: "mode", Value: "on", Source: "test", TS: time.Now().Add(-time.Second)}}); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_pending p join calc_rule c on c.id = p.rule_id
+	if n := count(t, r.conn, `select count(*) from system_calc_rule_pending p join system_calc_rule c on c.id = p.rule_id
 		where c.name = 'sys-mode-fold' and p.system_id = '`+r.ids["sys-1"]+`'`); n != 1 {
 		t.Fatalf("%d marks of the fold on sys-1, want one", n)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_pending p join calc_rule c on c.id = p.rule_id where c.name = 'sys-mode-plain'`); n != 0 {
+	if n := count(t, r.conn, `select count(*) from system_calc_rule_pending p join system_calc_rule c on c.id = p.rule_id where c.name = 'sys-mode-plain'`); n != 0 {
 		t.Fatalf("%d marks of the plain rule, want none: it reads members", n)
 	}
 	r.drain()
@@ -290,10 +286,9 @@ func TestCalcSystemFoldsItsOwnMetric(t *testing.T) {
 	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), ws); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-bookings", OwnerKind: rules.OwnerSystem,
-		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
-		Inputs:   []rules.CalcInput{{Alias: "b", Key: "booking-count", WindowExpr: "last_6h", Fold: "avg"}},
-		Reduce:   rules.CalcReduce{Expr: "b"}, OutputKey: "availability"}); err != nil {
+	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-bookings", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{{Alias: "b", Key: "booking-count", WindowExpr: "last_6h", Fold: "avg"}},
+		Reduce: rules.CalcReduce{Expr: "b"}, OutputKey: "availability"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()

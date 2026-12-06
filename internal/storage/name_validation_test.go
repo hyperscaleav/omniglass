@@ -44,8 +44,14 @@ func provedByCreate(ctx context.Context, gw *storage.PG) map[string]func(key str
 				Fire: rules.Criteria{Op: "eq", Value: v}, Severity: "high"}, scope.Set{All: true})
 			return err
 		},
-		"calc_rule": func(s string) error {
+		"component_calc_rule": func(s string) error {
 			_, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: s, OwnerKind: rules.OwnerComponent,
+				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
+				OutputKey: "occupancy-count"}, scope.Set{All: true})
+			return err
+		},
+		"system_calc_rule": func(s string) error {
+			_, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: s, OwnerKind: rules.OwnerSystem,
 				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 				OutputKey: "occupancy-count"}, scope.Set{All: true})
 			return err

@@ -142,8 +142,13 @@ func TestTrainingSceneLandsTheInventory(t *testing.T) {
 			t.Errorf("event rule %s: %v", name, err)
 		}
 	}
-	if _, err := gw.GetCalcRule(ctx, "room-temperature-mean"); err != nil {
+	if _, err := gw.GetCalcRule(ctx, "component", "room-temperature-mean"); err != nil {
 		t.Errorf("calc rule: %v", err)
+	}
+	// The scene's rule names no point, so it is bound wherever it fits
+	// (#3256): every product reporting room-temperature.
+	if bs, err := gw.ListCalcRuleBindings(ctx, "component", "room-temperature-mean", all); err != nil || len(bs) == 0 {
+		t.Errorf("calc rule bindings: %d (%v), want the rule bound where it fits", len(bs), err)
 	}
 	op, err := gw.ResolveUsername(ctx, "operator")
 	if err != nil {

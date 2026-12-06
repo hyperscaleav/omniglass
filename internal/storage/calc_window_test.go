@@ -39,7 +39,7 @@ func TestCalcWindowAverages(t *testing.T) {
 	if len(rule.Inputs) != 1 || rule.Inputs[0].Window != 300 {
 		t.Fatalf("inputs %+v, want the 300s window kept", rule.Inputs)
 	}
-	got, err := r.gw.GetCalcRule(r.ctx, "temp-5m")
+	got, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "temp-5m")
 	if err != nil || got.Inputs[0].Window != 300 {
 		t.Fatalf("read back %+v, %v; want the 300s window", got, err)
 	}
@@ -75,7 +75,7 @@ func TestCalcWindowAgesOut(t *testing.T) {
 	if got := r.calculated("avg-temp"); len(got) != 1 || got[0] != "15 temp-8s 1" {
 		t.Fatalf("avg-temp rows %v, want 15 over both samples", got)
 	}
-	due := scalar(t, r.conn, `select (window_due_at is not null)::text from calc_rule_state`)
+	due := scalar(t, r.conn, `select (window_due_at is not null)::text from component_calc_rule_state`)
 	if due != "true" {
 		t.Fatalf("window_due_at set %s, want a due time for the oldest sample", due)
 	}
@@ -95,7 +95,7 @@ func TestCalcWindowAgesOut(t *testing.T) {
 	if got := r.calculated("avg-temp"); len(got) != 2 {
 		t.Fatalf("avg-temp rows %v after the window emptied, want still two", got)
 	}
-	if got := scalar(t, r.conn, `select missing::text || ' ' || (window_due_at is null)::text from calc_rule_state`); got != `["room-temperature"] true` {
+	if got := scalar(t, r.conn, `select missing::text || ' ' || (window_due_at is null)::text from component_calc_rule_state`); got != `["room-temperature"] true` {
 		t.Fatalf("state %q, want the input missing and no due time", got)
 	}
 	if n := r.drain(); n != 0 {
@@ -150,7 +150,7 @@ func TestCalcWindowRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	long := []rules.CalcInput{{Alias: "t", Key: "room-temperature", Window: 7200}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "temp-now", storage.CalcRulePatch{Inputs: &long}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-now", storage.CalcRulePatch{Inputs: &long}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Errorf("update to a 2h window: %v, want ErrCalcRuleInvalid", err)
 	}
 }

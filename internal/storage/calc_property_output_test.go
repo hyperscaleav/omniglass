@@ -105,7 +105,7 @@ func TestCalcPropertyOutputPassesTheValueCheck(t *testing.T) {
 			if got != tc.wantSample {
 				t.Fatalf("%s samples %q, want %q", tc.output, got, tc.wantSample)
 			}
-			live, err := r.gw.CalcRuleState(r.ctx, rule.ID, r.all, r.all, 10)
+			live, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, rule.ID, r.all, r.all, 10)
 			if err != nil {
 				t.Fatal(err)
 			}

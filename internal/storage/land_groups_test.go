@@ -162,6 +162,9 @@ func TestLandBatchRefusedGroupLeavesNoCalcMark(t *testing.T) {
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temperature"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
 	}
+	if err := f.gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, "temperature-avg"); err != nil {
+		t.Fatal(err)
+	}
 	ts := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)
 	refused := taskGroup("task-b", f.disp2, f.outpost, "on", ts)
 	refused.Events[0].Attributes = []byte("{not json")
@@ -172,7 +175,7 @@ func TestLandBatchRefusedGroupLeavesNoCalcMark(t *testing.T) {
 	}
 	marked := func(comp string) int {
 		var n int
-		if err := f.conn.QueryRow(ctx, `select count(*) from calc_pending where component_id = $1::uuid`, comp).Scan(&n); err != nil {
+		if err := f.conn.QueryRow(ctx, `select count(*) from component_calc_rule_pending where component_id = $1::uuid`, comp).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n

@@ -3,11 +3,15 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 )
 
 // SetCalcServeHook installs a hook the calc drain calls at each stage of
@@ -36,7 +40,7 @@ func (p *PG) WriteMetricHeld(ctx context.Context, w KeyWriter, evs []MetricSampl
 // for keys given as lane:name.
 func ExportCalcProbeSQL(keys []string) (string, []string, []string) {
 	lanes, names := calcProbeArgs(keys)
-	return calcProbeSQL, lanes, names
+	return calcProbeSQL(componentCalc), lanes, names
 }
 
 // SetCalcPreviewOwnerCap lowers the calc preview's owner cap for a test,
@@ -103,7 +107,7 @@ func (p *PG) FoldInputOver(ctx context.Context, ruleID string, pos int, ownerKin
 		return 0, false, time.Time{}, 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	r, err := readCalcRuleSQL(ctx, tx, calcRuleSelect+` where c.id::text = $1`, ruleID)
+	r, err := readCalcRuleByID(ctx, tx, ruleID)
 	if err != nil {
 		return 0, false, time.Time{}, 0, err
 	}
@@ -157,7 +161,7 @@ func (p *PG) ExplainColdFold(ctx context.Context, ruleID string, pos int, ownerK
 		return out, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	r, err := readCalcRuleSQL(ctx, tx, calcRuleSelect+` where c.id::text = $1`, ruleID)
+	r, err := readCalcRuleByID(ctx, tx, ruleID)
 	if err != nil {
 		return out, err
 	}
@@ -166,7 +170,7 @@ func (p *PG) ExplainColdFold(ctx context.Context, ruleID string, pos int, ownerK
 		return out, fmt.Errorf("plan: %v %s", err, fault)
 	}
 	in := plan.typed[pos]
-	if _, err := tx.Exec(ctx, `delete from calc_fold_hour where rule_id = $1::uuid`, ruleID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from `+calcTierOf(r.OwnerKind).foldHour+` where rule_id = $1::uuid`, ruleID); err != nil {
 		return out, err
 	}
 	owner := calcOwner{kind: ownerKind, id: ownerID}
@@ -225,10 +229,70 @@ func (p *PG) ExplainColdFold(ctx context.Context, ruleID string, pos int, ownerK
 		owner.id, in.KeyID, in.Instance, plan.trendDays, runFrom, runTo); err != nil {
 		return out, err
 	}
-	if out.Fill, out.Plan, err = explain(foldFillSQL(plan.days, owner.col()), owner.id, in.KeyID, in.Instance, plan.trendDays,
+	if out.Fill, out.Plan, err = explain(foldFillSQL(plan.days, owner), owner.id, in.KeyID, in.Instance, plan.trendDays,
 		runFrom, runTo, kept.starts, kept.spans, r.ID, pos); err != nil {
 		return out, err
 	}
 	out.Whole, _, err = explain(combinableFoldSQL(plan.days), owner.id, in.KeyID, in.Instance, a, kept.closed, plan.trendDays)
 	return out, err
+}
+
+// readCalcRuleByID reads a rule of either tier by uuid.
+func readCalcRuleByID(ctx context.Context, tx pgx.Tx, ruleID string) (CalcRule, error) {
+	r, err := readCalcRuleSQL(ctx, tx, calcRuleSelect(componentCalc)+` where c.id::text = $1`, ruleID)
+	if errors.Is(err, ErrCalcRuleNotFound) {
+		return readCalcRuleSQL(ctx, tx, calcRuleSelect(systemCalc)+` where c.id::text = $1`, ruleID)
+	}
+	return r, err
+}
+
+// BindCalcRuleUnfit binds a calc rule at a point with every grant, its fit
+// check skipped: a test's rule on a key no product declares.
+func (p *PG) BindCalcRuleUnfit(ctx context.Context, kind, rule string, pt CalcRulePoint, ov CalcRuleOverrides) (*CalcRuleBinding, error) {
+	all := scope.Set{All: true}
+	return p.createCalcBinding(ctx, "", kind, rule, CalcRuleBindingSpec{CalcRulePoint: pt, Overrides: ov, VariableRead: all}, all, all, all, false)
+}
+
+// BindCalcRuleEverywhere binds a calc rule where an empty selector reached
+// before bindings (#3256), fit unchecked: every product for a component rule,
+// every standard and every system built to none for a system rule.
+func (p *PG) BindCalcRuleEverywhere(ctx context.Context, kind, rule string) error {
+	q := `select id::text from product order by id`
+	if kind == rules.OwnerSystem {
+		q = `select id::text from standard order by id`
+	}
+	points, err := p.collectStrings(ctx, q)
+	if err != nil {
+		return err
+	}
+	for _, pt := range points {
+		point := CalcRulePoint{Product: pt}
+		if kind == rules.OwnerSystem {
+			point = CalcRulePoint{Standard: pt}
+		}
+		if _, err := p.BindCalcRuleUnfit(ctx, kind, rule, point, CalcRuleOverrides{}); err != nil && !errors.Is(err, ErrCalcRuleBindingExists) {
+			return err
+		}
+	}
+	if kind != rules.OwnerSystem {
+		return nil
+	}
+	systems, err := p.collectStrings(ctx, `select name from system where standard_id is null order by id`)
+	if err != nil {
+		return err
+	}
+	for _, s := range systems {
+		if _, err := p.BindCalcRuleUnfit(ctx, kind, rule, CalcRulePoint{System: s}, CalcRuleOverrides{}); err != nil && !errors.Is(err, ErrCalcRuleBindingExists) {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *PG) collectStrings(ctx context.Context, sql string) ([]string, error) {
+	rows, err := p.pool.Query(ctx, sql)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

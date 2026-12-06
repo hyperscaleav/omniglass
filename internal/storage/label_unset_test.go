@@ -208,13 +208,21 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			}
 			return "name", "lbl-rule"
 		},
-		"calc_rule": func(t *testing.T) (string, string) {
+		"component_calc_rule": func(t *testing.T) (string, string) {
 			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "lbl-calc", Label: blank, OwnerKind: rules.OwnerComponent,
 				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 				OutputKey: "occupancy-count"}, scope.Set{All: true}); err != nil {
-				t.Fatalf("create calc_rule: %v", err)
+				t.Fatalf("create component_calc_rule: %v", err)
 			}
 			return "name", "lbl-calc"
+		},
+		"system_calc_rule": func(t *testing.T) (string, string) {
+			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "lbl-sys-calc", Label: blank, OwnerKind: rules.OwnerSystem,
+				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
+				OutputKey: "occupancy-count"}, scope.Set{All: true}); err != nil {
+				t.Fatalf("create system_calc_rule: %v", err)
+			}
+			return "name", "lbl-sys-calc"
 		},
 		"severity_level": func(t *testing.T) (string, string) {
 			if _, err := gw.CreateSeverityLevel(ctx, "", storage.SeverityLevel{Name: "lbl-severity", Label: blank, Color: "gray", Rank: 777}, all); err != nil {

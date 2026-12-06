@@ -45,7 +45,7 @@ func (r *evalRig) advanceFoldMarks() {
 // keptRows counts a rule's kept hour partials.
 func (r *evalRig) keptRows(rule string) int {
 	r.t.Helper()
-	return count(r.t, r.conn, `select count(*) from calc_fold_hour where rule_id = '`+rule+`'`)
+	return count(r.t, r.conn, `select count(*) from component_calc_rule_fold_hour where rule_id = '`+rule+`'`)
 }
 
 // foldBoth folds the rule's input over [from, to) kept and whole, and fails
@@ -158,11 +158,11 @@ func TestCalcFoldKeptHoursEqualTheWholeMetric(t *testing.T) {
 	// Every period kept first, so the early sample lands in a kept day and
 	// the recent one in a kept hour.
 	r.foldBoth("before the late samples", rule, "avg", base, end)
-	if n := count(t, r.conn, `select count(*) from calc_fold_hour where rule_id = '`+rule+`' and span_hours = 24
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_fold_hour where rule_id = '`+rule+`' and span_hours = 24
 		and hour = '`+early.ts.Truncate(24*time.Hour).Format(time.RFC3339)+`'`); n != 1 {
 		t.Fatalf("the early sample's day is not kept whole (%d rows)", n)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_fold_hour where rule_id = '`+rule+`' and span_hours = 1
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_fold_hour where rule_id = '`+rule+`' and span_hours = 1
 		and hour = '`+recent.ts.Truncate(time.Hour).Format(time.RFC3339)+`'`); n != 1 {
 		t.Fatalf("the recent sample's hour is not kept (%d rows)", n)
 	}
@@ -203,7 +203,7 @@ func TestCalcFoldKeptHoursEqualTheWholeMetric(t *testing.T) {
 	day := base.Add(3 * 24 * time.Hour)
 	r.foldBoth("before the rollover", rule, "sum", day, end)
 	r.foldBoth("after the rollover", rule, "sum", day.Add(24*time.Hour), end)
-	if n := count(t, r.conn, `select count(*) from calc_fold_hour where rule_id = '`+rule+`' and hour < '`+day.Add(24*time.Hour).Format(time.RFC3339)+`'`); n != 0 {
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_fold_hour where rule_id = '`+rule+`' and hour < '`+day.Add(24*time.Hour).Format(time.RFC3339)+`'`); n != 0 {
 		t.Errorf("%d kept rows before the rolled-over span, want none", n)
 	}
 
@@ -342,7 +342,7 @@ func TestCalcFoldTickKeepsHours(t *testing.T) {
 		t.Fatal("no hour kept again")
 	}
 	in := []rules.CalcInput{{Alias: "x", Key: "fold-rtt", Lane: rules.LaneMetric, WindowExpr: "last_30d", Fold: "max"}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "rtt-tick", storage.CalcRulePatch{Inputs: &in}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "rtt-tick", storage.CalcRulePatch{Inputs: &in}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.keptRows(rule); n != 0 {
@@ -582,7 +582,7 @@ func TestCalcFoldDirtyHourReadsItsOwnSamples(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustExec(t, r.conn, `delete from calc_fold_hour`)
+	mustExec(t, r.conn, `delete from component_calc_rule_fold_hour`)
 	got, _ := r.foldBoth("a dirty hour pending, cold", rule, "sum", base, end)
 	at := func(t time.Time) string { return "'" + t.Format(time.RFC3339) + "'" }
 	trendRows := count(t, r.conn, `select count(*) from metric_trend where hour >= `+at(base))

@@ -15,21 +15,21 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
-// bindRig is the health fixture with two more products, each with
+// eventBindRig is the health fixture with two more products, each with
 // components, the shipped reachability rule disabled so only the rule under
 // test acts on endpoint-reachable: products a (a-1, a-2) and b (b-1), and
 // bar-1 on the fixture's own product, which nothing binds.
-type bindRig struct {
+type eventBindRig struct {
 	f    *healthFixture
 	ctx  context.Context
 	t    *testing.T
 	a, b storage.Product
 }
 
-func newBindRig(t *testing.T) *bindRig {
+func newEventBindRig(t *testing.T) *eventBindRig {
 	t.Helper()
 	f := newHealthFixture(t)
-	r := &bindRig{f: f, ctx: context.Background(), t: t}
+	r := &eventBindRig{f: f, ctx: context.Background(), t: t}
 	mustExec(t, f.conn, `update component_event_rule set enabled = false where name = 'reachability-lost'`)
 	r.a = storagetest.MintProduct(t, r.ctx, f.gw, "display")
 	r.b = storagetest.MintProduct(t, r.ctx, f.gw, "display")
@@ -44,7 +44,7 @@ func newBindRig(t *testing.T) *bindRig {
 
 // rule creates an operator rule on endpoint-reachable, down fires and up
 // clears, raising a high alarm.
-func (r *bindRig) rule(name string, sustain time.Duration) {
+func (r *eventBindRig) rule(name string, sustain time.Duration) {
 	r.t.Helper()
 	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: name, SampleKey: "endpoint-reachable",
 		Fire: criteria("eq", "down"), Clear: ptrCriteria(criteria("eq", "up")), FireSustain: sustain,
@@ -53,7 +53,7 @@ func (r *bindRig) rule(name string, sustain time.Duration) {
 	}
 }
 
-func (r *bindRig) bind(rule string, spec storage.EventRuleBindingSpec) *storage.EventRuleBinding {
+func (r *eventBindRig) bind(rule string, spec storage.EventRuleBindingSpec) *storage.EventRuleBinding {
 	r.t.Helper()
 	b, err := r.f.gw.CreateEventRuleBinding(r.ctx, "", rule, spec, r.f.all, r.f.all)
 	if err != nil {
@@ -62,7 +62,7 @@ func (r *bindRig) bind(rule string, spec storage.EventRuleBindingSpec) *storage.
 	return b
 }
 
-func (r *bindRig) observe(component, instance, v string) {
+func (r *eventBindRig) observe(component, instance, v string) {
 	r.t.Helper()
 	if err := insertProperties(r.ctx, r.f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: component,
 		Key: "endpoint-reachable", Instance: instance, Value: v, TS: time.Now()}}); err != nil {
@@ -71,7 +71,7 @@ func (r *bindRig) observe(component, instance, v string) {
 }
 
 // alarms is the severities of the rule's open alarms on a component.
-func (r *bindRig) alarms(component, rule string) []string {
+func (r *eventBindRig) alarms(component, rule string) []string {
 	r.t.Helper()
 	alarms, err := r.f.gw.ListAlarms(r.ctx, component, storage.AlarmFilter{})
 	if err != nil {
@@ -86,7 +86,7 @@ func (r *bindRig) alarms(component, rule string) []string {
 	return out
 }
 
-func (r *bindRig) expectAlarms(component, rule string, want ...string) {
+func (r *eventBindRig) expectAlarms(component, rule string, want ...string) {
 	r.t.Helper()
 	got := r.alarms(component, rule)
 	if strings.Join(got, ",") != strings.Join(want, ",") {
@@ -98,7 +98,7 @@ func (r *bindRig) expectAlarms(component, rule string, want ...string) {
 // without a copy; a component no binding reaches is never judged by it.
 func TestRuleBoundToTwoProductsEvaluatesOnBoth(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	r.rule("two-products", 0)
 	r.bind("two-products", storage.EventRuleBindingSpec{Product: r.a.Name})
 	r.bind("two-products", storage.EventRuleBindingSpec{Product: r.b.Name})
@@ -123,7 +123,7 @@ func TestRuleBoundToTwoProductsEvaluatesOnBoth(t *testing.T) {
 // evaluate by the rule as it is.
 func TestComponentOverrideChangesOnlyThatComponent(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	r.rule("overridden", 0)
 	r.bind("overridden", storage.EventRuleBindingSpec{Product: r.a.Name})
 	r.bind("overridden", storage.EventRuleBindingSpec{Product: r.b.Name})
@@ -153,7 +153,7 @@ func TestComponentOverrideChangesOnlyThatComponent(t *testing.T) {
 // one firing, one alarm.
 func TestBoundTwiceRaisesOneAlarm(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	r.rule("twice", 0)
 	r.bind("twice", storage.EventRuleBindingSpec{Product: r.a.Name})
 	r.bind("twice", storage.EventRuleBindingSpec{Component: "a-1"})
@@ -169,7 +169,7 @@ func TestBoundTwiceRaisesOneAlarm(t *testing.T) {
 // binding refuses a delete and takes an override that disables it.
 func TestOfficialRuleOverrideYesEditNever(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	label := "renamed"
 	if _, err := r.f.gw.UpdateEventRule(r.ctx, "", "reachability-lost", storage.EventRulePatch{Label: &label}, r.f.all); !errors.Is(err, storage.ErrEventRuleOfficial) {
 		t.Errorf("editing an official rule: %v, want ErrEventRuleOfficial", err)
@@ -199,7 +199,7 @@ func TestOfficialRuleOverrideYesEditNever(t *testing.T) {
 // official rule binds to a transport.
 func TestBindingThatDoesNotFitIsRefused(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "lamp-rule", SampleKey: "lamp-state",
 		Fire: criteria("eq", "failed"), FireEventType: "rule-fired"}, r.f.all); err != nil {
 		t.Fatal(err)
@@ -230,7 +230,7 @@ func TestBindingThatDoesNotFitIsRefused(t *testing.T) {
 // judged with no new sample arriving) and releases those it loses.
 func TestComponentMovingProductPrimesAndReleases(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	r.rule("on-a", 0)
 	r.bind("on-a", storage.EventRuleBindingSpec{Product: r.a.Name})
 	r.observe("b-1", "tcp", "down")
@@ -251,7 +251,7 @@ func TestComponentMovingProductPrimesAndReleases(t *testing.T) {
 // clears; a binding created primes the components it reaches.
 func TestBindingDeleteReleases(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	r.rule("released", 0)
 	r.observe("a-1", "tcp", "down")
 	r.bind("released", storage.EventRuleBindingSpec{Product: r.a.Name})
@@ -270,7 +270,7 @@ func TestBindingDeleteReleases(t *testing.T) {
 // the effective sustain.
 func TestOverrideSustainHoldsTheSweep(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	r.rule("sustained", 0)
 	r.bind("sustained", storage.EventRuleBindingSpec{Product: r.a.Name})
 	minute := time.Minute
@@ -294,7 +294,7 @@ func TestOverrideSustainHoldsTheSweep(t *testing.T) {
 // probe rule on that component only.
 func TestProbeRuleBindsThroughTheTransport(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	mustExec(t, r.f.conn, `update component_event_rule set enabled = true where name = 'reachability-lost'`)
 	if _, err := r.f.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge"}, r.f.all, r.f.all); err != nil {
 		t.Fatal(err)
@@ -322,7 +322,7 @@ func TestProbeRuleBindsThroughTheTransport(t *testing.T) {
 // binding that overrides it.
 func TestEffectiveRulesMarkTheirSources(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	r.rule("effective", 0)
 	warning := "warning"
 	minute := time.Minute
@@ -412,7 +412,7 @@ func bindOfficialRules(t testing.TB, gw *storage.PG, product string) {
 // it overrides a component binding inside its scope and not one outside.
 func TestScopedCallerWritesOnlyItsOwnComponentsBindings(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	r.rule("scoped", 0)
 	a1 := scalar(t, r.f.conn, `select id::text from component where name = 'a-1'`)
 	one := scope.Set{Resource: "component", IDs: []string{a1}}
@@ -449,7 +449,7 @@ func TestScopedCallerWritesOnlyItsOwnComponentsBindings(t *testing.T) {
 // through its transport and raises when it goes down.
 func TestProbeRuleReachesAUdpEndpoint(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	mustExec(t, r.f.conn, `update component_event_rule set enabled = true where name = 'reachability-lost'`)
 	if _, err := r.f.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge"}, r.f.all, r.f.all); err != nil {
 		t.Fatal(err)
@@ -513,7 +513,7 @@ func waitsOn(t *testing.T, conn *pgx.Conn, holdSQL string, args []any, run func(
 // never released by the move, its firing stranded.
 func TestAProductMoveAndAProductBindingSerializeOnTheProduct(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	r.rule("raced", 0)
 	if !waitsOn(t, r.f.conn, `select 1 from product where name = $1 for update`, []any{r.b.Name}, func() error {
 		_, err := r.f.gw.UpdateComponent(r.ctx, "", "a-1", storage.ComponentPatch{ProductName: &r.b.Name}, r.f.all, r.f.all)
@@ -541,7 +541,7 @@ func TestAProductMoveAndAProductBindingSerializeOnTheProduct(t *testing.T) {
 // that component silently forever.
 func TestARuleEditRechecksItsOverrides(t *testing.T) {
 	t.Parallel()
-	r := newBindRig(t)
+	r := newEventBindRig(t)
 	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "temp", SampleKey: "room-temperature",
 		Fire: criteria("gt", 30), Severity: "high", FireEventType: "rule-fired"}, r.f.all); err != nil {
 		t.Fatal(err)

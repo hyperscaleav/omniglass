@@ -61,8 +61,53 @@ func newCalcRig(t *testing.T) *calcRig {
 	return r
 }
 
+// create makes a rule and binds it where an empty selector reached before
+// bindings (#3256): every product for a component rule, every standard and
+// every standard-less system for a system rule. Only what exists now is bound:
+// a product, standard or standard-less system made later needs rebind.
 func (r *calcRig) create(spec storage.CalcRuleSpec) (*storage.CalcRule, error) {
-	return r.gw.CreateCalcRule(r.ctx, "", spec, r.all)
+	rule, err := r.gw.CreateCalcRule(r.ctx, "", spec, r.all)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.gw.BindCalcRuleEverywhere(r.ctx, spec.OwnerKind, rule.Name); err != nil {
+		return rule, err
+	}
+	return rule, nil
+}
+
+// rebind binds a rule again where it is not yet, after a product, standard or
+// standard-less system came to be.
+func (r *calcRig) rebind(kind, rule string) {
+	r.t.Helper()
+	if err := r.gw.BindCalcRuleEverywhere(r.ctx, kind, rule); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// createAt makes a rule bound only at the given points (a component or a
+// product for a component rule; a system or a standard for a system rule).
+func (r *calcRig) createAt(spec storage.CalcRuleSpec, pts ...storage.CalcRulePoint) (*storage.CalcRule, error) {
+	rule, err := r.gw.CreateCalcRule(r.ctx, "", spec, r.all)
+	if err != nil {
+		return nil, err
+	}
+	for _, pt := range pts {
+		if _, err := r.gw.BindCalcRuleUnfit(r.ctx, spec.OwnerKind, rule.Name, pt, storage.CalcRuleOverrides{}); err != nil {
+			return rule, err
+		}
+	}
+	return rule, nil
+}
+
+// bindAt binds an existing rule at points.
+func (r *calcRig) bindAt(kind, rule string, pts ...storage.CalcRulePoint) {
+	r.t.Helper()
+	for _, pt := range pts {
+		if _, err := r.gw.BindCalcRuleUnfit(r.ctx, kind, rule, pt, storage.CalcRuleOverrides{}); err != nil {
+			r.t.Fatal(err)
+		}
+	}
 }
 
 func avgSpec(name string) storage.CalcRuleSpec {
@@ -86,27 +131,26 @@ func TestCalcRules(t *testing.T) {
 		got.Official || got.OwnerKind != "component" || got.Reduce.Expr != "avg(t)" || len(got.Inputs) != 1 {
 		t.Fatalf("created %+v, want an enabled component rule writing avg-temp on the metric lane", got)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_rule c join metric_type m on m.id = c.output_metric_type_id
+	if n := count(t, r.conn, `select count(*) from component_calc_rule c join metric_type m on m.id = c.output_metric_type_id
 		where c.id = '`+got.ID+`' and m.name = 'avg-temp' and c.output_property_type_id is null`); n != 1 {
 		t.Fatal("the output key is not held by the metric type's id")
 	}
-	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'calc_rule' and verb = 'create' and resource_id = '`+got.ID+`'`); n != 1 {
+	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'component_calc_rule' and verb = 'create' and resource_id = '`+got.ID+`'`); n != 1 {
 		t.Fatalf("%d create audit rows, want 1", n)
 	}
 	for _, ref := range []string{"temp-mean", got.ID} {
-		if g, err := r.gw.GetCalcRule(r.ctx, ref); err != nil || g.ID != got.ID {
+		if g, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, ref); err != nil || g.ID != got.ID {
 			t.Errorf("get %q: %+v (%v)", ref, g, err)
 		}
 	}
-	if _, err := r.gw.GetCalcRule(r.ctx, "nobody"); !errors.Is(err, storage.ErrCalcRuleNotFound) {
+	if _, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "nobody"); !errors.Is(err, storage.ErrCalcRuleNotFound) {
 		t.Errorf("an unknown rule: %v", err)
 	}
 
 	// A cross-key component expression writing a bool property.
 	inUse, err := r.create(storage.CalcRuleSpec{Name: "in-use", OwnerKind: rules.OwnerComponent,
-		Selector: storage.CalcRuleSelector{ComponentTypes: []string{"display"}},
-		Inputs:   []rules.CalcInput{{Alias: "input", Key: "video-input"}, {Alias: "call", Key: "in-call"}},
-		Reduce:   rules.CalcReduce{Expr: `any(call) || majority(input) != "hdmi1"`}, OutputKey: "busy-flag"})
+		Inputs: []rules.CalcInput{{Alias: "input", Key: "video-input"}, {Alias: "call", Key: "in-call"}},
+		Reduce: rules.CalcReduce{Expr: `any(call) || majority(input) != "hdmi1"`}, OutputKey: "busy-flag"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,9 +165,12 @@ func TestCalcRules(t *testing.T) {
 		t.Fatalf("a system rule: %v", err)
 	}
 
-	list, err := r.gw.ListCalcRules(r.ctx)
-	if err != nil || len(list) != 3 || list[0].Name != "in-use" || list[1].Name != "sys-avg" || list[2].Name != "temp-mean" {
-		t.Fatalf("list %+v (%v), want three rules by name", list, err)
+	list, err := r.gw.ListCalcRules(r.ctx, rules.OwnerComponent)
+	if err != nil || len(list) != 2 || list[0].Name != "in-use" || list[1].Name != "temp-mean" {
+		t.Fatalf("list %+v (%v), want the two component rules by name", list, err)
+	}
+	if sys, err := r.gw.ListCalcRules(r.ctx, rules.OwnerSystem); err != nil || len(sys) != 1 || sys[0].Name != "sys-avg" {
+		t.Fatalf("system list %+v (%v), want the one system rule", sys, err)
 	}
 
 	for name, tc := range map[string]struct {
@@ -148,10 +195,6 @@ func TestCalcRules(t *testing.T) {
 			Reduce: rules.CalcReduce{Expr: "majority(a)"}, OutputKey: "health"}, "output_key"},
 		"output a driver emits": {storage.CalcRuleSpec{Name: "x9", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 			Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "uptime"}, "output_key"},
-		"system selector": {storage.CalcRuleSpec{Name: "x10", OwnerKind: "system", Selector: storage.CalcRuleSelector{ComponentTypes: []string{"display"}},
-			Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "temp-sum"}, "selector"},
-		"unknown component type": {storage.CalcRuleSpec{Name: "x11", OwnerKind: "component", Selector: storage.CalcRuleSelector{ComponentTypes: []string{"no-such-type"}},
-			Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "temp-sum"}, "selector"},
 		"bad owner": {storage.CalcRuleSpec{Name: "x12", OwnerKind: "location", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
 			Reduce: rules.CalcReduce{Expr: "max(a)"}, OutputKey: "temp-sum"}, "owner_kind"},
 		"bad name": {storage.CalcRuleSpec{Name: "Bad Name", OwnerKind: "component", Inputs: []rules.CalcInput{{Alias: "a", Key: "room-temperature"}},
@@ -184,47 +227,47 @@ func TestCalcRules(t *testing.T) {
 	if _, err := r.gw.CreateCalcRule(r.ctx, "", avgSpec("other"), bounded); !errors.Is(err, storage.ErrCalcRuleForbidden) {
 		t.Errorf("a bounded create: %v, want forbidden", err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "temp-mean", storage.CalcRulePatch{}, bounded); !errors.Is(err, storage.ErrCalcRuleForbidden) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{}, bounded); !errors.Is(err, storage.ErrCalcRuleForbidden) {
 		t.Errorf("a bounded update: %v, want forbidden", err)
 	}
-	if _, err := r.gw.RenameCalcRule(r.ctx, "", "temp-mean", "x", bounded); !errors.Is(err, storage.ErrCalcRuleForbidden) {
+	if _, err := r.gw.RenameCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", "x", bounded); !errors.Is(err, storage.ErrCalcRuleForbidden) {
 		t.Errorf("a bounded rename: %v, want forbidden", err)
 	}
-	if err := r.gw.DeleteCalcRule(r.ctx, "", "temp-mean", bounded); !errors.Is(err, storage.ErrCalcRuleForbidden) {
+	if err := r.gw.DeleteCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", bounded); !errors.Is(err, storage.ErrCalcRuleForbidden) {
 		t.Errorf("a bounded delete: %v, want forbidden", err)
 	}
 
 	// An update bumps the version and is audited; one that changes nothing
 	// writes nothing.
 	label := "Room average"
-	up, err := r.gw.UpdateCalcRule(r.ctx, "", "temp-mean", storage.CalcRulePatch{Label: &label}, r.all)
+	up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Label: &label}, r.all)
 	if err != nil || up.Version != 2 || up.Label != label {
 		t.Fatalf("update %+v (%v), want version 2", up, err)
 	}
-	same, err := r.gw.UpdateCalcRule(r.ctx, "", "temp-mean", storage.CalcRulePatch{Label: &label}, r.all)
+	same, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Label: &label}, r.all)
 	if err != nil || same.Version != 2 {
 		t.Fatalf("a no-op update %+v (%v), want version 2 kept", same, err)
 	}
 	reducer := rules.CalcReduce{Expr: "max(t)"}
-	if up, err = r.gw.UpdateCalcRule(r.ctx, "", "temp-mean", storage.CalcRulePatch{Reduce: &reducer}, r.all); err != nil || up.Version != 3 || up.Reduce.Expr != "max(t)" {
+	if up, err = r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Reduce: &reducer}, r.all); err != nil || up.Version != 3 || up.Reduce.Expr != "max(t)" {
 		t.Fatalf("a reduce update %+v (%v)", up, err)
 	}
 	bad := rules.CalcReduce{Expr: "max(t) + nope"}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "temp-mean", storage.CalcRulePatch{Reduce: &bad}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Reduce: &bad}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Errorf("a bad reduce update: %v", err)
 	}
-	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'calc_rule' and verb = 'update' and resource_id = '`+got.ID+`'`); n != 2 {
+	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'component_calc_rule' and verb = 'update' and resource_id = '`+got.ID+`'`); n != 2 {
 		t.Errorf("%d update audit rows, want 2", n)
 	}
 
 	// An official rule is read-only.
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule set official = true where name = 'sys-avg'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update system_calc_rule set official = true where name = 'sys-avg'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "sys-avg", storage.CalcRulePatch{Label: &label}, r.all); !errors.Is(err, storage.ErrCalcRuleOfficial) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerSystem, "sys-avg", storage.CalcRulePatch{Label: &label}, r.all); !errors.Is(err, storage.ErrCalcRuleOfficial) {
 		t.Errorf("an official update: %v", err)
 	}
-	if err := r.gw.DeleteCalcRule(r.ctx, "", "sys-avg", r.all); !errors.Is(err, storage.ErrCalcRuleOfficial) {
+	if err := r.gw.DeleteCalcRule(r.ctx, "", rules.OwnerSystem, "sys-avg", r.all); !errors.Is(err, storage.ErrCalcRuleOfficial) {
 		t.Errorf("an official delete: %v", err)
 	}
 
@@ -233,13 +276,13 @@ func TestCalcRules(t *testing.T) {
 		t.Error("the output key a rule writes was deleted")
 	}
 
-	if err := r.gw.DeleteCalcRule(r.ctx, "", "in-use", r.all); err != nil {
+	if err := r.gw.DeleteCalcRule(r.ctx, "", rules.OwnerComponent, "in-use", r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.GetCalcRule(r.ctx, "in-use"); !errors.Is(err, storage.ErrCalcRuleNotFound) {
+	if _, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "in-use"); !errors.Is(err, storage.ErrCalcRuleNotFound) {
 		t.Errorf("a deleted rule: %v", err)
 	}
-	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'calc_rule' and verb = 'delete' and resource_id = '`+inUse.ID+`'`); n != 1 {
+	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'component_calc_rule' and verb = 'delete' and resource_id = '`+inUse.ID+`'`); n != 1 {
 		t.Errorf("%d delete audit rows, want 1", n)
 	}
 }
@@ -279,34 +322,41 @@ func TestCalcRuleOutputCollected(t *testing.T) {
 	}
 }
 
-// One enabled rule writes an output key: a second enabled writer is refused
-// naming the first, a disabled one is accepted, and enabling it is checked.
+// One enabled rule writes an output key on an owner: a second enabled writer
+// is refused where its bindings reach an owner the first reaches (#3256: the
+// refusal moves from the create to the binding), a disabled one is accepted,
+// and enabling it is checked.
 func TestCalcRuleOneWriter(t *testing.T) {
 	t.Parallel()
 	r := newCalcRig(t)
 	if _, err := r.create(avgSpec("temp-mean")); err != nil {
 		t.Fatal(err)
 	}
-	second := storage.CalcRuleSpec{Name: "temp-high", OwnerKind: rules.OwnerSystem,
+	second := storage.CalcRuleSpec{Name: "temp-high", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: "avg-temp"}
-	_, err := r.create(second)
+	if _, err := r.gw.CreateCalcRule(r.ctx, "", second, r.all); err != nil {
+		t.Fatalf("an unbound second writer: %v, want accepted (it computes nowhere)", err)
+	}
+	err := r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerComponent, "temp-high")
 	var ce *rules.CalcError
 	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !errors.As(err, &ce) || ce.Field != "output_key" || !strings.Contains(err.Error(), "temp-mean") {
-		t.Fatalf("a second writer: %v, want refused on output_key naming temp-mean", err)
+		t.Fatalf("binding a second writer: %v, want refused on output_key naming temp-mean", err)
 	}
 	off, on := false, true
-	second.Enabled = &off
-	if _, err := r.create(second); err != nil {
-		t.Fatalf("a disabled second writer: %v", err)
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-high", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "temp-high", storage.CalcRulePatch{Enabled: &on}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) ||
+	if err := r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerComponent, "temp-high"); err != nil {
+		t.Fatalf("binding a disabled second writer: %v", err)
+	}
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-high", storage.CalcRulePatch{Enabled: &on}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) ||
 		!strings.Contains(err.Error(), "temp-mean") {
 		t.Fatalf("enabling the second writer: %v", err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "temp-mean", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-mean", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "temp-high", storage.CalcRulePatch{Enabled: &on}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-high", storage.CalcRulePatch{Enabled: &on}, r.all); err != nil {
 		t.Fatalf("enabling once the first is disabled: %v", err)
 	}
 	// Moving a rule onto a written key is the same refusal.
@@ -316,7 +366,7 @@ func TestCalcRuleOneWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	taken := "avg-temp"
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "twice", storage.CalcRulePatch{OutputKey: &taken}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "twice", storage.CalcRulePatch{OutputKey: &taken}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Fatalf("moving onto a written key: %v", err)
 	}
 }
@@ -362,26 +412,26 @@ func TestCalcRuleCalcError(t *testing.T) {
 	if got.CalcError != nil {
 		t.Fatalf("a compiling rule carries %+v", got.CalcError)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule set reduce = '{"expr": "any(c) &&\n nope"}', version = version + 1 where id = $1`, got.ID); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule set reduce = '{"expr": "any(c) &&\n nope"}', version = version + 1 where id = $1`, got.ID); err != nil {
 		t.Fatal(err)
 	}
-	g, err := r.gw.GetCalcRule(r.ctx, "busy")
+	g, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "busy")
 	if err != nil || g.CalcError == nil || g.CalcError.Field != "reduce.expr" || g.CalcError.Line != 2 || g.CalcError.Message == "" {
 		t.Fatalf("a broken reduce reads %+v (%v), want calc_error at reduce.expr line 2", g, err)
 	}
-	list, err := r.gw.ListCalcRules(r.ctx)
+	list, err := r.gw.ListCalcRules(r.ctx, rules.OwnerComponent)
 	if err != nil || len(list) != 1 || list[0].CalcError == nil {
 		t.Fatalf("the list %+v (%v), want the rule's calc_error", list, err)
 	}
 	off, on := false, true
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "busy", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
 		t.Fatalf("disabling a broken rule: %v", err)
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "busy", storage.CalcRulePatch{Enabled: &on}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{Enabled: &on}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Fatalf("enabling a broken rule: %v, want refused", err)
 	}
 	fixed := rules.CalcReduce{Expr: "!any(c)"}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "busy", storage.CalcRulePatch{Reduce: &fixed, Enabled: &on}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{Reduce: &fixed, Enabled: &on}, r.all); err != nil {
 		t.Fatalf("enabling with a fixed reduce: %v", err)
 	}
 	// An input key cannot be deleted under the rule (#1018: it is held by
@@ -396,7 +446,7 @@ func TestCalcRuleCalcError(t *testing.T) {
 	if _, err := r.conn.Exec(r.ctx, `update property_type set data_type = 'string' where name = 'in-call'`); err != nil {
 		t.Fatal(err)
 	}
-	g, err = r.gw.GetCalcRule(r.ctx, "busy")
+	g, err = r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "busy")
 	if err != nil || g.CalcError == nil || g.CalcError.Field != "reduce.expr" || g.CalcError.Column != 6 {
 		t.Fatalf("a retyped input key reads %+v (%v), want calc_error on reduce.expr at its argument", g, err)
 	}
@@ -433,17 +483,17 @@ func TestCalcRuleCycle(t *testing.T) {
 		t.Fatalf("a disabled closing rule is outside the graph: %v", err)
 	}
 	on := true
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "closing", storage.CalcRulePatch{Enabled: &on}, r.all); !errors.Is(err, rules.ErrCalcCycle) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "closing", storage.CalcRulePatch{Enabled: &on}, r.all); !errors.Is(err, rules.ErrCalcCycle) {
 		t.Fatalf("enabling the closing rule: %v, want a cycle refusal", err)
 	}
 	// Repointing doubled away from avg-temp opens the loop, and closing may
 	// then be enabled.
 	inputs := []rules.CalcInput{{Alias: "a", Key: "room-temperature"}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "doubled", storage.CalcRulePatch{Inputs: &inputs}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "doubled", storage.CalcRulePatch{Inputs: &inputs}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	// With the loop open, closing is refused only as avg-temp's second writer.
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "closing", storage.CalcRulePatch{Enabled: &on}, r.all); errors.Is(err, rules.ErrCalcCycle) ||
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "closing", storage.CalcRulePatch{Enabled: &on}, r.all); errors.Is(err, rules.ErrCalcCycle) ||
 		!strings.Contains(err.Error(), "temp-mean") {
 		t.Fatalf("enabling once the loop is open: %v, want only the second-writer refusal", err)
 	}
@@ -465,14 +515,14 @@ func TestCalcRuleRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	renamed, err := r.gw.RenameCalcRule(r.ctx, "", "before", "after", r.all)
+	renamed, err := r.gw.RenameCalcRule(r.ctx, "", rules.OwnerComponent, "before", "after", r.all)
 	if err != nil || renamed.ID != got.ID || renamed.Name != "after" || renamed.Version != got.Version {
 		t.Fatalf("renamed %+v (%v), want the same id and version under the new name", renamed, err)
 	}
-	if _, err := r.gw.GetCalcRule(r.ctx, "before"); !errors.Is(err, storage.ErrCalcRuleNotFound) {
+	if _, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "before"); !errors.Is(err, storage.ErrCalcRuleNotFound) {
 		t.Errorf("the old name: %v", err)
 	}
-	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'calc_rule' and verb = 'rename' and resource_id = '`+got.ID+`'
+	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'component_calc_rule' and verb = 'rename' and resource_id = '`+got.ID+`'
 		and old->>'Name' = 'before' and new->>'Name' = 'after'`); n != 1 {
 		t.Errorf("%d rename audit rows, want 1", n)
 	}
@@ -483,17 +533,17 @@ func TestCalcRuleRename(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A rename to the rule's own name changes nothing and writes no audit row.
-	same, err := r.gw.RenameCalcRule(r.ctx, "", "after", "after", r.all)
+	same, err := r.gw.RenameCalcRule(r.ctx, "", rules.OwnerComponent, "after", "after", r.all)
 	if err != nil || same.ID != got.ID {
 		t.Fatalf("a rename to the same name: %+v (%v)", same, err)
 	}
-	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'calc_rule' and verb = 'rename' and resource_id = '`+got.ID+`'`); n != 1 {
+	if n := count(t, r.conn, `select count(*) from audit_log where resource = 'component_calc_rule' and verb = 'rename' and resource_id = '`+got.ID+`'`); n != 1 {
 		t.Errorf("%d rename audit rows after a same-name rename, want 1", n)
 	}
-	if _, err := r.gw.RenameCalcRule(r.ctx, "", "after", "other", r.all); !errors.Is(err, storage.ErrCalcRuleExists) {
+	if _, err := r.gw.RenameCalcRule(r.ctx, "", rules.OwnerComponent, "after", "other", r.all); !errors.Is(err, storage.ErrCalcRuleExists) {
 		t.Errorf("a taken name: %v", err)
 	}
-	if _, err := r.gw.RenameCalcRule(r.ctx, "", "after", "Bad Name", r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.RenameCalcRule(r.ctx, "", rules.OwnerComponent, "after", "Bad Name", r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Errorf("an illegal name: %v", err)
 	}
 	// The renamed rule still closes a loop under its new name.

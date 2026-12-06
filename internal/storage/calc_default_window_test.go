@@ -137,8 +137,7 @@ func TestCalcDefaultWindowShadows(t *testing.T) {
 	r.statusAt(comp.ID, "healthy", time.Now().Add(-48*time.Hour))
 	r.bindWindow("platform", nil, `{"window": "previous(day)"}`)
 	spec := foldSpec("avail-shadow", "default", "avail")
-	spec.Selector = storage.CalcRuleSelector{Components: []string{comp.ID}}
-	if _, err := r.create(spec); err != nil {
+	if _, err := r.createAt(spec, storage.CalcRulePoint{Component: comp.ID}); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -261,7 +260,7 @@ func TestCalcDefaultWindowRefusals(t *testing.T) {
 	r.bindWindow("component", strptr("calc-target"), `{"window": "year"}`)
 	r.drain()
 	var msg string
-	if err := r.conn.QueryRow(r.ctx, `select s.error from calc_rule_state s join calc_rule c on c.id = s.rule_id
+	if err := r.conn.QueryRow(r.ctx, `select s.error from component_calc_rule_state s join component_calc_rule c on c.id = s.rule_id
 		where c.name = 'avail-default' and s.component_id = $1`, r.comp).Scan(&msg); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +293,7 @@ func TestDefaultWindowWriteTakesTheRuleBeforeItsMarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = edit.Rollback(r.ctx) }()
-	if _, err := edit.Exec(r.ctx, `select id from calc_rule where name = 'avail-locks' for update`); err != nil {
+	if _, err := edit.Exec(r.ctx, `select id from component_calc_rule where name = 'avail-locks' for update`); err != nil {
 		t.Fatal(err)
 	}
 	written := make(chan error, 1)
@@ -303,7 +302,7 @@ func TestDefaultWindowWriteTakesTheRuleBeforeItsMarks(t *testing.T) {
 	if _, err := edit.Exec(r.ctx, `set local lock_timeout = '3s'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := edit.Exec(r.ctx, `delete from calc_pending where rule_id = (select id from calc_rule where name = 'avail-locks')`); err != nil {
+	if _, err := edit.Exec(r.ctx, `delete from component_calc_rule_pending where rule_id = (select id from component_calc_rule where name = 'avail-locks')`); err != nil {
 		t.Fatalf("the rule write's reset waited on the variable write: %v", err)
 	}
 	if err := edit.Commit(r.ctx); err != nil {
@@ -371,7 +370,7 @@ func TestDefaultWindowWriteRetriesADeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	on := true
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "second", storage.CalcRulePatch{Enabled: &on}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "second", storage.CalcRulePatch{Enabled: &on}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 5 && r.pending() > 0; i++ {
@@ -379,7 +378,7 @@ func TestDefaultWindowWriteRetriesADeadlock(t *testing.T) {
 	}
 	// Leave only first's mark, then hold the tick mid-serve of it.
 	r.statusAt(r.comp, "down", time.Now())
-	if _, err := r.conn.Exec(r.ctx, `delete from calc_pending where rule_id = (select id from calc_rule where name = 'second')`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `delete from component_calc_rule_pending where rule_id = (select id from component_calc_rule where name = 'second')`); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.pending(); n != 1 {
@@ -399,7 +398,7 @@ func TestDefaultWindowWriteRetriesADeadlock(t *testing.T) {
 	r.gw.SetCalcServeHook(nil)
 	written := make(chan error, 1)
 	go func() { written <- r.rebindWindow(id, `{"window": "week"}`) }()
-	waitForLockWait(t, r.ctx, r.dsn, "with recursive accepted")
+	waitForLockWait(t, r.ctx, r.dsn, "insert into component_calc_rule_pending")
 	close(resume)
 	if err := <-written; err != nil {
 		t.Fatalf("the variable write failed: %v (it retries a deadlock)", err)
@@ -443,7 +442,7 @@ func TestCalcDefaultWindowHealsAStructuralMove(t *testing.T) {
 	if err := r.gw.SetPrimaryMember(r.ctx, "", "dw-room", "calc-target", r.all, r.all, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.drain(); n != 1 {
@@ -473,16 +472,15 @@ func TestCalcSystemRuleReadsItsDefaultWindow(t *testing.T) {
 	}
 	bind("platform", nil, `{"window": "previous(day)"}`)
 	sysWindow := bind("system", strptr("sys-1"), `{"window": "day"}`)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "sys-avail-default", OwnerKind: rules.OwnerSystem,
-		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
-		Inputs:   []rules.CalcInput{healthFold("default")},
-		Reduce:   rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}); err != nil {
+	if _, err := r.createAt(storage.CalcRuleSpec{Name: "sys-avail-default", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{healthFold("default")},
+		Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
 	span := func() (time.Time, time.Time) {
 		t.Helper()
 		var start, end *time.Time
-		if err := r.conn.QueryRow(r.ctx, `select s.window_start, s.window_end from calc_rule_state s join calc_rule c on c.id = s.rule_id
+		if err := r.conn.QueryRow(r.ctx, `select s.window_start, s.window_end from system_calc_rule_state s join system_calc_rule c on c.id = s.rule_id
 			where c.name = 'sys-avail-default' and s.system_id = $1::uuid`, r.ids["sys-1"]).Scan(&start, &end); err != nil || start == nil || end == nil {
 			t.Fatalf("span %v %v, %v", start, end, err)
 		}
