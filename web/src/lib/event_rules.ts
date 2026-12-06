@@ -215,8 +215,8 @@ export type RuleDraft = {
   clearEventType: string;
   message: string;
   enabled: boolean;
-  // previewAt is where the preview judges the draft (#3329): a product's
-  // components or one component, by uuid; null judges a saved rule where it
+  // previewAt is where the preview evaluates the draft (#3329): a product's
+  // components or one component, by uuid; null evaluates a saved rule where it
   // is bound and a new one on every component. It binds nothing.
   previewAt: PreviewPoint | null;
   // instance names the one value of the key the rule watches (an outlet, a
@@ -252,7 +252,7 @@ export function emptyDraft(severity = ""): RuleDraft {
   };
 }
 
-// A point a preview judges at: a product (every component built from it) or
+// A point a preview evaluates at: a product (every component built from it) or
 // one component, by uuid.
 export type PreviewPoint = { kind: "product" | "component"; id: string };
 
@@ -331,7 +331,7 @@ export function draftFromRule(r: EventRule): RuleDraft {
     message: r.message ?? "",
     enabled: r.enabled,
     // A rule applies where it is bound (#3252): a stored rule's preview
-    // judges it there until a point is picked.
+    // evaluates it there until a point is picked.
     previewAt: null,
     instance,
   };
@@ -462,7 +462,7 @@ const sameSustain = (draft: string, stored: string | undefined) => sustainWords(
 
 // updateBody: the PATCH an edit sends, carrying only what the edit changed
 // (absent is unchanged on the server). Restating an unchanged field is not
-// harmless: the server judges what it is sent. Choosing "the opposite" over a
+// harmless: the server evaluates what it is sent. Choosing "the opposite" over a
 // rule that had a clear criterion says so with clear_negates, since an absent
 // clear_criteria changes nothing.
 export function updateBody(d: RuleDraft, was: EventRule, dataType?: string): UpdateEventRule {
@@ -583,7 +583,7 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 
 // previewBody is the draft as a candidate rule for POST /event-rules:preview,
 // the request every rule kind's preview takes (#3329): the saved rule it
-// edits (judged where it is bound when no point is picked), the point, and
+// edits (evaluated where it is bound when no point is picked), the point, and
 // what it reads and its criteria, as a save would send them.
 export function previewBody(d: RuleDraft, dataType?: string, saved?: string): PreviewEventRule {
   return {

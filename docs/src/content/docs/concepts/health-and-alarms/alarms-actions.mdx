@@ -280,12 +280,12 @@ criteria that already hold start their sustain at once instead of waiting for a 
 never send ([rules](/admin-guide/automation/rules/#edit-disable-delete)).
 
 A component can also move into or out of a rule's bindings without the rule changing. Two writes move
-it, and each re-judges in its own transaction:
+it, and each re-evaluates in its own transaction:
 
 - **A component's product edit** (#941): the rules its old product binds and its new one does not let
   go of it, and those its new product binds take it up.
 - **A binding's write**: a binding created takes up every component it reaches, one deleted lets them go,
-  and an override changing the criteria, the severity or a sustain re-judges them.
+  and an override changing the criteria, the severity or a sustain re-evaluates them.
 
 A rule the component came into primes from its newest sample, so the alarm opens after the sustain
 through the sweep; a rule it left ends its firing there (with its clear event and the alarm it
@@ -322,7 +322,7 @@ says so in `criteria_error`; a compile warning (`value == 21.5` on a measured nu
 budget, holds the rule for that sample, logged once per rule version; the sample still lands
 ([ADR-0146](/developer/architecture/decisions/adr-0146/)).
 
-**Preview** (`POST /event-rules:preview`, gated `rule:read`, #959) judges a saved rule or a candidate over
+**Preview** (`POST /event-rules:preview`, gated `rule:read`, #959) evaluates a saved rule or a candidate over
 the last 24 hours of its key's samples, with no sustains, and writes nothing: at a product or component
 given, else where the saved rule is bound, else on every component, within the caller's read. It answers
 one row per component, as every rule kind's preview does, and caps its reads, flagging `truncated` when
@@ -375,7 +375,7 @@ read, or criteria reading `window` without one, is refused at write. The reconci
 series too, since a trend can move with no sample arriving, at most 200 a pass
 ([ADR-1985](/developer/architecture/decisions/adr-1985/)).
 
-Event rules do not judge a system-owned sample.
+Event rules do not evaluate a system-owned sample.
 
 ## The `system_event_rule`
 

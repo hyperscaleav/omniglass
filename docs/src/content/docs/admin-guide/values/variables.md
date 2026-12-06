@@ -35,7 +35,7 @@ label reads as its name exactly.
 
 A rule's criteria may read a number variable (`int` or `float`) by name, `var["max-temperature"]`
 ([reading a variable](/concepts/rules/expressions/#reading-a-variable)), `int` and `float` only (tracked
-in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)). Saving a variable a rule reads judges
+in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)). Saving a variable a rule reads evaluates
 the components under its owner whose rules read it again at once, and marks the systems under it due for
 the next sweep. Its last row cannot be deleted while a rule reads it, on its own or with its owner, nor a
 row of another type created under its name: each is refused (409) naming the rules you may read.

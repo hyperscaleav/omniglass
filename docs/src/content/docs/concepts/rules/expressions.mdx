@@ -71,7 +71,7 @@ and a room that runs warm sets `max-temperature` at its own location and changes
   type, cannot be evaluated by the rule: it holds there, as on a sample its criteria cannot read.
 - **Evaluated again when what it resolves changes.** A variable created, changed or deleted at a level
   evaluates again, in the same write, every owner under that level whose rule reads it: a component's
-  newest samples are judged at once by each such event rule, and a system is marked due for its next
+  newest samples are evaluated at once by each such event rule, and a system is marked due for its next
   evaluation. A component or system that moves (a new location, parent or primary system), and the owners
   a deleted owner's variables reached, are evaluated again the same way. An owner elsewhere is untouched.
   This one re-evaluation rule serves every rule kind
@@ -82,7 +82,7 @@ and a room that runs warm sets `max-temperature` at its own location and changes
   naming the rules you may read.
 - **Read under your read.** Writing criteria that read a variable takes `variable:read` over every owner
   they evaluate on: all-scope for a rule, or for a binding to a product, transport or standard, and over
-  the component or system for a binding to one. A preview of such criteria judges only what you may read
+  the component or system for a binding to one. A preview of such criteria evaluates only what you may read
   the variables of.
 
 ## Compiling once

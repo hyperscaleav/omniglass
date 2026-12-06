@@ -134,7 +134,7 @@ anything for an hour reads a key that has stopped arriving (a probe removed, a c
 would not notice a fault. The time is to within 5 seconds, since the server writes it at most once
 per rule every 5 seconds rather than on every sample.
 
-Pick a row to open its blade: the criteria, what it reads, when it last judged a sample (the
+Pick a row to open its blade: the criteria, what it reads, when it last evaluated a sample (the
 **Last judged** fact), and the two live lists, each component linked to its own page with where it
 sits.
 
@@ -164,7 +164,7 @@ sits.
   `instance`, and the `component` with its `name` and `type`, with comparisons, `&&`, `||`, `!` and a
   few functions (`value == "down" && instance != "aux"`). A threshold one room changes is a
   [variable](/admin-guide/values/variables/) the criteria read by name, `value > var["max-temperature"]`,
-  resolved for each component the rule judges ([reading a variable](/concepts/rules/expressions/#reading-a-variable)). The field is a code editor: it colors the
+  resolved for each component the rule evaluates ([reading a variable](/concepts/rules/expressions/#reading-a-variable)). The field is a code editor: it colors the
   expression as you write it, offers the names it may use and the functions it may call as you begin a
   word (Ctrl-Space asks at any point; Enter takes the highlighted one, Tab moves on to the next field),
   and shows what a name holds when you hover it. It is checked as you type: a mistake is underlined
@@ -197,7 +197,7 @@ sits.
   once when it clears (after the clear sustain). `rule-fired` and `rule-cleared` are
   the generic pair; a pair the catalog already models (`call-started` / `call-ended`) says what
   happened instead.
-- **Preview at**: where the preview judges the draft, a **product** (every component built from it) or
+- **Preview at**: where the preview evaluates the draft, a **product** (every component built from it) or
   one **component**, the same points a rule binds at. Left empty, a saved rule previews where it is
   bound and a new one on every component you can read. Components are found by typing, and each
   option shows where the component sits (its location and system), since a fleet repeats labels:
@@ -213,8 +213,8 @@ sits.
 Every field is checked as you type. **Create rule** is never greyed: pressed with the rule not
 whole, it says so in one sentence above the form (**To create the rule, fill in Name, Reads and Fires
 when it reads.**), puts the focus on the first field that needs fixing, and each name in the sentence
-takes you to its field, with the reason beside it. A rule created is bound nowhere, so it judges nothing
-yet; when it is [bound](#bind-a-rule), it judges the newest sample of every series the binding reaches at
+takes you to its field, with the reason beside it. A rule created is bound nowhere, so it evaluates nothing
+yet; when it is [bound](#bind-a-rule), it evaluates the newest sample of every series the binding reaches at
 once, so criteria that already hold start their sustain then rather than waiting for the next change.
 
 **Preview**, at the foot of the drawer, runs the draft against the last day of its key's samples on
@@ -231,14 +231,14 @@ least** or **Clears after at least**) it says so beside the sentence, in your wo
 hold for at least 30s before firing. The preview cannot apply that...*), and the counts read as the
 most the rule would have done: a reading that passed within the sustain still shows as a firing. A
 series with nothing deciding in the week before the window started unknown, and the panel names those;
-on a fleet past the preview's caps (200 components, and a bound on the samples it reads) it judges
+on a fleet past the preview's caps (200 components, and a bound on the samples it reads) it evaluates
 whole components up to them and says how many of how many.
 
 Every rule kind previews the same way ([calc rules](/admin-guide/automation/calc-rules/) and a
 standard's [system event rules](/admin-guide/catalog/standards/) too): each catalog's `:preview` takes a
 saved rule by `name` (any field the body gives standing in for its own) or a new one, and a point of
-its tier (`product` or `component`, `standard` or `system`); with no point a saved rule is judged where
-it is bound and a new one on every owner. The answer is one row per owner judged, by `owner` and
+its tier (`product` or `component`, `standard` or `system`); with no point a saved rule is evaluated where
+it is bound and a new one on every owner. The answer is one row per owner evaluated, by `owner` and
 `owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and `truncated`; an event rule's row
 holds its `in_force`, `edges` and `state_unknown` series.
 
@@ -372,7 +372,7 @@ and clear criteria, and its sustains, each left out to inherit the rule's. A com
 wins over its product's (or its transport's), and either over the rule; the rule's own **Enabled**
 still turns it off everywhere. A component bound through its product and directly holds one
 evaluation and raises one alarm. Criteria that read a variable, the rule's or an override's, take
-`variable:read` over the component a binding reaches (all-scope for a product or transport binding). A binding made, changed or removed judges the components it reaches
+`variable:read` over the component a binding reaches (all-scope for a product or transport binding). A binding made, changed or removed evaluates the components it reaches
 at once: a condition that already holds opens without waiting for a reading, and one the rule no
 longer evaluates ends there, its alarm cleared.
 
@@ -432,7 +432,7 @@ component's own binding; it raises no second alarm. A viewer reads the same rows
 On a custom rule's blade, **Edit** (with `rule:update`) reopens the drawer with every field, the
 name included. **Delete** sits on the left of the blade's footer, as on every other blade, and
 **Disable** / **Enable** under **More actions**. Saving sends only what you changed. Changing what the
-rule judges (its key, criteria or sustains) starts its pending streaks over and judges the newest
+rule evaluates (its key, criteria or sustains) starts its pending streaks over and evaluates the newest
 samples again, and is refused when a binding would no longer fit it: a binding's point that does not
 report a changed key, or a binding's override criteria that would no longer compile on it (change or
 lift the binding first). The refusal names the binding when you can read the component it is on, and
@@ -554,11 +554,11 @@ and every write answers the rule with its `id`, the handle a client keeps across
 
 ### When a variable changes
 
-A rule whose criteria read a variable judges each component by the value its cascade resolves there.
-Creating, changing or deleting that variable at a location, a system, a component or the platform judges
+A rule whose criteria read a variable evaluates each component by the value its cascade resolves there.
+Creating, changing or deleting that variable at a location, a system, a component or the platform evaluates
 again, in the same write, the newest samples of every component under it that a rule reading it is bound
 to: a room whose `max-temperature` drops below its reading raises at once, with no new sample, and a room
-elsewhere is not touched. Moving a component (a new location, parent or primary system) judges it the
+elsewhere is not touched. Moving a component (a new location, parent or primary system) evaluates it the
 same way by what it now resolves. The last row of a variable a rule reads cannot be deleted, on its own
 or with its owner (409, naming the rules you may read); change the rule first.
 

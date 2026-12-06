@@ -33,7 +33,7 @@ describe("previewWords", () => {
   });
 
   it("says it reaches nothing when no component holds the key", () => {
-    expect(previewWords({ ...base, owners_judged: 0, owners_total: 0 }, ctx).sentence).toBe("No component it reaches holds Temperature, so there is nothing to judge it against.");
+    expect(previewWords({ ...base, owners_judged: 0, owners_total: 0 }, ctx).sentence).toBe("No component it reaches holds Temperature, so there is nothing to evaluate it against.");
   });
 
   it("says a series already in force before the window, with no edge", () => {
@@ -57,6 +57,6 @@ describe("previewWords", () => {
     const r = { ...base, state_unknown: [{ component: "Display 2", component_id: "d2", instance: "" }], truncated: true, owners_judged: 2, owners_total: 4 };
     const w = previewWords(r, ctx);
     expect(w.unknown).toBe("1 series (Display 2) had no sample in the week before the window, so its first reading set its state and counted no firing.");
-    expect(w.cap).toBe("Judged 2 of 4 components: the rest are past the preview's cap of 200 components or the samples it reads.");
+    expect(w.cap).toBe("Evaluated 2 of 4 components: the rest are past the preview's cap of 200 components or the samples it reads.");
   });
 });

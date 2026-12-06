@@ -189,15 +189,15 @@ Preview a system event rule
 omniglass system-event-rule preview [flags]
 ```
 
-Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is judged at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are judged, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.
+Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--clear-criteria` | string | (none) | Draft clear criteria, {expr}, previewed unsaved |
 | `--fire-criteria` | string | (none) | Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule |
-| `--name` | string | (none) | A saved rule to preview, by name: judged where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule |
-| `--standard` | string | (none) | Judge it on the systems built to this standard, by name or uuid |
-| `--system` | string | (none) | Judge it on this system, by name or dotted address; it must be built to a standard |
+| `--name` | string | (none) | A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule |
+| `--standard` | string | (none) | Evaluate it on the systems built to this standard, by name or uuid |
+| `--system` | string | (none) | Evaluate it on this system, by name or dotted address; it must be built to a standard |
 
 Example:
 

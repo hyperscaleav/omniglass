@@ -380,7 +380,7 @@ function RulePreview(p: { rule: SystemEventRule }): JSX.Element {
             <span class="text-[12px] text-muted">
               {d().owners_total === 0
                 ? at() ? "No system there you can read is built to a standard." : "It is bound nowhere you can read, so it evaluates nothing. Pick a standard or system to preview it there."
-                : `Judged ${d().owners_judged} of ${d().owners_total} ${d().owners_total === 1 ? "system" : "systems"}${d().truncated ? `, the rest past the cap of ${d().owner_cap}` : ""}.`}
+                : `Evaluated ${d().owners_judged} of ${d().owners_total} ${d().owners_total === 1 ? "system" : "systems"}${d().truncated ? `, the rest past the cap of ${d().owner_cap}` : ""}.`}
             </span>
             <div class="divide-y divide-base-300 rounded-box border border-base-300">
               <For each={d().owners}>

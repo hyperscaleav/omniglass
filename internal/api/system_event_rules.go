@@ -140,9 +140,9 @@ type listSystemEventRulesOutput struct {
 
 type previewSystemEventRuleInput struct {
 	Body struct {
-		Name          string     `json:"name,omitempty" required:"false" doc:"A saved rule to preview, by name: judged where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule"`
-		Standard      string     `json:"standard,omitempty" required:"false" doc:"Judge it on the systems built to this standard, by name or uuid"`
-		System        string     `json:"system,omitempty" required:"false" doc:"Judge it on this system, by name or dotted address; it must be built to a standard"`
+		Name          string     `json:"name,omitempty" required:"false" doc:"A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule"`
+		Standard      string     `json:"standard,omitempty" required:"false" doc:"Evaluate it on the systems built to this standard, by name or uuid"`
+		System        string     `json:"system,omitempty" required:"false" doc:"Evaluate it on this system, by name or dotted address; it must be built to a standard"`
 		FireCriteria  *exprInput `json:"fire_criteria,omitempty" required:"false" doc:"Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule"`
 		ClearCriteria *exprInput `json:"clear_criteria,omitempty" required:"false" doc:"Draft clear criteria, {expr}, previewed unsaved"`
 	}
@@ -177,7 +177,7 @@ type previewSystemEventOwnerBody struct {
 type previewSystemEventRuleOutput struct {
 	Body struct {
 		PreviewEnvelope
-		Owners []previewSystemEventOwnerBody `json:"owners" doc:"The systems judged, by name, at most owner_cap of them"`
+		Owners []previewSystemEventOwnerBody `json:"owners" doc:"The systems evaluated, by name, at most owner_cap of them"`
 	}
 }
 
@@ -299,7 +299,7 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		Method:      http.MethodPost,
 		Path:        "/system-event-rules:preview",
 		Summary:     "Preview a system event rule",
-		Description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is judged at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are judged, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
+		Description: "Evaluates a rule as the systems read now, writing nothing: a saved rule (name), as the bindings reaching each system make it (its own fields where none does), with any draft criteria in place of those in force, or a new rule (fire_criteria). It is evaluated at the point given (standard, system), else on the systems the saved rule's bindings reach, else on every system built to a standard, within the caller's system:read (a system point out of it is a 404; one built to no standard a 422). Per system, compiled against its standard, for each fill (one per member of a multi-member slot) it shows what each read slot's member reports, whether the rule applies and whether it would fire, clear or hold. A member outside component:read is not named, nor anything it reports, and a fill holding one is not evaluated for the caller (applies false, would hold, the same reason whatever the member reports), so a draft over its keys reads nothing back. At most owner_cap systems are evaluated, by name (owners_judged of owners_total, truncated past it). A draft that does not compile on its own is a 422 naming the field, line and column; one a system's standard does not fit says so on that system. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *previewSystemEventRuleInput) (*previewSystemEventRuleOutput, error) {
 		b := in.Body
 		spec := storage.SystemEventRulePreviewSpec{Name: b.Name, Standard: b.Standard, System: b.System}

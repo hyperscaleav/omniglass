@@ -97,7 +97,7 @@ import RuleBindings from "../components/RuleBindings";
 // component is unplugged. Official rules are read-only. Rules read like a
 // catalog, so any rule:read lists them all (the live counts cover only the
 // components the caller may read); a rule's bindings may reach the whole
-// fleet, so every write is judged on the caller's all-scope permissions
+// fleet, so every write is evaluated on the caller's all-scope permissions
 // (fleetView).
 
 // The hints, written once: each is the (i) beside the field or fact it explains,
@@ -108,7 +108,7 @@ export const RULE_HINTS = {
   reads:
     "A rule reads one sample key: a property (text, compared with is or is not) or a metric (a number, compared any way). The lane follows the catalog the key is in.",
   previewAt:
-    "Where the preview judges the draft: every component built from a product, or one component. Left empty, a saved rule is judged where it is bound and a new one on every component you can read. The preview binds nothing: the rule applies where it is bound, on its blade or on a product's or component's rules.",
+    "Where the preview evaluates the draft: every component built from a product, or one component. Left empty, a saved rule is evaluated where it is bound and a new one on every component you can read. The preview binds nothing: the rule applies where it is bound, on its blade or on a product's or component's rules.",
   criteria:
     "The fire criteria open an alarm; the clear criteria close it. A rule with no clear criteria of its own clears on the opposite of its fire criteria.",
   expression:
@@ -1247,7 +1247,7 @@ function RulePreviewPanel(p: {
   reads: string;
   condition: string;
   whereIs: (componentId: string) => string;
-  // The saved rule the draft edits: with no point, judged where it is bound.
+  // The saved rule the draft edits: with no point, evaluated where it is bound.
   saved?: string;
 }): JSX.Element {
   const [result, setResult] = createSignal<RulePreview | null>(null);

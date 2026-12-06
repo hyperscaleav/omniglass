@@ -45,14 +45,14 @@ refs: [3224, 3251, 3252, 3253, 3254, 3255, 3256, 3257, 3258, 3311, 3249, 3309, 2
      evaluated, checked at save where the criteria evaluate. One rule re-evaluates: anything that changes
      what an owner resolves (a variable write, a move, a slot staffed, an owner deleted with its
      variables) reaches exactly the affected owners, in the same transaction. A component event rule
-     judges them again there; a system event rule and a calc rule are marked durably there and evaluated
+     evaluates them again there; a system event rule and a calc rule are marked durably there and evaluated
      on their next tick (the sweep, the calc drain), until one pipeline evaluates every rule kind the tick
      its inputs change (#3249).
   9. **Evaluation by owner key.** The system event rule sweep and the calc drain ask one
      `EvaluationOwner` per owner key (a system is its own key; a component takes its primary system's,
      else its location's, else the fleet's), and spend only the work of the keys they hold
      ([ADR-0148](/developer/architecture/decisions/adr-0148/)'s amendment). A component event rule is
-     still judged at ingest, by whichever replica lands the sample, until it is evaluated on its owner
+     still evaluated at ingest, by whichever replica lands the sample, until it is evaluated on its owner
      (#3309).
   10. **The console reads hints from views.** The public routes stay plain resource reads and writes. The
       console reads bindings, effective rules and bind options through views built on the same Gateway

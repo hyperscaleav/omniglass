@@ -19,7 +19,7 @@ type previewOut struct {
 	Owners []struct {
 		Owner   string `json:"owner"`
 		OwnerID string `json:"owner_id"`
-		Judged  bool   `json:"judged"`
+		Judged  bool   `json:"evaluated"`
 		InForce []struct {
 			Instance string     `json:"instance"`
 			Since    *time.Time `json:"since"`

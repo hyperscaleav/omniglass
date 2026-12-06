@@ -44,7 +44,7 @@ export function windowWords(w: string | undefined): string {
   return w ? sustainWords(w) || w : "the window";
 }
 
-// PREVIEW_WINDOW is how far back the server judges: the last day.
+// PREVIEW_WINDOW is how far back the server evaluates: the last day.
 export const PREVIEW_WINDOW = "24h";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -65,7 +65,7 @@ export function previewWords(r: RulePreview, c: PreviewContext): PreviewWords {
   const unknown = r.state_unknown ?? [];
   let sentence: string;
   if (r.owners_total === 0) {
-    sentence = `No component it reaches holds ${c.reads}, so there is nothing to judge it against.`;
+    sentence = `No component it reaches holds ${c.reads}, so there is nothing to evaluate it against.`;
   } else if (fires.length === 0) {
     sentence =
       inForce.length > 0
@@ -96,6 +96,6 @@ export function previewWords(r: RulePreview, c: PreviewContext): PreviewWords {
       unknown.length > 0
         ? `${plural(unknown.length, "series", "series")} (${names(unknown)}) had no sample in the week before the window, so ${unknown.length === 1 ? "its first reading set its" : "their first reading set their"} state and counted no firing.`
         : null,
-    cap: r.truncated ? `Judged ${r.owners_judged} of ${plural(r.owners_total, "component")}: the rest are past the preview's cap of ${fmtCount(r.owner_cap)} components or the samples it reads.` : null,
+    cap: r.truncated ? `Evaluated ${r.owners_judged} of ${plural(r.owners_total, "component")}: the rest are past the preview's cap of ${fmtCount(r.owner_cap)} components or the samples it reads.` : null,
   };
 }

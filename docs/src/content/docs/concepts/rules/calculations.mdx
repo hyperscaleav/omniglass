@@ -605,7 +605,7 @@ pins a rule version is a later additive widening.
 
 - **A variable reads as a number only.** A calc reduce's `var` binds `int` and `float` variables; a `string`, `bool` or `json` variable cannot be read. Tracked in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294).
 - **Windowed inputs are partial.** A `window_seconds` input cannot read a sample's outcome (a lost probe) or `rate`, cannot sit on a system rule, has no console field, and has no cap derived from the key's cadence or a backtest. Tracked in [#1143](https://github.com/hyperscaleav/omniglass/issues/1143).
-- **A system rule cannot alarm.** A component event rule judges component samples and a system event rule reads its members' values, so a system calc rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
+- **A system rule cannot alarm.** A component event rule evaluates component samples and a system event rule reads its members' values, so a system calc rule's calculated value cannot raise an alarm. Tracked in [#1002](https://github.com/hyperscaleav/omniglass/issues/1002).
 - **Few calc expressions.** A calc rule has no per-input filters and no `worst` fold. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **No standard rung for the default window.** A standard cannot bind the `calc-window` its systems read; a location, system or component can. Tracked in [#3197](https://github.com/hyperscaleav/omniglass/issues/3197).
 - **One span in a rule's state.** A rule with several fold inputs records the first fold input's span and coverage only. Tracked in [#3198](https://github.com/hyperscaleav/omniglass/issues/3198).

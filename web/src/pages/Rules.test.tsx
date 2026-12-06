@@ -536,7 +536,7 @@ describe("Rules page", () => {
     // The 15s typed in the form is named, and why the preview cannot hold it.
     expect(within(panel).getByTestId("preview-sustain").textContent).toContain("at least 15s");
     expect(within(panel).getByTestId("preview-sustain").textContent).toContain("cannot apply");
-    expect(within(panel).getByTestId("preview-truncated").textContent).toContain("Judged 1 of 3 components");
+    expect(within(panel).getByTestId("preview-truncated").textContent).toContain("Evaluated 1 of 3 components");
     expect(within(panel).getByTestId("preview-unknown").textContent).toContain("had no sample in the week before the window");
     const sent = reqs.find((r) => r.url.endsWith("/event-rules:preview"))!;
     // A new rule with no point picked previews on every component: no selector.

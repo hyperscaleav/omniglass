@@ -49,11 +49,11 @@ export async function deleteSystemEventRule(ref: CatalogNameRef): Promise<void> 
   if (error) throw error;
 }
 
-// A point a system rule's preview judges at: a standard (every system built
+// A point a system rule's preview evaluates at: a standard (every system built
 // to it) or one system, by uuid or name.
 export type SystemPreviewPoint = { kind: "standard" | "system"; ref: string };
 
-// previewSystemEventRule judges a saved rule at the point given, else where
+// previewSystemEventRule evaluates a saved rule at the point given, else where
 // its bindings reach (#3329), writing nothing: one row per system.
 export async function previewSystemEventRule(rule: string, at: SystemPreviewPoint | null): Promise<SystemEventPreview> {
   const body = { name: rule, ...(at ? { [at.kind]: at.ref } : {}) };
