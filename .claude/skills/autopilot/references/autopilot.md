@@ -19,9 +19,9 @@ it deadlocks. ADR-0138 resolves it without weakening the boundary:
   `Mode: autopilot (ADR-0138)`, and proceeds. The architect's approval moves to the PR:
   **approving and merging is the accept, closing is the veto, a review comment is the
   redirect** (the autopilot answers and pushes).
-- The ship-review stays the approval artifact, front-loading the two lines the architect
-  reads first (Decisions I need from you; Risk), so the veto window is real, not
-  ceremonial.
+- The ship-review stays the approval artifact, folded under the body's details, with the two
+  lines the architect reads first (Needs you; Risk) and the story video above the fold, so the
+  veto window is real, not ceremonial.
 - **The autopilot never merges.** Merge is the architect's, always.
 
 ## The day, in order
@@ -60,8 +60,9 @@ it deadlocks. ADR-0138 resolves it without weakening the boundary:
    glanced at). Anything found out of scope becomes an issue via `/file-bug`, never a
    TODO or a drive-by fix. The slice goes In Progress on [the board](../../contribute/references/labels.md#the-board)
    as its worktree is cut.
-4. **Ship.** The full `/ship-slice` pass, then the PR: conventional title, the
-   ship-review as the body, `closes #NNN`, and the marker line last. The session
+4. **Ship.** The full `/ship-slice` pass, then the PR: plain-words conventional title, the
+   `/ship-slice` body (plain summary, story clip, Needs you, Risk, `closes #NNN`, the ship-review
+   folded under details), and the marker line last. The session
    subscribes to the PR's activity and arms an hourly check-in until merge or close. It
    never enables auto-merge or queues its own PR: the architect's merge, made by putting the PR
    in the [merge queue](../../contribute/references/release-ci.md#merging-through-the-queue), is the approval
@@ -119,7 +120,7 @@ this environment. Read CLAUDE.md, then invoke the /autopilot skill and follow it
 to end: reconcile the standing autopilot PRs, select one thin slice by the ADR-0138
 order, build it through the full gates (test-first, docs-with-everything, /assess-ui
 for any operator surface, /adversarial-review, /ship-slice), open the PR with the
-ship-review as its body, subscribe to its activity, file an issue for every defect or
+`/ship-slice` body (the ship-review folded under details), subscribe to its activity, file an issue for every defect or
 deferral met along the way, and end with the day's report. Never merge to main; the
 architect approves PRs.
 ```

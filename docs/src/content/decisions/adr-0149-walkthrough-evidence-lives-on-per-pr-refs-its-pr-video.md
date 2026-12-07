@@ -41,3 +41,6 @@ summary: "A PR's walkthrough evidence (mp4, preview, poster, stills) is committe
   which records terminal demos beside walkthroughs and commits both to the same per-PR ref under the
   same prune, listing every demo in one comment; `run:walkthrough` still triggers it. The hosting
   above is unchanged. See [ADR-1132](/developer/architecture/decisions/adr-1132/).
+- **Amended (#3360):** the per-PR ref and its 30-day prune still stand. What writes to the ref is now
+  `make story-publish` from the author's machine, not a CI job, and `demo-prune.yml` still prunes it.
+  See [ADR-3360](/developer/architecture/decisions/adr-3360/).

@@ -9,7 +9,7 @@ import (
 // A draft PR runs none of the heavy path-filtered checks (#2309): each of these
 // workflows guards its job on the draft flag and the run:test opt-in, and
 // listens for ready_for_review (to run what the draft skipped) and labeled (to
-// start the opt-in). Cheap metadata checks (pr-title, demo-tag) are not in the
+// start the opt-in). Cheap metadata checks (pr-title, pr-body) are not in the
 // list: they run on a draft.
 func TestHeavyPullRequestWorkflowsSkipDrafts(t *testing.T) {
 	for _, wf := range []string{"docs-build", "docs-shots", "goreleaser", "migrations"} {

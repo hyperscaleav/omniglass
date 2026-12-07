@@ -89,56 +89,18 @@ promise: if a label runs automation it is named `run:<task>`, and if a label is 
 | Label | Applying it | Wired |
 | --- | --- | --- |
 | `run:preview` | spins up a live [PR preview environment](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/); removing it tears the preview down | yes |
-| `run:demo` | records the [demos](../../ship-slice/references/demos.md) the PR body tags (`demo: <id>`) in CI, upserts one comment listing every demo, and writes each demo's clip into the PR body's Demo section | yes |
 | `run:test` | on a draft PR, runs the checks a draft skips (`docs-build`, `docs-shots` verify, `migrations`, the `goreleaser` snapshot) now instead of at `ready_for_review`; a ready PR runs them anyway | yes |
 | `run:dev-gha` | on an issue, has a Claude Code agent in GitHub Actions build the ticket into a PR ([agents in CI](agents-in-ci.md)); only a maintainer's label counts, and the label comes off as the build starts | yes |
 
 `run:preview` is live today (the [PR previews guide](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/) covers it, and
-`preview-comment.yml` is the workflow behind it). So is `run:demo` (`demo.yml`). Applying it
-records the demos the PR is about, each on a runner and a lab of its own, in
-parallel: exactly the demos its body tags in its Demo section (`demo: <id>`, a tape or a
-walkthrough), plus any tape (`scripts/demo/<id>.tape`) or walkthrough script it adds or changes.
-Nothing else fans out: touching the console, a recorder or the lab records no demo the PR did
-not name (the nightly freshness run records every demo instead). A PR with no tag fails the run,
-saying how to tag; `demo: none (<reason>)` records nothing. It then commits
-each passing demo's files under `<id>/` to the PR's own evidence ref, `refs/walkthroughs/pr-<n>`,
-as a fresh tree (so a renamed or deleted demo leaves nothing behind) on top of the ref's last
-commit, and keeps **one comment** on the PR listing every demo and reaching its files by that
-commit's SHA: each demo leads with a **Watch (scrubbable)** link to its video through jsDelivr,
-which serves it as video with range requests so the browser's player seeks, then what plays on the
-PR page (a terminal demo's GIF; a walkthrough's animated preview, then its poster and its captioned
-stills folded below). The comment also links the run's workflow artifacts (which keep a failed
-demo's partial output) and names any demo that failed (a demo is a test, so a failure fails its
-job; a demo whose lab never came up is reported as that, not as a failure). The run also writes
-each demo's clip (its GIF or animated preview and its scrubbable link) into the PR body's Demo
-section, replacing only its own marked block. Why a ref rather than a branch is in
-[demos](../../ship-slice/references/demos.md#show-it-on-the-pr).
+`preview-comment.yml` is the workflow behind it). There is no label that records a demo: a PR's
+story video is recorded locally ([demos](../../ship-slice/references/demos.md#a-prs-story), ADR-3360).
 
 `run:dev-gha` is `agent-build.yml`, and it is the architect's approval to build. A label from
 anyone outside the `maintainers` team is taken off with a comment saying why.
 
-`run:walkthrough` is `run:demo`'s earlier name, from when walkthroughs were the only demos. The
-workflow still honors it, so a PR that carries it (or a re-run of a run it started) records as
-before, and a PR's existing walkthrough comment is found and updated in place rather than joined by
-a second one. It is not a second task: apply `run:demo`. The run plays the branch's own recorders,
-so a branch cut before demos merges main first; the job says so if it has not. Retiring the old
-name is [#1136](https://github.com/hyperscaleav/omniglass/issues/1136).
-
-- **What it costs:** nothing on main. The evidence never touches the PR branch, so a squash-merge
-  carries none of it, and a default clone does not fetch the ref. It does sit in the repository's
-  object store on GitHub and in any mirror of every ref (a few MB per demo per run, video
-  included), until `demo-prune.yml` deletes the ref 30 days after the PR closes.
-- **The PR's checks:** untouched. The run pushes only the evidence ref, never the PR head, so there
-  is nothing to pull after a run and no check left un-run on the head.
-
-- **What it records:** the branch tip when the job runs, not the commit the label was applied
-  at. The label stays on; re-run the job, or remove and re-add the label, to record the current
-  head again, and the comment updates in place.
-- **Merge conflicts:** GitHub runs no `pull_request` workflow on a PR with merge conflicts, so
-  the label does nothing until they are resolved.
-- **Forks:** fork PRs are skipped (their token cannot push).
-
-`run:build` is retired, not reserved: the release build runs on every PR that touches its config, so it
+`run:demo` (and its earlier name `run:walkthrough`) is retired: nothing records a demo in CI, and a leftover label of
+either name does nothing. `run:build` is retired, not reserved: the release build runs on every PR that touches its config, so it
 has no task to run, and a leftover label of that name does nothing. `run:test` was retired the same way
 (ruled on #214: a test outside the CI gate is a gate defect) and is back with a narrower task (#2309): a
 ready PR still runs the full suite as the merge gate, and the label only lets a draft run the checks it

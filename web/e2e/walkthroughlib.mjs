@@ -25,6 +25,16 @@
 //     - press: Escape
 //     - wait: { text: Hits, timeout: 10000 }        # a visible result: text, a
 //       caption: ...                                # selector, or a role and name
+//     - cli: { run: omniglass system list, shows: hq-mr65-1 }
+//       caption: ...                                # a command in a terminal panel
+//
+// A cli step (#3360) runs its command with the lab's server and owner token
+// (OMNIGLASS_SERVER, OMNIGLASS_TOKEN) and the repo's bin/ on PATH, types it into
+// a terminal panel over the page, and shows what it printed (at most `lines`
+// lines, default 12). It proves itself: the command must exit `exits` (default
+// 0; a refusal a story shows exits non-zero) and print `shows`, so a story can
+// end on one. It is how a story shows the CLI and the
+// console in one video.
 //
 // A script may not end on an action (click, hover, type, select, press): its last step
 // is a wait for the result the action should produce, or nothing proves it.
@@ -82,7 +92,7 @@
 import { load } from 'js-yaml';
 import { PREVIEW } from './walkthroughcore.mjs';
 
-/** @typedef {'goto' | 'click' | 'hover' | 'type' | 'select' | 'press' | 'wait'} Kind */
+/** @typedef {'goto' | 'click' | 'hover' | 'type' | 'select' | 'press' | 'wait' | 'cli'} Kind */
 /**
  * A selector string, an accessible role and name, or (wait only) text or a
  * selector. `exact` applies to a name or text match only.
@@ -102,6 +112,10 @@ import { PREVIEW } from './walkthroughcore.mjs';
  * @property {string} [value]
  * @property {number} [timeout]
  * @property {('Alt' | 'Shift' | 'Control' | 'Meta')[]} [modifiers]
+ * @property {string} [run]
+ * @property {string} [shows]
+ * @property {number} [lines]
+ * @property {number} [exits]
  */
 /** @typedef {{ method: 'POST' | 'PUT', path: string, body: Record<string, unknown> } | { method: 'UNTIL', path: string, contains: string, timeout: number } | { method: 'PAUSE', seconds: number }} SetupItem */
 /** @typedef {{ path: string, target: Target, timeout: number }} Ready */
@@ -115,7 +129,9 @@ import { PREVIEW } from './walkthroughcore.mjs';
  */
 
 /** @type {Kind[]} */
-export const KINDS = ['goto', 'click', 'hover', 'type', 'select', 'press', 'wait'];
+export const KINDS = ['goto', 'click', 'hover', 'type', 'select', 'press', 'wait', 'cli'];
+// The most output lines a cli step shows.
+export const MAX_CLI_LINES = 24;
 // The kinds that do something; a script may not end on one.
 /** @type {string[]} */
 const ACTIONS = ['click', 'hover', 'type', 'select', 'press'];
@@ -319,6 +335,26 @@ function validateStep(raw, n) {
       problems.push(...targetProblems(target, where, true), ...countCopyProblems(target, where));
       step.target = /** @type {Target} */ (target);
       step.timeout = timeout ?? DEFAULT_WAIT_MS;
+      break;
+    }
+    case 'cli': {
+      if (!isObj(v)) {
+        problems.push(`${where} must be { run, shows, lines?, exits? }`);
+        break;
+      }
+      for (const k of Object.keys(v)) if (!['run', 'shows', 'lines', 'exits'].includes(k)) problems.push(`${where} has unknown key "${k}"`);
+      if (!isStr(v.run)) problems.push(`${where} needs run: the command it types`);
+      if (!isStr(v.shows)) problems.push(`${where} needs shows: text its output must carry, the result it proves`);
+      if (v.lines !== undefined && !(Number.isInteger(v.lines) && v.lines >= 1 && v.lines <= MAX_CLI_LINES)) {
+        problems.push(`${where}: lines must be a whole number, 1 to ${MAX_CLI_LINES}`);
+      }
+      step.run = v.run;
+      step.shows = v.shows;
+      if (v.exits !== undefined && !(Number.isInteger(v.exits) && v.exits >= 0 && v.exits <= 255)) {
+        problems.push(`${where}: exits must be the exit code it expects, 0 to 255`);
+      }
+      step.lines = v.lines ?? 12;
+      step.exits = v.exits ?? 0;
       break;
     }
   }

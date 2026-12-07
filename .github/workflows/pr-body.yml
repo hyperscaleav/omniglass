@@ -1,0 +1,52 @@
+name: pr-body
+
+# The PR-body lint (#3360). A PR opens with what a reviewer needs and folds the
+# rest: two to four plain sentences with no code names, the story video's clip
+# (make story-publish writes it) or story: none (<reason>), a Needs you line, a
+# Risk line, and everything else under <details>. The rules are
+# web/e2e/storylib.mjs checkBody, unit-tested in web/src/story.test.ts; the body
+# reaches the script only through env.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+  # `lint` is a required check, so it must report on each merge queue entry
+  # (#2181). A queue entry has no PR body to read; the body was linted on the
+  # PR before it could be queued, so the job passes there without reading one.
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    # Dependabot's bumps and release-please's release PR carry bodies their
+    # bots write (a changelog, a version list); neither has a story to tell.
+    if: >-
+      github.event_name == 'merge_group' ||
+      (github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !startsWith(github.event.pull_request.head.ref, 'release-please--'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Pass in the merge queue (the body was linted on the PR)
+        if: github.event_name == 'merge_group'
+        run: echo "The PR body was linted on the pull request before it was queued."
+
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: github.event_name == 'pull_request'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the PR body
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node web/e2e/story.mjs lint

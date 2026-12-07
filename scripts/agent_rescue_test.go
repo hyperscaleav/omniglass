@@ -361,7 +361,7 @@ func TestRescueBodyIsADraftThatClosesTheIssueAndQuotesTheLastMessage(t *testing.
 		t.Fatal(err)
 	}
 	body := string(out)
-	for _, want := range []string{"Closes #2223", "3 commit(s) on `feat/issue-2223-x`", "`wip:` commit", "> Still to do:", "> 2. preflight", "not ready for review", "demo: none"} {
+	for _, want := range []string{"Closes #2223", "3 commit(s) on `feat/issue-2223-x`", "`wip:` commit", "> Still to do:", "> 2. preflight", "not ready for review", "story: none"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
@@ -369,11 +369,11 @@ func TestRescueBodyIsADraftThatClosesTheIssueAndQuotesTheLastMessage(t *testing.
 	if strings.Contains(body, "\u2014") {
 		t.Errorf("body has an em dash")
 	}
-	// The workflow-written body passes the demo tag lint a PR must (#2345).
-	lint := exec.Command("node", filepath.Join("..", "web", "e2e", "walkthrough-pr.mjs"), "tag")
+	// The workflow-written body passes the PR-body lint a PR must (#2345, #3360).
+	lint := exec.Command("node", filepath.Join("..", "web", "e2e", "story.mjs"), "lint")
 	lint.Env = append(os.Environ(), "PR_BODY="+body)
 	if out, err := lint.CombinedOutput(); err != nil {
-		t.Errorf("the rescue body fails the demo tag lint: %v\n%s", err, out)
+		t.Errorf("the rescue body fails the PR-body lint: %v\n%s", err, out)
 	}
 }
 

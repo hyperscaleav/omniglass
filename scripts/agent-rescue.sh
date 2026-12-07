@@ -44,22 +44,18 @@ esac
 if [ "$mode" = body ]; then
   jq -r '
     def lines: split("\n") | map("> " + .) | join("\n");
-    "## Outcome\n\n"
-    + "The agent building #\(.issue) stopped before it finished, so this PR holds what it had when the run ended. It is a draft and not ready for review.\n\n"
+    "The agent building #\(.issue) stopped before it finished. This draft holds what it had when the run ended. It is not ready for review.\n\n"
+    + "story: none (the agent stopped before finishing)\n\n"
+    + "**Needs you:** continue the work with `@hyperscale-agent` on this PR, or take the branch over.\n"
+    + "**Risk:** the branch is whatever the agent left, unreviewed and possibly red.\n\n"
     + "Closes #\(.issue)\n\n"
-    + "## Scope\n\n"
+    + "<details><summary>Details for reviewers</summary>\n\n"
     + "- **In:** \(.ahead) commit(s) on `\(.branch)`" + (if .dirty then ", plus the uncommitted edits, saved as a `wip:` commit" else "" end) + ".\n"
-    + "- **Thin cut:** whatever the agent had not finished. Its last message says what; it is below.\n"
-    + "- **Deferred:** everything the ticket asks for that is not in the diff.\n\n"
-    + "## Proof (ran fresh)\n\n"
-    + "Not run. Nothing here passed `make preflight` after the run stopped.\n\n"
-    + "## Visual confirmation\n\nNot taken.\n\n"
-    + "## Demo\n\ndemo: none (the agent stopped before finishing)\n\n"
-    + "## Docs and review\n\n- **Docs:** not checked.\n- **Review:** not run.\n\n"
-    + "## Decisions\n\n- **Need from you:** continue the work with `@hyperscale-agent` on this PR, or take the branch over.\n\n"
-    + "## Risk\n\nThe branch is whatever the agent left, unreviewed and possibly red.\n\n"
-    + "## The agent'"'"'s last message\n\n"
-    + ((.last_message // "") | if . == "" then "_The agent left no message._" else lines end) + "\n"
+    + "- **Not done:** whatever the agent had not finished; its last message, below, says what.\n"
+    + "- **Proof:** not run. Nothing here passed `make preflight` after the run stopped.\n"
+    + "- **Docs and review:** not checked, not run.\n\n"
+    + "The agent'"'"'s last message:\n\n"
+    + ((.last_message // "") | if . == "" then "_The agent left no message._" else lines end) + "\n\n</details>\n"
   '
   exit 0
 fi

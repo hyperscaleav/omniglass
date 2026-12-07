@@ -367,7 +367,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-pull-requests: read
 
-      # A run that only re-reads the verdict (a plain label such as run:demo,
+      # A run that only re-reads the verdict (a plain label such as run:preview,
       # added seconds after the PR opens) is its own concurrency group, so it
       # starts while the head's first review is still being written. Read at
       # once, it finds no review and fails the check, and that red run stays on
