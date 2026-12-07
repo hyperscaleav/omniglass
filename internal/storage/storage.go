@@ -1547,23 +1547,23 @@ type Gateway interface {
 type PG struct {
 	// pipeline is the evaluation pipeline the server's tick runs (CalcTick,
 	// EventTick), built on first use; a pipeline built for the gateway
-	// (NewPipeline) takes its place, so the wakes reach the one that judges.
+	// (NewPipeline) takes its place, so the wakes reach the one that evaluates.
 	pipeline   *Pipeline
 	pipelineMu sync.Mutex
 
 	// waker carries a landing's wakes to the holder's evaluator, the in-process
 	// one when nil (WithWaker). eventKick asks the server's tick for an event
 	// pass at once; eventsDriven says a caller asked for it, so a landing does
-	// not judge what it woke itself. dueRows counts the due mark rows landings
+	// not evaluate what it woke itself. dueRows counts the due mark rows landings
 	// wrote.
 	waker        atomic.Pointer[Waker]
 	eventKick    chan struct{}
 	eventsDriven atomic.Bool
 	dueRows      atomic.Int64
 
-	// judgeFailed and markFailed count event rule judgments that failed at
+	// evaluateFailed and markFailed count event rule evaluations that failed at
 	// ingest, and those whose retry mark could not be written (#3341).
-	judgeFailed, markFailed atomic.Int64
+	evaluateFailed, markFailed atomic.Int64
 
 	pool   *pgxpool.Pool
 	secret secret.Provider

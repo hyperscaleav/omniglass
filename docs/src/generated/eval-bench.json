@@ -751,7 +751,7 @@
                   "due_mark_rows": 483
                 },
                 "durable_writes_per_landing": 0.81,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder evaluates their marks from Postgres a tick later"
               },
               "digest_check": {
                 "result": "match"
@@ -784,7 +784,7 @@
             },
             {
               "what": "Evaluation keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
               "what": "The eval-key map on one replica",
@@ -796,7 +796,7 @@
             },
             {
               "what": "The owner skip's blind spots",
-              "why": "production passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
             },
             {
               "what": "Crash recovery",
@@ -1255,7 +1255,7 @@
                   "due_mark_rows": 483
                 },
                 "durable_writes_per_landing": 0.81,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder evaluates their marks from Postgres a tick later"
               },
               "digest_check": {
                 "result": "match"
@@ -1288,7 +1288,7 @@
             },
             {
               "what": "Evaluation keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
               "what": "The eval-key map on one replica",
@@ -1300,7 +1300,7 @@
             },
             {
               "what": "The owner skip's blind spots",
-              "why": "production passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
             },
             {
               "what": "Crash recovery",
@@ -2870,7 +2870,7 @@
                   "due_mark_rows": 483
                 },
                 "durable_writes_per_landing": 0.81,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder evaluates their marks from Postgres a tick later"
               },
               "digest_check": {
                 "result": "match"
@@ -2903,7 +2903,7 @@
             },
             {
               "what": "Evaluation keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
               "what": "The eval-key map on one replica",
@@ -2915,7 +2915,7 @@
             },
             {
               "what": "The owner skip's blind spots",
-              "why": "production passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
             },
             {
               "what": "Crash recovery",
@@ -3679,7 +3679,7 @@
                   "due_mark_rows": 483
                 },
                 "durable_writes_per_landing": 0.81,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder evaluates their marks from Postgres a tick later"
               },
               "digest_check": {
                 "result": "match"
@@ -3716,7 +3716,7 @@
             },
             {
               "what": "Evaluation keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
               "what": "The eval-key map on one replica",
@@ -3728,7 +3728,7 @@
             },
             {
               "what": "The owner skip's blind spots",
-              "why": "production passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
             },
             {
               "what": "Crash recovery",

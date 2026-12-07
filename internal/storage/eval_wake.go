@@ -22,13 +22,13 @@ import (
 //     commits hands the holder's evaluator the samples themselves (the
 //     wake-up): through the gateway's Waker, in process or as a core NATS
 //     publish to whichever replica holds the component's evaluation key.
-//   - The holder's tick judges the carried samples with no read of the
-//     samples, and spends their marks in the judgment's transaction. A wake
+//   - The holder's tick evaluates the carried samples with no read of the
+//     samples, and spends their marks in the evaluation's transaction. A wake
 //     that was lost leaves its mark: the holder's tick finds marks older than
 //     a tick, reads their series' newest samples from Postgres (the
-//     fallback), judges them and spends them.
+//     fallback), evaluates them and spends them.
 //   - The owner skip passes over a carried sample whose series' value is the
-//     one it was last judged at, whose last judgment left no streak pending,
+//     one it was last evaluated at, whose last evaluation left no streak pending,
 //     and whose key no rule reads as a window, an age or a variable, and
 //     counts a skip. Any rule or binding write (the tick reads their stamp),
 //     and any move or variable write (watchEvalMoves), forgets what it
@@ -64,7 +64,7 @@ func (e *batchEvaluator) receive(w wake) {
 		e.inbox[w.mark] = w.s
 		return
 	}
-	// Every sample a series landed is judged, in order.
+	// Every sample a series landed is evaluated, in order.
 	e.inbox[w.mark] = mergeSamples(have, w.s)
 }
 
@@ -124,7 +124,7 @@ var dueMarkInsertSQL = `insert into component_event_due (component_id, lane, key
 			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, eval_key = excluded.eval_key`
 
 // spendDue deletes the marks of the series given whose newest sample is no
-// newer than the one judged (a mark a later landing moved stays).
+// newer than the one evaluated (a mark a later landing moved stays).
 func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) error {
 	if len(spend) == 0 {
 		return nil
@@ -152,13 +152,13 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 const fallbackAge = time.Second
 
 // wakeRecovery is what the pipeline's durable work record does after a crash.
-const wakeRecovery = "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
+const wakeRecovery = "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder evaluates their marks from Postgres a tick later"
 
-// judgeCarried judges the wakes received since the last tick: a property
-// value the landing's transition guard held back (the one last judged) and
-// a sample the owner skip passes over are spent unjudged, the rest judged on
+// evaluateCarried evaluates the wakes received since the last tick: a property
+// value the landing's transition guard held back (the one last evaluated) and
+// a sample the owner skip passes over are spent unevaluated, the rest evaluated on
 // their carried samples.
-func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error {
+func (e *batchEvaluator) evaluateCarried(ctx context.Context, view ruleView) error {
 	e.mu.Lock()
 	inbox := e.inbox
 	e.inbox = map[seriesMark]newestSample{}
@@ -169,7 +169,7 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 	e.oprint.at(view.epoch)
 	// A wake for a component whose key this replica does not hold (it moved,
 	// or was never this replica's) is dropped, its mark left for the replica
-	// that holds it: nothing is judged or spent for a key not held.
+	// that holds it: nothing is evaluated or spent for a key not held.
 	holding := e.heldForPass(ctx)
 	marks := make([]seriesMark, 0, len(inbox))
 	for m := range inbox {
@@ -214,7 +214,7 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 			return err
 		}
 	}
-	return e.judgeAll(ctx, todo, judgeOpts{carried: inbox, spend: spend, prints: true, suffix: suffix})
+	return e.evaluateAll(ctx, todo, evaluateOpts{carried: inbox, spend: spend, prints: true, suffix: suffix})
 }
 
 // variableSuffixes is, for each mark on a key a rule reading variables is on,
@@ -244,10 +244,10 @@ func (e *batchEvaluator) variableSuffixes(ctx context.Context, marks []seriesMar
 	return out, nil
 }
 
-// judgeEvents is the pipeline's component event pass: the wakes received,
-// judged on their carried samples (the rule view is read only when there are
+// evaluateEvents is the pipeline's component event pass: the wakes received,
+// evaluated on their carried samples (the rule view is read only when there are
 // some), then the due marks no wake served.
-func (e *batchEvaluator) judgeEvents(ctx context.Context) error {
+func (e *batchEvaluator) evaluateEvents(ctx context.Context) error {
 	e.mu.Lock()
 	waiting := len(e.inbox)
 	e.mu.Unlock()
@@ -256,22 +256,22 @@ func (e *batchEvaluator) judgeEvents(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := e.judgeCarried(ctx, view); err != nil {
+		if err := e.evaluateCarried(ctx, view); err != nil {
 			return err
 		}
 	}
-	return e.judgeFallback(ctx)
+	return e.evaluateFallback(ctx)
 }
 
 // backstopBatch is the most due marks one backstop read takes: a backlog
 // after an outage drains over passes, oldest first.
 const backstopBatch = 2000
 
-// judgeFallback judges the due marks this replica holds that no wake judged:
+// evaluateFallback evaluates the due marks this replica holds that no wake evaluated:
 // older than a tick, their samples read from Postgres. The marks of the keys this
 // replica holds are an index search on the mark's evaluation key; a mark whose key
 // a move left behind is re-keyed to the owner that now holds it, and left.
-func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
+func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	holding := e.heldForPass(ctx)
 	mine, args := holding.inSQL().where("d.eval_key", 2)
 	// The read is the drain's, on the component event rules' account.
@@ -321,7 +321,7 @@ func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
 	}
 	slices.SortFunc(mine2, compareMarks)
 	e.fallbacks.Add(int64(len(mine2)))
-	return e.judgeAll(ctx, mine2, judgeOpts{spend: spend, prints: true})
+	return e.evaluateAll(ctx, mine2, evaluateOpts{spend: spend, prints: true})
 }
 
 // rekeyDueMarks sets the evaluation key of the due marks of comps to the one their
@@ -345,8 +345,8 @@ func rekeyDueMarks(ctx context.Context, q txQuerier, comps []string) error {
 
 // ---- the owner skip ----
 
-// seriesPrint is what a series was last judged at: its value, and whether
-// the judgment left every rule on it with no streak pending.
+// seriesPrint is what a series was last evaluated at: its value, and whether
+// the evaluation left every rule on it with no streak pending.
 type seriesPrint struct {
 	value   string
 	settled bool
@@ -381,8 +381,8 @@ func (o *ownerPrints) last(m seriesMark) (seriesPrint, bool) {
 	return p, ok
 }
 
-// unchanged is whether a series' value is the one it was last judged at and
-// that judgment settled it.
+// unchanged is whether a series' value is the one it was last evaluated at and
+// that evaluation settled it.
 func (o *ownerPrints) unchanged(m seriesMark, value string) bool {
 	p, ok := o.last(m)
 	return ok && p.settled && p.value == value
@@ -411,7 +411,7 @@ func (o *ownerPrints) moved(mv evalMove) {
 	}
 }
 
-// stepRecorderKey carries, on a judgment's context, what each rule's step
+// stepRecorderKey carries, on an evaluation's context, what each rule's step
 // left its streak at (stepRule), for the owner skip.
 type stepRecorderKey struct{}
 

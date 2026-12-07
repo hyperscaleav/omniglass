@@ -18,7 +18,7 @@ import (
 
 // The cross-server wake (#3249). A landing that wrote due marks hands the
 // samples it carried, after its commit, to the node that holds their
-// evaluation key's partition, so the holder judges them at once instead of at
+// evaluation key's partition, so the holder evaluates them at once instead of at
 // its backstop's next read of the marks. The wake is a core NATS publish, fire
 // and forget: nothing waits for a reply, a publish that fails is counted and
 // logged and never fails the landing, and a wake lost anywhere costs latency,
@@ -79,7 +79,7 @@ type wireSample struct {
 }
 
 // wireValue is a sample's value with its Go type and its canonical text, so
-// the holder judges and fingerprints exactly the value the landing carried
+// the holder evaluates and fingerprints exactly the value the landing carried
 // and Postgres stores: a metric's float64 (shortest text that parses back to
 // the same bits, NaN and the infinities included), a property's string, and
 // the integer, boolean and JSON values a caller may carry. A JSON number

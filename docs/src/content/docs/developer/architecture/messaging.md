@@ -303,8 +303,8 @@ what a KV put, a compare-and-swap and a coalescing publish cost beside a Postgre
 ## The evaluation wake
 
 A landing that carries a sample a component event rule reads writes that series' durable due mark in
-its own transaction and judges nothing. Once the transaction commits it tells the server that evaluates
-the series, so that server judges it now and not at its next read of the marks. That wake is a core NATS
+its own transaction and evaluates nothing. Once the transaction commits it tells the server that evaluates
+the series, so that server evaluates it now and not at its next read of the marks. That wake is a core NATS
 publish:
 
 - **Subject.** `eval.wake.<partition>`. A partition is a stable hash of the component's evaluation key
@@ -317,11 +317,11 @@ publish:
   unsubscribes to match.
 - **Fire and forget.** The publish waits for no reply and runs after the ingest commit. A publish that
   fails is counted and logged, never fails the landing.
-- **Capped.** The wake carries the samples themselves, so the holder judges them in order without a
+- **Capped.** The wake carries the samples themselves, so the holder evaluates them in order without a
   read. A partition's wakes from one landing that encode past 64 KiB publish nothing and are counted.
 - **The due mark is the safety net.** A wake that is dropped, over the cap, published to nobody or
   received by a server that no longer holds the key costs latency, never an evaluation: the holder's
-  backstop reads the marks no wake served and judges them. Nothing decides an outcome from the wake.
+  backstop reads the marks no wake served and evaluates them. Nothing decides an outcome from the wake.
 
 `eval-wake-publish-count`, `eval-wake-publish-failure-count`, `eval-wake-over-cap-count` and
 `eval-wake-received-count` are the wake path's [platform metrics](/developer/architecture/workers/).

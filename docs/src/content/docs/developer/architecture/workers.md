@@ -117,9 +117,9 @@ attempts, so a loss reads as a ratio where 0 is healthy.
 - **Settlement**: `sweep-duration`, `sweep-count` and `sweep-failure-count`, each at two instances,
   `command-settlement` and `event-rule`. A pass that succeeds writes its failure count as 0, so
   [Platform health](/user-guide/platform/platform-health/) reads each sweep's failures against its passes.
-- **Rule judgments**: `rule-judgment-failure-count` is the component event rule judgments that failed
+- **Rule evaluations**: `rule-evaluation-failure-count` is the component event rule evaluations that failed
   in the window (a deadlock, a recompute fault). The sample landed and its due mark stays, so the next
-  pass of the evaluation pipeline judges the series again; `rule-judgment-mark-failure-count` is those whose
+  pass of the evaluation pipeline evaluates the series again; `rule-evaluation-mark-failure-count` is those whose
   retry could not be recorded either, which only a later sample or the reconcile pass picks up. Both stay
   0 when healthy.
 - **Evaluation wakes**: `eval-wake-publish-count` is the wakes this server published to the server

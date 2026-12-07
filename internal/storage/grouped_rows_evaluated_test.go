@@ -9,13 +9,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// A sample that lands in an IngestBatch's Groups is judged like a flat one
+// A sample that lands in an IngestBatch's Groups is evaluated like a flat one
 // (#3249): an outpost's tick lands every probe key (endpoint-reachable) through
 // a group under OutpostWriter(component, endpoint), and the process lands the
 // platform keys through a group under the process writer. Both are marked on
 // landing, the pipeline's tick fires the bound rule, and a recovering sample
 // clears it.
-func TestGroupedSamplesAreJudgedByTheProductionPipeline(t *testing.T) {
+func TestGroupedSamplesAreEvaluatedByTheProductionPipeline(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()

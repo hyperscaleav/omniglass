@@ -376,14 +376,14 @@ metric_types:
     data_type: int
     label: Calc Backlog
     description: The deepest the queue of calculated metrics waiting to be computed stood over the report window.
-  - name: rule-judgment-failure-count
+  - name: rule-evaluation-failure-count
     data_type: int
-    label: Rule Judgments Failed
-    description: Event rule judgments that failed at ingest over the report window (a deadlock, a recompute fault); the sample landed and the next rule sweep judges the series again.
-  - name: rule-judgment-mark-failure-count
+    label: Rule Evaluations Failed
+    description: Event rule evaluations that failed at ingest over the report window (a deadlock, a recompute fault); the sample landed and the next rule sweep evaluates the series again.
+  - name: rule-evaluation-mark-failure-count
     data_type: int
     label: Rule Retries Lost
-    description: Failed event rule judgments over the report window whose retry could not be recorded either; only a later sample or the reconcile pass judges those series again.
+    description: Failed event rule evaluations over the report window whose retry could not be recorded either; only a later sample or the reconcile pass evaluates those series again.
   - name: eval-wake-publish-count
     data_type: int
     label: Wakes Published
@@ -391,7 +391,7 @@ metric_types:
   - name: eval-wake-publish-failure-count
     data_type: int
     label: Wakes Failed
-    description: Rule evaluation wakes this server could not publish over the report window; the landing succeeded and the due mark has the holder judge the series on its next backstop pass.
+    description: Rule evaluation wakes this server could not publish over the report window; the landing succeeded and the due mark has the holder evaluate the series on its next backstop pass.
   - name: eval-wake-over-cap-count
     data_type: int
     label: Wakes Over Cap

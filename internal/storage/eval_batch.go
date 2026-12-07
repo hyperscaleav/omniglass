@@ -23,10 +23,10 @@ import (
 // The pipeline's set-based evaluation (#3340, #3249, ADR-3359).
 //
 //   - Component event rules move off the ingest transaction to the tick: a
-//     landing judges nothing (eventsDue) and leaves a durable due mark per
-//     series a rule reads; the tick judges the carried samples, or reads the
+//     landing evaluates nothing (eventsDue) and leaves a durable due mark per
+//     series a rule reads; the tick evaluates the carried samples, or reads the
 //     marked series' newest sample in one statement per lane, by the same
-//     per-sample decision and step as ingest (ruleEvaluator.judge), in one
+//     per-sample decision and step as ingest (ruleEvaluator.evaluate), in one
 //     transaction per batch.
 //   - Calc rules (both tiers): the tick claims a batch of marks (SKIP
 //     LOCKED), and per rule reads every marked owner's members and inputs,
@@ -49,15 +49,15 @@ import (
 
 // ingestEvents is what a landing does about the component event rules
 // reading its samples (#3309): by default it writes their series' due marks in
-// its own transaction and judges nothing, the pipeline judging them on the
-// tick (eventsDue). eventsJudged is the bench's per-mark-serial reference,
-// which judges each sample in the landing's transaction, holding the rule rows
+// its own transaction and evaluates nothing, the pipeline evaluating them on the
+// tick (eventsDue). eventsEvaluated is the bench's per-mark-serial reference,
+// which evaluates each sample in the landing's transaction, holding the rule rows
 // FOR SHARE (observe).
 type ingestEvents int
 
 const (
 	eventsDue ingestEvents = iota
-	eventsJudged
+	eventsEvaluated
 )
 
 type ingestEventsKey struct{}
@@ -72,18 +72,18 @@ func ingestEventsOf(ctx context.Context) ingestEvents {
 	return m
 }
 
-// ingestRuleEvaluator is the evaluator a landing judges its samples with: nil
-// unless the landing is the reference that judges at ingest, so a landing
-// takes no rule row and judges nothing.
+// ingestRuleEvaluator is the evaluator a landing evaluates its samples with: nil
+// unless the landing is the reference that evaluates at ingest, so a landing
+// takes no rule row and evaluates nothing.
 func (p *PG) ingestRuleEvaluator(ctx context.Context, tx pgx.Tx, keys []string) (*ruleEvaluator, error) {
-	if ingestEventsOf(ctx) != eventsJudged {
+	if ingestEventsOf(ctx) != eventsEvaluated {
 		return nil, nil
 	}
 	return p.newRuleEvaluator(ctx, tx, keys)
 }
 
 // seriesMark is one series a component event rule reads, marked by a
-// landing for the tick to judge.
+// landing for the tick to evaluate.
 type seriesMark struct {
 	lane                             rules.Lane
 	component, key, instance, source string
@@ -93,10 +93,10 @@ type batchEvaluator struct {
 	p    *PG
 	opts EvaluatorOptions
 
-	mu     sync.Mutex
-	judged map[seriesMark]time.Time // each series' newest sample judged
-	prints map[string]remembered    // owner fingerprints, by kind|rule|owner
-	now    func() time.Time         // the clock fingerprints age by
+	mu        sync.Mutex
+	evaluated map[seriesMark]time.Time // each series' newest sample evaluated
+	prints    map[string]remembered    // owner fingerprints, by kind|rule|owner
+	now       func() time.Time         // the clock fingerprints age by
 
 	keyMap *evalKeyMap                 // the in-memory evaluation key map
 	inbox  map[seriesMark]newestSample // wakes received, for the next tick
@@ -105,7 +105,7 @@ type batchEvaluator struct {
 }
 
 func newBatchEvaluator(p *PG, o EvaluatorOptions) *batchEvaluator {
-	e := &batchEvaluator{p: p, opts: o, judged: map[seriesMark]time.Time{}, prints: map[string]remembered{}, now: o.Now,
+	e := &batchEvaluator{p: p, opts: o, evaluated: map[seriesMark]time.Time{}, prints: map[string]remembered{}, now: o.Now,
 		keyMap: newEvalKeyMap(), inbox: map[seriesMark]newestSample{}, oprint: newOwnerPrints()}
 	if e.now == nil {
 		e.now = time.Now
@@ -134,7 +134,7 @@ func (e *batchEvaluator) Stats() EvaluatorStats {
 // newestSample is a marked series' newest stored sample.
 //
 // prior is the samples of the series before it that one landing batch carried
-// (a port down then up in one batch), oldest first, for the tick to judge in
+// (a port down then up in one batch), oldest first, for the tick to evaluate in
 // order before it (#3309); empty for a sample read from Postgres.
 type newestSample struct {
 	ts    time.Time
@@ -159,19 +159,19 @@ func mergeSamples(a, b newestSample) newestSample {
 	return last
 }
 
-// judgeAll judges marks a batch a transaction (judgeBatch); a batch that
-// fails is judged again one series a transaction, its marks left unspent.
-func (e *batchEvaluator) judgeAll(ctx context.Context, marks []seriesMark, o judgeOpts) error {
+// evaluateAll evaluates marks a batch a transaction (evaluateBatch); a batch that
+// fails is evaluated again one series a transaction, its marks left unspent.
+func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o evaluateOpts) error {
 	for batch := range slices.Chunk(marks, e.opts.BatchSize) {
-		if err := e.judgeBatch(ctx, batch, o); err != nil {
+		if err := e.evaluateBatch(ctx, batch, o); err != nil {
 			if ctx.Err() != nil {
 				return err
 			}
-			slog.Warn("a batch of event rule judgments failed; judged one series a transaction", "facility", "rules", "error", err.Error())
+			slog.Warn("a batch of event rule evaluations failed; evaluated one series a transaction", "facility", "rules", "error", err.Error())
 			for _, m := range batch {
-				if err := e.judgeOne(ctx, m, o); err != nil {
-					e.p.judgeFailed.Add(1)
-					slog.Warn("event rule evaluation failed; the series is judged again on a later tick", "facility", "rules",
+				if err := e.evaluateOne(ctx, m, o); err != nil {
+					e.p.evaluateFailed.Add(1)
+					slog.Warn("event rule evaluation failed; the series is evaluated again on a later tick", "facility", "rules",
 						"component", m.component, "key", m.key, "error", err.Error())
 				}
 			}
@@ -245,25 +245,25 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 	return out, nil
 }
 
-// due is the marks whose newest sample is newer than the last one judged.
+// due is the marks whose newest sample is newer than the last one evaluated.
 func (e *batchEvaluator) due(marks []seriesMark, newest map[seriesMark]newestSample) []seriesMark {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []seriesMark
 	for _, m := range marks {
 		n, ok := newest[m]
-		if ok && n.ts.After(e.judged[m]) {
+		if ok && n.ts.After(e.evaluated[m]) {
 			out = append(out, m)
 		}
 	}
 	return out
 }
 
-func (e *batchEvaluator) noteJudged(m seriesMark, ts time.Time) {
+func (e *batchEvaluator) noteEvaluated(m seriesMark, ts time.Time) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if ts.After(e.judged[m]) {
-		e.judged[m] = ts
+	if ts.After(e.evaluated[m]) {
+		e.evaluated[m] = ts
 	}
 }
 
@@ -276,11 +276,11 @@ func markKeys(marks []seriesMark) []string {
 	return slices.Compact(keys)
 }
 
-// judgeOpts are what a batch's judgment is given beyond its marks: the
+// evaluateOpts are what a batch's evaluation is given beyond its marks: the
 // newest samples it need not read (carried: a wake's), the durable marks it
 // spends in its transaction, and whether it records what each series was
-// judged at for the owner skip.
-type judgeOpts struct {
+// evaluated at for the owner skip.
+type evaluateOpts struct {
 	carried map[seriesMark]newestSample
 	spend   map[seriesMark]time.Time
 	prints  bool
@@ -289,8 +289,8 @@ type judgeOpts struct {
 	suffix map[seriesMark]string
 }
 
-// judgeBatch judges a batch of marked series in one transaction.
-func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o judgeOpts) error {
+// evaluateBatch evaluates a batch of marked series in one transaction.
+func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, o evaluateOpts) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
@@ -317,7 +317,7 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 	todo := e.due(marks, newest)
 	// A carried sample is checked against its series' newest in the database,
 	// the batch's one statement a lane in place of one per sample: one a later
-	// landing has passed is history and decides nothing (its own mark judges
+	// landing has passed is history and decides nothing (its own mark evaluates
 	// the newer).
 	var carriedTodo []seriesMark
 	for _, m := range todo {
@@ -351,9 +351,9 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 			}
 			for _, m := range todo {
 				n := newest[m]
-				// Each sample the landing carried for the series is judged in
+				// Each sample the landing carried for the series is evaluated in
 				// order, against the streak the one before it left, as an
-				// ingest judged them; the newest is the last.
+				// ingest evaluated them; the newest is the last.
 				for _, smp := range append(slices.Clone(o.carried[m].prior), newestSample{ts: n.ts, value: n.value}) {
 					mctx := jctx
 					steps, pending := 0, false
@@ -364,11 +364,11 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 						})
 					}
 					writes.inputAt = smp.ts
-					judged, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, smp.ts, smp.value)
+					evaluated, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, smp.ts, smp.value)
 					if err != nil {
 						return err
 					}
-					for _, id := range judged {
+					for _, id := range evaluated {
 						ev.judged[id] = true
 					}
 					settled[m] = steps > 0 && !pending
@@ -400,7 +400,7 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 		return err
 	}
 	for _, m := range todo {
-		e.noteJudged(m, newest[m].ts)
+		e.noteEvaluated(m, newest[m].ts)
 		if o.prints && e.oprint != nil {
 			e.oprint.remember(m, sampleText(newest[m].value)+o.suffix[m], settled[m])
 		}
@@ -408,10 +408,10 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 	return nil
 }
 
-// judgeOne judges one marked series in a transaction of its own, the
+// evaluateOne evaluates one marked series in a transaction of its own, the
 // sample's failure its own (ruleEvaluator.observe): the fallback of a
 // failed batch.
-func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark, o judgeOpts) error {
+func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evaluateOpts) error {
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
@@ -421,7 +421,7 @@ func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark, o judgeOpts
 	if err != nil {
 		return err
 	}
-	// The mark is spent in the judgment's own transaction, and only by it: a
+	// The mark is spent in the evaluation's own transaction, and only by it: a
 	// failure leaves it (#3341).
 	spend := func() error {
 		if ts, ok := o.spend[m]; ok {
@@ -446,18 +446,18 @@ func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark, o judgeOpts
 		return tx.Commit(ctx)
 	}
 	n := newest[m]
-	// judge, not observe: observe swallows a rule's failure (an ingest is
+	// evaluate, not observe: observe swallows a rule's failure (an ingest is
 	// never refused for a rule's sake), which here would note the series
-	// judged and lose the judgment of a sample that may never land again (a
+	// evaluated and lose the evaluation of a sample that may never land again (a
 	// property value the transition guard then holds unchanged). A failure
 	// is the caller's to retry.
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
-	judged, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
+	evaluated, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
 	if err != nil {
 		return err
 	}
-	for _, id := range judged {
+	for _, id := range evaluated {
 		ev.judged[id] = true
 	}
 	if err := ev.stampJudged(ctx, tx); err != nil {
@@ -469,7 +469,7 @@ func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark, o judgeOpts
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	e.noteJudged(m, n.ts)
+	e.noteEvaluated(m, n.ts)
 	return nil
 }
 
@@ -1423,14 +1423,14 @@ type streakWriteKey struct {
 }
 
 // streakWrites holds a batch's streak writes until it flushes them, one
-// upsert and one delete per table: a batch judges each streak once, and a
+// upsert and one delete per table: a batch evaluates each streak once, and a
 // read of one it wrote reads the held write (read), so holding them changes
 // nothing a later statement of the batch reads.
 //
 // The tick's batch also reads its series' streaks, firings and locks once,
-// before it judges (prepare, #3355): scanned is the streaks it read (an absent
+// before it evaluates (prepare, #3355): scanned is the streaks it read (an absent
 // one reads as none), firing the firing state it read, and locked the series
-// locks it holds, so judging each series asks the database for none of them.
+// locks it holds, so evaluating each series asks the database for none of them.
 type streakWrites struct {
 	rows  map[streakWriteKey]rules.Streak
 	order []streakWriteKey
@@ -1444,7 +1444,7 @@ type streakWrites struct {
 	// one of theirs not in scanned has none.
 	complete map[string]bool
 
-	// inputAt is the time of the input the streak being stepped was judged on
+	// inputAt is the time of the input the streak being stepped was evaluated on
 	// (a component rule's sample, a system rule's newest member sample), and
 	// captured holds it by streak for the flush (#3363). memberAt is each
 	// member component's newest read sample time, filled as the batch reads

@@ -78,7 +78,7 @@ func TestABatchJudgesEachSampleOfASeriesInOrder(t *testing.T) {
 
 // An input that fires then clears inside one batch (the shape of a port down
 // then up) writes its fire and its clear and
-// leaves no alarm open, on a rule with no sustain: the pipeline judges each
+// leaves no alarm open, on a rule with no sustain: the pipeline evaluates each
 // sample the landing carried, in order (#3309).
 func TestABatchCarryingDownThenUpFiresAndClears(t *testing.T) {
 	t.Parallel()

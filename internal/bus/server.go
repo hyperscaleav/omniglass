@@ -84,10 +84,10 @@ type Config struct {
 
 // Server is the embedded NATS server plus the server-side control-plane handlers.
 type Server struct {
-	// judgeSeen is the failed rule judgment totals the last sweep tick reported (#3341).
-	judgeSeen struct {
+	// evaluateSeen is the failed rule evaluation totals the last sweep tick reported (#3341).
+	evaluateSeen struct {
 		sync.Mutex
-		judged, marked int64
+		evaluated, marked int64
 	}
 	wake            *wakeHub
 	ns              *server.Server
@@ -1070,7 +1070,7 @@ const busRoundTripWait = 5 * time.Second
 // backoff is not.
 const calcBacklogInfo = 1000
 
-// eventTicker is a store whose component event rules are judged by an event
+// eventTicker is a store whose component event rules are evaluated by an event
 // pass the server runs when a landing kicks it (storage.PG).
 type eventTicker interface {
 	EventKicks() <-chan struct{}

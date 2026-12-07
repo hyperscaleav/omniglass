@@ -29,14 +29,14 @@ import (
 // a type the writer ruling now refuses is skipped for a clear and an error
 // for a fire; the evaluator's transitions write no audit row (#3357); and
 // the locks are the batch's: the series' or system's evaluating locks taken
-// before it judged, then the alarm rows, then the health locks in recompute
+// before it evaluated, then the alarm rows, then the health locks in recompute
 // order (recomputeChain), the order a transition's own writes took them in.
 //
 // Where a transition could be correlated (a fire whose component has a
 // dependency edge, a system fire of a rule some other rule explains), the
 // batch writes it through the per-transition path, in order, so a root is
 // named before the notifications it suppresses, exactly as before.
-// A series judged more than once in a batch (a landing that carried several
+// A series evaluated more than once in a batch (a landing that carried several
 // samples) writes its transitions in rounds, one of each series a round.
 
 type transitionsKey struct{}

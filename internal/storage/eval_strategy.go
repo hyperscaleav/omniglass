@@ -162,7 +162,7 @@ var evaluators = []struct {
 	{"per-mark-serial", func(p *PG, _ EvaluatorOptions) Evaluator { return baselineEvaluator{p} }},
 	{"production", func(p *PG, o EvaluatorOptions) Evaluator {
 		// The bench drives the pipeline as the server does: a landing wakes
-		// the evaluator and the tick judges.
+		// the evaluator and the tick evaluates.
 		p.eventsDriven.Store(true)
 		return productionEvaluator{p, NewPipeline(p, PipelineOptions{BatchSize: o.BatchSize, Now: o.Now})}
 	}},
@@ -198,7 +198,7 @@ func (p *PG) EvaluatorWith(name string, o EvaluatorOptions) (Evaluator, error) {
 const baselineCalcBatch = 500
 
 // baselineEvaluator is the reference, today's evaluators unchanged: a
-// component event rule judges each sample in the batch's transaction (per
+// component event rule evaluates each sample in the batch's transaction (per
 // mark, serially), the calc tick drains the held pending marks one
 // transaction each (DrainCalcPending), and the sweep acts on the due event
 // rule streaks and evaluates the systems whose standard rules are due
@@ -208,11 +208,11 @@ type baselineEvaluator struct{ p *PG }
 func (b baselineEvaluator) Name() string { return "per-mark-serial" }
 
 func (b baselineEvaluator) Land(ctx context.Context, batch IngestBatch) (LandResult, error) {
-	return b.p.LandBatch(withIngestEvents(ctx, eventsJudged), batch)
+	return b.p.LandBatch(withIngestEvents(ctx, eventsEvaluated), batch)
 }
 
 func (b baselineEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
-	return b.p.DrainCalcPending(withIngestEvents(ctx, eventsJudged), baselineCalcBatch)
+	return b.p.DrainCalcPending(withIngestEvents(ctx, eventsEvaluated), baselineCalcBatch)
 }
 
 func (b baselineEvaluator) Sweep(ctx context.Context, now time.Time) error {

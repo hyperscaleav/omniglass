@@ -98,13 +98,13 @@ func TestSetReduceCoversOnlyPlainMetricRules(t *testing.T) {
 	}
 }
 
-func TestALandingJudgesAtIngestOnlyWhenAsked(t *testing.T) {
+func TestALandingEvaluatesAtIngestOnlyWhenAsked(t *testing.T) {
 	t.Parallel()
 	if got := ingestEventsOf(context.Background()); got != eventsDue {
-		t.Fatalf("a plain landing is %v, want its marks written and nothing judged", got)
+		t.Fatalf("a plain landing is %v, want its marks written and nothing evaluated", got)
 	}
-	if got := ingestEventsOf(withIngestEvents(context.Background(), eventsJudged)); got != eventsJudged {
-		t.Fatalf("the reference landing is %v, want judged at ingest", got)
+	if got := ingestEventsOf(withIngestEvents(context.Background(), eventsEvaluated)); got != eventsEvaluated {
+		t.Fatalf("the reference landing is %v, want evaluated at ingest", got)
 	}
 }
 

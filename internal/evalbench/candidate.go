@@ -20,7 +20,7 @@ import (
 // (now() in its statements, dbNow in Go), so on it the run's database reads
 // a simulated one: the time functions are shadowed, in this schema put ahead
 // of pg_catalog on the database's search path, by functions reading one row
-// the loop moves a second at a time, so every judgment, streak and sustain
+// the loop moves a second at a time, so every evaluation, streak and sustain
 // runs on simulated time whatever the pace. Column defaults resolved when
 // their table was made (a mark's now()) would still read the real clock, so
 // they are pointed at the simulated one too (simDefaults): a mark stamped by

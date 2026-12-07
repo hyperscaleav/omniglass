@@ -55,7 +55,7 @@ func TestPlatformHistoryReadsHealthy(t *testing.T) {
 		writerclass.CalcPendingDepth,
 		writerclass.OutboxQueuedDepth, writerclass.OutboxDueAge,
 		writerclass.RetentionBehind, writerclass.RetentionDeletedCount, writerclass.RetentionPassFailureCount,
-		writerclass.SweepFailureCount, writerclass.RuleJudgmentFailureCount, writerclass.RuleJudgmentMarkFailureCount,
+		writerclass.SweepFailureCount, writerclass.RuleEvaluationFailureCount, writerclass.RuleEvaluationMarkFailureCount,
 		writerclass.EvalWakePublishFailureCount, writerclass.EvalWakeOverCapCount,
 	} {
 		if top := historyMax(key); top != 0 {

@@ -308,7 +308,7 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		// pass over: the saving is shown by the marks the production candidate
 		// did not write, below, and the digests that still match.
 		if c.Name == "production" {
-			// Component event rules are judged on the tick, none in the landing.
+			// Component event rules are evaluated on the tick, none in the landing.
 			var atIngest, onTick int64
 			for _, k := range c.Costs {
 				if k.Kind != storage.EvalComponentEvent || k.Role != RoleEvaluation {
@@ -322,7 +322,7 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 				}
 			}
 			if atIngest != 0 || onTick == 0 {
-				t.Errorf("production judged %d component event evaluations at ingest and %d on the tick, want none at ingest", atIngest, onTick)
+				t.Errorf("production evaluated %d component event evaluations at ingest and %d on the tick, want none at ingest", atIngest, onTick)
 			}
 			// System event rules are evaluated on the tick, none by the sweep.
 			var sysOnSweep, sysOnTick int64

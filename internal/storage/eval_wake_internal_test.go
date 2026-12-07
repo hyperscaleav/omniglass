@@ -91,19 +91,19 @@ func TestEvalMovesReachTheirListeners(t *testing.T) {
 	}
 }
 
-// The owner skip passes over a series only at the value it was last judged
-// at, and only when that judgment settled it; a new epoch or a move forgets.
+// The owner skip passes over a series only at the value it was last evaluated
+// at, and only when that evaluation settled it; a new epoch or a move forgets.
 func TestOwnerPrintsSkipOnlySettledUnchangedSeries(t *testing.T) {
 	t.Parallel()
 	o := newOwnerPrints()
 	m := seriesMark{rules.LaneMetric, "c", "rtt", "", "s"}
 	o.at("e1")
 	if o.unchanged(m, "1") {
-		t.Fatal("a series never judged read as unchanged")
+		t.Fatal("a series never evaluated read as unchanged")
 	}
 	o.remember(m, "1", false)
 	if o.unchanged(m, "1") {
-		t.Fatal("a series whose judgment left a streak pending was skipped")
+		t.Fatal("a series whose evaluation left a streak pending was skipped")
 	}
 	o.remember(m, "1", true)
 	if !o.unchanged(m, "1") || o.unchanged(m, "2") {

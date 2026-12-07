@@ -10,12 +10,12 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// What the tick's batch of component event judgments reads once (#3355). A
-// judgment decided one series at a time asks the database for the owner's
+// What the tick's batch of component event evaluations reads once (#3355). A
+// evaluation decided one series at a time asks the database for the owner's
 // facts and bindings, the series' lock, its firing and its streak, each in a
-// statement of its own: the work a landing held already when it judged at
-// ingest. The tick has the batch's series in hand before it judges, so it asks
-// for each in one statement, and each judgment answers from what was read:
+// statement of its own: the work a landing held already when it evaluated at
+// ingest. The tick has the batch's series in hand before it evaluates, so it asks
+// for each in one statement, and each evaluation answers from what was read:
 //
 //   - the newest samples (newestOf, one statement a lane),
 //   - the owners' facts and bindings (prefetchOwners),
@@ -23,10 +23,10 @@ import (
 //   - the firings in force and the pending streaks of every series the rules
 //     bound to its owner reach (readStates).
 //
-// The rules the batch judges by are read once as before (newRuleEvaluator).
+// The rules the batch evaluates by are read once as before (newRuleEvaluator).
 
 // prefetchOwners reads the facts of every component in comps in one
-// statement, so a judgment's ownerFacts finds them held.
+// statement, so an evaluation's ownerFacts finds them held.
 func (e *ruleEvaluator) prefetchOwners(ctx context.Context, tx pgx.Tx, comps []string) error {
 	var want []string
 	for _, c := range comps {
@@ -97,11 +97,11 @@ func compareStrings(a, b string) int {
 	return 0
 }
 
-// prepare reads, for the marks a batch judges, everything a judgment would
+// prepare reads, for the marks a batch evaluates, everything an evaluation would
 // ask the database for per series: the owners' facts, then the series locks
 // (in key order, the order every sweep and every batch takes them), then the
 // firings and streaks, which the locks make a consistent read. It sets what it
-// read on writes, which the batch's judgments answer from.
+// read on writes, which the batch's evaluations answer from.
 func (e *ruleEvaluator) prepare(ctx context.Context, tx pgx.Tx, marks []seriesMark, w *streakWrites) error {
 	comps := make([]string, 0, len(marks))
 	for _, m := range marks {

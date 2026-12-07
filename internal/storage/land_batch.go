@@ -565,7 +565,7 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 }
 
 // lockGroups takes the live groups' calc marks and property transition locks
-// before any lane writes, and, for the bench's reference landing that judges
+// before any lane writes, and, for the bench's reference landing that evaluates
 // at ingest, the event rule rows reading any of their sample keys FOR SHARE
 // (newRuleEvaluator's lock; a landing that leaves its rules to the pipeline
 // takes none, #3309), then every sample
@@ -641,9 +641,9 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 	if len(keys) == 0 {
 		return nil
 	}
-	// A landing judges no event rule and so takes no rule row (#3309): only
-	// the reference that judges at ingest locks them, once, for every lane.
-	if ingestEventsOf(ctx) == eventsJudged {
+	// A landing evaluates no event rule and so takes no rule row (#3309): only
+	// the reference that evaluates at ingest locks them, once, for every lane.
+	if ingestEventsOf(ctx) == eventsEvaluated {
 		sorted := slices.Sorted(maps.Keys(keys))
 		byKey, err := loadEventRules(ctx, tx, sorted)
 		if err != nil {

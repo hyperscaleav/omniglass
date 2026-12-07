@@ -2,9 +2,9 @@
 
 -- The durable due mark of a component event rule (#3309, #3249): a landing
 -- writes one per series a rule reads, in the landing's own transaction, and
--- the evaluation pipeline on the series' holder judges the series and spends
+-- the evaluation pipeline on the series' holder evaluates the series and spends
 -- the mark. The mark keeps the newest sample time landed (ts), so a landing
--- that arrives while a judgment is in flight leaves its mark for the next
+-- that arrives while an evaluation is in flight leaves its mark for the next
 -- drain, and the time it was last marked (marked_at), which the backstop
 -- reads to find a mark whose wake-up was lost. eval_key is the key of the
 -- component's, as the application's evalKeySQL says (its

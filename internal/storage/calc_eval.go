@@ -416,9 +416,9 @@ func (p *PG) drainCalcHeld(ctx context.Context, limit int, held func() heldKeys,
 	if d.Served, d.Deferred, err = serve(ctx, holding, limit); err != nil {
 		return d, err
 	}
-	// The outputs the pass wrote are judged by the event rules like any
+	// The outputs the pass wrote are evaluated by the event rules like any
 	// other sample, off the drain's transactions: a gateway nobody drives
-	// judges them here, the server's tick on the kick the outputs' wakes sent.
+	// evaluates them here, the server's tick on the kick the outputs' wakes sent.
 	if d.Served > 0 && ingestEventsOf(ctx) == eventsDue {
 		p.settleEvents(ctx)
 	}

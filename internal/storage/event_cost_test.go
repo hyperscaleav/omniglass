@@ -39,7 +39,7 @@ func (e *evalStatements) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx
 
 func (e *evalStatements) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
-// The tick judges a component event rule in no more statements than the
+// The tick evaluates a component event rule in no more statements than the
 // ingest transaction did (#3355): the batch reads its newest samples, owners,
 // firings and streaks once, so a series costs the share of a few statements and
 // not a few of its own.
@@ -93,7 +93,7 @@ func TestEventStatementsPerEvaluationOnTheTickAreAtMostIngests(t *testing.T) {
 	for _, c := range []struct {
 		what  string
 		value float64
-		// alarms is what each component holds once judged: the transition
+		// alarms is what each component holds once evaluated: the transition
 		// raises one, a steady reading holds none.
 		alarms int
 		// atMost is the tick's cost as a share of ingest's: a transition

@@ -14,16 +14,16 @@ import (
 
 // Component event rules off the ingest transaction (#3309, #3249). A landing
 // that carries a sample a component event rule reads writes that series' due
-// mark (component_event_due) in its own transaction and judges nothing: it
+// mark (component_event_due) in its own transaction and evaluates nothing: it
 // takes no rule row, raises no alarm and takes no health lock. Once the
 // transaction commits it hands the samples themselves to the holder's evaluator
-// through a Waker, the wake-up. The pipeline (Pipeline.EventTick) judges what
+// through a Waker, the wake-up. The pipeline (Pipeline.EventTick) evaluates what
 // the wakes carried, and a backstop reads the marks whose wake never arrived,
 // so correctness rests on the durable marks and never on the wake.
 //
 // A landing that reaches the series without a sampleWrite (a calc rule's
 // output, written by the drain's transaction) marks and wakes the same way,
-// once its transaction commits, so a calc output is judged like any other
+// once its transaction commits, so a calc output is evaluated like any other
 // sample and not inline in the drain.
 
 // Wake is one series' newest sample a landing committed, carried to the
@@ -38,7 +38,7 @@ type Wake struct {
 	// Zero when it could not be resolved: the due mark carries that wake.
 	EvalKey EvalKey
 	// Prior is the samples of the series before this one that the same
-	// landing carried, oldest first: the evaluator judges them in order.
+	// landing carried, oldest first: the evaluator evaluates them in order.
 	Prior []WakeSample
 }
 
@@ -76,7 +76,7 @@ func (p *PG) SetWaker(w Waker) {
 }
 
 // ReceiveWakes files wakes a holder received in its pipeline's inbox and asks
-// the event tick to run. The evaluator drops, when it judges, what this node
+// the event tick to run. The evaluator drops, when it evaluates, what this node
 // does not hold, leaving the mark for the node that does.
 func (p *PG) ReceiveWakes(wakes []Wake) {
 	e := p.eventPipeline().e
@@ -96,7 +96,7 @@ func (w Wake) series() (seriesMark, newestSample) {
 }
 
 // inProcessWaker files a wake in the gateway's own pipeline. It files every
-// wake: the evaluator drops, when it judges, what this replica no longer holds,
+// wake: the evaluator drops, when it evaluates, what this replica no longer holds,
 // leaving the mark for the replica that does.
 type inProcessWaker struct{ p *PG }
 
@@ -113,7 +113,7 @@ func (p *PG) kickEvents() {
 // EventKicks is the channel the pipeline's event pass is kicked on: a landing
 // that woke an evaluator sends on it, and the caller runs EventTick. Asking for
 // it says the caller drives the evaluation, which is the server's; a gateway
-// nobody drives (a library user, a test) judges its wakes itself, on the
+// nobody drives (a library user, a test) evaluates its wakes itself, on the
 // landing's goroutine, once the landing commits.
 func (p *PG) EventKicks() <-chan struct{} {
 	p.eventsDriven.Store(true)
@@ -126,13 +126,13 @@ func (p *PG) EventTick(ctx context.Context) error {
 	return p.eventPipeline().EventTick(ctx)
 }
 
-// settleEvents judges, on the caller's goroutine, what a gateway nobody drives
+// settleEvents evaluates, on the caller's goroutine, what a gateway nobody drives
 // was woken for.
 func (p *PG) settleEvents(ctx context.Context) {
 	if p.eventsDriven.Load() {
 		return
 	}
-	// The landing's own commit hooks and collector are done with: a judgment
+	// The landing's own commit hooks and collector are done with: an evaluation
 	// on this context would hang its after-commit work on a finished attempt.
 	ctx = context.WithValue(context.WithValue(ctx, commitHooksKey{}, nil), dueCollectorKey{}, nil)
 	if err := p.eventPipeline().EventTick(ctx); err != nil && ctx.Err() == nil {
@@ -184,7 +184,7 @@ func noteDue(ctx context.Context, lane rules.Lane, ownerKind, ownerID, key, inst
 	}
 	m := seriesMark{lane, ownerID, key, instance, source}
 	// Every sample is kept, in timestamp order: a series a batch carries twice
-	// is judged by each, as an ingest judged them.
+	// is evaluated by each, as an ingest evaluated them.
 	n := newestSample{ts: ts, value: value}
 	if have, ok := c.series[m]; ok {
 		n = mergeSamples(have, n)
@@ -212,8 +212,8 @@ func (p *PG) collectDue(ctx context.Context, tx pgx.Tx) (context.Context, func()
 // reads, in tx, and, once tx commits, wakes their evaluator. A series whose
 // value did not change is marked only when a rule on it needs the sample
 // (writeDueMarksOnChange, #3358). The rules are
-// read without a lock: a landing judges nothing, so a rule written beside it
-// owes it no order, and a rule created after this read judges the series' newest
+// read without a lock: a landing evaluates nothing, so a rule written beside it
+// owes it no order, and a rule created after this read evaluates the series' newest
 // sample on its own reconcile.
 func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 	if len(c.series) == 0 {
@@ -261,7 +261,7 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 }
 
 // afterCommit runs fn once tx commits: with the sample write's commit hooks
-// when ctx belongs to one (and, when settle is set, then judges what a gateway
+// when ctx belongs to one (and, when settle is set, then evaluates what a gateway
 // nobody drives was woken for), else when the connection's transaction ends.
 func (p *PG) afterCommit(ctx context.Context, tx pgx.Tx, fn func(), settle bool) {
 	if h, ok := ctx.Value(commitHooksKey{}).(*commitHooks); ok {
@@ -338,15 +338,15 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 }
 
 // dueMarkOnChangeSQL is dueMarkInsertSQL for a landing's marks, writing one
-// only when the series needs judging again (#3358): $7 forces a series whose
+// only when the series needs evaluating again (#3358): $7 forces a series whose
 // value cannot be compared (a property's, a text, one the batch carried at
 // two values, a key a rule reads a window, an age or a variable of), $8 is the
 // value the batch carried and $9 the time of its first sample. A series with
 // no earlier stored sample, one whose earlier sample's value differs, one a
 // rule on it holds a streak on, and one a rule or binding was written after
-// its earlier sample landed (so no judgment of it stood under the rules as
-// they are) is marked; the rest is unchanged, and judging it again would find
-// what the last judgment did. It returns the marks it wrote.
+// its earlier sample landed (so no evaluation of it stood under the rules as
+// they are) is marked; the rest is unchanged, and evaluating it again would find
+// what the last evaluation did. It returns the marks it wrote.
 func dueMarkOnChangeSQL(days string) string {
 	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
 		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
@@ -369,7 +369,7 @@ func dueMarkOnChangeSQL(days string) string {
 }
 
 // writeDueMarksOnChange upserts a due mark for each wake whose series needs
-// judging again (dueMarkOnChangeSQL), and returns those wakes. safe is the
+// evaluating again (dueMarkOnChangeSQL), and returns those wakes. safe is the
 // keys a rule reads, with whether an unchanged sample of the key moves
 // nothing (eventKeysRead).
 func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe map[string]bool) ([]wake, error) {
