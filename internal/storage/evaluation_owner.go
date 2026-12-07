@@ -139,9 +139,26 @@ func (p *PG) ownsOwner(ctx context.Context, q querier, kind, id string) (bool, e
 }
 
 // heldKeys is what this process holds, as a claim in SQL filters on it.
+// keep, when set (an owner-map candidate on a replica holding some keys,
+// #3340), filters owners in Go instead: where is then empty, and a reader
+// of the rows asks keep of each owner.
 type heldKeys struct {
 	all  bool
 	keys []string
+	keep func(kind, id string) bool
+}
+
+// kept is whether the owner of kind and id passes the Go filter (every owner
+// does when there is none).
+func (h heldKeys) kept(kind, id string) bool {
+	return h.keep == nil || h.keep(kind, id)
+}
+
+// inSQL is h with the filter in SQL, for a path that claims with a lock and
+// cannot pass over a row it has taken.
+func (h heldKeys) inSQL() heldKeys {
+	h.keep = nil
+	return h
 }
 
 // heldNow is the keys the process's owner holds now.
@@ -159,7 +176,7 @@ func (p *PG) heldNow() heldKeys {
 // Holding every key, it is empty: the claim is the statement it was before
 // ownership was partitioned.
 func (h heldKeys) where(keySQL string, n int) (string, []any) {
-	if h.all {
+	if h.all || h.keep != nil {
 		return "", nil
 	}
 	return fmt.Sprintf(" and %s = any($%d::text[])", keySQL, n), []any{h.keys}

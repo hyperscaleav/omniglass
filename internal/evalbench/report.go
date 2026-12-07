@@ -62,6 +62,7 @@ type Settings struct {
 	Replicas        int          `json:"replicas"`
 	Workers         int          `json:"workers"`
 	EvalBatch       int          `json:"eval_batch"`
+	DropWakes       float64      `json:"drop_wakes_percent"`
 	Connection      string       `json:"connection"`
 	Candidates      []string     `json:"candidates"`
 	DrainLimitS     int          `json:"drain_limit_s"`
@@ -115,6 +116,10 @@ type Candidate struct {
 	// PerReplica are each replica's own figures on a run of more than one;
 	// the candidate's figures are the replicas' combined.
 	PerReplica []ReplicaFigures `json:"per_replica,omitempty"`
+	// Own is the candidate's own figures beyond its costs (the owner map,
+	// the wake-ups, the watermark), its replicas' combined; nil when it has
+	// none.
+	Own *OwnFigures `json:"own,omitempty"`
 	// MatchesFirst is whether the digest equals the first candidate's;
 	// nil on the first.
 	MatchesFirst *bool `json:"matches_first,omitempty"`
@@ -193,4 +198,15 @@ type ReplicaFigures struct {
 	HeldKeys int         `json:"held_keys"`
 	Costs    []KindCost  `json:"costs"`
 	Phases   []PhaseCost `json:"phases"`
+}
+
+// OwnFigures are a candidate's own figures (storage.EvaluatorStats), its
+// replicas' combined: the owner map's are the first replica's (every replica
+// builds the whole map), the wake counts are summed. DurableWritesPerLanding
+// is the due mark rows the landings wrote, per landing: the durable writes a
+// candidate adds to the hot path.
+type OwnFigures struct {
+	OwnerMap                *storage.OwnerMapStats `json:"owner_map,omitempty"`
+	Wakes                   *storage.WakeStats     `json:"wakes,omitempty"`
+	DurableWritesPerLanding float64                `json:"durable_writes_per_landing"`
 }

@@ -45,7 +45,7 @@ func TestEachOnRunsEveryItemOnce(t *testing.T) {
 // inputs, and is forgotten by an evaluation that took none.
 func TestFingerprintsAreRememberedAndForgotten(t *testing.T) {
 	t.Parallel()
-	e := newBatchEvaluator(&PG{}, "set-batch-skip", EvaluatorOptions{}.withDefaults(), true, false)
+	e := newBatchEvaluator(&PG{}, "set-batch-skip", EvaluatorOptions{}.withDefaults(), batchMode{skip: true})
 	if e.unchanged("calc", "r", "o", "a") {
 		t.Fatal("an owner never evaluated read as unchanged")
 	}

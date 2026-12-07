@@ -387,6 +387,7 @@ func (p *PG) variableWritten(ctx context.Context, tx pgx.Tx, w variableWrite) er
 	if err != nil || len(readers) == 0 {
 		return err
 	}
+	p.evalMoved(tx, evalMove{variables: true})
 	if !w.deleted && !slices.Contains(numberValueTypes, w.valueType) {
 		return &VariableInUseError{Name: w.name, Readers: readers, Why: fmt.Sprintf("as a number, it holds no %s value", w.valueType)}
 	}
@@ -725,6 +726,7 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	p.evalMoved(tx, evalMove{comps: movedComps, systems: movedSystems})
 	// The event rule rows first (FOR UPDATE, in reprimeReaders), then the
 	// systems' due marks and the calc marks, then the primes' series and
 	// health locks: variableWritten's order, and a sample batch's (the rule

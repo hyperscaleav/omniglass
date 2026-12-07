@@ -274,6 +274,13 @@ func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
 // DrainCalcPending serves one mark a transaction, in order; an evaluation
 // strategy (#3340) serves its own way.
 func (p *PG) drainCalcWith(ctx context.Context, limit int, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
+	return p.drainCalcOwned(ctx, limit, p.heldNow, serve)
+}
+
+// drainCalcOwned is drainCalcWith with the pass's owned keys given: an
+// owner-map candidate's filter in Go (#3340). The depth it reports with a Go
+// filter is the whole queue's, which only SQL could split by owner.
+func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
 	// The folds' marks move first, so the pass keeps the hour that just
 	// closed (#3103). A drain that times out on a long insert is not the
 	// pass's failure: the hour stays unkept, read whole, until a later tick
@@ -289,7 +296,7 @@ func (p *PG) drainCalcWith(ctx context.Context, limit int, serve func(context.Co
 	defer func() { d.Folds = stats.cost() }()
 	// The owner keys this replica holds, read once for the pass (#3311): the
 	// pass marks, claims and computes only theirs.
-	owned := p.heldNow()
+	owned := held()
 	if err := p.markCalcWindowsDue(ctx, owned, limit); err != nil {
 		return d, err
 	}
@@ -376,7 +383,9 @@ func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys,
 			rows.Close()
 			return fmt.Errorf("storage: find due calc windows: %w", err)
 		}
-		found = append(found, x)
+		if owned.kept(t.kind, x.owner.id) {
+			found = append(found, x)
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {

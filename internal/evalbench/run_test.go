@@ -148,22 +148,24 @@ func TestWallClockRunsMatch(t *testing.T) {
 	}
 }
 
-// TestTwoReplicasSplitTheKeysAndMatch runs candidates 1 and 3 as two
-// replicas holding disjoint owner keys, on the wall clock: each replica
-// holds some keys and evaluates on its own, and the two candidates' digests
-// still match.
+// TestTwoReplicasSplitTheKeysAndMatch runs candidates 1, 3, the owner map
+// and the wake candidate (losing a third of its wakes) as two replicas
+// holding disjoint owner keys, on the wall clock: each replica holds some
+// keys and evaluates on its own, the wakes reach both, and every
+// candidate's digest still matches candidate 1's.
 func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	// Serial: a wall-clock run, paced to the second.
 	if testing.Short() {
 		t.Skip("starts a Postgres container and runs on the wall clock")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	cfg := DefaultConfig()
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.Replicas = 20, 20, 30, 2
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
-	cfg.Candidates = []string{storage.EvaluatorNames()[0], "set-batch"}
+	cfg.DropWakes = 30
+	cfg.Candidates = []string{storage.EvaluatorNames()[0], "set-batch", "owner-map", "wake-carried"}
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
 	rep, err := Run(ctx, cfg)
 	if err != nil {
@@ -185,8 +187,14 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 			}
 		}
 	}
-	if got := rep.Candidates[1].DigestCheck; got.Result != DigestMatch {
-		t.Fatalf("set-batch on two replicas: digest check %+v, candidate 1's digest %s", got, rep.Candidates[0].Digest.SHA256)
+	for _, c := range rep.Candidates[1:] {
+		if got := c.DigestCheck; got.Result != DigestMatch {
+			t.Errorf("%s on two replicas: digest check %+v, digest %s %v; candidate 1's %s %v", c.Name, got, c.Digest.SHA256, c.Digest.Rows,
+				rep.Candidates[0].Digest.SHA256, rep.Candidates[0].Digest.Rows)
+		}
+	}
+	if w := rep.Candidates[3].Own; w == nil || w.Wakes == nil || w.Wakes.Carried == 0 || w.Wakes.Dropped == 0 {
+		t.Fatalf("wake-carried on two replicas: own figures %+v, want wakes carried and dropped", w)
 	}
 }
 
@@ -205,7 +213,7 @@ func (l testLog) Write(p []byte) (int, error) {
 // makes the outcomes the stream sets independent of when each candidate
 // evaluates.
 func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
-	// Serial: one container running five candidates in turn.
+	// Serial: one container running every candidate in turn.
 	if testing.Short() {
 		t.Skip("starts a Postgres container")
 	}
@@ -217,6 +225,9 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.Workers, cfg.EvalBatch = 4, 7
+	// A third of the wakes lost: the wake candidate's fallback to its
+	// durable marks must leave the same outcomes.
+	cfg.DropWakes = 30
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
 	rep, err := Run(ctx, cfg)
 	if err != nil {
@@ -232,13 +243,29 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 				t.Errorf("%s: %d %s outcomes never came", c.Name, o.Unresolved, o.Kind)
 			}
 		}
-		if c.Name == "set-batch-skip" {
-			var skips int64
-			for _, k := range c.Costs {
-				skips += k.Skips
+		var skips, eventSkips int64
+		for _, k := range c.Costs {
+			skips += k.Skips
+			if k.Kind == storage.EvalComponentEvent {
+				eventSkips += k.Skips
 			}
-			if skips == 0 {
-				t.Errorf("set-batch-skip skipped nothing over a stream of unchanged readings")
+		}
+		if c.Name == "set-batch-skip" && skips == 0 {
+			t.Errorf("set-batch-skip skipped nothing over a stream of unchanged readings")
+		}
+		if c.Name == "wake-carried" && eventSkips == 0 {
+			t.Errorf("wake-carried's owner skip passed over no component event sample")
+		}
+		switch c.Name {
+		case "owner-map", "wake-carried":
+			if c.Own == nil || c.Own.OwnerMap == nil || c.Own.OwnerMap.Entries == 0 || c.Own.OwnerMap.BytesPerEntry <= 0 {
+				t.Errorf("%s: own figures %+v, want an owner map with entries and their heap", c.Name, c.Own)
+			}
+		}
+		if c.Name == "wake-carried" {
+			w := c.Own.Wakes
+			if w == nil || w.Carried == 0 || w.Dropped == 0 || w.Fallbacks == 0 || w.DueMarkRows == 0 || c.Own.DurableWritesPerLanding <= 0 {
+				t.Errorf("wake-carried: wakes %+v, %.2f durable writes a landing; want wakes carried, dropped and fallen back on, and marks written", w, c.Own.DurableWritesPerLanding)
 			}
 		}
 		if c.Name != first.Name && c.DigestCheck.Result != DigestMatch {

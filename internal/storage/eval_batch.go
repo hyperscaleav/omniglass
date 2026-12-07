@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -69,23 +70,88 @@ type seriesMark struct {
 	component, key, instance, source string
 }
 
+// batchMode is what a set-based candidate adds to set-batch: the
+// fingerprint skip (4), synchronous_commit off (5), the owner map (6), durable
+// due marks per series at landing (the due-marks candidate, and the wake
+// candidate's fallback), carried wakes with the owner skip (7 and 8), the
+// watermark (9).
+type batchMode struct {
+	skip, async, ownerMap, durable, carry, watermark bool
+}
+
 type batchEvaluator struct {
-	p     *PG
-	name  string
-	opts  EvaluatorOptions
-	skip  bool
-	async bool
+	p    *PG
+	name string
+	opts EvaluatorOptions
+	mode batchMode
+	skip bool
 
 	mu     sync.Mutex
 	marks  map[seriesMark]bool
 	judged map[seriesMark]time.Time // each series' newest sample judged
 	keys   map[string]bool          // the sample keys an enabled rule reads
 	prints map[string]string        // owner fingerprints, by kind|rule|owner
+
+	owners  *ownerMap                   // candidate 6 on
+	bus     *WakeBus                    // the wake candidate's
+	inbox   map[seriesMark]newestSample // wakes received, for the next tick
+	oprint  *ownerPrints                // the owner skip's memory
+	dueMu   sync.Mutex
+	dueMade bool
+	wakeCounters
 }
 
-func newBatchEvaluator(p *PG, name string, o EvaluatorOptions, skip, async bool) *batchEvaluator {
-	return &batchEvaluator{p: p, name: name, opts: o, skip: skip, async: async,
+func newBatchEvaluator(p *PG, name string, o EvaluatorOptions, mode batchMode) *batchEvaluator {
+	e := &batchEvaluator{p: p, name: name, opts: o, mode: mode, skip: mode.skip,
 		marks: map[seriesMark]bool{}, judged: map[seriesMark]time.Time{}, prints: map[string]string{}}
+	if mode.ownerMap {
+		e.owners = newOwnerMap()
+	}
+	if mode.carry {
+		e.inbox, e.oprint = map[seriesMark]newestSample{}, newOwnerPrints()
+		e.bus = o.Wakes
+		if e.bus == nil {
+			e.bus = NewWakeBus(o.DropWakes, 1)
+		}
+		e.bus.join(e)
+	}
+	if e.owners != nil || e.oprint != nil {
+		p.watchEvalMoves(func(mv evalMove) {
+			if e.owners != nil {
+				e.owners.moved(mv)
+			}
+			if e.oprint != nil {
+				e.oprint.moved(mv)
+			}
+		})
+	}
+	return e
+}
+
+// Start builds the owner map and makes the due mark table, on the
+// candidates that have them.
+func (e *batchEvaluator) Start(ctx context.Context) error {
+	if e.owners != nil {
+		if err := e.owners.build(ctx, e.p.pool); err != nil {
+			return err
+		}
+	}
+	if e.mode.durable {
+		return e.ensureDue(ctx)
+	}
+	return nil
+}
+
+// Stats is the owner map's and the wakes' figures.
+func (e *batchEvaluator) Stats() EvaluatorStats {
+	var s EvaluatorStats
+	if e.owners != nil {
+		s.OwnerMap = e.owners.report()
+	}
+	if e.mode.durable {
+		s.Wakes = e.wakeCounters.report()
+	}
+	return s
 }
 
 func (e *batchEvaluator) Name() string { return e.name }
@@ -93,6 +159,9 @@ func (e *batchEvaluator) Name() string { return e.name }
 // Land lands the batch with no rule judging it, and marks each series an
 // enabled component event rule reads for the tick.
 func (e *batchEvaluator) Land(ctx context.Context, b IngestBatch) (LandResult, error) {
+	if e.mode.durable {
+		return e.landDurable(ctx, b)
+	}
 	keys, err := e.ruleKeys(ctx, false)
 	if err != nil {
 		return LandResult{}, err
@@ -146,18 +215,39 @@ func (e *batchEvaluator) ruleKeys(ctx context.Context, fresh bool) (map[string]b
 
 // CalcTick judges the marked series, then drains the calc marks in batches.
 func (e *batchEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
-	if _, err := e.ruleKeys(ctx, true); err != nil {
+	var view ruleView
+	var err error
+	if e.mode.carry {
+		view, err = e.loadRuleView(ctx)
+	} else {
+		_, err = e.ruleKeys(ctx, true)
+	}
+	if err != nil {
 		return CalcDrain{}, err
 	}
-	if err := e.judgeMarked(ctx); err != nil {
+	switch {
+	case e.mode.durable:
+		err = e.judgeDurable(ctx, view)
+	default:
+		err = e.judgeMarked(ctx)
+	}
+	if err != nil {
 		return CalcDrain{}, err
 	}
-	return e.p.drainCalcWith(ctx, baselineCalcBatch, e.serveBatches)
+	return e.p.drainCalcOwned(ctx, baselineCalcBatch, func() heldKeys { return e.ownedKeys(ctx) }, e.serveBatches)
 }
 
 // Sweep acts on the due streaks and evaluates the due systems in batches.
+// With the owner map on a replica holding some keys, it acts only on the
+// streaks of components it owns, filtered in Go.
 func (e *batchEvaluator) Sweep(ctx context.Context, now time.Time) error {
-	return e.p.sweepEventRulesWith(ctx, now, e.sweepStreaks, e.evaluateSystems)
+	streaks := e.sweepStreaks
+	if owned := e.ownedKeys(ctx); owned.keep != nil {
+		streaks = func(ctx context.Context, dues []dueStreak) {
+			e.sweepStreaks(ctx, slices.DeleteFunc(dues, func(d dueStreak) bool { return !owned.kept(rules.OwnerComponent, d.component) }))
+		}
+	}
+	return e.p.sweepEventRulesWith(ctx, now, streaks, e.evaluateSystems)
 }
 
 // begin opens a batch's transaction, with synchronous_commit off on the
@@ -167,7 +257,7 @@ func (e *batchEvaluator) begin(ctx context.Context, opts pgx.TxOptions) (pgx.Tx,
 	if err != nil {
 		return nil, err
 	}
-	if e.async {
+	if e.mode.async {
 		if _, err := tx.Exec(ctx, `set local synchronous_commit = off`); err != nil {
 			_ = tx.Rollback(ctx)
 			return nil, err
@@ -209,8 +299,14 @@ func (e *batchEvaluator) judgeMarked(ctx context.Context) error {
 		a, b := marks[i], marks[j]
 		return a.component+a.key+a.instance+a.source+string(a.lane) < b.component+b.key+b.instance+b.source+string(b.lane)
 	})
+	return e.judgeAll(ctx, marks, judgeOpts{})
+}
+
+// judgeAll judges marks a batch a transaction (judgeBatch); a batch that
+// fails is judged again one series a transaction, its marks left unspent.
+func (e *batchEvaluator) judgeAll(ctx context.Context, marks []seriesMark, o judgeOpts) error {
 	for _, batch := range chunks(marks, e.opts.BatchSize) {
-		if err := e.judgeBatch(ctx, batch); err != nil {
+		if err := e.judgeBatch(ctx, batch, o); err != nil {
 			if ctx.Err() != nil {
 				return err
 			}
@@ -322,8 +418,18 @@ func markKeys(marks []seriesMark) []string {
 	return slices.Compact(keys)
 }
 
+// judgeOpts are what a batch's judgment is given beyond its marks: the
+// newest samples it need not read (carried: a wake's or a watermark scan's),
+// the durable marks it spends in its transaction, and whether it records
+// what each series was judged at for the owner skip.
+type judgeOpts struct {
+	carried map[seriesMark]newestSample
+	spend   map[seriesMark]time.Time
+	prints  bool
+}
+
 // judgeBatch judges a batch of marked series in one transaction.
-func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark) error {
+func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o judgeOpts) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
 	tx, err := e.begin(ctx, pgx.TxOptions{})
@@ -331,44 +437,78 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark) err
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	newest, err := e.newestOf(ctx, tx, marks)
-	if err != nil {
-		return err
-	}
-	todo := e.due(marks, newest)
-	if len(todo) == 0 {
-		return tx.Commit(ctx)
-	}
-	ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
-	if err != nil || ev == nil {
-		if err == nil {
-			err = tx.Commit(ctx)
+	newest := map[seriesMark]newestSample{}
+	var read []seriesMark
+	for _, m := range marks {
+		if s, ok := o.carried[m]; ok {
+			newest[m] = s
+		} else {
+			read = append(read, m)
 		}
-		return err
 	}
-	writes := &streakWrites{}
-	ctx = context.WithValue(ctx, streakWritesKey{}, writes)
-	for _, m := range todo {
-		n := newest[m]
-		judged, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
+	if len(read) > 0 {
+		got, err := e.newestOf(ctx, tx, read)
 		if err != nil {
 			return err
 		}
-		for _, id := range judged {
-			ev.judged[id] = true
+		maps.Copy(newest, got)
+	}
+	todo := e.due(marks, newest)
+	settled := map[seriesMark]bool{}
+	if len(todo) > 0 {
+		ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
+		if err != nil {
+			return err
+		}
+		if ev != nil {
+			writes := &streakWrites{}
+			jctx := context.WithValue(ctx, streakWritesKey{}, writes)
+			for _, m := range todo {
+				n := newest[m]
+				mctx := jctx
+				steps, pending := 0, false
+				if o.prints {
+					mctx = context.WithValue(jctx, stepRecorderKey{}, func(next rules.Streak) {
+						steps++
+						pending = pending || next.Pending != rules.Hold
+					})
+				}
+				judged, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
+				if err != nil {
+					return err
+				}
+				for _, id := range judged {
+					ev.judged[id] = true
+				}
+				settled[m] = steps > 0 && !pending
+			}
+			if err := writes.flush(jctx, tx); err != nil {
+				return err
+			}
+			if err := ev.stampJudged(jctx, tx); err != nil {
+				return err
+			}
 		}
 	}
-	if err := writes.flush(ctx, tx); err != nil {
-		return err
-	}
-	if err := ev.stampJudged(ctx, tx); err != nil {
-		return err
+	if len(o.spend) > 0 {
+		spend := map[seriesMark]time.Time{}
+		for _, m := range marks {
+			if ts, ok := o.spend[m]; ok {
+				spend[m] = ts
+			}
+		}
+		if err := spendDue(ctx, tx, spend); err != nil {
+			return err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	for _, m := range todo {
 		e.noteJudged(m, newest[m].ts)
+		if o.prints && e.oprint != nil {
+			e.oprint.remember(m, sampleText(newest[m].value), settled[m])
+		}
 	}
 	return nil
 }
@@ -608,24 +748,16 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, owned h
 	if held == nil {
 		held = []string{} // an empty array: a nil one is NULL, which passes over every mark
 	}
-	mine, args := owned.where(calcOwnerKeySQL(t, t.pending), 3)
-	rows, err := tx.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.pending+`
-		where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mine+`
-		order by marked_at, rule_id for update skip locked limit $2`, append([]any{held, n}, args...)...)
-	if err != nil {
-		return 0, 0, nil, fmt.Errorf("storage: claim calc marks: %w", err)
-	}
 	var claims []calcClaim
-	for rows.Next() {
-		var c calcClaim
-		if err := rows.Scan(&c.rule, &c.owner); err != nil {
-			rows.Close()
-			return 0, 0, nil, err
-		}
-		claims = append(claims, c)
+	if owned.keep != nil {
+		claims, err = claimOwnedMarks(ctx, tx, t, owned, held, n)
+	} else {
+		mine, args := owned.where(calcOwnerKeySQL(t, t.pending), 3)
+		claims, err = scanClaims(tx.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.pending+`
+			where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mine+`
+			order by marked_at, rule_id for update skip locked limit $2`, append([]any{held, n}, args...)...))
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	if err != nil {
 		return 0, 0, nil, err
 	}
 	if len(claims) == 0 {
@@ -690,13 +822,77 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, owned h
 	return len(spentRules), len(failed), heldNow, nil
 }
 
-// fallback serves a failed batch's claims by today's per-mark path.
+// scanClaims reads a claim's rows.
+func scanClaims(rows pgx.Rows, err error) ([]calcClaim, error) {
+	if err != nil {
+		return nil, fmt.Errorf("storage: claim calc marks: %w", err)
+	}
+	defer rows.Close()
+	var claims []calcClaim
+	for rows.Next() {
+		var c calcClaim
+		if err := rows.Scan(&c.rule, &c.owner); err != nil {
+			return nil, err
+		}
+		claims = append(claims, c)
+	}
+	return claims, rows.Err()
+}
+
+// ownedWindow is how many due marks, per mark a batch takes, an owner-map
+// claim reads unlocked to find its own among: another replica's marks ahead
+// of this one's in the queue fill the rest.
+const ownedWindow = 8
+
+// claimOwnedMarks is the owner-map claim (#3340, candidate 6): the oldest
+// due marks read unlocked, with no owner in SQL, filtered by owner in Go
+// (pickOwned), and the first n of this replica's locked by their keys (SKIP
+// LOCKED, so a mark this replica's other pass holds is passed over). Two
+// statements where the SQL claim is one, neither with a correlated owner
+// lookup per row. Another replica's marks ahead of this one's by more than
+// the window delay this one's to a later pass.
+func claimOwnedMarks(ctx context.Context, tx pgx.Tx, t calcTier, owned heldKeys, held []string, n int) ([]calcClaim, error) {
+	window, err := scanClaims(tx.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.pending+`
+		where marked_at <= now() and not (rule_id = any($1::uuid[]))
+		order by marked_at, rule_id limit $2`, held, n*ownedWindow))
+	if err != nil {
+		return nil, err
+	}
+	mine := pickOwned(window, func(c calcClaim) bool { return owned.kept(t.kind, c.owner) }, n)
+	if len(mine) == 0 {
+		return nil, nil
+	}
+	rules, owners := make([]string, len(mine)), make([]string, len(mine))
+	for i, c := range mine {
+		rules[i], owners[i] = c.rule, c.owner
+	}
+	return scanClaims(tx.Query(ctx, `select p.rule_id::text, coalesce(p.component_id, p.system_id)::text from `+t.pending+` p
+		join unnest($1::uuid[], $2::uuid[]) as k(r, o) on p.rule_id = k.r and p.`+t.ownerCol+` = k.o
+		where p.marked_at <= now() order by p.marked_at, p.rule_id for update of p skip locked`, rules, owners))
+}
+
+// pickOwned is the first n claims keep keeps, in order.
+func pickOwned(claims []calcClaim, keep func(calcClaim) bool, n int) []calcClaim {
+	var out []calcClaim
+	for _, c := range claims {
+		if len(out) == n {
+			break
+		}
+		if keep(c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// fallback serves a failed batch's claims by today's per-mark path, its
+// owner filter in SQL (the per-mark claim locks the row it reads).
 func (e *batchEvaluator) fallback(ctx context.Context, owned heldKeys, n int, cause error) (int, int, []string, error) {
 	if ctx.Err() != nil {
 		return 0, 0, nil, cause
 	}
 	slog.Warn("a calc batch failed; served one mark a transaction", "facility", "rules", "error", cause.Error())
-	s, d, err := e.p.serveMarksSerially(ctx, owned, n)
+	s, d, err := e.p.serveMarksSerially(ctx, owned.inSQL(), n)
 	return s, d, nil, err
 }
 

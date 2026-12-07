@@ -473,6 +473,7 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 			next, effect = rules.Continued(prev, action, now), rules.Hold
 		}
 	}
+	stepRecorded(ctx, next)
 	if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
 		if err := saveStreak(ctx, tx, r.ID, comp.ID, instance, next); err != nil {
 			return err

@@ -132,10 +132,14 @@ type Evaluator interface {
 }
 
 // EvaluatorOptions are a candidate's knobs: Workers for the parallel one,
-// BatchSize for the set-based ones. Zero takes the default.
+// BatchSize for the set-based ones, and for the wake candidate the bus its
+// replicas share (Wakes; nil makes one of its own) and the percent of wakes
+// a bus it makes drops (DropWakes). Zero takes the default.
 type EvaluatorOptions struct {
 	Workers   int
 	BatchSize int
+	DropWakes float64
+	Wakes     *WakeBus
 }
 
 // The defaults: eight workers, two hundred marks or owners a batch.
@@ -162,13 +166,16 @@ var evaluators = []struct {
 }{
 	{"per-mark-serial", func(p *PG, _ EvaluatorOptions) Evaluator { return baselineEvaluator{p} }},
 	{"per-mark-parallel", func(p *PG, o EvaluatorOptions) Evaluator { return parallelEvaluator{p, o.Workers} }},
-	{"set-batch", func(p *PG, o EvaluatorOptions) Evaluator { return newBatchEvaluator(p, "set-batch", o, false, false) }},
-	{"set-batch-skip", func(p *PG, o EvaluatorOptions) Evaluator {
-		return newBatchEvaluator(p, "set-batch-skip", o, true, false)
-	}},
-	{"set-batch-async", func(p *PG, o EvaluatorOptions) Evaluator {
-		return newBatchEvaluator(p, "set-batch-async", o, false, true)
-	}},
+	{"set-batch", batched("set-batch", batchMode{})},
+	{"set-batch-skip", batched("set-batch-skip", batchMode{skip: true})},
+	{"set-batch-async", batched("set-batch-async", batchMode{async: true})},
+	{"owner-map", batched("owner-map", batchMode{skip: true, ownerMap: true})},
+	{"wake-carried", batched("wake-carried", batchMode{skip: true, ownerMap: true, durable: true, carry: true})},
+}
+
+// batched makes a set-based candidate of mode.
+func batched(name string, mode batchMode) func(*PG, EvaluatorOptions) Evaluator {
+	return func(p *PG, o EvaluatorOptions) Evaluator { return newBatchEvaluator(p, name, o, mode) }
 }
 
 // EvaluatorNames are the candidates' names, in the bench's order.

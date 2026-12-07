@@ -49,7 +49,10 @@ type loop struct {
 	behind                    [nPhases]time.Duration
 	batch                     int
 	calcOver, sweepOver       int
-	calcDepthMax              int
+	// primed is the replicas' own figures after the prime, which the
+	// report's are counted from.
+	primed       []storage.EvaluatorStats
+	calcDepthMax int
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -70,6 +73,15 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	defer closeReps()
+	// A candidate's startup work (the owner map's build) runs on each
+	// replica in turn, before anything else, so the heap it measures is its own.
+	for _, r := range reps {
+		if s, ok := r.ev.(storage.Starter); ok {
+			if err := s.Start(ctx); err != nil {
+				return Candidate{}, 0, fmt.Errorf("start: %w", err)
+			}
+		}
+	}
 	ev, led := reps[0].ev, reps[0].led
 	rtt, err := commitRoundTrip(ctx, obs)
 	if err != nil {
@@ -84,6 +96,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	if err := l.prime(ctx, stream.Prime()); err != nil {
 		return Candidate{}, 0, err
 	}
+	l.primed = statsOf(reps)
 	if stat {
 		_, _ = obs.Exec(ctx, `select pg_stat_statements_reset()`)
 	}
@@ -523,6 +536,7 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		c.Phases = append(c.Phases, pc)
 	}
 	c.EvalsPerS = rate(evals, wall)
+	c.Own = ownFigures(statsOf(l.reps), l.primed, c.Batches)
 	var err error
 	if c.Digest, err = readDigest(ctx, l.obs); err != nil {
 		return err
@@ -649,6 +663,9 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica,
 			return nil, nil, err
 		}
 	}
+	// One wake bus per run, shared by the replicas, as one NATS subject would
+	// be; its drops are seeded by the stream's seed.
+	bus := storage.NewWakeBus(cfg.DropWakes, cfg.Stream.Seed)
 	var reps []replica
 	closeAll := func() {
 		for _, r := range reps {
@@ -670,7 +687,7 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica,
 			closeAll()
 			return nil, nil, err
 		}
-		ev, err := gw.EvaluatorWith(name, storage.EvaluatorOptions{Workers: cfg.Workers, BatchSize: cfg.EvalBatch})
+		ev, err := gw.EvaluatorWith(name, storage.EvaluatorOptions{Workers: cfg.Workers, BatchSize: cfg.EvalBatch, DropWakes: cfg.DropWakes, Wakes: bus})
 		if err != nil {
 			gw.Close()
 			closeAll()
@@ -679,4 +696,53 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica,
 		reps = append(reps, replica{gw: gw, ev: ev, led: led, held: held})
 	}
 	return reps, closeAll, nil
+}
+
+// statsOf is each replica's own figures now (storage.StatsReporter), the
+// zero figures for a replica reporting none.
+func statsOf(reps []replica) []storage.EvaluatorStats {
+	out := make([]storage.EvaluatorStats, len(reps))
+	for i, r := range reps {
+		if sr, ok := r.ev.(storage.StatsReporter); ok {
+			out[i] = sr.Stats()
+		}
+	}
+	return out
+}
+
+// ownFigures combines the replicas' own figures since base (the figures
+// after the unmeasured prime), nil when the candidate reports none.
+func ownFigures(now, base []storage.EvaluatorStats, landings int) *OwnFigures {
+	var o OwnFigures
+	has := false
+	for i, s := range now {
+		if m := s.OwnerMap; m != nil && i == 0 {
+			mm := *m
+			if b := base[i].OwnerMap; b != nil {
+				mm.Misses, mm.Invalidations = mm.Misses-b.Misses, mm.Invalidations-b.Invalidations
+			}
+			o.OwnerMap, has = &mm, true
+		}
+		if w := s.Wakes; w != nil {
+			b := base[i].Wakes
+			if b == nil {
+				b = &storage.WakeStats{}
+			}
+			if o.Wakes == nil {
+				o.Wakes = &storage.WakeStats{}
+			}
+			o.Wakes.Carried += w.Carried - b.Carried
+			o.Wakes.Dropped += w.Dropped - b.Dropped
+			o.Wakes.Fallbacks += w.Fallbacks - b.Fallbacks
+			o.Wakes.DueMarkRows += w.DueMarkRows - b.DueMarkRows
+			has = true
+		}
+	}
+	if !has {
+		return nil
+	}
+	if o.Wakes != nil && landings > 0 {
+		o.DurableWritesPerLanding = round2(float64(o.Wakes.DueMarkRows) / float64(landings))
+	}
+	return &o
 }

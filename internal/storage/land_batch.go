@@ -199,6 +199,12 @@ func (e *groupsRefused) drop() map[int]error {
 	return out
 }
 
+// landHookKey carries, on a landing's context, a write the evaluation
+// candidate landing the batch adds to its transaction (#3340: a durable due
+// mark per series), run once the lanes have landed and before the stamp,
+// so it commits with the samples or not at all.
+type landHookKey struct{}
+
 // landBatch makes one attempt at the batch. isolate tries each group in a
 // savepoint of its own and, when any is refused, rolls the attempt back with
 // what it learned (groupsRefused); drop names the groups a pass before
@@ -299,6 +305,11 @@ func (p *PG) landBatch(ctx context.Context, b IngestBatch, isolate bool, drop ma
 		}
 		if err := recordTableReads(ctx, bt, tableReads(groups, res.Refused)); err != nil {
 			return err
+		}
+		if hook, ok := ctx.Value(landHookKey{}).(func(context.Context, pgx.Tx) error); ok {
+			if err := hook(ctx, bt); err != nil {
+				return err
+			}
 		}
 		if err := stampEndpointsSeen(ctx, bt, b.seenEndpoints(res.Refused)); err != nil {
 			return err

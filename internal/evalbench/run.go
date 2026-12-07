@@ -63,7 +63,10 @@ type Config struct {
 	Workers, EvalBatch int
 	// Replicas is how many evaluators run, holding disjoint owner keys by a
 	// static hash (more than one needs the wall clock).
-	Replicas  int
+	Replicas int
+	// DropWakes is the percent of wake-ups the wake candidate loses on
+	// purpose, to measure its fallback to the durable marks.
+	DropWakes float64
 	BatchRows int
 	Stream    StreamConfig
 	// Candidates are storage.EvaluatorNames to run; empty runs them all.
@@ -99,8 +102,9 @@ func (c Config) logf(format string, a ...any) {
 // Run seeds (or finds) the fleet, then runs each candidate on a fresh copy
 // of it, and returns the report.
 func Run(ctx context.Context, cfg Config) (Report, error) {
-	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 || cfg.CalcEvery < 1 || cfg.SweepEvery < 1 {
-		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, and a speed of 0 or more", cfg)
+	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 || cfg.CalcEvery < 1 || cfg.SweepEvery < 1 ||
+		cfg.DropWakes < 0 || cfg.DropWakes > 100 {
+		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, a speed of 0 or more, and wakes dropped between 0 and 100 percent", cfg)
 	}
 	cfg.Replicas = max(1, cfg.Replicas)
 	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
@@ -138,7 +142,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Host:        Host{Host: statebench.ReadHost()},
 		Measurement: cfg.Clock == ClockWall,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
-			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, Workers: cfg.Workers, EvalBatch: cfg.EvalBatch, Connection: conn, Candidates: names,
+			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, Workers: cfg.Workers, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
@@ -262,7 +266,11 @@ func digestCheck(first, c Candidate, margin time.Duration) DigestCheck {
 func notMeasured() []Omission {
 	return []Omission{
 		{"Placement", "two replicas (-replicas 2) split the owner keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"},
-		{"Owner keys at ingest", "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and the set-based ones judge them on the landing replica's tick; the calc ticks and sweeps evaluate only the keys their replica holds"},
+		{"Owner keys at ingest", "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"},
+		{"The owner map on one replica", "a replica holding every key filters nothing, so owner-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no owner key and is not heard by the map; a component made since the build costs one read, counted as a miss"},
+		{"The wake-up's transport", "the wake bus is in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"},
+		{"The owner skip's blind spots", "wake-carried passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"},
+		{"What a wake carries", "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate, and the wake candidate's due mark table is made by the candidate when it starts (the pipeline would add it by migration, #3304)"},
 		{"Set-based event writes beyond the streaks", "the set-based candidates batch each batch's event rule streak writes (one upsert and one delete per table) and read each rule's calc bindings for the batch in one statement, but start and end firings, write their events and raise and clear their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"},
 		{"WAL per phase", "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},

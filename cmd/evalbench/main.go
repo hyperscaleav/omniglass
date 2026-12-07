@@ -46,6 +46,7 @@ func run() error {
 		workers    = flag.Int("workers", d.Workers, "the per-mark-parallel candidate's workers")
 		evalBatch  = flag.Int("eval-batch", d.EvalBatch, "the set-based candidates' marks or owners a batch")
 		replicas   = flag.Int("replicas", 1, "evaluators holding disjoint owner keys by a static hash (2 needs the wall clock)")
+		dropWakes  = flag.Float64("drop-wakes", 0, "percent of the wake candidate's wake-ups lost on purpose, to measure its fallback to the durable marks")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
 		standby    = flag.String("standby-dsn", "", "the primary's standby, to read its round trip")
@@ -54,7 +55,7 @@ func run() error {
 	flag.Parse()
 	cfg := d
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
-	cfg.Workers, cfg.EvalBatch, cfg.Replicas = *workers, *evalBatch, *replicas
+	cfg.Workers, cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *workers, *evalBatch, *replicas, *dropWakes
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds())}
 	cfg.PrimaryDSN, cfg.StandbyDSN, cfg.DrainLimit, cfg.Now, cfg.Log = *primary, *standby, int(drain.Seconds()), time.Now(), os.Stderr
 	if *candidates != "" {
@@ -74,6 +75,16 @@ func run() error {
 	for _, c := range rep.Candidates {
 		fmt.Printf("%s: %.1f s wall, %d samples (%.0f/s), %.0f evaluations/s, ingest p50 %.2f ms p99 %.2f ms, digest %s\n",
 			c.Name, c.WallSeconds, c.Samples, c.SamplesPerS, c.EvalsPerS, c.Ingest.P50Ms, c.Ingest.P99Ms, c.Digest.SHA256[:12])
+		if o := c.Own; o != nil {
+			if m := o.OwnerMap; m != nil {
+				fmt.Printf("  owner map: %d entries, %.0f B each, built in %.1f ms; %d misses, %d invalidations\n",
+					m.Entries, m.BytesPerEntry, m.BuildMs, m.Misses, m.Invalidations)
+			}
+			if w := o.Wakes; w != nil {
+				fmt.Printf("  wakes: %d carried, %d dropped, %d fallbacks; %d due mark rows (%.1f per landing)\n",
+					w.Carried, w.Dropped, w.Fallbacks, w.DueMarkRows, o.DurableWritesPerLanding)
+			}
+		}
 		for _, o := range c.Outcome {
 			fmt.Printf("  outcome %-16s n %5d  p50 %9.2f ms  p99 %9.2f ms  max %9.2f ms  unresolved %d\n",
 				o.Kind, o.Latency.N, o.Latency.P50Ms, o.Latency.P99Ms, o.Latency.MaxMs, o.Unresolved)
