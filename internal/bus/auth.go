@@ -70,9 +70,10 @@ type Store interface {
 	// DiscoverSwitchPorts reconciles every switch's LLDP neighbor and
 	// forwarding tables into its open dependency proposals (#2875).
 	DiscoverSwitchPorts(ctx context.Context, now time.Time) (storage.DependencyDiscovery, error)
-	// DrainCalcPending serves up to limit pending calc rule marks (#996),
+	// CalcTick is one pass of the evaluation pipeline's calc tick (#996,
+	// #3249): it serves the pending calc rule marks in set-based batches,
 	// returning how many it served.
-	DrainCalcPending(ctx context.Context, limit int) (storage.CalcDrain, error)
+	CalcTick(ctx context.Context) (storage.CalcDrain, error)
 	// The telemetry ingest consumer surface: resolve+confine a tick's task
 	// owners, snapshot the sample catalog (reject-not-project), and write the
 	// typed rows through one LandBatch. The catalog is two lanes (#587):

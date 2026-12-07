@@ -305,14 +305,14 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 				eventSkips += k.Skips
 			}
 		}
-		if c.Name == "set-batch-skip" && skips == 0 {
-			t.Errorf("set-batch-skip skipped nothing over a stream of unchanged readings")
+		if (c.Name == "set-batch-skip" || c.Name == "production") && skips == 0 {
+			t.Errorf("%s skipped nothing over a stream of unchanged readings", c.Name)
 		}
 		if c.Name == "wake-carried" && eventSkips == 0 {
 			t.Errorf("wake-carried's owner skip passed over no component event sample")
 		}
 		switch c.Name {
-		case "owner-map", "wake-carried":
+		case "owner-map", "wake-carried", "production":
 			if c.Own == nil || c.Own.OwnerMap == nil || c.Own.OwnerMap.Entries == 0 || c.Own.OwnerMap.BytesPerEntry <= 0 {
 				t.Errorf("%s: own figures %+v %+v, want an owner map with entries and their heap", c.Name, c.Own, c.Own.OwnerMap)
 			}
@@ -336,5 +336,26 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		if c.Name != first.Name && c.DigestCheck.Result != DigestMatch {
 			t.Errorf("%s: digest check %+v, digest %s %v, candidate 1's %s %v", c.Name, c.DigestCheck, c.Digest.SHA256, c.Digest.Rows, first.Digest.SHA256, first.Digest.Rows)
 		}
+	}
+}
+
+// The production candidate is the server's pipeline, built by the
+// constructor the server's calc tick uses: it is registered after the
+// experiments, starts (builds its owner map) before a run, and reports it.
+func TestProductionCandidateIsThePipeline(t *testing.T) {
+	t.Parallel()
+	names := storage.EvaluatorNames()
+	if names[len(names)-1] != "production" {
+		t.Fatalf("candidates %v, want production registered last", names)
+	}
+	e, err := (&storage.PG{}).Evaluator("production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.(storage.Starter); !ok {
+		t.Error("the production candidate has no Start: its owner map would build on the first tick, inside the run")
+	}
+	if _, ok := e.(storage.StatsReporter); !ok {
+		t.Error("the production candidate reports no owner map figures")
 	}
 }

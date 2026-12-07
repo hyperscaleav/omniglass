@@ -983,17 +983,17 @@ func (s *Server) startDiscovery() error {
 	}})
 }
 
-// The calc tick (#996, ADR-0148): how often the server drains pending calc
-// rule marks, the most marks one pass serves (each its own transaction),
-// and the deadline on a pass, short of the next tick's work piling up. A
-// backlog larger than one pass drains over successive ticks, oldest first.
+// The calc tick (#996, ADR-0148, #3249): how often the server runs a pass of
+// the evaluation pipeline over the pending calc rule marks, and the deadline
+// on a pass, short of the next tick's work piling up. A pass serves a bounded
+// number of marks in set-based batches (storage.Pipeline); a backlog larger
+// than one pass drains over successive ticks, oldest first.
 const (
 	calcTickEvery   = time.Second
-	calcTickBatch   = 500
 	calcTickTimeout = 10 * time.Second
 )
 
-// startCalcTick drains pending calc marks on a goroutine of its own, so a
+// startCalcTick runs the calc tick on a goroutine of its own, so a
 // slow pass never delays the sweep or the reconcile: every calcTickEvery,
 // each pass under calcTickTimeout. Marks are rows, so replicas drain one
 // queue (SKIP LOCKED) and a restart resumes where the last pass stopped.
@@ -1054,7 +1054,7 @@ const busRoundTripWait = 5 * time.Second
 // backoff is not.
 const calcBacklogInfo = 1000
 
-// calcPass runs one drain under its deadline. A panic in it is recovered
+// calcPass runs one pass of the pipeline's calc tick under its deadline. A panic in it is recovered
 // and logged, so one bad pass never ends the tick. A pass that served marks,
 // or saw a backlog of calcBacklogInfo or more, logs at Info what it did and
 // the queue's depth (there is no metrics surface yet, so the log is the
@@ -1069,7 +1069,7 @@ func (s *Server) calcPass(ctx context.Context) {
 	pass, done := context.WithTimeout(ctx, calcTickTimeout)
 	defer done()
 	start := time.Now()
-	d, err := s.store.DrainCalcPending(pass, calcTickBatch)
+	d, err := s.store.CalcTick(pass)
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("calc tick failed", "facility", "rules", "error", err.Error())
 	}

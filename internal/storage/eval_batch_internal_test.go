@@ -152,3 +152,46 @@ func TestHeldStreakWritesReadAsWritten(t *testing.T) {
 		t.Fatalf("a held delete read %+v, %v with %d writes held; want none, once", s, ok, len(w.order))
 	}
 }
+
+// A remembered fingerprint expires about an hour on, jittered per owner, so
+// a skipped owner is evaluated again and its calc output refresh can run
+// (calcOutputRefresh is twelve hours): never sooner than three quarters of an
+// hour, always by an hour and a quarter, and not the same moment for every
+// owner.
+func TestFingerprintsExpire(t *testing.T) {
+	t.Parallel()
+	clock := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	e := newBatchEvaluator(&PG{}, "production", EvaluatorOptions{Now: func() time.Time { return clock }}.withDefaults(), batchMode{skip: true})
+	owners := map[string]string{}
+	for i := range 200 {
+		owners[string(rune('a'+i%26))+string(rune('a'+i/26))] = "fp"
+	}
+	e.remember("calc", "r", owners)
+	for o := range owners {
+		if !e.unchanged("calc", "r", o, "fp") {
+			t.Fatalf("owner %s's fingerprint was forgotten at once", o)
+		}
+	}
+	clock = clock.Add(44 * time.Minute)
+	for o := range owners {
+		if !e.unchanged("calc", "r", o, "fp") {
+			t.Fatalf("owner %s's fingerprint expired after 44 minutes, want at least 45", o)
+		}
+	}
+	clock = clock.Add(11 * time.Minute) // 55 minutes in: some expired, some not
+	held := 0
+	for o := range owners {
+		if e.unchanged("calc", "r", o, "fp") {
+			held++
+		}
+	}
+	if held == 0 || held == len(owners) {
+		t.Fatalf("%d of %d fingerprints held at 55 minutes, want the expiry jittered per owner", held, len(owners))
+	}
+	clock = clock.Add(20 * time.Minute) // 75 minutes in
+	for o := range owners {
+		if e.unchanged("calc", "r", o, "fp") {
+			t.Fatalf("owner %s's fingerprint still held after 75 minutes", o)
+		}
+	}
+}

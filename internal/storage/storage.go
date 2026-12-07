@@ -630,6 +630,9 @@ type Gateway interface {
 	// DrainCalcPending serves up to limit pending calc rule marks (#996):
 	// reduce each rule's inputs on its owner and write the output.
 	DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
+	// CalcTick is one pass of the evaluation pipeline's calc tick (#3249):
+	// the server's tick calls it where it called DrainCalcPending.
+	CalcTick(ctx context.Context) (CalcDrain, error)
 	// CalcRuleCounts counts every calc rule's live state over the owners the
 	// read scopes admit (#999), keyed by rule id.
 	CalcRuleCounts(ctx context.Context, components, systems scope.Set) (map[string]CalcCounts, error)
@@ -1542,6 +1545,11 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// pipeline is the evaluation pipeline the server's calc tick runs (CalcTick),
+	// built on first use.
+	pipeline     *Pipeline
+	pipelineOnce sync.Once
+
 	// judgeFailed and markFailed count event rule judgments that failed at
 	// ingest, and those whose retry mark could not be written (#3341).
 	judgeFailed, markFailed atomic.Int64
