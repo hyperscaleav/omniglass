@@ -201,8 +201,14 @@ func TestAnExplainsEditNeverCommitsANameARenameIsTaking(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = rename.Rollback(f.ctx) }()
-	// What RenameSystemEventRule writes: the name, then every explains that
-	// names it (none yet: the edit's row is not committed).
+	// What RenameSystemEventRule takes and writes: its old and new names'
+	// locks, the name, then every explains that names it (none yet: the
+	// edit's row is not committed).
+	for _, n := range []string{"dark", "dim"} {
+		if _, err := rename.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSystemRuleNameLockKey(n)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := rename.Exec(f.ctx, `update system_event_rule set name = 'dim' where name = 'dark'`); err != nil {
 		t.Fatal(err)
 	}
@@ -263,4 +269,153 @@ func lockWaitersOrDone(t *testing.T, ctx context.Context, dsn string, done <-cha
 	}
 	t.Fatal("the edit neither finished nor waited")
 	return false
+}
+
+// A rename of a rule never holds the row of a rule explaining it while it
+// waits on its own evaluating lock (#3333 review, blocking finding 1): a
+// sweep holding the renamed rule's evaluating lock shared and wanting the
+// explainer's, and an edit of the explainer holding that one's evaluating
+// lock and wanting its row, would otherwise close a cycle with the rename.
+// Here the sweep and the edit are raw transactions taking those locks in
+// their writers' order; the rename waits on the sweep, the edit takes its
+// row without waiting, and all three finish.
+func TestARenameNeverHoldsAnExplainersRowWhileItWaits(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	all := scope.Set{All: true}
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "blank", FireCriteria: sp(darkFire), Explains: []string{"dark"}})
+	dark, err := f.gw.GetSystemEventRule(f.ctx, "dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blank, err := f.gw.GetSystemEventRule(f.ctx, "blank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sweep, sweepTx := rawTx(t, f)
+	defer sweep.Close(f.ctx)
+	edit, editTx := rawTx(t, f)
+	defer edit.Close(f.ctx)
+	if _, err := sweepTx.Exec(f.ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, storage.ExportSystemRuleLockKey(dark.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := editTx.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSystemRuleLockKey(blank.ID)); err != nil {
+		t.Fatal(err)
+	}
+	renamed := make(chan error, 1)
+	go func() {
+		_, err := f.gw.RenameSystemEventRule(f.ctx, "", "dark", "dim", f.all)
+		renamed <- err
+	}()
+	var renameErr error
+	if !lockWaitersOrDone(t, f.ctx, f.dsn, renamed, &renameErr) {
+		t.Fatalf("the rename finished (%v) under the sweep's shared evaluating lock", renameErr)
+	}
+	// The edit's next lock: its row. The rename waiting must not hold it.
+	if _, err := editTx.Exec(f.ctx, `select 1 from system_event_rule where id = $1::uuid for update nowait`, blank.ID); err != nil {
+		t.Fatalf("the edit could not take its row while the rename waits: %v", err)
+	}
+	swept := make(chan error, 1)
+	go func() {
+		_, err := sweepTx.Exec(f.ctx, `select pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, storage.ExportSystemRuleLockKey(blank.ID))
+		swept <- err
+	}()
+	if err := editTx.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitErr(t, swept, "the sweep"); err != nil {
+		t.Fatalf("the sweep: %v", err)
+	}
+	if err := sweepTx.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitErr(t, renamed, "the rename"); err != nil {
+		t.Fatalf("the rename: %v", err)
+	}
+	if got := f.rows(t, `select array_to_string(explains, ',') from system_event_rule where name = 'blank'`); len(got) != 1 || got[0] != "dim" {
+		t.Fatalf("blank explains %v, want dim", got)
+	}
+}
+
+// Two rules that explain each other are edited at once without a deadlock
+// (#3333 review, blocking finding 2): an edit of one never takes the other's
+// row, so it finishes while an edit of the other holds that rule's
+// evaluating lock and row, and that edit then finishes too.
+func TestEditsOfRulesExplainingEachOtherNeverDeadlock(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	all := scope.Set{All: true}
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "blank", FireCriteria: sp(darkFire), Explains: []string{"dark"}})
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, Explains: []string{"blank"}}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	dark, err := f.gw.GetSystemEventRule(f.ctx, "dark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blank, err := f.gw.GetSystemEventRule(f.ctx, "blank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An edit of blank, part way: its evaluating lock, then its row.
+	other, otherTx := rawTx(t, f)
+	defer other.Close(f.ctx)
+	if _, err := otherTx.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSystemRuleLockKey(blank.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := otherTx.Exec(f.ctx, `select 1 from system_event_rule where id = $1::uuid for update`, blank.ID); err != nil {
+		t.Fatal(err)
+	}
+	edited := make(chan error, 1)
+	go func() {
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, Label: sp("Dark"), Explains: []string{"blank"}}, f.all)
+		edited <- err
+	}()
+	var editErr error
+	if lockWaitersOrDone(t, f.ctx, f.dsn, edited, &editErr) {
+		// Waiting on blank's row is the old order: the other edit then
+		// reads dark's, and Postgres aborts one of the two.
+		_, otherErr := otherTx.Exec(f.ctx, `select 1 from system_event_rule where id = $1::uuid for key share`, dark.ID)
+		editErr = waitErr(t, edited, "the edit")
+		t.Fatalf("the edit of dark waited on blank's row (edit %v, other %v)", editErr, otherErr)
+	}
+	if editErr != nil {
+		t.Fatalf("the edit of dark: %v", editErr)
+	}
+	if _, err := otherTx.Exec(f.ctx, `select 1 from system_event_rule where id = $1::uuid for key share`, dark.ID); err != nil {
+		t.Fatalf("the other edit: %v", err)
+	}
+	if err := otherTx.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// rawTx is a transaction on a connection of its own, rolled back when the
+// test ends if it is still open.
+func rawTx(t *testing.T, f *sysAlarmFixture) (*pgx.Conn, pgx.Tx) {
+	t.Helper()
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	return conn, tx
+}
+
+// waitErr is what done delivers, failing the test after 20 seconds.
+func waitErr(t *testing.T, done <-chan error, what string) error {
+	t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(20 * time.Second):
+		t.Fatalf("%s never finished", what)
+		return nil
+	}
 }

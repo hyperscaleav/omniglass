@@ -398,11 +398,21 @@ func (p *PG) CreateSystemEventRule(ctx context.Context, actorID string, spec Sys
 	if !action.All {
 		return nil, ErrSystemEventRuleForbidden
 	}
+	return retryDeadlock(ctx, func() (*SystemEventRule, error) { return p.createSystemEventRule(ctx, actorID, spec) })
+}
+
+// createSystemEventRule is one attempt of CreateSystemEventRule.
+func (p *PG) createSystemEventRule(ctx context.Context, actorID string, spec SystemEventRuleSpec) (*SystemEventRule, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin create system event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The names its explains names, shared, before any other lock
+	// (lockSystemRuleNames).
+	if err := lockSystemRuleNames(ctx, tx, false, spec.Explains...); err != nil {
+		return nil, err
+	}
 	bind := spec.BindStandard != "" || spec.BindSystem != ""
 	if bind && spec.FireCriteria != nil {
 		// A create that binds takes the bind route's order: the names its
@@ -468,6 +478,33 @@ func (p *PG) createSystemEventRuleTx(ctx context.Context, tx pgx.Tx, actorID str
 	return out, nil
 }
 
+// systemRuleNameLockKey is a system event rule name's lock: explains names
+// rules by name, so a write adding a name to an explains and a rename taking
+// that name away serialize on it.
+func systemRuleNameLockKey(name string) string { return "system-event-rule-name:" + name }
+
+// lockSystemRuleNames takes the name lock of every name, in name order, each
+// once: shared for a write that adds the names to an explains (a create, an
+// edit, a template start), exclusive for a rename (its old name and its new).
+// Name locks are the shallowest level of evaluateSystemRules' lock order,
+// taken before any other lock of the write, so a write waiting on one holds
+// nothing a rename holding it waits on. Each write checks the names a
+// statement after, so a rename it waited on has committed and is seen.
+func lockSystemRuleNames(ctx context.Context, tx pgx.Tx, exclusive bool, names ...string) error {
+	sorted := slices.Clone(names)
+	slices.Sort(sorted)
+	fn := "pg_advisory_xact_lock_shared"
+	if exclusive {
+		fn = "pg_advisory_xact_lock"
+	}
+	for _, n := range slices.Compact(sorted) {
+		if _, err := tx.Exec(ctx, `select `+fn+`(hashtextextended($1, 0))`, systemRuleNameLockKey(n)); err != nil {
+			return fmt.Errorf("storage: lock system event rule name %q: %w", n, err)
+		}
+	}
+	return nil
+}
+
 // lockMutableSystemEventRule takes a rule for a write, in the lock order
 // evaluateSystemRules documents: the rule's evaluating lock exclusive, then
 // its row FOR UPDATE. An official rule is ErrSystemEventRuleOfficial.
@@ -515,11 +552,23 @@ func (p *PG) UpdateSystemEventRule(ctx context.Context, actorID, ref string, spe
 	if !action.All {
 		return nil, ErrSystemEventRuleForbidden
 	}
+	return retryDeadlock(ctx, func() (*SystemEventRule, error) { return p.updateSystemEventRule(ctx, actorID, ref, spec) })
+}
+
+// updateSystemEventRule is one attempt of UpdateSystemEventRule.
+func (p *PG) updateSystemEventRule(ctx context.Context, actorID, ref string, spec SystemEventRuleSpec) (*SystemEventRule, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin update system event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The names a new explains names, shared, before any other lock
+	// (lockSystemRuleNames). An edit that keeps its explains adds no name:
+	// it writes the list it reads under its row lock, which a rename's
+	// rewrite waits on and then rewrites, so it takes none.
+	if err := lockSystemRuleNames(ctx, tx, false, spec.Explains...); err != nil {
+		return nil, err
+	}
 	// The names the spec's criteria read, locked before the rule's locks
 	// (rule_variables.go).
 	if err := lockVariableNames(ctx, tx, overrideValue("", spec.FireCriteria), overrideValue("", spec.ClearCriteria)); err != nil {
@@ -730,13 +779,10 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 		r.Explains = []string{}
 	}
 	if len(r.Explains) > 0 {
-		// The rules it names are held FOR KEY SHARE before the check, so a
-		// rename of one in flight (its name is a key) is waited for: the
-		// check, a statement after, then sees the new name and refuses, and
-		// the edit never commits a name the rename's rewrite missed.
-		if _, err := tx.Exec(ctx, `select 1 from system_event_rule where name = any($1::text[]) order by id for key share`, r.Explains); err != nil {
-			return "", fmt.Errorf("storage: hold explained rules: %w", err)
-		}
+		// The caller holds the name lock of every name it adds, shared
+		// (lockSystemRuleNames), so a rename of one in flight has committed:
+		// this check, a statement after, sees the new name and refuses, and
+		// the write never commits a name the rename's rewrite missed.
 		var missing []string
 		if err := tx.QueryRow(ctx, `select coalesce(array_agg(e), '{}') from unnest($1::text[]) e
 			where e = $2 or not exists (select 1 from system_event_rule_in_effect() x where x.name = e)`,

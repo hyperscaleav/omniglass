@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -215,22 +216,47 @@ func (p *PG) RenameSystemEventRule(ctx context.Context, actorID, ref, newName st
 	if err := ValidateName("system_event_rule", newName); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrSystemEventRuleInvalid, err)
 	}
+	for {
+		out, err := retryDeadlock(ctx, func() (*SystemEventRule, error) { return p.renameSystemEventRule(ctx, actorID, ref, newName) })
+		if !errors.Is(err, errSystemRuleNameMoved) || ctx.Err() != nil {
+			return out, err
+		}
+	}
+}
+
+// errSystemRuleNameMoved is a rename whose rule another rename moved between
+// reading its name and locking it: the rename runs again from the new name.
+var errSystemRuleNameMoved = errors.New("storage: the rule was renamed meanwhile")
+
+// renameSystemEventRule is one attempt of RenameSystemEventRule.
+func (p *PG) renameSystemEventRule(ctx context.Context, actorID, ref, newName string) (*SystemEventRule, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin rename system event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// The rules whose explains it rewrites are taken first, FOR NO KEY
-	// UPDATE, then the rule: an edit of one of them takes its own row, then
-	// FOR KEY SHARE the rules it explains, so the rename taking this rule's
-	// row before theirs would close a cycle with it.
-	if _, err := tx.Exec(ctx, `select 1 from system_event_rule where (select name from `+refRows("system_event_rule", ref)+` x
-			where x.`+catalogRefCol(ref)+` = $1) = any(explains) order by id for no key update`, ref); err != nil {
-		return nil, fmt.Errorf("storage: hold the rules explaining %s: %w", ref, err)
+	// Its old name and its new, exclusive, before any other lock
+	// (lockSystemRuleNames): a write adding the old name to an explains
+	// waits for the rename and then finds it gone, or commits first and the
+	// rewrite below sees it. Then the rule's evaluating lock and its row
+	// (lockMutableSystemEventRule), and the explains it rewrites under them.
+	var oldName string
+	err = tx.QueryRow(ctx, `select x.name from `+refRows("system_event_rule", ref)+` x where x.`+catalogRefCol(ref)+` = $1`, ref).Scan(&oldName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrSystemEventRuleNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve system event rule %s: %w", ref, err)
+	}
+	if err := lockSystemRuleNames(ctx, tx, true, oldName, newName); err != nil {
+		return nil, err
 	}
 	before, err := lockMutableSystemEventRule(ctx, tx, ref)
 	if err != nil {
 		return nil, err
+	}
+	if before.Name != oldName {
+		return nil, errSystemRuleNameMoved
 	}
 	if _, err := tx.Exec(ctx, `update system_event_rule set name = $2, updated_at = clock_timestamp() where id = $1::uuid`, before.ID, newName); err != nil {
 		if isUniqueViolation(err) {

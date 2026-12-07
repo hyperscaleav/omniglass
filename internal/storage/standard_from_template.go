@@ -120,6 +120,15 @@ func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorI
 	if err := lockSlotNames(ctx, tx); err != nil {
 		return nil, err
 	}
+	// Then the names its rules' explains name, shared (lockSystemRuleNames),
+	// before any lock a rule write takes.
+	var explained []string
+	for _, r := range f.Rules {
+		explained = append(explained, r.Explains...)
+	}
+	if err := lockSystemRuleNames(ctx, tx, false, explained...); err != nil {
+		return nil, err
+	}
 
 	var parent *string
 	if f.Parent != "" {
@@ -197,6 +206,14 @@ func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorI
 		}
 		if spec.Explains != nil {
 			spec.Explains = explains
+		}
+		// A name that resolved to a reused rule of another name is locked
+		// here, later than the names above: this transaction holds no rule's
+		// evaluating lock and no row of a rule it did not write yet (it takes
+		// them after this loop), so a rename holding the name waits on
+		// nothing it holds.
+		if err := lockSystemRuleNames(ctx, tx, false, spec.Explains...); err != nil {
+			return nil, err
 		}
 		id, name, err := p.templateRuleTx(ctx, tx, actorID, created, spec)
 		if err != nil {

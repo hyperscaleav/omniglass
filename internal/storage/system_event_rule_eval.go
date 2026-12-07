@@ -504,6 +504,17 @@ func standardRuleDedup(ruleID, identity string) string {
 // systems under its level due last, after any component rule work, the place
 // a sample write marks systems; it takes no lock of the levels above.
 //
+// Shallowest of all sit rule names' locks (systemRuleNameLockKey, #3333): a
+// write adding names to an explains (a create, an edit, a template start)
+// takes them shared, a rename its old and new names exclusive, in name order
+// and before any other lock of the write, then checks or rewrites the names a
+// statement after. A rename then takes its rule's evaluating lock and row
+// (levels 3 and 4) and rewrites the explains naming it under them; nothing
+// locks another rule's row to check a name. A template start takes them after
+// its slot-name lock, which no rule write takes, and takes a name a reused
+// rule resolves to in its rule loop, before it holds any rule's evaluating
+// lock or any row it did not write.
+//
 // Nothing takes a lock of a level after one of a deeper level, so no two of
 // them wait on each other in a cycle (#3200 review, blocking finding 1).
 func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
