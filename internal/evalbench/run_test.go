@@ -199,6 +199,9 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 				t.Errorf("set-batch-skip skipped nothing over a stream of unchanged readings")
 			}
 		}
+		if c.Name != first.Name && c.DigestCheck.Result != DigestMatch {
+			t.Errorf("%s: digest check %+v", c.Name, c.DigestCheck)
+		}
 		if c.MatchesFirst != nil && !*c.MatchesFirst {
 			t.Errorf("%s: digest %s %v, candidate 1's %s %v", c.Name, c.Digest.SHA256, c.Digest.Rows, first.Digest.SHA256, first.Digest.Rows)
 		}

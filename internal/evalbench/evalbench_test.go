@@ -283,3 +283,25 @@ func TestCostsNameEveryRowAndSplitTheClaims(t *testing.T) {
 		t.Fatalf("claim overhead split %v, want 10 and 30 (one evaluation to three)", claim)
 	}
 }
+
+// A digest is held to candidate 1's, unless either run lagged past the
+// hold's margin: then the comparison is void, never a mismatch.
+func TestDigestCheckVoidsALaggedComparison(t *testing.T) {
+	t.Parallel()
+	first := Candidate{Name: "a", Digest: Digest{SHA256: "x"}}
+	margin := holdMargin(1, 5)
+	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "x"}}, margin); got.Result != DigestMatch {
+		t.Fatalf("same digest: %+v", got)
+	}
+	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "y"}}, margin); got.Result != DigestMismatch {
+		t.Fatalf("another digest: %+v", got)
+	}
+	lagged := Candidate{Name: "b", Digest: Digest{SHA256: "y"}, BehindMaxS: 11}
+	if got := digestCheck(first, lagged, margin); got.Result != DigestVoid || got.Reason == "" {
+		t.Fatalf("a lagged run: %+v, want void with its reason", got)
+	}
+	first.BehindMaxS = 30
+	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "x"}}, margin); got.Result != DigestVoid {
+		t.Fatalf("a lagged baseline: %+v, want void", got)
+	}
+}

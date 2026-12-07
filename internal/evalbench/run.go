@@ -201,14 +201,54 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 		if i == 0 {
 			rep.Host.CommitRoundTripMs = rtt
+			c.DigestCheck = DigestCheck{Result: DigestBaseline}
 		} else {
 			same := c.Digest.SHA256 == rep.Candidates[0].Digest.SHA256
 			c.MatchesFirst = &same
+			c.DigestCheck = digestCheck(rep.Candidates[0], c, holdMargin(cfg.CalcEvery, cfg.SweepEvery))
 		}
 		cfg.logf("candidate %s: %.1f s wall, %d samples, digest %s", name, c.WallSeconds, c.Samples, c.Digest.SHA256[:12])
 		rep.Candidates = append(rep.Candidates, c)
 	}
 	return rep, nil
+}
+
+// The results of a candidate's digest check against candidate 1's.
+const (
+	DigestBaseline = "baseline" // candidate 1, the digest the others are held to
+	DigestMatch    = "match"
+	DigestMismatch = "mismatch"
+	DigestVoid     = "void"
+)
+
+// DigestCheck is a candidate's digest held to candidate 1's: match,
+// mismatch, or void with the reason the comparison does not hold.
+type DigestCheck struct {
+	Result string `json:"result"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// holdMargin is the margin the fault hold keeps beyond the sustains and the
+// ticks (faultHold): a run that fell further behind its schedule than this
+// may land an outcome the stream's hold did not foresee.
+func holdMargin(calcEvery, sweepEvery int) time.Duration {
+	return time.Duration(2*max(calcEvery, sweepEvery)) * time.Second
+}
+
+// digestCheck holds c's digest to first's. The comparison is void (lagged),
+// not a mismatch, when either run fell behind its schedule by more than the
+// hold's margin: its outcomes then turn on timing the hold does not cover.
+// Correctness itself is the simulated-clock check every candidate runs.
+func digestCheck(first, c Candidate, margin time.Duration) DigestCheck {
+	for _, r := range []Candidate{first, c} {
+		if lag := time.Duration(r.BehindMaxS * float64(time.Second)); lag > margin {
+			return DigestCheck{Result: DigestVoid, Reason: fmt.Sprintf("lagged: %s fell %.2f s behind its schedule, past the hold's %s margin", r.Name, r.BehindMaxS, margin)}
+		}
+	}
+	if c.Digest.SHA256 == first.Digest.SHA256 {
+		return DigestCheck{Result: DigestMatch}
+	}
+	return DigestCheck{Result: DigestMismatch}
 }
 
 // notMeasured is what this run does not measure yet, and why.

@@ -114,9 +114,11 @@ type Candidate struct {
 	Digest Digest      `json:"digest"`
 	// MatchesFirst is whether the digest equals the first candidate's;
 	// nil on the first.
-	MatchesFirst *bool            `json:"matches_first,omitempty"`
-	Replication  []map[string]any `json:"replication,omitempty"`
-	StatStmts    *StatStatements  `json:"pg_stat_statements,omitempty"`
+	MatchesFirst *bool `json:"matches_first,omitempty"`
+	// DigestCheck is the digest held to candidate 1's (digestCheck).
+	DigestCheck DigestCheck      `json:"digest_check"`
+	Replication []map[string]any `json:"replication,omitempty"`
+	StatStmts   *StatStatements  `json:"pg_stat_statements,omitempty"`
 }
 
 // KindOutcome is one kind's commit-to-outcome latency and the outcomes
