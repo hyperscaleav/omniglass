@@ -493,7 +493,6 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compEdg
 	return p.queueBatchNotifications(ctx, tx, "component", notices)
 }
 
-
 // writeComponentEvents writes the round's events in one statement. A fire's
 // type the writer ruling refuses is an error; a clear's is skipped.
 func writeComponentEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
@@ -852,4 +851,3 @@ func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) e
 	}
 	return p.queueBatchNotifications(ctx, tx, "system", notices)
 }
-
