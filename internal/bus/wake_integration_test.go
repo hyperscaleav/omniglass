@@ -2,6 +2,8 @@ package bus_test
 
 import (
 	"errors"
+	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 )
 
@@ -178,5 +181,44 @@ func TestAFailedWakePublishDoesNotFailTheLanding(t *testing.T) {
 	}
 	if got := r.b.WakeCounts().Received; got != 0 {
 		t.Errorf("node B received %d wakes of a failed publish", got)
+	}
+}
+
+// A carried value is the value Postgres stores: what a landing carries, sent
+// over the wire, equals what the pipeline's read path gets back from the row
+// (a metric's float64 from its text, a property's string), and fingerprints the
+// same.
+func TestACarriedValueIsTheStoredValue(t *testing.T) {
+	f := newDeliveryFixture(t)
+	srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1}, f.gw)
+	if err != nil {
+		t.Fatalf("start bus: %v", err)
+	}
+	defer srv.Shutdown()
+	b := pushBatch("fp-tag")
+	b.Metrics[0].Value = 21.1
+	if err := srv.PublishTelemetry(f.ctx, b); err != nil {
+		t.Fatalf("land: %v", err)
+	}
+	var raw string
+	if err := f.conn.QueryRow(f.ctx, `select value::text from `+storagetest.MetricRows+` metric where source = 'delivery-test'`).Scan(&raw); err != nil {
+		t.Fatalf("read the metric: %v", err)
+	}
+	var stored float64
+	if _, err := fmt.Sscan(raw, &stored); err != nil {
+		t.Fatal(err)
+	}
+	var storedText string
+	if err := f.conn.QueryRow(f.ctx, `select value #>> '{}' from property where value = to_jsonb($1::text) and provenance = 'observed'`, "fp-tag").Scan(&storedText); err != nil {
+		t.Fatalf("read the property: %v", err)
+	}
+	for _, c := range []struct{ carried, stored any }{{21.1, stored}, {"fp-tag", storedText}} {
+		got := bus.WireRoundTrip(c.carried)
+		if !reflect.DeepEqual(got, c.stored) {
+			t.Errorf("carried %#v arrived as %#v, the stored value is %#v", c.carried, got, c.stored)
+		}
+		if storage.SampleFingerprint(got) != storage.SampleFingerprint(c.stored) {
+			t.Errorf("fingerprint of the carried %#v is %q, of the stored %q", c.carried, storage.SampleFingerprint(got), storage.SampleFingerprint(c.stored))
+		}
 	}
 }

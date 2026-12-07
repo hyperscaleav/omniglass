@@ -69,27 +69,80 @@ type wireWake struct {
 	Instance  string       `json:"i,omitempty"`
 	Source    string       `json:"s,omitempty"`
 	TS        time.Time    `json:"t"`
-	Value     any          `json:"v"`
+	Value     wireValue    `json:"v"`
 	Prior     []wireSample `json:"p,omitempty"`
 }
 
 type wireSample struct {
 	TS    time.Time `json:"t"`
-	Value any       `json:"v"`
+	Value wireValue `json:"v"`
+}
+
+// wireValue is a sample's value with its Go type and its canonical text, so
+// the holder judges and fingerprints exactly the value the landing carried
+// and Postgres stores: a metric's float64 (shortest text that parses back to
+// the same bits, NaN and the infinities included), a property's string, and
+// the integer, boolean and JSON values a caller may carry. A JSON number
+// would turn an integer into a float64.
+type wireValue struct {
+	T string `json:"t"`
+	X string `json:"x"`
+}
+
+func toWireValue(v any) wireValue {
+	switch x := v.(type) {
+	case nil:
+		return wireValue{T: "n"}
+	case float64:
+		return wireValue{"f", strconv.FormatFloat(x, 'g', -1, 64)}
+	case string:
+		return wireValue{"s", x}
+	case bool:
+		return wireValue{"b", strconv.FormatBool(x)}
+	case int:
+		return wireValue{"i", strconv.FormatInt(int64(x), 10)}
+	case int64:
+		return wireValue{"I", strconv.FormatInt(x, 10)}
+	}
+	b, _ := json.Marshal(v)
+	return wireValue{"j", string(b)}
+}
+
+func (w wireValue) value() any {
+	switch w.T {
+	case "n":
+		return nil
+	case "f":
+		f, _ := strconv.ParseFloat(w.X, 64)
+		return f
+	case "s":
+		return w.X
+	case "b":
+		return w.X == "true"
+	case "i":
+		n, _ := strconv.ParseInt(w.X, 10, 64)
+		return int(n)
+	case "I":
+		n, _ := strconv.ParseInt(w.X, 10, 64)
+		return n
+	}
+	var v any
+	_ = json.Unmarshal([]byte(w.X), &v)
+	return v
 }
 
 func toWire(w storage.Wake) wireWake {
-	out := wireWake{Lane: w.Lane, Component: w.Component, Key: w.Key, Instance: w.Instance, Source: w.Source, TS: w.TS, Value: w.Value}
+	out := wireWake{Lane: w.Lane, Component: w.Component, Key: w.Key, Instance: w.Instance, Source: w.Source, TS: w.TS, Value: toWireValue(w.Value)}
 	for _, p := range w.Prior {
-		out.Prior = append(out.Prior, wireSample{p.TS, p.Value})
+		out.Prior = append(out.Prior, wireSample{p.TS, toWireValue(p.Value)})
 	}
 	return out
 }
 
 func (w wireWake) wake() storage.Wake {
-	out := storage.Wake{Lane: w.Lane, Component: w.Component, Key: w.Key, Instance: w.Instance, Source: w.Source, TS: w.TS, Value: w.Value}
+	out := storage.Wake{Lane: w.Lane, Component: w.Component, Key: w.Key, Instance: w.Instance, Source: w.Source, TS: w.TS, Value: w.Value.value()}
 	for _, p := range w.Prior {
-		out.Prior = append(out.Prior, storage.WakeSample{TS: p.TS, Value: p.Value})
+		out.Prior = append(out.Prior, storage.WakeSample{TS: p.TS, Value: p.Value.value()})
 	}
 	return out
 }

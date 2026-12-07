@@ -2,6 +2,8 @@ package bus
 
 import (
 	"context"
+	"math"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -112,5 +114,34 @@ func TestWakeDeltasAreTheWindowsOwn(t *testing.T) {
 	d := wakeDeltas(WakeCounts{Published: 5, Failed: 2, Received: 9}, WakeCounts{Published: 8, Failed: 1, OverCap: 1, Received: 9})
 	if d != (WakeCounts{Published: 3, OverCap: 1}) {
 		t.Errorf("deltas %+v", d)
+	}
+}
+
+func TestAWakesValuesKeepTheirTypesOnTheWire(t *testing.T) {
+	for _, v := range []any{35.0, 0.1, 1e21, -0.0, 21.1, int(7), int64(1 << 60), "on", `"quoted"`, "", true, false, nil,
+		map[string]any{"a": "b"}} {
+		w := wakeOf(storage.SystemKey("s1"), v)
+		w.Prior = []storage.WakeSample{{TS: w.TS, Value: v}}
+		b, fits, err := encodeWakes([]storage.Wake{w})
+		if err != nil || !fits {
+			t.Fatalf("%#v: encode fits %v, err %v", v, fits, err)
+		}
+		out, err := decodeWakes(b)
+		if err != nil || len(out) != 1 {
+			t.Fatalf("%#v: decode %v", v, err)
+		}
+		if !reflect.DeepEqual(out[0].Value, v) || !reflect.DeepEqual(out[0].Prior[0].Value, v) {
+			t.Errorf("%#v came back %#v (prior %#v)", v, out[0].Value, out[0].Prior[0].Value)
+		}
+	}
+	for _, f := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		b, _, err := encodeWakes([]storage.Wake{wakeOf(storage.SystemKey("s1"), f)})
+		if err != nil {
+			t.Fatalf("%v: %v", f, err)
+		}
+		out, _ := decodeWakes(b)
+		if got := out[0].Value.(float64); !(got == f || (math.IsNaN(got) && math.IsNaN(f))) {
+			t.Errorf("%v came back %v", f, got)
+		}
 	}
 }

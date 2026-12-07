@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
@@ -228,4 +229,11 @@ func (s *Server) FailWakePublish(err error) {
 		return
 	}
 	s.wake.publishErr.Store(&err)
+}
+
+// WireRoundTrip is a wake's value as the holder decodes it.
+func WireRoundTrip(v any) any {
+	b, _, _ := encodeWakes([]storage.Wake{{Value: v}})
+	out, _ := decodeWakes(b)
+	return out[0].Value
 }

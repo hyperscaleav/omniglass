@@ -39,3 +39,7 @@ func (p *PG) HeldPartitions() (parts []int, all bool) {
 
 // HeldPartitions: soleOwner holds every partition.
 func (o soleOwner) HeldPartitions() ([]int, bool) { return nil, true }
+
+// SampleFingerprint is the text a sample's value is fingerprinted and compared
+// by, the one a carried wake and a value read back from Postgres must share.
+func SampleFingerprint(v any) string { return sampleText(v) }
