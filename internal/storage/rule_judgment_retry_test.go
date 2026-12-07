@@ -20,6 +20,9 @@ func TestFailedJudgmentIsRetriedBySweep(t *testing.T) {
 	release := storage.ExportFailJudgment(inst)
 	defer release()
 	r.observe(t, inst, "down", now)
+	if failed, lost := r.f.gw.RuleJudgmentFailures(); failed != 1 || lost != 0 {
+		t.Fatalf("a failed judgment counts once with its mark kept: failed %d, lost marks %d", failed, lost)
+	}
 	if n := r.open(t); n != 0 {
 		t.Fatalf("setup: the judgment was meant to fail, yet %d alarms are open", n)
 	}

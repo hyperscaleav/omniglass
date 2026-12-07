@@ -84,6 +84,11 @@ type Config struct {
 
 // Server is the embedded NATS server plus the server-side control-plane handlers.
 type Server struct {
+	// judgeSeen is the failed rule judgment totals the last sweep tick reported (#3341).
+	judgeSeen struct {
+		sync.Mutex
+		judged, marked int64
+	}
 	ns              *server.Server
 	nc              *nats.Conn
 	store           Store

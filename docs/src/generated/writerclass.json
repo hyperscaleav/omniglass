@@ -132,6 +132,8 @@
       "retention-pass-duration",
       "retention-pass-failure-count",
       "retention-window-days",
+      "rule-judgment-failure-count",
+      "rule-judgment-mark-failure-count",
       "rule-sweep-age",
       "schedule-gap-excess",
       "schedule-lateness",

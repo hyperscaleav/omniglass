@@ -142,6 +142,8 @@ var PlatformServerGroups = []PlatformServerGroup{
 		{Name: writerclass.SweepFailureCount, Of: writerclass.SweepCount, Window: true},
 		{Name: writerclass.SweepCount, Window: true},
 		{Name: writerclass.RuleSweepAge},
+		{Name: writerclass.RuleJudgmentFailureCount, Window: true},
+		{Name: writerclass.RuleJudgmentMarkFailureCount, Window: true},
 	}},
 	{Name: "retention", Label: "Retention", Keys: []PlatformServerKey{
 		{Name: writerclass.RetentionBehind},
@@ -273,13 +275,15 @@ var PlatformRuleExemptions = map[string]string{
 	writerclass.PushLaneTurnWaitMax:  exNoRule,
 
 	// Queues.
-	writerclass.BusTelemetryAckFailureCount: exNoRule,
-	writerclass.CalcPendingDepth:            exNoRule,
-	writerclass.OutboxQueuedDepth:           exNoRule,
-	writerclass.OutboxDueAge:                exNoRule,
-	writerclass.IngestLaneBusy:              "no rule yet, #1977",
-	writerclass.IngestBusyReplyCount:        exNoRule,
-	writerclass.SweepFailureCount:           exNoRule,
+	writerclass.BusTelemetryAckFailureCount:  exNoRule,
+	writerclass.CalcPendingDepth:             exNoRule,
+	writerclass.OutboxQueuedDepth:            exNoRule,
+	writerclass.OutboxDueAge:                 exNoRule,
+	writerclass.IngestLaneBusy:               "no rule yet, #1977",
+	writerclass.IngestBusyReplyCount:         exNoRule,
+	writerclass.SweepFailureCount:            exNoRule,
+	writerclass.RuleJudgmentFailureCount:     exNoRule,
+	writerclass.RuleJudgmentMarkFailureCount: exNoRule,
 
 	// Retention.
 	writerclass.RetentionDeletedCount:     exThroughput,

@@ -305,6 +305,7 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 		_ = sp.Rollback(ctx)
 		slog.Warn("event rule evaluation failed; the sample landed, the rule will be judged again by the next sweep", "facility", "rules",
 			"component", ownerID, "key", key, "instance", instance, "error", err.Error())
+		e.p.judgeFailed.Add(1)
 		// The mark is written here, on tx, after the rollback: inside the
 		// savepoint it would be rolled back with the judgment it stands for.
 		e.markForRejudge(ctx, tx, lane, ownerID, key, instance, source, ts, value)
@@ -344,11 +345,10 @@ func (e *ruleEvaluator) judgeOrFault(ctx context.Context, tx pgx.Tx, lane rules.
 // failed savepoint is rolled back whole and a mark written inside it would go
 // with it. It runs under a savepoint of its own so a failure here (the same
 // deadlock again) costs the mark and never the batch; the sample has landed
-// either way and the loss is logged. No platform metric counts the failure:
-// the recorder lives in a package that imports storage, and storage has no
-// counter seam for the rules facility.
+// either way and the loss is logged and counted (RuleJudgmentFailures).
 func (e *ruleEvaluator) markForRejudge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) {
 	lost := func(err error) {
+		e.p.markFailed.Add(1)
 		slog.Error("event rule judgment failed and could not be marked for a retry", "facility", "rules", "component", ownerID, "key", key, "instance", instance, "error", err.Error())
 	}
 	sp, err := tx.Begin(ctx)
@@ -2111,4 +2111,11 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		return false, err
 	}
 	return false, p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampled(value), nil)
+}
+
+// RuleJudgmentFailures are the running totals of event rule judgments that
+// failed at ingest and of those whose retry mark could not be written
+// either (#3341); the server reports each window's difference.
+func (p *PG) RuleJudgmentFailures() (judged, marked int64) {
+	return p.judgeFailed.Load(), p.markFailed.Load()
 }

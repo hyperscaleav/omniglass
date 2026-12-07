@@ -420,3 +420,28 @@ func TestCalcFoldCostLandsFromAPassThatHitItsDeadline(t *testing.T) {
 		t.Errorf("calc-fold-duration = %v ms, want 10, a fold's mean", ms)
 	}
 }
+
+// judgmentCounts is a store whose failed rule judgment totals are fixed, as
+// the gateway keeps them.
+type judgmentCounts struct {
+	*storage.PG
+	judged, marked int64
+}
+
+func (j judgmentCounts) RuleJudgmentFailures() (int64, int64) { return j.judged, j.marked }
+
+// TestRuleJudgmentFailuresReportAsPlatformMetrics: the failed judgments the
+// store has counted land on the server component as the window's counts
+// (#3341).
+func TestRuleJudgmentFailuresReportAsPlatformMetrics(t *testing.T) {
+	r := newPipelineRig(t)
+	srv := r.start(t, judgmentCounts{PG: r.gw, judged: 3, marked: 1})
+	srv.RuleSweepTickNow(r.ctx)
+	r.report(t, srv)
+	if got := r.latest(t, writerclass.RuleJudgmentFailureCount, ""); got != 3 {
+		t.Fatalf("rule-judgment-failure-count = %v, want 3", got)
+	}
+	if got := r.latest(t, writerclass.RuleJudgmentMarkFailureCount, ""); got != 1 {
+		t.Fatalf("rule-judgment-mark-failure-count = %v, want 1", got)
+	}
+}

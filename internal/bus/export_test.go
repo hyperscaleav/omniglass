@@ -63,6 +63,7 @@ func AsTick(ev *ogv1.TelemetryBatch) *ogv1.TelemetryBatch { return asTick(ev) }
 // CalcPassNow runs one calc drain now, as the calc tick does each
 // calcTickEvery, so a test reads the pass's figures without waiting on it.
 func (s *Server) CalcPassNow(ctx context.Context) { s.calcPass(ctx) }
+func (s *Server) RuleSweepTickNow(ctx context.Context) { s.ruleSweepTick(ctx) }
 
 // HeartbeatFailLog is the warning a run of failed heartbeat writes logs once.
 const HeartbeatFailLog = heartbeatFailLog
