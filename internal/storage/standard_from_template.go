@@ -86,19 +86,23 @@ type standardFromTemplateAudit struct {
 // without an all-scope rule:create and system:update are
 // ErrSystemEventRuleForbidden. Nothing lands on a refusal.
 func (p *PG) CreateStandardFromTemplate(ctx context.Context, actorID string, f StandardFromTemplate) (*Standard, error) {
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("storage: begin create standard from template: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	created, err := p.createStandardFromTemplateTx(ctx, tx, actorID, f)
-	if err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("storage: commit create standard from template: %w", err)
-	}
-	return created, nil
+	// Retried whole on a deadlock abort (retryDeadlock): each attempt is its
+	// own transaction, and nothing it does outside one is repeated.
+	return retryDeadlock(ctx, func() (*Standard, error) {
+		tx, err := p.pool.Begin(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("storage: begin create standard from template: %w", err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		created, err := p.createStandardFromTemplateTx(ctx, tx, actorID, f)
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return nil, fmt.Errorf("storage: commit create standard from template: %w", err)
+		}
+		return created, nil
+	})
 }
 
 // createStandardFromTemplateTx is CreateStandardFromTemplate inside the caller's transaction: the write a
@@ -208,10 +212,10 @@ func (p *PG) createStandardFromTemplateTx(ctx context.Context, tx pgx.Tx, actorI
 			spec.Explains = explains
 		}
 		// A name that resolved to a reused rule of another name is locked
-		// here, later than the names above: this transaction holds no rule's
-		// evaluating lock and no row of a rule it did not write yet (it takes
-		// them after this loop), so a rename holding the name waits on
-		// nothing it holds.
+		// here, outside the sorted name order of the top: a rename holding
+		// that name and waiting on one this transaction holds shared closes
+		// a cycle. Postgres aborts one side as a deadlock; the start is
+		// retried whole (CreateStandardFromTemplate).
 		if err := lockSystemRuleNames(ctx, tx, false, spec.Explains...); err != nil {
 			return nil, err
 		}

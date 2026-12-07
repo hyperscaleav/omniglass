@@ -513,10 +513,14 @@ func standardRuleDedup(ruleID, identity string) string {
 // locks another rule's row to check a name. A template start takes them after
 // its slot-name lock, which no rule write takes, and takes a name a reused
 // rule resolves to in its rule loop, before it holds any rule's evaluating
-// lock or any row it did not write.
+// lock or any row it did not write. That in-loop name lies outside the sorted
+// order, so a rename holding it and waiting on a name the start holds shared
+// can cross the start: Postgres aborts one as a deadlock, and a template
+// start, like a rename, is retried whole on that abort (retryDeadlock).
 //
-// Nothing takes a lock of a level after one of a deeper level, so no two of
-// them wait on each other in a cycle (#3200 review, blocking finding 1).
+// Apart from that one crossing, nothing takes a lock of a level after one of
+// a deeper level, so no two of them wait on each other in a cycle (#3200
+// review, blocking finding 1).
 func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
