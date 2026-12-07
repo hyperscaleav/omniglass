@@ -22,6 +22,8 @@ import {
   validateCalcDraft,
   valueTypeOf,
   withInputKey,
+  findCalcRow,
+  calcDrawerKind,
 } from "./calc_rules";
 
 const rule: CalcRule = {
@@ -241,5 +243,23 @@ describe("calc rule tiers", () => {
       "PATCH /system-calc-rules/local/r", "DELETE /system-calc-rules/local/r", "GET /system-calc-rules/local/r/state", "POST /system-calc-rules",
       "PATCH /calc-rules/local/r", "DELETE /calc-rules/local/r", "GET /calc-rules/local/r/state", "POST /calc-rules",
     ]);
+  });
+});
+
+// A system rule's address is tiered (system:<address>), but an untiered one
+// (a legacy ?rule= or a local/room-mean bookmark) still finds it when no
+// component rule answers, and a reader links to its own tier (#3333 review).
+describe("finding a calc rule by its address", () => {
+  const sys = { ...rule, id: "u-sys", name: "room-mean", namespace: "local", owner_kind: "system" as const };
+  const comp = { ...rule, id: "u-comp", name: "room-mean", namespace: "local", owner_kind: "component" as const };
+  it("finds a system rule by an untiered name or address when no component rule has it", () => {
+    expect(findCalcRow([sys], "room-mean")).toBe(sys);
+    expect(findCalcRow([sys], "local/room-mean")).toBe(sys);
+    expect(findCalcRow([sys], "system:local/room-mean")).toBe(sys);
+    expect(findCalcRow([comp, sys], "room-mean")).toBe(comp);
+  });
+  it("links a reader to its tier's drawer", () => {
+    expect(calcDrawerKind(sys)).toBe("system_calc_rule");
+    expect(calcDrawerKind(comp)).toBe("calc_rule");
   });
 });

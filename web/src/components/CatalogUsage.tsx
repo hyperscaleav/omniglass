@@ -11,7 +11,7 @@ import { METRICS_KEY, listMetricTypes } from "../lib/metric_types";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
 import { EVENT_TYPES_KEY, listEventTypes } from "../lib/event_types";
 import { EVENT_RULES_KEY, listEventRules } from "../lib/event_rules";
-import { CALC_RULES_KEY, listCalcRules } from "../lib/calc_rules";
+import { CALC_RULES_KEY, calcDrawerKind, listCalcRules } from "../lib/calc_rules";
 import { ACTION_RULES_KEY, listActionRules } from "../lib/action_rules";
 import {
   componentUsage,
@@ -138,7 +138,7 @@ export function KeyUsedBy(p: { lane: "metric" | "property"; name: string }): JSX
   const readers = createMemo(() => rulesReading(eventRules.data ?? [], calcRules.data ?? [], p.name));
   const ruleRows = (): UsedByRow[] => [
     ...readers().event.map((r) => link("event_rule", r)),
-    ...readers().calc.map((r) => link("calc_rule", r)),
+    ...readers().calc.map((r) => link(calcDrawerKind(r), r)),
   ];
   return (
     <UsedBy

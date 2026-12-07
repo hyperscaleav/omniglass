@@ -56,14 +56,20 @@ const SYSTEM_PREFIX = DRAWER_ADDRESS_PREFIX.system_calc_rule!;
 export const calcRowId = (r: CalcRule) => (r.owner_kind === "system" ? SYSTEM_PREFIX : "") + catalogAddress(r);
 
 // findCalcRow reads a row address: system:<address> names the system tier;
-// any other names a component rule, else (a uuid, which a link written by
-// either tier carries) a rule of either.
+// any other names a component rule first, else a system rule (a uuid, which a
+// link written by either tier carries, or an untiered name a legacy ?rule= or
+// bookmark carries).
 export function findCalcRow(rows: readonly CalcRule[] | undefined, id: string): CalcRule | undefined {
   if (!rows || !id) return undefined;
   const sys = rows.filter((r) => r.owner_kind === "system");
   if (id.startsWith(SYSTEM_PREFIX)) return findCatalogRow(sys, id.slice(SYSTEM_PREFIX.length));
-  return findCatalogRow(rows.filter((r) => r.owner_kind === "component"), id) ?? sys.find((r) => r.id === id);
+  return findCatalogRow(rows.filter((r) => r.owner_kind === "component"), id) ?? findCatalogRow(sys, id);
 }
+
+// calcDrawerKind is the drawer a rule opens in: its tier's, so a link to a
+// system rule never lands on a component rule of the same name.
+export const calcDrawerKind = (r: Pick<CalcRule, "owner_kind">): "calc_rule" | "system_calc_rule" =>
+  r.owner_kind === "system" ? "system_calc_rule" : "calc_rule";
 
 // listCalcRules lists both catalogs, component rules then system rules; each
 // row is tagged with the tier its catalog computes on.
