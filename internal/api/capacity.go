@@ -184,6 +184,7 @@ func liveReadings(in *storage.CapacityInputs) ([]capacity.QueueReading, []capaci
 		polls = append(polls, capacity.PollVolume{Driver: driver, Task: f.Instance, SamplesPerPoll: f.Value,
 			PollsPerSecond: n / window, State: capacity.PollObserved})
 	}
+	polls = append(polls, neverPolled(in, polls)...)
 	sort.Slice(polls, func(i, j int) bool {
 		return polls[i].Driver+"/"+polls[i].Task < polls[j].Driver+"/"+polls[j].Task
 	})
@@ -303,4 +304,28 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		d := applyDeployment(dep, in.Body.Deployment)
 		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(nil, vol, costs, d), time.Now().UTC())}, nil
 	})
+}
+
+// neverPolled lists each enabled poll task with no figure as a never-polled
+// volume, adding nothing to the forecast. A task is polled when its id is a
+// named row of the window's costliest cut; once the long tail rolls rows up by
+// transport (a tail figure exists) an absent id may sit in the tail, so none
+// is claimed never polled then rather than guessing.
+func neverPolled(in *storage.CapacityInputs, observed []capacity.PollVolume) []capacity.PollVolume {
+	for _, f := range in.Figures {
+		if f.Key == writerclass.TaskTailPollCount || f.Key == writerclass.TaskTailPollSamples {
+			return nil
+		}
+	}
+	seen := map[string]bool{}
+	for _, p := range observed {
+		seen[p.Task] = true
+	}
+	var out []capacity.PollVolume
+	for _, id := range in.PollTasks {
+		if !seen[id] {
+			out = append(out, capacity.PollVolume{Task: id, State: capacity.PollNeverPolled})
+		}
+	}
+	return out
 }
