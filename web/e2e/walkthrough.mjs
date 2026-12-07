@@ -487,7 +487,9 @@ async function titleCard(w) {
 // shadow root on <html> (outside <body>, which the app owns), so the console's
 // styles never reach it and it never reaches them.
 const OVERLAY = () => {
-  if (window.__walkthrough) return;
+  // Installed once per document: setContent (the title card) replaces the
+  // document but keeps the window, so a leftover handle alone is not enough.
+  if (window.__walkthrough && document.querySelector('[data-walkthrough-overlay]')) return;
   const install = () => {
     const host = document.createElement('div');
     host.setAttribute('data-walkthrough-overlay', '');
