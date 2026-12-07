@@ -16,10 +16,9 @@ import {
   createStandardFromTemplate,
   standardBody,
   landingHref,
-  missingNeeds,
   permText,
   locationRef,
-  startNeeds,
+  startMissing,
 } from "../lib/templates";
 import { standardSlots, standardSlotsKey } from "../lib/system_slots";
 import { findCatalogRow } from "../lib/catalog_key";
@@ -103,7 +102,7 @@ export function useHeldSlots(byName: (name: string) => { namespace: string; id: 
 // it and the submit is refused until it is empty.
 function useMissing(props: StartFormProps) {
   const me = useMe();
-  return createMemo(() => missingNeeds(startNeeds(props.template), (r, a) => can(me.data, r, a)));
+  return createMemo(() => startMissing(props.template, me.data));
 }
 
 export function MissingAlert(props: { missing: readonly (readonly [string, string])[] }): JSX.Element {
