@@ -1007,11 +1007,22 @@ func (s *Server) startCalcTick() {
 		defer s.sweepDone.Done()
 		t := time.NewTicker(calcTickEvery)
 		defer t.Stop()
+		// A landing that woke an evaluator asks for the component event pass at
+		// once (#3309), not at the next tick; a store with no event pass has no
+		// kicks, and a nil channel never fires.
+		var kicks <-chan struct{}
+		et, hasEvents := s.store.(eventTicker)
+		if hasEvents {
+			kicks = et.EventKicks()
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+			case <-kicks:
+				s.eventPass(ctx, et)
+				continue
 			}
 			s.calcPass(ctx)
 		}
@@ -1053,6 +1064,28 @@ const busRoundTripWait = 5 * time.Second
 // still logs at Info: a backlog that large is news, a mark waiting out its
 // backoff is not.
 const calcBacklogInfo = 1000
+
+// eventTicker is a store whose component event rules are judged by an event
+// pass the server runs when a landing kicks it (storage.PG).
+type eventTicker interface {
+	EventKicks() <-chan struct{}
+	EventTick(ctx context.Context) error
+}
+
+// eventPass runs one event pass under the calc tick's deadline. A failed pass
+// leaves its marks, which the next kick or tick reads; a panic is recovered.
+func (s *Server) eventPass(ctx context.Context, et eventTicker) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("event pass panicked", "facility", "rules", "panic", fmt.Sprint(r))
+		}
+	}()
+	pass, done := context.WithTimeout(ctx, calcTickTimeout)
+	defer done()
+	if err := et.EventTick(pass); err != nil && ctx.Err() == nil {
+		slog.Warn("event pass failed", "facility", "rules", "error", err.Error())
+	}
+}
 
 // calcPass runs one pass of the pipeline's calc tick under its deadline. A panic in it is recovered
 // and logged, so one bad pass never ends the tick. A pass that served marks,

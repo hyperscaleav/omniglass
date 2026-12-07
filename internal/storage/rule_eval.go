@@ -64,7 +64,9 @@ type ruleOwner struct {
 }
 
 // newRuleEvaluator loads the enabled rules reading any of keys; nil when no
-// rule reads them, so the caller skips evaluation entirely.
+// rule reads them, so the caller skips evaluation entirely. The tick's batch
+// calls it (judgeBatch); a landing does not (ingestRuleEvaluator), except the
+// bench's reference that judges at ingest (#3309).
 //
 // It loads them FOR SHARE, holding each rule's row for the rest of the
 // ingest transaction, so a rule write (which takes the row FOR UPDATE)
@@ -109,9 +111,6 @@ type ruleOwner struct {
 // before any lane wrote (lockGroups), so a lane judges by those rows rather
 // than reading them again (#1928).
 func (p *PG) newRuleEvaluator(ctx context.Context, tx pgx.Tx, keys []string) (*ruleEvaluator, error) {
-	if judgedOffIngest(ctx) {
-		return nil, nil
-	}
 	byKey, held := map[string][]EventRule(nil), false
 	if b, ok := tx.(*batchTx); ok {
 		byKey, held = b.heldRules(keys)

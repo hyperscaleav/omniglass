@@ -120,13 +120,13 @@ func TestSetReduceCoversOnlyPlainMetricRules(t *testing.T) {
 	}
 }
 
-func TestALandingOffIngestSaysSo(t *testing.T) {
+func TestALandingJudgesAtIngestOnlyWhenAsked(t *testing.T) {
 	t.Parallel()
-	if judgedOffIngest(context.Background()) {
-		t.Fatal("a plain landing read as judged off ingest")
+	if got := ingestEventsOf(context.Background()); got != eventsDue {
+		t.Fatalf("a plain landing is %v, want its marks written and nothing judged", got)
 	}
-	if !judgedOffIngest(context.WithValue(context.Background(), judgedOffIngestKey{}, true)) {
-		t.Fatal("a landing off ingest did not say so")
+	if got := ingestEventsOf(withIngestEvents(context.Background(), eventsJudged)); got != eventsJudged {
+		t.Fatalf("the reference landing is %v, want judged at ingest", got)
 	}
 }
 

@@ -5925,6 +5925,57 @@
      }
     ]
    },
+   "component_event_due": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "lane",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "key",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "ts",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "owner_key",
+      "type": "text",
+      "nullable": false
+     }
+    ]
+   },
    "component_event_rule": {
     "columns": [
      {

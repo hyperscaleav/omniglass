@@ -787,7 +787,8 @@ func rekeyComponentMarks(ctx context.Context, tx pgx.Tx, comps []string) error {
 		where m.rule_id = k.rule_id and m.component_id = k.component_id and m.owner_key is distinct from k.owner_key`, comps); err != nil {
 		return fmt.Errorf("storage: rekey moved components' calc marks: %w", err)
 	}
-	return nil
+	// The due marks of their event rules carry the key too (#3309).
+	return rekeyDueMarks(ctx, tx, comps)
 }
 
 // ownOverrideVariables is the variables a system binding's own overriding

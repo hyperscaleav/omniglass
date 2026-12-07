@@ -304,6 +304,12 @@ func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys
 	if d.Served, d.Deferred, err = serve(ctx, owned, limit); err != nil {
 		return d, err
 	}
+	// The outputs the pass wrote are judged by the event rules like any
+	// other sample, off the drain's transactions: a gateway nobody drives
+	// judges them here, the server's tick on the kick the outputs' wakes sent.
+	if d.Served > 0 && ingestEventsOf(ctx) == eventsDue {
+		p.settleEvents(ctx)
+	}
 	// The depth of the marks this replica may serve: those of the keys it
 	// holds (#3311), the whole queue while it holds every key.
 	depthC, depthArgs := owned.where(pendingKeySQL(componentCalc, componentCalc.pending), 1)

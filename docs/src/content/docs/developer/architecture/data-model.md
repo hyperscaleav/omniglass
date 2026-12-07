@@ -370,6 +370,14 @@ telemetry: {
     binding_id: uuid {constraint: foreign_key}
     rule_id: uuid {constraint: foreign_key}
   }
+  component_event_due: {
+    shape: sql_table
+    component_id: uuid {constraint: primary_key}
+    instance: text {constraint: primary_key}
+    key: text {constraint: primary_key}
+    lane: text {constraint: primary_key}
+    source: text {constraint: primary_key}
+  }
   component_event_rule: {
     shape: sql_table
     id: uuid {constraint: primary_key}
@@ -1008,6 +1016,7 @@ telemetry.component_calc_rule_state.rule_id -> telemetry.component_calc_rule.id
 telemetry.component_calc_rule_state.system_id -> fleet.system.id
 telemetry.component_calc_rule_variable_read.binding_id -> telemetry.component_calc_rule_binding.id
 telemetry.component_calc_rule_variable_read.rule_id -> telemetry.component_calc_rule.id
+telemetry.component_event_due.component_id -> fleet.component.id
 telemetry.component_event_rule.clear_event_type_id -> telemetry.event_type.id
 telemetry.component_event_rule.fire_event_type_id -> telemetry.event_type.id
 telemetry.component_event_rule.severity -> telemetry.severity_level.name

@@ -1545,10 +1545,21 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
-	// pipeline is the evaluation pipeline the server's calc tick runs (CalcTick),
-	// built on first use.
-	pipeline     *Pipeline
-	pipelineOnce sync.Once
+	// pipeline is the evaluation pipeline the server's tick runs (CalcTick,
+	// EventTick), built on first use; a pipeline built for the gateway
+	// (NewPipeline) takes its place, so the wakes reach the one that judges.
+	pipeline   *Pipeline
+	pipelineMu sync.Mutex
+
+	// waker carries a landing's wakes to the owner's evaluator, the in-process
+	// one when nil (WithWaker). eventKick asks the server's tick for an event
+	// pass at once; eventsDriven says a caller asked for it, so a landing does
+	// not judge what it woke itself. dueRows counts the due mark rows landings
+	// wrote.
+	waker        Waker
+	eventKick    chan struct{}
+	eventsDriven atomic.Bool
+	dueRows      atomic.Int64
 
 	// judgeFailed and markFailed count event rule judgments that failed at
 	// ingest, and those whose retry mark could not be written (#3341).
@@ -1690,7 +1701,7 @@ func WithQueryTracer(tracer pgx.QueryTracer) Option {
 // the pool-derived default (the pgblobs store) is filled in afterwards only
 // where WithBlobStore left none.
 func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
-	p := &PG{tail: tail.New(tailCommits, tailBytes, tail.MaxAge(tailMaxAge))}
+	p := &PG{tail: tail.New(tailCommits, tailBytes, tail.MaxAge(tailMaxAge)), eventKick: make(chan struct{}, 1)}
 	for _, opt := range opts {
 		opt(p)
 	}

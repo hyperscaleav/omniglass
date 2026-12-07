@@ -52,8 +52,8 @@ refs: [3224, 3251, 3252, 3253, 3254, 3255, 3256, 3257, 3258, 3311, 3249, 3309, 2
      `EvaluationOwner` per owner key (a system is its own key; a component takes its primary system's,
      else its location's, else the fleet's), and spend only the work of the keys they hold
      ([ADR-0148](/developer/architecture/decisions/adr-0148/)'s amendment). A component event rule is
-     still evaluated at ingest, by whichever replica lands the sample, until it is evaluated on its owner
-     (#3309).
+     evaluated on the pipeline's tick by the replica that holds the component's owner key (#3309), not in
+     the landing's transaction.
   10. **The console reads hints from views.** The public routes stay plain resource reads and writes. The
       console reads bindings, effective rules and bind options through views built on the same Gateway
       reads, each row carrying the actions the server computed by the checks its writes take, so it never

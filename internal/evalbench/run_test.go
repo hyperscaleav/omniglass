@@ -308,6 +308,27 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		if (c.Name == "set-batch-skip" || c.Name == "production") && skips == 0 {
 			t.Errorf("%s skipped nothing over a stream of unchanged readings", c.Name)
 		}
+		if c.Name == "production" {
+			// Component event rules are judged on the tick, none in the landing.
+			var atIngest, onTick int64
+			for _, k := range c.Costs {
+				if k.Kind != storage.EvalComponentEvent || k.Role != RoleEvaluation {
+					continue
+				}
+				switch k.Phase {
+				case PhaseIngest.String():
+					atIngest += k.Evaluations
+				case PhaseCalc.String():
+					onTick += k.Evaluations
+				}
+			}
+			if atIngest != 0 || onTick == 0 {
+				t.Errorf("production judged %d component event evaluations at ingest and %d on the tick, want none at ingest", atIngest, onTick)
+			}
+			if w := c.Own.Wakes; w == nil || w.Carried == 0 || w.DueMarkRows == 0 {
+				t.Errorf("production: wakes %+v, want wakes carried and due marks written by its landings", w)
+			}
+		}
 		if c.Name == "wake-carried" && eventSkips == 0 {
 			t.Errorf("wake-carried's owner skip passed over no component event sample")
 		}
