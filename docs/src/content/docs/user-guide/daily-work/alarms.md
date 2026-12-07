@@ -109,9 +109,9 @@ changes nothing and is not an error.
 The **clock** button on an alarm row (in the **Why** strip at the top of a component's or a system's
 page, and in the alarms panel, active or recently cleared) opens the alarm's **timeline** under the row: everything recorded about it, oldest first. An **event** line is what a rule saw (its
 `rule-fired` when it fired and raised the alarm, its `rule-cleared`
-when it cleared and resolved it), named by the rule and the endpoint; an **audit** line is what was
-done to the alarm (raised, acknowledged, cleared, snoozed, unsnoozed, snooze ended) and by whom, a person by name or the rule the
-platform acted for. A **notify** line is a notification the alarm's raise or clear queued, read as a
+when it cleared and resolved it), named by the rule and the endpoint, and it is also how a rule's own raise and clear read; an **audit** line is what a person
+did to the alarm (raised by hand, acknowledged, cleared, snoozed, unsnoozed, or an alarm opened or cleared by a rule edit) and who did it by
+name, or what the platform did on its own (a snooze ending). A **notify** line is a notification the alarm's raise or clear queued, read as a
 status row: its target, how its delivery stands (**on its way**, **sent**, **failed** with the
 receiver's answer and a **Retry**, or **snoozed** with the snooze's reason), and the **action rule**
 that queued it. A hand-raised alarm's timeline is its audit lines alone. The same button sits on

@@ -15,6 +15,9 @@ source. To read it, see [the admin Audit page](/admin-guide/access/audit/).
 
 - **Written in the same transaction.** Every API write emits its row in the transaction that makes the
   change, in the storage layer, so it cannot be forgotten or bypassed.
+- **It records people, not the evaluator.** An alarm the rule evaluator opens or clears on its own
+  writes no audit row: the alarm and its fired and cleared events already record it
+  ([ADR-3357](/developer/architecture/decisions/adr-3357/)). Every alarm change a person makes still does.
 - **`resource_id` is the primary key, never the name.** A named entity is addressable by uuid or by a
   renameable handle, so recording whichever the caller used would give one entity two audit keys. The
   name at the time is in the images, a point-in-time snapshot rather than a key. A guard fails on a

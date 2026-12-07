@@ -52,6 +52,13 @@ transition as a calculated `property` sample (`source_rule='health-rollup'`). An
 component by the effect its level declares; only an `outage` component stops filling its
 [slots](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled).
 
+**The audit log records people, not the evaluator**
+([ADR-3357](/developer/architecture/decisions/adr-3357/)). A raise or clear the rule evaluator makes on its
+own writes the alarm row and its fired and cleared events and no audit row, since those already record it
+(and the platform's own transitions, a snooze ending or a consequence promoted, say what they did in their
+own lines). Every change a person or their token makes writes one naming them: an acknowledge, a snooze, a
+hand-raised alarm, a manual clear, and an open or clear a rule edit causes (its actor is the editor).
+
 **An alarm's audit rows outlive it.** Every row other than the raise carries the field it moved in both
 images (`cleared_at`, `acknowledged_at` or `snoozed_until`) and names the alarm, the component and the
 dedup key, so the row says on its own what was done. Removing an alarm (deleting its component does
@@ -62,11 +69,13 @@ today, and retention will, #1339) never touches `audit_log`
 
 An alarm's history is one read (#950), `GET /components/{name}/alarms/{id}:timeline`, gated
 `alarm:read`; how it reads is on [alarms](/user-guide/daily-work/alarms/#reading-an-alarms-timeline). It merges,
-oldest first, the **events that carry the alarm** (`event.alarm_id`), its **audit rows** (beside the
-operator acts, the clear with its reason when the alarm's instance ended, a hold and a resume as its
-instance went missing and returned, and a rule edit that turned a severity on or off, naming the
-editor) and the **notifications** it caused, each after the edge that queued it. At one instant an
-event sorts before the audit row it caused, since both share the transaction's clock. The read is two
+oldest first, the **events that carry the alarm** (`event.alarm_id`): the evaluator's own raise and
+clear read from its fired and cleared events, the clear carrying its reason and sentence when the
+alarm's instance ended; its **audit rows**, which are people's acts (an acknowledge, snooze or
+manual clear, a hand raise, a rule edit that turned a severity on or off, naming the editor) and the
+platform's hold and resume as its instance went missing and returned; and the **notifications** it
+caused, each after the edge that queued it. At one instant an event sorts before the audit row it
+caused, since both share the transaction's clock. The read is two
 bounded statements over the component the route already resolved, never a read per entry; a component
 outside the caller's read scope is the same non-disclosing 404 an unknown one is.
 
@@ -225,7 +234,7 @@ judged by its next sample as any is.
 
 **When the instance ends, its alarm clears with the reason.** Its table's expiry passing, an
 operator's remove (`DELETE /components/{name}/instances/{instance}`), or its driver no longer reading the table ends the instance, and the sweep that
-ends rows each minute also ends the rule's firing there and clears the alarm, its clear's audit row
+ends rows each minute also ends the rule's firing there and clears the alarm, its clear event
 carrying the reason (`expired`, `operator`, `table_gone`) and the timeline the sentence ("instance 7
 expired"). An operator's end releases its instance at once, the clear audited as the operator, and
 only on the keys the table it names emits
