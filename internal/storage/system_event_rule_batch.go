@@ -36,6 +36,7 @@ type systemBatch struct {
 	rules     map[string]SystemEventRule               // rule id -> rule
 	slots     map[string]map[string]*ruleSlot          // system -> slot name -> slot
 	values    map[string]map[string]map[string]string  // component -> key -> instance -> value
+	vars      map[string]map[string]float64            // system -> number variables the rules read
 }
 
 // evaluateSystemRulesBatchIn evaluates the rules of systems (sorted, no
@@ -392,7 +393,23 @@ func (p *PG) readBatchSlots(ctx context.Context, tx pgx.Tx, systems []string, ev
 		return err
 	}
 	b.values = values
-	return nil
+	// The number variables the rules read, resolved down each system's
+	// cascade (#3255), one statement for the batch (#3356).
+	names := map[string]bool{}
+	var readers []string
+	for _, id := range withRules {
+		reads := false
+		for _, r := range evaluated[id] {
+			for _, n := range r.evaluate.Variables() {
+				names[n], reads = true, true
+			}
+		}
+		if reads {
+			readers = append(readers, id)
+		}
+	}
+	b.vars, err = systemsNumberVariables(ctx, tx, readers, sortedKeys(names))
+	return err
 }
 
 // readSystemStreaks reads every pending streak of the systems in one
@@ -451,17 +468,8 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 	evaluating := map[string]bool{}
 	if len(evaluated) > 0 {
 		slots := b.slots[systemID]
-		// The system's number variables, resolved once for every rule that
-		// reads any (#3255).
-		var vars map[string]float64
-		for _, r := range evaluated {
-			if vars == nil && len(r.evaluate.Variables()) > 0 {
-				var err error
-				if vars, err = ownerVariables(ctx, tx, "", systemID); err != nil {
-					return nil, err
-				}
-			}
-		}
+		// The system's number variables, as the batch resolved them (#3255).
+		vars := b.vars[systemID]
 		for _, r := range evaluated {
 			evaluating[r.ID] = true
 			for _, f := range fillsOf(r.evaluate, slots, b.values) {

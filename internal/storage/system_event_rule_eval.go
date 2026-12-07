@@ -170,7 +170,16 @@ func (d *dueSet) drain() []string {
 type keySet struct {
 	mu     sync.RWMutex
 	keys   map[string]bool
+	vars   []string // the variables any rule's criteria read (sorted)
 	loaded bool
+}
+
+// variables is the names of the variables the standard rules read, which the
+// fingerprint skip resolves for the systems it passes over.
+func (k *keySet) variables() []string {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.vars
 }
 
 func (k *keySet) reads() map[string]bool {
@@ -184,8 +193,10 @@ func (k *keySet) reads() map[string]bool {
 
 // refreshStandardKeys reloads the key set, returning the keys it gained.
 func (p *PG) refreshStandardKeys(ctx context.Context, q querier) ([]string, error) {
-	var keys []string
-	if err := q.QueryRow(ctx, `select coalesce(array_agg(distinct key), '{}') from system_event_rule_read`).Scan(&keys); err != nil {
+	var keys, vars []string
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(distinct key), '{}'),
+			(select coalesce(array_agg(distinct variable_name order by variable_name), '{}') from system_event_rule_variable_read)
+		from system_event_rule_read`).Scan(&keys, &vars); err != nil {
 		return nil, fmt.Errorf("storage: standard rule keys: %w", err)
 	}
 	next := make(map[string]bool, len(keys))
@@ -201,7 +212,7 @@ func (p *PG) refreshStandardKeys(ctx context.Context, q querier) ([]string, erro
 			}
 		}
 	}
-	p.standardKeys.keys, p.standardKeys.loaded = next, true
+	p.standardKeys.keys, p.standardKeys.vars, p.standardKeys.loaded = next, vars, true
 	p.standardKeys.mu.Unlock()
 	return gained, nil
 }

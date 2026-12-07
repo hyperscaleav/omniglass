@@ -317,6 +317,12 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 	passed := map[seriesMark]time.Time{}
 	var todo []seriesMark
 	skips := 0
+	// A series a rule reading variables is on is printed with the values they
+	// resolve to on its component, read once for the pass.
+	suffix, err := e.variableSuffixes(ctx, marks, view)
+	if err != nil {
+		return err
+	}
 	for _, m := range marks {
 		s := inbox[m]
 		spend[m] = s.ts
@@ -328,7 +334,7 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 			// transition guard held back was never stored. The pipeline's landing
 			// marks only what it stored.
 			passed[m] = s.ts
-		case view.safe[m.key] && e.oprint.unchanged(m, v):
+		case view.safe[m.key] && e.oprint.unchanged(m, v+suffix[m]):
 			passed[m] = s.ts
 			skips++
 		default:
@@ -346,7 +352,34 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 			return err
 		}
 	}
-	return e.judgeAll(ctx, todo, judgeOpts{carried: inbox, spend: spend, prints: true})
+	return e.judgeAll(ctx, todo, judgeOpts{carried: inbox, spend: spend, prints: true, suffix: suffix})
+}
+
+// variableSuffixes is, for each mark on a key a rule reading variables is on,
+// what its print holds of them: the values they resolve to down its
+// component's cascade. One statement for the pass, none when no rule reads a
+// variable.
+func (e *batchEvaluator) variableSuffixes(ctx context.Context, marks []seriesMark, view ruleView) (map[seriesMark]string, error) {
+	if len(view.varNames) == 0 {
+		return nil, nil
+	}
+	var comps []string
+	for _, m := range marks {
+		if view.varKeys[m.key] {
+			comps = append(comps, m.component)
+		}
+	}
+	vp, err := variablePrints(ctx, e.p.pool, comps, nil, view.varNames)
+	if err != nil {
+		return nil, err
+	}
+	out := map[seriesMark]string{}
+	for _, m := range marks {
+		if view.varKeys[m.key] {
+			out[m] = "|" + vp[m.component]
+		}
+	}
+	return out, nil
 }
 
 // judgeEvents is the pipeline's component event pass: the wakes received,
@@ -534,9 +567,13 @@ func stepRecorded(ctx context.Context, next rules.Streak) {
 
 // ruleView is the tick's read of the component event rules: the keys they
 // read, the keys the owner skip may pass over (no rule on them reads a
-// window, an age or a variable, or is bound with criteria of its own), and
-// the epoch, which moves with any rule or binding write.
+// window or an age, or is bound with criteria of its own), the keys whose
+// rules read variables and the names of those variables (the skip holds the
+// values they resolve to in its print), and the epoch, which moves with any
+// rule or binding write.
 type ruleView struct {
+	varKeys    map[string]bool
+	varNames   []string
 	keys, safe map[string]bool
 	epoch      string
 }
@@ -551,8 +588,9 @@ func (e *batchEvaluator) loadRuleView(ctx context.Context) (ruleView, error) {
 	if err != nil {
 		return ruleView{}, fmt.Errorf("storage: event rule view: %w", err)
 	}
-	v := ruleView{keys: map[string]bool{}, safe: map[string]bool{}}
+	v := ruleView{keys: map[string]bool{}, safe: map[string]bool{}, varKeys: map[string]bool{}}
 	unsafe := map[string]bool{}
+	varNames := map[string]bool{}
 	var b strings.Builder
 	for rows.Next() {
 		var stamp string
@@ -569,6 +607,11 @@ func (e *batchEvaluator) loadRuleView(ctx context.Context) (ruleView, error) {
 		v.keys[r.SampleKey] = true
 		if !e.skippable(r, overridden) {
 			unsafe[r.SampleKey] = true
+		} else if j, err := e.p.judges.judge(r); err == nil && j.ReadsVariables() {
+			v.varKeys[r.SampleKey] = true
+			for _, n := range j.Variables() {
+				varNames[n] = true
+			}
 		}
 	}
 	rows.Close()
@@ -578,6 +621,7 @@ func (e *batchEvaluator) loadRuleView(ctx context.Context) (ruleView, error) {
 	for k := range v.keys {
 		v.safe[k] = !unsafe[k]
 	}
+	v.varNames = sortedKeys(varNames)
 	v.epoch = b.String()
 	e.mu.Lock()
 	e.keys = v.keys
@@ -596,7 +640,7 @@ func (e *batchEvaluator) skippable(r EventRule, overridden bool) bool {
 	if err != nil {
 		return false
 	}
-	return !j.ReadsVariables() && !j.ReadsAge() && !(r.SampleWindow > 0 && j.ReadsWindow())
+	return !j.ReadsAge() && !(r.SampleWindow > 0 && j.ReadsWindow())
 }
 
 // counters for Stats.

@@ -484,6 +484,9 @@ type judgeOpts struct {
 	spend   map[seriesMark]time.Time
 	prints  bool
 	failed  func(seriesMark)
+	// suffix is what a series' print holds beyond its value: the variables a
+	// rule on it reads, resolved (variableSuffixes).
+	suffix map[seriesMark]string
 }
 
 // judgeBatch judges a batch of marked series in one transaction.
@@ -589,7 +592,7 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 	for _, m := range todo {
 		e.noteJudged(m, newest[m].ts)
 		if o.prints && e.oprint != nil {
-			e.oprint.remember(m, sampleText(newest[m].value), settled[m])
+			e.oprint.remember(m, sampleText(newest[m].value)+o.suffix[m], settled[m])
 		}
 	}
 	return nil
@@ -713,7 +716,7 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 	defer func() { _ = tx.Rollback(ctx) }()
 	var prints map[string]string
 	if e.mode.skip {
-		if prints, err = systemPrints(ctx, tx, ids, now); err != nil {
+		if prints, err = systemPrints(ctx, tx, ids, now, e.p.standardKeys.variables()); err != nil {
 			return err
 		}
 	}
@@ -758,7 +761,10 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 // turns on time or on a write the skip cannot see. A pending streak that has
 // not come due is: with what its rules read unchanged, evaluating it again
 // would only hold the streak, so it is passed over until its due time (#3356).
-func systemPrints(ctx context.Context, tx pgx.Tx, ids []string, now time.Time) (map[string]string, error) {
+// What the rules read of the variables, resolved down each system's cascade, is
+// in the fingerprint, one statement for the batch and none while no rule reads
+// a variable.
+func systemPrints(ctx context.Context, tx pgx.Tx, ids []string, now time.Time, variables []string) (map[string]string, error) {
 	rows, err := tx.Query(ctx, `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
 			(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
 			(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
@@ -780,15 +786,30 @@ func systemPrints(ctx context.Context, tx pgx.Tx, ids []string, now time.Time) (
 		return nil, fmt.Errorf("storage: system fingerprints: %w", err)
 	}
 	defer rows.Close()
-	out := map[string]string{}
+	raws := map[string]string{}
 	for rows.Next() {
 		var id, raw string
 		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
-		out[id] = ownerPrint(raw)
+		raws[id] = raw
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var vars map[string]string
+	if len(raws) > 0 {
+		var err error
+		if vars, err = variablePrints(ctx, tx, nil, slices.Collect(maps.Keys(raws)), variables); err != nil {
+			return nil, err
+		}
+	}
+	out := make(map[string]string, len(raws))
+	for id, raw := range raws {
+		out[id] = ownerPrint(raw + "|" + vars[id])
+	}
+	return out, nil
 }
 
 func ownerPrint(raw string) string {
@@ -1215,6 +1236,8 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 	pctx := context.WithValue(ctx, calcPrefetchKey{}, pf)
 	var states []calcState
 	prints := map[string]string{}
+	var varPrint map[string]string
+	varsRead := false
 	for _, o := range live {
 		er := effective[o]
 		p := plan
@@ -1233,8 +1256,25 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 		if e.mode.skip {
 			prints[o] = "" // computed with no fingerprint unless one is taken below
 		}
-		if e.mode.skip && !p.prog.ReadsVariables() {
-			fp := pf.print(t, o, er)
+		// A reduce reading variables is fingerprinted with their values resolved
+		// down the owner's cascade, read once for the batch; one an override gave
+		// other variables than the rule's is not skipped.
+		names := p.prog.Variables()
+		if e.mode.skip && (len(names) == 0 || slices.Equal(names, plan.prog.Variables())) {
+			if len(names) > 0 && !varsRead {
+				var comps, systems []string
+				if t.kind == rules.OwnerSystem {
+					systems = live
+				} else {
+					comps = live
+				}
+				if varPrint, err = variablePrints(ctx, tx, comps, systems, names); err != nil {
+					return nil, nil, nil, err
+				}
+				varsRead = true
+			}
+			fp := pf.print(t, o, er) + "|" + varPrint[o]
+			fp = ownerPrint(fp)
 			if e.unchanged("calc", r.ID, o, fp) {
 				evalSkipped(ctx)
 				done = append(done, o)

@@ -2,12 +2,15 @@ package storage_test
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
@@ -20,12 +23,17 @@ import (
 
 // skipAccount counts what the tick evaluated and what it passed over.
 type skipAccount struct {
+	kind               storage.EvalKind // the rule kind counted; system event when unset
 	mu                 sync.Mutex
 	evaluated, skipped int
 }
 
 func (a *skipAccount) Evaluated(c storage.EvalCost) {
-	if c.Kind != storage.EvalSystemEvent {
+	want := a.kind
+	if want == "" {
+		want = storage.EvalSystemEvent
+	}
+	if c.Kind != want {
 		return
 	}
 	a.mu.Lock()
@@ -52,7 +60,12 @@ type sysTickRig struct {
 
 func newSysTickRig(t *testing.T, systems int, hold time.Duration) *sysTickRig {
 	t.Helper()
-	bf := newRuleBenchHeld(t, systems, hold)
+	return newSysTickRigVar(t, systems, hold, false)
+}
+
+func newSysTickRigVar(t *testing.T, systems int, hold time.Duration, readsVariable bool) *sysTickRig {
+	t.Helper()
+	bf := newRuleBenchFull(t, systems, hold, readsVariable)
 	counter := querycount.New()
 	cg, err := storage.NewPG(bf.ctx, bf.dsn, storage.WithQueryTracer(counter))
 	if err != nil {
@@ -110,8 +123,17 @@ func (r *sysTickRig) openAlarms(t *testing.T) int {
 // batch are read once each, and its streaks are written once.
 func TestSystemEventStatementsPerEvaluationAreAHandfulOnABatch(t *testing.T) {
 	t.Parallel()
+	for _, readsVariable := range []bool{false, true} {
+		t.Run(map[bool]string{false: "no variable", true: "a rule reading a variable"}[readsVariable], func(t *testing.T) {
+			t.Parallel()
+			statementsPerSystem(t, readsVariable)
+		})
+	}
+}
+
+func statementsPerSystem(t *testing.T, readsVariable bool) {
 	const systems = 20
-	r := newSysTickRig(t, systems, time.Hour)
+	r := newSysTickRigVar(t, systems, time.Hour, readsVariable)
 	r.land(t, "absent")
 	before, _ := r.acct.counts()
 	r.counter.Reset()
@@ -185,3 +207,194 @@ func TestAPendingStreakIsSkippedUntilItsDueTime(t *testing.T) {
 	}
 }
 
+// varRule is the fixture with a rule firing while a projector's light source
+// hours exceed the variable max-rtt (100 on the platform), the projector at 80.
+func varRule(t *testing.T, hold time.Duration) *sysAlarmFixture {
+	t.Helper()
+	f := newRuleFixture(t)
+	if _, err := f.gw.CreateVariable(f.ctx, "", storage.VariableSpec{Name: "max-rtt", ValueType: "float", OwnerKind: "platform",
+		Value: json.RawMessage("100"), OwnerRead: f.all}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "slow-projector",
+		FireCriteria: sp(`slot.projection["light-source-hours"] > var["max-rtt"]`), Severity: sp("high"), VariableRead: f.all}
+	if hold > 0 {
+		spec.FireSustain = &hold
+	}
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := insertMetrics(f.ctx, f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.projectorN,
+		Key: "light-source-hours", Value: 80, TS: time.Now()}}); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	return f
+}
+
+func (f *sysAlarmFixture) setHQVariable(t *testing.T, value string) *storage.Variable {
+	t.Helper()
+	hq := "hq"
+	v, err := f.gw.CreateVariable(f.ctx, "", storage.VariableSpec{Name: "max-rtt", ValueType: "float", OwnerKind: "location",
+		OwnerName: &hq, Value: json.RawMessage(value), OwnerRead: f.all}, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// A variable write that makes a system's rule fire is evaluated on the next
+// tick, not passed over by the fingerprint skip (the members' values did not
+// move) until its remembered fingerprint expires.
+func TestAVariableWriteIsEvaluatedOnTheNextTickNotSkipped(t *testing.T) {
+	t.Parallel()
+	f := varRule(t, 0)
+	f.sweep(t) // a steady system the skip now remembers
+	if n := len(f.open(t)); n != 0 {
+		t.Fatalf("%d open alarms under 100, want none", n)
+	}
+	f.setHQVariable(t, "50")
+	f.sweep(t)
+	if n := len(f.open(t)); n != 1 {
+		t.Fatalf("%d open alarms on the tick after a variable made the rule hold, want one", n)
+	}
+}
+
+// A variable write that makes a pending streak's criteria stop holding ends
+// the streak on the next tick, not at its due time.
+func TestAVariableWriteEndsAPendingStreakOnTheNextTick(t *testing.T) {
+	t.Parallel()
+	f := varRule(t, time.Hour)
+	v := f.setHQVariable(t, "50")
+	f.sweep(t)
+	streaks := func() int {
+		t.Helper()
+		return len(f.rows(t, `select identity from system_event_rule_state where system_id = $1::uuid`, f.sysID))
+	}
+	if streaks() != 1 {
+		t.Fatalf("%d streaks pending under 50, want one", streaks())
+	}
+	f.sweep(t) // nothing moved: the skip passes it over
+	if _, err := f.gw.UpdateVariable(f.ctx, "", v.ID, storage.VariablePatch{Value: json.RawMessage("200")}, f.all, f.all, true); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if n := streaks(); n != 0 {
+		t.Fatalf("%d streaks pending after a variable made the criteria stop holding, want none: the skip held it until its due time", n)
+	}
+}
+
+// The fingerprint holds the variables a rule reads, resolved down each owner's
+// cascade (#3356): the same reading with the variables unchanged is passed
+// over, and with one changed behind the gateway's back (no variable write, so
+// no mark) is evaluated again, on each tier.
+func TestTheSystemSkipHoldsTheResolvedVariables(t *testing.T) {
+	t.Parallel()
+	f := varRule(t, 0)
+	acct := &skipAccount{}
+	ctx := storage.WithEvalAccount(f.ctx, acct)
+	tick := func() {
+		t.Helper()
+		if _, err := f.gw.CalcTick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hours := func() {
+		t.Helper()
+		if err := insertMetrics(f.ctx, f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: f.projectorN,
+			Key: "light-source-hours", Value: 80, TS: time.Now()}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hours()
+	tick() // evaluated, remembered
+	_, skipped := acct.counts()
+	hours()
+	tick()
+	if _, got := acct.counts(); got != skipped+1 {
+		t.Fatalf("an unchanged reading under an unchanged variable skipped %d systems, want 1", got-skipped)
+	}
+	execDirect(t, f.ctx, f.dsn, `update variable set value = '50' where name = 'max-rtt'`)
+	hours()
+	tick()
+	if _, got := acct.counts(); got != skipped+1 {
+		t.Fatalf("a changed variable was passed over by the skip")
+	}
+	if n := len(f.open(t)); n != 1 {
+		t.Fatalf("%d open alarms under the lowered variable, want one", n)
+	}
+}
+
+func TestTheComponentEventSkipHoldsTheResolvedVariables(t *testing.T) {
+	t.Parallel()
+	r := newVarRig(t)
+	acct := &skipAccount{kind: storage.EvalComponentEvent}
+	r.ctx = storage.WithEvalAccount(r.ctx, acct)
+	r.rtt("e-1", 80)
+	_, skipped := acct.counts()
+	r.rtt("e-1", 80)
+	if _, got := acct.counts(); got != skipped+1 {
+		t.Fatalf("an unchanged reading under an unchanged variable skipped %d series, want 1", got-skipped)
+	}
+	mustExec(t, r.f.conn, `update variable set value = '50' where name = 'max-rtt'`)
+	r.rtt("e-1", 80)
+	if _, got := acct.counts(); got != skipped+1 {
+		t.Fatalf("a changed variable was passed over by the skip")
+	}
+	r.expectOpen("e-1", 1)
+}
+
+func TestTheCalcSkipHoldsTheResolvedVariables(t *testing.T) {
+	t.Parallel()
+	r := newEvalRig(t)
+	if _, err := r.gw.CreateVariable(r.ctx, "", storage.VariableSpec{Name: "offset", ValueType: "float", OwnerKind: "platform", Value: []byte("1")}, r.all); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, VariableRead: r.all, Name: "temp-offset", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: `avg(t) + var["offset"]`}, OutputKey: "avg-temp"}); err != nil {
+		t.Fatal(err)
+	}
+	acct := &skipAccount{kind: storage.EvalComponentCalc}
+	ctx := storage.WithEvalAccount(r.ctx, acct)
+	pl := storage.NewPipeline(r.gw, storage.PipelineOptions{})
+	tick := func() {
+		t.Helper()
+		if _, err := pl.CalcTick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.metric("room-temperature", "", 20)
+	tick()
+	if got := len(r.calculated("avg-temp")); got != 1 {
+		t.Fatalf("%d calculated rows, want 1", got)
+	}
+	_, skipped := acct.counts()
+	r.metric("room-temperature", "", 20)
+	tick()
+	if _, got := acct.counts(); got != skipped+1 {
+		t.Fatalf("an unchanged input under an unchanged variable skipped %d owners, want 1", got-skipped)
+	}
+	mustExec(t, r.conn, `update variable set value = '5' where name = 'offset'`)
+	r.metric("room-temperature", "", 20)
+	tick()
+	if _, got := acct.counts(); got != skipped+1 {
+		t.Fatalf("a changed variable was passed over by the skip")
+	}
+	if got := len(r.calculated("avg-temp")); got != 2 {
+		t.Fatalf("%d calculated rows after the variable moved, want 2", got)
+	}
+}
+
+// execDirect runs a statement on a connection of its own, behind the gateway's
+// back: no write path, so no mark.
+func execDirect(t *testing.T, ctx context.Context, dsn, sql string) {
+	t.Helper()
+	c, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(ctx) }()
+	if _, err := c.Exec(ctx, sql); err != nil {
+		t.Fatal(err)
+	}
+}
