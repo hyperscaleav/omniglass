@@ -9126,6 +9126,11 @@
       "name": "since",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "due_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [

@@ -910,3 +910,116 @@ func lockVariableOwner(ctx context.Context, tx pgx.Tx, kind string, id *string) 
 	}
 	return nil
 }
+
+// ownersVariablesSQL resolves the variables of names for many owners at once,
+// down the same cascade as variableCascadeCTE does for one: components $1 and
+// systems $2, each seeding the system and location trees as the single-owner
+// form does. It returns each owner's winner of each name, with its type.
+const ownersVariablesSQL = `
+with recursive
+tgt as (
+    select c.id as owner, c.id as comp_id, null::uuid as sys_id, c.location_id from component c where c.id = any($1::uuid[])
+    union all
+    select s.id, null::uuid, s.id, s.location_id from system s where s.id = any($2::uuid[])
+),
+seed_sys as (
+    select t.owner, m.system_id as id from tgt t join system_member m on m.component_id = t.comp_id where m.is_primary
+    union all
+    select owner, sys_id from tgt where sys_id is not null
+),
+comp_chain(owner, id, depth) as (
+    select owner, comp_id, 0 from tgt where comp_id is not null
+    union all
+    select cc.owner, c.parent_id, cc.depth + 1 from component c join comp_chain cc on c.id = cc.id where c.parent_id is not null
+) cycle id set comp_cyc using comp_path,
+sys_chain(owner, id, depth) as (
+    select owner, id, 0 from seed_sys
+    union all
+    select sc.owner, s.parent_id, sc.depth + 1 from system s join sys_chain sc on s.id = sc.id where s.parent_id is not null
+) cycle id set sys_cyc using sys_path,
+loc_chain(owner, id, depth) as (
+    select owner, location_id, 0 from tgt where location_id is not null
+    union all
+    select lc.owner, l.parent_id, lc.depth + 1 from location l join loc_chain lc on l.id = lc.id where l.parent_id is not null
+) cycle id set loc_cyc using loc_path,
+owners(owner, owner_kind, owner_id, band, depth) as (
+                select owner, 'platform', null::uuid, 0, 0 from tgt
+    union all   select owner, 'location', id, 1, depth from loc_chain
+    union all   select owner, 'system', id, 2, depth from sys_chain
+    union all   select owner, 'component', id, 3, depth from comp_chain
+),
+ranked as (
+    select o.owner, v.name, v.value_type, coalesce(v.value::text, '') as value,
+           row_number() over (partition by o.owner, v.name order by o.band desc, o.depth asc) as rnk
+    from variable v
+    join owners o
+      on o.owner_kind = v.owner_kind
+     and o.owner_id is not distinct from coalesce(v.component_id, v.system_id, v.location_id)
+    where v.name = any($3::text[])
+)
+select owner::text, name, value_type, value from ranked where rnk = 1 order by owner, name`
+
+// resolvedVariable is one owner's winner of one variable name.
+type resolvedVariable struct{ owner, name, typ, value string }
+
+// resolveVariables is each owner's (a component of comps or a system of
+// systems) winner of each of names down its cascade, in one statement.
+func resolveVariables(ctx context.Context, q querier, comps, systems, names []string) ([]resolvedVariable, error) {
+	if len(names) == 0 || len(comps)+len(systems) == 0 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, ownersVariablesSQL, comps, systems, names)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve variables of %d owners: %w", len(comps)+len(systems), err)
+	}
+	defer rows.Close()
+	var out []resolvedVariable
+	for rows.Next() {
+		var r resolvedVariable
+		if err := rows.Scan(&r.owner, &r.name, &r.typ, &r.value); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// variablePrints is, for each owner, a string of the winners of names
+// resolved down its cascade, for a fingerprint to hold: an owner none of them
+// resolves on reads "". One statement for the batch, and none at all when no
+// rule reads a variable.
+func variablePrints(ctx context.Context, q querier, comps, systems, names []string) (map[string]string, error) {
+	rows, err := resolveVariables(ctx, q, comps, systems, names)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		out[r.owner] += r.name + "=" + r.typ + ":" + r.value + ";"
+	}
+	return out, nil
+}
+
+// systemsNumberVariables is ownerVariables for a batch of systems: each
+// one's number variables by name, in one statement.
+func systemsNumberVariables(ctx context.Context, q querier, systems, names []string) (map[string]map[string]float64, error) {
+	rows, err := resolveVariables(ctx, q, nil, systems, names)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]float64{}
+	for _, r := range rows {
+		if r.typ != "int" && r.typ != "float" {
+			continue
+		}
+		var f float64
+		if err := json.Unmarshal([]byte(r.value), &f); err != nil {
+			continue
+		}
+		if out[r.owner] == nil {
+			out[r.owner] = map[string]float64{}
+		}
+		out[r.owner][r.name] = f
+	}
+	return out, nil
+}

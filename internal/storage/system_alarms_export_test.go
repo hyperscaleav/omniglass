@@ -123,3 +123,7 @@ func (p *PG) ExportClearSystemAlarmAs(ctx context.Context, actorID, systemID, al
 	}
 	return ok, tx.Commit(ctx)
 }
+
+// ExportSetHousekeepingEvery sets how often the pipeline's system pass reloads
+// the rules' keys and reconciles lost marks.
+func (p *PG) ExportSetHousekeepingEvery(d time.Duration) { p.eventPipeline().keepEvery = d }

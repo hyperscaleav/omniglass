@@ -469,7 +469,7 @@ func (l *loop) phaseOn(ctx context.Context, r int, p Phase, fn func(context.Cont
 // its own statements outside any evaluation are spent on.
 var phaseKinds = [nPhases][]storage.EvalKind{
 	PhaseIngest: {storage.EvalComponentEvent},
-	PhaseCalc:   {storage.EvalComponentCalc, storage.EvalSystemCalc},
+	PhaseCalc:   {storage.EvalComponentCalc, storage.EvalSystemCalc, storage.EvalSystemEvent},
 	PhaseSweep:  {storage.EvalComponentEvent, storage.EvalSystemEvent},
 }
 

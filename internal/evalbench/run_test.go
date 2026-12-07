@@ -300,6 +300,9 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		}
 		var skips, eventSkips int64
 		for _, k := range c.Costs {
+			if k.Kind == storage.EvalSystemEvent && k.Role == RoleEvaluation {
+				t.Logf("%s: system event %s: %d evaluations, %d statements (%.1f each)", c.Name, k.Phase, k.Evaluations, k.Statements, k.StmtsPerEval)
+			}
 			skips += k.Skips
 			if k.Kind == storage.EvalComponentEvent {
 				eventSkips += k.Skips
@@ -324,6 +327,22 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 			}
 			if atIngest != 0 || onTick == 0 {
 				t.Errorf("production judged %d component event evaluations at ingest and %d on the tick, want none at ingest", atIngest, onTick)
+			}
+			// System event rules are evaluated on the tick, none by the sweep.
+			var sysOnSweep, sysOnTick int64
+			for _, k := range c.Costs {
+				if k.Kind != storage.EvalSystemEvent || k.Role != RoleEvaluation {
+					continue
+				}
+				switch k.Phase {
+				case PhaseSweep.String():
+					sysOnSweep += k.Evaluations
+				case PhaseCalc.String():
+					sysOnTick += k.Evaluations
+				}
+			}
+			if sysOnSweep != 0 || sysOnTick == 0 {
+				t.Errorf("production evaluated %d system event rules in the sweep and %d on the tick, want all on the tick", sysOnSweep, sysOnTick)
 			}
 			if w := c.Own.Wakes; w == nil || w.Carried == 0 || w.DueMarkRows == 0 {
 				t.Errorf("production: wakes %+v, want wakes carried and due marks written by its landings", w)

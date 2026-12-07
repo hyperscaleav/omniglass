@@ -547,7 +547,7 @@ func (p *PG) settleSystemBindingWrite(ctx context.Context, tx pgx.Tx, actorID st
 // turned on, each firing is evaluated first (one no longer held clears) and
 // each left opens its alarm, neither writing an edge; a change from one level to another
 // leaves an open alarm at the level it was raised at. Every system is then
-// marked due, durably, so the next sweep evaluates it under the rule as it
+// marked due, durably, so the next tick evaluates it under the rule as it
 // now applies: a firing whose condition still holds is kept, one that no
 // longer holds clears as resolved. The caller holds the rule's evaluating
 // lock exclusive.
@@ -826,7 +826,7 @@ func systemOverrideArgs(ov SystemEventRuleOverrides) []any {
 // and an overriding criteria on it compRead over every member filling a slot
 // it reads (ErrSystemEventRuleCriteriaForbidden). Every system it reaches is
 // marked due in the same transaction, so a
-// condition already holding fires on the next sweep without waiting for a
+// condition already holding fires on the next tick without waiting for a
 // sample.
 func (p *PG) CreateSystemEventRuleBinding(ctx context.Context, actorID, rule string, spec SystemEventRuleBindingSpec, read, action, compRead scope.Set) (*SystemEventRuleBinding, error) {
 	tx, err := p.pool.Begin(ctx)

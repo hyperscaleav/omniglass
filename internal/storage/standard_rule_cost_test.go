@@ -134,6 +134,7 @@ func noPictureBinding() map[string]rules.SlotMember {
 type ruleBench struct {
 	gw         *storage.PG
 	ctx        context.Context
+	dsn        string
 	projectors []string
 }
 
@@ -142,8 +143,23 @@ type ruleBench struct {
 // rule loaded.
 func newRuleBench(tb testing.TB, systems int) *ruleBench {
 	tb.Helper()
+	return newRuleBenchHeld(tb, systems, 0)
+}
+
+// newRuleBenchHeld is newRuleBench with the rule's fire sustain, the time its
+// criteria must hold before it fires (none for 0).
+func newRuleBenchHeld(tb testing.TB, systems int, hold time.Duration) *ruleBench {
+	tb.Helper()
+	return newRuleBenchFull(tb, systems, hold, false)
+}
+
+// newRuleBenchFull is newRuleBenchHeld with the rule also reading a variable
+// (var["floor"], 0 on the platform) when readsVariable.
+func newRuleBenchFull(tb testing.TB, systems int, hold time.Duration, readsVariable bool) *ruleBench {
+	tb.Helper()
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, storagetest.NewDSN(tb))
+	dsn := storagetest.NewDSN(tb)
+	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -162,7 +178,7 @@ func newRuleBench(tb testing.TB, systems int) *ruleBench {
 	}
 	prod := storagetest.MintProduct(tb, ctx, gw, "projector").Name
 	std := "bench-std"
-	bf := &ruleBench{gw: gw, ctx: ctx}
+	bf := &ruleBench{gw: gw, ctx: ctx, dsn: dsn}
 	var evs []storage.PropertySampleWrite
 	ts := time.Now().UTC().Add(-time.Minute)
 	for s := range systems {
@@ -189,7 +205,15 @@ func newRuleBench(tb testing.TB, systems int) *ruleBench {
 		tb.Fatal(err)
 	}
 	fire, clear, sev := noPictureFire, noPictureClear, "high"
-	if _, err := createBoundRule(ctx, gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev}); err != nil {
+	spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev, FireSustain: &hold}
+	if readsVariable {
+		if _, err := gw.CreateVariable(ctx, "", storage.VariableSpec{Name: "floor", ValueType: "float", OwnerKind: "platform", Value: []byte("0"), OwnerRead: all}, all); err != nil {
+			tb.Fatal(err)
+		}
+		fire = "(" + noPictureFire + ") && var[\"floor\"] >= 0"
+		spec.VariableRead = all
+	}
+	if _, err := createBoundRule(ctx, gw, "bench-std", spec); err != nil {
 		tb.Fatal(err)
 	}
 	if err := gw.SweepStandardRules(ctx, time.Now()); err != nil {

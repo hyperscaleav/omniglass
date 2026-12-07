@@ -413,8 +413,11 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
   severity writes its events alone.
 - **When it is evaluated.** A member's sample of a key a bound rule reads marks the system due through
   the read index (`system_event_rule_read`, a rule's own reads and an overriding binding's), as do a
-  membership, declaration or standard change and every rule or binding write; the rule sweep evaluates
-  each marked system once per tick.
+  membership, declaration or standard change and every rule or binding write; the evaluation tick
+  (every second) evaluates the marked systems in batches, each once however many samples marked it. A
+  streak waiting out its sustain carries the time it runs out, so a hold that ends with no further
+  sample fires on the first tick after it: the outcome lands within the hold plus one tick, and a system
+  whose members read as they did while its streak waits is passed over until then.
 
 Writing one, binding it and overriding it is on [standards](/admin-guide/catalog/standards/#system-event-rules).
 
@@ -834,8 +837,8 @@ catalog is `severity_level`.
 
 The system tier's rule is `system_event_rule`, its bindings `system_event_rule_binding`, the keys it
 reads on each slot `system_event_rule_read`, the streak it holds per system and fill while it waits out a
-sustain `system_event_rule_state`, the firing it holds `system_event_rule_firing`, and the systems a write
-marked for the sweep `system_event_rule_due`.
+sustain `system_event_rule_state` (with the time the sustain runs out), the firing it holds
+`system_event_rule_firing`, and the systems a write marked for the tick `system_event_rule_due`.
 
 <SchemaTable
   table="system_event_rule"

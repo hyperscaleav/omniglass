@@ -25,6 +25,15 @@ refs: [3359, 3249, 3340, 3341, 3309, 3356]
   drain, the 5 s system-rule sweep (#3356) and ingest-time evaluation of event rules (#3309). The losing
   candidates, `per-mark-parallel`, `set-batch-async` and `watermark`, and any candidate that is not part
   of the shape, are deleted in the pipeline PR.
+
+  System event rules (#3356) take the same shape with one addition: a pending streak stores the time its
+  sustain runs out (`system_event_rule_state.due_at`, written with the streak and rewritten when a
+  sustain edit moves it), so the tick reads the streaks that have come due from an index rather than
+  re-sweeping every system, and a hold that ends between samples fires within the hold plus one tick. The
+  fingerprint skip extends to a system whose streak is pending and not yet due. The tick reads the
+  inputs of a batch of systems once each (standards, bindings, held firings, slots, values, streaks)
+  and takes the systems' evaluating locks and the rules' in one sorted statement each, in the order
+  `evaluateSystemRules` documents; a rule a binding added after the locks is evaluated on the next tick.
 - **Context:** today a calc outcome takes 25 s at p50 and 71 s at p99, because the per-mark drain
   covers about 65% of the work, and every evaluation costs 15 statements. The bench (#3340) measured nine
   candidates under one load, each matching today's evaluator's outcome digest. Rejected: parallel workers
