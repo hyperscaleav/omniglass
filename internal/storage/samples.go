@@ -301,7 +301,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (
 			arcs = append(arcs, arc)
 			rows[i] = keyedWrite{namespace: ev.Namespace, key: ev.Key, instance: ev.Instance, ownerKind: ev.OwnerKind, owner: arc}
 			if ev.judgedBare() {
-				marks.add(ev.OwnerKind, arc, rules.LaneMetric, ev.Key)
+				marks.addSeries(ev.OwnerKind, arc, ev.Key, ev.Instance, ev.Source, sampleTime(ev.TS), ev.Value)
 			}
 		}
 		if err := admitWrites(ctx, tx, writeMetric, set.w, rows); err != nil {
@@ -868,3 +868,12 @@ func metricSeriesKey(ev MetricSampleWrite, arc string) string {
 // judgedBare reports whether the rules addressing the sample's key by its
 // bare name judge it: a bare sample, or one flagged BareInEffect (#1457).
 func (w MetricSampleWrite) judgedBare() bool { return w.Namespace == "" || w.BareInEffect }
+
+// sampleTime is a sample's time as the marking compares it: its own, or now
+// for one a write stamps itself.
+func sampleTime(ts time.Time) time.Time {
+	if ts.IsZero() {
+		return time.Now().UTC()
+	}
+	return ts
+}

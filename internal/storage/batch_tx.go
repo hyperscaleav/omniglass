@@ -45,11 +45,14 @@ type batchTx struct {
 	rules    map[string][]EventRule
 	marked   map[string]*calcMarks
 	series   map[string]bool
+	// lane is the metric lane's days, as the series read takes them, once the
+	// batch has read them (metricLaneOf).
+	lane map[string]string
 }
 
 func newBatchTx(tx pgx.Tx) *batchTx {
 	return &batchTx{Tx: tx, arcs: map[string]string{}, writers: map[writeLane]map[string]keyWriterOf{}, bindings: map[string]string{},
-		ruleKeys: map[string]bool{}, rules: map[string][]EventRule{}, marked: map[string]*calcMarks{}, series: map[string]bool{}}
+		ruleKeys: map[string]bool{}, rules: map[string][]EventRule{}, marked: map[string]*calcMarks{}, series: map[string]bool{}, lane: map[string]string{}}
 }
 
 // savepoint is sp, a savepoint opened in b, answering from b's memos: what
@@ -58,7 +61,7 @@ func newBatchTx(tx pgx.Tx) *batchTx {
 // transaction's answer).
 func (b *batchTx) savepoint(sp pgx.Tx) *batchTx {
 	return &batchTx{Tx: sp, sp: true, arcs: b.arcs, now: b.now, targeted: b.targeted, writers: b.writers, bindings: b.bindings,
-		ruleKeys: b.ruleKeys, rules: b.rules, marked: b.marked, series: b.series}
+		ruleKeys: b.ruleKeys, rules: b.rules, marked: b.marked, series: b.series, lane: b.lane}
 }
 
 // heldRules is the enabled event rules reading keys, when the batch already
@@ -135,4 +138,21 @@ func (b *batchTx) clock(ctx context.Context) (time.Time, error) {
 		b.now = now
 	}
 	return b.now, nil
+}
+
+// metricLaneOf is metricLane read once per landing batch: the marking of each
+// lane compares a sample with the series' newest through the series read,
+// which takes the lane's days.
+func (p *PG) metricLaneOf(ctx context.Context, tx pgx.Tx) (string, error) {
+	b, ok := tx.(*batchTx)
+	if ok {
+		if d, ok := b.lane["days"]; ok {
+			return d, nil
+		}
+	}
+	d, err := p.metricLane(ctx, tx)
+	if err == nil && ok {
+		b.lane["days"] = d
+	}
+	return d, err
 }

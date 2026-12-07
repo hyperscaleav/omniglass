@@ -592,7 +592,7 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 	// A qualified row marks nothing: a calc rule reads a key by its bare
 	// name, which reaches another row (#1433). Its event rule rows are only
 	// over-locked, a superset taken first.
-	mark := func(w KeyWriter, ownerKind, ownerID string, lane rules.Lane, judged bool, key string) (string, error) {
+	mark := func(w KeyWriter, ownerKind, ownerID string, lane rules.Lane, judged bool, key, instance, source string, ts time.Time, value float64) (string, error) {
 		arc, err := p.ownerArcValue(ctx, tx, ownerKind, ownerID)
 		if err != nil {
 			return "", fmt.Errorf("storage: land batch: owner %s/%s: %w", ownerKind, ownerID, err)
@@ -606,19 +606,23 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 			m = newCalcMarks()
 			marks[w.rule()] = m
 		}
-		m.add(ownerKind, arc, lane, key)
+		if lane == rules.LaneMetric {
+			m.addSeries(ownerKind, arc, key, instance, source, sampleTime(ts), value)
+		} else {
+			m.add(ownerKind, arc, lane, key)
+		}
 		return arc, nil
 	}
 	lane := func(w KeyWriter, ps []PropertySampleWrite, ms []MetricSampleWrite) error {
 		for _, ev := range cleanPropertyWrites(ps) {
-			arc, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneProperty, ev.judgedBare(), ev.Key)
+			arc, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneProperty, ev.judgedBare(), ev.Key, "", "", time.Time{}, 0)
 			if err != nil {
 				return err
 			}
 			props, propArcs = append(props, ev), append(propArcs, arc)
 		}
 		for _, ev := range ms {
-			if _, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneMetric, ev.judgedBare(), ev.Key); err != nil {
+			if _, err := mark(w, ev.OwnerKind, ev.OwnerID, rules.LaneMetric, ev.judgedBare(), ev.Key, ev.Instance, ev.Source, ev.TS, ev.Value); err != nil {
 				return err
 			}
 		}

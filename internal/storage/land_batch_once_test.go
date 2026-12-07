@@ -107,7 +107,7 @@ func TestLandBatchTakesEachLockAndRuleReadOnce(t *testing.T) {
 			match func(string) bool
 		}{
 			{"rule row reads", func(s string) bool {
-				return strings.Contains(s, "from component_event_rule where enabled and sample_key = any")
+				return strings.Contains(s, "from component_event_rule r where r.enabled and r.sample_key = any")
 			}},
 			{"calc rule probes", func(s string) bool { return strings.HasPrefix(s, "with k(lane, name) as") }},
 			{"property series lock passes", func(s string) bool {

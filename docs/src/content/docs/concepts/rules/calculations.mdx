@@ -191,7 +191,11 @@ A rule runs where samples are written, on a durable pending set and a server tic
 - **Marking.** The sample-write transaction, the same one in which event rules judge each sample, inserts
   a mark in the tier's pending table for every enabled rule that reads one of the batch's keys on an
   owner a binding reaches. An index probe of the rule inputs finds them, so a batch no rule reads pays nothing more. A
-  mark already present keeps its time, so a burst is one computation. Creating a binding, and enabling or editing
+  mark already present keeps its time, so a burst is one computation. A sample marks only when its value
+  differs from the series' previous one (a series with no earlier sample, or an earlier one older than
+  an hour, counts as different), so a steady reading writes no mark, except that an owner the rule has not
+  computed on for two hours is marked again so a steady output is refreshed; a rule over a window of samples or a
+  fold is marked by every sample, since each one changes what it reads. Creating a binding, and enabling or editing
   a rule, marks every owner it reaches that already holds one of its inputs, so a rule over stable values
   computes at once. A product edit or reclassification that moves a component's type marks the rules it
   came into and drops the state of those it left.
