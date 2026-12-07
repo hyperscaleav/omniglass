@@ -444,6 +444,17 @@ func seedEventRules(ctx context.Context, gw storage.Gateway) error {
 	return nil
 }
 
+// OfficialEventRuleCount is how many event rules the seed ships, so a test
+// that lists them derives its expectation from the seed, not a literal.
+// A parse failure is a build-time bug in an embedded asset, so it panics.
+func OfficialEventRuleCount() int {
+	doc, err := parseEventRules(eventRulesYAML)
+	if err != nil {
+		panic(err)
+	}
+	return len(doc.Rules)
+}
+
 // eventRulesDoc is event_rules.yaml, read by the seeder and the facts render.
 // A rule is spelled as POST /event-rules takes it (#3329, one model):
 // fire_criteria and clear_criteria {expr} objects (no clear criteria clears on
