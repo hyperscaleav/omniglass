@@ -19,7 +19,7 @@ import (
 
 // The capacity routes (#3281): the live view of the queues beside the
 // model's forecast, and the pure what-if. Both read the deployment as a whole,
-// so each takes the Platform health page's gate: outpost:read, fleet-wide.
+// so each takes the Platform health page's gate: platform:read, fleet-wide.
 
 // WithCapacityDeployment sets the deployment the capacity model sizes: what
 // the running server knows (its ingest slots, its database pool). Unset is
@@ -184,6 +184,7 @@ func liveReadings(in *storage.CapacityInputs) ([]capacity.QueueReading, []capaci
 		polls = append(polls, capacity.PollVolume{Driver: driver, Task: f.Instance, SamplesPerPoll: f.Value,
 			PollsPerSecond: n / window, State: capacity.PollObserved})
 	}
+	polls = append(polls, neverPolled(in, polls)...)
 	sort.Slice(polls, func(i, j int) bool {
 		return polls[i].Driver+"/"+polls[i].Task < polls[j].Driver+"/"+polls[j].Task
 	})
@@ -253,7 +254,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 	costs, costErr := capacityCosts()
 	dep := capacityDeployment(set)
 	fleetWide := func(ctx context.Context) error {
-		if !a.scopeFor(ctx, "outpost", "read").All {
+		if !a.scopeFor(ctx, "platform", "read").All {
 			return huma.Error403Forbidden("forbidden")
 		}
 		return nil
@@ -263,8 +264,8 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodGet,
 		Path:        "/platform/capacity",
 		Summary:     "Read how much load Omniglass has and how much it can take",
-		Description: "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide outpost:read, as the Platform health page does. Gated by outpost:read.",
-	}, "outpost", "read"), func(ctx context.Context, _ *struct{}) (*capacityOutput, error) {
+		Description: "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
+	}, "platform", "read"), func(ctx context.Context, _ *struct{}) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
 		}
@@ -286,8 +287,8 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPost,
 		Path:        "/platform/capacity:size",
 		Summary:     "Size a deployment for volumes you name",
-		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by outpost:read, fleet-wide.",
-	}, "outpost", "read"), func(ctx context.Context, in *capacitySizeInput) (*capacityOutput, error) {
+		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
+	}, "platform", "read"), func(ctx context.Context, in *capacitySizeInput) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
 		}
@@ -303,4 +304,28 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		d := applyDeployment(dep, in.Body.Deployment)
 		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(nil, vol, costs, d), time.Now().UTC())}, nil
 	})
+}
+
+// neverPolled lists each enabled poll task with no figure as a never-polled
+// volume, adding nothing to the forecast. A task is polled when its id is a
+// named row of the window's costliest cut; once the long tail rolls rows up by
+// transport (a tail figure exists) an absent id may sit in the tail, so none
+// is claimed never polled then rather than guessing.
+func neverPolled(in *storage.CapacityInputs, observed []capacity.PollVolume) []capacity.PollVolume {
+	for _, f := range in.Figures {
+		if f.Key == writerclass.TaskTailPollCount || f.Key == writerclass.TaskTailPollSamples {
+			return nil
+		}
+	}
+	seen := map[string]bool{}
+	for _, p := range observed {
+		seen[p.Task] = true
+	}
+	var out []capacity.PollVolume
+	for _, id := range in.PollTasks {
+		if !seen[id] {
+			out = append(out, capacity.PollVolume{Task: id, State: capacity.PollNeverPolled})
+		}
+	}
+	return out
 }

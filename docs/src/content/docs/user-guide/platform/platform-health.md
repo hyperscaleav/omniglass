@@ -11,9 +11,8 @@ platform is well, and it answers it the way you would answer it about any system
 on the platform's own components.
 
 Open it from **Platform health** under Admin in the sidebar, or from the **Platform** tile on Home, which
-carries the platform's health and how many outposts are not up. You need `outpost:read` to open it; the
-tile and the sidebar entry are hidden without it, and Admin shows it to an `outpost:read` holder who has
-none of its other tabs.
+carries the platform's health and how many outposts are not up. You need `platform:read` to open it (the admin and owner roles hold it; a viewer does not, since `platform` is a
+sensitive resource a `*:read` never reaches).
 
 ::screenshot{#platform-health}
 
@@ -269,8 +268,8 @@ the outpost in the Outposts page instead, where enrollment and editing live.
 
 ## Without a fleet-wide read
 
-The rows are every outpost, so the page needs a fleet-wide `outpost:read`. If yours covers only some
-locations, the page says it needs a fleet-wide outpost read instead of listing a partial fleet, and the
+The rows are every outpost, so the page needs a fleet-wide `platform:read`. If yours covers only some
+locations, the page says it needs a fleet-wide platform read instead of listing a partial fleet, and the
 Home tile reads the same.
 
 The platform components belong to no location, so only a fleet-wide (all-scope) read reaches them.

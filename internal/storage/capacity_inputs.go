@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
@@ -22,6 +23,10 @@ type CapacityInputs struct {
 	// Figures are the latest queue-* and task-poll-* samples per instance,
 	// newest across the servers when more than one reports.
 	Figures []PlatformInstanceFigure
+	// PollTasks are the ids of the enabled poll tasks, read at the platform
+	// scope (all of them): the set a never-polled task is found against, since
+	// a task that has not polled has no figure to name it.
+	PollTasks []string
 }
 
 // capacityKeys are the keys the view reads off the server components.
@@ -93,6 +98,15 @@ func (p *PG) CapacityInputs(ctx context.Context) (*CapacityInputs, error) {
 	}
 	for _, f := range newest {
 		out.Figures = append(out.Figures, f)
+	}
+	tasks, err := p.ListTasks(ctx, scope.Set{All: true})
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tasks {
+		if t.Enabled && t.Mode == "poll" {
+			out.PollTasks = append(out.PollTasks, t.ID)
+		}
 	}
 	return out, nil
 }

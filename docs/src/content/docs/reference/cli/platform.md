@@ -23,7 +23,7 @@ Read how much load Omniglass has and how much it can take
 omniglass platform capacity get
 ```
 
-Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide outpost:read, as the Platform health page does. Gated by outpost:read.
+Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
 
 Example:
 
@@ -39,7 +39,7 @@ Size a deployment for volumes you name
 omniglass platform capacity size [flags]
 ```
 
-The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by outpost:read, fleet-wide.
+The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -70,7 +70,7 @@ the queues, the database and retention, and every failure figure above zero. It 
 when any health is not healthy, an alarm is open, or the newest windows lost work end to end.
 
 It reads through the API alone with --server and --token, so it works against any deployment.
-The view is gated by outpost:read; a part the token cannot read prints as not visible to you,
+The view is gated by platform:read; a part the token cannot read prints as not visible to you,
 never as zero. --window reads twice and adds the database's growth
 and rates; --every samples on an interval and writes one JSON line a sample, to --append or
 stdout; --page-clients times the console's system page under concurrent clients.

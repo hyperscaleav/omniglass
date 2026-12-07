@@ -213,7 +213,7 @@ ceiling (withheld below the 10 percent utilization floor, with the calibrated re
 the queues it does not measure and the figures not yet calibrated listed by name. The evaluations a
 second figure is labelled an upper bound. `POST /platform/capacity:size` is the what-if: volumes in the
 body, the same shape back, nothing read from the database and nothing written. Both are gated by
-`outpost:read` at the fleet-wide scope, as Platform health is, since the figures describe the whole
+`platform:read` at the fleet-wide scope, as Platform health is, since the figures describe the whole
 deployment.
 
 A read nobody could write a route for in advance (a dashboard widget pointed at anything, an agent's

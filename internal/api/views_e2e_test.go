@@ -332,7 +332,8 @@ func newPlatformViewRig(t *testing.T) *platformViewRig {
 	t.Cleanup(gw.Close)
 	r := &platformViewRig{ctx: ctx, dsn: dsn, owner: bootstrapOwnerTok(t, ctx, gw)}
 	// The narrow roles go in before the handler loads its role index.
-	r.role(t, "outpost-reader", "outpost:read")
+	r.role(t, "outpost-reader", "outpost:read", "platform:read")
+	r.role(t, "outpost-only", "outpost:read")
 	r.role(t, "placed-reader", "component:read", "system:read")
 	r.role(t, "component-reader", "component:read")
 	srv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
@@ -416,7 +417,7 @@ func TestPlatformViewAPIServesTheSeededViewer(t *testing.T) {
 	}
 	r := newPlatformViewRig(t)
 	before := time.Now().UTC()
-	w := r.read(t, setupAllViewer(t, r.ctx, r.dsn, "platform-viewer"))
+	w := r.read(t, userWithGrants(t, r.ctx, r.dsn, "platform-admin", []grant{{role: "admin", scopeKind: "all"}}))
 
 	if w.ReadAt.Before(before.Add(-time.Second)) {
 		t.Errorf("read_at = %s, want the server's clock at the read", w.ReadAt)
@@ -483,7 +484,7 @@ func TestPlatformViewAPIServesTheSeededViewer(t *testing.T) {
 	}
 }
 
-// TestPlatformViewAPIOmitsWhatTheCallerCannotRead: a fleet-wide outpost:read
+// TestPlatformViewAPIOmitsWhatTheCallerCannotRead: a fleet-wide platform:read
 // holder whose component and system reads are location-scoped sees every row,
 // but no figure, verdict, server or system: the platform components are
 // unplaced, so a scoped read never reaches them. figures_read says why the
@@ -524,8 +525,8 @@ func TestPlatformViewAPIOmitsWhatTheCallerCannotRead(t *testing.T) {
 	}
 }
 
-// TestPlatformViewAPIRefusesWithoutAFleetWideOutpostRead: no outpost:read is a 403
-// at the gate, and a location-scoped outpost:read is a 403 from the read, never
+// TestPlatformViewAPIRefusesWithoutAFleetWideOutpostRead: no platform:read is a 403
+// at the gate, and a location-scoped platform:read is a 403 from the read, never
 // an empty table that reads as "no outposts".
 func TestPlatformViewAPIRefusesWithoutAFleetWideOutpostRead(t *testing.T) {
 	t.Parallel()
@@ -537,7 +538,7 @@ func TestPlatformViewAPIRefusesWithoutAFleetWideOutpostRead(t *testing.T) {
 	none := userWithGrants(t, r.ctx, r.dsn, "no-outpost-read", []grant{{role: "component-reader", scopeKind: "all"}})
 	r.c.do(none, http.MethodGet, "/views/platform", nil, http.StatusForbidden)
 
-	located := userWithGrants(t, r.ctx, r.dsn, "hq-viewer", []grant{{role: "viewer", scopeKind: "location", scopeID: hq}})
+	located := userWithGrants(t, r.ctx, r.dsn, "hq-viewer", []grant{{role: "outpost-reader", scopeKind: "location", scopeID: hq}})
 	r.c.do(located, http.MethodGet, "/views/platform", nil, http.StatusForbidden)
 }
 
@@ -572,7 +573,7 @@ func TestPlatformViewAPIServesThePipelineHopByHop(t *testing.T) {
 	if err := gw.RecordPlatformMetrics(r.ctx, ms); err != nil {
 		t.Fatalf("record delivery windows: %v", err)
 	}
-	w := r.read(t, setupAllViewer(t, r.ctx, r.dsn, "pipeline-viewer"))
+	w := r.read(t, userWithGrants(t, r.ctx, r.dsn, "pipeline-admin", []grant{{role: "admin", scopeKind: "all"}}))
 	if w.Pipeline == nil {
 		t.Fatal("pipeline absent for an all-scope viewer")
 	}
@@ -620,7 +621,7 @@ func TestPlatformViewAPIServesThePipelineHopByHop(t *testing.T) {
 }
 
 // TestPlatformViewIsStampedOutpostRead: the generated reference names the
-// page's door, so a reader searching it for outpost:read finds this read.
+// page's door, so a reader searching it for platform:read finds this read.
 func TestPlatformViewIsStampedOutpostRead(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("../../api/openapi.json")
@@ -640,8 +641,8 @@ func TestPlatformViewIsStampedOutpostRead(t *testing.T) {
 	if !ok {
 		t.Fatal("GET /views/platform is not in the spec")
 	}
-	if op.OperationID != "get-platform-view" || op.Permission != "outpost:read" {
-		t.Errorf("GET /views/platform = %+v, want get-platform-view stamped outpost:read", op)
+	if op.OperationID != "get-platform-view" || op.Permission != "platform:read" {
+		t.Errorf("GET /views/platform = %+v, want get-platform-view stamped platform:read", op)
 	}
 }
 

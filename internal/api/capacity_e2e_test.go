@@ -11,6 +11,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -25,6 +26,7 @@ type capacityWire struct {
 	} `json:"queues"`
 	NotMeasured               []string `json:"not_measured"`
 	NotYetCalibrated          []string `json:"not_yet_calibrated"`
+	NotForecastYet            []string `json:"not_forecast_yet"`
 	EvaluationsPerSecondLabel string   `json:"evaluations_per_second_label"`
 	Ceiling                   struct {
 		Withheld bool   `json:"withheld"`
@@ -43,18 +45,18 @@ func (g *countingGateway) CapacityInputs(ctx context.Context) (*storage.Capacity
 	return g.Gateway.CapacityInputs(ctx)
 }
 
-// TestCapacityRoutesRefuseWithoutAFleetWideOutpostRead: both routes are the
-// Platform health page's gate, so a holder of no outpost:read or only a
+// TestCapacityRoutesRefuseWithoutAFleetWidePlatformRead: both routes are the
+// Platform health page's gate, so a holder of no platform:read or only a
 // location-scoped one is a 403 on each.
-func TestCapacityRoutesRefuseWithoutAFleetWideOutpostRead(t *testing.T) {
+func TestCapacityRoutesRefuseWithoutAFleetWidePlatformRead(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	r := newPlatformViewRig(t)
 	hq := r.location(t, "hq")
-	none := userWithGrants(t, r.ctx, r.dsn, "no-outpost-read", []grant{{role: "component-reader", scopeKind: "all"}})
-	located := userWithGrants(t, r.ctx, r.dsn, "hq-viewer", []grant{{role: "viewer", scopeKind: "location", scopeID: hq}})
+	none := userWithGrants(t, r.ctx, r.dsn, "no-platform-read", []grant{{role: "component-reader", scopeKind: "all"}})
+	located := userWithGrants(t, r.ctx, r.dsn, "hq-viewer", []grant{{role: "outpost-reader", scopeKind: "location", scopeID: hq}})
 	for _, tok := range []string{none, located} {
 		r.c.do(tok, http.MethodGet, "/platform/capacity", nil, http.StatusForbidden)
 		r.c.do(tok, http.MethodPost, "/platform/capacity:size", map[string]any{}, http.StatusForbidden)
@@ -85,7 +87,7 @@ func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
 		t.Fatalf("record queue figures: %v", err)
 	}
 	var w capacityWire
-	if err := json.Unmarshal(r.c.do(setupAllViewer(t, r.ctx, r.dsn, "capacity-viewer"), http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
+	if err := json.Unmarshal(r.c.do(userWithGrants(t, r.ctx, r.dsn, "capacity-admin", []grant{{role: "admin", scopeKind: "all"}}), http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
@@ -162,5 +164,48 @@ func TestCapacitySizeIsPure(t *testing.T) {
 	c.do(r.owner, http.MethodGet, "/platform/capacity", nil, http.StatusOK)
 	if n := gw.reads.Load(); n != 1 {
 		t.Errorf("the live view made %d capacity reads, want 1", n)
+	}
+}
+
+// TestCapacityListsATaskNeverPolledAsNotForecastYet: the live view reads the
+// tasks, so a task with no poll figure is listed as not forecast yet and adds
+// nothing to the forecast, while a task that has polled is not listed.
+func TestCapacityListsATaskNeverPolledAsNotForecastYet(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newPlatformViewRig(t)
+	gw, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	all := scope.Set{All: true}
+	for _, name := range []string{"cam-a", "cam-b"} {
+		if _, err := gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+		r.c.do(r.owner, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": name, "params": map[string]any{"target": "127.0.0.1"}}, http.StatusCreated)
+	}
+	tasks, err := gw.ListTasks(r.ctx, all)
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("tasks = %+v, %v; want the two endpoints' poll tasks", tasks, err)
+	}
+	polled, never := tasks[0].ID, tasks[1].ID
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := gw.RecordPlatformMetrics(r.ctx, []storage.PlatformMetric{
+		{ComponentID: r.server, Key: writerclass.TaskPollSamples, Instance: polled, Value: 3, TS: now},
+		{ComponentID: r.server, Key: writerclass.TaskPollCount, Instance: polled, Value: 6, TS: now},
+	}); err != nil {
+		t.Fatalf("record task figures: %v", err)
+	}
+	admin := userWithGrants(t, r.ctx, r.dsn, "capacity-tasks-admin", []grant{{role: "admin", scopeKind: "all"}})
+	var w capacityWire
+	if err := json.Unmarshal(r.c.do(admin, http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.NotForecastYet) != 1 || w.NotForecastYet[0] != "/"+never {
+		t.Errorf("not_forecast_yet = %v, want only the never-polled task %q", w.NotForecastYet, "/"+never)
 	}
 }

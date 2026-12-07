@@ -74,7 +74,7 @@ afterEach(() => {
 
 describe("Home Platform tile", () => {
   it("shows the platform health and the outposts not up, and opens Platform health", async () => {
-    const { path } = mount(meWith(["outpost:read", "system:read"]));
+    const { path } = mount(meWith(["outpost:read", "platform:read", "system:read"]));
     const tile = screen.getByTestId("home-platform");
     expect(tile).toHaveTextContent("degraded");
     expect(tile).toHaveTextContent("2 outposts not up");
@@ -90,7 +90,7 @@ describe("Home Platform tile", () => {
 
   // outpost:read held only for some locations is refused by the view: the tile says
   // which read it needs rather than reading the platform forever.
-  it("on a refusal reads that it needs a fleet-wide outpost read", async () => {
+  it("on a refusal reads that it needs a fleet-wide platform read", async () => {
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
       const url = input instanceof Request ? input.url : String(input);
       const refused = url.includes("/views/platform");
@@ -99,9 +99,9 @@ describe("Home Platform tile", () => {
         headers: { "content-type": "application/json" },
       }));
     }));
-    mount(meWith(["outpost:read"]), null);
+    mount(meWith(["outpost:read", "platform:read"]), null);
     const tile = screen.getByTestId("home-platform");
-    await waitFor(() => expect(tile).toHaveTextContent("needs a fleet-wide outpost read"));
+    await waitFor(() => expect(tile).toHaveTextContent("needs a fleet-wide platform read"));
     expect(tile).not.toHaveTextContent("reading the platform");
   });
 });
