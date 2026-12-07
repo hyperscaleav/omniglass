@@ -1556,7 +1556,7 @@ type PG struct {
 	// pass at once; eventsDriven says a caller asked for it, so a landing does
 	// not judge what it woke itself. dueRows counts the due mark rows landings
 	// wrote.
-	waker        Waker
+	waker        atomic.Pointer[Waker]
 	eventKick    chan struct{}
 	eventsDriven atomic.Bool
 	dueRows      atomic.Int64

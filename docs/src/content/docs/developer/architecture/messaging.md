@@ -300,6 +300,32 @@ Postgres write stays in Postgres beside it, as the calc pending set does
 [Where state lives](/developer/architecture/state-placement/) places each kind of state and measures
 what a KV put, a compare-and-swap and a coalescing publish cost beside a Postgres commit.
 
+## The evaluation wake
+
+A landing that carries a sample a component event rule reads writes that series' durable due mark in
+its own transaction and judges nothing. Once the transaction commits it tells the server that evaluates
+the series, so that server judges it now and not at its next read of the marks. That wake is a core NATS
+publish:
+
+- **Subject.** `eval.wake.<partition>`. A partition is a stable hash of the component's evaluation key
+  (FNV-1a of the key, mod a fixed 64, one constant in `internal/storage`), so every series of a system,
+  location or the fleet reaches the same partition. The subject is server-internal: an outpost's grant
+  does not reach it.
+- **One subscriber.** The holder of a partition subscribes to its subject, with no queue group, so a
+  wake is delivered once. A server that lands a sample for a partition it holds hands it to its own
+  pipeline and publishes nothing. A server reads the partitions it holds every second and subscribes or
+  unsubscribes to match.
+- **Fire and forget.** The publish waits for no reply and runs after the ingest commit. A publish that
+  fails is counted and logged, never fails the landing.
+- **Capped.** The wake carries the samples themselves, so the holder judges them in order without a
+  read. A partition's wakes from one landing that encode past 64 KiB publish nothing and are counted.
+- **The due mark is the safety net.** A wake that is dropped, over the cap, published to nobody or
+  received by a server that no longer holds the key costs latency, never an evaluation: the holder's
+  backstop reads the marks no wake served and judges them. Nothing decides an outcome from the wake.
+
+`eval-wake-publish-count`, `eval-wake-publish-failure-count`, `eval-wake-over-cap-count` and
+`eval-wake-received-count` are the wake path's [platform metrics](/developer/architecture/workers/).
+
 ## The pipeline, end to end
 
 What is built, from the edge to an alarm:
@@ -392,6 +418,7 @@ calc or event rule derives, and a change to a scoped collection (a list page's),
 
 ## Limits today
 
+- **Partition placement is not built.** Which server holds which partition comes from the evaluation seam: a server holds every partition, so a clustered pair evaluates everything on each and the wake is delivered in process. A test injects a two-server split to exercise the publish. Real assignment, with leases in Postgres and epochs, is the placement leader. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
 - **One NATS account.** The bus is one NATS account, not one per tenant. Tracked in [#529](https://github.com/hyperscaleav/omniglass/issues/529).
 - **Unshipped tail is uncounted.** Counting a killed boot's unshipped tail on the outpost hop is not built; the read names the boot but not how many items it held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
 - **Ingest is inline.** The landing pool does admission and persistence inline, and the record lane runs on ticks over Postgres rows, with no admission consumer, persistence consumer or CDC publisher. Tracked in [#2611](https://github.com/hyperscaleav/omniglass/issues/2611).

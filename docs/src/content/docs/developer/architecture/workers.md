@@ -113,6 +113,12 @@ attempts, so a loss reads as a ratio where 0 is healthy.
   pass of the evaluation pipeline judges the series again; `rule-judgment-mark-failure-count` is those whose
   retry could not be recorded either, which only a later sample or the reconcile pass picks up. Both stay
   0 when healthy.
+- **Evaluation wakes**: `eval-wake-publish-count` is the wakes this server published to the server
+  holding their partition in the window, and `eval-wake-publish-failure-count` the ones NATS refused;
+  `eval-wake-over-cap-count` the wakes too large to publish, which the due mark carries; and
+  `eval-wake-received-count` the wakes this server received for the partitions it holds. A refused or
+  over-cap wake costs latency, never an evaluation. Failures and over-cap stay 0 when healthy
+  ([the wake](/developer/architecture/messaging/#the-evaluation-wake)).
 
 These read the server's clock against its own database, so unlike ingest lag no outpost clock is in
 them ([ADR-1628](/developer/architecture/decisions/adr-1628/)).
