@@ -516,7 +516,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
                     checked={explains().includes(o.name)}
                     onChange={(e) => toggleExplains(o.name, e.currentTarget.checked)}
                   />
-                  <span class="min-w-0 flex-1 truncate" title={o.name}>{entityLabel(o)}</span>
+                  <span class="min-w-0 flex-1 truncate">{entityLabel(o)}</span>
                 </label>
               )}
             </For>
