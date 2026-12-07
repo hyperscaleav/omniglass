@@ -782,10 +782,8 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, owned h
 	if owned.keep != nil {
 		claims, err = claimOwnedMarks(ctx, tx, t, owned, held, n)
 	} else {
-		mine, args := owned.where(calcOwnerKeySQL(t, t.pending), 3)
-		claims, err = scanClaims(tx.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.pending+`
-			where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mine+`
-			order by marked_at, rule_id for update skip locked limit $2`, append([]any{held, n}, args...)...))
+		sql, args := batchClaimSQL(t, owned, held, n)
+		claims, err = scanClaims(tx.Query(ctx, sql, args...))
 	}
 	if err != nil {
 		return 0, 0, nil, err
@@ -869,10 +867,38 @@ func scanClaims(rows pgx.Rows, err error) ([]calcClaim, error) {
 	return claims, rows.Err()
 }
 
+// batchClaimSQL is the claim of up to n due marks of a tier's pending table,
+// the oldest whose rule is not in held and whose owner key this replica
+// holds, locked SKIP LOCKED, with its arguments. On the component tier the
+// key is the mark's own indexed column (#3322).
+func batchClaimSQL(t calcTier, owned heldKeys, held []string, n int) (string, []any) {
+	mine, args := owned.where(pendingKeySQL(t, t.pending), 3)
+	return `select rule_id::text, coalesce(component_id, system_id)::text from ` + t.pending + `
+		where marked_at <= now() and not (rule_id = any($1::uuid[]))` + mine + `
+		order by marked_at, rule_id for update skip locked limit $2`, append([]any{held, n}, args...)
+}
+
 // ownedWindow is how many due marks, per mark a batch takes, an owner-map
 // claim reads unlocked to find its own among: another replica's marks ahead
 // of this one's in the queue fill the rest.
 const ownedWindow = 8
+
+// ownedWindowSQL is the unlocked read of the oldest limit due marks the
+// owner-map claim filters in Go, with its arguments. On the component tier,
+// whose marks carry their owner key in an indexed column (#3322), it reads
+// only the marks of the keys this replica holds, so a peer's marks at the head
+// of the queue are not in the window at all; the Go filter then passes every
+// one. The system tier's window is the queue's head, as it was.
+func ownedWindowSQL(t calcTier, owned heldKeys, held []string, limit int) (string, []any) {
+	mine, args := "", []any{held, limit}
+	if t.keyedMarks() && !owned.all {
+		mine = " and " + pendingKeySQL(t, t.pending) + " = any($3::text[])"
+		args = append(args, owned.keys)
+	}
+	return `select rule_id::text, coalesce(component_id, system_id)::text from ` + t.pending + `
+		where marked_at <= now() and not (rule_id = any($1::uuid[]))` + mine + `
+		order by marked_at, rule_id limit $2`, args
+}
 
 // claimOwnedMarks is the owner-map claim (#3340, candidate 6): the oldest
 // due marks read unlocked, with no owner in SQL, filtered by owner in Go
@@ -882,9 +908,8 @@ const ownedWindow = 8
 // lookup per row. Another replica's marks ahead of this one's by more than
 // the window delay this one's to a later pass.
 func claimOwnedMarks(ctx context.Context, tx pgx.Tx, t calcTier, owned heldKeys, held []string, n int) ([]calcClaim, error) {
-	window, err := scanClaims(tx.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.pending+`
-		where marked_at <= now() and not (rule_id = any($1::uuid[]))
-		order by marked_at, rule_id limit $2`, held, n*ownedWindow))
+	sql, args := ownedWindowSQL(t, owned, held, n*ownedWindow)
+	window, err := scanClaims(tx.Query(ctx, sql, args...))
 	if err != nil {
 		return nil, err
 	}

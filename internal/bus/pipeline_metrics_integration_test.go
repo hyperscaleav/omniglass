@@ -283,8 +283,8 @@ func TestCalcPendingDepthMatchesTheQueue(t *testing.T) {
 	if _, err := r.conn.Exec(r.ctx, `delete from component_calc_rule_pending`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id, marked_at)
-		select (select id from component_calc_rule where name = 'avg-room'), id, now() + interval '1 hour'
+	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id, marked_at, owner_key)
+		select (select id from component_calc_rule where name = 'avg-room'), id, now() + interval '1 hour', 'fleet'
 		from component where name in ('bar-1', 'bar-2', 'bar-3')`); err != nil {
 		t.Fatalf("leave marks pending: %v", err)
 	}

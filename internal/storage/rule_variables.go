@@ -433,8 +433,9 @@ func markCalcVariableReaders(ctx context.Context, tx pgx.Tx, name, comps string,
 		if t.kind == rules.OwnerSystem {
 			alias, where, args = "s", systems, sysArgs
 		}
-		if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+`)
-			select distinct r.id, `+alias+`.id from `+t.rule+` r, `+string(t.ownerTable)+` `+alias+`
+		keyCol, keyVal := t.markKey(alias + ".id")
+		if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+keyCol+`)
+			select distinct r.id, `+alias+`.id`+keyVal+` from `+t.rule+` r, `+string(t.ownerTable)+` `+alias+`
 			where r.enabled and r.id in (select rule_id from `+t.varRead+` where $1 = '' or variable_name = $1)
 			  and `+where+` and `+t.boundSQL("r.id", alias)+`
 			order by 1, 2
@@ -733,6 +734,9 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 	// FOR SHARE, then its marks, then its health), so a move never closes a
 	// cycle with either (#3329, #3333).
 	marks := func() error {
+		if err := rekeyComponentMarks(ctx, tx, movedComps); err != nil {
+			return err
+		}
 		if len(movedSystems) > 0 {
 			srows, err := tx.Query(ctx, `select distinct s.id::text from system s
 				join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
@@ -762,6 +766,28 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 		}
 		return scanNames(rows, "moved components")
 	}, marks)
+}
+
+// rekeyComponentMarks sets the owner key of the pending calc marks of the
+// moved components to the one they resolve now (#3322): the marks carry it in
+// a column a claim searches by index, and a move is what changes it. It runs
+// in the moving write's transaction, after the moved rows and the rule rows
+// and before any mark of the move's own, locking the marks it changes in
+// (rule, component) order, the order every statement that makes marks takes
+// them in. A mark a serve holds is waited on: the serve either spends it or
+// puts it back keyed as the component resolves by then.
+func rekeyComponentMarks(ctx context.Context, tx pgx.Tx, comps []string) error {
+	if len(comps) == 0 {
+		return nil
+	}
+	key := ownerKeySQL("'"+componentCalc.kind+"'", "p.component_id", "null::uuid", "null::uuid")
+	if _, err := tx.Exec(ctx, `update `+componentCalc.pending+` m set owner_key = k.owner_key
+		from (select p.rule_id, p.component_id, `+key+` as owner_key from `+componentCalc.pending+` p
+			where p.component_id = any($1::uuid[]) order by p.rule_id, p.component_id for update of p) k
+		where m.rule_id = k.rule_id and m.component_id = k.component_id and m.owner_key is distinct from k.owner_key`, comps); err != nil {
+		return fmt.Errorf("storage: rekey moved components' calc marks: %w", err)
+	}
+	return nil
 }
 
 // ownOverrideVariables is the variables a system binding's own overriding

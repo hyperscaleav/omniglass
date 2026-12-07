@@ -222,8 +222,9 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	if len(ruleIDs) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into component_calc_rule_pending (rule_id, component_id)
-		select m.r, m.c from unnest($1::uuid[], $2::uuid[]) as m(r, c) join component o on o.id = m.c
+	_, keyVal := componentCalc.markKey("m.c")
+	if _, err := tx.Exec(ctx, `insert into component_calc_rule_pending (rule_id, component_id, owner_key)
+		select m.r, m.c`+keyVal+` from unnest($1::uuid[], $2::uuid[]) as m(r, c) join component o on o.id = m.c
 		where `+componentCalc.boundSQL("m.r", "o")+` order by m.r, m.c
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at where false`,
 		ruleIDs, compIDs); err != nil {
@@ -305,8 +306,8 @@ func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys
 	}
 	// The depth of the marks this replica may serve: those of the keys it
 	// holds (#3311), the whole queue while it holds every key.
-	depthC, depthArgs := owned.where(calcOwnerKeySQL(componentCalc, componentCalc.pending), 1)
-	depthS, _ := owned.where(calcOwnerKeySQL(systemCalc, systemCalc.pending), 1)
+	depthC, depthArgs := owned.where(pendingKeySQL(componentCalc, componentCalc.pending), 1)
+	depthS, _ := owned.where(pendingKeySQL(systemCalc, systemCalc.pending), 1)
 	if depthC != "" {
 		depthC, depthS = " where true"+depthC, " where true"+depthS
 	}
@@ -392,8 +393,9 @@ func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys,
 		return err
 	}
 	for _, x := range found {
-		if _, err := p.pool.Exec(ctx, `insert into `+t.pending+` (rule_id, `+x.owner.col()+`)
-			select r.id, $2::uuid from `+t.rule+` r where r.id = $1::uuid and r.enabled for share skip locked
+		keyCol, keyVal := t.markKey("$2::uuid")
+		if _, err := p.pool.Exec(ctx, `insert into `+t.pending+` (rule_id, `+x.owner.col()+keyCol+`)
+			select r.id, $2::uuid`+keyVal+` from `+t.rule+` r where r.id = $1::uuid and r.enabled for share skip locked
 			on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`, x.rule, x.owner.id); err != nil {
 			return fmt.Errorf("storage: mark a due calc window: %w", err)
 		}
@@ -420,8 +422,8 @@ type markResult struct {
 // tier has none it can take).
 func (p *PG) serveCalcMark(ctx context.Context, owned heldKeys, held []string) (markResult, error) {
 	var heads [2]*time.Time
-	mineC, args := owned.where(calcOwnerKeySQL(componentCalc, componentCalc.pending), 2)
-	mineS, _ := owned.where(calcOwnerKeySQL(systemCalc, systemCalc.pending), 2)
+	mineC, args := owned.where(pendingKeySQL(componentCalc, componentCalc.pending), 2)
+	mineS, _ := owned.where(pendingKeySQL(systemCalc, systemCalc.pending), 2)
 	if err := p.pool.QueryRow(ctx, `select (select min(marked_at) from component_calc_rule_pending where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mineC+`),
 		(select min(marked_at) from system_calc_rule_pending where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mineS+`)`, append([]any{held}, args...)...).
 		Scan(&heads[0], &heads[1]); err != nil {
@@ -463,10 +465,8 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 	// Only a mark of an owner key this replica holds (#3311): another
 	// replica's marks are never locked here, so the SKIP LOCKED below is
 	// contention among this replica's own workers alone.
-	mine, args := owned.where(calcOwnerKeySQL(t, t.pending), 2)
-	err = tx.QueryRow(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.pending+`
-		where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mine+`
-		order by marked_at, rule_id for update skip locked limit 1`, append([]any{held}, args...)...).Scan(&ruleID, &owner.id)
+	sql, args := markClaimSQL(t, owned, held)
+	err = tx.QueryRow(ctx, sql, args...).Scan(&ruleID, &owner.id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return markResult{outcome: markNone}, nil
 	}
@@ -502,6 +502,18 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 		return markResult{outcome: markDeferred, ruleID: ruleID}, nil
 	}
 	return markResult{outcome: markServed, ruleID: ruleID}, nil
+}
+
+// markClaimSQL is the claim of one due mark of a tier's pending table, the
+// oldest whose rule is not in held and whose owner key this replica holds,
+// locked SKIP LOCKED, with its arguments. On the component tier the key is
+// the mark's own indexed column (#3322): a peer's marks at the head of the
+// queue are not visited.
+func markClaimSQL(t calcTier, owned heldKeys, held []string) (string, []any) {
+	mine, args := owned.where(pendingKeySQL(t, t.pending), 2)
+	return `select rule_id::text, coalesce(component_id, system_id)::text from ` + t.pending + `
+		where marked_at <= now() and not (rule_id = any($1::uuid[]))` + mine + `
+		order by marked_at, rule_id for update skip locked limit 1`, append([]any{held}, args...)
 }
 
 // calcOwnerKeySQL is the owner key (ownerKeySQL) of a row of a calc tier's
@@ -581,8 +593,9 @@ func (p *PG) deferCalcMark(ctx context.Context, r CalcRule, owner calcOwner, cau
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	t := calcTierOf(r.OwnerKind)
-	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+owner.col()+`, marked_at)
-		select $1::uuid, $2::uuid, now() + make_interval(secs => $3)
+	keyCol, keyVal := t.markKey("$2::uuid")
+	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+owner.col()+`, marked_at`+keyCol+`)
+		select $1::uuid, $2::uuid, now() + make_interval(secs => $3)`+keyVal+`
 		where exists (select 1 from `+t.rule+` where id = $1::uuid)
 		on conflict on constraint `+t.pending+`_key do update set marked_at = greatest(`+t.pending+`.marked_at, excluded.marked_at)`,
 		r.ID, owner.id, calcRetryBackoff.Seconds()); err != nil {
@@ -1324,8 +1337,9 @@ func markCalcRuleOwners(ctx context.Context, tx pgx.Tx, r CalcRule, owners []str
 		held = `(` + metricHeldSQL("o.id", "any($3::uuid[])") + `
 				or exists (select 1 from property x where x.component_id = o.id and x.property_type_id = any($4::uuid[])))`
 	}
-	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+`)
-		select $1::uuid, o.id from `+string(t.ownerTable)+` o
+	keyCol, keyVal := t.markKey("o.id")
+	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+keyCol+`)
+		select $1::uuid, o.id`+keyVal+` from `+string(t.ownerTable)+` o
 		where ($2::uuid[] is null or o.id = any($2::uuid[])) and `+t.boundSQL("$1::uuid", "o")+` and `+held+`
 		order by o.id
 		on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`,
@@ -1457,8 +1471,9 @@ func settleCalcOwnersOf(ctx context.Context, tx pgx.Tx, t calcTier, owners []str
 	if t.kind == rules.OwnerComponent {
 		held = `(` + calcInputHeldSQL("r.id", "o.id") + ` or exists (select 1 from ` + t.state + ` st where st.rule_id = r.id and st.component_id = o.id))`
 	}
-	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+`)
-		select r.id, o.id from `+t.rule+` r, `+string(t.ownerTable)+` o
+	keyCol, keyVal := t.markKey("o.id")
+	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+keyCol+`)
+		select r.id, o.id`+keyVal+` from `+t.rule+` r, `+string(t.ownerTable)+` o
 		where r.enabled and ($2 = '' or r.id::text = $2) and o.id = any($1::uuid[]) and `+t.boundSQL("r.id", "o")+` and `+held+`
 		order by r.id, o.id
 		on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`, owners, rule); err != nil {
