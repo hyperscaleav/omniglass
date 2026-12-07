@@ -390,8 +390,8 @@ func (p *PG) drainCalcWith(ctx context.Context, limit int, serve func(context.Co
 	return p.drainCalcHeld(ctx, limit, p.heldNow, serve)
 }
 
-// drainCalcHeld is drainCalcWith with the pass's held keys given: an
-// eval-key-map candidate's filter in Go (#3340). The depth it reports with a Go
+// drainCalcHeld is drainCalcWith with the pass's held keys given: the
+// pipeline's filter in Go (#3340). The depth it reports with a Go
 // filter is the whole queue's, which only SQL could split by owner.
 func (p *PG) drainCalcHeld(ctx context.Context, limit int, held func() heldKeys, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
 	// The folds' marks move first, so the pass keeps the hour that just

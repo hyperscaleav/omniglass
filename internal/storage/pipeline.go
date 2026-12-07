@@ -74,7 +74,7 @@ func NewPipeline(p *PG, o PipelineOptions) *Pipeline {
 
 func newPipeline(p *PG, o PipelineOptions) *Pipeline {
 	eo := EvaluatorOptions{BatchSize: o.BatchSize, Now: o.Now}.withDefaults()
-	return &Pipeline{keepEvery: standardHousekeepingEvery, e: newBatchEvaluator(p, "production", eo, batchMode{skip: true, evalKeyMap: true, durable: true, carry: true, waker: true})}
+	return &Pipeline{keepEvery: standardHousekeepingEvery, e: newBatchEvaluator(p, eo)}
 }
 
 // Start builds the eval-key map. CalcTick does it on its first pass when it has

@@ -12,7 +12,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// Candidate 6 (#3340, #3249): evaluation-key resolution from an in-memory map. Each
+// Evaluation-key resolution (#3340, #3249) from an in-memory map. Each
 // evaluator holds every component's evaluation key (evalKeySQL's resolution:
 // its primary system's, else its location's, else the fleet's), built in
 // one read at startup and kept current from the writes that move it
@@ -32,7 +32,7 @@ type Starter interface {
 }
 
 // StatsReporter is a candidate that reports what it holds and did beyond
-// the evaluation costs: the eval-key map, the wake-ups, the watermark.
+// the evaluation costs: the eval-key map and the wake-ups.
 type StatsReporter interface {
 	Stats() EvaluatorStats
 }
@@ -42,7 +42,6 @@ type StatsReporter interface {
 type EvaluatorStats struct {
 	EvalKeyMap *EvalKeyMapStats `json:"eval_key_map,omitempty"`
 	Wakes      *WakeStats       `json:"wakes,omitempty"`
-	Watermark  *WatermarkStats  `json:"watermark,omitempty"`
 	// Recovery is what the candidate's durable work record for component
 	// event rules does after a crash.
 	Recovery string `json:"crash_recovery,omitempty"`
@@ -219,11 +218,10 @@ func (e *batchEvaluator) mapHeld(ctx context.Context) func(kind, id string) bool
 }
 
 // heldForPass is the keys this replica holds for a pass: the SQL filter, and,
-// on a candidate with the eval-key map and a replica holding only some keys,
-// the Go filter in its place.
+// on a replica holding only some keys, the Go filter in its place.
 func (e *batchEvaluator) heldForPass(ctx context.Context) heldKeys {
 	h := e.p.heldNow()
-	if e.keyMap != nil && !h.all {
+	if !h.all {
 		h.keep = e.mapHeld(ctx)
 	}
 	return h

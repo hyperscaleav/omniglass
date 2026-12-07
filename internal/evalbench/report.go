@@ -64,7 +64,6 @@ type Settings struct {
 	SweepEvery      int          `json:"sweep_every_s"`
 	Stream          StreamConfig `json:"stream"`
 	Replicas        int          `json:"replicas"`
-	Workers         int          `json:"workers"`
 	EvalBatch       int          `json:"eval_batch"`
 	DropWakes       float64      `json:"drop_wakes_percent"`
 	Connection      string       `json:"connection"`
@@ -125,7 +124,7 @@ type Candidate struct {
 	// the candidate's figures are the replicas' combined.
 	PerReplica []ReplicaFigures `json:"per_replica,omitempty"`
 	// Own is the candidate's own figures beyond its costs (the eval-key map,
-	// the wake-ups, the watermark), its replicas' combined; nil when it has
+	// the wake-ups), its replicas' combined; nil when it has
 	// none.
 	Own *OwnFigures `json:"own,omitempty"`
 	// DigestCheck is the digest held to the baseline's: the run's first
@@ -218,7 +217,6 @@ type ReplicaFigures struct {
 type OwnFigures struct {
 	EvalKeyMap              *storage.EvalKeyMapStats `json:"eval_key_map,omitempty"`
 	Wakes                   *storage.WakeStats       `json:"wakes,omitempty"`
-	Watermark               *storage.WatermarkStats  `json:"watermark,omitempty"`
 	DurableWritesPerLanding float64                  `json:"durable_writes_per_landing"`
 	// Recovery is what the candidate's durable work record for component
 	// event rules does after a crash, when it has one of its own.

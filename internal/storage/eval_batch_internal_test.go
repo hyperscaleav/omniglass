@@ -2,39 +2,17 @@ package storage
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-func TestEachOnRunsEveryItemOnce(t *testing.T) {
-	t.Parallel()
-	var mu sync.Mutex
-	seen := map[int]int{}
-	items := make([]int, 100)
-	for i := range items {
-		items[i] = i
-	}
-	eachOn(8, items, func(i int) {
-		mu.Lock()
-		defer mu.Unlock()
-		seen[i]++
-	})
-	for _, i := range items {
-		if seen[i] != 1 {
-			t.Fatalf("item %d ran %d times, want once", i, seen[i])
-		}
-	}
-	eachOn(8, []int(nil), func(int) { t.Fatal("ran on no items") })
-}
-
 // A fingerprint is remembered once its batch commits, matches only the same
 // inputs, and is forgotten by an evaluation that took none.
 func TestFingerprintsAreRememberedAndForgotten(t *testing.T) {
 	t.Parallel()
-	e := newBatchEvaluator(&PG{}, "set-batch-skip", EvaluatorOptions{}.withDefaults(), batchMode{skip: true})
+	e := newBatchEvaluator(&PG{}, EvaluatorOptions{}.withDefaults())
 	if e.unchanged("calc", "r", "o", "a") {
 		t.Fatal("an owner never evaluated read as unchanged")
 	}
@@ -161,7 +139,7 @@ func TestHeldStreakWritesReadAsWritten(t *testing.T) {
 func TestFingerprintsExpire(t *testing.T) {
 	t.Parallel()
 	clock := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-	e := newBatchEvaluator(&PG{}, "production", EvaluatorOptions{Now: func() time.Time { return clock }}.withDefaults(), batchMode{skip: true})
+	e := newBatchEvaluator(&PG{}, EvaluatorOptions{Now: func() time.Time { return clock }}.withDefaults())
 	owners := map[string]string{}
 	for i := range 200 {
 		owners[string(rune('a'+i%26))+string(rune('a'+i/26))] = "fp"

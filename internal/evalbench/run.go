@@ -58,13 +58,13 @@ type Config struct {
 	// CalcEvery and SweepEvery are the evaluators' tick cadences in
 	// seconds, the server's by default.
 	CalcEvery, SweepEvery int
-	// Workers is the parallel candidate's workers; EvalBatch the set-based
-	// candidates' marks or owners a batch. Zero takes storage's default.
-	Workers, EvalBatch int
+	// EvalBatch is the production candidate's marks or owners a batch. Zero
+	// takes storage's default.
+	EvalBatch int
 	// Replicas is how many evaluators run, holding disjoint evaluation keys by a
 	// static hash (more than one needs the wall clock).
 	Replicas int
-	// DropWakes is the percent of wake-ups the wake candidate loses on
+	// DropWakes is the percent of wake-ups the production candidate loses on
 	// purpose, to measure its fallback to the durable marks.
 	DropWakes float64
 	BatchRows int
@@ -93,7 +93,7 @@ type Config struct {
 // production cadence.
 func DefaultConfig() Config {
 	return Config{Systems: 3000, Clock: ClockWall, SimSeconds: 600, BatchRows: 500, DrainLimit: 300,
-		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery, Workers: 8, EvalBatch: 200,
+		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery, EvalBatch: 200,
 		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600}}
 }
 
@@ -147,7 +147,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Measurement:   cfg.Clock == ClockWall,
 		DigestVersion: DigestVersion,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
-			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, Workers: cfg.Workers, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
+			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
@@ -227,15 +227,15 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	return rep, nil
 }
 
-// The results of a candidate's digest check against candidate 1's.
+// The results of a candidate's digest check against the reference's.
 const (
-	DigestBaseline = "baseline" // candidate 1, the digest the others are held to
+	DigestBaseline = "baseline" // the reference, the digest the others are held to
 	DigestMatch    = "match"
 	DigestMismatch = "mismatch"
 	DigestVoid     = "void"
 )
 
-// DigestCheck is a candidate's digest held to candidate 1's: match,
+// DigestCheck is a candidate's digest held to the reference's: match,
 // mismatch, or void with the reason the comparison does not hold.
 type DigestCheck struct {
 	Result string `json:"result"`
@@ -291,14 +291,13 @@ func holdDigest(base, c digestSide) DigestCheck {
 func notMeasured() []Omission {
 	return []Omission{
 		{"Placement", "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"},
-		{"Evaluation keys at ingest", "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and eval-key-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"},
-		{"The eval-key map on one replica", "a replica holding every key filters nothing, so eval-key-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"},
-		{"The wake-up's transport", "the wake bus is in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"},
-		{"The owner skip's blind spots", "wake-carried passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"},
-		{"Crash recovery", "each durable work record's behavior after a crash is named in its candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"},
-		{"The watermark's reach", "the watermark reads from the tick before's position, so a landing that commits more than a tick after a later row was read is missed until its series lands again; on two replicas each scans every row landed past its position for the rule keys and keeps its own in Go; its position is not persisted"},
-		{"What a wake carries", "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate, and the wake candidate's due mark table is made by the candidate when it starts (the pipeline would add it by migration, #3304)"},
-		{"Set-based event writes beyond the streaks", "the set-based candidates batch each batch's event rule streak writes (one upsert and one delete per table) and read each rule's calc bindings for the batch in one statement, but start and end firings, write their events and raise and clear their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"},
+		{"Evaluation keys at ingest", "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"},
+		{"The eval-key map on one replica", "a replica holding every key filters nothing, so production's statements on one replica do not change with the map; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"},
+		{"The wake-up's transport", "a bench wake goes to its replica's pipeline in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"},
+		{"The owner skip's blind spots", "production passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"},
+		{"Crash recovery", "a durable work record's behavior after a crash is named in the candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"},
+		{"What a wake carries", "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate"},
+		{"Set-based event writes beyond the streaks", "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"},
 		{"Outcomes the digest leaves out", "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"},
 		{"WAL per phase", "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},

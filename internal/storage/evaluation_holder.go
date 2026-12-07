@@ -139,7 +139,7 @@ func (p *PG) holdsKey(ctx context.Context, q querier, kind, id string) (bool, er
 }
 
 // heldKeys is what this process holds, as a claim in SQL filters on it.
-// keep, when set (an eval-key-map candidate on a replica holding some keys,
+// keep, when set (the pipeline on a replica holding some keys,
 // #3340), filters owners in Go instead: where is then empty, and a reader
 // of the rows asks keep of each owner.
 type heldKeys struct {
