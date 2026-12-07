@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
 
@@ -204,5 +206,102 @@ func TestMarkingCostOfAnUnchangedLanding(t *testing.T) {
 	t.Logf("an unchanged sample of a series one calc rule and one event rule read: %d marking statements, %d mark rows", marking, rows)
 	if rows != 0 {
 		t.Fatalf("an unchanged landing wrote %d mark rows, want none", rows)
+	}
+}
+
+// Anything that changes what an owner resolves leaves a mark the next tick
+// re-evaluates (#3358). A person's clear of a rule's alarm while its condition
+// holds is one: whatever the reference evaluator, which judges every sample,
+// does on the sample after it, the pipeline does on its next tick, with no
+// sample at all.
+func TestAHandClearOfARuleAlarmIsJudgedAgainOnTheNextTick(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	for _, n := range []string{"ref-c", "pipe-c"} {
+		if _, err := f.gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: n}, f.all, f.all, f.all, f.all, f.all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hotRule(t, f, "ref-c", "pipe-c")
+	land := func(ev storage.Evaluator, c string) {
+		t.Helper()
+		b := storage.IngestBatch{BatchID: fmt.Sprintf("hc-%s-%d", c, time.Now().UnixNano()), Writer: storage.OutpostWriter("", "")}
+		b.Groups = append(b.Groups, storage.IngestGroup{TaskID: "t-" + c, Writer: storage.OutpostWriter(c, "ep-"+c),
+			Metrics: []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: c, Key: "room-temperature", Value: 35, Source: "poll", TS: time.Now()}}})
+		if res, err := ev.Land(ctx, b); err != nil || !res.Landed {
+			t.Fatalf("land %s: %+v, %v", c, res, err)
+		}
+	}
+	run := func(name, c string) (ev storage.Evaluator) {
+		t.Helper()
+		ev, err := f.gw.Evaluator(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		land(ev, c)
+		if _, err := ev.CalcTick(ctx); err != nil {
+			t.Fatal(err)
+		}
+		alarms, err := f.gw.ListAlarms(ctx, c, storage.AlarmFilter{})
+		if err != nil || len(alarms) != 1 {
+			t.Fatalf("%s: %d alarms, %v; want the rule's one", c, len(alarms), err)
+		}
+		if err := f.gw.ClearAlarm(ctx, "", c, alarms[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if n := openAlarms(t, f, c); n != 0 {
+			t.Fatalf("%s: %d open alarms after the hand clear", c, n)
+		}
+		return ev
+	}
+	ref := run("per-mark-serial", "ref-c")
+	land(ref, "ref-c")
+	if _, err := ref.CalcTick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	want := openAlarms(t, f, "ref-c")
+	pipe := run("production", "pipe-c")
+	if _, err := pipe.CalcTick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := openAlarms(t, f, "pipe-c"); got != want {
+		t.Fatalf("after a hand clear the reference holds %d open alarms on the next sample, the pipeline %d on the next tick", want, got)
+	}
+	t.Logf("a hand clear of a firing rule's alarm: %d open alarm(s) on the next sample (reference), %d on the next tick (pipeline)", want, openAlarms(t, f, "pipe-c"))
+}
+
+// A component retyped into a rule's product has the rule judge its last value
+// on the next tick, though no sample lands after.
+func TestARetypedComponentIsJudgedOnItsLastValue(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	display := storagetest.MintProduct(t, ctx, f.gw, "display").Name
+	f.gw.EventKicks()
+	if err := insertMetrics(ctx, f.gw, hot("bar-1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.EventTick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "display-hot", SampleKey: "room-temperature",
+		Fire: criteria("gt", 30), Severity: "warning", Message: "hot"}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.ExportBindRule(ctx, f.gw, "display-hot", storage.EventRuleBindingSpec{Product: display}); err != nil {
+		t.Fatal(err)
+	}
+	if n := openAlarms(t, f, "bar-1"); n != 0 {
+		t.Fatalf("%d alarms before the retype, want none", n)
+	}
+	if _, err := f.gw.UpdateComponent(ctx, "", "bar-1", storage.ComponentPatch{ProductName: &display}, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.EventTick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := openAlarms(t, f, "bar-1"); n != 1 {
+		t.Fatalf("%d alarms after the retype and a tick with no new sample, want the rule's one", n)
 	}
 }
