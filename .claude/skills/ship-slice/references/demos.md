@@ -88,7 +88,9 @@ make story-publish PR=<n> ID=<id>
 ```
 
 This commits the recording and its script to the PR's evidence ref, `refs/walkthroughs/pr-<n>`
-(never the branch), and writes the clip into the PR body between the `<!-- omniglass-demo-clip -->`
+(never the branch), building the commit in the checkout's own repository and pushing it through
+`origin`, so it pushes wherever the checkout can (`make story-publish` is `story.sh publish`;
+`story.sh commit` is the same push without `gh`), and writes the clip into the PR body between the `<!-- omniglass-demo-clip -->`
 markers. GitHub's page plays inline only a video uploaded to GitHub, so where `gh image
 check-token` passes (a workstation with a browser signed in to GitHub) publish uploads the mp4
 and the body plays it with pause and scrub controls. Elsewhere (a headless worker, CI) the clip is
@@ -98,10 +100,9 @@ shows.
 
 **None, only with a reason.** A test-only, docs-only or internal change with nothing a person can
 see writes `story: none (<reason>)` on a line of its own where the clip goes. A change to CLI, API
-or console behavior always has a story. A PR an agent builds in CI writes
-`story: none (agent-built; the story is recorded before merge)`, and the story is recorded and
-published before the PR is proposed for merge. The `pr-body` check fails a body with neither a clip
-nor a `story: none (<reason>)` line.
+or console behavior always has a story, an agent's included: an agent records and publishes its
+own in its run (#3369), since its checkout already pushes with the run's token. The `pr-body` check
+fails a body with neither a clip nor a `story: none (<reason>)` line.
 
 **The evidence lives off main.** The files are committed to the PR's own ref,
 `refs/walkthroughs/pr-<n>`, never to the PR branch, and the clip reaches each file by that

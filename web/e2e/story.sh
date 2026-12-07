@@ -6,6 +6,8 @@
 #   story.sh record ID        record web/e2e/stories/ID.yaml (a walkthrough
 #                             script; cli steps show the terminal) on a
 #                             throwaway lab, to web/e2e/stories/out/ID/
+#   story.sh commit N ID      the first half of publish alone: the evidence
+#                             commit, pushed through origin (no gh)
 #   story.sh publish N ID     commit that recording and its script to the
 #                             evidence ref of PR or issue N
 #                             (refs/walkthroughs/pr-N, never a branch), then
@@ -28,7 +30,7 @@ DIR=web/e2e/stories
 OUT=$DIR/out
 
 usage() {
-  echo "usage: $0 record ID | publish N ID (N a PR or an issue)" >&2
+  echo "usage: $0 record ID | commit N ID | publish N ID (N a PR or an issue)" >&2
   exit 2
 }
 valid_id() {
@@ -50,13 +52,46 @@ record)
   git rev-parse HEAD >"$DIR/.recorded-$id"
   WALK_DIR=$DIR WALK_KIND=story bash web/e2e/walkthroughs.sh record "$id"
   ;;
-publish)
+commit | publish)
   [ $# -eq 3 ] || usage
   pr=$2 id=$3
   [[ $pr =~ ^[0-9]+$ ]] || { echo "story: N must be a PR or issue number" >&2; exit 2; }
   valid_id "$id"
   manifest="$OUT/$id/walkthrough.json"
   [ -f "$manifest" ] || { echo "story: no recording at $OUT/$id; run make story ID=$id first" >&2; exit 1; }
+
+  # The files to publish: what the manifest names (validated: it carries the
+  # budget mark), plus the script, each under <id>/. Nothing else the
+  # recorder left in out/ is published.
+  files_list=$(node web/e2e/walkthrough-pr.mjs files "$manifest") || exit 1
+  mapfile -t files <<<"$files_list"
+  tmp=$(mktemp -d)
+  trap 'rm -r -- "$tmp"' EXIT
+  mkdir -p "$tmp/tree/$id"
+  for f in "${files[@]}"; do cp -- "$OUT/$f" "$tmp/tree/$f"; done
+  cp -- "$DIR/$id.yaml" "$tmp/tree/$id/story.yaml"
+
+  # The evidence commit is built in this checkout's own repository, with an
+  # index of its own (no branch, no work tree touched), and pushed through
+  # origin: whatever lets this checkout push (a person's credentials, an
+  # agent's token-wired checkout) pushes the evidence too. It stacks on the
+  # ref's last commit, so an older clip's SHA stays reachable.
+  ref="refs/walkthroughs/pr-$pr"
+  gd=$(git rev-parse --absolute-git-dir)
+  g() { git --git-dir="$gd" -c core.hooksPath=/dev/null "$@"; }
+  parents=()
+  if [ -n "$(g ls-remote origin "$ref")" ]; then
+    g fetch -q --no-tags origin "+$ref:refs/evidence/pr-$pr"
+    parents=(-p "$(g rev-parse "refs/evidence/pr-$pr")")
+  fi
+  GIT_INDEX_FILE="$tmp/index" g --work-tree="$tmp/tree" -C "$tmp/tree" add -A .
+  tree=$(GIT_INDEX_FILE="$tmp/index" g write-tree)
+  sha=$(g commit-tree "$tree" "${parents[@]}" -m "story evidence for #$pr")
+  g push -q origin "$sha:$ref"
+  [ "${#parents[@]}" -eq 0 ] || g update-ref -d "refs/evidence/pr-$pr"
+  echo "story: committed $sha to $ref"
+  [ "$mode" = publish ] || exit 0
+
   repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
   # A PR's story is checked against its head; an issue (a bug's repro) has none.
   kind=pr
@@ -66,33 +101,6 @@ publish)
   if [ -n "$head" ] && [ "$recorded" != "$head" ]; then
     echo "story: note: recorded from ${recorded:0:7}, the PR head is ${head:0:7}; re-record if the change since moved what it shows" >&2
   fi
-
-  # The files to publish: what the manifest names (validated: it carries the
-  # budget mark), plus the script, each under <id>/.
-  mapfile -t files < <(node web/e2e/walkthrough-pr.mjs files "$manifest")
-  [ "${#files[@]}" -gt 0 ] || exit 1
-  tmp=$(mktemp -d)
-  trap 'rm -r -- "$tmp"' EXIT
-  mkdir -p "$tmp/tree/$id"
-  for f in "${files[@]}"; do cp -- "$OUT/$f" "$tmp/tree/$f"; done
-  cp -- "$DIR/$id.yaml" "$tmp/tree/$id/story.yaml"
-
-  # Commit on top of the ref's last commit (so an older clip's SHA stays
-  # reachable) in a scratch repository, and push only that ref.
-  ref="refs/walkthroughs/pr-$pr"
-  url=$(git remote get-url origin)
-  g() { git --git-dir="$tmp/git" -c core.hooksPath=/dev/null "$@"; }
-  git init -q --bare "$tmp/git"
-  parents=()
-  if [ -n "$(g ls-remote "$url" "$ref")" ]; then
-    g fetch -q --no-tags --depth=1 "$url" "+$ref:refs/evidence/parent"
-    parents=(-p "$(g rev-parse refs/evidence/parent)")
-  fi
-  g --work-tree="$tmp/tree" add -A .
-  tree=$(g write-tree)
-  sha=$(g commit-tree "$tree" "${parents[@]}" -m "story evidence for #$pr")
-  g push -q "$url" "$sha:$ref"
-  echo "story: committed $sha to $ref"
 
   # GitHub's page plays inline only a video uploaded to GitHub, with pause and
   # scrub controls; gh image uploads it with the browser's GitHub session,
