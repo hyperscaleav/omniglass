@@ -199,6 +199,60 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	}
 }
 
+// TestASlowRunOnTheSimulatedClockLosesNothing runs candidate 1 on the
+// simulated clock as fast as the database allows and again with a sweep
+// that takes far longer than a simulated second on the wall, so the slow
+// run falls well behind the wall: every second still waits for its work,
+// every outcome still comes, and the slow run leaves the fast run's digest.
+func TestASlowRunOnTheSimulatedClockLosesNothing(t *testing.T) {
+	// Serial: two containers, one run held back on purpose.
+	if testing.Short() {
+		t.Skip("starts two Postgres containers")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Clock = ClockSim
+	// The drain's limit is the hold's floor (Run raises it to twice the
+	// fault hold).
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 30, 1
+	cfg.SweepEvery, cfg.sustainCap = 1, 3*time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = storage.EvaluatorNames()[:1]
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	fast, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.slowSweep = 2500 * time.Millisecond
+	slow, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, s := fast.Candidates[0], slow.Candidates[0]
+	t.Logf("fast: %.1f s wall, %.0f simulated; slow: %.1f s wall, %.0f simulated", f.WallSeconds+f.DrainSeconds, f.SimulatedSeconds,
+		s.WallSeconds+s.DrainSeconds, s.SimulatedSeconds)
+	if s.WallSeconds < 2*float64(cfg.SimSeconds) {
+		t.Fatalf("the slow run's %d simulated seconds took %.1f s on the wall; want it well behind the wall", cfg.SimSeconds, s.WallSeconds)
+	}
+	// A second a step: the slow run's clock spans its stream and at most
+	// its drain, never the wall time its steps took.
+	if most := float64(cfg.SimSeconds + slow.Settings.DrainLimitS); s.SimulatedSeconds < float64(cfg.SimSeconds) || s.SimulatedSeconds > most {
+		t.Fatalf("the slow run's clock spanned %.2f simulated seconds over %.1f s on the wall; want %d to %.0f, a second a step",
+			s.SimulatedSeconds, s.WallSeconds+s.DrainSeconds, cfg.SimSeconds, most)
+	}
+	for _, c := range []Candidate{f, s} {
+		for _, o := range c.Outcome {
+			if o.Unresolved != 0 {
+				t.Errorf("%.1f s run: %d %s outcomes never came", c.WallSeconds, o.Unresolved, o.Kind)
+			}
+		}
+	}
+	if s.Digest.SHA256 != f.Digest.SHA256 {
+		t.Fatalf("the slow run's digest %s %v, the fast run's %s %v", s.Digest.SHA256, s.Digest.Rows, f.Digest.SHA256, f.Digest.Rows)
+	}
+}
+
 // testLog sends the run's progress to the test log.
 type testLog struct{ t *testing.T }
 
@@ -260,7 +314,7 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		switch c.Name {
 		case "owner-map", "wake-carried":
 			if c.Own == nil || c.Own.OwnerMap == nil || c.Own.OwnerMap.Entries == 0 || c.Own.OwnerMap.BytesPerEntry <= 0 {
-				t.Errorf("%s: own figures %+v, want an owner map with entries and their heap", c.Name, c.Own)
+				t.Errorf("%s: own figures %+v %+v, want an owner map with entries and their heap", c.Name, c.Own, c.Own.OwnerMap)
 			}
 		}
 		switch c.Name {

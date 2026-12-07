@@ -86,6 +86,10 @@ type Candidate struct {
 	// DrainSeconds is the wall time the ticks ran on after the stream,
 	// waiting for the awaited outcomes.
 	DrainSeconds float64 `json:"drain_seconds"`
+	// SimulatedSeconds is, on the simulated clock, how many simulated
+	// seconds the stream and the drain spanned: one a loop step, however
+	// long the step took on the wall.
+	SimulatedSeconds float64 `json:"simulated_seconds,omitempty"`
 	// BehindPhases is, for each phase that started late, the furthest
 	// behind its own schedule it started: ingest against its second, a tick
 	// against its ticker's tick. BehindMaxS is the largest of them.

@@ -3,6 +3,7 @@ package evalbench
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,10 +21,13 @@ import (
 // a simulated one: the time functions are shadowed, in this schema put ahead
 // of pg_catalog on the database's search path, by functions reading one row
 // the loop moves a second at a time, so every judgment, streak and sustain
-// runs on simulated time whatever the pace. The simulated clock never reads
-// behind the wall clock: column defaults resolved when their table was made
-// still read the real one, and a mark stamped by one must come due. It
-// changes what it measures (every now() a table read, a now() that can move
+// runs on simulated time whatever the pace. Column defaults resolved when
+// their table was made (a mark's now()) would still read the real clock, so
+// they are pointed at the simulated one too (simDefaults): a mark stamped by
+// one comes due on simulated time, and the clock never has to be held ahead
+// of the wall. A second ends only when its ingest, calc tick and sweep have
+// finished, however long they take, so on this clock no work is lost to
+// lag. It changes what it measures (every now() a table read, a now() that can move
 // inside a transaction), which is why its report is not a measurement. The
 // wall clock (ClockWall, the default) touches nothing.
 const benchSchema = "og_evalbench"
@@ -65,9 +69,61 @@ func installBench(ctx context.Context, dsn, clock string, at time.Time) error {
 		}
 	}
 	if clock == ClockSim {
-		_, err = c.Exec(ctx, `insert into `+benchSchema+`.sim values ($1)`, at)
+		if _, err := c.Exec(ctx, `insert into `+benchSchema+`.sim values ($1)`, at); err != nil {
+			return err
+		}
+		return simDefaults(ctx, c)
 	}
-	return err
+	return nil
+}
+
+// clockCall matches a call of a time function in a column default's
+// expression as Postgres prints it.
+var clockCall = regexp.MustCompile(`\b(now|transaction_timestamp|statement_timestamp|clock_timestamp)\(\)|\bCURRENT_TIMESTAMP\b`)
+
+// simDefaults points every column default that reads the clock at the
+// simulated one: a default's function was resolved when its table was made,
+// so the shadowing search path does not reach it.
+func simDefaults(ctx context.Context, c *pgx.Conn) error {
+	rows, err := c.Query(ctx, `select a.attrelid::regclass::text, a.attname, pg_get_expr(d.adbin, d.adrelid)
+		from pg_attrdef d
+		join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+		join pg_class r on r.oid = d.adrelid
+		join pg_namespace n on n.oid = r.relnamespace
+		where n.nspname not in ('pg_catalog', 'information_schema', $1) and n.nspname not like 'pg_toast%'
+			and a.attgenerated = '' and not a.attisdropped
+		order by 1, 2`, benchSchema)
+	if err != nil {
+		return fmt.Errorf("evalbench: read the column defaults: %w", err)
+	}
+	type def struct{ table, column, expr string }
+	var defs []def
+	for rows.Next() {
+		var d def
+		if err := rows.Scan(&d.table, &d.column, &d.expr); err != nil {
+			rows.Close()
+			return err
+		}
+		if clockCall.MatchString(d.expr) {
+			defs = append(defs, d)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, d := range defs {
+		expr := clockCall.ReplaceAllStringFunc(d.expr, func(m string) string {
+			if m == "CURRENT_TIMESTAMP" {
+				return benchSchema + ".now()"
+			}
+			return benchSchema + "." + m
+		})
+		if _, err := c.Exec(ctx, `alter table `+d.table+` alter column `+pgx.Identifier{d.column}.Sanitize()+` set default `+expr); err != nil {
+			return fmt.Errorf("evalbench: point %s.%s's default at the simulated clock: %w", d.table, d.column, err)
+		}
+	}
+	return nil
 }
 
 // batches splits samples into batches of about rows rows, never splitting a

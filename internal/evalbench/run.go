@@ -83,6 +83,10 @@ type Config struct {
 	// bindings') in the seeded fleet: the package's wall-clock test, which
 	// cannot wait out the shipped 15 s.
 	sustainCap time.Duration
+	// slowSweep, when set, makes every candidate's sweep take at least that
+	// long on the wall: the package's test that a slow evaluator on the
+	// simulated clock loses nothing.
+	slowSweep time.Duration
 }
 
 // DefaultConfig is make eval-bench's: the 3,000-system goal at the 30 s
@@ -216,7 +220,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		} else {
 			same := c.Digest.SHA256 == rep.Candidates[0].Digest.SHA256
 			c.MatchesFirst = &same
-			c.DigestCheck = digestCheck(rep.Candidates[0], c, holdMargin(cfg.CalcEvery, cfg.SweepEvery))
+			c.DigestCheck = digestCheck(rep.Candidates[0], c, cfg.Clock, holdMargin(cfg.CalcEvery, cfg.SweepEvery))
 		}
 		cfg.logf("candidate %s: %.1f s wall, %d samples, digest %s", name, c.WallSeconds, c.Samples, c.Digest.SHA256[:12])
 		rep.Candidates = append(rep.Candidates, c)
@@ -246,12 +250,17 @@ func holdMargin(calcEvery, sweepEvery int) time.Duration {
 	return time.Duration(2*max(calcEvery, sweepEvery)) * time.Second
 }
 
-// digestCheck holds c's digest to first's. The comparison is void (lagged),
-// not a mismatch, when either run fell behind its schedule by more than the
-// hold's margin: its outcomes then turn on timing the hold does not cover.
-// Correctness itself is the simulated-clock check every candidate runs.
-func digestCheck(first, c Candidate, margin time.Duration) DigestCheck {
+// digestCheck holds c's digest to first's. On the wall clock the
+// comparison is void (lagged), not a mismatch, when either run fell behind
+// its schedule by more than the hold's margin: its outcomes then turn on
+// timing the hold does not cover. On the simulated clock lag is no
+// condition (a second waits for its work), so the comparison always holds:
+// that is the correctness check every candidate runs.
+func digestCheck(first, c Candidate, clock string, margin time.Duration) DigestCheck {
 	for _, r := range []Candidate{first, c} {
+		if clock == ClockSim {
+			break
+		}
 		if lag := time.Duration(r.BehindMaxS * float64(time.Second)); lag > margin {
 			return DigestCheck{Result: DigestVoid, Reason: fmt.Sprintf("lagged: %s fell %.2f s behind its schedule, past the hold's %s margin", r.Name, r.BehindMaxS, margin)}
 		}

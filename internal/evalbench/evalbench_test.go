@@ -284,24 +284,31 @@ func TestCostsNameEveryRowAndSplitTheClaims(t *testing.T) {
 	}
 }
 
-// A digest is held to candidate 1's, unless either run lagged past the
-// hold's margin: then the comparison is void, never a mismatch.
+// A digest is held to candidate 1's, unless either wall-clock run lagged
+// past the hold's margin: then the comparison is void, never a mismatch. On
+// the simulated clock lag voids nothing.
 func TestDigestCheckVoidsALaggedComparison(t *testing.T) {
 	t.Parallel()
 	first := Candidate{Name: "a", Digest: Digest{SHA256: "x"}}
 	margin := holdMargin(1, 5)
-	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "x"}}, margin); got.Result != DigestMatch {
+	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "x"}}, ClockWall, margin); got.Result != DigestMatch {
 		t.Fatalf("same digest: %+v", got)
 	}
-	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "y"}}, margin); got.Result != DigestMismatch {
+	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "y"}}, ClockWall, margin); got.Result != DigestMismatch {
 		t.Fatalf("another digest: %+v", got)
 	}
 	lagged := Candidate{Name: "b", Digest: Digest{SHA256: "y"}, BehindMaxS: 11}
-	if got := digestCheck(first, lagged, margin); got.Result != DigestVoid || got.Reason == "" {
+	if got := digestCheck(first, lagged, ClockWall, margin); got.Result != DigestVoid || got.Reason == "" {
 		t.Fatalf("a lagged run: %+v, want void with its reason", got)
 	}
 	first.BehindMaxS = 30
-	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "x"}}, margin); got.Result != DigestVoid {
+	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "x"}}, ClockWall, margin); got.Result != DigestVoid {
 		t.Fatalf("a lagged baseline: %+v, want void", got)
+	}
+	if got := digestCheck(first, lagged, ClockSim, margin); got.Result != DigestMismatch {
+		t.Fatalf("a lagged simulated run: %+v, want the digests compared", got)
+	}
+	if got := digestCheck(first, Candidate{Name: "b", Digest: Digest{SHA256: "x"}, BehindMaxS: 600}, ClockSim, margin); got.Result != DigestMatch {
+		t.Fatalf("a lagged simulated run with the same digest: %+v, want match", got)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"time"
 
@@ -74,7 +75,11 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	defer closeReps()
 	// A candidate's startup work (the owner map's build) runs on each
-	// replica in turn, before anything else, so the heap it measures is its own.
+	// replica in turn, before anything else, so the heap it measures is its own:
+	// the garbage the setup left (the connections closed, their finalizers
+	// run by a first collection and freed by a second) is gone before it.
+	runtime.GC()
+	runtime.GC()
 	for _, r := range reps {
 		if s, ok := r.ev.(storage.Starter); ok {
 			if err := s.Start(ctx); err != nil {
@@ -286,12 +291,19 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 			return 0, 0, err
 		}
 	}
+	var end time.Time
+	if err := l.obs.QueryRow(ctx, `select t from `+benchSchema+`.sim`).Scan(&end); err != nil {
+		return 0, 0, err
+	}
+	l.c.SimulatedSeconds = round2(end.Sub(simStart).Seconds()) + 1
 	return wall, time.Since(drainStart), nil
 }
 
 // simClock starts simulated second sec: it paces the loop to Speed from
 // wallStart when paced, and moves the database's clock to simStart plus
-// sec, never behind the wall.
+// sec. It is called only once the second before has finished all its work,
+// so a slow second holds the clock back rather than skipping simulated
+// time: on this clock lag costs wall time, never an outcome.
 func (l *loop) simClock(ctx context.Context, simStart time.Time, sec int, wallStart time.Time, paced bool) (time.Time, error) {
 	if paced && l.cfg.Speed > 0 {
 		due := wallStart.Add(time.Duration(float64(sec) / l.cfg.Speed * float64(time.Second)))
@@ -302,10 +314,6 @@ func (l *loop) simClock(ctx context.Context, simStart time.Time, sec int, wallSt
 		}
 	}
 	now := simStart.Add(time.Duration(sec) * time.Second)
-	if wall := time.Now().UTC().Truncate(time.Millisecond); wall.After(now) {
-		l.late(PhaseIngest, wall.Sub(now))
-		now = wall
-	}
 	_, err := l.obs.Exec(ctx, `update `+benchSchema+`.sim set t = $1`, now)
 	return now, err
 }
@@ -693,6 +701,9 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica,
 			closeAll()
 			return nil, nil, err
 		}
+		if cfg.slowSweep > 0 {
+			ev = slowSweep{ev, cfg.slowSweep}
+		}
 		reps = append(reps, replica{gw: gw, ev: ev, led: led, held: held})
 	}
 	return reps, closeAll, nil
@@ -762,4 +773,19 @@ func ownFigures(now, base []storage.EvaluatorStats, landings int) *OwnFigures {
 		o.DurableWritesPerLanding = round2(float64(o.Wakes.DueMarkRows) / float64(landings))
 	}
 	return &o
+}
+
+// slowSweep is an evaluator whose sweep takes at least d on the wall: a
+// test's (Config.slowSweep). It hides the evaluator's optional interfaces,
+// so it suits candidate 1, which has none.
+type slowSweep struct {
+	storage.Evaluator
+	d time.Duration
+}
+
+func (s slowSweep) Sweep(ctx context.Context, now time.Time) error {
+	t := time.Now()
+	err := s.Evaluator.Sweep(ctx, now)
+	time.Sleep(s.d - time.Since(t))
+	return err
 }
