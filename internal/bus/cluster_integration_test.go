@@ -44,6 +44,17 @@ func startCluster(t *testing.T, store bus.Store, n int) []*bus.Server {
 // as its client address.
 func startClusterAdvertising(t *testing.T, store bus.Store, n int, advertise string) []*bus.Server {
 	t.Helper()
+	stores := make([]bus.Store, n)
+	for i := range stores {
+		stores[i] = store
+	}
+	return startClusterOf(t, stores, advertise)
+}
+
+// startClusterOf is startClusterAdvertising with a store of each node's own.
+func startClusterOf(t *testing.T, stores []bus.Store, advertise string) []*bus.Server {
+	t.Helper()
+	n := len(stores)
 	ports := routePorts(t, n)
 	var routes []string
 	for _, p := range ports {
@@ -58,7 +69,7 @@ func startClusterAdvertising(t *testing.T, store bus.Store, n int, advertise str
 			defer wg.Done()
 			srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
 				NodeName: fmt.Sprintf("node-%d", i), ClientAdvertise: advertise,
-				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, store)
+				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, stores[i])
 		}()
 	}
 	wg.Wait()

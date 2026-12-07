@@ -89,6 +89,7 @@ type Server struct {
 		sync.Mutex
 		judged, marked int64
 	}
+	wake            *wakeHub
 	ns              *server.Server
 	nc              *nats.Conn
 	store           Store
@@ -379,6 +380,7 @@ func (s *Server) subscribe() error {
 		return err
 	}
 	s.subs = append(s.subs, ts)
+	s.startWake()
 	if err := s.startClock(); err != nil {
 		return err
 	}
@@ -490,6 +492,9 @@ func (s *Server) Shutdown() {
 		// The sweep has stopped for good: release its stamp, so a peer does
 		// not alarm on a server that was told to stop (#1986).
 		s.releaseRuleSweep()
+	}
+	if s.wake != nil {
+		s.wake.close()
 	}
 	s.closeLandings()
 	for _, sub := range s.subs {

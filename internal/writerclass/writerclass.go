@@ -225,6 +225,10 @@ const (
 	SweepFailureCount            = "sweep-failure-count"
 	RuleJudgmentFailureCount     = "rule-judgment-failure-count"
 	RuleJudgmentMarkFailureCount = "rule-judgment-mark-failure-count"
+	EvalWakePublishCount         = "eval-wake-publish-count"
+	EvalWakePublishFailureCount  = "eval-wake-publish-failure-count"
+	EvalWakeOverCapCount         = "eval-wake-over-cap-count"
+	EvalWakeReceivedCount        = "eval-wake-received-count"
 	// The push lane's one publisher (#1746): every caller that waited for
 	// the publish turn, those whose wait ran out (answered 503, minting
 	// nothing), and the wait itself, its p99 and its largest.
@@ -405,6 +409,10 @@ var platform = map[string]string{
 	SweepFailureCount:            serverPipelineWriter,
 	RuleJudgmentFailureCount:     serverPipelineWriter,
 	RuleJudgmentMarkFailureCount: serverPipelineWriter,
+	EvalWakePublishCount:         serverPipelineWriter,
+	EvalWakePublishFailureCount:  serverPipelineWriter,
+	EvalWakeOverCapCount:         serverPipelineWriter,
+	EvalWakeReceivedCount:        serverPipelineWriter,
 	PushLanePublishCount:         serverPipelineWriter,
 	PushLaneRefusalCount:         serverPipelineWriter,
 	PushLaneTurnWaitP99:          serverPipelineWriter,

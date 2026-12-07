@@ -8,6 +8,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -201,4 +202,30 @@ func SetCallbackDeadlines(callback, auth time.Duration) (restore func()) {
 	pc, pa := callbackDeadline, authDeadline
 	callbackDeadline, authDeadline = callback, auth
 	return func() { callbackDeadline, authDeadline = pc, pa }
+}
+
+// ReconcileWakes subscribes to the partitions the store holds now, as the wake
+// hub does each second, so a test reads the result without waiting on it.
+func (s *Server) ReconcileWakes() { s.wake.reconcile() }
+
+// WakeInterest is whether a subscriber of partition's wake subject is known to
+// this node's bus member: a request on it that times out has a subscriber that
+// does not reply, one that fails at once has none.
+func (s *Server) WakeInterest(partition int) bool {
+	_, err := s.nc.Request(WakeSubject(partition), []byte("[]"), 200*time.Millisecond)
+	return errors.Is(err, nats.ErrTimeout)
+}
+
+// DropWakeReceive throws away every wake this node's subscriptions deliver,
+// the wake lost on its way in.
+func (s *Server) DropWakeReceive(drop bool) { s.wake.dropReceive.Store(drop) }
+
+// FailWakePublish makes every wake this node publishes fail with err; nil
+// restores the publish.
+func (s *Server) FailWakePublish(err error) {
+	if err == nil {
+		s.wake.publishErr.Store(nil)
+		return
+	}
+	s.wake.publishErr.Store(&err)
 }

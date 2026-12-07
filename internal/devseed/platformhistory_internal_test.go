@@ -56,6 +56,7 @@ func TestPlatformHistoryReadsHealthy(t *testing.T) {
 		writerclass.OutboxQueuedDepth, writerclass.OutboxDueAge,
 		writerclass.RetentionBehind, writerclass.RetentionDeletedCount, writerclass.RetentionPassFailureCount,
 		writerclass.SweepFailureCount, writerclass.RuleJudgmentFailureCount, writerclass.RuleJudgmentMarkFailureCount,
+		writerclass.EvalWakePublishFailureCount, writerclass.EvalWakeOverCapCount,
 	} {
 		if top := historyMax(key); top != 0 {
 			t.Errorf("%s reaches %v, want 0 the whole hour", key, top)

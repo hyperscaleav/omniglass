@@ -325,11 +325,13 @@ func poolBusy(prev, cur LaneTally, slots int, wall time.Duration) float64 {
 func (s *Server) Sampler() platformmetric.Sampler {
 	worklist := worklistSampler(s.WorklistCounts)
 	busy := busySampler(s.IngestBusy)
+	wake := wakeSampler(s.WakeCounts)
 	prevPool, prevAt := s.landBusy.read(), time.Now()
 	return func(ctx context.Context, r *platformmetric.Recorder) {
 		m := pipelineMetrics{r}
 		worklist(m)
 		busy(m)
+		wake(m)
 		now := time.Now()
 		pool := s.landBusy.read()
 		m.gauge(writerclass.IngestLaneBusy, "", poolBusy(prevPool, pool, s.IngestSlots(), now.Sub(prevAt)))

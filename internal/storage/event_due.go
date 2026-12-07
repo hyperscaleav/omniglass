@@ -33,6 +33,10 @@ type Wake struct {
 	Component, Key, Instance, Source string
 	TS                               time.Time
 	Value                            any
+	// EvalKey is the evaluation key the component's rules are evaluated
+	// under, which names the partition, and so the holder, the wake goes to.
+	// Zero when it could not be resolved: the due mark carries that wake.
+	EvalKey OwnerKey
 	// Prior is the samples of the series before this one that the same
 	// landing carried, oldest first: the evaluator judges them in order.
 	Prior []WakeSample
@@ -49,15 +53,39 @@ type WakeSample struct {
 // costs latency, never an evaluation: the due marks it stands for are read by
 // the owner's backstop. Wake must return at once and never block a landing.
 //
-// This slice ships the in-process implementation, which every replica's own
-// landings use; the cross-replica publish (core NATS, #3309) is a Waker too.
+// The in-process implementation is the default; the server's NATS waker
+// (internal/bus, #3249) is a Waker too, delivering a wake the node holds in
+// process and publishing the rest to their partition's holder.
 type Waker interface {
 	Wake(ctx context.Context, wakes []Wake)
 }
 
 // WithWaker sets how a landing's wakes reach the owner's evaluator, in place of
 // the in-process waker.
-func WithWaker(w Waker) Option { return func(p *PG) { p.waker = w } }
+func WithWaker(w Waker) Option { return func(p *PG) { p.SetWaker(w) } }
+
+// SetWaker replaces how a landing's wakes reach their holder; nil restores the
+// in-process waker. The bus sets its NATS waker once its connection is up and
+// clears it when it shuts down.
+func (p *PG) SetWaker(w Waker) {
+	if w == nil {
+		p.waker.Store(nil)
+		return
+	}
+	p.waker.Store(&w)
+}
+
+// ReceiveWakes files wakes a holder received in its pipeline's inbox and asks
+// the event tick to run. The evaluator drops, when it judges, what this node
+// does not hold, leaving the mark for the node that does.
+func (p *PG) ReceiveWakes(wakes []Wake) {
+	e := p.eventPipeline().e
+	for _, wk := range wakes {
+		m, s := wk.series()
+		e.receive(wake{m, s})
+	}
+	p.kickEvents()
+}
 
 func (w Wake) series() (seriesMark, newestSample) {
 	n := newestSample{ts: w.TS, value: w.Value}
@@ -72,14 +100,7 @@ func (w Wake) series() (seriesMark, newestSample) {
 // leaving the mark for the replica that does.
 type inProcessWaker struct{ p *PG }
 
-func (w inProcessWaker) Wake(_ context.Context, wakes []Wake) {
-	e := w.p.eventPipeline().e
-	for _, wk := range wakes {
-		m, s := wk.series()
-		e.receive(wake{m, s})
-	}
-	w.p.kickEvents()
-}
+func (w inProcessWaker) Wake(_ context.Context, wakes []Wake) { w.p.ReceiveWakes(wakes) }
 
 // kickEvents asks the event tick to run now, not at its next interval.
 func (p *PG) kickEvents() {
@@ -130,8 +151,8 @@ func (p *PG) eventPipeline() *Pipeline {
 }
 
 func (p *PG) wakeOwner() Waker {
-	if p.waker != nil {
-		return p.waker
+	if w := p.waker.Load(); w != nil {
+		return *w
 	}
 	return inProcessWaker{p}
 }
@@ -235,6 +256,7 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 	}
 	p.afterCommit(ctx, tx, func() {
 		p.dueRows.Add(n)
+		p.resolveEvalKeys(ctx, out)
 		p.wakeOwner().Wake(ctx, out)
 	}, true)
 	return nil
@@ -267,4 +289,21 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// resolveEvalKeys names each wake's evaluation key from the pipeline's
+// component map, a read of the database only for a component it has not seen.
+// A key that cannot be read leaves the wake without one, and its due mark
+// carries it.
+func (p *PG) resolveEvalKeys(ctx context.Context, wakes []Wake) {
+	owners := p.eventPipeline().e.owners
+	if owners == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	for i := range wakes {
+		if k, err := owners.key(ctx, p.pool, wakes[i].Component); err == nil {
+			wakes[i].EvalKey = k
+		}
+	}
 }
