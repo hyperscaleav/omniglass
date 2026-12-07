@@ -282,8 +282,12 @@ jobs:
           NUMBER: ${{ steps.what.outputs.number }}
         run: |
           set -euo pipefail
-          risky=$(gh pr view "$NUMBER" --repo "$REPO" --json closingIssuesReferences \
-            --jq '[.closingIssuesReferences[].labels[]?.name] | index("risk:high") != null' 2>/dev/null || echo false)
+          # The closing issues' labels come from GraphQL: gh pr view's
+          # closingIssuesReferences carries no labels (#3360).
+          labels=$(gh api graphql -F owner="${REPO%%/*}" -F name="${REPO#*/}" -F n="$NUMBER" \
+              -f query='query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $n) { closingIssuesReferences(first: 20) { nodes { labels(first: 50) { nodes { name } } } } } } }' \
+              --jq '[.data.repository.pullRequest.closingIssuesReferences.nodes[].labels.nodes[].name]' 2>/dev/null || echo '[]')
+          risky=$(printf '%s' "$labels" | jq -r 'index("risk:high") != null' 2>/dev/null || echo false)
           if [ "$risky" = "true" ]; then echo "model=opus" >> "$GITHUB_OUTPUT"; else echo "model=sonnet" >> "$GITHUB_OUTPUT"; fi
           echo "bot_name=${SLUG}[bot]" >> "$GITHUB_OUTPUT"
           echo "bot_id=$(gh api "users/${SLUG}%5Bbot%5D" --jq .id)" >> "$GITHUB_OUTPUT"
