@@ -40,6 +40,11 @@ record)
   id=$2
   valid_id "$id"
   [ -f "$DIR/$id.yaml" ] || { echo "story: no script $DIR/$id.yaml (a walkthrough script; see web/e2e/walkthroughlib.mjs)" >&2; exit 2; }
+  # The clip names the commit it was recorded from; uncommitted changes would
+  # make that a claim about code the commit does not hold.
+  if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "story: warning: the tree has uncommitted changes; the clip will name $(git rev-parse --short HEAD), so commit first and record again" >&2
+  fi
   git rev-parse HEAD >"$DIR/.recorded-$id"
   WALK_DIR=$DIR bash web/e2e/walkthroughs.sh record "$id"
   ;;
