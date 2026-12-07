@@ -1,0 +1,62 @@
+---
+title: Capacity
+description: "The capacity page: how busy each queue is, what the fleet's volumes forecast, what a plan would load, and how to set the forecast alarm and the plan limit."
+sidebar:
+  order: 502
+---
+
+**Capacity** answers how much load Omniglass carries and how much more it takes. Open it from the
+**Capacity** button on [Platform health](/user-guide/platform/platform-health/), or at
+`/platform/capacity`. It needs `platform:read`, fleet-wide, which the admin and owner roles hold. The
+model behind it is in [Capacity](/concepts/platform/capacity/).
+
+## Read the page
+
+- **Ceiling**: the arrival rate that saturates the busiest queue. Under 10 percent utilization it reads
+  *Not enough load to estimate* and shows the calibrated reference instead, labelled.
+- **Evaluations per second**: always an upper bound.
+- **Queues**: a row per queue, with the **Actual** bar (the latest window) beside the **Forecast** bar
+  (the fleet's configured volumes), the headroom, and a scale action once the forecast reaches 80
+  percent: add workers or replicas, or for the database a bigger host. The **Bottleneck** badge marks the
+  queue that saturates first.
+- **Sizing**: the cores, memory and disk each role needs at the forecast load.
+- **Not measured yet**, **Not forecast yet**, **Not yet calibrated**: what the page leaves out and why.
+  An empty list takes no space.
+
+A forecast well above its actual means the configured volumes have grown past what has landed yet. An
+actual above its forecast means load the configuration does not explain.
+
+## Ask what if
+
+**What if** opens a drawer. Enter systems by type, standards per system and drivers, then size. The
+result is laid out as the live page is, without actuals, and nothing is changed. From the CLI:
+
+```sh
+omniglass platform capacity get
+omniglass platform capacity size --systems-by-type '{"meeting":1000}' --standards 3
+```
+
+## Set a plan limit
+
+By default a write that would load a queue past 80 percent warns and lands. To refuse instead, set
+`capacity.plan_limit`:
+
+```sh
+omniglass setting update capacity --body '{"plan_limit": {"max_utilization": {"database_pool": 0.9}, "max_systems": 500}}'
+```
+
+Clear it with `{"plan_limit": null}`. The full rules are under
+[the plan limit](/admin-guide/values/settings/#the-plan-limit).
+
+## Set the forecast thresholds
+
+Two platform variables move the forecast alarms. Edit them under **Values > Variables**, or:
+
+```sh
+omniglass variable update capacity-forecast-threshold --value 0.7
+omniglass variable update capacity-saturation-horizon-days --value 14
+```
+
+`capacity-forecast-threshold` is the forecast utilization that raises **Queue forecast high** (0.8
+by default). `capacity-saturation-horizon-days` is how near a projected saturation raises **Queue
+saturating** (7 by default).
