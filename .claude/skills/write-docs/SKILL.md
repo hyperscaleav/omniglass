@@ -12,6 +12,11 @@ here, dated, so the next page follows it without being told.
 The goal of every page: **the least text that lets this reader understand and act.** Concise means
 the fewest words that are still clear. It never means vague, clever or abstract.
 
+The plain-language part of this voice is not only for docs pages. It covers everything we write:
+code comments, commit messages, PR and issue titles and bodies, feature definitions, video titles
+and captions, error messages (the house style in `CLAUDE.md`). Aim for a 6th-grade reading level:
+short sentences, common words, one idea at a time. No points for being clever.
+
 ## 1. The voice
 
 **Write like a teacher. Start with why.** Before you say what something is or how to use it, say
@@ -39,7 +44,9 @@ say it that way, rewrite it. Telegraphic phrasing is out.
 | "The catalog ships seeded; an admin adds rows beside it." | "Omniglass ships the common entries. Admins add the vendors, products and drivers they actually run." |
 | "The program comes as a plain archive." | "The `omniglass` application is a single program you download." (Name what the reader gets, not the packaging.) |
 
-**Clarity, not cleverness.** Plain words a working AV or IT person uses. No metaphor, no slogans, no
+**Clarity, not cleverness (don't be a jerk to the reader).** Write at about a 6th-grade reading
+level: short sentences, common words, one idea per sentence. If a newcomer would have to look a
+word up, use a plainer one or say what it means. Plain words a working AV or IT person uses. No metaphor, no slogans, no
 writing that reads like poetry or like AI. Headings are plain nouns a reader would search for
 ("Data collection", "Health, rules and alarms"), never pipeline metaphors ("Judging", "Acting",
 "Around it all").
@@ -188,6 +195,7 @@ agents do it:
 The architect's rulings this skill encodes, newest first. Add each new one here and fold it into
 the sections above.
 
+- 2026-12-07: plain words for everything we write, not only docs pages (comments, PRs, issues, definitions, video titles and captions); about a 6th-grade reading level; no points for clever (intro, section 1; the house style in `CLAUDE.md`, #3360).
 - 2026-12-04: name what the reader gets (an application, a program), not its packaging (an archive); prerequisites name every requirement and link the official install guide; only name tools the code supports (Docker, not Podman, until it is tested) (sections 1, 6).
 - 2026-12-04: Limits today is outside the word budget; icon-only buttons are named by their tooltip; a
   system may be named by where it is, never as the room itself; limits never contradict a ruling
