@@ -541,9 +541,11 @@ func (p *PG) settleSystemBindingWrite(ctx context.Context, tx pgx.Tx, actorID st
 // reopens what still holds: where it stopped evaluating, what it held ends
 // (each firing with its clear event, each alarm with reason rule, why
 // saying which write); where its criteria or sustains changed, its streaks
-// start over; where its severity turned off, each alarm it holds open
-// resolves and the firing stays, and where it turned on, each firing opens
-// its alarm, neither writing an edge; a change from one level to another
+// start over, and where they read other slots, what it held ends (reason
+// rule: the firings were about other members); where its severity turned
+// off, each alarm it holds open resolves and the firing stays, and where it
+// turned on, each firing is evaluated first (one no longer held clears) and
+// each left opens its alarm, neither writing an edge; a change from one level to another
 // leaves an open alarm at the level it was raised at. Every system is then
 // marked due, durably, so the next sweep evaluates it under the rule as it
 // now applies: a firing whose condition still holds is kept, one that no
@@ -559,10 +561,33 @@ func (p *PG) settleSystemRule(ctx context.Context, tx pgx.Tx, actorID string, sy
 			}
 			continue
 		}
-		if !b.on || b.rule.FireCriteria != r.FireCriteria || b.rule.ClearCriteria != r.ClearCriteria ||
-			b.rule.FireSustain != r.FireSustain || b.rule.ClearSustain != r.ClearSustain {
+		criteriaMoved := b.rule.FireCriteria != r.FireCriteria || b.rule.ClearCriteria != r.ClearCriteria
+		if !b.on || criteriaMoved || b.rule.FireSustain != r.FireSustain || b.rule.ClearSustain != r.ClearSustain {
 			if _, err := tx.Exec(ctx, `delete from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid`, r.ID, s); err != nil {
 				return fmt.Errorf("storage: reset rule %s streaks on %s: %w", r.Name, s, err)
+			}
+		}
+		if b.on && criteriaMoved {
+			// A firing is about the members of the slots the rule reads: an
+			// edit that reads other slots is about other members, so what
+			// the rule held ends as the rule's, not as a member leaving.
+			moved, err := slotsReadMoved(ctx, tx, s, b.rule, r)
+			if err != nil {
+				return err
+			}
+			if moved {
+				if err := p.endSystemRuleFirings(ctx, tx, actorID, &r, []string{s}, "its rule's slots changed"); err != nil {
+					return err
+				}
+				continue
+			}
+		}
+		if b.on && b.rule.Severity == "" && r.Severity != "" {
+			// Evaluate before the severity reaches the firings, as a
+			// component rule's edit primes first: a firing the edited rule
+			// no longer holds ends, and raises no alarm.
+			if err := p.evaluateHeldFirings(ctx, tx, b.rule, r, s); err != nil {
+				return err
 			}
 		}
 		if b.on && (b.rule.Severity == "") != (r.Severity == "") {
@@ -579,6 +604,102 @@ func (p *PG) settleSystemRule(ctx context.Context, tx pgx.Tx, actorID string, sy
 		return fmt.Errorf("storage: mark a rule's systems due: %w", err)
 	}
 	standardRuleMarks.Add(tag.RowsAffected())
+	return nil
+}
+
+// compileOn compiles a rule's criteria against a system's standard: nil when
+// the system has no standard or they do not compile there (the rule
+// evaluates nothing on it).
+func compileOn(ctx context.Context, q querier, systemID string, r SystemEventRule) (*rules.StandardEvaluator, error) {
+	var std *string
+	if err := q.QueryRow(ctx, `select standard_id::text from system where id = $1::uuid`, systemID).Scan(&std); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("storage: standard of %s: %w", systemID, err)
+	}
+	if std == nil {
+		return nil, nil
+	}
+	spec, err := standardEnvSpec(ctx, q, *std)
+	if err != nil {
+		return nil, err
+	}
+	j, err := rules.CompileStandard(spec, r.FireCriteria, r.ClearCriteria)
+	if err != nil {
+		return nil, nil
+	}
+	return j, nil
+}
+
+// slotsReadMoved reports whether a rule as it applies on a system reads
+// other slots after a write than before; false when either does not compile
+// there (one that no longer does is the sweep's to release).
+func slotsReadMoved(ctx context.Context, q querier, systemID string, before, after SystemEventRule) (bool, error) {
+	jb, err := compileOn(ctx, q, systemID, before)
+	if err != nil || jb == nil {
+		return false, err
+	}
+	ja, err := compileOn(ctx, q, systemID, after)
+	if err != nil || ja == nil {
+		return false, err
+	}
+	return !slices.Equal(jb.SlotsRead(), ja.SlotsRead()), nil
+}
+
+// evaluateHeldFirings evaluates, in a write's transaction, each firing a
+// rule holds on a system with no alarm, under the rule as the write made it
+// but as the informational rule it was (prior's severity): a firing whose
+// condition no longer holds clears as resolved, the step a sweep takes. The
+// caller holds the rule's evaluating lock exclusive, so no sweep evaluates
+// the rule meanwhile.
+func (p *PG) evaluateHeldFirings(ctx context.Context, tx pgx.Tx, prior, r SystemEventRule, systemID string) error {
+	j, err := compileOn(ctx, tx, systemID, r)
+	if err != nil || j == nil {
+		return err
+	}
+	held, err := heldOn(ctx, tx, systemID)
+	if err != nil {
+		return err
+	}
+	slots, err := p.systemRuleSlots(ctx, tx, systemID)
+	if err != nil {
+		return err
+	}
+	values, err := p.memberValues(ctx, tx, componentIDsOf(j, slots), j)
+	if err != nil {
+		return err
+	}
+	var vars map[string]float64
+	if len(j.Variables()) > 0 {
+		if vars, err = ownerVariables(ctx, tx, "", systemID); err != nil {
+			return err
+		}
+	}
+	now, err := dbNow(ctx, tx)
+	if err != nil {
+		return err
+	}
+	informational := r
+	informational.Severity = prior.Severity
+	er := evaluatedRule{informational, j}
+	for _, b := range fillsOf(j, slots, values) {
+		if len(b.members) < len(j.SlotsRead()) || b.missing != "" {
+			continue
+		}
+		identity := b.identity(j.SlotsRead())
+		h, ok := held[standardRuleDedup(r.ID, identity)]
+		if !ok || !h.firing || h.alarmID != "" {
+			continue
+		}
+		action, _, err := j.Decide(b.values, vars)
+		if err != nil {
+			continue
+		}
+		if err := p.stepStandardRule(ctx, tx, ownerRef{ID: systemID}, er, b, identity, h, action, now); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

@@ -116,3 +116,62 @@ func TestEditingASystemBindingOverrideEvaluatesAgainInPlace(t *testing.T) {
 		t.Fatalf("events = %s, want the one fire edge", got)
 	}
 }
+
+// An edit that changes the slots a rule reads changes who each firing is
+// about, so it ends what the rule held there as the rule's (reason rule), in
+// the edit, the way a rule edit ended them before #3333: never as a member
+// leaving its slot on the next sweep.
+func TestAnEditThatChangesTheSlotsARuleReadsEndsItsFiringsAsTheRules(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	all := scope.Set{All: true}
+	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "audio", AcceptedTypes: []string{"projector"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high")})
+	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
+	f.report(t, f.projectorN, "signal-state", "absent")
+	f.sweep(t)
+	raised := f.openIDs(t, "room-101")
+	if raised == "" {
+		t.Fatal("the rule raised nothing")
+	}
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all,
+		FireCriteria: sp(darkFire + ` && slot.audio["signal-state"] == "absent"`)}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.openIDs(t, "room-101"); got != "" {
+		t.Fatalf("after an edit reading another slot, open = %q, want it ended in the edit", got)
+	}
+	if r := clearReason(t, f.ctx, f.dsn, strings.Fields(raised)[0]); r != storage.ClearReasonRule {
+		t.Fatalf("clear reason = %q, want rule", r)
+	}
+}
+
+// An edit that turns a severity on and makes the condition false evaluates
+// first, as the component tier's does: the firing the new criteria no longer
+// hold ends, and no alarm is raised for it (#3333 review).
+func TestAnEditTurningSeverityOnEvaluatesBeforeItRaises(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	all := scope.Set{All: true}
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear),
+		ClearEventType: sp("rule-cleared")})
+	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
+	f.report(t, f.projectorN, "signal-state", "absent")
+	f.sweep(t)
+	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired" {
+		t.Fatalf("events = %s, want the fire edge with no alarm", got)
+	}
+	if _, err := f.gw.UpdateSystemEventRule(f.ctx, "", "dark", storage.SystemEventRuleSpec{ComponentRead: all, Severity: sp("high"),
+		FireCriteria: sp(`slot.projection["signal-state"] == "flicker"`), ClearCriteria: sp(darkFire)}, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if n := f.rows(t, `select a.id::text from alarm a join system s on s.id = a.system_id where s.name = 'room-101' and a.system_event_rule_id is not null`); len(n) != 0 {
+		t.Fatalf("the edit raised %d alarms for a firing its criteria no longer hold", len(n))
+	}
+	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired,rule-cleared" {
+		t.Fatalf("events = %s, want the fire edge and its clear", got)
+	}
+}
