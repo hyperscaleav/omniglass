@@ -249,3 +249,37 @@ func TestRuleValuesFindAClearAndAFireValue(t *testing.T) {
 		t.Fatal("a rule reading a window was taken as drivable")
 	}
 }
+
+// Every statement lands on a named row: a tick's own statements are split
+// over the kinds it claims for by their evaluations, the landing has its
+// own row, and the run's WAL goes to the rows by statement share.
+func TestCostsNameEveryRowAndSplitTheClaims(t *testing.T) {
+	t.Parallel()
+	var b [nPhases][nKinds]bucket
+	b[PhaseIngest][0].statements.Store(10)
+	b[PhaseCalc][0].statements.Store(40)
+	b[PhaseCalc][kindIndex(storage.EvalComponentCalc)].statements.Store(20)
+	b[PhaseCalc][kindIndex(storage.EvalComponentCalc)].evaluations.Store(1)
+	b[PhaseCalc][kindIndex(storage.EvalSystemCalc)].statements.Store(30)
+	b[PhaseCalc][kindIndex(storage.EvalSystemCalc)].evaluations.Store(3)
+	rows := costs(&b, 1000)
+	var stmts int64
+	var wal float64
+	claim := map[storage.EvalKind]int64{}
+	for _, r := range rows {
+		if r.Role == "" || (r.Kind == "") != (r.Role == RoleLanding) {
+			t.Fatalf("an anonymous row: %+v", r)
+		}
+		stmts += r.Statements
+		wal += r.WALBytes
+		if r.Role == RoleClaimOverhead {
+			claim[r.Kind] = r.Statements
+		}
+	}
+	if stmts != 100 || wal != 1000 {
+		t.Fatalf("rows carry %d statements and %v WAL bytes, want 100 and 1000", stmts, wal)
+	}
+	if claim[storage.EvalComponentCalc] != 10 || claim[storage.EvalSystemCalc] != 30 {
+		t.Fatalf("claim overhead split %v, want 10 and 30 (one evaluation to three)", claim)
+	}
+}

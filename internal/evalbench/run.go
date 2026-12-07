@@ -212,7 +212,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 func notMeasured() []Omission {
 	return []Omission{
 		{"Two replicas", "every candidate runs on one node holding every owner key; the run across two replicas holding disjoint keys lands with the candidates that need it"},
-		{"Ticks running beside ingest", "the loop lands a second's batches, then runs that second's calc tick and sweep, one after another; a server runs them on goroutines of their own, at once"},
+		{"WAL per phase", "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},
 	}
 }

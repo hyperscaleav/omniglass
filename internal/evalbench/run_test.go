@@ -65,7 +65,10 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 	}
 	costed := map[storage.EvalKind]bool{}
 	for _, k := range c.Costs {
-		if k.Kind != "" && k.Evaluations > 0 && k.Statements > 0 && k.StmtsPerEval > 0 && k.WallMsPerEval > 0 {
+		if k.Role == "" || (k.Kind == "") != (k.Role == RoleLanding) {
+			t.Errorf("an anonymous cost row: %+v", k)
+		}
+		if k.Role == RoleEvaluation && k.Evaluations > 0 && k.Statements > 0 && k.StmtsPerEval > 0 && k.WallMsPerEval > 0 {
 			costed[k.Kind] = true
 		}
 	}

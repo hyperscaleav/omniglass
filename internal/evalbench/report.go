@@ -83,9 +83,9 @@ type Candidate struct {
 	// DrainSeconds is the wall time the ticks ran on after the stream,
 	// waiting for the awaited outcomes.
 	DrainSeconds float64 `json:"drain_seconds"`
-	// BehindMaxS is the furthest the loop ran behind its clock's schedule;
-	// BehindPhases is the furthest behind each phase started, for each
-	// phase that started late.
+	// BehindPhases is, for each phase that started late, the furthest
+	// behind its own schedule it started: ingest against its second, a tick
+	// against its ticker's tick. BehindMaxS is the largest of them.
 	BehindMaxS   float64            `json:"behind_max_s"`
 	BehindPhases map[string]float64 `json:"behind_phases_s,omitempty"`
 	Samples      int64              `json:"samples"`
@@ -96,8 +96,14 @@ type Candidate struct {
 	Ingest       Latency            `json:"ingest_latency"`
 	CalcTickLag  Latency            `json:"calc_tick_lag"`
 	SweepLag     Latency            `json:"sweep_lag"`
-	OverBudget   int                `json:"ticks_over_budget"`
-	CalcDepthMax int                `json:"calc_pending_depth_max"`
+	// OverBudget and SweepOverBudget are the calc and sweep passes that took
+	// longer than their cadence.
+	OverBudget      int `json:"ticks_over_budget"`
+	SweepOverBudget int `json:"sweeps_over_budget"`
+	// WALBytes is the WAL the whole run wrote, from the stream's start to the
+	// drain's end, by the insert position's delta.
+	WALBytes     int64 `json:"wal_bytes"`
+	CalcDepthMax int   `json:"calc_pending_depth_max"`
 	// Outcome is sample commit to rule outcome, per kind.
 	Outcome []KindOutcome `json:"outcome_latency"`
 	// Costs are per phase and rule kind: what one evaluation cost.
@@ -120,24 +126,28 @@ type KindOutcome struct {
 	Superseded int              `json:"superseded"`
 }
 
-// KindCost is one rule kind's evaluations in one phase: totals and the cost
-// of one evaluation (one rule at one owner). Kind "" is the phase's own
-// work outside any evaluation (a landing's writes, a tick's claims and
-// reads). WAL is the phase's, apportioned to its kinds by statements.
+// KindCost is one rule kind's evaluations in one phase, or the overhead a
+// phase spends claiming for a kind, or a batch's landing: totals and the
+// cost of one evaluation (one rule at one owner). WAL is the run's,
+// apportioned to the rows by their share of the run's statements.
 type KindCost struct {
-	Phase         string           `json:"phase"`
-	Kind          storage.EvalKind `json:"kind"`
-	Calls         int64            `json:"calls"`
-	Evaluations   int64            `json:"evaluations"`
-	Transitions   int64            `json:"transitions"`
-	Statements    int64            `json:"statements"`
-	DBMs          float64          `json:"db_ms"`
-	WallMs        float64          `json:"wall_ms"`
-	WALBytes      float64          `json:"wal_bytes"`
-	WallMsPerEval float64          `json:"wall_ms_per_evaluation"`
-	DBMsPerEval   float64          `json:"db_ms_per_evaluation"`
-	StmtsPerEval  float64          `json:"statements_per_evaluation"`
-	WALPerEval    float64          `json:"wal_bytes_per_evaluation"`
+	Phase string           `json:"phase"`
+	Kind  storage.EvalKind `json:"kind"`
+	// Role is RoleEvaluation, RoleClaimOverhead (Evaluations is then the
+	// kind's evaluations in the phase, the denominator of the per-evaluation
+	// figures) or RoleLanding (no kind: the samples' own writes).
+	Role          string  `json:"role"`
+	Calls         int64   `json:"calls"`
+	Evaluations   int64   `json:"evaluations"`
+	Transitions   int64   `json:"transitions"`
+	Statements    int64   `json:"statements"`
+	DBMs          float64 `json:"db_ms"`
+	WallMs        float64 `json:"wall_ms"`
+	WALBytes      float64 `json:"wal_bytes"`
+	WallMsPerEval float64 `json:"wall_ms_per_evaluation"`
+	DBMsPerEval   float64 `json:"db_ms_per_evaluation"`
+	StmtsPerEval  float64 `json:"statements_per_evaluation"`
+	WALPerEval    float64 `json:"wal_bytes_per_evaluation"`
 }
 
 // PhaseCost is one phase of the loop in total.
@@ -147,7 +157,6 @@ type PhaseCost struct {
 	WallMs     float64 `json:"wall_ms"`
 	Statements int64   `json:"statements"`
 	DBMs       float64 `json:"db_ms"`
-	WALBytes   int64   `json:"wal_bytes"`
 }
 
 // StatStatements is pg_stat_statements over the candidate's database, when
