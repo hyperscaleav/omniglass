@@ -781,8 +781,8 @@ func rekeyComponentMarks(ctx context.Context, tx pgx.Tx, comps []string) error {
 		return nil
 	}
 	key := ownerKeySQL("'"+componentCalc.kind+"'", "p.component_id", "null::uuid", "null::uuid")
-	if _, err := tx.Exec(ctx, `update `+componentCalc.pending+` m set owner_key = k.owner_key
-		from (select p.rule_id, p.component_id, `+key+` as owner_key from `+componentCalc.pending+` p
+	if _, err := tx.Exec(ctx, `update component_calc_rule_pending m set owner_key = k.owner_key
+		from (select p.rule_id, p.component_id, `+key+` as owner_key from component_calc_rule_pending p
 			where p.component_id = any($1::uuid[]) order by p.rule_id, p.component_id for update of p) k
 		where m.rule_id = k.rule_id and m.component_id = k.component_id and m.owner_key is distinct from k.owner_key`, comps); err != nil {
 		return fmt.Errorf("storage: rekey moved components' calc marks: %w", err)
