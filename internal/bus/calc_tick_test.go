@@ -10,22 +10,20 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// drainStore counts calc drains, records whether each ran under a deadline,
+// calcStore counts calc passes, records whether each ran under a deadline,
 // and blocks one pass until its context ends.
-type drainStore struct {
+type calcStore struct {
 	fakeStore
-	drains      atomic.Int64
+	passes      atomic.Int64
 	hadDeadline atomic.Bool
-	limit       atomic.Int64
 	block       chan struct{}
 	once        sync.Once
 }
 
-func (s *drainStore) DrainCalcPending(ctx context.Context, limit int) (storage.CalcDrain, error) {
+func (s *calcStore) CalcTick(ctx context.Context) (storage.CalcDrain, error) {
 	_, ok := ctx.Deadline()
 	s.hadDeadline.Store(ok)
-	s.limit.Store(int64(limit))
-	switch s.drains.Add(1) {
+	switch s.passes.Add(1) {
 	case 1:
 		panic("a drain fault")
 	case 3:
@@ -36,13 +34,13 @@ func (s *drainStore) DrainCalcPending(ctx context.Context, limit int) (storage.C
 	return storage.CalcDrain{Served: 1, Depth: 2}, nil
 }
 
-// The calc tick (#996) drains pending calc marks on its own goroutine every
-// calcTickEvery, each pass under a deadline and a bounded batch; a pass that
-// panics is recovered and the tick goes on (the first drain here panics and
+// The calc tick (#996, #3249) runs the pipeline's calc pass on its own
+// goroutine every calcTickEvery, each pass under a deadline; a pass that
+// panics is recovered and the tick goes on (the first pass here panics and
 // the third is still reached); and a shutdown ends a pass in flight rather
 // than waiting on it.
 func TestCalcTickDrains(t *testing.T) {
-	st := &drainStore{block: make(chan struct{})}
+	st := &calcStore{block: make(chan struct{})}
 	srv, err := New(Config{Host: "127.0.0.1", Port: -1}, st)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +49,7 @@ func TestCalcTickDrains(t *testing.T) {
 	case <-st.block:
 	case <-time.After(5*calcTickEvery + 2*time.Second):
 		srv.Shutdown()
-		t.Fatalf("%d drains in %s, want a pass every %s", st.drains.Load(), 5*calcTickEvery, calcTickEvery)
+		t.Fatalf("%d passes in %s, want a pass every %s", st.passes.Load(), 5*calcTickEvery, calcTickEvery)
 	}
 	done := make(chan struct{})
 	go func() { srv.Shutdown(); close(done) }()
@@ -62,8 +60,5 @@ func TestCalcTickDrains(t *testing.T) {
 	}
 	if !st.hadDeadline.Load() {
 		t.Error("a calc pass ran with no deadline")
-	}
-	if got := st.limit.Load(); got != calcTickBatch {
-		t.Errorf("a pass drained up to %d, want calcTickBatch %d", got, calcTickBatch)
 	}
 }

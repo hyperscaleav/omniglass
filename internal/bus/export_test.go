@@ -60,9 +60,9 @@ func (s *Server) MaxPayload() int64 { return s.nc.MaxPayload() }
 // task's rows in the tick's one group.
 func AsTick(ev *ogv1.TelemetryBatch) *ogv1.TelemetryBatch { return asTick(ev) }
 
-// CalcPassNow runs one calc drain now, as the calc tick does each
+// CalcPassNow runs one calc pass now, as the calc tick does each
 // calcTickEvery, so a test reads the pass's figures without waiting on it.
-func (s *Server) CalcPassNow(ctx context.Context) { s.calcPass(ctx) }
+func (s *Server) CalcPassNow(ctx context.Context)      { s.calcPass(ctx) }
 func (s *Server) RuleSweepTickNow(ctx context.Context) { s.ruleSweepTick(ctx) }
 
 // HeartbeatFailLog is the warning a run of failed heartbeat writes logs once.

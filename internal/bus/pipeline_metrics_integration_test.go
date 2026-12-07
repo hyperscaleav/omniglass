@@ -398,7 +398,7 @@ func TestAPushLandsItsTurnOnTheServerComponent(t *testing.T) {
 // ran out of its pass's deadline.
 type deadlineDrain struct{ *storage.PG }
 
-func (deadlineDrain) DrainCalcPending(context.Context, int) (storage.CalcDrain, error) {
+func (deadlineDrain) CalcTick(context.Context) (storage.CalcDrain, error) {
 	return storage.CalcDrain{Served: 3, Folds: storage.FoldCost{Folds: 3, Rows: 120, Time: 30 * time.Millisecond}}, context.DeadlineExceeded
 }
 
