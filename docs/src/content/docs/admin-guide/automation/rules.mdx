@@ -71,6 +71,15 @@ data directory stays over 90% used for 2 minutes, and clears once it is back at 
 ([collection](/developer/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself)).
 `retention-behind` opens a warning alarm on the server's component when a retention lane stays
 behind its window for 5 minutes ([storage](/developer/architecture/storage/#what-a-retention-pass-reports)).
+Two watch the capacity forecast ([capacity](/developer/architecture/workers/#measuring-the-ticks)) and open a warning alarm per queue on the
+server's component. `queue-forecast-high` opens when a queue's forecast utilization reaches the
+`capacity-forecast-threshold` variable (0.8 by default) and clears once it is 5 points under it.
+`queue-saturating` opens when the straight line through the queue's daily utilization over the last 14 days
+reaches every worker busy within the `capacity-saturation-horizon-days` variable (7 by default), and clears
+once the projection is more than a day past it; it needs 3 days of history. Both variables are platform
+variables created on first boot and never rewritten, so write one at the platform to move every queue, or at a
+component to move the queues of the server it names.
+
 Three judge a trend rather than a level ([write a trend rule](#write-a-trend-rule), below), each an
 average alarm: `process-heap-growing` and `process-goroutines-growing` open on a process's platform
 component when its heap or goroutine count has risen steadily by more than a quarter over six hours,

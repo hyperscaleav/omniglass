@@ -149,3 +149,21 @@ func TestIngestForecastScalesObservedUtilization(t *testing.T) {
 		t.Errorf("forecast = %v, want 0.30", got)
 	}
 }
+
+func TestForecastQueuesScalesOnlyIngest(t *testing.T) {
+	hist := []QueueHistory{
+		{Queue: QueueIngest, Latest: 0.30, Days: series(0.3, 0.3, 0.3)},
+		{Queue: QueueOutbox, Latest: 0.30, Days: series(0.3, 0.3, 0.3)},
+	}
+	polls := []PollVolume{{Task: "a", SamplesPerPoll: 20, PollsPerSecond: 1, State: PollObserved}}
+	got := ForecastQueues(hist, polls, 10)
+	if math.Abs(got[0].Utilization-0.60) > 1e-9 {
+		t.Errorf("ingest forecast = %v, want 0.60", got[0].Utilization)
+	}
+	if got[1].Utilization != 0.30 {
+		t.Errorf("outbox forecast = %v, want its latest 0.30", got[1].Utilization)
+	}
+	if !got[0].Trend.Armed || got[0].Trend.Saturates {
+		t.Errorf("trend = %+v, want armed, flat", got[0].Trend)
+	}
+}

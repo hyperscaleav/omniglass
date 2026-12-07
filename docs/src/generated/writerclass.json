@@ -141,6 +141,8 @@
       "push-lane-turn-wait-max",
       "push-lane-turn-wait-p99",
       "queue-arrival-rate",
+      "queue-forecast-utilization",
+      "queue-saturation-days",
       "queue-service-time",
       "queue-utilization",
       "queue-workers",

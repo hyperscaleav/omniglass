@@ -160,6 +160,8 @@ var PlatformServerGroups = []PlatformServerGroup{
 	// stored bytes a series costs.
 	{Name: "capacity", Label: "Capacity", Keys: []PlatformServerKey{
 		{Name: writerclass.QueueUtilization},
+		{Name: writerclass.QueueForecastUtilization},
+		{Name: writerclass.QueueSaturationDays},
 		{Name: writerclass.QueueArrivalRate},
 		{Name: writerclass.QueueServiceTime},
 		{Name: writerclass.QueueWorkers},

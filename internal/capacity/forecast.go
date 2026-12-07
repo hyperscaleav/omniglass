@@ -160,3 +160,37 @@ func ForecastUtilization(observed, forecastRate, observedRate float64) float64 {
 	}
 	return math.Max(observed, observed*forecastRate/observedRate)
 }
+
+// QueueHistory is one queue's recent utilization: its daily means and its
+// newest reading.
+type QueueHistory struct {
+	Queue  Queue
+	Days   []DayUtilization
+	Latest float64
+}
+
+// QueueForecast is the forecast for one queue: the utilization expected at the
+// tasks' configured cadence and the fitted trend of its daily utilization.
+type QueueForecast struct {
+	Queue       Queue
+	Utilization float64
+	Trend       Trend
+}
+
+// ForecastQueues forecasts every queue in hist. The ingest queue's forecast
+// is its latest utilization scaled by the cadence's sample rate (polls, over
+// the tasks with an observed yield) against observedSamplesPerSecond, what
+// lands now; every other queue has no driver of growth known, so its forecast
+// is its latest reading and only the trend looks ahead. Pure.
+func ForecastQueues(hist []QueueHistory, polls []PollVolume, observedSamplesPerSecond float64) []QueueForecast {
+	rate, _ := ForecastSamplesPerSecond(polls)
+	out := make([]QueueForecast, 0, len(hist))
+	for _, h := range hist {
+		u := h.Latest
+		if h.Queue == QueueIngest {
+			u = ForecastUtilization(h.Latest, rate, observedSamplesPerSecond)
+		}
+		out = append(out, QueueForecast{Queue: h.Queue, Utilization: u, Trend: FitTrend(h.Days)})
+	}
+	return out
+}

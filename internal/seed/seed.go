@@ -35,6 +35,9 @@ var severityLevelsYAML []byte
 //go:embed event_rules.yaml
 var eventRulesYAML []byte
 
+//go:embed platform_variables.yaml
+var platformVariablesYAML []byte
+
 //go:embed location_types.yaml
 var locationTypesYAML []byte
 
@@ -270,6 +273,11 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	if err := seedActionRules(ctx, gw); err != nil {
 		return err
 	}
+	// The variables the rules read before the rules: a rule's criteria are
+	// checked against the variable catalog at write.
+	if err := seedPlatformVariables(ctx, gw); err != nil {
+		return err
+	}
 	// The official event rules after the catalogs their keys and levels
 	// name.
 	if err := seedEventRules(ctx, gw); err != nil {
@@ -371,6 +379,34 @@ func seedMetricTypes(ctx context.Context, gw storage.Gateway) error {
 			Name: m.Name, Label: m.Label, DataType: m.DataType,
 			Unit: unit, Precision: m.Precision, Description: m.Description, Official: true,
 		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// seedPlatformVariables creates the platform-tier variables the official rules
+// read (#3281), insert only: an operator's value stands across boots.
+func seedPlatformVariables(ctx context.Context, gw storage.Gateway) error {
+	var doc struct {
+		Variables []struct {
+			Name      string  `yaml:"name"`
+			Label     string  `yaml:"label"`
+			ValueType string  `yaml:"value_type"`
+			Value     float64 `yaml:"value"`
+		} `yaml:"variables"`
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(platformVariablesYAML))
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil {
+		return fmt.Errorf("seed: parse platform_variables: %w", err)
+	}
+	for _, v := range doc.Variables {
+		val, err := json.Marshal(v.Value)
+		if err != nil {
+			return fmt.Errorf("seed: platform variable %s: %w", v.Name, err)
+		}
+		if err := gw.SeedPlatformVariable(ctx, v.Name, v.Label, v.ValueType, val); err != nil {
 			return err
 		}
 	}

@@ -142,6 +142,19 @@ attempts, so a loss reads as a ratio where 0 is healthy.
   arrival and its take, send and record as the service, on the one drain worker. The *database pool*
   (`database_pool`) counts a connection use as an arrival and the time it was held as the service,
   against the pool's size. The worklist and the outpost poll pools are not measured.
+- **Forecast** (#3281): a platform job on the clock (every five minutes, on the server holding its lease)
+  reads the platform metric history through the gateway and writes two figures per queue.
+  `queue-forecast-utilization` is the utilization expected at the driver tasks' configured cadence: the
+  ingest queue's latest utilization scaled by the samples a second the tasks ask for (each task's last
+  observed samples per poll over its shortest poll interval) against the samples a second landing now,
+  never below the measured reading; a task never polled has no observed yield and is not forecast; the
+  other queues read their latest utilization. `queue-saturation-days` is the days until the straight line
+  through the queue's daily mean utilization over the last 14 days reaches 1 (0 when it is there, 365 when
+  it never gets there); it is written only once the queue has 3 days of history, and a day's mean is taken
+  per server and the busiest server read. Two seeded rules read them, `queue-forecast-high` (at the
+  `capacity-forecast-threshold` variable, 0.8, clear 0.05 under it) and `queue-saturating` (within the
+  `capacity-saturation-horizon-days` variable, 7, clear a day past it), so a threshold is a variable write.
+  The variables are platform variables the boot seed creates and never overwrites.
 - **Live cost** (#3281): `eval-rule-duration` and `eval-rule-evaluated-count` are the mean ms one
   evaluation of a rule took and its evaluations, by rule id, for the 200 rules that cost the most in the
   window; a unit's time is shared among the rules it evaluated by their evaluations. The rules below
