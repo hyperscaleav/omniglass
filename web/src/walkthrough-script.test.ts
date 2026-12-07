@@ -24,6 +24,10 @@ import {
   stepFailure,
   stillName,
   validateWalkthrough,
+  readMs,
+  titleMs,
+  READ_MIN_MS,
+  READ_OUTPUT_MAX_MS,
   countCopyIn,
 } from "../e2e/walkthroughlib.mjs";
 import { attentionPhrase } from "./lib/attention";
@@ -78,7 +82,7 @@ describe("walkthrough script validation", () => {
 
   it("rejects an unknown kind, naming the step", () => {
     expect(bad({ title: "T", steps: [{ press: "Enter", caption: "a" }, { drag: "#x", caption: "b" }] })).toContain(
-      'w.yaml: step 2 has no kind: one of goto, click, hover, type, select, press, wait (unknown kind or key "drag")',
+      'w.yaml: step 2 has no kind: one of goto, click, hover, type, select, press, wait, cli (unknown kind or key "drag")',
     );
   });
 
@@ -153,6 +157,51 @@ describe("walkthrough script validation", () => {
 // A walkthrough's setup (#1197): what the scene needs that the walkthrough
 // does not teach, made through the API off camera before the title card
 // (set-up-monitoring's display in Bay 2, which nothing collects from yet).
+describe("reading time", () => {
+  it("holds a caption long enough to read, longer for a longer caption", () => {
+    expect(readMs("Open it.")).toBeGreaterThanOrEqual(READ_MIN_MS);
+    const short = readMs("Open the rule.");
+    const long = readMs("A check now reads each pull request. A long description with no video fails, and the check says why.");
+    expect(long).toBeGreaterThan(short);
+    // about 15 characters a second, plus a beat to find the caption
+    expect(long).toBeGreaterThanOrEqual(7000);
+  });
+
+  it("holds the title card shorter than a caption of the same length: it is read once, at the start", () => {
+    const card = "A pull request that explains itself Every pull request now opens with a few plain sentences and a short video like this one. The video can show the console and the command line together.";
+    expect(titleMs(card)).toBeLessThan(readMs(card) - 3000);
+    expect(titleMs(card)).toBeGreaterThanOrEqual(7000);
+    expect(titleMs("Short")).toBe(TITLE_HOLD_MS);
+  });
+
+  it("adds time to read what a command printed, up to a cap", () => {
+    const caption = "It can show the command line.";
+    expect(readMs(caption, "ok")).toBeGreaterThan(readMs(caption));
+    expect(readMs(caption, "x".repeat(10_000)) - readMs(caption)).toBe(READ_OUTPUT_MAX_MS);
+  });
+});
+
+describe("walkthrough cli step", () => {
+  it("normalizes a cli step and lets a script end on one, since it proves itself", () => {
+    const w = ok([
+      { goto: "/systems", caption: "a" },
+      { cli: { run: "omniglass system list", shows: "hq-mr65-1" }, caption: "b" },
+    ]);
+    expect(w.steps[1]).toMatchObject({ kind: "cli", run: "omniglass system list", shows: "hq-mr65-1", lines: 12, exits: 0 });
+    const refused = ok([{ cli: { run: "omniglass secret reveal x", shows: "denied", exits: 1 }, caption: "a" }]);
+    expect(refused.steps[0]).toMatchObject({ exits: 1 });
+  });
+
+  it("refuses a cli step with no command, no proof, an unknown key or too many lines", () => {
+    expect(bad({ title: "T", steps: [{ cli: { shows: "x" }, caption: "a" }] })).toContain("needs run");
+    expect(bad({ title: "T", steps: [{ cli: { run: "omniglass auth me" }, caption: "a" }] })).toContain("needs shows");
+    expect(bad({ title: "T", steps: [{ cli: { run: "x", shows: "y", color: 1 }, caption: "a" }] })).toContain('unknown key "color"');
+    expect(bad({ title: "T", steps: [{ cli: { run: "x", shows: "y", lines: 99 }, caption: "a" }] })).toContain("lines must be");
+    expect(bad({ title: "T", steps: [{ cli: "omniglass auth me", caption: "a" }] })).toContain("must be { run, shows");
+    expect(bad({ title: "T", steps: [{ cli: { run: "x", shows: "y", exits: -1 }, caption: "a" }] })).toContain("exits must be");
+  });
+});
+
 describe("walkthrough setup", () => {
   const body = { name: "bay-2-display", product: "boreal-edge-55", location: "bay-2" };
   it("is optional, and a list of API creates when present", () => {
@@ -390,6 +439,12 @@ describe("walkthrough failure and budget messages", () => {
       "walkthrough demo: no preview (preview.webp) was encoded",
     ]);
     expect(budgetProblems("demo", { seconds: 5, bytes: 1, previewBytes: 0 })).toEqual(["walkthrough demo: no preview (preview.webp) was encoded"]);
+  });
+
+  it("gives a PR's story the longer ruled ceiling, and lets the environment lower only that", () => {
+    expect(budgetLimits({ OG_WALKTHROUGH_KIND: "story" }).maxSeconds).toBe(90);
+    expect(budgetLimits({ OG_WALKTHROUGH_KIND: "story", OG_WALKTHROUGH_MAX_SECONDS: "600" }).maxSeconds).toBe(90);
+    expect(budgetLimits({ OG_WALKTHROUGH_KIND: "docs" }).maxSeconds).toBe(60);
   });
 
   it("lets the environment lower the limits, never raise them, and ignores nonsense", () => {

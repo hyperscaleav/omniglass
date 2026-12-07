@@ -161,8 +161,8 @@ lab_up() {
 # lab_note_infra MARK LOG: after a lab that did not come up, leave MARK holding
 # the line of LOG that says the registry refused an image pull for its rate limit
 # (the lab's own words: internal/lab/pull.go, ErrRegistryLimit, #2020). The
-# run:demo comment then reports the demo as an infrastructure failure, not a
-# broken demo (web/e2e/walkthroughpr.mjs). Nothing is written for any other
+# recorder's out/ then says the failure was the registry's, not the demo's.
+# Nothing is written for any other
 # reason the lab did not come up.
 lab_note_infra() {
   local mark=$1 log=$2 line

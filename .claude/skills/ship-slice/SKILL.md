@@ -1,12 +1,13 @@
 ---
 name: ship-slice
-description: Use when a vertical-slice PR is built and about to be proposed for merge. Runs the pre-ship validation (fresh make test, make gen drift check, em-dash scan, a reviewer pass, the docs-with-everything check, the demo every PR carries) and emits the standard ship-review report the architect approves from. Invoke at PR-ready, before asking for approval; re-run after addressing review findings.
+description: Use when a vertical-slice PR is built and about to be proposed for merge. Runs the pre-ship validation (fresh make test, make gen drift check, em-dash scan, a reviewer pass, the docs-with-everything check, the story video every PR carries) and writes the PR body in the house shape: a plain-words title, two to four plain sentences, the story video, Needs you, Risk, and the ship-review folded under details. Invoke at PR-ready, before asking for approval; re-run after addressing review findings.
 ---
 
 # Ship a slice
 
-A slice is shippable only after a fixed validation pass, presented as one **ship-review** the
-architect can approve in seconds. This skill is the gate between "code green" and "request
+A slice is shippable only after a fixed validation pass, presented as a PR the architect
+understands in under a minute: a plain title, a few plain sentences, one short story video, and
+the full **ship-review** folded away for whoever wants it. This skill is the gate between "code green" and "request
 merge." It does not merge; it produces the approval artifact.
 
 ## When
@@ -84,7 +85,7 @@ that commits the agents' own config. Then work through the list for what it cann
    is its verdict; its findings are addressed like any other.
 8. **Scope honesty.** Every thin cut is documented; every deferral is a filed issue.
 9. **Evidence in the PR.** Paste the *actual* fresh test output (the tail of `make test`, plus
-   web tests if touched) into the PR body, not a "they pass" claim. For any operator-facing
+   web tests if touched) into the PR body's folded details, not a "they pass" claim. For any operator-facing
    change, include **screenshots driven live** (e.g. against `make lab`). Capture them headless
    with `node web/e2e/shot.mjs <url> <out.png> [--token <og-token>] [--click <sel>]...
    [--select "<sel>||<value>"]...` (bundled chromium, writes to the host FS, drives interactive
@@ -122,60 +123,40 @@ that commits the agents' own config. Then work through the list for what it cann
    `::screenshot{#id}` directive in the prose, not a code change. **PR bodies, comments, and
    issues embed the clean renders, never the baselines** (a masked strip teaches nothing);
    the baselines exist only for the gate.
-10. **Demo, for every PR.** Every PR demos its feature live, as a recording on the PR the
-   architect watches rather than a transcript (#1132, the [demos](references/demos.md) page). A
-   demo is one concept with two recorders; decide which from the diff, not from intent:
-   - **CLI or API behavior** (a new or changed route, command, flag or answer) takes a **terminal
-     demo**: a VHS tape, `scripts/demo/<id>.tape`, that drives it through the CLI.
-   - **An operator flow** (a form, a multi-step path, a drawer action, a route, or the steps
-     between them: anything an operator now does in a different order or with different input)
-     takes a **walkthrough** (ruled on #884). A visual-only change (a restyle, a new column, a moved
-     badge) keeps screenshots alone.
-   - Both, when the PR has both.
-   - **n/a only with a reason**, in one clause: test-only, docs-only, a refactor with no behavior
-     an operator or a client can observe.
+10. **A story video, for every PR** (#3360). One short video, at most 90 seconds (`STORY_MAX_SECONDS`; docs walkthroughs keep 60), that tells a
+   reviewer what the PR does: open where a person would start, do the thing, land on the result.
+   It shows the console, the CLI, or both in one recording (a `cli` step types a command into a
+   terminal panel over the page and shows what it printed). It is recorded on your machine, never
+   in CI, and it plays at the top of the PR body.
+   - **Write it** as `web/e2e/stories/<id>.yaml` (gitignored; name it after the PR's topic). It is
+     the walkthrough format (the header of `web/e2e/walkthroughlib.mjs`): `setup` for what the
+     scene needs off camera, then steps of `goto`, `click`, `type`, `select`, `press`, `wait` and
+     `cli: { run, shows }`, a plain caption on each. Captions are the story's narration: short,
+     plain, in the order a person would think it ("Open the rule", "Bind it to one more product",
+     "The new product now raises the alarm"). End on the payoff, a `wait` or a `cli` whose
+     `shows` is the result. Each caption stays up long enough to read (about 15 characters a
+     second, at least 2.5 seconds, more for what a `cli` step printed; `readMs` in
+     `walkthroughlib.mjs`), so a longer caption means a longer video: keep them short.
+   - **Record it:** `make story ID=<id>` (Docker only) records it on a throwaway lab to
+     `web/e2e/stories/out/<id>/`. A story is a test: a step whose result never shows, a command
+     that fails, or a recording over the budget fails it. Read its stills with `/assess-ui`
+     before publishing; the agent cannot watch video.
+   - **Publish it** once the PR is open: `make story-publish PR=<n> ID=<id>` commits the
+     recording and its script to the PR's evidence ref (`refs/walkthroughs/pr-<n>`, never the
+     branch) and writes the clip into the body between the clip markers. Where `gh image
+     check-token` passes (a workstation signed in to GitHub in a browser), it also uploads the
+     video, and the body plays it inline with pause and scrub controls; elsewhere the body shows
+     the looping animated preview, linked to the full video. GitHub plays no other video inline. Edit the body around the markers freely; a re-publish replaces only
+     the block. Re-record and re-publish when a later push changes what the story shows.
+   - **None, only with a reason:** a test-only, docs-only or internal change with nothing a person
+     can see writes `story: none (<reason>)` on a line of its own where the clip goes. A change to
+     CLI, API or console behavior always has a story.
 
-   **The PR body's demo tag is required, and the verdict cannot be `ready` without it** (#1180): a
-   line of its own in the Demo section naming the demo or demos the PR is about, `demo: <id>
-   [<id>...]`, or `demo: none (<reason>)`. `run:demo` records exactly the tagged demos (plus any
-   tape or walkthrough the PR adds or changes), and nothing else, so the tag is the selection. A PR
-   with no tag, `none` with no reason, `none` for a diff that changes CLI, API or console behavior,
-   or a tag naming a demo the tree lacks (`demo-tag.yml` fails it; check locally with
-   `PR_BODY="$(cat body.md)" node web/e2e/walkthrough-pr.mjs tag`) is a red gate, exactly like a UI
-   PR with no screenshots. Refuse it; build and tag the demo.
-
-   How:
-   - **Write it.** A tape opens with its title and description as a comment block, then types the
-     real commands an operator or integrator would (narrated with typed `# ...` lines), waiting on
-     each (`Enter`, then `Wait`). Address by name or dotted address, never a uuid (the rules refuse
-     one; look an id up by name inside the tape). Show only what holds still (pick stable fields
-     with `jq`), and hide the waits in a `Hide` block with `demo_until` and `demo_hush`, which erase
-     themselves. The rules and an annotated example are the header of `web/e2e/tapelib.mjs`. A
-     walkthrough is `web/e2e/walkthroughs/<id>.yaml` (steps of `goto`, `click`, `type`, `select`,
-     `press`, `wait`, a caption each; the format is the header of `web/e2e/walkthroughlib.mjs`),
-     ending each action on a `wait` for its visible result. `make test-web` validates every tape
-     and script in the tree.
-   - **Prove it locally.** `make demo ID=<id>` (Docker only) records a demo of either kind: a tape
-     to `scripts/demo/out/<id>/` (the GIF, the MP4, `demo.json`), a walkthrough to
-     `web/e2e/walkthroughs/out/<id>/` (the mp4, `poster.png`, a still per step). Look at it before
-     asking CI: read a walkthrough's stills with `/assess-ui` (its walkthrough rubric), and a
-     terminal demo's frames (ffmpeg pulls them from the MP4); the agent cannot watch video. A demo
-     is a test: a failing command, a wait that runs out or a result that never appears fails it.
-   - **Tag it.** The PR body's Demo section carries the tag on a line of its own (`demo: <id>`),
-     the demo this PR is about; a PR touching a recorder or the lab tags one demo of each kind it
-     could break, since nothing fans out on its own.
-   - **Record it on the PR.** Resolve any merge conflicts (GitHub runs no `pull_request` workflow
-     on a conflicted PR), push, then apply the `run:demo` label. CI records the branch tip: exactly
-     the tagged demos plus any tape or walkthrough script the PR adds or changes, each on a runner
-     of its own, in parallel. It commits each demo's files to the PR's evidence ref
-     (`refs/walkthroughs/pr-<n>`, never the PR branch, so there is nothing to pull and the head's
-     checks are untouched), upserts **one comment listing every demo** (the full record: a terminal
-     demo's GIF with its MP4 linked, a walkthrough's scrubbable video, preview, poster and stills),
-     and **writes each demo's clip into the PR body** under the tag, between its own markers, so
-     the body plays its video. A failed demo fails its job and is named in the comment and the clip
-     (a lab that never came up says so instead); fix it and re-run.
-   - **Leave the clip alone.** Edit the body around the marked block freely; a re-run replaces only
-     the block. Do not paste the clip markers anywhere else in the body.
+   The `pr-body` check (`node web/e2e/story.mjs lint`, run it locally with
+   `PR_BODY="$(cat body.md)"`) fails a body with no clip and no `story: none (<reason>)`, so the
+   verdict cannot be `ready` without it. The tapes under `scripts/demo/` and the walkthroughs under
+   `web/e2e/walkthroughs/` still record locally with `make demo ID=<id>` (the docs embed
+   walkthroughs); nothing records them in CI.
 
 11. **Audit coverage.** Every privileged **mutation** and every **auth event** the slice adds
    writes an `audit_log` row: a fleet or IAM mutation through `writeAuditRes` **in the same
@@ -197,46 +178,79 @@ that commits the agents' own config. Then work through the list for what it cann
    baseline with no why line is a red gate: it is the one change that can quietly loosen the perf
    gate ([ADR-1640](/developer/architecture/decisions/adr-1640/)).
 
-## The ship-review (emit this, in chat and as the PR body)
+## The PR: title and body
+
+**Title.** `<type>: <what someone can now do, or what is fixed>`, in plain words a newcomer
+reads at a glance. No code names (tables, packages, protocols, internal jobs), no wordplay. Say
+what changed for the person, not how the code changed. Before and after, from real PRs:
+
+| Before | After |
+|---|---|
+| feat: a rule is written once in a catalog and bound where it applies | feat: write a rule once, then turn it on for any product, device or system |
+| fix: the NATS callbacks bound their database calls, so a dead database cannot pin a subscription | fix: a lost database no longer freezes outpost check-ins |
+| fix: the settlement sweep's database calls are bounded, so a shutdown cannot hang | fix: the server shuts down cleanly even when the database is gone |
+| test: the calc fold kept-hours proof runs at fixed instants and counts from the right midnight | test: fix a time test that failed near midnight |
+| test: the state bench waits for its JetStream cluster before warmup | test: the speed test waits for its message bus to be ready |
+| feat!: templates are standards: system, component and location templates retire | feat!: one kind of template: build a system by picking a product for each slot |
+| feat!: several servers share one bus, lease their singleton jobs in Postgres, and ack telemetry after the commit | feat!: run several servers side by side without doing the same job twice |
+| feat: the fictional lab catalog ships only with the lab, as local rows | feat: made-up demo brands show up only in the lab, not in real installs |
+
+**Body.** The template (`.github/pull_request_template.md`) is the shape; the `pr-body` check
+holds it. A reviewer sees, in order:
+
+1. **Two to four plain sentences** (at most 80 words): what changed, for whom, and why it
+   matters. Write for a newcomer at a 6th-grade reading level: short words, short sentences, no
+   code names, no backticks. Explain; do not be clever.
+2. **The story video** (item 10), or `story: none (<reason>)`.
+3. **Needs you:** the decision you need, or "nothing". **Risk:** one line, how risky and how
+   reversible.
+4. `Closes #N`, each on its own line.
+5. **Everything else folded** under `<details><summary>Details for reviewers</summary>`: the
+   ship-review below as short markdown bullets (never a fenced block, which renders as a wall of
+   monospace), the pasted test output, screenshots, links. At most 16 lines show before the fold.
+
+An example, the whole visible part:
 
 ```
-SHIP REVIEW - <type>: <slice>   (PR #N, closes #M)
+When the database stops answering, outposts used to wait on the server forever.
+Now the server gives up after 10 seconds and tells the outpost to try again.
+Nothing changes when the database is healthy.
 
-Outcome:   <one user-observable line>
-Verdict:   ready | ready-pending-your-call
+<!-- omniglass-demo-clip -->
+<!-- /omniglass-demo-clip -->
 
-Scope
-  In:        <bullets>
-  Thin cut:  <deliberate simplifications>
-  Deferred:  <#issue refs>
+story: none (a server-side timeout with nothing to see)
 
-Surfaces:  API <ops> / CLI <commands, generated> / UI <view, live | stub>
-Proof (ran fresh)
-  make test: green, N packages   <pasted output in the PR body>
-  Behaviors: <the RED->GREEN and the load-bearing assertions>
-  Tiers:     unit X / integration Y / e2e Z
-  make gen:  clean
-Visual:    <screenshots in the PR for any UI surface | n/a>
-Demo:      <demo: <id> [<id>...], the clip in the body and the run:demo comment link | demo: none (why: test-only, docs-only)>
-Dev seed:  <new-entity example rows added to internal/devseed | n/a>
+**Needs you:** nothing
+**Risk:** low, easy to undo
 
-Docs:      <what shipped; arch-of-record consistent | divergence note; lint: green;
-            neighbor-check hits and how resolved | none>
-Status:    <pages updated; Limits today bullets added/removed | n/a; ADR-#### file if diverged>
-Review:    <reviewer findings + how addressed; agent-review: ship | findings addressed; security: n/a | note>
-
-Decisions I made (your veto window): <judgment calls that bound the design>
-Decisions I need from you:           <open forks | none>
-
-Diff:      N files, ~M LOC   <PR link>
-Risk:      <outward-facing? invariant-changing? reversible?>
+Closes #3325
 ```
 
-`ready` is not available while a gate is red: a PR body with no demo tag, `demo: none` with no
-reason, or `none` for a diff that changes CLI, API or console behavior, ships as neither `ready` nor
-`ready-pending-your-call` until the tag is there and its clip has landed in the body.
+## The ship-review (folded in the body, and in chat)
 
-The two lines the architect reads first are **Decisions I need from you** and **Risk**.
+The checklist's results, as short bullets inside the details fold. Keep each to a line; link,
+do not restate.
+
+```
+- Verdict: ready | ready-pending-your-call
+- Scope: in <bullets>; thin cut <what and why>; deferred <#issue refs>
+- Surfaces: API <ops> / CLI <commands, generated> / UI <view>
+- Proof: make test green, N packages (tail below); behaviors <the RED->GREEN that matter>;
+  make gen clean
+- Screenshots: <inline, for any UI surface | n/a>
+- Dev seed: <rows added | n/a>
+- Docs: <pages; lint green; neighbor-check hits and how resolved; ADR-#### if diverged>
+- Review: <findings and how addressed; agent-review verdict; security note if authz/secrets>
+- Decisions I made: <judgment calls, your veto window>
+- Diff: N files, ~M LOC
+```
+
+`ready` is not available while a gate is red: a body the `pr-body` check fails (no story and no
+`story: none (<reason>)`, or `none` for a change to CLI, API or console behavior) ships as neither
+`ready` nor `ready-pending-your-call` until it passes.
+
+The lines the architect reads first are the summary, the story, **Needs you** and **Risk**.
 Approval means squash-merge; a redirect adjusts the slice.
 
 ## When the PR opens

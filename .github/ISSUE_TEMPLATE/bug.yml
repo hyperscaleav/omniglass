@@ -9,6 +9,9 @@ body:
         The five sections below are the ticket contract the dispatcher launches on
         (.claude/skills/contribute/references/labels.md#the-ticket-contract). Write for a fresh session that
         has only this body: a bug fix starts with a failing regression test.
+        TITLE: plain words a newcomer reads at a glance, saying what someone will be able to do or what
+        is wrong ("fix: a lost database freezes outpost check-ins"), with no code names or wordplay.
+        GOAL: open with two or three plain sentences, at a 6th-grade reading level, before any detail.
   - type: input
     id: epic
     attributes:
@@ -20,7 +23,9 @@ body:
     id: goal
     attributes:
       label: Goal
-      description: The symptom in one user-observable sentence, then what should happen instead and why it matters.
+      description: >-
+        Two or three plain sentences first, with no code names: what goes wrong for the person, what
+        should happen instead, and why it matters.
     validations:
       required: true
   - type: textarea
@@ -31,7 +36,7 @@ body:
         The reproduction (exact steps or commands, from a fresh `make lab LAB_ARGS=--fresh` or a
         named test), the evidence (the failing output, a code permalink at a commit SHA, or a
         committed screenshot), the version or commit, the suspected cause, and the fix if known.
-        End with "Found during #<issue or PR>".
+        End with "Found during #<issue or PR>". Put long output, logs, traces and link lists inside a <details> fold so the ticket stays short to read. A bug you can reproduce on screen may also carry a short repro video: write the steps as a story (web/e2e/stories/<id>.yaml), record it with make story ID=<id>, and publish it to this issue with make story-publish N=<issue> ID=<id>.
     validations:
       required: true
   - type: textarea

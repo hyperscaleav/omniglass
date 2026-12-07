@@ -41,6 +41,7 @@
 // Env: OG_E2E_BASE, OG_E2E_USER, OG_E2E_PASSWORD, and OG_TOKEN for a script's
 // setup (set by lab_pw).
 import { chromium } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { PREVIEW } from './walkthroughcore.mjs';
@@ -52,6 +53,8 @@ import {
   idProblem,
   locate,
   parseWalkthrough,
+  readMs,
+  titleMs,
   paintSeconds,
   parseLumas,
   previewOpeningProblem,
@@ -76,6 +79,26 @@ const PACE = {
   load: 600, // after a navigation, for the page to settle
 };
 const ACT_TIMEOUT = 10_000;
+// A cli step (#3360): how long its command may run, and how fast it is typed
+// (per character, capped so a long command does not eat the budget).
+const CLI_TIMEOUT = 30_000;
+const CLI_TYPE_MS = 35;
+const CLI_TYPE_MAX_MS = 2_500;
+
+// Runs a cli step's command against the lab: the server and the owner token
+// in the env the CLI reads, the repo's freshly built bin/ first on PATH, and
+// stderr folded into what it shows. Returns its exit code and its output.
+/** @param {string} base @param {string} cmd @returns {{ code: number, text: string }} */
+function runCli(base, cmd) {
+  const bin = join(dirname(new URL(import.meta.url).pathname), '..', '..', 'bin');
+  const r = spawnSync('sh', ['-c', `${cmd} 2>&1`], {
+    encoding: 'utf8',
+    timeout: CLI_TIMEOUT,
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}`, OMNIGLASS_SERVER: base, OMNIGLASS_TOKEN: process.env.OG_TOKEN ?? '', NO_COLOR: '1' },
+  });
+  if (r.error) return { code: 1, text: String(r.error.message) };
+  return { code: r.status ?? 1, text: String(r.stdout ?? '') };
+}
 
 async function budget(mp4, seconds, openingYmax) {
   const id = basename(mp4, '.mp4');
@@ -194,7 +217,21 @@ async function record(file, out) {
     // Two animation frames after the faces load, the card is on screen.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const painted = paintSeconds(videoStart, Date.now());
-    await page.waitForTimeout(PACE.title);
+    // A bar along the bottom (#3360): one segment for the title card and one
+    // per step, the current one filling over its wait, so a viewer sees how
+    // far along the video is and how long this part holds. The overlay is
+    // installed again in every document, so the bar is redrawn from here.
+    const bar = { index: 0, total: w.steps.length + 1, start: Date.now(), ms: 0 };
+    const redraw = async () => {
+      const gone = Date.now() - bar.start;
+      await overlay(page, 'progress', { index: bar.index, total: bar.total, frac: bar.ms ? Math.min(1, gone / bar.ms) : 1, ms: Math.max(0, bar.ms - gone) });
+    };
+    // The card holds long enough to read its title and description (#3360).
+    const cardMs = Math.max(PACE.title, titleMs(`${w.title} ${w.description ?? ''}`));
+    await page.evaluate(OVERLAY);
+    Object.assign(bar, { start: Date.now(), ms: cardMs });
+    await redraw();
+    await page.waitForTimeout(cardMs);
 
     let failure = null;
     const stills = [];
@@ -203,13 +240,21 @@ async function record(file, out) {
       // what was being waited on and that wait's own timeout.
       const phase = { name: 'act', timeoutMs: ACT_TIMEOUT };
       try {
-        await play(page, base, step, w.steps.length, cursor, phase);
+        // The caption goes up as play() starts; it stays until a person has
+        // had time to read it (readMs, #3360), and what a cli step printed.
+        const shownAt = Date.now();
+        Object.assign(bar, { index: step.n, start: shownAt, ms: readMs(step.caption) + step.hold });
+        await redraw();
+        const printed = await play(page, base, step, w.steps.length, cursor, phase, redraw);
         Object.assign(phase, { name: 'still', timeoutMs: null });
         await page.waitForTimeout(PACE.after);
         const name = stillName(step.n);
         await page.screenshot({ path: join(out, name) });
         stills.push(name);
-        await page.waitForTimeout(step.hold);
+        const left = Math.max(0, readMs(step.caption, printed ?? '') - (Date.now() - shownAt)) + step.hold;
+        bar.ms = Date.now() - shownAt + left;
+        await redraw();
+        await page.waitForTimeout(left);
       } catch (e) {
         failure = stepFailure(id, step, phase, e?.message ?? e);
         await page.screenshot({ path: join(out, stillName(step.n).replace('.png', '-failed.png')) }).catch(() => {});
@@ -288,16 +333,34 @@ async function awaitReady(browser, base, storageState, ready) {
 
 // One step: the caption first, then the action with the cursor drawn to it.
 // Each phase is recorded in `phase` (its name and timeout) before it starts.
-async function play(page, base, step, total, cursor, phase) {
+async function play(page, base, step, total, cursor, phase, redraw = async () => {}) {
   const at = (name, timeoutMs) => Object.assign(phase, { name, timeoutMs });
   await overlay(page, 'ring', null);
+  if (step.kind !== 'cli') await overlay(page, 'term', null);
   await overlay(page, 'caption', { text: step.caption, n: step.n, total });
   await page.waitForTimeout(PACE.read);
   switch (step.kind) {
+    case 'cli': {
+      // Run first, off camera, so a failure fails the step before anything is
+      // typed; then type the command and show what it printed (#3360).
+      at('act', CLI_TIMEOUT);
+      const out = runCli(base, /** @type {string} */ (step.run));
+      if (out.code !== step.exits) throw new Error(`the command exited ${out.code}, not ${step.exits}: ${step.run}\n${out.text}`);
+      if (!out.text.includes(/** @type {string} */ (step.shows))) {
+        throw new Error(`the command's output never showed "${step.shows}": ${step.run}\n${out.text}`);
+      }
+      const shown = out.text.replace(/\s+$/, '').split('\n').slice(0, step.lines);
+      const typeMs = Math.min(CLI_TYPE_MAX_MS, String(step.run).length * CLI_TYPE_MS);
+      await overlay(page, 'cursor', { ...cursor, ms: 0, hide: true });
+      await overlay(page, 'term', { cmd: step.run, out: shown, typeMs });
+      await page.waitForTimeout(typeMs + PACE.load);
+      return shown.join('\n');
+    }
     case 'goto':
       at('load', ACT_TIMEOUT);
       await page.goto(`${base}/web${step.path}`, { waitUntil: 'load', timeout: ACT_TIMEOUT });
       await overlay(page, 'caption', { text: step.caption, n: step.n, total });
+      await redraw();
       await overlay(page, 'cursor', { ...cursor, ms: 0 });
       await page.waitForTimeout(PACE.load);
       return;
@@ -424,7 +487,9 @@ async function titleCard(w) {
 // shadow root on <html> (outside <body>, which the app owns), so the console's
 // styles never reach it and it never reaches them.
 const OVERLAY = () => {
-  if (window.__walkthrough) return;
+  // Installed once per document: setContent (the title card) replaces the
+  // document but keeps the window, so a leftover handle alone is not enough.
+  if (window.__walkthrough && document.querySelector('[data-walkthrough-overlay]')) return;
   const install = () => {
     const host = document.createElement('div');
     host.setAttribute('data-walkthrough-overlay', '');
@@ -446,17 +511,70 @@ const OVERLAY = () => {
         color:#f2f6fb;font:500 20px/1.4 "IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;
         opacity:0;transition:opacity .25s}
       .n{flex:none;color:#21cab9;font:600 14px/1 "JetBrains Mono",ui-monospace,monospace;letter-spacing:.04em}
-    </style><div class="ring"></div><div class="cap"><span class="n"></span><span class="t"></span></div><div class="cur"></div>`;
+      .term{position:fixed;left:50%;top:56px;transform:translateX(-50%);width:min(1100px,calc(100vw - 80px));
+        max-height:calc(100vh - 200px);overflow:hidden;padding:16px 20px;border-radius:12px;
+        background:rgba(8,12,22,.96);border:1px solid rgba(33,202,185,.45);box-shadow:0 12px 40px rgba(0,0,0,.6);
+        color:#d8e1ee;font:400 16px/1.5 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;
+        opacity:0;transition:opacity .25s}
+.bar{position:fixed;left:0;right:0;bottom:0;height:6px;display:flex;gap:3px;padding:0 3px;opacity:.95}
+      .bar .seg{flex:1;height:100%;background:rgba(255,255,255,.14);border-radius:3px;overflow:hidden}
+      .bar .fill{height:100%;width:0;background:#21cab9}
+      .term .p{color:#21cab9}
+      .term .o{color:#aab6c8}
+    </style><div class="ring"></div><div class="term"><span class="p">$ </span><span class="c"></span><div class="o"></div></div><div class="cap"><span class="n"></span><span class="t"></span></div><div class="bar"></div><div class="cur"></div>`;
     document.documentElement.appendChild(host);
     const cur = root.querySelector('.cur');
     cur.style.transform = `translate(${innerWidth / 2}px,${innerHeight / 2}px)`;
     const ring = root.querySelector('.ring');
     const cap = root.querySelector('.cap');
     window.__walkthrough = {
-      cursor({ x, y, ms }) {
+      cursor({ x, y, ms, hide }) {
         cur.style.transitionDuration = `${ms}ms`;
         cur.style.transform = `translate(${x}px,${y}px)`;
-        cur.style.opacity = '1';
+        cur.style.opacity = hide ? '0' : '1';
+      },
+      progress({ index, total, frac, ms }) {
+        const bar = root.querySelector('.bar');
+        while (bar.children.length < total) {
+          const seg = document.createElement('div');
+          seg.className = 'seg';
+          seg.appendChild(document.createElement('div')).className = 'fill';
+          bar.appendChild(seg);
+        }
+        [...bar.children].forEach((seg, i) => {
+          const fill = seg.firstChild;
+          fill.style.transition = 'none';
+          fill.style.width = i < index ? '100%' : i > index ? '0%' : `${frac * 100}%`;
+        });
+        const cur = bar.children[index]?.firstChild;
+        if (cur && ms > 0) {
+          void cur.offsetWidth; // apply the start width before the transition
+          cur.style.transition = `width ${ms}ms linear`;
+          cur.style.width = '100%';
+        }
+      },
+      term(t) {
+        const term = root.querySelector('.term');
+        clearInterval(window.__walkthroughTyping);
+        if (!t) {
+          term.style.opacity = '0';
+          return;
+        }
+        const c = term.querySelector('.c');
+        const o = term.querySelector('.o');
+        c.textContent = '';
+        o.textContent = '';
+        term.style.opacity = '1';
+        const chars = [...t.cmd];
+        const every = chars.length ? Math.max(1, t.typeMs / chars.length) : 1;
+        let i = 0;
+        window.__walkthroughTyping = setInterval(() => {
+          c.textContent = chars.slice(0, ++i).join('');
+          if (i >= chars.length) {
+            clearInterval(window.__walkthroughTyping);
+            o.textContent = '\n' + t.out.join('\n');
+          }
+        }, every);
       },
       ripple({ x, y }) {
         const r = document.createElement('div');

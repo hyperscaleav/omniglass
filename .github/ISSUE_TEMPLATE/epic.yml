@@ -1,6 +1,6 @@
 name: Epic
 description: A body of work composed of multiple issues toward one outcome.
-title: "[Epic] "
+title: "epic: "
 type: Epic
 labels: ["epic"]
 body:
@@ -8,7 +8,7 @@ body:
     id: outcome
     attributes:
       label: Outcome
-      description: The user-observable outcome this epic delivers. What is true when it is done?
+      description: Two or three plain sentences, at a 6th-grade reading level and with no code names, saying what people can do when this is done and why it matters. Put long design material in the notes below, inside a <details> fold.
     validations:
       required: true
   - type: textarea
