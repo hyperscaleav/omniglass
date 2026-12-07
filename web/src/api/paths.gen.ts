@@ -2286,6 +2286,26 @@ export interface paths {
       error: og.claimOutpostResponseError["data"];
     };
   };
+  "/platform/capacity": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getPlatformCapacityResponseSuccess["data"];
+      error: og.getPlatformCapacityResponseError["data"];
+    };
+  };
+  "/platform/capacity:size": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.sizePlatformCapacity>[0]>;
+      bodyRequired: true;
+      data: og.sizePlatformCapacityResponseSuccess["data"];
+      error: og.sizePlatformCapacityResponseError["data"];
+    };
+  };
   "/products": {
     get: {
       path: never;

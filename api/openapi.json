@@ -2703,6 +2703,371 @@
         ],
         "type": "object"
       },
+      "CapacityBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/CapacityBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "bottleneck": {
+            "description": "The queue that saturates first at the current volumes; absent when no queue is calibrated",
+            "type": "string"
+          },
+          "ceiling": {
+            "$ref": "#/components/schemas/CapacityCeilingBody",
+            "description": "How much more load the bottleneck takes, from its live utilization"
+          },
+          "evaluations_per_second": {
+            "description": "The evaluation rate at the bottleneck's saturation, 0 when there is no calibrated bottleneck",
+            "format": "double",
+            "type": "number"
+          },
+          "evaluations_per_second_label": {
+            "description": "Reads upper bound: the figure assumes every sample is evaluated once and no rule is skipped",
+            "type": "string"
+          },
+          "not_forecast_yet": {
+            "description": "Driver tasks that have not been polled, whose samples per poll are unknown",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "not_measured": {
+            "description": "Queues the platform does not measure yet: the worklist pool and the outpost poll pools",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "not_yet_calibrated": {
+            "description": "Figures the unit-cost table has no measurement for; each is left out of the forecast, never counted as free",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "queues": {
+            "description": "Every measured queue, with a per-kind evaluation row after evaluation",
+            "items": {
+              "$ref": "#/components/schemas/CapacityQueueBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "read_at": {
+            "description": "When the view was read",
+            "format": "date-time",
+            "type": "string"
+          },
+          "roles": {
+            "description": "The cores, memory and disk each role needs at the current volumes",
+            "items": {
+              "$ref": "#/components/schemas/CapacityRoleBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "read_at",
+          "queues",
+          "not_measured",
+          "not_yet_calibrated",
+          "not_forecast_yet",
+          "roles",
+          "evaluations_per_second",
+          "evaluations_per_second_label",
+          "ceiling"
+        ],
+        "type": "object"
+      },
+      "CapacityCeilingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "bottleneck": {
+            "description": "The queue the ceiling is read at",
+            "type": "string"
+          },
+          "message": {
+            "description": "Why the ceiling is withheld",
+            "type": "string"
+          },
+          "rate_per_second": {
+            "description": "The arrival rate that saturates the bottleneck, derived from its live utilization; absent when withheld",
+            "format": "double",
+            "type": "number"
+          },
+          "reference_label": {
+            "description": "Labels the reference figure as calibrated, not live",
+            "type": "string"
+          },
+          "reference_per_second": {
+            "description": "The calibrated reference rate, shown only while the live ceiling is withheld",
+            "format": "double",
+            "type": "number"
+          },
+          "withheld": {
+            "description": "True when the bottleneck runs under the 10 percent utilization floor, where a live ceiling would be noise",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bottleneck",
+          "withheld"
+        ],
+        "type": "object"
+      },
+      "CapacityDeploymentInput": {
+        "additionalProperties": false,
+        "properties": {
+          "calc_rules_per_system": {
+            "description": "Calc rules bound to each system",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "cores_by_role": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Cores per role (server, database, outpost)",
+            "type": "object"
+          },
+          "database_pool_max": {
+            "description": "The most connections the database pool opens",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "evaluator_concurrency": {
+            "description": "Goroutines serving the evaluation pipeline",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "ingest_slots": {
+            "description": "Batches landed at once; default is the stock install's",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "outbox_workers": {
+            "description": "Rows the notification drain delivers at once",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "retention_days_by_lane": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Days kept per lane (metric, property, trend)",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "CapacityPollInput": {
+        "additionalProperties": false,
+        "properties": {
+          "driver": {
+            "description": "The driver the task belongs to",
+            "examples": [
+              "snmp-switch"
+            ],
+            "type": "string"
+          },
+          "polls_per_second": {
+            "description": "Polls a second across every target of the task, 1 over the cadence times the targets",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "samples_per_poll": {
+            "description": "Samples one poll returns",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "task": {
+            "description": "The driver task",
+            "examples": [
+              "interfaces"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "driver",
+          "task",
+          "samples_per_poll",
+          "polls_per_second"
+        ],
+        "type": "object"
+      },
+      "CapacityQueueBody": {
+        "additionalProperties": false,
+        "properties": {
+          "actual_utilization": {
+            "description": "The latest window's utilization, arrival times service time over workers, 1 meaning every worker busy; absent when the queue reported nothing",
+            "format": "double",
+            "type": "number"
+          },
+          "bottleneck": {
+            "description": "True on the queue with the highest forecast utilization, the one that saturates first",
+            "type": "boolean"
+          },
+          "calibrated": {
+            "description": "False while the unit-cost table has no measured figure to forecast this queue from",
+            "type": "boolean"
+          },
+          "calibration_factor": {
+            "description": "The live service time over the calibrated one, computed on this read and never stored; absent while the queue is under the 10 percent utilization floor or has no calibrated cost",
+            "format": "double",
+            "type": "number"
+          },
+          "forecast_utilization": {
+            "description": "The model's utilization at the deployment's current volumes; absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue",
+            "format": "double",
+            "type": "number"
+          },
+          "headroom": {
+            "description": "One minus the forecast utilization, never below 0; absent with the forecast",
+            "format": "double",
+            "type": "number"
+          },
+          "queue": {
+            "description": "The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, outbox or database_pool",
+            "examples": [
+              "ingest"
+            ],
+            "type": "string"
+          },
+          "scale_action": {
+            "description": "What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 80 percent",
+            "enum": [
+              "none",
+              "scale_out",
+              "scale_up"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "queue",
+          "bottleneck",
+          "scale_action",
+          "calibrated"
+        ],
+        "type": "object"
+      },
+      "CapacityRoleBody": {
+        "additionalProperties": false,
+        "properties": {
+          "cores": {
+            "description": "Cores to run the forecast load at 70 percent utilization",
+            "format": "int64",
+            "type": "integer"
+          },
+          "disk_bytes": {
+            "description": "Disk in bytes: the role's base footprint plus retained samples, when both are calibrated",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ram_bytes": {
+            "description": "Memory in bytes: the role's base footprint plus the entities held, when both are calibrated",
+            "format": "int64",
+            "type": "integer"
+          },
+          "role": {
+            "description": "The role sized",
+            "enum": [
+              "server",
+              "database",
+              "outpost"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "cores",
+          "ram_bytes",
+          "disk_bytes"
+        ],
+        "type": "object"
+      },
+      "CapacitySizeInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "/api/v1/schemas/CapacitySizeInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "deployment": {
+            "$ref": "#/components/schemas/CapacityDeploymentInput",
+            "description": "Overrides of the deployment the model sizes; a field left out keeps the running server's"
+          },
+          "drivers": {
+            "description": "Drivers in use",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "polls": {
+            "description": "Driver tasks to size for, each with its samples per poll and polls a second",
+            "items": {
+              "$ref": "#/components/schemas/CapacityPollInput"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "standards": {
+            "description": "Standards bound to each system",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "systems_by_type": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Systems to size for, by system type name",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
       "ChangePasswordInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -37704,6 +38069,76 @@
         },
         "summary": "Claim an outpost identity in exchange for its NATS credential",
         "x-omniglass-plaintext": true
+      }
+    },
+    "/platform/capacity": {
+      "get": {
+        "description": "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide outpost:read, as the Platform health page does. Gated by outpost:read.",
+        "operationId": "get-platform-capacity",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read how much load Omniglass has and how much it can take",
+        "x-omniglass-permission": "outpost:read"
+      }
+    },
+    "/platform/capacity:size": {
+      "post": {
+        "description": "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by outpost:read, fleet-wide.",
+        "operationId": "size-platform-capacity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CapacitySizeInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CapacityBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Size a deployment for volumes you name",
+        "x-omniglass-permission": "outpost:read"
       }
     },
     "/products": {

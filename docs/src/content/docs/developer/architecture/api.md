@@ -206,6 +206,16 @@ location, system and a dot per component, for Explore), `GET /views/platform` (f
 and `GET /search` (the command palette). Each is read-only, resolves its own scope per tier, and serves
 the values the platform already recorded, so two surfaces cannot disagree about one room.
 
+Capacity has two routes beside them. `GET /platform/capacity` is the live read: each measured queue's
+actual utilization from the latest window of the `queue-*` platform metrics, its forecast from the
+deployment's current volumes and the generated unit-cost table, the headroom, the bottleneck and the
+ceiling (withheld below the 10 percent utilization floor, with the calibrated reference labelled), and
+the queues it does not measure and the figures not yet calibrated listed by name. The evaluations a
+second figure is labelled an upper bound. `POST /platform/capacity:size` is the what-if: volumes in the
+body, the same shape back, nothing read from the database and nothing written. Both are gated by
+`outpost:read` at the fleet-wide scope, as Platform health is, since the figures describe the whole
+deployment.
+
 A read nobody could write a route for in advance (a dashboard widget pointed at anything, an agent's
 question) goes through a [view binding](/developer/architecture/views/) instead: `POST /views:run` for history
 and `GET /views:watch` for the live tail, the scoped reads of the sample store, beside one more:

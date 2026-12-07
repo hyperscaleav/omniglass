@@ -309,6 +309,10 @@ page here restating them would. `omniglass platform health` prints the servers a
 server's headline figures (ingest lag, the landing pool's busy share and busy replies, the database
 pool's waits, queue depths, size and retention), the open alarms, the pipeline's loss per hop and
 the outposts with loss or not healthy; `--window` adds the database's growth between two readings.
+`omniglass platform capacity get` prints each measured queue's actual and forecast utilization, the
+bottleneck and the ceiling, and lists what is not measured or not yet calibrated; `omniglass platform
+capacity size` runs the same model on volumes you give it (`--systems-by-type '{"meeting":1000}'
+--standards 3`) and reads nothing from the server's data.
 
 ## Generated versus hand-written
 
