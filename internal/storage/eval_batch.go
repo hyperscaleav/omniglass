@@ -1581,7 +1581,9 @@ type streakWrites struct {
 
 	scanned map[streakWriteKey]rules.Streak
 	firing  map[streakWriteKey]bool
-	locked  map[string]bool
+	// dues is when each system streak read or held comes due (system_event_rule_state.due_at).
+	dues   map[streakWriteKey]time.Time
+	locked map[string]bool
 }
 
 func streakWritesFrom(ctx context.Context) *streakWrites {
@@ -1599,6 +1601,24 @@ func (w *streakWrites) put(t streakTable, rule, owner, key string, s rules.Strea
 		w.order = append(w.order, k)
 	}
 	w.rows[k] = s
+}
+
+// putDue holds a system streak's write with the time its sustain runs out.
+func (w *streakWrites) putDue(t streakTable, rule, owner, key string, s rules.Streak, due time.Time) {
+	w.put(t, rule, owner, key, s)
+	if w.dues == nil {
+		w.dues = map[streakWriteKey]time.Time{}
+	}
+	w.dues[streakWriteKey{t, rule, owner, key}] = due
+}
+
+// dueOf is when a held or read system streak comes due.
+func (w *streakWrites) dueOf(t streakTable, rule, owner, key string) (time.Time, bool) {
+	if w == nil {
+		return time.Time{}, false
+	}
+	d, ok := w.dues[streakWriteKey{t, rule, owner, key}]
+	return d, ok
 }
 
 // read is a held write of a streak, a deleted one reading as none.
@@ -1621,7 +1641,7 @@ func (w *streakWrites) read(t streakTable, rule, owner, key string) (rules.Strea
 func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 	type cols struct {
 		rules, owners, keys, pending []string
-		since                        []time.Time
+		since, due                   []time.Time
 	}
 	var up, del [2]cols
 	for _, k := range w.order {
@@ -1634,6 +1654,7 @@ func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 		c := &up[k.table]
 		c.rules, c.owners, c.keys = append(c.rules, k.rule), append(c.owners, k.owner), append(c.keys, k.key)
 		c.pending, c.since = append(c.pending, pendingWord(s.Pending)), append(c.since, s.Since)
+		c.due = append(c.due, w.dues[k])
 	}
 	tables := [2]struct{ name, owner, key string }{
 		{"component_event_rule_state", "component_id", "instance"},
@@ -1646,7 +1667,15 @@ func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 				return fmt.Errorf("storage: end streaks: %w", err)
 			}
 		}
-		if u := up[i]; len(u.rules) > 0 {
+		if u := up[i]; len(u.rules) > 0 && streakTable(i) == streakSystem {
+			// A system streak is written with the time its sustain runs out.
+			if _, err := tx.Exec(ctx, `insert into `+t.name+` (rule_id, `+t.owner+`, `+t.key+`, pending, since, due_at)
+				select * from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::timestamptz[])
+				on conflict (rule_id, `+t.owner+`, `+t.key+`) do update set pending = excluded.pending, since = excluded.since, due_at = excluded.due_at`,
+				u.rules, u.owners, u.keys, u.pending, u.since, u.due); err != nil {
+				return fmt.Errorf("storage: save streaks: %w", err)
+			}
+		} else if u := up[i]; len(u.rules) > 0 {
 			if _, err := tx.Exec(ctx, `insert into `+t.name+` (rule_id, `+t.owner+`, `+t.key+`, pending, since)
 				select * from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[])
 				on conflict (rule_id, `+t.owner+`, `+t.key+`) do update set pending = excluded.pending, since = excluded.since`,

@@ -278,6 +278,9 @@ func fillNames(identity, componentID string) bool {
 // SweepStandardRules evaluates every system marked due, and every system whose
 // pending streak's sustain has run by now, each in a transaction of its own.
 // A system that fails to evaluate is logged and evaluated again when next marked.
+// The server evaluates them on the pipeline's tick (Pipeline.SystemTick), not
+// here; this is the per-system reference the bench's per-mark-serial candidate
+// and the gateway's own tests drive.
 func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 	return p.sweepStandardRulesWith(ctx, now, p.evaluateSystemsSerially)
 }
@@ -285,27 +288,44 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 // sweepStandardRulesWith is SweepStandardRules with the evaluation of the
 // due systems this process owns given (sweepEventRulesWith).
 func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate func(context.Context, []string, time.Time)) error {
-	// The key set first: a key a rule gained elsewhere marks the systems
-	// whose rules read it.
-	gained, err := p.refreshStandardKeys(ctx, p.pool)
+	owned, err := p.dueStandardSystems(ctx, now, true)
 	if err != nil {
 		return err
 	}
-	if len(gained) > 0 {
-		if _, err := p.pool.Exec(ctx, `insert into system_event_rule_due (system_id)
-			select distinct s.id from system_event_rule_read rr
-			join system_event_rule_binding b on b.rule_id = rr.rule_id and (rr.binding_id is null or rr.binding_id = b.id)
-			join system s on s.id = b.system_id or s.standard_id = b.standard_id
-			where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
-			return fmt.Errorf("storage: mark systems for gained keys: %w", err)
+	evaluate(ctx, owned, now)
+	return nil
+}
+
+// dueStandardSystems is the systems this process owns whose rules are to be
+// evaluated at now: the durable marks, the streaks whose sustain has run, and
+// the marks held in memory (drained here). housekeeping also reloads the keys
+// the rules read and reconciles the marks a lost write left (the pipeline's
+// tick does it every standardHousekeepingEvery, not every second).
+func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping bool) ([]string, error) {
+	if housekeeping {
+		// The key set first: a key a rule gained elsewhere marks the systems
+		// whose rules read it.
+		gained, err := p.refreshStandardKeys(ctx, p.pool)
+		if err != nil {
+			return nil, err
 		}
-	}
-	// The reconcile: a mark lost between a sample's commit and this process
-	// noting it (a crash, a dropped hook) costs a tick, never an alarm. The
-	// systems whose members' read keys changed since the watermark are evaluated
-	// again; one read over the property rows landed since the last tick.
-	if err := p.reconcileStandardMarks(ctx); err != nil {
-		return err
+		if len(gained) > 0 {
+			if _, err := p.pool.Exec(ctx, `insert into system_event_rule_due (system_id)
+				select distinct s.id from system_event_rule_read rr
+				join system_event_rule_binding b on b.rule_id = rr.rule_id and (rr.binding_id is null or rr.binding_id = b.id)
+				join system s on s.id = b.system_id or s.standard_id = b.standard_id
+				where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
+				return nil, fmt.Errorf("storage: mark systems for gained keys: %w", err)
+			}
+		}
+		// The reconcile: a mark lost between a sample's commit and this process
+		// noting it (a crash, a dropped hook) costs a tick, never an alarm. The
+		// systems whose members' read keys changed since the watermark are
+		// evaluated again; one read over the property rows landed since the last
+		// tick.
+		if err := p.reconcileStandardMarks(ctx); err != nil {
+			return nil, err
+		}
 	}
 	// The durable marks are read here and spent by the evaluation that
 	// commits (evaluateSystemRules deletes its own), so a failed evaluation,
@@ -313,19 +333,13 @@ func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate
 	rows, err := p.pool.Query(ctx, `
 		select system_id::text from system_event_rule_due
 		union
-		select distinct st.system_id::text from system_event_rule_state st join system_event_rule r on r.id = st.rule_id
-		join system s on s.id = st.system_id
-		left join system_event_rule_binding bs on bs.rule_id = r.id and bs.system_id = s.id
-		left join system_event_rule_binding bd on bd.rule_id = r.id and bd.standard_id = s.standard_id
-		where r.enabled and st.since + case when st.pending = 'fire'
-			then coalesce(bs.fire_sustain, bd.fire_sustain, r.fire_sustain)
-			else coalesce(bs.clear_sustain, bd.clear_sustain, r.clear_sustain) end <= $1`, now)
+		select system_id::text from system_event_rule_state where due_at is null or due_at <= $1`, now)
 	if err != nil {
-		return fmt.Errorf("storage: standard rule sweep: %w", err)
+		return nil, fmt.Errorf("storage: standard rule sweep: %w", err)
 	}
 	ids, err := scanNames(rows, "standard rule sweep")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
@@ -342,8 +356,7 @@ func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate
 			owned = append(owned, id)
 		}
 	}
-	evaluate(ctx, owned, now)
-	return nil
+	return owned, nil
 }
 
 // evaluateSystemsSerially evaluates each system in a transaction of its own,
@@ -813,16 +826,20 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	var prev rules.Streak
 	var pending string
 	var since time.Time
+	var prevDue *time.Time
 	writes := streakWritesFrom(ctx)
 	buffered, inBuffer := writes.read(streakSystem, r.ID, sys.ID, identity)
 	var err error
 	if !inBuffer {
-		err = tx.QueryRow(ctx, `select pending, since from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
-			r.ID, sys.ID, identity).Scan(&pending, &since)
+		err = tx.QueryRow(ctx, `select pending, since, due_at from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
+			r.ID, sys.ID, identity).Scan(&pending, &since, &prevDue)
 	}
 	switch {
 	case inBuffer:
 		prev = buffered
+		if d, ok := writes.dueOf(streakSystem, r.ID, sys.ID, identity); ok {
+			prevDue = &d
+		}
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return fmt.Errorf("storage: read standard rule streak: %w", err)
@@ -839,18 +856,24 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 		action = rules.Hold
 	}
 	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
-	if writes != nil && (next.Pending != prev.Pending || !next.Since.Equal(prev.Since)) {
-		writes.put(streakSystem, r.ID, sys.ID, identity, next)
-	} else if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
+	// The streak is written when it moved, or when the time it comes due moved
+	// (its sustain was edited): the tick reads that time.
+	due := streakDueAt(next, r.FireSustain, r.ClearSustain)
+	moved := next.Pending != prev.Pending || !next.Since.Equal(prev.Since) ||
+		(next.Pending != rules.Hold && (prevDue == nil || !prevDue.Equal(due)))
+	switch {
+	case writes != nil && moved:
+		writes.putDue(streakSystem, r.ID, sys.ID, identity, next, due)
+	case moved:
 		if next.Pending == rules.Hold {
 			if _, err := tx.Exec(ctx, `delete from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
 				r.ID, sys.ID, identity); err != nil {
 				return fmt.Errorf("storage: end standard rule streak: %w", err)
 			}
-		} else if _, err := tx.Exec(ctx, `insert into system_event_rule_state (rule_id, system_id, identity, pending, since)
-			values ($1::uuid, $2::uuid, $3, $4, $5)
-			on conflict (rule_id, system_id, identity) do update set pending = excluded.pending, since = excluded.since`,
-			r.ID, sys.ID, identity, pendingWord(next.Pending), next.Since); err != nil {
+		} else if _, err := tx.Exec(ctx, `insert into system_event_rule_state (rule_id, system_id, identity, pending, since, due_at)
+			values ($1::uuid, $2::uuid, $3, $4, $5, $6)
+			on conflict (rule_id, system_id, identity) do update set pending = excluded.pending, since = excluded.since, due_at = excluded.due_at`,
+			r.ID, sys.ID, identity, pendingWord(next.Pending), next.Since, due); err != nil {
 			return fmt.Errorf("storage: save standard rule streak: %w", err)
 		}
 	}
@@ -865,6 +888,19 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 		return p.endSystemFiring(ctx, tx, "", &r.SystemEventRule, sys, identity, h.alarmID, h.firing, &b, ClearReasonResolved, "its rule's clear held")
 	}
 	return nil
+}
+
+// streakDueAt is when a pending streak's sustain runs out: its start plus the
+// sustain it holds for (the fire sustain of a fire streak, the clear sustain
+// of a clear one). Zero for no streak.
+func streakDueAt(s rules.Streak, fireSustain, clearSustain time.Duration) time.Time {
+	switch s.Pending {
+	case rules.Fire:
+		return s.Since.Add(fireSustain)
+	case rules.Clear:
+		return s.Since.Add(clearSustain)
+	}
+	return time.Time{}
 }
 
 // fireSystemRule fires a rule on one fill of a system: its firing recorded,

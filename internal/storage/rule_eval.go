@@ -1100,7 +1100,20 @@ func saveStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance st
 // A disabled rule has no streaks to sweep: its disable deletes them, and an
 // ingest judging by the rule holds its row, so the disable waits for that
 // batch's streaks to land before deleting them (newRuleEvaluator).
+//
+// It does not evaluate system event rules: the server evaluates them on the
+// pipeline's one-second tick (Pipeline.SystemTick, #3356), where a due system
+// is read and evaluated in batches and a streak whose sustain has run comes
+// due by its stored time. sweepEventRulesAndSystems is the sweep that also
+// evaluates them, the per-mark-serial reference's.
 func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
+	return p.sweepEventRulesWith(ctx, now, p.sweepStreaksSerially, nil)
+}
+
+// sweepEventRulesAndSystems is the sweep as it was before the system event
+// rules moved onto the pipeline: the due streaks, then the systems whose
+// rules are due, each in a transaction of its own.
+func (p *PG) sweepEventRulesAndSystems(ctx context.Context, now time.Time) error {
 	return p.sweepEventRulesWith(ctx, now, p.sweepStreaksSerially, p.evaluateSystemsSerially)
 }
 
@@ -1124,7 +1137,11 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 		return err
 	}
 	// The same tick evaluates the systems whose standard rules a write moved
-	// (#3207), and those whose streak's sustain has run.
+	// (#3207), and those whose streak's sustain has run, where the sweep
+	// evaluates them at all (nil: the pipeline's tick does).
+	if systems == nil {
+		return nil
+	}
 	return p.sweepStandardRulesWith(ctx, now, systems)
 }
 

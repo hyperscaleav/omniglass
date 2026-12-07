@@ -21,8 +21,10 @@ import (
 // with no streak pending and no rule on its key reading a window, an age or a
 // variable, is passed over, and the rest are read, judged and their marks
 // spent in one transaction a batch. A backstop reads the marks a lost wake
-// left. The system event rules' paths are still the sweep's, and move onto the
-// pipeline in a later slice.
+// left. The system event rules are on it too (#3356): the tick evaluates the
+// systems that are due in batches (SystemTick), a system a member's sample or
+// a streak's due time made due, and the server's five second sweep no longer
+// does.
 //
 // What it keeps from the evaluators it replaces: a failed evaluation leaves
 // its mark, so it is retried (deferCalcMark's backoff, a due mark's own); a
@@ -45,7 +47,17 @@ type Pipeline struct {
 	// evMu serializes event passes: a landing's inline settle, the server's
 	// kicked pass and its tick never judge one inbox at once.
 	evMu sync.Mutex
+	// sysMu serializes system event passes, and guards lastKeep.
+	sysMu sync.Mutex
+	// lastKeep is when the last pass reloaded the keys the system rules read
+	// and reconciled the marks a lost write left.
+	lastKeep time.Time
 }
+
+// standardHousekeepingEvery is how often the system event pass reloads the
+// keys the rules read and reconciles the marks a lost write left: the sweep's
+// old cadence, so the second-by-second pass reads only what is due.
+const standardHousekeepingEvery = 5 * time.Second
 
 // NewPipeline builds the pipeline on p and makes it the one p's landings wake:
 // the server's tick (PG.CalcTick) and the bench's production candidate both
@@ -84,17 +96,49 @@ func (pl *Pipeline) EventTick(ctx context.Context) error {
 	return pl.e.judgeEvents(ctx)
 }
 
+// SystemTick is one pass of the system event rules (#3356): the systems that
+// are due, a mark a member's sample or a rule write left (held in memory by
+// the landing that wrote it, or durable) or a pending streak whose sustain has
+// run (read from its stored due time), are evaluated in set-based batches, one
+// transaction a batch. A streak whose hold runs out between samples fires on
+// the first tick after it, so an outcome lands within its hold plus one tick.
+// A failed evaluation leaves its mark, which the next pass reads.
+func (pl *Pipeline) SystemTick(ctx context.Context) error {
+	pl.sysMu.Lock()
+	defer pl.sysMu.Unlock()
+	if err := pl.Start(ctx); err != nil {
+		return err
+	}
+	p := pl.e.p
+	now, err := dbNow(ctx, p.pool)
+	if err != nil {
+		return err
+	}
+	keep := pl.lastKeep.IsZero() || now.Sub(pl.lastKeep) >= standardHousekeepingEvery
+	ids, err := p.dueStandardSystems(ctx, now, keep)
+	if err != nil {
+		return err
+	}
+	if keep {
+		pl.lastKeep = now
+	}
+	pl.e.evaluateSystems(ctx, ids, now)
+	return nil
+}
+
 // CalcTick is one pass of the server's tick: the component event rules, then
 // the folds' marks move, the windows that came due are marked, and up to
 // baselineCalcBatch due calc marks of the keys this replica holds are served
-// in batches, the component tier's then the system tier's. It reports what it
-// served, deferred and left pending. A failed event pass does not hold the calc
-// drain back, and is reported after it.
+// in batches, the component tier's then the system tier's, and last the system
+// event rules (SystemTick). It reports what it served, deferred and left
+// pending. A failed event pass does not hold the calc drain back, nor a failed
+// calc drain the system event pass; each is reported after.
 func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
 	evErr := pl.EventTick(ctx)
 	e := pl.e
 	d, err := e.p.drainCalcOwned(ctx, baselineCalcBatch, func() heldKeys { return e.ownedKeys(ctx) }, e.serveBatches)
-	return d, errors.Join(err, evErr)
+	sysErr := pl.SystemTick(ctx)
+	return d, errors.Join(err, evErr, sysErr)
 }
 
 // Stats is the owner map's size and upkeep.
@@ -108,8 +152,8 @@ func (p *PG) CalcTick(ctx context.Context) (CalcDrain, error) {
 
 // productionEvaluator is the pipeline as the bench drives it: a landing that
 // writes the due marks and judges nothing, the component event rules and calc
-// on the pipeline, and the sweep as today's, since the system event rules move
-// onto the pipeline in a later slice.
+// on the pipeline, the system event rules on its tick too, and the sweep only
+// acting on the component event rules' streaks.
 type productionEvaluator struct {
 	p  *PG
 	pl *Pipeline

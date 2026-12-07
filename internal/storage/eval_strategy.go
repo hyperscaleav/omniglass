@@ -224,7 +224,7 @@ const baselineCalcBatch = 500
 // mark, serially), the calc tick drains the owned pending marks one
 // transaction each (DrainCalcPending), and the sweep acts on the due event
 // rule streaks and evaluates the systems whose standard rules are due
-// (SweepEventRules).
+// (sweepEventRulesAndSystems).
 type baselineEvaluator struct{ p *PG }
 
 func (b baselineEvaluator) Name() string { return "per-mark-serial" }
@@ -238,5 +238,5 @@ func (b baselineEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
 }
 
 func (b baselineEvaluator) Sweep(ctx context.Context, now time.Time) error {
-	return b.p.SweepEventRules(ctx, now)
+	return b.p.sweepEventRulesAndSystems(ctx, now)
 }
