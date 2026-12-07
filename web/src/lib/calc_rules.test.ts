@@ -25,6 +25,7 @@ import {
   findCalcRow,
   calcDrawerKind,
 } from "./calc_rules";
+import { uuidFor } from "./testids";
 
 const rule: CalcRule = {
   id: "11111111-1111-7111-8111-111111111111", name: "room-mean", owner_kind: "system",
@@ -250,8 +251,8 @@ describe("calc rule tiers", () => {
 // (a legacy ?rule= or a local/room-mean bookmark) still finds it when no
 // component rule answers, and a reader links to its own tier (#3333 review).
 describe("finding a calc rule by its address", () => {
-  const sys = { ...rule, id: "u-sys", name: "room-mean", namespace: "local", owner_kind: "system" as const };
-  const comp = { ...rule, id: "u-comp", name: "room-mean", namespace: "local", owner_kind: "component" as const };
+  const sys = { ...rule, id: uuidFor("sys-room-mean"), name: "room-mean", namespace: "local", owner_kind: "system" as const };
+  const comp = { ...rule, id: uuidFor("comp-room-mean"), name: "room-mean", namespace: "local", owner_kind: "component" as const };
   it("finds a system rule by an untiered name or address when no component rule has it", () => {
     expect(findCalcRow([sys], "room-mean")).toBe(sys);
     expect(findCalcRow([sys], "local/room-mean")).toBe(sys);
