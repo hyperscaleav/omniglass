@@ -262,3 +262,23 @@ func TestTheCalcDrainDepthCountsOnlyOwnedMarks(t *testing.T) {
 		t.Fatalf("depth %d holding sys-2 with its mark unserved, want 1", d.Depth)
 	}
 }
+
+// A failed batch gives its mark locks back before the per-mark fallback
+// claims, so the fallback serves the batch's marks instead of skipping them.
+func TestABatchFallbackServesTheMarksTheBatchHeld(t *testing.T) {
+	t.Parallel()
+	r := newSystemRig(t)
+	r.assign("sys-1", "left", "m1")
+	r.systemRule("kind-mean", []string{"sys-1"}, rules.CalcReduce{Expr: "avg(t)"})
+	r.temp("m1", "", 20)
+	served, err := r.gw.ExportFallbackAfterClaim(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if served != 1 {
+		t.Fatalf("fallback served %d marks, want the 1 the failed batch held", served)
+	}
+	if got := r.systemOutput("sys-1"); got != "20 kind-mean 1 system" {
+		t.Fatalf("sys-1 output %q, want 20", got)
+	}
+}

@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -92,4 +93,22 @@ func (p *PG) ExportOwnerKeySQL(ctx context.Context, kind, componentID, systemID,
 		return OwnerKey{}, err
 	}
 	return parseOwnerKey(s)
+}
+
+// ExportFallbackAfterClaim claims every pending system calc mark in a
+// transaction, as a batch does, then fails it into the per-mark fallback. It
+// returns what the fallback served: marks the batch still locked would be
+// passed over and serve nothing.
+func (p *PG) ExportFallbackAfterClaim(ctx context.Context) (int, error) {
+	e := newBatchEvaluator(p, "fallback-test", EvaluatorOptions{}.withDefaults(), batchMode{skip: true})
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select 1 from `+systemCalc.pending+` for update`); err != nil {
+		return 0, err
+	}
+	s, _, _, err := e.fallback(ctx, tx, heldKeys{all: true}, 10, errors.New("poisoned batch"))
+	return s, err
 }
