@@ -79,244 +79,257 @@ const check = (c: Cand) => {
   if (!d || !d.result) return '';
   return d.reason ? `${d.result} (${d.reason})` : d.result;
 };
+// An outcome reached inside the landing's own transaction times as zero:
+// the rule was evaluated in the landing, not after it.
+const inLanding = (o?: Cand['outcome_latency'][number]) => !!o && o.latency.n > 0 && o.latency.max_ms === 0;
+const p50p99 = (o?: Cand['outcome_latency'][number]) =>
+  !o || !o.latency.n ? '' : inLanding(o) ? 'in the landing' : `${ms(o.latency.p50_ms)} / ${ms(o.latency.p99_ms)}`;
+const p50 = (o?: Cand['outcome_latency'][number]) =>
+  !o || !o.latency.n ? '' : inLanding(o) ? 'in the landing' : ms(o.latency.p50_ms);
+const dropsOf = (r: Run) => (r.settings as { drop_wakes_percent?: number }).drop_wakes_percent ?? 0;
+// A run in one line: how big, how long, on which clock, how many replicas,
+// the wake-ups dropped and the commit round trip.
+const runLine = (r: Run) =>
+  [
+    `${count(r.settings.systems)} systems for ${r.settings.stream_seconds} s on the ${r.settings.clock} clock`,
+    `${r.settings.replicas} replica${r.settings.replicas > 1 ? 's' : ''}`,
+    ...(dropsOf(r) ? [`${dropsOf(r)}% of wake-ups dropped`] : []),
+    `commit round trip ${r.host.commit_round_trip_ms} ms`,
+  ].join(', ');
 ---
 
-{
-  part === 'host' && (
-    <div class="eval-bench-host">
-      <p>
-        Every figure below is from one host class: {facts.host_class.summary}. Postgres ran with fsync on and
-        synchronous_commit on, so every commit waited for the standby.
-      </p>
-      <ul>
-        {facts.sections.map((s) => (
-          <li>
-            <strong>{s.title}.</strong>{' '}
-            {s.runs.map((r, i) => (
-              <>
-                {i > 0 && '; '}
-                {r.date}, {count(r.settings.systems)} systems for {r.settings.stream_seconds} s on the{' '}
-                {r.settings.clock} clock, {r.settings.replicas} replica{r.settings.replicas > 1 ? 's' : ''}
-                {(r.settings as { drop_wakes_percent?: number }).drop_wakes_percent
-                  ? `, ${(r.settings as { drop_wakes_percent?: number }).drop_wakes_percent}% of wake-ups dropped`
-                  : ''}
-                , commit round trip {r.host.commit_round_trip_ms} ms ({r.candidates.map((c) => c.name).join(', ')})
-              </>
+<div class="eval-bench">
+  {
+    part === 'host' && (
+      <>
+        <p>
+          Measured {[...new Set(facts.sections.flatMap((s) => s.runs.map((r) => r.date)))].join(', ')} on one host class:{' '}
+          {facts.host_class.summary}.
+        </p>
+        <ul>
+          {facts.sections.map((s) => (
+            <li>
+              <strong>{s.title}:</strong> {s.runs.map(runLine).join('; ')}
+            </li>
+          ))}
+        </ul>
+      </>
+    )
+  }
+
+  {
+    part === 'latency' && section && (
+      <div class="eval-bench-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Candidate</th>
+              {kinds.map((k) => (
+                <th>{kindLabel[k]}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {candidatesOf(section).map(({ c }) => (
+              <tr>
+                <td>
+                  <code>{c.name}</code>
+                </td>
+                {kinds.map((k) => (
+                  <td>{p50p99(outcome(c, k))}</td>
+                ))}
+              </tr>
             ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+
+  {
+    part === 'cost' && section && (
+      <>
+        <div class="eval-bench-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Candidate</th>
+                <th>Evals/s</th>
+                {kinds.map((k) => (
+                  <th>{kindLabel[k]}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {candidatesOf(section).map(({ c }) => (
+                <tr>
+                  <td>
+                    <code>{c.name}</code>
+                  </td>
+                  <td>{count(c.evaluations_per_s)}</td>
+                  {kinds.map((k) => {
+                    const e = perEval(c, k);
+                    return <td>{e ? `${ms(e.wall)} / ${ms(e.db)}` : ''}</td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div class="eval-bench-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Candidate</th>
+                {kinds.map((k) => (
+                  <th>{kindLabel[k]}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {candidatesOf(section).map(({ c }) => (
+                <tr>
+                  <td>
+                    <code>{c.name}</code>
+                  </td>
+                  {kinds.map((k) => {
+                    const e = perEval(c, k);
+                    return <td>{e ? `${e.stmts.toFixed(1)} / ${count(e.wal)}` : ''}</td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </>
+    )
+  }
+
+  {
+    part === 'drops' && section && (
+      <div class="eval-bench-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Candidate</th>
+              <th>Dropped</th>
+              <th>Wake-ups carried / lost</th>
+              <th>Component event</th>
+              <th>Component calc</th>
+            </tr>
+          </thead>
+          <tbody>
+            {candidatesOf(section).map(({ run, c }) => {
+              const w = c.own && c.own.wakes;
+              return (
+                <tr>
+                  <td>
+                    <code>{c.name}</code>
+                  </td>
+                  <td>{dropsOf(run)}%</td>
+                  <td>{w ? `${count(w.carried)} / ${count(w.dropped)}` : ''}</td>
+                  <td>{p50p99(outcome(c, 'component_event'))}</td>
+                  <td>{p50p99(outcome(c, 'component_calc'))}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+
+  {
+    part === 'replicas' && section && (
+      <div class="eval-bench-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Candidate</th>
+              <th>Keys held</th>
+              {kinds.map((k) => (
+                <th>{kindLabel[k]}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {candidatesOf(section).map(({ c }) => (
+              <tr>
+                <td>
+                  <code>{c.name}</code>
+                </td>
+                <td>{(c.per_replica ?? []).map((r) => count(r.held_keys)).join(' + ')}</td>
+                {kinds.map((k) => (
+                  <td>{p50(outcome(c, k))}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+
+  {
+    part === 'correctness' && section && (
+      <div class="eval-bench-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Candidate</th>
+              <th>Digest</th>
+              <th>Against the first</th>
+            </tr>
+          </thead>
+          <tbody>
+            {candidatesOf(section).map(({ c }) => (
+              <tr>
+                <td>
+                  <code>{c.name}</code>
+                </td>
+                <td>
+                  <code>{digestOf(c)}</code>
+                </td>
+                <td class="eval-bench-wrap">{check(c)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+
+  {
+    part === 'notes' && (
+      <ul>
+        {facts.notes.map((n) => (
+          <li>
+            <strong>{n.what}.</strong> {n.why}
           </li>
         ))}
       </ul>
-    </div>
-  )
-}
+    )
+  }
+</div>
 
-{
-  part === 'latency' && section && (
-    <table class="eval-bench-latency">
-      <thead>
-        <tr>
-          <th rowspan="2">Candidate</th>
-          {kinds.map((k) => (
-            <th colspan="2">{kindLabel[k]} (ms)</th>
-          ))}
-          <th rowspan="2">Calc tick p50 / p99 (ms)</th>
-          <th rowspan="2">Evaluations/s</th>
-        </tr>
-        <tr>
-          {kinds.map(() => (
-            <>
-              <th>p50</th>
-              <th>p99</th>
-            </>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {candidatesOf(section).map(({ c }) => (
-          <tr>
-            <td>
-              <code>{c.name}</code>
-            </td>
-            {kinds.map((k) => {
-              const o = outcome(c, k);
-              return (
-                <>
-                  <td>{o && o.latency.n ? ms(o.latency.p50_ms) : ''}</td>
-                  <td>{o && o.latency.n ? ms(o.latency.p99_ms) : ''}</td>
-                </>
-              );
-            })}
-            <td>
-              {ms(c.calc_tick_lag.p50_ms)} / {ms(c.calc_tick_lag.p99_ms)}
-            </td>
-            <td>{count(c.evaluations_per_s)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-
-{
-  part === 'cost' && section && (
-    <table class="eval-bench-cost">
-      <thead>
-        <tr>
-          <th rowspan="2">Candidate</th>
-          {kinds.map((k) => (
-            <th colspan="3">{kindLabel[k]}</th>
-          ))}
-        </tr>
-        <tr>
-          {kinds.map(() => (
-            <>
-              <th>wall / db (ms)</th>
-              <th>statements</th>
-              <th>WAL (B)</th>
-            </>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {candidatesOf(section).map(({ c }) => (
-          <tr>
-            <td>
-              <code>{c.name}</code>
-            </td>
-            {kinds.map((k) => {
-              const e = perEval(c, k);
-              return e ? (
-                <>
-                  <td>
-                    {ms(e.wall)} / {ms(e.db)}
-                  </td>
-                  <td>{e.stmts.toFixed(1)}</td>
-                  <td>{count(e.wal)}</td>
-                </>
-              ) : (
-                <>
-                  <td />
-                  <td />
-                  <td />
-                </>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-
-{
-  part === 'drops' && section && (
-    <table class="eval-bench-drops">
-      <thead>
-        <tr>
-          <th>Candidate</th>
-          <th>Wake-ups dropped</th>
-          <th>Carried</th>
-          <th>Dropped</th>
-          <th>Read from Postgres</th>
-          <th>Component event p50 / p99 (ms)</th>
-          <th>Component calc p50 / p99 (ms)</th>
-        </tr>
-      </thead>
-      <tbody>
-        {candidatesOf(section).map(({ run, c }) => {
-          const w = c.own && c.own.wakes;
-          const ev = outcome(c, 'component_event');
-          const ca = outcome(c, 'component_calc');
-          return (
-            <tr>
-              <td>
-                <code>{c.name}</code>
-              </td>
-              <td>{(run.settings as { drop_wakes_percent?: number }).drop_wakes_percent ?? 0}%</td>
-              <td>{w ? count(w.carried) : ''}</td>
-              <td>{w ? count(w.dropped) : ''}</td>
-              <td>{w ? count(w.fallbacks) : ''}</td>
-              <td>{ev ? `${ms(ev.latency.p50_ms)} / ${ms(ev.latency.p99_ms)}` : ''}</td>
-              <td>{ca ? `${ms(ca.latency.p50_ms)} / ${ms(ca.latency.p99_ms)}` : ''}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  )
-}
-
-{
-  part === 'replicas' && section && (
-    <table class="eval-bench-replicas">
-      <thead>
-        <tr>
-          <th>Candidate</th>
-          <th>Keys held</th>
-          {kinds.map((k) => (
-            <th>{kindLabel[k]} p50 (ms)</th>
-          ))}
-          <th>Furthest behind (s)</th>
-          <th>Digest</th>
-        </tr>
-      </thead>
-      <tbody>
-        {candidatesOf(section).map(({ c }) => (
-          <tr>
-            <td>
-              <code>{c.name}</code>
-            </td>
-            <td>{(c.per_replica ?? []).map((r) => count(r.held_keys)).join(' + ')}</td>
-            {kinds.map((k) => {
-              const o = outcome(c, k);
-              return <td>{o && o.latency.n ? ms(o.latency.p50_ms) : ''}</td>;
-            })}
-            <td>{c.behind_max_s}</td>
-            <td>
-              <code>{digestOf(c)}</code>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-
-{
-  part === 'correctness' && section && (
-    <table class="eval-bench-correctness">
-      <thead>
-        <tr>
-          <th>Candidate</th>
-          <th>Digest</th>
-          <th>Against the first</th>
-        </tr>
-      </thead>
-      <tbody>
-        {candidatesOf(section).map(({ c }) => (
-          <tr>
-            <td>
-              <code>{c.name}</code>
-            </td>
-            <td>
-              <code>{digestOf(c)}</code>
-            </td>
-            <td>{check(c)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-
-{
-  part === 'notes' && (
-    <ul class="eval-bench-notes">
-      {facts.notes.map((n) => (
-        <li>
-          <strong>{n.what}.</strong> {n.why}
-        </li>
-      ))}
-    </ul>
-  )
-}
+<style>
+  .eval-bench-scroll {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .eval-bench-scroll table {
+    display: table;
+    width: 100%;
+  }
+  .eval-bench code,
+  .eval-bench-scroll td {
+    white-space: nowrap;
+  }
+  .eval-bench-scroll th,
+  .eval-bench-scroll td {
+    padding-inline: 0.4rem;
+  }
+  .eval-bench-scroll td.eval-bench-wrap {
+    white-space: normal;
+  }
+</style>
