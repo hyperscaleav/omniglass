@@ -127,7 +127,14 @@ func (e *batchEvaluator) receive(w wake) {
 	e.carried.Add(1)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if have, ok := e.inbox[w.mark]; !ok || w.s.ts.After(have.ts) {
+	have, ok := e.inbox[w.mark]
+	switch {
+	case !ok:
+		e.inbox[w.mark] = w.s
+	case e.mode.waker:
+		// The pipeline judges every sample a series landed, in order.
+		e.inbox[w.mark] = mergeSamples(have, w.s)
+	case w.s.ts.After(have.ts):
 		e.inbox[w.mark] = w.s
 	}
 }
@@ -166,6 +173,18 @@ func compareMarks(a, b seriesMark) int {
 		}
 	}
 	return 0
+}
+
+// allText is whether every sample reads as text v: a batch's earlier samples
+// of a series may be passed over with its newest only when none of them changed
+// it.
+func allText(ss []newestSample, v string) bool {
+	for _, s := range ss {
+		if sampleText(s.value) != v {
+			return false
+		}
+	}
+	return true
 }
 
 // sampleText is a sample's value as its series' read gives it as text, the
@@ -328,7 +347,7 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 			// transition guard held back was never stored. The pipeline's landing
 			// marks only what it stored.
 			passed[m] = s.ts
-		case view.safe[m.key] && e.oprint.unchanged(m, v):
+		case view.safe[m.key] && e.oprint.unchanged(m, v) && allText(s.prior, v):
 			passed[m] = s.ts
 			skips++
 		default:

@@ -326,9 +326,31 @@ func (e *batchEvaluator) begin(ctx context.Context, opts pgx.TxOptions) (pgx.Tx,
 // ---- component event rules, at the tick ----
 
 // newestSample is a marked series' newest stored sample.
+//
+// prior is the samples of the series before it that one landing batch carried
+// (a port down then up in one batch), oldest first, for the tick to judge in
+// order before it (#3309); empty for a sample read from Postgres.
 type newestSample struct {
 	ts    time.Time
 	value any
+	prior []newestSample
+}
+
+// all is the series' carried samples in timestamp order, the newest last.
+func (n newestSample) all() []newestSample {
+	out := make([]newestSample, 0, len(n.prior)+1)
+	out = append(out, n.prior...)
+	return append(out, newestSample{ts: n.ts, value: n.value})
+}
+
+// mergeSamples is two sets of one series' carried samples as one: in timestamp
+// order, arrival order within a timestamp, the newest last.
+func mergeSamples(a, b newestSample) newestSample {
+	all := append(a.all(), b.all()...)
+	slices.SortStableFunc(all, func(x, y newestSample) int { return x.ts.Compare(y.ts) })
+	last := all[len(all)-1]
+	last.prior = all[:len(all)-1]
+	return last
 }
 
 // judgeMarked judges every marked series whose newest sample is newer than
@@ -547,22 +569,27 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 			}
 			for _, m := range todo {
 				n := newest[m]
-				mctx := jctx
-				steps, pending := 0, false
-				if o.prints {
-					mctx = context.WithValue(jctx, stepRecorderKey{}, func(next rules.Streak) {
-						steps++
-						pending = pending || next.Pending != rules.Hold
-					})
+				// Each sample the landing carried for the series is judged in
+				// order, against the streak the one before it left, as an
+				// ingest judged them; the newest is the last.
+				for _, smp := range append(slices.Clone(o.carried[m].prior), newestSample{ts: n.ts, value: n.value}) {
+					mctx := jctx
+					steps, pending := 0, false
+					if o.prints {
+						mctx = context.WithValue(jctx, stepRecorderKey{}, func(next rules.Streak) {
+							steps++
+							pending = pending || next.Pending != rules.Hold
+						})
+					}
+					judged, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, smp.ts, smp.value)
+					if err != nil {
+						return err
+					}
+					for _, id := range judged {
+						ev.judged[id] = true
+					}
+					settled[m] = steps > 0 && !pending
 				}
-				judged, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
-				if err != nil {
-					return err
-				}
-				for _, id := range judged {
-					ev.judged[id] = true
-				}
-				settled[m] = steps > 0 && !pending
 			}
 			if err := writes.flushStreaks(jctx, tx); err != nil {
 				return err

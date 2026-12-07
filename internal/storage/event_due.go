@@ -33,6 +33,15 @@ type Wake struct {
 	Component, Key, Instance, Source string
 	TS                               time.Time
 	Value                            any
+	// Prior is the samples of the series before this one that the same
+	// landing carried, oldest first: the evaluator judges them in order.
+	Prior []WakeSample
+}
+
+// WakeSample is one earlier sample of a wake's series.
+type WakeSample struct {
+	TS    time.Time
+	Value any
 }
 
 // Waker carries a landing's samples to the evaluator that owns their
@@ -51,7 +60,11 @@ type Waker interface {
 func WithWaker(w Waker) Option { return func(p *PG) { p.waker = w } }
 
 func (w Wake) series() (seriesMark, newestSample) {
-	return seriesMark{w.Lane, w.Component, w.Key, w.Instance, w.Source}, newestSample{ts: w.TS, value: w.Value}
+	n := newestSample{ts: w.TS, value: w.Value}
+	for _, p := range w.Prior {
+		n.prior = append(n.prior, newestSample{ts: p.TS, value: p.Value})
+	}
+	return seriesMark{w.Lane, w.Component, w.Key, w.Instance, w.Source}, n
 }
 
 // inProcessWaker files a wake in the gateway's own pipeline. It files every
@@ -149,9 +162,13 @@ func noteDue(ctx context.Context, lane rules.Lane, ownerKind, ownerID, key, inst
 		c.series = map[seriesMark]newestSample{}
 	}
 	m := seriesMark{lane, ownerID, key, instance, source}
-	if have, ok := c.series[m]; !ok || !ts.Before(have.ts) {
-		c.series[m] = newestSample{ts: ts, value: value}
+	// Every sample is kept, in timestamp order: a series a batch carries twice
+	// is judged by each, as an ingest judged them.
+	n := newestSample{ts: ts, value: value}
+	if have, ok := c.series[m]; ok {
+		n = mergeSamples(have, n)
 	}
+	c.series[m] = n
 }
 
 // collectDue puts a collector on ctx for the write transaction tx, and returns
@@ -211,7 +228,10 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 	}
 	out := make([]Wake, len(wakes))
 	for i, w := range wakes {
-		out[i] = Wake{w.mark.lane, w.mark.component, w.mark.key, w.mark.instance, w.mark.source, w.s.ts, w.s.value}
+		out[i] = Wake{Lane: w.mark.lane, Component: w.mark.component, Key: w.mark.key, Instance: w.mark.instance, Source: w.mark.source, TS: w.s.ts, Value: w.s.value}
+		for _, p := range w.s.prior {
+			out[i].Prior = append(out[i].Prior, WakeSample{TS: p.ts, Value: p.value})
+		}
 	}
 	p.afterCommit(ctx, tx, func() {
 		p.dueRows.Add(n)

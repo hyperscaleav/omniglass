@@ -256,8 +256,9 @@ the owner's server it judges what landed since its last pass, in batches, within
 commit, through the same guarded write, audit row and health recompute a hand-raised alarm uses, acting as
 the system actor. A wake-up that is lost costs only time: a backstop on the owner reads the marks that are
 more than a second old and judges them, and a judgment that fails leaves its mark, so the next pass
-judges it again. A repeated or redelivered sample changes nothing, and a sample older than its series'
-newest is history and decides nothing.
+judges it again. Samples of one series that a single landing carried are judged in order, each against the
+streak the one before left, so a port down then up in one batch writes its fire and its clear. A repeated or
+redelivered sample changes nothing, and a sample older than its series' newest is history and decides nothing.
 
 **Sustains** hold an edge until it has lasted: `fire_sustain` before firing, `clear_sustain` before
 clearing, both defaulting to `0s` and set independently. A sample pointing at an action starts or continues a
