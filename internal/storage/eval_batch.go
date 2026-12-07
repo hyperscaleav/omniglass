@@ -767,11 +767,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 			continue
 		}
 		if err != nil {
-			return e.fallback(ctx, holding, len(claims), err)
+			return e.fallback(ctx, tx, holding, len(claims), err)
 		}
 		done, fails, remember, err := e.computeRule(ctx, tx, t, r, byRule[ruleID])
 		if err != nil {
-			return e.fallback(ctx, holding, len(claims), err)
+			return e.fallback(ctx, tx, holding, len(claims), err)
 		}
 		for _, o := range done {
 			spentRules, spentOwners = append(spentRules, ruleID), append(spentOwners, o)
@@ -786,11 +786,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 	if len(spentRules) > 0 {
 		if _, err := tx.Exec(ctx, `delete from `+t.pending+` p using unnest($1::uuid[], $2::uuid[]) as k(r, o)
 			where p.rule_id = k.r and p.`+t.ownerCol+` = k.o`, spentRules, spentOwners); err != nil {
-			return e.fallback(ctx, holding, len(claims), fmt.Errorf("storage: spend calc marks: %w", err))
+			return e.fallback(ctx, tx, holding, len(claims), fmt.Errorf("storage: spend calc marks: %w", err))
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return e.fallback(ctx, holding, len(claims), err)
+		return e.fallback(ctx, tx, holding, len(claims), err)
 	}
 	for _, remember := range prints {
 		remember()
@@ -953,7 +953,10 @@ func pickHeld(claims []calcClaim, keep func(calcClaim) bool, n int) []calcClaim 
 
 // fallback serves a failed batch's claims by today's per-mark path, its
 // owner filter in SQL (the per-mark claim locks the row it reads).
-func (e *batchEvaluator) fallback(ctx context.Context, holding heldKeys, n int, cause error) (int, int, []string, error) {
+func (e *batchEvaluator) fallback(ctx context.Context, tx pgx.Tx, holding heldKeys, n int, cause error) (int, int, []string, error) {
+	// Release the failed batch's mark locks first: the per-mark path claims
+	// with skip locked and would pass over every one of them.
+	_ = tx.Rollback(ctx)
 	if ctx.Err() != nil {
 		return 0, 0, nil, cause
 	}
