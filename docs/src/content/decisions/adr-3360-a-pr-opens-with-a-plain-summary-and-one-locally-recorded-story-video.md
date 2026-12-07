@@ -54,4 +54,5 @@ refs: [3360, 1180, 1132, 149]
   `make story` and `make story-publish` a person runs. Its checkout already pushes with the run's
   token, so no separate trusted step is needed; `story.sh` builds the evidence commit in the
   checkout's own repository and pushes it through `origin`. The `story: none (agent-built ...)`
-  line in point 2 is retired.
+  line in point 2 is retired, and point 2's "Nothing records in CI" now reads: no CI job of
+  its own records a story; an agent records its PR's story inside its build run.

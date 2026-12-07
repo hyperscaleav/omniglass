@@ -5,7 +5,8 @@ from the simulator in its own process, all in Docker: the same lab a learner run
 banner and all):
 
 - **A PR's story** is the one short video every PR carries at the top of its body (#3360). It is
-  recorded on the author's machine, never in CI.
+  recorded where the work was done: the author's machine, or an agent's own run (#3369). No CI
+  job records one.
 - **A demo** is a longer recording of a feature working, kept for the docs and for local
   proof. A demo is one concept with two recorders, one for each way the product is driven:
   - A **terminal demo** shows CLI and API work. It is a [VHS](https://github.com/charmbracelet/vhs)
@@ -20,7 +21,8 @@ walkthrough never share one (`make test-web` refuses it). A demo is also a test:
 fails when a command it types exits non-zero or a wait in it runs out; a walkthrough fails when a
 step's result never appears. Either fails when its recording is over budget.
 
-Nothing here records in CI, and a PR is not required to tag or record a demo. The docs embed
+No CI job records a demo or a story (an agent records its PR's story in its own run, #3369), and
+a PR is not required to tag or record a demo. The docs embed
 walkthroughs ([below](#embed-a-walkthrough-in-the-docs)), and `make demo ID=<id>` records any demo
 locally. Why the PR carries one story and CI records nothing is
 [ADR-3360](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-3360/).

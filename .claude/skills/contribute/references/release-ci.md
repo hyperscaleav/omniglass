@@ -57,8 +57,8 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
 More PR workflows: **`image.yml`** publishes the multi-arch container image on `main`
 pushes (see [Container image](https://docs.omniglass.hyperscaleav.com/deployment/container-image/) and [Fast iteration](#fast-iteration-on-a-pr) below), **`preview-comment.yml`** reacts to the
 `run:preview` label (see [PR previews](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/)). **`pr-body.yml`** lints the PR body on every PR: a short plain summary, the story clip or
-`story: none (<reason>)`, Needs you and Risk lines, the rest folded (#3360); nothing records a
-demo in CI, a story is recorded locally ([demos](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md#a-prs-story)). **`regression-test.yml`** fails a PR that closes a bug or flaky-test
+`story: none (<reason>)`, Needs you and Risk lines, the rest folded (#3360); no CI job records a
+demo or a story: a person records a story locally, an agent in its own run (#3369) ([demos](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md#a-prs-story)). **`regression-test.yml`** fails a PR that closes a bug or flaky-test
 issue (label or Bug type) without changing a test or carrying a reasoned `regression-test: none (<reason>)` line.
 **`demo-prune.yml`** deletes an evidence ref 30 days after its
 PR closes.

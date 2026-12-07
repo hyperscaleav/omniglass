@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # A PR's story (#3360): one short video that shows a reviewer what the PR does,
 # in the console, the CLI, or both, recorded on the author's machine and shown
-# at the top of the PR body. Nothing records in CI.
+# at the top of the PR body. A person records on their machine; an agent records
+# in its own run (#3369). No CI job records stories.
 #
 #   story.sh record ID        record web/e2e/stories/ID.yaml (a walkthrough
 #                             script; cli steps show the terminal) on a
