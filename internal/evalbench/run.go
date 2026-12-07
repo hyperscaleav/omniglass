@@ -255,6 +255,7 @@ func digestCheck(first, c Candidate, margin time.Duration) DigestCheck {
 func notMeasured() []Omission {
 	return []Omission{
 		{"Two replicas", "every candidate runs on one node holding every owner key; the run across two replicas holding disjoint keys lands with the candidates that need it"},
+		{"Set-based event writes beyond the streaks", "the set-based candidates batch each batch's event rule streak writes (one upsert and one delete per table) and read each rule's calc bindings for the batch in one statement, but start and end firings, write their events and raise and clear their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"},
 		{"WAL per phase", "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},
 	}

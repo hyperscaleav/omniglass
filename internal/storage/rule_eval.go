@@ -940,6 +940,9 @@ func pendingWord(a rules.Action) string {
 }
 
 func loadStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance string) (rules.Streak, error) {
+	if s, ok := streakWritesFrom(ctx).read(streakComponent, ruleID, componentID, instance); ok {
+		return s, nil
+	}
 	var pending string
 	var since time.Time
 	err := tx.QueryRow(ctx, `select pending, since from component_event_rule_state
@@ -959,6 +962,10 @@ func loadStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance st
 
 // saveStreak writes a pending streak, or removes the row when none is.
 func saveStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance string, s rules.Streak) error {
+	if w := streakWritesFrom(ctx); w != nil {
+		w.put(streakComponent, ruleID, componentID, instance, s)
+		return nil
+	}
 	if s.Pending == rules.Hold {
 		_, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 			ruleID, componentID, instance)

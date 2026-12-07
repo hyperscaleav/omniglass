@@ -115,9 +115,14 @@ func (t calcTier) bindingRowCols() string {
 }
 
 func scanCalcBindingRow(row pgx.CollectableRow) (calcBindingRow, error) {
+	return scanCalcBindingRowAfter(row)
+}
+
+// scanCalcBindingRowAfter is scanCalcBindingRow after lead columns.
+func scanCalcBindingRowAfter(row pgx.Row, lead ...any) (calcBindingRow, error) {
 	var b calcBindingRow
 	var reduce []byte
-	if err := row.Scan(&b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &reduce, &b.Official); err != nil {
+	if err := row.Scan(append(lead, &b.ID, &b.RuleID, &b.Level, &b.At, &b.Enabled, &reduce, &b.Official)...); err != nil {
 		return b, err
 	}
 	if len(reduce) > 0 {
@@ -172,6 +177,36 @@ func calcLevelsOn(ctx context.Context, q querier, r CalcRule, ownerID string) ([
 		return nil, err
 	}
 	return calcLevels(by[r.ID]), nil
+}
+
+// calcLevelsOnAll is calcLevelsOn for many owners in one statement: each
+// owner's levels of rule r, an owner no binding reaches included.
+func calcLevelsOnAll(ctx context.Context, q querier, r CalcRule, owners []string) (map[string][]*calcBindingRow, error) {
+	t := calcTierOf(r.OwnerKind)
+	rows, err := q.Query(ctx, `select o.id::text, `+t.bindingRowCols()+` from `+t.binding+` b join `+string(t.ownerTable)+` o on o.id = any($1::uuid[])
+		where (b.`+t.ownerCol+` = o.id or b.`+t.broadCol+` = `+t.ownerBroadSQL("o")+`) and b.rule_id = $2::uuid
+		order by o.id, b.rule_id, b.`+t.ownerCol+` is null`, owners, r.ID)
+	if err != nil {
+		return nil, fmt.Errorf("storage: calc bindings reaching %d owners: %w", len(owners), err)
+	}
+	defer rows.Close()
+	by := map[string][]calcBindingRow{}
+	for rows.Next() {
+		var owner string
+		b, err := scanCalcBindingRowAfter(rows, &owner)
+		if err != nil {
+			return nil, fmt.Errorf("storage: calc bindings reaching %d owners: %w", len(owners), err)
+		}
+		by[owner] = append(by[owner], b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make(map[string][]*calcBindingRow, len(owners))
+	for _, o := range owners {
+		out[o] = calcLevels(by[o])
+	}
+	return out, nil
 }
 
 // effectiveCalc is r as its bindings at levels (most specific first) make it,

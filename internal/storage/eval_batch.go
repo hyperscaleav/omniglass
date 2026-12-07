@@ -346,6 +346,8 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark) err
 		}
 		return err
 	}
+	writes := &streakWrites{}
+	ctx = context.WithValue(ctx, streakWritesKey{}, writes)
 	for _, m := range todo {
 		n := newest[m]
 		judged, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
@@ -355,6 +357,9 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark) err
 		for _, id := range judged {
 			ev.judged[id] = true
 		}
+	}
+	if err := writes.flush(ctx, tx); err != nil {
+		return err
 	}
 	if err := ev.stampJudged(ctx, tx); err != nil {
 		return err
@@ -459,6 +464,8 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 			return err
 		}
 	}
+	writes := &streakWrites{}
+	ctx = context.WithValue(ctx, streakWritesKey{}, writes)
 	evaluated := map[string]string{}
 	for _, id := range ids {
 		fp, printed := prints[id]
@@ -472,6 +479,9 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 		// Evaluated with no fingerprint (a streak, a firing, a mark): what it
 		// was last evaluated at is no longer known, so none is kept.
 		evaluated[id] = fp
+	}
+	if err := writes.flush(ctx, tx); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
@@ -730,13 +740,13 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 	plan.keep = true
 	effective := map[string]CalcRule{}
 	var live []string
+	levelsOf, err := calcLevelsOnAll(ctx, tx, r, owners)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	for _, o := range owners {
 		evalCounted(ctx)
-		levels, err := calcLevelsOn(ctx, tx, r, o)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		er, on := effectiveCalc(r, levels)
+		er, on := effectiveCalc(r, levelsOf[o])
 		if !on {
 			if err := dropCalcWorkOn(ctx, tx, r.OwnerKind, o, r.ID); err != nil {
 				return nil, nil, nil, err
@@ -1109,4 +1119,100 @@ func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier,
 		pf.inputs[k] = append(pf.inputs[k], x)
 	}
 	return rows.Err()
+}
+
+// ---- the batched streak writes ----
+
+// streakTable is which streak table a write is for.
+type streakTable int
+
+const (
+	streakComponent streakTable = iota // component_event_rule_state: rule, component, instance
+	streakSystem                       // system_event_rule_state: rule, system, identity
+)
+
+type streakWritesKey struct{}
+
+type streakWriteKey struct {
+	table            streakTable
+	rule, owner, key string
+}
+
+// streakWrites holds a batch's streak writes until it flushes them, one
+// upsert and one delete per table: a batch judges each streak once, and a
+// read of one it wrote reads the held write (read), so holding them changes
+// nothing a later statement of the batch reads.
+type streakWrites struct {
+	rows  map[streakWriteKey]rules.Streak
+	order []streakWriteKey
+}
+
+func streakWritesFrom(ctx context.Context) *streakWrites {
+	w, _ := ctx.Value(streakWritesKey{}).(*streakWrites)
+	return w
+}
+
+// put holds a streak's write (a Hold pending is its delete).
+func (w *streakWrites) put(t streakTable, rule, owner, key string, s rules.Streak) {
+	if w.rows == nil {
+		w.rows = map[streakWriteKey]rules.Streak{}
+	}
+	k := streakWriteKey{t, rule, owner, key}
+	if _, ok := w.rows[k]; !ok {
+		w.order = append(w.order, k)
+	}
+	w.rows[k] = s
+}
+
+// read is a held write of a streak, a deleted one reading as none.
+func (w *streakWrites) read(t streakTable, rule, owner, key string) (rules.Streak, bool) {
+	if w == nil {
+		return rules.Streak{}, false
+	}
+	s, ok := w.rows[streakWriteKey{t, rule, owner, key}]
+	if ok && s.Pending == rules.Hold {
+		return rules.Streak{}, true
+	}
+	return s, ok
+}
+
+// flush writes the held streaks: per table, one upsert and one delete.
+func (w *streakWrites) flush(ctx context.Context, tx pgx.Tx) error {
+	type cols struct {
+		rules, owners, keys, pending []string
+		since                        []time.Time
+	}
+	var up, del [2]cols
+	for _, k := range w.order {
+		s := w.rows[k]
+		if s.Pending == rules.Hold {
+			c := &del[k.table]
+			c.rules, c.owners, c.keys = append(c.rules, k.rule), append(c.owners, k.owner), append(c.keys, k.key)
+			continue
+		}
+		c := &up[k.table]
+		c.rules, c.owners, c.keys = append(c.rules, k.rule), append(c.owners, k.owner), append(c.keys, k.key)
+		c.pending, c.since = append(c.pending, pendingWord(s.Pending)), append(c.since, s.Since)
+	}
+	tables := [2]struct{ name, owner, key string }{
+		{"component_event_rule_state", "component_id", "instance"},
+		{"system_event_rule_state", "system_id", "identity"},
+	}
+	for i, t := range tables {
+		if d := del[i]; len(d.rules) > 0 {
+			if _, err := tx.Exec(ctx, `delete from `+t.name+` s using unnest($1::uuid[], $2::uuid[], $3::text[]) as k(r, o, i)
+				where s.rule_id = k.r and s.`+t.owner+` = k.o and s.`+t.key+` = k.i`, d.rules, d.owners, d.keys); err != nil {
+				return fmt.Errorf("storage: end streaks: %w", err)
+			}
+		}
+		if u := up[i]; len(u.rules) > 0 {
+			if _, err := tx.Exec(ctx, `insert into `+t.name+` (rule_id, `+t.owner+`, `+t.key+`, pending, since)
+				select * from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[])
+				on conflict (rule_id, `+t.owner+`, `+t.key+`) do update set pending = excluded.pending, since = excluded.since`,
+				u.rules, u.owners, u.keys, u.pending, u.since); err != nil {
+				return fmt.Errorf("storage: save streaks: %w", err)
+			}
+		}
+	}
+	return nil
 }

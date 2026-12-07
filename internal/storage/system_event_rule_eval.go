@@ -813,9 +813,16 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	var prev rules.Streak
 	var pending string
 	var since time.Time
-	err := tx.QueryRow(ctx, `select pending, since from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
-		r.ID, sys.ID, identity).Scan(&pending, &since)
+	writes := streakWritesFrom(ctx)
+	buffered, inBuffer := writes.read(streakSystem, r.ID, sys.ID, identity)
+	var err error
+	if !inBuffer {
+		err = tx.QueryRow(ctx, `select pending, since from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
+			r.ID, sys.ID, identity).Scan(&pending, &since)
+	}
 	switch {
+	case inBuffer:
+		prev = buffered
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return fmt.Errorf("storage: read standard rule streak: %w", err)
@@ -832,7 +839,9 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 		action = rules.Hold
 	}
 	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
-	if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
+	if writes != nil && (next.Pending != prev.Pending || !next.Since.Equal(prev.Since)) {
+		writes.put(streakSystem, r.ID, sys.ID, identity, next)
+	} else if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
 		if next.Pending == rules.Hold {
 			if _, err := tx.Exec(ctx, `delete from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
 				r.ID, sys.ID, identity); err != nil {

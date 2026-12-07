@@ -140,3 +140,26 @@ func TestALandingOffIngestSaysSo(t *testing.T) {
 		t.Fatal("a landing off ingest did not say so")
 	}
 }
+
+// A held streak write reads back as written, a held delete as no streak, and
+// the last write of a streak is the one held.
+func TestHeldStreakWritesReadAsWritten(t *testing.T) {
+	t.Parallel()
+	var none *streakWrites
+	if _, ok := none.read(streakComponent, "r", "c", ""); ok {
+		t.Fatal("no buffer read a streak")
+	}
+	w := &streakWrites{}
+	at := time.Unix(100, 0)
+	w.put(streakComponent, "r", "c", "", rules.Streak{Pending: rules.Fire, Since: at})
+	if s, ok := w.read(streakComponent, "r", "c", ""); !ok || s.Pending != rules.Fire || !s.Since.Equal(at) {
+		t.Fatalf("a held write read %+v, %v", s, ok)
+	}
+	if _, ok := w.read(streakSystem, "r", "c", ""); ok {
+		t.Fatal("a component streak read as a system's")
+	}
+	w.put(streakComponent, "r", "c", "", rules.Streak{Pending: rules.Hold})
+	if s, ok := w.read(streakComponent, "r", "c", ""); !ok || s != (rules.Streak{}) || len(w.order) != 1 {
+		t.Fatalf("a held delete read %+v, %v with %d writes held; want none, once", s, ok, len(w.order))
+	}
+}
