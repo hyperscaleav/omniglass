@@ -79,7 +79,7 @@ func streamHash(cfg StreamConfig, secs int) string {
 
 func TestStreamIsDeterministicBySeed(t *testing.T) {
 	t.Parallel()
-	cfg := StreamConfig{Seed: 7, Cadence: 3, ChangeEvery: 5, FaultHold: 4}
+	cfg := StreamConfig{Seed: 7, Cadence: 3, ChangeEvery: 30, FaultHold: 6}
 	if a, b := streamHash(cfg, 500), streamHash(cfg, 500); a != b {
 		t.Fatalf("one seed gave two streams: %s, %s", a, b)
 	}
@@ -90,13 +90,14 @@ func TestStreamIsDeterministicBySeed(t *testing.T) {
 	}
 }
 
-// Each unit is sampled once per cadence, on its own phase; a fault holds for
-// FaultHold and recovers; a sample is Changed exactly when its level moved
-// since the series last carried one.
+// Each unit is sampled once per cadence, on its own phase, and changes only
+// then; a fault holds for FaultHold and recovers, and any change is held
+// FaultHold before the next; a sample is Changed exactly when its level
+// moved since the series last carried one.
 func TestStreamSamplesAtTheCadenceAndScriptsFaults(t *testing.T) {
 	t.Parallel()
 	units, n := testFleet()
-	cfg := StreamConfig{Seed: 3, Cadence: 3, ChangeEvery: 4, FaultHold: 6}
+	cfg := StreamConfig{Seed: 3, Cadence: 3, ChangeEvery: 6, FaultHold: 6}
 	s := NewStream(cfg, units, n)
 	prime := s.Prime()
 	if len(prime) != n {
@@ -111,8 +112,12 @@ func TestStreamSamplesAtTheCadenceAndScriptsFaults(t *testing.T) {
 	for _, p := range prime {
 		last[p.Series] = p.Level
 	}
-	faulted, recovered := 0, 0
-	faultAt := map[int]int{}
+	level := make([]int, len(units))
+	changedAt := make([]int, len(units))
+	for u := range changedAt {
+		changedAt[u] = -cfg.FaultHold
+	}
+	faulted, recovered, moved := 0, 0, 0
 	for sec := range 3000 {
 		for _, smp := range s.Step(sec) {
 			if smp.Unit%cfg.Cadence != sec%cfg.Cadence {
@@ -123,22 +128,49 @@ func TestStreamSamplesAtTheCadenceAndScriptsFaults(t *testing.T) {
 			}
 			last[smp.Series] = smp.Level
 		}
-		for u := range units[:2] {
-			switch lvl := s.Level(u); {
-			case lvl == 1 && faultAt[u] == 0:
-				faultAt[u] = -sec - 1
-				faulted++
-			case lvl == 0 && faultAt[u] < 0:
-				if held := sec - (-faultAt[u] - 1); held != cfg.FaultHold {
+		for u := range units {
+			lvl := s.Level(u)
+			if lvl == level[u] {
+				continue
+			}
+			if u%cfg.Cadence != sec%cfg.Cadence {
+				t.Fatalf("unit %d changed at second %d, off its phase", u, sec)
+			}
+			held := sec - changedAt[u]
+			switch {
+			case units[u].Kind == unitSystemCalc:
+				moved++
+				if held < cfg.FaultHold {
+					t.Fatalf("calc unit %d moved again after %d s, want at least %d", u, held, cfg.FaultHold)
+				}
+			case lvl == 0:
+				recovered++
+				if held != cfg.FaultHold {
 					t.Fatalf("unit %d held its fault %d s, want %d", u, held, cfg.FaultHold)
 				}
-				faultAt[u] = 0
-				recovered++
+			default:
+				faulted++
+				if held < cfg.FaultHold {
+					t.Fatalf("unit %d faulted %d s after recovering, want at least %d", u, held, cfg.FaultHold)
+				}
 			}
+			level[u], changedAt[u] = lvl, sec
 		}
 	}
-	if faulted == 0 || recovered == 0 {
-		t.Fatalf("3000 s faulted %d times and recovered %d, want both", faulted, recovered)
+	if faulted == 0 || recovered == 0 || moved == 0 {
+		t.Fatalf("3000 s faulted %d times, recovered %d, moved a calc unit %d; want each", faulted, recovered, moved)
+	}
+}
+
+// The hold outlasts the longest sustain, three of each tick and a margin,
+// on the cadence.
+func TestFaultHoldOutlastsSustainAndTicks(t *testing.T) {
+	t.Parallel()
+	if got := faultHold(15, 1, 5, 30); got != 60 {
+		t.Fatalf("the shipped rules' hold = %d s, want 60 (15 + 3 + 15 + 10, on 30 s)", got)
+	}
+	if got := faultHold(0.5, 1, 1, 3); got != 9 {
+		t.Fatalf("a short hold = %d s, want 9 (1 + 3 + 3 + 2, on 3 s)", got)
 	}
 }
 

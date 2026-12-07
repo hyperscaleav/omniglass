@@ -11,8 +11,12 @@ import (
 // Report is the whole run as the docs page reads it
 // (docs/src/generated/eval-bench.json).
 type Report struct {
-	GeneratedBy string      `json:"generated_by"`
-	Date        string      `json:"date"`
+	GeneratedBy string `json:"generated_by"`
+	Date        string `json:"date"`
+	// Measurement is true only for a run on the wall clock: a report from
+	// the simulated clock is a development look, and the docs page refuses
+	// to render it.
+	Measurement bool        `json:"measurement"`
 	Host        Host        `json:"host"`
 	Settings    Settings    `json:"settings"`
 	Fleet       FleetReport `json:"fleet"`
@@ -42,17 +46,23 @@ type Standby struct {
 
 // Settings are the knobs one run used.
 type Settings struct {
-	Systems     int          `json:"systems"`
-	SimSeconds  int          `json:"sim_seconds"`
-	Speed       float64      `json:"speed"`
-	BatchRows   int          `json:"batch_rows"`
-	CalcEvery   int          `json:"calc_tick_every_s"`
-	SweepEvery  int          `json:"sweep_every_s"`
-	Stream      StreamConfig `json:"stream"`
-	Replicas    int          `json:"replicas"`
-	Connection  string       `json:"connection"`
-	Candidates  []string     `json:"candidates"`
-	DrainLimitS int          `json:"drain_limit_s"`
+	Systems int `json:"systems"`
+	// Clock is wall or sim (ClockWall, ClockSim).
+	Clock string `json:"clock"`
+	// SimSeconds is how long the stream ran, in seconds of the run's clock.
+	SimSeconds int `json:"stream_seconds"`
+	// LongestSustainS is the longest sustain among the driven rules, which
+	// the stream's fault hold is derived from.
+	LongestSustainS float64      `json:"longest_sustain_s"`
+	Speed           float64      `json:"speed"`
+	BatchRows       int          `json:"batch_rows"`
+	CalcEvery       int          `json:"calc_tick_every_s"`
+	SweepEvery      int          `json:"sweep_every_s"`
+	Stream          StreamConfig `json:"stream"`
+	Replicas        int          `json:"replicas"`
+	Connection      string       `json:"connection"`
+	Candidates      []string     `json:"candidates"`
+	DrainLimitS     int          `json:"drain_limit_s"`
 }
 
 // FleetReport is the fleet the run seeded and what it drives.
@@ -67,20 +77,27 @@ type FleetReport struct {
 
 // Candidate is one evaluator's run.
 type Candidate struct {
-	Name         string  `json:"name"`
-	Replicas     int     `json:"replicas"`
-	WallSeconds  float64 `json:"wall_seconds"`
-	BehindMaxS   float64 `json:"behind_max_s"`
-	Samples      int64   `json:"samples"`
-	Batches      int     `json:"batches"`
-	Refused      int     `json:"refused_groups"`
-	SamplesPerS  float64 `json:"samples_per_s"`
-	EvalsPerS    float64 `json:"evaluations_per_s"`
-	Ingest       Latency `json:"ingest_latency"`
-	CalcTickLag  Latency `json:"calc_tick_lag"`
-	SweepLag     Latency `json:"sweep_lag"`
-	OverBudget   int     `json:"ticks_over_budget"`
-	CalcDepthMax int     `json:"calc_pending_depth_max"`
+	Name        string  `json:"name"`
+	Replicas    int     `json:"replicas"`
+	WallSeconds float64 `json:"wall_seconds"`
+	// DrainSeconds is the wall time the ticks ran on after the stream,
+	// waiting for the awaited outcomes.
+	DrainSeconds float64 `json:"drain_seconds"`
+	// BehindMaxS is the furthest the loop ran behind its clock's schedule;
+	// BehindPhases is the furthest behind each phase started, for each
+	// phase that started late.
+	BehindMaxS   float64            `json:"behind_max_s"`
+	BehindPhases map[string]float64 `json:"behind_phases_s,omitempty"`
+	Samples      int64              `json:"samples"`
+	Batches      int                `json:"batches"`
+	Refused      int                `json:"refused_groups"`
+	SamplesPerS  float64            `json:"samples_per_s"`
+	EvalsPerS    float64            `json:"evaluations_per_s"`
+	Ingest       Latency            `json:"ingest_latency"`
+	CalcTickLag  Latency            `json:"calc_tick_lag"`
+	SweepLag     Latency            `json:"sweep_lag"`
+	OverBudget   int                `json:"ticks_over_budget"`
+	CalcDepthMax int                `json:"calc_pending_depth_max"`
 	// Outcome is sample commit to rule outcome, per kind.
 	Outcome []KindOutcome `json:"outcome_latency"`
 	// Costs are per phase and rule kind: what one evaluation cost.

@@ -43,6 +43,9 @@ type Fleet struct {
 	// does not send), each with why.
 	Driven   map[storage.EvalKind][]string
 	Undriven []Omission
+	// LongestSustain is the longest fire or clear sustain, in seconds, of
+	// any driven event rule, a binding's override included.
+	LongestSustain float64
 }
 
 // Unit is one thing the script moves. Levels is how many values its series
@@ -121,6 +124,19 @@ func discover(ctx context.Context, conn *pgx.Conn) (*Fleet, error) {
 	}
 	sort.Slice(f.Undriven, func(i, j int) bool { return f.Undriven[i].What < f.Undriven[j].What })
 	f.Undriven = slices.CompactFunc(f.Undriven, func(a, b Omission) bool { return a.What == b.What })
+	if err := conn.QueryRow(ctx, `select coalesce(max(s), 0)::float8 from (
+			select greatest(extract(epoch from r.fire_sustain), extract(epoch from r.clear_sustain),
+				coalesce(extract(epoch from b.fire_sustain), 0), coalesce(extract(epoch from b.clear_sustain), 0)) as s
+			from component_event_rule r left join component_event_rule_binding b on b.rule_id = r.id
+			where r.name = any($1::text[])
+			union all
+			select greatest(extract(epoch from r.fire_sustain), extract(epoch from r.clear_sustain),
+				coalesce(extract(epoch from b.fire_sustain), 0), coalesce(extract(epoch from b.clear_sustain), 0))
+			from system_event_rule r left join system_event_rule_binding b on b.rule_id = r.id
+			where r.name = any($2::text[])) x`,
+		f.Driven[storage.EvalComponentEvent], f.Driven[storage.EvalSystemEvent]).Scan(&f.LongestSustain); err != nil {
+		return nil, fmt.Errorf("evalbench: read the driven rules' sustains: %w", err)
+	}
 	return f, nil
 }
 

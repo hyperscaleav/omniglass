@@ -23,23 +23,43 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// The server's cadences (internal/bus/server.go): the calc tick every
-// calcTickEvery, the settlement and rule sweep every settlementSweepEvery.
+// The server's cadences (internal/bus/server.go), in seconds: the calc tick
+// every calcTickEvery, the settlement and rule sweep every
+// settlementSweepEvery.
 const (
-	calcEvery  = 1
-	sweepEvery = 5
+	serverCalcEvery  = 1
+	serverSweepEvery = 5
+)
+
+// The clocks a run can read.
+const (
+	// ClockWall is the real clock at the real cadence: the database
+	// untouched, every figure a measurement. The default.
+	ClockWall = "wall"
+	// ClockSim is a simulated clock the run's database reads in place of
+	// its own (installClock), moved a second per loop step, for the
+	// package's own tests and a quick look in development. It changes what
+	// it measures (every now() is a table read), so its report is not a
+	// measurement.
+	ClockSim = "sim"
 )
 
 // Config is one run's knobs.
 type Config struct {
 	Systems int
-	// SimSeconds is how long the measured stream runs, in simulated seconds.
+	// Clock is ClockWall or ClockSim.
+	Clock string
+	// SimSeconds is how long the measured stream runs, in seconds of the
+	// run's clock.
 	SimSeconds int
-	// Speed is simulated seconds per wall second; 0 runs as fast as the
-	// database allows.
-	Speed     float64
-	BatchRows int
-	Stream    StreamConfig
+	// Speed is, on ClockSim, simulated seconds per wall second; 0 runs as
+	// fast as the database allows. ClockWall runs at 1.
+	Speed float64
+	// CalcEvery and SweepEvery are the evaluators' tick cadences in
+	// seconds, the server's by default.
+	CalcEvery, SweepEvery int
+	BatchRows             int
+	Stream                StreamConfig
 	// Candidates are storage.EvaluatorNames to run; empty runs them all.
 	Candidates []string
 	// PrimaryDSN names the server to run on (the VM run); empty starts a
@@ -50,13 +70,18 @@ type Config struct {
 	DrainLimit int
 	Now        time.Time
 	Log        io.Writer
+	// sustainCap, when set, caps every event rule's sustains (and its
+	// bindings') in the seeded fleet: the package's wall-clock test, which
+	// cannot wait out the shipped 15 s.
+	sustainCap time.Duration
 }
 
 // DefaultConfig is make eval-bench's: the 3,000-system goal at the 30 s
 // production cadence.
 func DefaultConfig() Config {
-	return Config{Systems: 3000, SimSeconds: 600, Speed: 0, BatchRows: 500, DrainLimit: 120,
-		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600, FaultHold: 120}}
+	return Config{Systems: 3000, Clock: ClockWall, SimSeconds: 600, BatchRows: 500, DrainLimit: 300,
+		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery,
+		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600}}
 }
 
 func (c Config) logf(format string, a ...any) {
@@ -68,8 +93,15 @@ func (c Config) logf(format string, a ...any) {
 // Run seeds (or finds) the fleet, then runs each candidate on a fresh copy
 // of it, and returns the report.
 func Run(ctx context.Context, cfg Config) (Report, error) {
-	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 {
-		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows and a cadence of at least 1, and a speed of 0 or more", cfg)
+	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 || cfg.CalcEvery < 1 || cfg.SweepEvery < 1 {
+		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, and a speed of 0 or more", cfg)
+	}
+	switch cfg.Clock {
+	case ClockWall:
+		cfg.Speed = 1
+	case ClockSim:
+	default:
+		return Report{}, fmt.Errorf("evalbench: clock %q: want %s or %s", cfg.Clock, ClockWall, ClockSim)
 	}
 	names := cfg.Candidates
 	if len(names) == 0 {
@@ -94,8 +126,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		GeneratedBy: "make eval-bench (internal/evalbench)",
 		Date:        cfg.Now.UTC().Format("2006-01-02"),
 		Host:        Host{Host: statebench.ReadHost()},
-		Settings: Settings{Systems: cfg.Systems, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
-			CalcEvery: calcEvery, SweepEvery: sweepEvery, Stream: cfg.Stream, Replicas: 1, Connection: conn, Candidates: names,
+		Measurement: cfg.Clock == ClockWall,
+		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
+			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: 1, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
@@ -127,13 +160,27 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, err
 	}
 	cfg.logf("fleet: ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
+	if cfg.sustainCap > 0 {
+		if err := capSustains(ctx, fleetDSN, cfg.sustainCap); err != nil {
+			return Report{}, err
+		}
+	}
 	fleet, err := discoverAt(ctx, fleetDSN)
 	if err != nil {
 		return Report{}, err
 	}
+	// The hold every fault and recovery needs, from the rules driven.
+	cfg.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, cfg.Stream.Cadence)
+	cfg.DrainLimit = max(cfg.DrainLimit, 2*cfg.Stream.FaultHold)
+	rep.Settings.Stream, rep.Settings.DrainLimitS = cfg.Stream, cfg.DrainLimit
+	rep.Settings.LongestSustainS = fleet.LongestSustain
+	if !rep.Measurement {
+		rep.NotMeasured = append([]Omission{{"Anything, on this report", "it ran on the simulated clock (-clock sim), which shadows the database's time functions and so changes what it measures; only a wall-clock report is a measurement, and the docs refuse to render this one"}}, rep.NotMeasured...)
+	}
 	rep.Fleet.Units, rep.Fleet.Series = len(fleet.Units), len(fleet.Series)
 	rep.Fleet.BoundOwners, rep.Fleet.Driven, rep.Fleet.Undriven = fleet.BoundOwners, fleet.Driven, fleet.Undriven
-	cfg.logf("fleet: %d units, %d series; bound owners %v", len(fleet.Units), len(fleet.Series), fleet.BoundOwners)
+	cfg.logf("fleet: %d units, %d series; bound owners %v; fault hold %d s (longest sustain %.0f s)",
+		len(fleet.Units), len(fleet.Series), fleet.BoundOwners, cfg.Stream.FaultHold, fleet.LongestSustain)
 
 	for i, name := range names {
 		runDB := "evalbench_run"
@@ -144,7 +191,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		if err != nil {
 			return Report{}, err
 		}
-		cfg.logf("candidate %s: running %d simulated seconds", name, cfg.SimSeconds)
+		cfg.logf("candidate %s: running %d s on the %s clock", name, cfg.SimSeconds, cfg.Clock)
 		c, rtt, err := runCandidate(ctx, cfg, fleet, runDSN, name)
 		if err != nil {
 			return Report{}, fmt.Errorf("evalbench: candidate %s: %w", name, err)
@@ -216,6 +263,23 @@ func ensureDatabase(ctx context.Context, admin *pgx.Conn, db, template string) e
 	}
 	if _, err := admin.Exec(ctx, `create database `+pgx.Identifier{db}.Sanitize()+` template `+pgx.Identifier{template}.Sanitize()); err != nil {
 		return fmt.Errorf("evalbench: copy %s: %w", template, err)
+	}
+	return nil
+}
+
+// capSustains caps every event rule's sustains, and its bindings', at cap:
+// a test's fleet only (Config.sustainCap).
+func capSustains(ctx context.Context, dsn string, cap time.Duration) error {
+	c, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = c.Close(ctx) }()
+	for _, t := range []string{"component_event_rule", "component_event_rule_binding", "system_event_rule", "system_event_rule_binding"} {
+		if _, err := c.Exec(ctx, `update `+t+` set fire_sustain = case when fire_sustain > $1 then $1 else fire_sustain end,
+			clear_sustain = case when clear_sustain > $1 then $1 else clear_sustain end`, cap); err != nil {
+			return fmt.Errorf("evalbench: cap the sustains of %s: %w", t, err)
+		}
 	}
 	return nil
 }

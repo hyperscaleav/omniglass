@@ -459,7 +459,9 @@ state-bench:
 # (storage.Evaluator) driven as the server drives today's: commit-to-outcome
 # latency, tick lag, throughput, ingest latency and cost per evaluation by rule
 # kind, and a digest of what the rules left that every candidate must match,
-# written to docs/src/generated/eval-bench.json. With no -primary-dsn it runs on
+# written to docs/src/generated/eval-bench.json. It runs on the wall clock at the
+# real cadence (a 600 s stream takes ten minutes per candidate); -clock sim is a
+# development look whose report is marked not a measurement. With no -primary-dsn it runs on
 # a throwaway Postgres 18 container; the VM run passes its primary and standby
 # (EVAL_BENCH_ARGS="-primary-dsn postgres://... -standby-dsn postgres://...").
 # Diagnostic, never a gate (ADR-0094), and not in make test.

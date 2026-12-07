@@ -11,16 +11,22 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// The bench's clock. The storage layer reads one clock, the database's
-// (now() in its statements, dbNow in Go), so the run's database reads a
-// simulated one: the time functions are shadowed, in a schema ahead of
-// pg_catalog on the database's search path, by functions reading one row
-// the loop moves a second at a time. Every judgment, streak and sustain
-// then runs on simulated time, whatever the pace, which is what makes two
-// runs of one seed land the same outcomes. The simulated clock never reads
+// The bench's schema in the run's database: the probe row the commit
+// round trip writes, and, on the simulated clock only, the clock.
+//
+// The simulated clock (ClockSim, for the package's own tests and a quick
+// look in development): the storage layer reads one clock, the database's
+// (now() in its statements, dbNow in Go), so on it the run's database reads
+// a simulated one: the time functions are shadowed, in this schema put ahead
+// of pg_catalog on the database's search path, by functions reading one row
+// the loop moves a second at a time, so every judgment, streak and sustain
+// runs on simulated time whatever the pace. The simulated clock never reads
 // behind the wall clock: column defaults resolved when their table was made
-// still read the real one, and a mark stamped by one must come due.
-const clockSchema = "og_evalbench_clock"
+// still read the real one, and a mark stamped by one must come due. It
+// changes what it measures (every now() a table read, a now() that can move
+// inside a transaction), which is why its report is not a measurement. The
+// wall clock (ClockWall, the default) touches nothing.
+const benchSchema = "og_evalbench"
 
 var clockFuncs = []struct{ name, volatility string }{
 	{"now", "stable"},
@@ -29,35 +35,38 @@ var clockFuncs = []struct{ name, volatility string }{
 	{"clock_timestamp", "volatile"},
 }
 
-// installClock shadows the run database's time functions with the bench's
-// clock, set to at. Connections opened afterwards read it.
-func installClock(ctx context.Context, dsn string, at time.Time) error {
+// installBench makes the bench's schema and probe row in the run database,
+// and on ClockSim shadows its time functions with the simulated clock, set
+// to at. Connections opened afterwards read it.
+func installBench(ctx context.Context, dsn, clock string, at time.Time) error {
 	c, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = c.Close(ctx) }()
-	cfg := c.Config()
 	stmts := []string{
-		`create schema if not exists ` + clockSchema,
-		`create table if not exists ` + clockSchema + `.sim (t timestamptz not null)`,
-		`delete from ` + clockSchema + `.sim`,
-		`create table if not exists ` + clockSchema + `.probe (n bigint not null)`,
-		`delete from ` + clockSchema + `.probe`,
-		`insert into ` + clockSchema + `.probe values (0)`,
+		`create schema if not exists ` + benchSchema,
+		`create table if not exists ` + benchSchema + `.probe (n bigint not null)`,
+		`delete from ` + benchSchema + `.probe`,
+		`insert into ` + benchSchema + `.probe values (0)`,
 	}
-	for _, f := range clockFuncs {
-		stmts = append(stmts, fmt.Sprintf(`create or replace function %[1]s.%[2]s() returns timestamptz
-			language sql %[3]s parallel safe as $$ select t from %[1]s.sim $$`, clockSchema, f.name, f.volatility))
+	if clock == ClockSim {
+		stmts = append(stmts, `create table if not exists `+benchSchema+`.sim (t timestamptz not null)`, `delete from `+benchSchema+`.sim`)
+		for _, f := range clockFuncs {
+			stmts = append(stmts, fmt.Sprintf(`create or replace function %[1]s.%[2]s() returns timestamptz
+			language sql %[3]s parallel safe as $$ select t from %[1]s.sim $$`, benchSchema, f.name, f.volatility))
+		}
+		stmts = append(stmts, `alter database `+pgx.Identifier{c.Config().Database}.Sanitize()+
+			` set search_path = `+benchSchema+`, pg_catalog, "$user", public`)
 	}
-	stmts = append(stmts, `alter database `+pgx.Identifier{cfg.Database}.Sanitize()+
-		` set search_path = `+clockSchema+`, pg_catalog, "$user", public`)
 	for _, s := range stmts {
 		if _, err := c.Exec(ctx, s); err != nil {
-			return fmt.Errorf("evalbench: install the clock: %w", err)
+			return fmt.Errorf("evalbench: install the bench schema: %w", err)
 		}
 	}
-	_, err = c.Exec(ctx, `insert into `+clockSchema+`.sim values ($1)`, at)
+	if clock == ClockSim {
+		_, err = c.Exec(ctx, `insert into `+benchSchema+`.sim values ($1)`, at)
+	}
 	return err
 }
 
@@ -76,6 +85,9 @@ type loop struct {
 	phaseCalls                [nPhases]int
 	phaseWall                 [nPhases]time.Duration
 	batch                     int
+	// due is when the current second was scheduled to start on the wall,
+	// zero when the loop is not paced.
+	due time.Time
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -83,7 +95,7 @@ type loop struct {
 // trip it read.
 func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name string) (Candidate, float64, error) {
 	start := time.Now().UTC().Truncate(time.Second).Add(time.Second)
-	if err := installClock(ctx, dsn, start); err != nil {
+	if err := installBench(ctx, dsn, cfg.Clock, start); err != nil {
 		return Candidate{}, 0, err
 	}
 	obs, err := pgx.Connect(ctx, dsn)
@@ -119,6 +131,9 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 
 	simStart := time.Now().UTC().Truncate(time.Second).Add(time.Second)
 	wallStart := time.Now()
+	if cfg.Clock == ClockWall {
+		wallStart = simStart
+	}
 	sec := 0
 	for ; sec < cfg.SimSeconds; sec++ {
 		if err := ctx.Err(); err != nil {
@@ -137,9 +152,15 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	wall := time.Since(wallStart)
 	// The ticks run on, with no new samples, until every awaited outcome
-	// has come or the drain's limit is reached.
+	// has come or the drain's limit is reached: at the real cadence on the
+	// wall clock, unpaced on the simulated one.
+	drainStart := time.Now()
+	drainPace := time.Time{}
+	if cfg.Clock == ClockWall {
+		drainPace = wallStart
+	}
 	for extra := 0; extra < cfg.DrainLimit && len(l.out.pending) > 0; extra++ {
-		now, err := l.tickClock(ctx, simStart, sec, time.Time{})
+		now, err := l.tickClock(ctx, simStart, sec, drainPace)
 		if err != nil {
 			return Candidate{}, 0, err
 		}
@@ -148,16 +169,20 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		}
 		sec++
 	}
+	l.c.DrainSeconds = round2(time.Since(drainStart).Seconds())
 	if err := l.finish(ctx, wall, stat); err != nil {
 		return Candidate{}, 0, err
 	}
 	return l.c, rtt, nil
 }
 
-// tickClock moves the clock to simulated second sec, never behind the
-// wall clock, and paces the loop to cfg.Speed from wallStart (zero: no
-// pacing).
+// tickClock starts second sec. It paces the loop from wallStart (zero: no
+// pacing): on the wall clock a second takes a second, on the simulated one
+// 1/Speed of one. On the wall clock it returns the real time; on the
+// simulated one it moves the database's clock to simStart plus sec, never
+// behind the wall.
 func (l *loop) tickClock(ctx context.Context, simStart time.Time, sec int, wallStart time.Time) (time.Time, error) {
+	l.due = time.Time{}
 	if l.cfg.Speed > 0 && !wallStart.IsZero() {
 		due := wallStart.Add(time.Duration(float64(sec) / l.cfg.Speed * float64(time.Second)))
 		if d := time.Until(due); d > 0 {
@@ -165,13 +190,17 @@ func (l *loop) tickClock(ctx context.Context, simStart time.Time, sec int, wallS
 		} else {
 			l.c.BehindMaxS = max(l.c.BehindMaxS, round2(-d.Seconds()))
 		}
+		l.due = due
+	}
+	if l.cfg.Clock == ClockWall {
+		return time.Now().UTC(), nil
 	}
 	now := simStart.Add(time.Duration(sec) * time.Second)
 	if wall := time.Now().UTC().Truncate(time.Millisecond); wall.After(now) {
 		l.c.BehindMaxS = max(l.c.BehindMaxS, round2(wall.Sub(now).Seconds()))
 		now = wall
 	}
-	_, err := l.obs.Exec(ctx, `update `+clockSchema+`.sim set t = $1`, now)
+	_, err := l.obs.Exec(ctx, `update `+benchSchema+`.sim set t = $1`, now)
 	return now, err
 }
 
@@ -179,8 +208,10 @@ func (l *loop) tickClock(ctx context.Context, simStart time.Time, sec int, wallS
 // until the calc queue is empty, measuring nothing.
 func (l *loop) prime(ctx context.Context, samples []Sample) error {
 	now := time.Now().UTC()
-	if _, err := l.obs.Exec(ctx, `update `+clockSchema+`.sim set t = $1`, now); err != nil {
-		return err
+	if l.cfg.Clock == ClockSim {
+		if _, err := l.obs.Exec(ctx, `update `+benchSchema+`.sim set t = $1`, now); err != nil {
+			return err
+		}
 	}
 	for _, b := range batches(samples, l.cfg.BatchRows) {
 		l.batch++
@@ -238,11 +269,11 @@ func (l *loop) land(ctx context.Context, name string, sec int, now time.Time, sa
 
 // ticks runs second sec's calc tick and, on its cadence, the sweep.
 func (l *loop) ticks(ctx context.Context, sec int, now time.Time) error {
-	budget := time.Duration(float64(time.Second) * calcEvery)
+	budget := time.Duration(l.cfg.CalcEvery) * time.Second
 	if l.cfg.Speed > 0 {
 		budget = time.Duration(float64(budget) / l.cfg.Speed)
 	}
-	if sec%calcEvery == 0 {
+	if sec%l.cfg.CalcEvery == 0 {
 		var d storage.CalcDrain
 		start := time.Now()
 		end, err := l.phase(ctx, PhaseCalc, func(ctx context.Context) error {
@@ -263,9 +294,13 @@ func (l *loop) ticks(ctx context.Context, sec int, now time.Time) error {
 			return err
 		}
 	}
-	if sec%sweepEvery == 0 {
+	if sec%l.cfg.SweepEvery == 0 {
 		start := time.Now()
-		end, err := l.phase(ctx, PhaseSweep, func(ctx context.Context) error { return l.ev.Sweep(ctx, now) })
+		at := now
+		if l.cfg.Clock == ClockWall {
+			at = time.Now().UTC() // the server sweeps at its clock's now
+		}
+		end, err := l.phase(ctx, PhaseSweep, func(ctx context.Context) error { return l.ev.Sweep(ctx, at) })
 		if err != nil {
 			return err
 		}
@@ -285,6 +320,17 @@ func (l *loop) phase(ctx context.Context, p Phase, fn func(context.Context) erro
 		return time.Time{}, err
 	}
 	start := time.Now()
+	// A phase that starts after its second is over has fallen behind the
+	// schedule.
+	if !l.due.IsZero() {
+		step := time.Duration(float64(time.Second) / l.cfg.Speed)
+		if late := start.Sub(l.due.Add(step)); late > 0 {
+			if l.c.BehindPhases == nil {
+				l.c.BehindPhases = map[string]float64{}
+			}
+			l.c.BehindPhases[p.String()] = max(l.c.BehindPhases[p.String()], round2(late.Seconds()))
+		}
+	}
 	if err := fn(l.led.on(ctx, p)); err != nil {
 		return time.Time{}, fmt.Errorf("%s: %w", p, err)
 	}
@@ -403,7 +449,7 @@ func commitRoundTrip(ctx context.Context, c *pgx.Conn) (float64, error) {
 	var trips []time.Duration
 	for range 50 {
 		t := time.Now()
-		if _, err := c.Exec(ctx, `update `+clockSchema+`.probe set n = n + 1`); err != nil {
+		if _, err := c.Exec(ctx, `update `+benchSchema+`.probe set n = n + 1`); err != nil {
 			return 0, err
 		}
 		trips = append(trips, time.Since(t))

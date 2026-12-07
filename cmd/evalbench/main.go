@@ -3,7 +3,9 @@
 // stream at the 30 s production cadence through the real ingest path, runs
 // each evaluation candidate over it, and writes each candidate's latency,
 // tick lag, throughput, ingest latency, cost per evaluation by rule kind and
-// correctness digest as JSON for the scaling page. With no -primary-dsn it
+// correctness digest as JSON for the scaling page. It runs on the wall
+// clock at the real cadence; -clock sim is a development look whose report
+// is not a measurement. With no -primary-dsn it
 // runs on a throwaway Postgres 18 container; the VM run names its primary
 // (and its synchronous standby) by DSN. A diagnostic, never a gate
 // (ADR-0094).
@@ -33,13 +35,13 @@ func run() error {
 	d := evalbench.DefaultConfig()
 	var (
 		systems    = flag.Int("systems", d.Systems, "corporate systems in the fleet")
-		duration   = flag.Duration("duration", time.Duration(d.SimSeconds)*time.Second, "simulated time the stream runs")
-		speed      = flag.Float64("speed", d.Speed, "simulated seconds per wall second (0: as fast as the database allows)")
+		clock      = flag.String("clock", d.Clock, "wall (a measurement, at the real cadence) or sim (a simulated clock the database reads; for development, its report is not a measurement)")
+		duration   = flag.Duration("duration", time.Duration(d.SimSeconds)*time.Second, "how long the stream runs, on the run's clock")
+		speed      = flag.Float64("speed", d.Speed, "on -clock sim, simulated seconds per wall second (0: as fast as the database allows)")
 		batch      = flag.Int("batch", d.BatchRows, "samples per ingest batch (a unit's samples are never split)")
 		seed       = flag.Uint64("seed", d.Stream.Seed, "the stream's seed; one seed is one input")
 		cadence    = flag.Duration("cadence", time.Duration(d.Stream.Cadence)*time.Second, "how often each series is sampled")
 		every      = flag.Duration("change-every", time.Duration(d.Stream.ChangeEvery)*time.Second, "a unit's mean time between scripted changes")
-		hold       = flag.Duration("fault-hold", time.Duration(d.Stream.FaultHold)*time.Second, "how long a scripted fault holds")
 		drain      = flag.Duration("drain", time.Duration(d.DrainLimit)*time.Second, "most simulated time to wait, after the stream, for awaited outcomes")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
@@ -47,9 +49,10 @@ func run() error {
 		out        = flag.String("out", "docs/src/generated/eval-bench.json", "the JSON report's path")
 	)
 	flag.Parse()
-	cfg := evalbench.Config{Systems: *systems, SimSeconds: int(duration.Seconds()), Speed: *speed, BatchRows: *batch,
-		Stream:     evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds()), FaultHold: int(hold.Seconds())},
-		PrimaryDSN: *primary, StandbyDSN: *standby, DrainLimit: int(drain.Seconds()), Now: time.Now(), Log: os.Stderr}
+	cfg := d
+	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
+	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds())}
+	cfg.PrimaryDSN, cfg.StandbyDSN, cfg.DrainLimit, cfg.Now, cfg.Log = *primary, *standby, int(drain.Seconds()), time.Now(), os.Stderr
 	if *candidates != "" {
 		for _, c := range strings.Split(*candidates, ",") {
 			cfg.Candidates = append(cfg.Candidates, strings.TrimSpace(c))
@@ -60,6 +63,9 @@ func run() error {
 	rep, err := evalbench.Run(ctx, cfg)
 	if err != nil {
 		return err
+	}
+	if !rep.Measurement {
+		fmt.Println("simulated clock: this report is not a measurement")
 	}
 	for _, c := range rep.Candidates {
 		fmt.Printf("%s: %.1f s wall, %d samples (%.0f/s), %.0f evaluations/s, ingest p50 %.2f ms p99 %.2f ms, digest %s\n",

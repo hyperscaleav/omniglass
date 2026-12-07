@@ -13,9 +13,10 @@ import (
 )
 
 // TestRunIsDeterministicEndToEnd runs candidate 1 over a tiny corporate fleet
-// twice, each on a Postgres container of its own, and reads the report back:
-// every rule kind has bound owners and outcomes, every kind's evaluations
-// carry a cost, and the two runs of one seed leave the same digest.
+// on the simulated clock twice, each on a Postgres container of its own, and
+// reads the report back: every rule kind has bound owners and outcomes,
+// every kind's evaluations carry a cost, the report says it is no
+// measurement, and the two runs of one seed leave the same digest.
 func TestRunIsDeterministicEndToEnd(t *testing.T) {
 	// Serial: two containers and a timed loop; the figures are not asserted,
 	// but a run beside other tests is slower to no end.
@@ -25,6 +26,7 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	cfg := DefaultConfig()
+	cfg.Clock = ClockSim
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 180, 60
 	cfg.Stream.ChangeEvery = 40
 	cfg.Now = time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
@@ -47,6 +49,9 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 	}
 	if rep.Date != "2026-12-07" || rep.Host.Postgres == "" || rep.Host.Cores < 1 || rep.Host.PostgresSettings["fsync"] != "on" || rep.Host.CommitRoundTripMs <= 0 {
 		t.Fatalf("report header: date %q, host %+v; want the date, the server and the commit round trip", rep.Date, rep.Host)
+	}
+	if rep.Measurement || rep.Settings.Clock != ClockSim || !strings.Contains(rep.NotMeasured[0].Why, "simulated clock") {
+		t.Fatalf("a simulated-clock report: measurement %v, clock %q, first omission %+v; want it marked no measurement", rep.Measurement, rep.Settings.Clock, rep.NotMeasured[0])
 	}
 	if rep.Fleet.Seed.Systems != 20 || rep.Fleet.Series == 0 {
 		t.Fatalf("fleet = %+v, want 20 systems and series to drive", rep.Fleet)
@@ -87,6 +92,55 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 	}
 	if got := second.Candidates[0].Digest; got.SHA256 != c.Digest.SHA256 {
 		t.Fatalf("two runs of seed %d: digests %s %v and %s %v", cfg.Stream.Seed, c.Digest.SHA256, c.Digest.Rows, got.SHA256, got.Rows)
+	}
+}
+
+// TestWallClockRunsMatch runs candidate 1 twice on the wall clock, at the
+// real cadence, over a tiny fleet whose rules' sustains are capped at a
+// second and with the sweep every second, so it ends in under a minute: the
+// fault hold derived from the rules makes every fault fire and every
+// recovery clear in both runs, so their digests match whatever the timing.
+func TestWallClockRunsMatch(t *testing.T) {
+	// Serial: a wall-clock run, paced to the second.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 20, 30
+	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[0], storage.EvaluatorNames()[0]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	start := time.Now()
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("two wall-clock runs in %s", time.Since(start).Round(time.Second))
+	if !rep.Measurement || rep.Settings.Clock != ClockWall || rep.Settings.Stream.FaultHold != 9 {
+		t.Fatalf("measurement %v, clock %q, fault hold %d s; want a wall-clock measurement holding 9 s",
+			rep.Measurement, rep.Settings.Clock, rep.Settings.Stream.FaultHold)
+	}
+	a, b := rep.Candidates[0], rep.Candidates[1]
+	for _, c := range rep.Candidates {
+		if c.WallSeconds < float64(cfg.SimSeconds)-1 {
+			t.Fatalf("a %d s stream took %.1f s on the wall clock", cfg.SimSeconds, c.WallSeconds)
+		}
+		fired := false
+		for _, o := range c.Outcome {
+			if o.Unresolved != 0 {
+				t.Errorf("%s: %d outcomes never came", o.Kind, o.Unresolved)
+			}
+			fired = fired || (o.Kind == storage.EvalSystemEvent && o.Latency.N > 0)
+		}
+		if !fired {
+			t.Errorf("no system event rule fired or cleared in %+v", c.Outcome)
+		}
+	}
+	if b.MatchesFirst == nil || !*b.MatchesFirst {
+		t.Fatalf("two wall-clock runs of seed %d: digests %s %v and %s %v", cfg.Stream.Seed, a.Digest.SHA256, a.Digest.Rows, b.Digest.SHA256, b.Digest.Rows)
 	}
 }
 
