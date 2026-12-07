@@ -18,6 +18,7 @@ const (
 	SectionSingle      = "single_replica"
 	SectionDrops       = "wake_drops"
 	SectionReplicas    = "two_replicas"
+	SectionCapacity    = "capacity"
 	SectionCorrectness = "correctness"
 )
 
@@ -26,12 +27,13 @@ var sectionTitles = map[string]string{
 	SectionSingle:      "One replica",
 	SectionDrops:       "Wake-ups dropped",
 	SectionReplicas:    "Two replicas",
+	SectionCapacity:    "Capacity",
 	SectionCorrectness: "Correctness",
 }
 
 // SectionOrder is the sections in the page's order.
 func SectionOrder() []string {
-	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCorrectness}
+	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCapacity, SectionCorrectness}
 }
 
 // Merged is the generated file.
@@ -72,7 +74,7 @@ type Section struct {
 	Measurement bool `json:"measurement"`
 	// DigestBaseline names the per-mark-serial digest the section's
 	// candidates are held to: the section's own, or another wall-clock
-	// section's when it ran none.
+	// section's when it ran none. Empty for the capacity section.
 	DigestBaseline string   `json:"digest_baseline"`
 	Runs           []Report `json:"runs"`
 }
@@ -189,6 +191,11 @@ func findBaseline(secs []Section, si int, wallOnly bool) (baselineRef, bool) {
 func holdBaselines(secs []Section) error {
 	for si := range secs {
 		sec := &secs[si]
+		if sec.ID == SectionCapacity {
+			// A capacity run holds no candidate run to digest: it steps a fleet
+			// size, and its correctness is the other sections'.
+			continue
+		}
 		version := sec.Runs[0].DigestVersion
 		for _, r := range sec.Runs[1:] {
 			if v := r.DigestVersion; v != version {

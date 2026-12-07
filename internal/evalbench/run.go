@@ -69,6 +69,14 @@ type Config struct {
 	DropWakes float64
 	BatchRows int
 	Stream    StreamConfig
+	// CapacitySteps, when set, runs the capacity mode: the fleet sizes to step
+	// through, ascending, each run on the wall clock until a size does not
+	// hold one tick (Systems is then the first step's).
+	CapacitySteps []int
+	// AbortLate is how far behind its schedule ingest may start before a
+	// capacity step's stream is cut short; zero takes defaultAbortLate in the
+	// capacity mode and never aborts otherwise.
+	AbortLate time.Duration
 	// Candidates are storage.EvaluatorNames to run; empty runs them all.
 	Candidates []string
 	// PrimaryDSN names the server to run on (the VM run); empty starts a
@@ -111,6 +119,15 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, a speed of 0 or more, and wakes dropped between 0 and 100 percent", cfg)
 	}
 	cfg.Replicas = max(1, cfg.Replicas)
+	if len(cfg.CapacitySteps) > 0 {
+		if cfg.Clock != ClockWall {
+			return Report{}, errors.New("evalbench: the capacity mode needs the wall clock")
+		}
+		if err := validSteps(cfg.CapacitySteps); err != nil {
+			return Report{}, err
+		}
+		cfg.Systems = cfg.CapacitySteps[0]
+	}
 	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
 		return Report{}, fmt.Errorf("evalbench: %d replicas need the wall clock", cfg.Replicas)
 	}
@@ -166,7 +183,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 	}
 
-	fleetDB := fmt.Sprintf("evalbench_fleet_%d", cfg.Systems)
+	if len(cfg.CapacitySteps) > 0 {
+		return runCapacity(ctx, cfg, rep, db, admin, names)
+	}
+	fleetDB := fleetDBFor(cfg.Systems)
 	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
 		return Report{}, err
 	}
@@ -198,6 +218,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	}
 	rep.Fleet.Units, rep.Fleet.Series = len(fleet.Units), len(fleet.Series)
 	rep.Fleet.BoundOwners, rep.Fleet.Driven, rep.Fleet.Undriven = fleet.BoundOwners, fleet.Driven, fleet.Undriven
+	rep.EntityRAM = storage.MeasureEntityRAM(entityCount(fleet))
 	cfg.logf("fleet: %d units, %d series; bound owners %v; fault hold %d s (longest sustain %.0f s)",
 		len(fleet.Units), len(fleet.Series), fleet.BoundOwners, cfg.Stream.FaultHold, fleet.LongestSustain)
 
@@ -225,6 +246,13 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		rep.Candidates = append(rep.Candidates, c)
 	}
 	return rep, nil
+}
+
+// entityCount is how many entries each structure is built with for the
+// entity-RAM figures: the fleet's own series, but never so few that a heap
+// reading is noise.
+func entityCount(f *Fleet) int {
+	return min(max(len(f.Series), 100_000), 3_000_000)
 }
 
 // The results of a candidate's digest check against the reference's.
@@ -300,6 +328,9 @@ func notMeasured() []Omission {
 		{"Set-based event writes beyond the streaks", "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"},
 		{"Outcomes the digest leaves out", "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"},
 		{"WAL per phase", "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"},
+		{"CPU and I/O per evaluation", "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"},
+		{"Cost by window class", "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"},
+		{"Entity RAM", "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},
 	}
 }

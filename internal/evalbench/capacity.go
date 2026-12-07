@@ -1,0 +1,320 @@
+package evalbench
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// The capacity mode (#3353): step the fleet size on the wall clock, run the
+// chosen candidates at each size until a size does not hold one tick, and report
+// the largest that held and what gave out at the next.
+
+// serverIngestEvery is the seconds between ingest's scheduled seconds.
+const serverIngestEvery = 1
+
+// defaultAbortLate is how far behind its schedule ingest may start before a
+// capacity step's stream is cut short: a step that far behind has failed
+// already and would only run on.
+const defaultAbortLate = 30 * time.Second
+
+// CapacityStep is one fleet size one candidate ran at.
+type CapacityStep struct {
+	Systems int `json:"systems"`
+	Units   int `json:"units"`
+	Series  int `json:"series"`
+	// Held is true when no phase's p99 lag passed its tick and the stream
+	// was not cut short.
+	Held bool `json:"held"`
+	// Verdict says "held", or which phase lagged and by how much.
+	Verdict        string  `json:"verdict"`
+	WallSeconds    float64 `json:"wall_seconds"`
+	CalcTickLag    Latency `json:"calc_tick_lag"`
+	SweepLag       Latency `json:"sweep_lag"`
+	IngestStartLag Latency `json:"ingest_start_lag"`
+	BehindMaxS     float64 `json:"behind_max_s"`
+	SamplesPerS    float64 `json:"samples_per_s"`
+	EvalsPerS      float64 `json:"evaluations_per_s"`
+	Unresolved     int     `json:"unresolved_outcomes"`
+	// DBMsPerS is each phase's database time per second of the run: how many
+	// connections' worth of Postgres each phase keeps busy.
+	DBMsPerS map[string]float64 `json:"db_ms_per_s"`
+	// EvaluatorMillicores and PostgresMillicores are the CPU of the evaluator
+	// and of the server over the run; the server's is nil when its processes
+	// are not visible to the bench.
+	EvaluatorMillicores float64  `json:"evaluator_millicores"`
+	PostgresMillicores  *float64 `json:"postgres_millicores,omitempty"`
+	Aborted             string   `json:"aborted,omitempty"`
+}
+
+// Bottleneck is the first size that did not hold, and what gave out.
+type Bottleneck struct {
+	Systems int `json:"systems"`
+	// Phase is the phase furthest past its tick: calc_tick, sweep or ingest.
+	Phase string `json:"phase"`
+	// LagRatio is the phase's p99 lag over its tick.
+	LagRatio float64 `json:"lag_ratio"`
+	Reason   string  `json:"reason"`
+	// PhaseDBMsPerS is the database time per second of the phase that
+	// lagged, and TotalDBMsPerS every phase's together.
+	PhaseDBMsPerS       float64            `json:"phase_db_ms_per_s"`
+	TotalDBMsPerS       float64            `json:"total_db_ms_per_s"`
+	DBMsPerS            map[string]float64 `json:"db_ms_per_s"`
+	EvaluatorMillicores float64            `json:"evaluator_millicores"`
+	PostgresMillicores  *float64           `json:"postgres_millicores,omitempty"`
+}
+
+// CapacityResult is one candidate's steps on one replica count.
+type CapacityResult struct {
+	Candidate string         `json:"candidate"`
+	Replicas  int            `json:"replicas"`
+	Steps     []CapacityStep `json:"steps"`
+	// LargestHeld is the largest step that held, 0 when the first did not.
+	LargestHeld int `json:"largest_held_systems"`
+	// Next is the step after the largest held that did not hold, nil when
+	// every step held (the ceiling is above the steps given).
+	Next *Bottleneck `json:"bottleneck,omitempty"`
+}
+
+// phaseLag is one phase's p99 lag against its tick.
+type phaseLag struct {
+	phase  string
+	p99    time.Duration
+	budget time.Duration
+}
+
+func (p phaseLag) ratio() float64 { return float64(p.p99) / float64(p.budget) }
+
+// stepHeld is the stop rule: a step holds when no phase's p99 lag passes its
+// tick (a calc tick or a sweep taking longer than its cadence, ingest starting
+// a second later than its schedule) and the stream was not cut short. When it
+// does not, the phase furthest past its tick (first among equals, in the order
+// given) is the one that lagged first.
+func stepHeld(lags []phaseLag, aborted string) (held bool, worst phaseLag) {
+	for _, l := range lags {
+		if l.budget > 0 && l.ratio() > 1 && (worst.budget == 0 || l.ratio() > worst.ratio()) {
+			worst = l
+		}
+	}
+	return worst.budget == 0 && aborted == "", worst
+}
+
+// lagsOf are c's phases' p99 lags against their ticks.
+func lagsOf(c Candidate, cfg Config) []phaseLag {
+	ms := func(v float64) time.Duration { return time.Duration(v * float64(time.Millisecond)) }
+	return []phaseLag{
+		{PhaseCalc.String(), ms(c.CalcTickLag.P99Ms), time.Duration(cfg.CalcEvery) * time.Second},
+		{PhaseSweep.String(), ms(c.SweepLag.P99Ms), time.Duration(cfg.SweepEvery) * time.Second},
+		{PhaseIngest.String(), ms(c.IngestStartLag.P99Ms), serverIngestEvery * time.Second},
+	}
+}
+
+// stepOf is c, a candidate's run at systems systems, as a capacity step.
+func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
+	held, worst := stepHeld(lagsOf(c, cfg), c.Aborted)
+	st := CapacityStep{Systems: systems, Units: len(fleet.Units), Series: len(fleet.Series), Held: held, Verdict: "held",
+		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: c.SweepLag, IngestStartLag: c.IngestStartLag,
+		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{}}
+	for _, o := range c.Outcome {
+		st.Unresolved += o.Unresolved
+	}
+	secs := c.WallSeconds + c.DrainSeconds
+	for _, p := range c.Phases {
+		if secs > 0 {
+			st.DBMsPerS[p.Phase] = round2(p.DBMs / secs)
+		}
+	}
+	if r := c.Resources; r != nil {
+		st.EvaluatorMillicores, st.PostgresMillicores = r.EvaluatorMillicores(), r.PostgresMillicores()
+	}
+	if !held {
+		switch {
+		case worst.budget > 0:
+			st.Verdict = fmt.Sprintf("%s p99 lag %.0f ms against its %s tick", worst.phase, float64(worst.p99)/float64(time.Millisecond), worst.budget)
+		default:
+			st.Verdict = c.Aborted
+		}
+	}
+	return st
+}
+
+// bottleneckOf is what gave out at a step that did not hold. A stream cut
+// short names ingest, which is the phase that fell behind.
+func bottleneckOf(st CapacityStep, cfg Config, c Candidate) *Bottleneck {
+	_, worst := stepHeld(lagsOf(c, cfg), c.Aborted)
+	phase, ratio := worst.phase, 0.0
+	if worst.budget > 0 {
+		ratio = round2(worst.ratio())
+	} else {
+		phase = PhaseIngest.String()
+	}
+	var total float64
+	for _, v := range st.DBMsPerS {
+		total += v
+	}
+	return &Bottleneck{Systems: st.Systems, Phase: phase, LagRatio: ratio, Reason: st.Verdict,
+		PhaseDBMsPerS: st.DBMsPerS[phase], TotalDBMsPerS: round2(total), DBMsPerS: st.DBMsPerS,
+		EvaluatorMillicores: st.EvaluatorMillicores, PostgresMillicores: st.PostgresMillicores}
+}
+
+// finishCapacity sets a result's largest held size and its bottleneck from
+// its steps and the candidate runs they came from (byStep, by size).
+func finishCapacity(res *CapacityResult, cfg Config, runs map[int]Candidate) {
+	for _, st := range res.Steps {
+		if st.Held {
+			res.LargestHeld = max(res.LargestHeld, st.Systems)
+			continue
+		}
+		if res.Next == nil {
+			res.Next = bottleneckOf(st, cfg, runs[st.Systems])
+		}
+	}
+}
+
+// validSteps refuses steps that are not strictly increasing positive sizes.
+func validSteps(steps []int) error {
+	if len(steps) == 0 {
+		return fmt.Errorf("capacity: no steps")
+	}
+	for i, s := range steps {
+		if s < 1 || (i > 0 && s <= steps[i-1]) {
+			return fmt.Errorf("capacity: steps %v: want strictly increasing fleet sizes", steps)
+		}
+	}
+	return nil
+}
+
+// fleetDBFor is the database holding the fleet of size systems.
+func fleetDBFor(systems int) string { return fmt.Sprintf("evalbench_fleet_%d", systems) }
+
+// runCapacity steps through cfg.CapacitySteps. Each size's fleet is the
+// previous size's fleet copied and grown by the difference (prepare), never
+// reseeded from zero, and a size already seeded by an earlier run is reused.
+// Every candidate that held the size before runs the next; a candidate that
+// did not hold a size stops there.
+func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admin *pgx.Conn, names []string) (Report, error) {
+	steps := cfg.CapacitySteps
+	if err := validSteps(steps); err != nil {
+		return Report{}, err
+	}
+	if cfg.AbortLate <= 0 {
+		cfg.AbortLate = defaultAbortLate
+	}
+	rep.Settings.CapacitySteps = steps
+	results := make([]*CapacityResult, len(names))
+	runs := make([]map[int]Candidate, len(names))
+	active := make([]bool, len(names))
+	for i, n := range names {
+		results[i] = &CapacityResult{Candidate: n, Replicas: cfg.Replicas}
+		runs[i] = map[int]Candidate{}
+		active[i] = true
+	}
+	prev := ""
+	for _, size := range steps {
+		if !slices.Contains(active, true) {
+			break
+		}
+		fleetDB := fleetDBFor(size)
+		have, err := databaseSystems(ctx, admin, db, fleetDB)
+		if err != nil {
+			return Report{}, err
+		}
+		if have == 0 {
+			if prev != "" {
+				err = ensureDatabase(ctx, admin, fleetDB, prev)
+			} else {
+				err = ensureDatabase(ctx, admin, fleetDB, "")
+			}
+			if err != nil {
+				return Report{}, err
+			}
+		}
+		fleetDSN, err := withDatabase(db.dsn, fleetDB)
+		if err != nil {
+			return Report{}, err
+		}
+		cfg.logf("capacity: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
+		if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size); err != nil {
+			return Report{}, err
+		}
+		if rep.Fleet.Seed.Systems != size {
+			return Report{}, fmt.Errorf("evalbench: %s holds %d systems, not %d: drop it so the step grows from the one before", fleetDB, rep.Fleet.Seed.Systems, size)
+		}
+		cfg.logf("capacity: fleet ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
+		prev = fleetDB
+		fleet, err := discoverAt(ctx, fleetDSN)
+		if err != nil {
+			return Report{}, err
+		}
+		stepCfg := cfg
+		stepCfg.Systems = size
+		stepCfg.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, cfg.Stream.Cadence)
+		stepCfg.DrainLimit = max(cfg.DrainLimit, 2*stepCfg.Stream.FaultHold)
+		rep.Settings.Systems, rep.Settings.Stream, rep.Settings.DrainLimitS = size, stepCfg.Stream, stepCfg.DrainLimit
+		rep.Settings.LongestSustainS = fleet.LongestSustain
+		rep.Fleet.Units, rep.Fleet.Series = len(fleet.Units), len(fleet.Series)
+		rep.Fleet.BoundOwners, rep.Fleet.Driven, rep.Fleet.Undriven = fleet.BoundOwners, fleet.Driven, fleet.Undriven
+		for i, name := range names {
+			if !active[i] {
+				continue
+			}
+			runDB := "evalbench_run"
+			if err := ensureDatabase(ctx, admin, runDB, fleetDB); err != nil {
+				return Report{}, err
+			}
+			runDSN, err := withDatabase(db.dsn, runDB)
+			if err != nil {
+				return Report{}, err
+			}
+			cfg.logf("capacity: candidate %s on %d replica(s) at %d systems for %d s", name, cfg.Replicas, size, stepCfg.SimSeconds)
+			c, rtt, err := runCandidate(ctx, stepCfg, fleet, runDSN, name)
+			if err != nil {
+				return Report{}, fmt.Errorf("evalbench: candidate %s at %d systems: %w", name, size, err)
+			}
+			if rep.Host.CommitRoundTripMs == 0 {
+				rep.Host.CommitRoundTripMs = rtt
+			}
+			st := stepOf(size, fleet, c, stepCfg)
+			cfg.logf("capacity: %s at %d systems: %s", name, size, st.Verdict)
+			results[i].Steps = append(results[i].Steps, st)
+			runs[i][size] = c
+			active[i] = st.Held
+		}
+	}
+	for i, r := range results {
+		finishCapacity(r, cfg, runs[i])
+		rep.Capacity = append(rep.Capacity, *r)
+	}
+	return rep, nil
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "nothing"
+	}
+	return s
+}
+
+// databaseSystems is how many systems the database named holds, 0 when it
+// does not exist or holds none.
+func databaseSystems(ctx context.Context, admin *pgx.Conn, db *database, name string) (int, error) {
+	var have bool
+	if err := admin.QueryRow(ctx, `select exists (select 1 from pg_database where datname = $1)`, name).Scan(&have); err != nil {
+		return 0, err
+	}
+	if !have {
+		return 0, nil
+	}
+	dsn, err := withDatabase(db.dsn, name)
+	if err != nil {
+		return 0, err
+	}
+	n, err := countSystems(ctx, dsn)
+	if err != nil {
+		return 0, nil // seeded but never migrated: not a fleet
+	}
+	return n, nil
+}

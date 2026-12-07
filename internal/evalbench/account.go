@@ -71,6 +71,53 @@ func (b *bucket) add(o *bucket) {
 // account per phase.
 type ledger struct {
 	b [nPhases][nKinds]bucket
+	// classes is each rule's window class by rule id (Fleet.RuleClasses), and
+	// cls the evaluations and wall time of each kind in each class.
+	classes map[string]string
+	cls     [nKinds][nClasses]classBucket
+}
+
+// classBucket is one kind's evaluations in one window class.
+type classBucket struct{ evaluations, nanos atomic.Int64 }
+
+// classTotals reads l's class buckets into t, added to what t holds.
+func (l *ledger) addClassTotals(t *[nKinds][nClasses]classTotals) {
+	for k := range nKinds {
+		for c := range nClasses {
+			t[k][c].evaluations += l.cls[k][c].evaluations.Load()
+			t[k][c].nanos += l.cls[k][c].nanos.Load()
+		}
+	}
+}
+
+// bookClasses shares one evaluation unit's wall time among its rules by
+// evaluations, each booked to its rule's window class; a unit that named no
+// rule is booked to the unclassified class whole.
+func (l *ledger) bookClasses(c storage.EvalCost) {
+	ki := kindIndex(c.Kind)
+	if ki == 0 || c.Evaluations == 0 {
+		return
+	}
+	total := 0
+	for _, n := range c.Rules {
+		total += n
+	}
+	if total == 0 {
+		b := &l.cls[ki][classIndex(WindowUnclassified)]
+		b.evaluations.Add(int64(c.Evaluations))
+		b.nanos.Add(int64(c.Took))
+		return
+	}
+	for id, n := range c.Rules {
+		b := &l.cls[ki][classIndex(l.classes[id])]
+		b.evaluations.Add(int64(n))
+		b.nanos.Add(int64(c.Took) * int64(n) / int64(max(total, c.Evaluations)))
+	}
+	if rest := c.Evaluations - total; rest > 0 {
+		b := &l.cls[ki][classIndex(WindowUnclassified)]
+		b.evaluations.Add(int64(rest))
+		b.nanos.Add(int64(c.Took) * int64(rest) / int64(c.Evaluations))
+	}
 }
 
 // on puts phase and its account on ctx.
@@ -119,6 +166,7 @@ func (a phaseAccount) Evaluated(c storage.EvalCost) {
 	b.transitions.Add(int64(c.Transitions))
 	b.skips.Add(int64(c.Skips))
 	b.evalNanos.Add(int64(c.Took))
+	a.l.bookClasses(c)
 }
 
 // Overhead is what the accounting itself costs, measured in process: one

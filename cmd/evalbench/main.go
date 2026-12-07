@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -43,6 +44,8 @@ func run() error {
 		replicas   = flag.Int("replicas", 1, "evaluators holding disjoint evaluation keys by a static hash (2 needs the wall clock)")
 		dropWakes  = flag.Float64("drop-wakes", 0, "percent of the production candidate's wake-ups lost on purpose, to measure its fallback to the durable marks")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
+		steps      = flag.String("capacity-steps", "", "capacity mode: comma-separated fleet sizes, ascending (3000,6000,12000): each is run on the wall clock until a size does not hold one tick; reports the largest that held and the bottleneck at the next (needs -clock wall)")
+		abortLate  = flag.Duration("capacity-abort-late", 0, "capacity mode: cut a step's stream short when ingest starts this far behind its schedule (default 30s)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
 		standby    = flag.String("standby-dsn", "", "the primary's standby, to read its round trip")
 		out        = flag.String("out", "bin/eval-bench-run.json", "the JSON report's path (evalbench merge puts runs into the page's file)")
@@ -53,6 +56,16 @@ func run() error {
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds())}
 	cfg.PrimaryDSN, cfg.StandbyDSN, cfg.DrainLimit, cfg.Now, cfg.Log = *primary, *standby, int(drain.Seconds()), time.Now(), os.Stderr
+	if *steps != "" {
+		for _, f := range strings.Split(*steps, ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(f))
+			if err != nil {
+				return fmt.Errorf("-capacity-steps %q: %w", *steps, err)
+			}
+			cfg.CapacitySteps = append(cfg.CapacitySteps, n)
+		}
+	}
+	cfg.AbortLate = *abortLate
 	if *candidates != "" {
 		for _, c := range strings.Split(*candidates, ",") {
 			cfg.Candidates = append(cfg.Candidates, strings.TrimSpace(c))
@@ -67,9 +80,22 @@ func run() error {
 	if !rep.Measurement {
 		fmt.Println("simulated clock: this report is not a measurement")
 	}
+	for _, r := range rep.Capacity {
+		fmt.Printf("%s on %d replica(s): largest fleet that held one tick: %d systems\n", r.Candidate, r.Replicas, r.LargestHeld)
+		for _, st := range r.Steps {
+			fmt.Printf("  %6d systems: %s; calc p99 %.0f ms, sweep p99 %.0f ms, ingest start p99 %.0f ms, %.0f evaluations/s, evaluator %.0f millicores\n",
+				st.Systems, st.Verdict, st.CalcTickLag.P99Ms, st.SweepLag.P99Ms, st.IngestStartLag.P99Ms, st.EvalsPerS, st.EvaluatorMillicores)
+		}
+		if b := r.Next; b != nil {
+			fmt.Printf("  bottleneck at %d systems: %s (%.2f of its tick), %.0f of %.0f database ms/s\n", b.Systems, b.Phase, b.LagRatio, b.PhaseDBMsPerS, b.TotalDBMsPerS)
+		}
+	}
 	for _, c := range rep.Candidates {
 		fmt.Printf("%s: %.1f s wall, %d samples (%.0f/s), %.0f evaluations/s, ingest p50 %.2f ms p99 %.2f ms, digest %s\n",
 			c.Name, c.WallSeconds, c.Samples, c.SamplesPerS, c.EvalsPerS, c.Ingest.P50Ms, c.Ingest.P99Ms, c.Digest.SHA256[:12])
+		if r := c.Resources; r != nil {
+			fmt.Printf("  %s\n", r)
+		}
 		if o := c.Own; o != nil {
 			if m := o.EvalKeyMap; m != nil {
 				fmt.Printf("  eval-key map: %d entries, %.0f B each, built in %.1f ms; %d misses, %d invalidations\n",
@@ -91,6 +117,12 @@ func run() error {
 			fmt.Printf("  cost %-10s %-16s %7d evals  %6.2f ms wall  %6.2f ms db  %6.1f stmts  %8.0f WAL B  per evaluation\n",
 				k.Phase, k.Kind, k.Evaluations, k.WallMsPerEval, k.DBMsPerEval, k.StmtsPerEval, k.WALPerEval)
 		}
+		for _, w := range c.WindowCosts {
+			fmt.Printf("  window %-16s %-6s %7d evals  %6.2f ms wall  %6.4f cpu ms  per evaluation\n", w.Kind, w.WindowClass, w.Evaluations, w.WallMsPerEval, w.CPUPerEval)
+		}
+	}
+	for _, e := range rep.EntityRAM {
+		fmt.Printf("entity RAM %-26s %6.0f B each over %d entries\n", e.Entity, e.BytesPerEntry, e.Entries)
 	}
 	return evalbench.WriteJSON(*out, rep)
 }
@@ -100,8 +132,8 @@ func run() error {
 //
 //	evalbench merge [-out path] [-host-kind what] [-standby-on where] section=report.json[,report.json...] ...
 //
-// The sections are single_replica, wake_drops, two_replicas and
-// correctness; every run must come from one host class.
+// The sections are single_replica, wake_drops, two_replicas, capacity (runs
+// of -capacity-steps) and correctness; every run must come from one host class.
 func merge(args []string) error {
 	fs := flag.NewFlagSet("merge", flag.ContinueOnError)
 	out := fs.String("out", "docs/src/generated/eval-bench.json", "the merged report's path")

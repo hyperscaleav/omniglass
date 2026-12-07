@@ -54,6 +54,11 @@ type loop struct {
 	// report's are counted from.
 	primed       []storage.EvaluatorStats
 	calcDepthMax int
+	// ingestLate is how late each second's ingest started; aborted says why
+	// the stream was cut short (Config.AbortLate).
+	ingestLate []time.Duration
+	aborted    string
+	res        *meter
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -69,7 +74,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	defer func() { _ = obs.Close(ctx) }()
-	reps, closeReps, err := openReplicas(ctx, cfg, dsn, name)
+	reps, closeReps, err := openReplicas(ctx, cfg, dsn, name, fleet.RuleClasses)
 	if err != nil {
 		return Candidate{}, 0, err
 	}
@@ -108,6 +113,8 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	if err != nil {
 		return Candidate{}, 0, err
 	}
+	l.res = newMeter(ctx, obs)
+	l.res.begin(ctx)
 	var wall, drain time.Duration
 	if cfg.Clock == ClockWall {
 		wall, drain, err = l.runConcurrent(ctx, dsn, stream)
@@ -123,6 +130,10 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	l.c.WALBytes = w1 - w0
 	l.c.DrainSeconds = round2(drain.Seconds())
+	l.c.Resources = l.res.end(ctx)
+	if l.c.Resources != nil {
+		cfg.logf("candidate %s: %s", name, l.c.Resources)
+	}
 	if err := l.finish(ctx, wall, stat); err != nil {
 		return Candidate{}, 0, err
 	}
@@ -222,7 +233,14 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 					return
 				}
 			}
-			l.late(PhaseIngest, time.Since(due))
+			late := time.Since(due)
+			l.late(PhaseIngest, late)
+			if cfg := l.cfg; cfg.AbortLate > 0 && late > cfg.AbortLate {
+				l.mu.Lock()
+				l.aborted = fmt.Sprintf("ingest started %.0f s behind its schedule at second %d, past the abort limit of %s", late.Seconds(), sec, cfg.AbortLate)
+				l.mu.Unlock()
+				return
+			}
 			now := time.Now().UTC()
 			for _, b := range batches(stream.Step(sec), l.cfg.BatchRows) {
 				jobs[next%n] <- job{sec, now, b}
@@ -236,6 +254,9 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	// has come or the drain's limit is reached.
 	drainStart := time.Now()
 	limit := time.Duration(l.cfg.DrainLimit) * time.Second
+	if l.aborted != "" {
+		limit = 0
+	}
 	for ctx.Err() == nil && l.out.len() > 0 && time.Since(drainStart) < limit {
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -322,6 +343,9 @@ func (l *loop) late(p Phase, d time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.behind[p] = max(l.behind[p], d)
+	if p == PhaseIngest {
+		l.ingestLate = append(l.ingestLate, max(d, 0))
+	}
 }
 
 // prime lands every series once and runs the ticks until the calc queue is
@@ -507,14 +531,33 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		}
 		stmts, total = append(stmts, n), total+n
 	}
-	c.Costs = costs(&all, c.WALBytes)
+	c.IngestStartLag = Summarize(l.ingestLate)
+	c.Aborted = l.aborted
+	runT := runTotals{WAL: c.WALBytes}
+	if r := c.Resources; r != nil {
+		runT.CPUMs, runT.PGCPUMs, runT.IOBytes = r.EvaluatorCPUMs, r.PostgresCPUMs, r.IOBytes()
+	}
+	c.Costs = costsOf(&all, runT)
+	var classes [nKinds][nClasses]classTotals
+	for _, rp := range l.reps {
+		rp.led.addClassTotals(&classes)
+	}
+	c.WindowCosts = windowCosts(c.Costs, classes)
 	if len(l.reps) > 1 {
 		for i, rp := range l.reps {
-			wal := int64(0)
-			if total > 0 {
-				wal = c.WALBytes * stmts[i] / total
+			// A replica's share of the run's WAL, CPU and I/O is its share of
+			// the statements.
+			share := func(v float64) float64 { return apportion(v, float64(stmts[i]), float64(total)) }
+			rt := runTotals{WAL: int64(share(float64(c.WALBytes))), CPUMs: share(runT.CPUMs)}
+			if runT.PGCPUMs != nil {
+				v := share(*runT.PGCPUMs)
+				rt.PGCPUMs = &v
 			}
-			rf := ReplicaFigures{Replica: i, HeldKeys: rp.held, Costs: costs(&rp.led.b, wal)}
+			if runT.IOBytes != nil {
+				v := share(*runT.IOBytes)
+				rt.IOBytes = &v
+			}
+			rf := ReplicaFigures{Replica: i, HeldKeys: rp.held, Costs: costsOf(&rp.led.b, rt)}
 			for p := range nPhases {
 				pc := PhaseCost{Phase: p.String(), Calls: l.repCalls[i][p], WallMs: millis(l.repWall[i][p])}
 				for k := range nKinds {
@@ -572,23 +615,35 @@ const (
 	RoleLanding = "landing"
 )
 
-// costs are the cost rows of a ledger: one per phase and kind evaluated,
-// one claim-overhead row per kind a tick phase claims for, and the landing.
-// The WAL is the run's, measured over the whole run (the phases overlap, so
-// a per-phase LSN delta would count another phase's writes) and put on each
-// row by its share of the run's statements.
+// costs are the cost rows of a ledger with the run's WAL alone (a test's).
 func costs(b *[nPhases][nKinds]bucket, wal int64) []KindCost {
+	return costsOf(b, runTotals{WAL: wal})
+}
+
+// costsOf are the cost rows of a ledger: one per phase and kind evaluated,
+// one claim-overhead row per kind a tick phase claims for, and the landing.
+// The WAL, CPU and I/O are the run's, measured over the whole run (the phases
+// overlap, so a per-phase reading would count another phase's work) and put
+// on each row by its share of the run's statements (apportion).
+func costsOf(b *[nPhases][nKinds]bucket, t runTotals) []KindCost {
 	var all int64
 	for p := range nPhases {
 		for k := range nKinds {
 			all += b[p][k].statements.Load()
 		}
 	}
-	walOf := func(stmts float64) float64 {
-		if all == 0 {
-			return 0
+	// book puts the run's totals on kc by its statements stmts.
+	book := func(kc *KindCost, stmts float64) {
+		kc.WALBytes = round2(apportion(float64(t.WAL), stmts, float64(all)))
+		kc.CPUMs = round4(apportion(t.CPUMs, stmts, float64(all)))
+		if t.PGCPUMs != nil {
+			v := round4(apportion(*t.PGCPUMs, stmts, float64(all)))
+			kc.PGCPUMs = &v
 		}
-		return round2(float64(wal) * stmts / float64(all))
+		if t.IOBytes != nil {
+			v := round2(apportion(*t.IOBytes, stmts, float64(all)))
+			kc.IOBytes = &v
+		}
 	}
 	var out []KindCost
 	for p := range nPhases {
@@ -602,7 +657,7 @@ func costs(b *[nPhases][nKinds]bucket, wal int64) []KindCost {
 			kc := KindCost{Phase: p.String(), Kind: storage.EvalKinds()[k-1], Role: RoleEvaluation, Calls: bk.calls.Load(),
 				Evaluations: bk.evaluations.Load(), Transitions: bk.transitions.Load(), Skips: bk.skips.Load(), Statements: bk.statements.Load(),
 				DBMs: millis(time.Duration(bk.dbNanos.Load())), WallMs: millis(time.Duration(bk.evalNanos.Load()))}
-			kc.WALBytes = walOf(float64(kc.Statements))
+			book(&kc, float64(kc.Statements))
 			kc.perEvaluation()
 			evals[kc.Kind] = kc.Evaluations
 			phaseEvals += kc.Evaluations
@@ -615,7 +670,8 @@ func costs(b *[nPhases][nKinds]bucket, wal int64) []KindCost {
 		}
 		db := millis(time.Duration(own.dbNanos.Load()))
 		if p == PhaseIngest {
-			kc := KindCost{Phase: p.String(), Role: RoleLanding, Statements: stmts, DBMs: db, WALBytes: walOf(float64(stmts))}
+			kc := KindCost{Phase: p.String(), Role: RoleLanding, Statements: stmts, DBMs: db}
+			book(&kc, float64(stmts))
 			out = append(out, kc)
 			continue
 		}
@@ -627,7 +683,7 @@ func costs(b *[nPhases][nKinds]bucket, wal int64) []KindCost {
 			}
 			kc := KindCost{Phase: p.String(), Kind: k, Role: RoleClaimOverhead, Evaluations: evals[k],
 				Statements: int64(float64(stmts)*share + 0.5), DBMs: round2(db * share)}
-			kc.WALBytes = walOf(float64(stmts) * share)
+			book(&kc, float64(stmts)*share)
 			kc.perEvaluation()
 			out = append(out, kc)
 		}
@@ -641,6 +697,9 @@ func (k *KindCost) perEvaluation() {
 	k.DBMsPerEval = per(k.DBMs, k.Evaluations)
 	k.StmtsPerEval = per(float64(k.Statements), k.Evaluations)
 	k.WALPerEval = per(k.WALBytes, k.Evaluations)
+	k.CPUMsPerEval = per4(k.CPUMs, k.Evaluations)
+	k.PGCPUMsPerEval = perPtr4(k.PGCPUMs, k.Evaluations)
+	k.IOPerEval = perPtr(k.IOBytes, k.Evaluations)
 }
 
 // replica is one evaluator of a run: its gateway (its own pool), its
@@ -656,7 +715,7 @@ type replica struct {
 // every evaluation key, or cfg.Replicas holding disjoint keys by a static hash
 // of each key (storage.HashEvalKey), each on a pool of its own. The placement
 // leader that would hand keys out (#3269) is not built.
-func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica, func(), error) {
+func openReplicas(ctx context.Context, cfg Config, dsn, name string, classes map[string]string) ([]replica, func(), error) {
 	n := max(1, cfg.Replicas)
 	var keys []storage.EvalKey
 	if n > 1 {
@@ -680,7 +739,7 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica,
 		}
 	}
 	for i := range n {
-		led := &ledger{}
+		led := &ledger{classes: classes}
 		opts := []storage.Option{secretOption(), storage.WithQueryTracer(led)}
 		held := 0
 		if n > 1 {

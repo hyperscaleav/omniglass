@@ -91,6 +91,7 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 	if c.Digest.SHA256 == "" || c.Digest.Rows["alarms"] == 0 || c.Digest.Rows["system_calc"] == 0 {
 		t.Fatalf("digest = %+v, want alarms and calc outputs hashed", c.Digest)
 	}
+	checkNewFigures(t, rep, c)
 
 	second, err := Run(ctx, cfg)
 	if err != nil {
@@ -440,5 +441,175 @@ func TestProbeAndPlatformRulesFireAndClear(t *testing.T) {
 		if fired == 0 || cleared == 0 {
 			t.Errorf("%s: %d fire and %d clear events; want it fired and cleared", rule, fired, cleared)
 		}
+	}
+}
+
+// checkNewFigures holds a run's report to every figure #3353 added: the run's CPU
+// and I/O and their share on each cost row, the cost by window class, and the
+// entity RAM.
+func checkNewFigures(t *testing.T, rep Report, c Candidate) {
+	t.Helper()
+	r := c.Resources
+	if r == nil || r.Seconds <= 0 || r.EvaluatorCPUMs <= 0 || r.EvaluatorMillicores() <= 0 {
+		t.Fatalf("resources = %+v, want the evaluator's CPU over the run", r)
+	}
+	// The server ran in a container: its processes are not this host's, so the
+	// report says nothing of its CPU rather than reading a stranger's.
+	if r.PostgresCPUMs != nil {
+		t.Errorf("a containerised server's CPU read as %v ms", *r.PostgresCPUMs)
+	}
+	if r.IOReadBytes == nil || r.IOWriteBytes == nil || *r.IOReadBytes < 0 || *r.IOWriteBytes < 0 {
+		t.Errorf("I/O = %v read, %v written; want pg_stat_io's, which Postgres 18 has", r.IOReadBytes, r.IOWriteBytes)
+	}
+	var cpu, io float64
+	var perEval bool
+	for _, k := range c.Costs {
+		cpu += k.CPUMs
+		if k.IOBytes != nil {
+			io += *k.IOBytes
+		} else {
+			t.Errorf("a cost row with no I/O: %+v", k)
+		}
+		if k.Role == RoleEvaluation && k.Evaluations > 0 && k.CPUMsPerEval > 0 && k.IOPerEval != nil {
+			perEval = true
+		}
+	}
+	if !perEval || cpu < r.EvaluatorCPUMs*0.99 || cpu > r.EvaluatorCPUMs*1.01 {
+		t.Errorf("rows carry %.2f CPU ms of the run's %.2f (per evaluation shown: %v)", cpu, r.EvaluatorCPUMs, perEval)
+	}
+	if want := *r.IOReadBytes + *r.IOWriteBytes; io < want*0.99-1 || io > want*1.01+1 {
+		t.Errorf("rows carry %.0f I/O bytes of the run's %.0f", io, want)
+	}
+	if len(c.WindowCosts) == 0 {
+		t.Fatalf("no cost by window class in %+v", c.Costs)
+	}
+	classes := map[string]bool{}
+	var evals int64
+	for _, w := range c.WindowCosts {
+		classes[w.WindowClass] = true
+		evals += w.Evaluations
+		if w.Evaluations == 0 || w.CPUPerEval < 0 || w.IOPerEval == nil {
+			t.Errorf("window cost row %+v", w)
+		}
+	}
+	if !classes[WindowNone] || (!classes[WindowShort] && !classes[WindowLong]) {
+		t.Errorf("classes %v, want evaluations of rules with no window and of rules with one", classes)
+	}
+	var costed int64
+	for _, k := range c.Costs {
+		if k.Role == RoleEvaluation {
+			costed += k.Evaluations
+		}
+	}
+	if evals != costed {
+		t.Errorf("window classes hold %d evaluations, the cost rows %d", evals, costed)
+	}
+	if len(rep.EntityRAM) != 4 {
+		t.Fatalf("entity RAM = %+v, want the four structures", rep.EntityRAM)
+	}
+	for _, e := range rep.EntityRAM {
+		if e.Entries < 100_000 || e.BytesPerEntry < 16 || e.BytesPerEntry > 2000 {
+			t.Errorf("entity %s: %.0f B over %d entries", e.Entity, e.BytesPerEntry, e.Entries)
+		}
+	}
+}
+
+// TestCapacityStepsGrowTheFleet runs the production candidate at two fleet
+// sizes on the wall clock: the second size's fleet is the first's copied and
+// grown by the difference, not reseeded; each step reports its lag p99s, its
+// database time by phase and its CPU, and the result its largest size held.
+func TestCapacityStepsGrowTheFleet(t *testing.T) {
+	// Serial: a container and two wall-clock runs.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	db, err := startContainer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.stop()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.PrimaryDSN = 20, 15, 20, db.dsn
+	cfg.CapacitySteps = []int{20, 40}
+	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Measurement || len(rep.Capacity) != 1 || len(rep.Candidates) != 0 {
+		t.Fatalf("report: measurement %v, %d capacity results, %d candidates; want one result and no candidate runs", rep.Measurement, len(rep.Capacity), len(rep.Candidates))
+	}
+	res := rep.Capacity[0]
+	if res.Candidate != "production" || res.Replicas != 1 || len(res.Steps) != 2 {
+		t.Fatalf("result %+v, want production on one replica with two steps", res)
+	}
+	var comps [2]int
+	for i, size := range cfg.CapacitySteps {
+		st := res.Steps[i]
+		if st.Systems != size || st.Units == 0 || st.Series == 0 || st.CalcTickLag.N == 0 || st.SweepLag.N == 0 || st.IngestStartLag.N == 0 ||
+			st.DBMsPerS["calc_tick"] <= 0 || st.EvaluatorMillicores <= 0 || st.EvalsPerS <= 0 || st.Verdict == "" {
+			t.Errorf("step %d: %+v, want every figure", i, st)
+		}
+		// The verdict is the rule over the step's own figures.
+		held, _ := stepHeld([]phaseLag{{"calc_tick", ms(st.CalcTickLag.P99Ms), time.Second}, {"sweep", ms(st.SweepLag.P99Ms), time.Second},
+			{"ingest", ms(st.IngestStartLag.P99Ms), time.Second}}, st.Aborted)
+		if held != st.Held {
+			t.Errorf("step %d held %v, but its p99s say %v", i, st.Held, held)
+		}
+		conn, err := pgx.Connect(ctx, strings.Replace(db.dsn, "/evalbench?", "/"+fleetDBFor(size)+"?", 1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var systems, dup int
+		if err := conn.QueryRow(ctx, `select (select count(*) from system), (select count(*) from (select name from component group by name having count(*) > 1) d),
+			(select count(*) from component)`).Scan(&systems, &dup, &comps[i]); err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.Close(ctx)
+		if systems != size || dup != 0 {
+			t.Errorf("the %d-system fleet holds %d systems and %d duplicate component names", size, systems, dup)
+		}
+	}
+	if comps[1] <= comps[0] {
+		t.Errorf("components %d then %d: the second fleet did not grow", comps[0], comps[1])
+	}
+	if res.Steps[0].Held && res.Steps[1].Held && (res.LargestHeld != 40 || res.Next != nil) {
+		t.Errorf("both steps held but the result says largest %d, bottleneck %+v", res.LargestHeld, res.Next)
+	}
+}
+
+// TestCapacityStopsAtTheFirstStepThatLags holds a sweep back on purpose (the
+// reference, whose sweep takes two seconds against a one second tick): the
+// first step does not hold, nothing held, the bottleneck is the sweep at that
+// size, and the run does not go on to the next size.
+func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
+	// Serial: a container and a wall-clock run.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 12, 10
+	cfg.CapacitySteps = []int{20, 40}
+	cfg.SweepEvery, cfg.sustainCap, cfg.slowSweep = 1, time.Second, 2500*time.Millisecond
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = storage.EvaluatorNames()[:1]
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := rep.Capacity[0]
+	if len(res.Steps) != 1 || res.Steps[0].Held || res.LargestHeld != 0 {
+		t.Fatalf("result %+v, want one step that did not hold and nothing held", res)
+	}
+	if b := res.Next; b == nil || b.Systems != 20 || b.Phase != "sweep" || b.LagRatio <= 1 || b.PhaseDBMsPerS < 0 {
+		t.Fatalf("bottleneck %+v, want the sweep at 20 systems past its tick", res.Next)
 	}
 }
