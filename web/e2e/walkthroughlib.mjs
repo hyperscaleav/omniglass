@@ -25,6 +25,16 @@
 //     - press: Escape
 //     - wait: { text: Hits, timeout: 10000 }        # a visible result: text, a
 //       caption: ...                                # selector, or a role and name
+//     - cli: { run: omniglass system list, shows: hq-mr65-1 }
+//       caption: ...                                # a command in a terminal panel
+//
+// A cli step (#3360) runs its command with the lab's server and owner token
+// (OMNIGLASS_SERVER, OMNIGLASS_TOKEN) and the repo's bin/ on PATH, types it into
+// a terminal panel over the page, and shows what it printed (at most `lines`
+// lines, default 12). It proves itself: the command must exit `exits` (default
+// 0; a refusal a story shows exits non-zero) and print `shows`, so a story can
+// end on one. It is how a story shows the CLI and the
+// console in one video.
 //
 // A script may not end on an action (click, hover, type, select, press): its last step
 // is a wait for the result the action should produce, or nothing proves it.
@@ -82,7 +92,7 @@
 import { load } from 'js-yaml';
 import { PREVIEW } from './walkthroughcore.mjs';
 
-/** @typedef {'goto' | 'click' | 'hover' | 'type' | 'select' | 'press' | 'wait'} Kind */
+/** @typedef {'goto' | 'click' | 'hover' | 'type' | 'select' | 'press' | 'wait' | 'cli'} Kind */
 /**
  * A selector string, an accessible role and name, or (wait only) text or a
  * selector. `exact` applies to a name or text match only.
@@ -102,6 +112,10 @@ import { PREVIEW } from './walkthroughcore.mjs';
  * @property {string} [value]
  * @property {number} [timeout]
  * @property {('Alt' | 'Shift' | 'Control' | 'Meta')[]} [modifiers]
+ * @property {string} [run]
+ * @property {string} [shows]
+ * @property {number} [lines]
+ * @property {number} [exits]
  */
 /** @typedef {{ method: 'POST' | 'PUT', path: string, body: Record<string, unknown> } | { method: 'UNTIL', path: string, contains: string, timeout: number } | { method: 'PAUSE', seconds: number }} SetupItem */
 /** @typedef {{ path: string, target: Target, timeout: number }} Ready */
@@ -115,15 +129,48 @@ import { PREVIEW } from './walkthroughcore.mjs';
  */
 
 /** @type {Kind[]} */
-export const KINDS = ['goto', 'click', 'hover', 'type', 'select', 'press', 'wait'];
+export const KINDS = ['goto', 'click', 'hover', 'type', 'select', 'press', 'wait', 'cli'];
+// The most output lines a cli step shows.
+export const MAX_CLI_LINES = 24;
 // The kinds that do something; a script may not end on one.
 /** @type {string[]} */
 const ACTIONS = ['click', 'hover', 'type', 'select', 'press'];
 /** @type {string[]} */
 const KIND_NAMES = KINDS;
 
+// Reading time (#3360): how long a step's caption stays on screen at the least,
+// so a person can read it before the next one replaces it. A beat to find the
+// caption, then about 15 characters a second (a relaxed reading pace), never
+// under READ_MIN_MS; a cli step adds time to read what the command printed, at
+// a skim, capped so a long listing does not eat the budget. A step's `hold`
+// adds to this.
+export const READ_MIN_MS = 2_500;
+const READ_BASE_MS = 1_200;
+const READ_MS_PER_CHAR = 67;
+const READ_OUTPUT_MS_PER_CHAR = 25;
+export const READ_OUTPUT_MAX_MS = 8_000;
+
+/** @param {string} caption @param {string} [output] @returns {number} */
+export function readMs(caption, output = '') {
+  const text = Math.max(READ_MIN_MS, READ_BASE_MS + READ_MS_PER_CHAR * String(caption).trim().length);
+  const out = output ? Math.min(READ_OUTPUT_MAX_MS, READ_OUTPUT_MS_PER_CHAR * String(output).trim().length) : 0;
+  return Math.round(text + out);
+}
+
+// How long the title card holds (#3360): long enough to read its title and
+// description once, at a quicker pace than a caption (it is read at the start,
+// with nothing else moving), never under TITLE_HOLD_MS.
+const TITLE_MS_PER_CHAR = 45;
+/** @param {string} text @returns {number} */
+export function titleMs(text) {
+  return Math.round(Math.max(TITLE_HOLD_MS, 600 + TITLE_MS_PER_CHAR * String(text).trim().length));
+}
+
 // The budget the architect ruled (#884): under 60 seconds and 10 MB of mp4.
 export const MAX_SECONDS = 60;
+// A PR's story (#3360) holds each caption for its reading time, so it gets
+// more room: the architect ruled 90 seconds (OG_WALKTHROUGH_KIND=story).
+export const STORY_MAX_SECONDS = 90;
 export const MAX_BYTES = 10_000_000;
 // The animated preview's ceiling (#937): it is what a PR comment and a docs page
 // load inline, so it is held well under the mp4's.
@@ -319,6 +366,26 @@ function validateStep(raw, n) {
       problems.push(...targetProblems(target, where, true), ...countCopyProblems(target, where));
       step.target = /** @type {Target} */ (target);
       step.timeout = timeout ?? DEFAULT_WAIT_MS;
+      break;
+    }
+    case 'cli': {
+      if (!isObj(v)) {
+        problems.push(`${where} must be { run, shows, lines?, exits? }`);
+        break;
+      }
+      for (const k of Object.keys(v)) if (!['run', 'shows', 'lines', 'exits'].includes(k)) problems.push(`${where} has unknown key "${k}"`);
+      if (!isStr(v.run)) problems.push(`${where} needs run: the command it types`);
+      if (!isStr(v.shows)) problems.push(`${where} needs shows: text its output must carry, the result it proves`);
+      if (v.lines !== undefined && !(Number.isInteger(v.lines) && v.lines >= 1 && v.lines <= MAX_CLI_LINES)) {
+        problems.push(`${where}: lines must be a whole number, 1 to ${MAX_CLI_LINES}`);
+      }
+      step.run = v.run;
+      step.shows = v.shows;
+      if (v.exits !== undefined && !(Number.isInteger(v.exits) && v.exits >= 0 && v.exits <= 255)) {
+        problems.push(`${where}: exits must be the exit code it expects, 0 to 255`);
+      }
+      step.lines = v.lines ?? 12;
+      step.exits = v.exits ?? 0;
       break;
     }
   }
@@ -673,7 +740,8 @@ export function readyFailure(id, ready, reason) {
 /** @param {number} b */
 const size = (b) => (b >= 10_000 ? `${(b / 1e6).toFixed(2)} MB` : `${b} bytes`);
 
-// The limits the budget gate applies: the ruled ones, which the environment
+// The limits the budget gate applies: the ruled ones (a story's longer
+// duration when OG_WALKTHROUGH_KIND is story), which the environment
 // (OG_WALKTHROUGH_MAX_SECONDS / OG_WALKTHROUGH_MAX_BYTES /
 // OG_WALKTHROUGH_MAX_PREVIEW_BYTES, for the recorder's own test) may lower but
 // never raise. A value that is not a positive number is ignored.
@@ -688,7 +756,7 @@ export function budgetLimits(env) {
     return Number.isFinite(n) && n > 0 ? Math.min(n, max) : max;
   };
   return {
-    maxSeconds: lower(env.OG_WALKTHROUGH_MAX_SECONDS, MAX_SECONDS),
+    maxSeconds: lower(env.OG_WALKTHROUGH_MAX_SECONDS, env.OG_WALKTHROUGH_KIND === 'story' ? STORY_MAX_SECONDS : MAX_SECONDS),
     maxBytes: lower(env.OG_WALKTHROUGH_MAX_BYTES, MAX_BYTES),
     maxPreviewBytes: lower(env.OG_WALKTHROUGH_MAX_PREVIEW_BYTES, MAX_PREVIEW_BYTES),
   };

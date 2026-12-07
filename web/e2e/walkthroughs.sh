@@ -10,9 +10,9 @@
 #                                 that failed are listed in out/failed.txt, and
 #                                 out/stack-up marks that the lab came up, and
 #                                 out/infra that it did not because the registry
-#                                 refused an image pull for its rate limit (the
-#                                 run:demo workflow reads all three, #925, #1132,
-#                                 #2020)
+#                                 refused an image pull for its rate limit
+#                                 (#2020); WALK_DIR records from another
+#                                 directory under web/ (a PR's story, #3360)
 #   walkthroughs.sh selftest      the recorder's own test: a broken step fails naming the
 #                                 step and its wait, keeping its stills; an over-budget
 #                                 walkthrough (or preview) fails naming which limit,
@@ -46,7 +46,10 @@ fi
 # manifest and no multi-platform index, so this is amd64 only (an arm64 host
 # needs amd64 emulation registered with Docker).
 FFMPEG_IMG=jrottenberg/ffmpeg:7.1-alpine@sha256:8ec1ee1f6a0fcd37c97725827b6b7832795c9596e3439b8da56d7700d61ae778
-DIR=web/e2e/walkthroughs
+# WALK_DIR records scripts from another directory under web/ (a PR's story,
+# web/e2e/stories, #3360) with the same recorder, lab and budget.
+DIR=${WALK_DIR:-web/e2e/walkthroughs}
+[[ $DIR == web/* && $DIR != *..* ]] || { echo "walkthroughs: WALK_DIR must be a directory under web/" >&2; exit 2; }
 OUT=$DIR/out
 
 # The animated preview (#937): what plays inline on the PR comment and a docs
@@ -172,7 +175,9 @@ budget_one() {
   lab_run -v "$ROOT:/w" -w /w/web --user "$(id -u):$(id -g)" -e HOME=/tmp "$@" \
     "$LAB_PWIMG" node e2e/walkthrough.mjs budget "${out#web/}/$id.mp4" "$seconds" "$ymax"
 }
+# WALK_KIND=story (story.sh) records under a story's budget (#3360).
 WT_ENV=()
+[ "${WALK_KIND:-}" != story ] || WT_ENV=(-e OG_WALKTHROUGH_KIND=story)
 
 # Reset before the lab comes up, so a lab that never comes up leaves no
 # previous run's list behind.

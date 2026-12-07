@@ -91,12 +91,11 @@ A fork that can wait goes to the ship-review's "Decisions I need from you" line 
 1. When the queue is empty, run `/ship-slice` over the **whole integration diff** against
    `main`: fresh full `make test` with output pasted, `make gen` drift, the em-dash
    scan, docs-with-everything across every slice, screenshots for any operator
-   surface, and the demo: tag every slice's demo in the rollup PR body's Demo section
-   (`demo: <id> <id> ...`), then apply `run:demo`, which records each tagged demo (and any the
-   integration diff adds or changes) in parallel into one comment and writes their clips into
-   the body. Fix reds on the integration branch.
-2. Open **one PR** from the integration branch to `main`, titled `<type>: <definition>`,
-   body = the ship-review, `closes #<definition>`.
+   surface, and the story: one video for the whole rollup, recorded locally
+   (`make story ID=<id>`) and published into the PR body once the PR opens
+   (`make story-publish PR=<n> ID=<id>`). Fix reds on the integration branch.
+2. Open **one PR** from the integration branch to `main`, titled `<type>: <what someone can now do>` in plain words,
+   body in the `/ship-slice` house shape (plain summary, story, Needs you, Risk, ship-review folded), `closes #<definition>`.
 3. After the PR opens: review-response fixes within the approved scope may be pushed
    without fresh approval; anything beyond goes back through Define. The loop ends when
    the architect merges or closes the PR.

@@ -66,6 +66,8 @@ coverage.txt
 /web/test-results/
 # walkthrough recordings (make walkthroughs)
 /web/e2e/walkthroughs/out/
+# a PR's story script and its recording (make story, #3360): evidence on the PR's ref, not the tree
+/web/e2e/stories/
 # marketing captures (make marketing-shots)
 /web/e2e/marketing/out/
 /web/e2e/marketing/compose/node_modules/

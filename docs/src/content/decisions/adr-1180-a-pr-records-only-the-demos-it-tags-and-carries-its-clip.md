@@ -1,7 +1,7 @@
 ---
 title: "A PR records only the demos it tags, carries its clip in its body, and main re-records every demo nightly"
 date: 2026-10-25
-status: "Accepted"
+status: "Superseded by [ADR-3360](/developer/architecture/decisions/adr-3360/)"
 summary: "The run:demo label records exactly the demos the PR body tags (`demo: <id>`, or `demo: none (<reason>)`), plus any tape or walkthrough the PR adds or changes; nothing fans out from the console, a recorder or the stack. A lint fails a PR with no tag or one naming a demo its tree lacks. Each demo records on a runner of its own. The publish job writes each demo's clip into the PR body between markers, replacing only that block, and keeps the comment as the full record. A nightly run on main re-records every demo, keeps its recordings as artifacts, and opens or updates one issue on failure. Amends ADR-1132"
 refs: [1180, 1132, 939]
 ---

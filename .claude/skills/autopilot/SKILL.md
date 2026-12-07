@@ -144,12 +144,11 @@ Two disciplines matter more unattended than attended:
 - **Operator surfaces take the visual gate.** Any change under `web/src` runs
   `/assess-ui`: the state matrix captured against the real console, graded, iterated to
   clean, and the evidence committed for the PR.
-- **Every slice demos its feature.** The architect reviews an unattended PR by watching it
-  work, so the slice ships its demo (`/ship-slice` gate 10): a tape under `scripts/demo/` for
-  CLI or API behavior, a walkthrough for a console flow, proven with `make demo ID=<id>`, tagged
-  in the PR body's Demo section (`demo: <id>`), then recorded on the PR by the `run:demo` label,
-  which writes the clip into the body. A slice with nothing to demo tags `demo: none (<reason>)`
-  (a test-only or docs-only slice).
+- **Every slice tells its story.** The architect reviews an unattended PR by watching it
+  work, so the slice ships a story video (`/ship-slice` gate 10): `web/e2e/stories/<id>.yaml`,
+  recorded locally with `make story ID=<id>` and written into the PR body with
+  `make story-publish PR=<n> ID=<id>` once the PR is open. A slice with nothing to show writes
+  `story: none (<reason>)` (a test-only or docs-only slice).
 - **The synthetic user's lenses are available to you too.** For an operator-surface or
   CLI slice, `make probe` and one `lens-ux`, `lens-performance` or `lens-ai-friendliness`
   agent (`.claude/agents/`) over the changed surfaces is a cheap second opinion before
@@ -169,11 +168,12 @@ the PR. Fix reds; re-run.
 
 Then:
 
-1. Push the branch and open the PR: title `<type>: <slice>` with a lowercase subject
-   (the pr-title lint refuses a capital), body = the ship-review, the `closes #NNN`
-   reference, and the autopilot marker line last. The Demo section carries the tag on a line
-   of its own (`demo: <id>`, or `demo: none (<reason>)`). Apply `run:demo` unless the tag is
-   `none`; the run writes the clip into the body under the tag, so leave its marked block alone.
+1. Push the branch and open the PR: title `<type>: <what someone can now do, or what is fixed>` in plain words with a lowercase
+   subject (the pr-title lint refuses a capital), body in the house shape of
+   `/ship-slice` (a short plain summary, the story clip or `story: none (<reason>)`, Needs you,
+   Risk, the `closes #NNN` reference, the ship-review folded under details), and the autopilot
+   marker line last. Run `make story-publish PR=<n> ID=<id>` after the PR opens; it writes the
+   clip into the body, so leave its marked block alone.
    Then move the issue to In Review, as `/ship-slice` does:
    `scripts/board.sh set <n> "In Review"`.
 2. Subscribe to the PR's activity (`subscribe_pr_activity`) and answer what arrives: CI

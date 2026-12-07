@@ -121,9 +121,14 @@ jobs:
           decision=$(printf '%s' "$facts" | "$trust" fix)
           echo "decision: $decision"
           if [ "$(printf '%s' "$pr" | jq -r .state)" != OPEN ]; then decision="skip: the PR is not open"; fi
-          tier=$(printf '%s' "$pr" | jq -r '[.closingIssuesReferences[].labels[]?.name | select(startswith("tier:"))][0] // "tier:mid"' 2>/dev/null || echo tier:mid)
+          # The closing issues' labels come from GraphQL: gh pr view's
+          # closingIssuesReferences carries no labels (#3360).
+          labels=$(gh api graphql -F owner="${REPO%%/*}" -F name="${REPO#*/}" -F n="$NUMBER" \
+              -f query='query($owner: String!, $name: String!, $n: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $n) { closingIssuesReferences(first: 20) { nodes { labels(first: 50) { nodes { name } } } } } } }' \
+              --jq '[.data.repository.pullRequest.closingIssuesReferences.nodes[].labels.nodes[].name]' 2>/dev/null || echo '[]')
+          tier=$(printf '%s' "$labels" | jq -r '[.[] | select(startswith("tier:"))][0] // "tier:mid"' 2>/dev/null || echo tier:mid)
           # An area:ci ticket may change the agents' own config; no other agent PR may.
-          config_ok=$(printf '%s' "$pr" | jq -r '[.closingIssuesReferences[].labels[]?.name] | any(. == "area:ci")' 2>/dev/null || echo false)
+          config_ok=$(printf '%s' "$labels" | jq -r 'any(.[]; . == "area:ci")' 2>/dev/null || echo false)
           author=$(gh api "repos/${REPO}/pulls/${NUMBER}" --jq .user.login)
           {
             echo "decision=${decision%%:*}"

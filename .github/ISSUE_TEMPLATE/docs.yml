@@ -8,6 +8,9 @@ body:
       value: >-
         The five sections below are the ticket contract the dispatcher launches on
         (.claude/skills/contribute/references/labels.md#the-ticket-contract).
+        TITLE: plain words a newcomer reads at a glance, saying what someone will be able to do or what
+        is wrong ("fix: a lost database freezes outpost check-ins"), with no code names or wordplay.
+        GOAL: open with two or three plain sentences, at a 6th-grade reading level, before any detail.
   - type: input
     id: epic
     attributes:
@@ -19,7 +22,9 @@ body:
     id: goal
     attributes:
       label: Goal
-      description: What a reader should understand after, and which kind of page this is (architecture, concept or learning page, contributor doctrine).
+      description: >-
+        Two or three plain sentences first, with no code names: what a reader should understand after.
+        Then which kind of page this is (architecture, concept or learning page, contributor doctrine).
     validations:
       required: true
   - type: textarea
@@ -29,7 +34,7 @@ body:
       description: >-
         The page(s) to add or update and what changes on each. If this teaches a concept, the
         interactive learning surface that renders the real engine against real or lab data, or
-        why there is none.
+        why there is none. Put long output, logs, traces and link lists inside a <details> fold so the ticket stays short to read.
     validations:
       required: true
   - type: textarea

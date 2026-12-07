@@ -18,7 +18,7 @@ per approved definition) while this lifecycle holds inside each slice: see
 | **Build** | [test-first](../../contribute/references/test-driven.md): the failing test, then the feature, committing each increment. A slice cuts every entry point it touches, **API + CLI + UI**: the CLI command is generated from the OpenAPI (`make gen`); the UI view is built where the entity is live, or rendered as an honest stub where its backend does not exist yet | RED then GREEN; all three surfaces present (stub allowed) |
 | **Document** | the teaching [docs ship with it](../../contribute/references/docs-with-everything.md): the **architecture** page (the model) and, when the slice ships or changes an operator surface, its **operator guide** under `/user-guide/` or `/admin-guide/` (the how-to); each page describing only what is built (a lifted `Limits today` bullet deleted), and a [decision-log](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/) entry for any divergence | docs in the same PR; limits current; divergence logged |
 | **Validate** | `make test` green (run fresh), `make gen` clean, no drift | green, fresh |
-| **Demo** | the feature recorded working, on the PR: a [terminal demo](demos.md) for CLI and API behavior, a walkthrough for a console flow, tagged in the PR body (`demo: <id>`) and recorded by the `run:demo` label, which writes its clip into the body | the tag and the clip, or `demo: none (<reason>)` |
+| **Story** | one short [story video](demos.md#a-prs-story) of the feature working, recorded locally (`make story`) and published into the PR body (`make story-publish`) | the clip, or `story: none (<reason>)` |
 | **Review** | a reviewer pass over the diff, findings addressed; a security lens when it touches authz, secrets, the edge, or an invariant | findings cleared |
 | **Ship** | the ship-review (below), then squash-merge through the [merge queue](../../contribute/references/release-ci.md#merging-through-the-queue) | architect approves |
 | **Log** | record what shipped, the decisions, and the follow-ups | logged |
@@ -92,9 +92,8 @@ Scope:     in / thin cut / deferred (#issues)
 Proof:     make test green (fresh, N packages); the load-bearing behaviors; tiers; make gen clean
 Visual:    live screenshots for any operator-facing surface (the PR template's
            Visual confirmation section) | n/a (no UI surface)
-Demo:      the tag (demo: <id>) and the clip run:demo writes into the Demo section: a
-           terminal demo for CLI and API behavior, a walkthrough for a console flow |
-           demo: none (<reason>)
+Story:     the clip make story-publish writes into the PR body (console, CLI or both) |
+           story: none (<reason>)
 Docs:      what shipped; arch-of-record consistent or a divergence note
 Status:    pages updated; Limits today bullets added/removed; ADR-#### if diverged
 Review:    findings and how addressed; security note if relevant

@@ -6,7 +6,7 @@
 # Each PR title is a conventional commit the pr-title gate accepts: `ci` for the
 # workflows, `chore(deps)` (or `chore(deps-dev)` for a development dependency)
 # for the Go module and the two npm trees, so a bump never cuts a release on its
-# own. Its PRs carry no demo, so demo-tag.yml skips them by author. Labels are
+# own. Its PRs carry no story, so pr-body.yml skips them by author. Labels are
 # left empty on purpose: the repo's label set is fixed
 # (.claude/skills/contribute/references/labels.md) and Dependabot's defaults (`dependencies`, `go`,
 # `javascript`) are not in it. Minor and patch bumps group into one PR per
