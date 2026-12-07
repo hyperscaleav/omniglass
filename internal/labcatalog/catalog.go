@@ -88,6 +88,17 @@ func Drivers() []Driver {
 	return doc.Drivers
 }
 
+// ProductNames is the lab catalog's products' names, the only local
+// products the lab binds the official rules to.
+func ProductNames() []string {
+	ps := Products()
+	out := make([]string, len(ps))
+	for i, p := range ps {
+		out[i] = p.Name
+	}
+	return out
+}
+
 // Products returns the lab's products, in products.yaml order, each with its
 // kind defaulted to device as the write defaults it.
 func Products() []Product {

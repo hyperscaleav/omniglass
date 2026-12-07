@@ -1,4 +1,4 @@
-import { For, Index, Show, createContext, createEffect, createMemo, createSignal, createUniqueId, on, useContext, type JSX } from "solid-js";
+import { For, Index, Show, createContext, createMemo, createSignal, createUniqueId, useContext, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import { A } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -13,9 +13,8 @@ import InfoTip from "../components/InfoTip";
 import ExpressionField from "../components/ExpressionField";
 import ExpressionNotes from "../components/ExpressionNotes";
 import Button from "../components/Button";
-import ComponentTypeSelect from "../components/ComponentTypeSelect";
 import { identityColumn } from "../components/IdentityCell";
-import { Pencil, Plus, Save, Trash, X } from "../components/icons";
+import { Ban, Pencil, Plus, RotateCcw, Save, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -25,14 +24,9 @@ import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { PROPERTIES_KEY, PROPERTY_DATA_TYPES, type PropertyDataType, type PropertyRow, createProperty, listProperties } from "../lib/properties";
 import { METRICS_KEY, type MetricRow, createMetricType, listMetricTypes } from "../lib/metric_types";
-import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
 import {
   type CalcDraft,
   type CalcOwnerState,
-  type CalcPreview,
   type CalcRule,
   type OwnerKind,
   CALC_RULES_KEY,
@@ -58,18 +52,25 @@ import {
   validateCalcDraft,
   withInputKey,
   calcOwnerHref,
+  calcRowId,
+  findCalcRow,
 } from "../lib/calc_rules";
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import Truncate from "../components/ui/Truncate";
-import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import { catalogAddress } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
+import RuleBindings from "../components/RuleBindings";
+import TierFilter from "../components/TierFilter";
+import type { Chip } from "../lib/predicate";
+import RulePreview, { pointBody } from "../components/RulePreview";
+import { fromCalcPreview } from "../lib/rule_preview";
 
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
 // group, as each catalog there is its own page. A calc rule derives one
-// output key on each owner it selects (a component, or a system from its
-// slot-bound members) by an expression over its inputs, each bound by an
+// output key on each owner where it is bound (a component, or a system from
+// its slot-bound members) by an expression over its inputs, each bound by an
 // alias as the list of its current values; the server's tick computes it and
 // writes the result as a calculated sample. Each row reads its reduce (the
 // expression, as code) and its live counts (owners computed, pending, without
@@ -82,9 +83,7 @@ import CatalogKey from "../components/CatalogKey";
 
 export const CALC_HINTS = {
   owner:
-    "What the rule derives a value on: each component it selects, or each system, reading the system's slot-bound members (the components assigned to its slots). Fixed when the rule is created.",
-  selector:
-    "The owners the rule derives on: those whose type falls within a listed type (subtypes included), and those listed by name. Leave both empty for every owner of its kind.",
+    "What the rule derives a value on: each component, or each system, reading the system's slot-bound members (the components assigned to its slots). It computes where it is bound. Fixed when the rule is created.",
   inputs:
     "The keys the rule reads, each by an alias its expression uses: picking a key fills the alias from its name, and you may shorten it (t, call, people). A key is a property or a metric, held by its id, so renaming it changes nothing here; health is never an input.",
   instance:
@@ -95,9 +94,11 @@ export const CALC_HINTS = {
     "The property or metric the rule writes, on each owner, as a calculated sample naming the rule. Not one a collection writes, and not one another enabled rule writes; its type is the type the reduce must yield.",
   state:
     "What the rule last did on each owner you can read: the value it wrote, what it found no value of, the members it skipped, and whether the owner is waiting for the next tick (about a second).",
+  previewSaved:
+    "Computes the rule now, without writing anything: at the point you pick, else on the owners its bindings reach that you can read. For each, the value it would write and whether that differs from what the owner holds.",
   preview:
-    "Computes this draft now on the owners it selects that you can read, with the same reduce the server runs, without saving or writing anything: the value it would write, and whether that differs from what the owner holds.",
-  enabled: "A disabled rule computes nothing and keeps nothing pending; its last values stay on its owners. Enabling it recomputes every owner it selects.",
+    "Computes this draft now on the owners you can read, with the same reduce the server runs, without saving or writing anything: the value it would write, and whether that differs from what the owner holds.",
+  enabled: "A disabled rule computes nothing and keeps nothing pending; its last values stay on its owners. Enabling it recomputes every owner it is bound to.",
   official: "Official rules ship with Omniglass and update with it, so they are read-only. Author your own beside them.",
   name:
     "A lowercase kebab name, e.g. busy-flag: the address an operator types and a link carries. Renaming it breaks bookmarks and external references; inside the platform nothing moves, and past samples keep the name they were written under.",
@@ -115,8 +116,14 @@ function originBadge(official: boolean): JSX.Element {
     : <span class="badge badge-outline badge-sm">custom</span>;
 }
 
-function ownerBadge(kind: OwnerKind): JSX.Element {
-  return <span class="badge badge-ghost badge-sm">{kind}</span>;
+// writesCell is the key a rule writes, its tier and lane beneath.
+function writesCell(r: CalcRule): JSX.Element {
+  return (
+    <span class="flex min-w-0 flex-col leading-snug">
+      <Tooltip as="span" class="block max-w-full truncate font-data text-[12px]" content={r.output_key}>{r.output_key}</Tooltip>
+      <span class="truncate text-[11px] text-faint"><span>{r.owner_kind}</span>{" · "}{r.output_lane}</span>
+    </span>
+  );
 }
 
 function inputsCell(r: CalcRule): JSX.Element {
@@ -191,10 +198,14 @@ export default function CalcRules(): JSX.Element {
   const canCreate = () => canFleet(me.data, "rule", "create");
   const blades = createBladeController();
   const [editing, setEditing] = createSignal<string | null>(null);
-  const editRow = () => findCatalogRow(rules.data, editing() ?? "");
-  const backToBlade = (name: string) => {
+  // The filter's chips, which the tier control reads and sets too.
+  const [chips, setChips] = createSignal<Chip[]>([]);
+  // Every address here is a row address (calcRowId): a component rule and a
+  // system rule may share a name, and each opens and edits its own tier.
+  const editRow = () => findCalcRow(rules.data, editing() ?? "");
+  const backToBlade = (id: string) => {
     setEditing(null);
-    blades.push({ kind: "calc-rule", id: name });
+    blades.push({ kind: "calc-rule", id });
   };
   // A link names a calc rule through the list's drawer address (/calc-rules?open=<name
   // or uuid>, drawerHref): a calculated value on a component or a system points at the
@@ -202,45 +213,53 @@ export default function CalcRules(): JSX.Element {
 
   const columns: FlatColumn<CalcRule>[] = [
     identityColumn<CalcRule>(),
-    { key: "owner", label: "On", width: "90px", sortVal: (r) => r.owner_kind, cell: (r) => ownerBadge(r.owner_kind) },
-    { key: "inputs", label: "Reads", width: "160px", sortVal: (r) => r.inputs[0]?.key ?? "", cell: inputsCell },
-    { key: "reduce", label: "Reduce", width: "180px", cell: (r) => <ReduceCell rule={r} /> },
-    { key: "output", label: "Writes", width: "130px", sortVal: (r) => r.output_key, cell: (r) => <span class="truncate font-data text-[12px]">{r.output_key}</span> },
-    { key: "live", label: "Live", width: "150px", cell: (r) => <CalcLive rule={r} /> },
-    { key: "official", label: "Origin", width: "84px", sortVal: (r) => String(r.official), cell: (r) => originBadge(r.official) },
+    // The tier rides under what a rule writes ("system · metric"), and the
+    // All / Component / System control above filters by it (#3329).
+    { key: "inputs", label: "Reads", width: "132px", sortVal: (r) => r.inputs[0]?.key ?? "", cell: inputsCell },
+    { key: "reduce", label: "Reduce", width: "100px", cell: (r) => <ReduceCell rule={r} /> },
+    { key: "output", label: "Writes", width: "130px", sortVal: (r) => `${r.owner_kind} ${r.output_key}`, cell: writesCell },
+    { key: "live", label: "Live", width: "120px", cell: (r) => <CalcLive rule={r} /> },
+    { key: "official", label: "Origin", width: "75px", sortVal: (r) => String(r.official), cell: (r) => originBadge(r.official) },
   ];
 
   return (
-    <CalcUiContext.Provider value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
+    <CalcUiContext.Provider value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
       <div class="flex min-h-full flex-col gap-4">
         <FlatList<CalcRule>
           config={{
             entity: { name: "calc rule", plural: "calc rules" },
+            // The columns hold their widths, Name taking the rest above its floor.
+            fixedLayout: true,
             rows,
             loading: () => rules.isPending,
             error: () => rules.error,
             filterKeys: [
               { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
-              { key: "on", type: "string", hint: "exact", get: (r) => r.owner_kind, values: () => ["component", "system"] },
+              { key: "tier", type: "string", hint: "exact", get: (r) => r.owner_kind, values: () => ["component", "system"] },
               { key: "writes", type: "string", hint: "exact", get: (r) => r.output_key, values: () => [...new Set(rows().map((r) => r.output_key))] },
               { key: "enabled", type: "string", hint: "exact", get: (r) => (r.enabled ? "enabled" : "disabled"), values: () => ["enabled", "disabled"] },
             ],
-            filterPlaceholder: "filter calc rules by name, output…",
+            filterPlaceholder: "filter by name, output…",
+            chips,
+            onChips: setChips,
             columns,
             empty: "No calc rules yet. A calc rule derives a value from others: whether a component is busy from its call state and occupancy, a system's average temperature from its members.",
-            rowId: (r) => catalogAddress(r),
-            rowFind: findCatalogRow,
+            rowId: calcRowId,
+            rowFind: findCalcRow,
             rowAlt: (r) => r.id,
             legacyParam: "rule",
             blades: { registry: { "calc-rule": calcRuleBlade }, rootKind: "calc-rule", controller: blades },
             railExtra: () => (
-              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
-                What a calc rule does
-                <InfoTip
-                  label="calc rules"
-                  text="A calc rule derives a value from others: it reads named inputs on each component it selects, or on each system's slot-bound members, folds them into one value, and writes it as a calculated sample of its output key, which event rules then judge like any other. It recomputes within about a second of an input changing. Live counts refresh every few seconds."
-                />
-              </span>
+              <>
+                <TierFilter chips={chips} onChips={setChips} />
+                <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
+                  What a calc rule does
+                  <InfoTip
+                    label="calc rules"
+                    text="A calc rule derives a value from others: it reads named inputs on each component where it is bound, or on the slot-bound members of each system where it is bound, folds them into one value, and writes it as a calculated sample of its output key, which event rules then evaluate like any other. It recomputes within about a second of an input changing. Live counts refresh every few seconds."
+                  />
+                </span>
+              </>
             ),
             create: canCreate()
               ? { label: "New rule", can: canCreate, body: (ctx) => <CalcRuleForm mode="create" onSaved={(r) => ctx.select(r)} /> }
@@ -250,13 +269,13 @@ export default function CalcRules(): JSX.Element {
       </div>
       <Show when={editing() ? editRow() : undefined}>
         {(r) => (
-          <Drawer open={true} onClose={() => backToBlade(r().name)} title={<span>Edit {entityLabel(r())}</span>}>
+          <Drawer open={true} onClose={() => backToBlade(calcRowId(r()))} title={<span>Edit {entityLabel(r())}</span>}>
             <CalcRuleForm
               mode="edit"
               rule={r()}
               onSaved={async (saved) => {
                 await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
-                backToBlade(saved.name);
+                backToBlade(calcRowId(saved));
               }}
             />
           </Drawer>
@@ -266,11 +285,12 @@ export default function CalcRules(): JSX.Element {
   );
 }
 
-// useCalcLookup reads one rule from the list by name or uuid, and whether the
-// list has loaded, so a blade says "not found" only once it knows.
+// useCalcLookup reads one rule from the list by its row address (a system
+// rule's carries system:) or a uuid, and whether the list has loaded, so a
+// blade says "not found" only once it knows.
 function useCalcLookup(ref: string): { row: () => CalcRule | undefined; loaded: () => boolean } {
   const rules = useQuery(() => ({ queryKey: CALC_RULES_KEY, queryFn: listCalcRules }));
-  return { row: () => findCatalogRow(rules.data, ref), loaded: () => rules.isSuccess };
+  return { row: () => findCalcRow(rules.data, ref), loaded: () => rules.isSuccess };
 }
 
 // The title reads the row once (see Rules' RuleBladeTitle on why it is not
@@ -284,30 +304,6 @@ export const calcRuleBlade: BladeDef = {
   Title: (p) => <CalcBladeTitle name={p.id} />,
   Body: (p) => <CalcBladeBody name={p.id} />,
 };
-
-// The selector in words: every owner of its kind, or the types and owners it
-// lists.
-function SelectorFacts(p: { rule: CalcRule }): JSX.Element {
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
-  const sys = () => p.rule.owner_kind === "system";
-  const types = () => (sys() ? p.rule.selector?.system_types : p.rule.selector?.component_types) ?? [];
-  const ids = () => (sys() ? p.rule.selector?.systems : p.rule.selector?.components) ?? [];
-  const nameOf = (id: string) => {
-    const hit = sys() ? (systems.data ?? []).find((s) => s.id === id) : (components.data ?? []).find((c) => c.id === id);
-    return hit ? entityLabel(hit) : id;
-  };
-  return (
-    <Show when={types().length + ids().length > 0} fallback={<span class="text-sm text-muted">{sys() ? "Every system" : "Every component"}</span>}>
-      <div class="flex flex-wrap gap-1.5">
-        <For each={types()}>{(t) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content={sys() ? "System type" : "Component type"}><CatalogRef kind={sys() ? "system_type" : "component_type"} name={t} /></Tooltip>}</For>
-        <For each={ids()}>
-          {(id) => <A href={`/${sys() ? "systems" : "components"}/${id}`} class="badge badge-outline badge-sm hover:underline">{nameOf(id)}</A>}
-        </For>
-      </div>
-    </Show>
-  );
-}
 
 // The most skipped members named per key on a state row; the rest counted.
 const SKIPPED_NAMES = 4;
@@ -405,12 +401,12 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   const lookup = useCalcLookup(p.name);
   const row = lookup.row;
   const [err, setErr] = createSignal<string | null>(null);
-  const ruleName = () => row()?.name ?? p.name;
+  const ruleName = () => row()?.name ?? p.name.replace(/^system:/, "");
   const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const [stateLimit, setStateLimit] = createSignal(STATE_ROWS);
   const state = useQuery(() => ({
-    queryKey: calcStateKey(stateRef(), stateLimit()),
-    queryFn: () => getCalcState(stateRef(), stateLimit()),
+    queryKey: calcStateKey(stateRef(), stateLimit(), row()?.owner_kind),
+    queryFn: () => getCalcState(stateRef(), stateLimit(), row()?.owner_kind),
     refetchInterval: DETAIL_POLL_MS,
     enabled: !!row(),
     // Asking for more keeps the owners shown until the longer answer lands.
@@ -441,22 +437,27 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     }
   }
 
+  // Every rule kind's blade lays its actions out one way (#2463): Edit, then
+  // Delete in the rail's destructive slot, the Disable / Enable toggle under
+  // More actions, each on its own permission.
   edit.bind({
     primary: () => {
       const r = row();
-      return r && !r.official && canUpdate() && ui ? { label: "Edit", icon: <Pencil size={15} />, onClick: () => ui.openEdit(r.name) } : undefined;
+      return r && !r.official && canUpdate() && ui ? { label: "Edit", icon: <Pencil size={15} />, onClick: () => ui.openEdit(calcRowId(r)) } : undefined;
     },
     destructive: () => {
       const r = row();
-      if (!r || r.official || !canUpdate()) return undefined;
-      return r.enabled
-        ? { label: "Disable", tone: "warn", onClick: () => void toggleEnabled(r) }
-        : { label: "Enable", tone: "ok", onClick: () => void toggleEnabled(r) };
+      if (!r || r.official || !canDelete()) return undefined;
+      return { label: "Delete", tone: "danger", onClick: () => void remove(r) };
     },
     secondary: () => {
       const r = row();
-      if (!r || r.official || !canDelete()) return [];
-      return [{ label: "Delete", icon: <Trash size={15} />, tone: "danger", onClick: () => void remove(r) }];
+      if (!r || r.official || !canUpdate()) return [];
+      return [
+        r.enabled
+          ? { label: "Disable", icon: <Ban size={15} />, onClick: () => void toggleEnabled(r) }
+          : { label: "Enable", icon: <RotateCcw size={15} />, onClick: () => void toggleEnabled(r) },
+      ];
     },
     locked: () => {
       const r = row();
@@ -490,11 +491,11 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
               </div>
             )}
           </Show>
-          <ExpressionNotes testid="calc-warnings" notes={r().calc_warnings} where={(n) => (n.line ? `${n.field}, line ${n.line}, column ${n.column}` : n.field)} />
+          <ExpressionNotes testid="calc-warnings" notes={r().calc_warnings} where={(n) => (n.line ? `${n.field}, line ${n.line}, column ${n.column}` : n.field ?? "")} />
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} oneLine />} />
             <KVStacked label="Origin" value={<span class="inline-flex items-center gap-1.5">{originBadge(r().official)}<Show when={r().official}><InfoTip label="official rules" text={CALC_HINTS.official} /></Show></span>} />
-            <KVStacked label="Derives on" value={<span class="inline-flex items-center gap-1.5">{ownerBadge(r().owner_kind)}<InfoTip label="owner kind" text={CALC_HINTS.owner} /></span>} />
+            <KVStacked label="Derives on" value={<span class="inline-flex items-center gap-1.5"><span class="badge badge-ghost badge-sm">{r().owner_kind}</span><InfoTip label="owner kind" text={CALC_HINTS.owner} /></span>} />
             <KVStacked
               label="Status"
               value={
@@ -530,14 +531,14 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
                 )}
               </For>
             </div>
-            <Eyebrow label="Derives on" hint={CALC_HINTS.selector} class="mt-1" />
-            <SelectorFacts rule={r()} />
           </section>
 
           <section class="flex flex-col gap-2">
             <Eyebrow label="Reduce" hint={CALC_HINTS.reduce} />
             <code data-testid="calc-expr" class="break-all font-data text-[12px] text-base-content/80">{r().reduce.expr}</code>
           </section>
+
+          <RuleBindings kind={r().owner_kind === "system" ? "system-calc" : "component-calc"} rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
 
           <section class="flex flex-col gap-2" aria-label="State">
             <Eyebrow
@@ -566,6 +567,14 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
               </Show>
             </Show>
           </section>
+
+          <RulePreview
+            tier={r().owner_kind}
+            hint={CALC_HINTS.previewSaved}
+            resetOn={() => calcRowId(r())}
+            placeholder={`Where it is bound, or pick ${r().owner_kind === "system" ? "a standard or system" : "a product or component"}…`}
+            run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind, !at)}
+          />
         </div>
       )}
     </Show>
@@ -722,10 +731,6 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
   const qc = useQueryClient();
   const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
   const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
-  const componentTypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  const systemTypes = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
   const [d, setD] = createStore<CalcDraft>(p.rule ? draftFromCalcRule(p.rule) : emptyCalcDraft());
   const [touched, setTouched] = createSignal(false);
   // Leaving the name says what is wrong with the name alone: revealing every
@@ -770,7 +775,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
     setFormErr(null);
     try {
       if (p.mode === "create") {
-        const saved = await createCalcRule(createCalcBody(d));
+        const saved = await createCalcRule(createCalcBody(d), d.ownerKind);
         await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
         p.onSaved(saved);
         return;
@@ -818,16 +823,6 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
   );
 
   const sys = () => d.ownerKind === "system";
-  const typeChoices = () => (sys() ? d.systemTypes : d.componentTypes);
-  const idChoices = () => (sys() ? d.systems : d.components);
-  const ownerOptions = createMemo(() =>
-    (sys() ? (systems.data ?? []) : (components.data ?? [])).filter((o) => !idChoices().includes(o.id)).sort(byLabel),
-  );
-  const ownerName = (id: string) => {
-    const hit = (sys() ? (systems.data ?? []) : (components.data ?? [])).find((o: { id: string }) => o.id === id);
-    return hit ? entityLabel(hit) : id;
-  };
-
   return (
     <form class="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Show when={formErr()}>
@@ -854,73 +849,12 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           ref={bindSelectValue(() => d.ownerKind, () => true)}
           class="select select-bordered w-full"
           disabled={p.mode === "edit"}
-          onChange={(e) => setD({ ownerKind: e.currentTarget.value as OwnerKind, componentTypes: [], components: [], systemTypes: [], systems: [] })}
+          onChange={(e) => setD({ ownerKind: e.currentTarget.value as OwnerKind })}
         >
           <option value="component">Each component</option>
           <option value="system">Each system, from its members</option>
         </select>
       </FieldRow>
-
-      <FieldRow label={sys() ? "Of system types" : "Of component types"} info={CALC_HINTS.selector}>
-        <Show
-          when={sys()}
-          fallback={
-            <ComponentTypeSelect
-              types={componentTypes.data ?? []}
-              value=""
-              emptyLabel={d.componentTypes.length ? "Add another component type…" : "Add a component type…"}
-              onChange={(v) => { if (v && !d.componentTypes.includes(v)) setD("componentTypes", [...d.componentTypes, v]); }}
-            />
-          }
-        >
-          <select
-            ref={bindSelectValue(() => "", () => systemTypes.data)}
-            class="select select-bordered w-full"
-            onChange={(e) => { const v = e.currentTarget.value; if (v && !d.systemTypes.includes(v)) setD("systemTypes", [...d.systemTypes, v]); e.currentTarget.value = ""; }}
-          >
-            <option value="">{d.systemTypes.length ? "Add another system type…" : "Add a system type…"}</option>
-            <For each={[...(systemTypes.data ?? [])].sort(byLabel)}>{(t) => <option value={t.name}>{entityLabel(t)}</option>}</For>
-          </select>
-        </Show>
-      </FieldRow>
-      <FieldRow label={sys() ? "Or systems" : "Or components"}>
-        <select
-          ref={bindSelectValue(() => "", ownerOptions)}
-          class="select select-bordered w-full"
-          onChange={(e) => {
-            const v = e.currentTarget.value;
-            if (v) setD(sys() ? "systems" : "components", [...idChoices(), v]);
-            e.currentTarget.value = "";
-          }}
-        >
-          <option value="">{sys() ? "Add a system…" : "Add a component…"}</option>
-          <For each={ownerOptions()}>{(o) => <option value={o.id}>{entityLabel(o)}</option>}</For>
-        </select>
-      </FieldRow>
-      <div class="-mt-2 flex flex-wrap items-center gap-1.5" aria-label="Selected">
-        <Show when={typeChoices().length + idChoices().length > 0} fallback={<span class="text-[12px] text-faint">{sys() ? "Every system" : "Every component"}</span>}>
-          <For each={typeChoices()}>
-            {(t) => (
-              <span class="badge badge-ghost badge-sm gap-1 font-data">
-                {t}
-                <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop deriving on ${t}`} onClick={() => setD(sys() ? "systemTypes" : "componentTypes", typeChoices().filter((x) => x !== t))}>
-                  <X size={11} />
-                </button>
-              </span>
-            )}
-          </For>
-          <For each={idChoices()}>
-            {(id) => (
-              <span class="badge badge-outline badge-sm gap-1">
-                {ownerName(id)}
-                <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop deriving on ${ownerName(id)}`} onClick={() => setD(sys() ? "systems" : "components", idChoices().filter((x) => x !== id))}>
-                  <X size={11} />
-                </button>
-              </span>
-            )}
-          </For>
-        </Show>
-      </div>
 
       <section class="flex flex-col gap-2" aria-label="Inputs">
         <Eyebrow label="Reads" hint={CALC_HINTS.inputs} />
@@ -979,7 +913,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           site="calc"
           sampleKey={d.outputKey}
           inputs={boundInputs(d.inputs)}
-          ownerKind={d.ownerKind}
+          tier={d.ownerKind}
           needsKey="Choose what the rule writes to check this expression."
           label="Reduce"
           placeholder={sys() ? "avg(t), or count(members, .has.t && .value.t > 30) * 1.0" : "max(t), or any(call) || max(people) > 0"}
@@ -1024,90 +958,14 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
         <input type="checkbox" class="toggle toggle-sm" checked={d.enabled} onChange={(e) => setD("enabled", e.currentTarget.checked)} />
       </FieldRow>
 
-      <CalcPreviewPanel draft={d} editing={p.rule?.name} ready={valid()} />
-    </form>
-  );
-}
-
-// CalcPreviewPanel computes the draft now (POST /calc-rules:preview), on the
-// owners it selects that the caller can read: the value it would write on
-// each, whether that differs from what the owner holds, and what it found no
-// value of, in the server's order. It writes nothing. A draft the server
-// would refuse to save is refused here with the same reason.
-function CalcPreviewPanel(p: { draft: CalcDraft; editing?: string; ready: boolean }): JSX.Element {
-  const [result, setResult] = createSignal<CalcPreview | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  const [failed, setFailed] = createSignal<string | null>(null);
-  let section: HTMLElement | undefined;
-  createEffect(on(() => JSON.stringify(previewCalcBody(p.draft, p.editing)), () => setResult(null), { defer: true }));
-  async function run() {
-    setBusy(true);
-    setFailed(null);
-    try {
-      setResult(await previewCalcRule(previewCalcBody(p.draft, p.editing)));
-      // The answer lands at the foot of a long drawer: bring it up to be read.
-      section?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-    } catch (e) {
-      setResult(null);
-      setFailed(describeError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <section ref={section} aria-label="Preview" class="flex flex-col gap-2 border-t border-base-300 pt-3">
-      <Eyebrow
-        label="Preview"
+      <RulePreview
+        tier={d.ownerKind}
         hint={CALC_HINTS.preview}
-        right={
-          <Button intent="quiet" size="xs" loading={busy()} disabled={!p.ready} onClick={() => void run()}>
-            Preview
-          </Button>
-        }
+        ready={valid()}
+        resetOn={() => JSON.stringify(previewCalcBody(d, p.rule))}
+        placeholder={p.rule ? `Where it is bound, or pick ${d.ownerKind === "system" ? "a standard or system" : "a product or component"}…` : `Every ${d.ownerKind} you can read, or pick one…`}
+        run={async (at) => fromCalcPreview(await previewCalcRule({ ...previewCalcBody(d, p.rule), ...pointBody(at) }, d.ownerKind), d.ownerKind)}
       />
-      <Show when={failed()}>{(m) => <div role="alert" class="alert alert-error alert-soft text-sm"><span>{m()}</span></div>}</Show>
-      <Show when={result()}>
-        {(r) => (
-          <div data-testid="calc-preview-result" class="flex flex-col gap-2 text-sm">
-            <Show when={r().truncated}>
-              <div data-testid="calc-preview-truncated" class="alert alert-warning alert-soft text-[12px]">
-                <span>Computed {r().owners_judged} of {r().owners_total} owners: a preview stops at {r().owner_cap}.</span>
-              </div>
-            </Show>
-            <Show when={r().owners.length > 0} fallback={<span class="text-[12px] text-faint">It selects no owner you can read.</span>}>
-              <ul class="flex max-h-60 flex-col gap-1 overflow-y-auto">
-                {/* In the server's order: owners holding a value or that the
-                    rule would write one on first, then by name. */}
-                <For each={r().owners}>
-                  {(o) => (
-                    <li class="flex flex-col gap-0.5 text-[12px]">
-                      <span class="flex items-center gap-2">
-                        <A href={`/${o.owner_kind === "system" ? "systems" : "components"}/${o.owner_id}`} class="link link-hover">{o.owner}</A>
-                        <Show
-                          when={o.value !== undefined && o.value !== null}
-                          fallback={<span class="text-warning">{o.no_members ? "no members: writes nothing" : o.error ? o.error : `no value of ${o.missing.join(", ")}`}</span>}
-                        >
-                          <span class="font-data">{stateValue(o.value)}</span>
-                          <span class={`badge badge-sm ${o.differs ? "badge-soft badge-info" : "badge-ghost"}`}>{o.differs ? "would write" : "unchanged"}</span>
-                        </Show>
-                        <Show when={o.current !== undefined && o.current !== null && o.differs}>
-                          <span class="ml-auto text-[11px] text-faint">now <span class="font-data">{stateValue(o.current)}</span></span>
-                        </Show>
-                      </span>
-                      <Show when={o.skipped.length + o.skipped_hidden > 0}>
-                        <span class="text-[11px] text-faint">
-                          skipped {o.skipped.map((m) => m.component).join(", ")}
-                          <Show when={o.skipped_hidden > 0}>{o.skipped.length ? "; " : ""}{hiddenWords(o.skipped_hidden, "member")}</Show>
-                        </span>
-                      </Show>
-                    </li>
-                  )}
-                </For>
-              </ul>
-            </Show>
-          </div>
-        )}
-      </Show>
-    </section>
+    </form>
   );
 }

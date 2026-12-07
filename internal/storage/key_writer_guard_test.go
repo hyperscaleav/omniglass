@@ -17,7 +17,7 @@ import (
 
 // sampleTable is a sample table (metric and its declared tier, property) or
 // event, as SQL may name it: optionally schema-qualified, optionally quoted,
-// read whole so metric_type, metric_series, property_type and event_rule
+// read whole so metric_type, metric_series, property_type and component_event_rule
 // never match.
 const sampleTable = `(?:"?public"?\s*\.\s*)?"?(?:metric|metric_declared|property|event)"?`
 
@@ -49,10 +49,23 @@ func writesSample(sql string) bool {
 // with the tables it reaches: none is a sample table, and a new one must say
 // which it reaches (or be a registered write path) before this guard passes.
 var dynamicTableWriters = map[string]string{
-	"writeLabelChanges": "the label column of location, system and component (a scopeTable)",
-	"stamp":             "a liveness stamp table (endpoint_live), never a sample table",
-	"RenameCatalog":     "the name column of a renameable catalog (renameableCatalogs: vendor, driver, product, standard, location_type), never a sample table",
-	"setTypeRetention":  "the retention_days column of a type catalog (metric_type, property_type, #417), never a sample table",
+	"writeLabelChanges":       "the label column of location, system and component (a scopeTable)",
+	"stamp":                   "a liveness stamp table (endpoint_live), never a sample table",
+	"RenameCatalog":           "the name column of a renameable catalog (renameableCatalogs: vendor, driver, product, standard, location_type), never a sample table",
+	"setTypeRetention":        "the retention_days column of a type catalog (metric_type, property_type, #417), never a sample table",
+	"markTierWindowsDue":      "the window_due_at column of a calc tier's state table (component_calc_rule_state, system_calc_rule_state, #3256), never a sample table",
+	"deferCalcMark":           "the marked_at column of a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
+	"recordCalcState":         "a calc tier's state table (component_calc_rule_state, system_calc_rule_state, #3256), never a sample table",
+	"markCalcRuleOwners":      "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
+	"settleCalcOwnersOf":      "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
+	"foldFillSQL":             "a calc tier's fold hour table (component_calc_rule_fold_hour, system_calc_rule_fold_hour, #3256), never a sample table",
+	"createCalcBindingTx":     "a calc tier's binding and variable read tables (component_calc_rule_binding, system_calc_rule_binding, #3256), never a sample table",
+	"CreateCalcRule":          "a calc tier's rule and input tables (component_calc_rule, system_calc_rule and their inputs, #3256), never a sample table",
+	"UpdateCalcRule":          "a calc tier's rule and input tables (component_calc_rule, system_calc_rule and their inputs, #3256), never a sample table",
+	"RenameCalcRule":          "a calc tier's rule table (component_calc_rule, system_calc_rule, #3256), never a sample table",
+	"UpdateCalcRuleBinding":   "a calc tier's binding table (component_calc_rule_binding, system_calc_rule_binding, #3256), never a sample table",
+	"markCalcVariableReaders": "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
+	"writeCalcInputs":         "a calc tier's input table (component_calc_rule_input, system_calc_rule_input, #3256), never a sample table",
 }
 
 // sampleWriters reads this package's non-test source and returns every
@@ -294,7 +307,7 @@ func TestSampleWriteSQLReadsEveryForm(t *testing.T) {
 		`insert into property_type (name) values ($1)`,
 		`insert into metric_type (name) values ($1)`,
 		`insert into event_type (name) values ($1)`,
-		`insert into event_rule_firing (rule_id) values ($1)`,
+		`insert into component_event_rule_firing (rule_id) values ($1)`,
 		`update metric_type set unit = $1`,
 		`update property_type p set label = $1`,
 		`storage: update property %q: %w`,

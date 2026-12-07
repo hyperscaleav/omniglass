@@ -446,6 +446,37 @@ func PlatformKeys() []string { return platformKeysWhere(func(string) bool { retu
 // OutpostSelfKeys is every key an outpost reports of itself, sorted.
 func OutpostSelfKeys() []string { return platformKeysWhere(outpostSelf) }
 
+// OutpostComponentKeys is every platform key landed on an outpost's own
+// platform component, sorted: the server's reading of its check-in, the
+// server's account of its command queue, and what it reports of itself
+// (OutpostSelfKeys). A rule on one binds to the outpost product (#3252).
+func OutpostComponentKeys() []string {
+	return platformKeysWhere(func(by string) bool { return onOutpost(by) })
+}
+
+// ServerComponentKeys is every platform key the server lands on its own
+// platform component, sorted: its sweeps, its pipeline, its requests and
+// database, its retention pass, its disk, its boot, and the process and hop
+// keys it reports of itself. A rule on one binds to the server product
+// (#3252).
+func ServerComponentKeys() []string {
+	return platformKeysWhere(func(by string) bool {
+		switch by {
+		case processSelfWriter, deliveryWriter:
+			return true
+		case "the health rollup", "the webhook receiver":
+			return false
+		}
+		return !onOutpost(by)
+	})
+}
+
+// onOutpost reports a writer whose keys land on an outpost's component.
+func onOutpost(by string) bool {
+	return outpostSelf(by) || by == "the server's check-in timer" || strings.HasPrefix(by, "the server's command queue") ||
+		strings.HasPrefix(by, "the command wire")
+}
+
 // RetentionKeys is every key the retention pass reports, sorted (#1629).
 func RetentionKeys() []string {
 	return platformKeysWhere(func(by string) bool { return by == retentionWriter })

@@ -18,6 +18,7 @@ import ProductContractEditor from "../components/ProductContractEditor";
 import CatalogRef from "../components/CatalogRef";
 import { CollectedByDriver, ProductUsedBy } from "../components/CatalogUsage";
 import ComponentTypeSelect from "../components/ComponentTypeSelect";
+import EffectiveRules from "../components/EffectiveRules";
 import { Plus, resolveIcon } from "../components/icons";
 import {
   type Product,
@@ -253,6 +254,10 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
           <ProductLifecycle namespace={r().namespace} productId={r().name} />
           <ProductContractEditor namespace={r().namespace} productId={r().name} official={r().official} />
           <ProductContractEditor namespace={r().namespace} productId={r().name} official={r().official} lane="metric" />
+          {/* The rules bound to the product (#3257): every component built
+              from it evaluates them; what the caller may author here, the read
+              says. */}
+          <EffectiveRules entity={{ kind: "product", id: r().id, namespace: r().namespace }} />
           <Show when={r().driver}>
             <CollectedByDriver driver={r().driver!} title="Collected by its driver" />
           </Show>

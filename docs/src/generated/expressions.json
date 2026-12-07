@@ -68,7 +68,7 @@
       {
        "name": "rule",
        "type": "string",
-       "doc": "The rule that raised it, by name (an event rule, or a standard rule on a system's alarm); empty for an alarm an operator raised"
+       "doc": "The rule that raised it, by name (an event rule, or a system event rule on a system's alarm); empty for an alarm an operator raised"
       },
       {
        "name": "link",
@@ -311,7 +311,8 @@
     "uniq",
     "upper",
     "value",
-    "values"
+    "values",
+    "var"
    ],
    "budget": {
     "iterations": 100000,
@@ -362,6 +363,11 @@
        "name": "component.dependent_ports",
        "type": "[]string",
        "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+      },
+      {
+       "name": "var",
+       "type": "map[string]float64",
+       "doc": "The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"
       },
       {
        "name": "window",
@@ -423,6 +429,11 @@
        "name": "component.dependent_ports",
        "type": "[]string",
        "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+      },
+      {
+       "name": "var",
+       "type": "map[string]float64",
+       "doc": "The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"
       }
      ]
     },
@@ -464,6 +475,11 @@
        "name": "component.dependent_ports",
        "type": "[]string",
        "doc": "The component's ports that a declared path dependency names (a switch port a codec is plugged into), sorted; empty when none. instance in component.dependent_ports judges only the ports something depends on"
+      },
+      {
+       "name": "var",
+       "type": "map[string]float64",
+       "doc": "The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"
       }
      ]
     }

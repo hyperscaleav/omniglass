@@ -100,12 +100,16 @@ func TestCalcRuleEndToEnd(t *testing.T) {
 		}
 	}
 	// The operator authors the output key, the calc rule over the probe,
-	// and an event rule on the output.
+	// and an event rule on the output, bound to the device.
 	must("metric-type", "create", "--name", "tcp-dial-peak", "--data-type", "float")
-	must("calc-rule", "create", "--name", "tcp-dial", "--owner-kind", "component",
+	must("calc-rule", "create", "--name", "tcp-dial",
 		"--inputs", `[{"alias":"dial","key":"tcp-connect-time"}]`, "--reduce", `{"expr":"max(dial)"}`, "--output-key", "tcp-dial-peak")
+	// A calc rule computes where it is bound (#3256): the device.
+	must("calc-rule", "binding", "create", "tcp-dial", "--component", "calc-dev")
 	must("event-rule", "create", "--name", "port-up", "--sample-key", "tcp-dial-peak",
 		"--fire-criteria", `{"expr":"value > 0.0"}`, "--severity", "high", "--fire-event-type", "rule-fired")
+	// A rule applies where it is bound (#3252): the calc output's component.
+	must("event-rule", "binding", "create", "port-up", "--component", "calc-dev")
 
 	simCtx, stopSim := context.WithCancel(ctx)
 	defer stopSim()
@@ -138,7 +142,7 @@ func TestCalcRuleEndToEnd(t *testing.T) {
 			and m.source_rule_version = 1 and m.value > 0 and m.instance = ''`) > 0
 	})
 	waitFor(t, "the event rule on the calc output to raise its alarm", func() bool {
-		return scalarInt(`select count(*) from alarm a join event_rule e on e.id = a.raised_by_rule_id
+		return scalarInt(`select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id
 			where e.name = 'port-up' and a.cleared_at is null
 			and a.component_id = (select id from component where name = 'calc-dev')`) == 1
 	})

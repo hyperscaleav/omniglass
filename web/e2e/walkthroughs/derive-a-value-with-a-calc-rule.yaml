@@ -1,13 +1,13 @@
 # Derive a value with a calc rule (#999, #1018, #1019): in one drawer, author
 # a component rule that reads every endpoint's TCP connect time, register the
 # metric it writes inline, write the expression that takes the slowest,
-# preview it, save it, and follow one owner to its component, where the
-# derived value is listed on Telemetry, its menu leading to the rule. Picking the key
-# fills its alias, the name the expression uses for the input's list of
-# values. The simulated fleet answers TCP on every component, so
-# tcp-connect-time has current values on the lab.
+# preview it and save it. Picking the key fills its alias, the name the
+# expression uses for the input's list of values. The simulated fleet answers
+# TCP on every component, so tcp-connect-time has current values on the lab.
+# A saved rule computes where it is bound (#3256, #3257): its blade binds it
+# to a product, and every component built from it computes.
 title: Derive a value with a calc rule
-description: Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview and save it, and find the derived value on a component, linked to its rule.
+description: Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it, save it, and bind it to a product, where it computes on each component.
 steps:
   - goto: /calc-rules
     caption: Calc rules derive a value from others, on each component or each system.
@@ -23,22 +23,24 @@ steps:
     caption: Name the metric. Its values are numbers.
   - click: { role: button, name: Create metric, exact: true }
     caption: Create it. The rule now writes it, and the form says no other rule or collector may.
-  - type: { target: { role: textbox, name: Reduce, exact: true }, text: max(tcp }
-    caption: The alias is a list of the endpoints' values. Fold it with max; the editor offers the alias as it is typed.
-  - press: Enter
-    caption: Take the alias it offers.
-  - type: { target: { role: textbox, name: Reduce, exact: true }, text: ')' }
-    caption: Close it. The slowest endpoint wins, and the editor checks that it yields a number.
+  - type: { target: { role: textbox, name: Reduce, exact: true }, text: max(tcp_connect_time) }
+    caption: The alias is a list of the endpoints' values. Fold it with max, so the slowest wins; the editor checks that it yields a number.
   - click: { role: button, name: Preview, exact: true }
     caption: Preview computes the draft on each component now, writing nothing.
-  - wait: { selector: '[data-testid="calc-preview-result"]', timeout: 15000 }
-    caption: The value it would write on each component.
-    poster: true
+  - wait: { selector: '[data-testid="preview-result"]', timeout: 15000 }
+    caption: A row per component, the value it would write there, in the same panel every rule kind's preview answers in.
   - click: { role: button, name: Create rule }
-    caption: Save it. The rule computes again whenever an input changes.
-  - click: 'section[aria-label="State"] li a >> nth=0'
-    caption: Its blade lists the value it last computed on each component. Open one.
-  - click: '[data-testid="key-row-tcp-worst"] [data-testid=row-menu]'
-    caption: It opens on Telemetry, every value the component holds. The derived one's menu says where it came from.
-  - wait: { selector: '[data-testid=menu-rule]', timeout: 15000 }
-    caption: And leads to the calc rule that wrote it.
+    caption: Save it. The rule computes on the products and components it is bound to.
+  - click: { role: button, name: Bind, exact: true }
+    caption: The saved rule computes nothing until a binding says where. Bind it; a product covers every component built from it.
+  - type: { target: 'input[aria-label="Bind to product"]', text: Newtron Panel }
+    caption: Find the product.
+  - press: ArrowDown
+    caption: The touch panel in the meeting rooms and classrooms. Each answers TCP.
+  - press: Enter
+    caption: Choose it.
+  - click: '[data-testid=bind-form] button:has-text("Bind")'
+    caption: Bind it. The product reports TCP connect time, so the binding fits.
+  - wait: { selector: 'section[aria-label="State"] li a', timeout: 60000 }
+    caption: Every panel built from it is now an owner, its value pending its next TCP probe, then listed here on each.
+    poster: true

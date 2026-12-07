@@ -67,36 +67,6 @@
       "labelled": false
     },
     {
-      "table": "calc_fold_hour",
-      "shape": "id only",
-      "reason": "a calc fold's kept partial of one closed hour (#3103), keyed by rule, input, owner and hour; nothing addresses it by name",
-      "labelled": false
-    },
-    {
-      "table": "calc_pending",
-      "shape": "id only",
-      "reason": "a calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name",
-      "labelled": false
-    },
-    {
-      "table": "calc_rule",
-      "shape": "key-bearing",
-      "reason": "temp-mean, a rule a calculated sample names as its producer",
-      "labelled": true
-    },
-    {
-      "table": "calc_rule_input",
-      "shape": "id only",
-      "reason": "one input of a calc rule, keyed by rule and position; its alias is an expression's binding, not an address",
-      "labelled": false
-    },
-    {
-      "table": "calc_rule_state",
-      "shape": "id only",
-      "reason": "a calc rule's last outcome on an owner, keyed by rule and owner; nothing addresses it by name",
-      "labelled": false
-    },
-    {
       "table": "catalog_shadow",
       "shape": "id only",
       "reason": "addressed by the catalog row it shadows, never named",
@@ -125,9 +95,87 @@
       "labelled": true
     },
     {
+      "table": "component_calc_rule",
+      "shape": "key-bearing",
+      "reason": "temp-mean, a rule a calculated sample names as its producer",
+      "labelled": true
+    },
+    {
+      "table": "component_calc_rule_binding",
+      "shape": "id only",
+      "reason": "where a component calc rule computes, with its overrides (#3256); keyed by rule and point",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_fold_hour",
+      "shape": "id only",
+      "reason": "a component calc rule fold's kept partial of one closed hour (#3103), keyed by rule, input, owner and hour; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_input",
+      "shape": "id only",
+      "reason": "one input of a component calc rule, keyed by rule and position; its alias is an expression's binding, not an address",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_pending",
+      "shape": "id only",
+      "reason": "a component calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_state",
+      "shape": "id only",
+      "reason": "a component calc rule's last outcome on an owner, keyed by rule and owner; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_calc_rule_variable_read",
+      "shape": "id only",
+      "reason": "a variable a component calc rule or an overriding binding reads (#3256), derived from the reduce at save; what a variable write marks again, never named",
+      "labelled": false
+    },
+    {
       "table": "component_dependency",
       "shape": "id only",
       "reason": "a dependency edge (#1648), keyed by its dependent, upstream and kind; addressed through its dependent by kind and upstream, never named",
+      "labelled": false
+    },
+    {
+      "table": "component_event_rule",
+      "shape": "key-bearing",
+      "reason": "reach-lost, a rule an alarm names as what raised it",
+      "labelled": true
+    },
+    {
+      "table": "component_event_rule_binding",
+      "shape": "id only",
+      "reason": "where a component event rule applies, a product or a component, with its overrides (#3224); keyed by rule and point",
+      "labelled": false
+    },
+    {
+      "table": "component_event_rule_firing",
+      "shape": "id only",
+      "reason": "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_event_rule_live",
+      "shape": "id only",
+      "reason": "when a rule last judged a sample, keyed by the rule's uuid; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_event_rule_state",
+      "shape": "id only",
+      "reason": "a rule's pending streak, keyed by rule, component and instance; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "component_event_rule_variable_read",
+      "shape": "id only",
+      "reason": "a variable a component event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named",
       "labelled": false
     },
     {
@@ -172,30 +220,6 @@
     {
       "table": "event",
       "shape": "id only",
-      "labelled": false
-    },
-    {
-      "table": "event_rule",
-      "shape": "key-bearing",
-      "reason": "reach-lost, a rule an alarm names as what raised it",
-      "labelled": true
-    },
-    {
-      "table": "event_rule_firing",
-      "shape": "id only",
-      "reason": "one place a rule is firing, keyed by rule, component and instance; nothing addresses it by name",
-      "labelled": false
-    },
-    {
-      "table": "event_rule_live",
-      "shape": "id only",
-      "reason": "when a rule last judged a sample, keyed by the rule's uuid; nothing addresses it by name",
-      "labelled": false
-    },
-    {
-      "table": "event_rule_state",
-      "shape": "id only",
-      "reason": "a rule's pending streak, keyed by rule, component and instance; nothing addresses it by name",
       "labelled": false
     },
     {
@@ -526,32 +550,92 @@
       "labelled": false
     },
     {
-      "table": "standard_rule",
-      "shape": "key-bearing",
-      "labelled": true
-    },
-    {
-      "table": "standard_rule_due",
-      "shape": "id only",
-      "reason": "a system whose standard rules a write moved (#3207); the sweep's work list, never named",
-      "labelled": false
-    },
-    {
-      "table": "standard_rule_read",
-      "shape": "id only",
-      "reason": "a key a standard rule reads on a slot (#3207), derived from its criteria at save; the dispatch index, never named",
-      "labelled": false
-    },
-    {
-      "table": "standard_rule_state",
-      "shape": "id only",
-      "reason": "a standard rule's pending streak, keyed by rule, system and binding; nothing addresses it by name",
-      "labelled": false
-    },
-    {
       "table": "system",
       "shape": "key-bearing",
       "labelled": true
+    },
+    {
+      "table": "system_calc_rule",
+      "shape": "key-bearing",
+      "reason": "room-occupancy, a rule a system's calculated sample names as its producer",
+      "labelled": true
+    },
+    {
+      "table": "system_calc_rule_binding",
+      "shape": "id only",
+      "reason": "where a system calc rule computes, with its overrides (#3256); keyed by rule and point",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_fold_hour",
+      "shape": "id only",
+      "reason": "a system calc rule fold's kept partial of one closed hour (#3103), keyed by rule, input, owner and hour; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_input",
+      "shape": "id only",
+      "reason": "one input of a system calc rule, keyed by rule and position; its alias is an expression's binding, not an address",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_pending",
+      "shape": "id only",
+      "reason": "a system calc rule's pending work on an owner, keyed by rule and owner; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_state",
+      "shape": "id only",
+      "reason": "a system calc rule's last outcome on an owner, keyed by rule and owner; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "system_calc_rule_variable_read",
+      "shape": "id only",
+      "reason": "a variable a system calc rule or an overriding binding reads (#3256), derived from the reduce at save; what a variable write marks again, never named",
+      "labelled": false
+    },
+    {
+      "table": "system_event_rule",
+      "shape": "key-bearing",
+      "labelled": true
+    },
+    {
+      "table": "system_event_rule_binding",
+      "shape": "id only",
+      "reason": "where a system event rule applies, a standard or a system, with its overrides (#3224); keyed by rule and point",
+      "labelled": false
+    },
+    {
+      "table": "system_event_rule_due",
+      "shape": "id only",
+      "reason": "a system whose system event rules a write moved (#3207); the sweep's work list, never named",
+      "labelled": false
+    },
+    {
+      "table": "system_event_rule_firing",
+      "shape": "id only",
+      "reason": "one place a system event rule is firing, keyed by rule, system and fill (#3253); nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "system_event_rule_read",
+      "shape": "id only",
+      "reason": "a key a system event rule or an overriding binding reads on a slot (#3207, #3253), derived from criteria at save; the dispatch index, never named",
+      "labelled": false
+    },
+    {
+      "table": "system_event_rule_state",
+      "shape": "id only",
+      "reason": "a system event rule's pending streak, keyed by rule, system and fill; nothing addresses it by name",
+      "labelled": false
+    },
+    {
+      "table": "system_event_rule_variable_read",
+      "shape": "id only",
+      "reason": "a variable a system event rule or an overriding binding reads (#3255), derived from criteria at save; what a variable write evaluates again, never named",
+      "labelled": false
     },
     {
       "table": "system_member",

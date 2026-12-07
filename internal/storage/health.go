@@ -374,8 +374,16 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 // leaves one edge per owner and chain level. Locations are not collected: the
 // chain over the deferred systems is derived at flush (locationsOver), and no
 // composite removes a link, which is the only reason a caller names them.
+//
+// moved is the components a piece moved in the variable cascade (a slot
+// staffing that made a first membership), whose re-evaluation (ownersMoved)
+// also waits for flush: run per piece, it took the event rule rows FOR UPDATE
+// before the next piece's insert shared its product's row, the reverse of a
+// product binding write, and the two deadlocked (#3333). At flush no insert
+// follows, so the rule rows are the last row locks the composite takes.
 type healthDeferral struct {
 	components, systems refSet
+	moved               []string
 }
 
 func newHealthDeferral() *healthDeferral {
@@ -395,11 +403,25 @@ func (p *PG) recomputeOrDefer(ctx context.Context, q txQuerier, deferred *health
 	return nil
 }
 
-// flush runs the one recompute for everything the composite deferred. Owners
-// are deduplicated by id (refSet), so a system staffed by N components is
-// visited once, and so is each location above it.
-func (d *healthDeferral) flush(ctx context.Context, p *PG, q txQuerier) error {
-	return p.recomputeChain(ctx, q, d.components.sorted(), d.systems.sorted(), nil)
+// flush runs the one re-evaluation of the components the composite moved,
+// then the one recompute for everything it deferred. Owners are deduplicated
+// by id (refSet), so a system staffed by N components is visited once, and so
+// is each location above it.
+func (d *healthDeferral) flush(ctx context.Context, p *PG, tx pgx.Tx) error {
+	if err := p.ownersMoved(ctx, tx, d.moved, nil); err != nil {
+		return err
+	}
+	return p.recomputeChain(ctx, tx, d.components.sorted(), d.systems.sorted(), nil)
+}
+
+// movedOrDefer is ownersMoved for a ...Tx body a composite may call: inline
+// when deferred is nil, appended to it otherwise.
+func (p *PG) movedOrDefer(ctx context.Context, tx pgx.Tx, deferred *healthDeferral, comps []string) error {
+	if deferred == nil {
+		return p.ownersMoved(ctx, tx, comps, nil)
+	}
+	deferred.moved = append(deferred.moved, comps...)
+	return nil
 }
 
 // bottomUp orders a location chain so every location comes after each of its

@@ -62,7 +62,7 @@ export function CalcWriterLine(props: { writer: CalcWriter }): JSX.Element {
       </span>
       <InfoTip
         label="written by a calc rule"
-        text="A calc rule derives this key's values on each owner it selects. One rule writes a key, and no collector may, so its values are the rule's alone."
+        text="A calc rule derives this key's values on each owner where it is bound. One rule writes a key, and no collector may, so its values are the rule's alone."
       />
     </span>
   );

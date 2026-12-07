@@ -29,18 +29,18 @@ import { uuidFor } from "./testids";
 
 const reach: EventRule = {
   id: uuidFor("rule-reachability-lost"), name: "reachability-lost", label: "Reachability lost",
-  selector: { component_types: [], components: [] }, sample_key: "endpoint-reachable", sample_lane: "property",
+  sample_key: "endpoint-reachable", sample_lane: "property",
   fire_criteria: { expr: 'value == "down"' }, clear_criteria: { expr: 'value == "up"' },
   fire_sustain: "15s", clear_sustain: "0s", sample_window: "0s", severity: "high",
   fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "builtin", official: true, version: 1,
-  open_alarms: 0, pending_streaks: 0, firing: 0,
+  open_alarms: 0, pending_streaks: 0, firing: 0, variables: [],
 };
 
 const hot: EventRule = {
   id: uuidFor("rule-too-hot"), name: "too-hot",
-  selector: { component_types: ["display"], components: [] }, sample_key: "temperature-c", sample_lane: "metric",
+  sample_key: "temperature-c", sample_lane: "metric",
   fire_criteria: { expr: "value > 40.0" }, fire_sustain: "1m0s", clear_sustain: "30s", sample_window: "0s",
-  severity: "average", fire_event_type: "rule-fired", enabled: true, namespace: "local", official: false, version: 3, open_alarms: 0, pending_streaks: 0, firing: 0,
+  severity: "average", fire_event_type: "rule-fired", enabled: true, namespace: "local", official: false, version: 3, open_alarms: 0, pending_streaks: 0, firing: 0, variables: [],
 };
 
 function jsonResponse(body: unknown, status = 200) {
@@ -209,7 +209,7 @@ describe("the bodies a draft sends", () => {
     expect(createBody(d)).toEqual({
       name: "too-hot", sample_key: "temperature-c",
       fire_criteria: { op: "gt", value: 40 }, fire_sustain: "1m", clear_sustain: "0s",
-      severity: "average", fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, selector: { component_types: ["display"], components: [] },
+      severity: "average", fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true,
     });
   });
 
@@ -243,22 +243,15 @@ describe("the bodies a draft sends", () => {
     expect(updateBody({ ...draftFromRule(hot), fireValue: "45", clearSustain: "1m" }, hot)).toEqual({
       fire_criteria: { op: "gt", value: 45 }, clear_sustain: "1m",
     });
-    // The selector replaces wholesale, so it rides whole once any entry moves.
-    expect(updateBody({ ...draftFromRule(hot), componentTypes: [] }, hot)).toEqual({
-      selector: { component_types: [], components: [] },
-    });
+    // What the draft previews on is not the rule's: a rule applies where it
+    // is bound (#3252), so it never rides an edit.
+    expect(updateBody({ ...draftFromRule(hot), previewAt: { kind: "product", id: "p1" } }, hot)).toEqual({});
     // A custom clear rides when it changed, and its value is typed by lane.
     expect(updateBody({ ...draftFromRule(reach), clearValue: "degraded" }, reach)).toEqual({
       clear_criteria: { op: "eq", value: "degraded" },
     });
   });
 
-  it("leaves a stale selector entry alone unless the edit touches the selector", () => {
-    // A rule watching a component that was since deleted: a label edit must not
-    // restate the selector, or the server would judge the stale id afresh.
-    const stale = { ...hot, selector: { component_types: ["gone-type"], components: [uuidFor("comp-gone")] } };
-    expect(updateBody({ ...draftFromRule(stale), label: "Renamed" }, stale)).toEqual({ label: "Renamed" });
-  });
 });
 
 describe("the data layer", () => {
@@ -319,12 +312,33 @@ describe("writing criteria as an expression", () => {
     expect(createBody({ ...d, name: "x" }).fire_criteria).toEqual({ expr: "value > 40 && instance != \"aux\"" });
   });
 
-  it("previews the draft as a candidate rule: key, selector and criteria, as sent", () => {
-    const d = { ...draftFromRule(hot), fireExpr: "value > 41" };
-    expect(previewBody(d)).toEqual({
-      sample_key: "temperature-c", selector: { component_types: ["display"], components: [] },
-      fire_criteria: { expr: "value > 41" }, clear_criteria: undefined,
+  it("previews the draft at its point, or the saved rule where it is bound, as every kind's preview asks (#3329)", () => {
+    const d = { ...draftFromRule(hot), fireExpr: "value > 41", previewAt: { kind: "product" as const, id: "p-1" } };
+    expect(previewBody(d)).toEqual({ product: "p-1", sample_key: "temperature-c", fire_criteria: { expr: "value > 41" }, clear_criteria: undefined });
+    expect(previewBody({ ...d, previewAt: null }, undefined, hot)).toEqual({
+      name: hot.name, sample_key: "temperature-c", fire_criteria: { expr: "value > 41" },
     });
+  });
+
+  it("previews an edit with only the criteria it changed, so each owner evaluates as its bindings make it (#3333)", () => {
+    // An untouched edit form sends no criteria: a binding's override stays in
+    // force where it binds, as the docs say a preview does.
+    const body = previewBody(draftFromRule(hot), undefined, hot);
+    expect(body).toEqual({ name: hot.name, sample_key: hot.sample_key });
+    expect(body).not.toHaveProperty("fire_criteria");
+    expect(body).not.toHaveProperty("clear_criteria");
+    // A changed side stands in for every owner's; the other is left to them.
+    const fire = previewBody({ ...draftFromRule(reach), fireValue: "degraded" }, undefined, reach);
+    expect(fire.fire_criteria).toEqual({ op: "eq", value: "degraded" });
+    expect(fire).not.toHaveProperty("clear_criteria");
+  });
+
+  it("previews an edit setting a saved custom clear back to the opposite with clear_negates, as the save sends it", () => {
+    const body = previewBody({ ...draftFromRule(reach), clearMode: "opposite" }, undefined, reach);
+    expect(body).toEqual({ name: reach.name, sample_key: reach.sample_key, clear_negates: true });
+    // A rule that already clears on the opposite sends nothing for it.
+    const opposite = { ...reach, clear_criteria: undefined };
+    expect(previewBody(draftFromRule(opposite), undefined, opposite)).not.toHaveProperty("clear_negates");
   });
 });
 

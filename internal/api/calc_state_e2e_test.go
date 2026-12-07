@@ -99,7 +99,7 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rule := map[string]any{"owner_kind": "system", "selector": map[string]any{"system_types": []string{"av"}},
+	rule := map[string]any{
 		"inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}}, "reduce": map[string]any{"expr": "avg(t)"}, "output_key": "avg-temp"}
 	// A viewer of e1 and of sys-e alone (the scope grants the event rule
 	// preview's tests use: a component and a system).
@@ -129,14 +129,33 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 		OwnersTotal  int  `json:"owners_total"`
 		Truncated    bool `json:"truncated"`
 	}
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules:preview", rule, http.StatusOK), &pv); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/system-calc-rules:preview", rule, http.StatusOK), &pv); err != nil {
 		t.Fatal(err)
 	}
-	if len(pv.Owners) != 2 || pv.OwnersTotal != 2 || pv.Truncated {
-		t.Fatalf("the fleet preview %+v, want sys-e and sys-w", pv)
+	// Given no point and no saved rule, the preview computes on every system
+	// the caller reads (the seed's platform system among them); a point
+	// narrows it.
+	fleet := map[string]bool{}
+	for _, o := range pv.Owners {
+		fleet[o.Owner] = true
+	}
+	if !fleet["sys-e"] || !fleet["sys-w"] || len(pv.Owners) != pv.OwnersTotal || pv.Truncated {
+		t.Fatalf("the fleet preview %+v, want sys-e and sys-w among every system", pv)
 	}
 	pv.Owners = nil
-	if err := json.Unmarshal(c.do(eastViewer, http.MethodPost, "/calc-rules:preview", rule, http.StatusOK), &pv); err != nil {
+	var west struct {
+		Owners []struct {
+			Owner string `json:"owner"`
+		} `json:"owners"`
+	}
+	westRule := map[string]any{"system": "sys-w", "inputs": rule["inputs"], "reduce": rule["reduce"], "output_key": "avg-temp"}
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/system-calc-rules:preview", westRule, http.StatusOK), &west); err != nil {
+		t.Fatal(err)
+	}
+	if len(west.Owners) != 1 || west.Owners[0].Owner != "sys-w" {
+		t.Fatalf("the preview at system sys-w computes on %+v, want sys-w alone", west.Owners)
+	}
+	if err := json.Unmarshal(c.do(eastViewer, http.MethodPost, "/system-calc-rules:preview", rule, http.StatusOK), &pv); err != nil {
 		t.Fatal(err)
 	}
 	if len(pv.Owners) != 1 || pv.Owners[0].Owner != "sys-e" || string(pv.Owners[0].Value) != "20" || !pv.Owners[0].Differs {
@@ -150,7 +169,7 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 	// .id), so over a system with a member the caller may not read the
 	// preview withholds the value rather than reveal that member's own (w1
 	// holds no temperature here, so its value would read as the zero).
-	probe := map[string]any{"owner_kind": "system", "selector": map[string]any{"systems": []string{"sys-e"}},
+	probe := map[string]any{"system": "sys-e",
 		"inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}}, "reduce": map[string]any{"expr": "members[len(members) - 1].value.t"}, "output_key": "avg-temp"}
 	var leak struct {
 		Owners []struct {
@@ -159,14 +178,14 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 			Error string          `json:"error"`
 		} `json:"owners"`
 	}
-	if err := json.Unmarshal(c.do(eastViewer, http.MethodPost, "/calc-rules:preview", probe, http.StatusOK), &leak); err != nil {
+	if err := json.Unmarshal(c.do(eastViewer, http.MethodPost, "/system-calc-rules:preview", probe, http.StatusOK), &leak); err != nil {
 		t.Fatal(err)
 	}
 	if len(leak.Owners) != 1 || len(leak.Owners[0].Value) != 0 || !strings.Contains(leak.Owners[0].Error, "outside") {
 		t.Fatalf("the east expression preview %+v, want sys-e withheld (a member is outside the read scope)", leak.Owners)
 	}
 	leak.Owners = nil
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules:preview", probe, http.StatusOK), &leak); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/system-calc-rules:preview", probe, http.StatusOK), &leak); err != nil {
 		t.Fatal(err)
 	}
 	if len(leak.Owners) != 1 || string(leak.Owners[0].Value) == "" {
@@ -175,12 +194,16 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 
 	// Saved and computed, its state reads the same way.
 	rule["name"] = "av-mean"
-	c.do(ownerTok, http.MethodPost, "/calc-rules", rule, http.StatusCreated)
+	c.do(ownerTok, http.MethodPost, "/system-calc-rules", rule, http.StatusCreated)
+	// The rule computes where it is bound: both systems, each by its own binding.
+	for _, sys := range []string{"sys-e", "sys-w"} {
+		c.do(ownerTok, http.MethodPost, "/system-calc-rules/local/av-mean/bindings", map[string]any{"system": sys}, http.StatusCreated)
+	}
 	if _, err := gw.DrainCalcPending(ctx, 100); err != nil {
 		t.Fatal(err)
 	}
 	var st calcStateBody
-	if err := json.Unmarshal(c.do(eastViewer, http.MethodGet, "/calc-rules/local/av-mean/state", nil, http.StatusOK), &st); err != nil {
+	if err := json.Unmarshal(c.do(eastViewer, http.MethodGet, "/system-calc-rules/local/av-mean/state", nil, http.StatusOK), &st); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.Owners) != 1 || st.Owners[0].Owner != "sys-e" || string(st.Owners[0].Value) != "20" || st.Owners[0].RuleVersion != 1 ||
@@ -188,7 +211,7 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 		t.Fatalf("the east state %+v, want sys-e alone at 20 with w1 hidden", st)
 	}
 	st = calcStateBody{}
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/calc-rules/local/av-mean/state", nil, http.StatusOK), &st); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/system-calc-rules/local/av-mean/state", nil, http.StatusOK), &st); err != nil {
 		t.Fatal(err)
 	}
 	if len(st.Owners) != 2 || st.Total != 2 {
@@ -196,28 +219,32 @@ func TestCalcRuleStateAndPreviewAPI(t *testing.T) {
 	}
 	// The route lists at most limit owners and says how many there are.
 	one := calcStateBody{}
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/calc-rules/local/av-mean/state?limit=1", nil, http.StatusOK), &one); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/system-calc-rules/local/av-mean/state?limit=1", nil, http.StatusOK), &one); err != nil {
 		t.Fatal(err)
 	}
 	if len(one.Owners) != 1 || one.Total != 2 {
 		t.Fatalf("the state at limit=1 %+v, want one owner of two", one)
 	}
-	c.do(ownerTok, http.MethodGet, "/calc-rules/local/av-mean/state?limit=0", nil, http.StatusUnprocessableEntity)
+	c.do(ownerTok, http.MethodGet, "/system-calc-rules/local/av-mean/state?limit=0", nil, http.StatusUnprocessableEntity)
 	for _, o := range st.Owners {
 		if o.Owner == "sys-e" && (len(o.Skipped) != 1 || o.Skipped[0].Component != "w1") {
 			t.Fatalf("the fleet names w1 as skipped: %+v", o)
 		}
 	}
-	// A second writer is refused by the preview as by a save.
+	// A second writer saves unbound and previews (a preview checks the
+	// rule, not its bindings); binding it where av-mean is bound is the
+	// refusal, naming av-mean.
 	rule["name"] = "another"
+	c.do(ownerTok, http.MethodPost, "/system-calc-rules", rule, http.StatusCreated)
 	var p problem
-	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules:preview", rule, http.StatusUnprocessableEntity), &p); err != nil {
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/system-calc-rules/local/another/bindings", map[string]any{"system": "sys-e"},
+		http.StatusUnprocessableEntity), &p); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(p.Detail+string(errorsJSON(p.Errors)), "av-mean") {
-		t.Fatalf("a second writer's preview: %+v, want av-mean named", p)
+		t.Fatalf("a second writer's binding: %+v, want av-mean named", p)
 	}
-	c.do(ownerTok, http.MethodGet, "/calc-rules/local/nobody/state", nil, http.StatusNotFound)
+	c.do(ownerTok, http.MethodGet, "/system-calc-rules/local/nobody/state", nil, http.StatusNotFound)
 }
 
 func errorsJSON(v any) []byte { b, _ := json.Marshal(v); return b }

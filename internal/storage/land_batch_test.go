@@ -387,10 +387,10 @@ func TestLandBatchTakesItsRuleRowsBeforeAnyHealthLock(t *testing.T) {
 	ctx := context.Background()
 	all := scope.Set{All: true}
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "power-off",
-		SampleKey: "power-state", Fire: criteria("eq", "off"), Severity: "high",
-		Selector: storage.EventRuleSelector{Components: []string{"disp-1"}}}, all); err != nil {
+		SampleKey: "power-state", Fire: criteria("eq", "off"), Severity: "high"}, all); err != nil {
 		t.Fatalf("create the property rule: %v", err)
 	}
+	bindComponents(t, f.gw, "power-off", "disp-1")
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "room-hot",
 		SampleKey: "room-temperature", Fire: criteria("gt", 90), Severity: "warning"}, all); err != nil {
 		t.Fatalf("create the metric rule: %v", err)
@@ -406,7 +406,7 @@ func TestLandBatchTakesItsRuleRowsBeforeAnyHealthLock(t *testing.T) {
 		t.Fatalf("begin the edit: %v", err)
 	}
 	defer func() { _ = edit.Rollback(ctx) }()
-	if _, err := edit.Exec(ctx, `select id from event_rule where name = 'room-hot' for update`); err != nil {
+	if _, err := edit.Exec(ctx, `select id from component_event_rule where name = 'room-hot' for update`); err != nil {
 		t.Fatalf("lock the metric rule: %v", err)
 	}
 

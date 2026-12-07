@@ -32,6 +32,7 @@ import (
 	"regexp"
 	"sort"
 	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -87,22 +88,71 @@ type Standard struct {
 	// Map is the layout a conforming system's Map tab draws (ADR-0128), the
 	// same {aspect, positions} value a standard's map column holds.
 	Map *Map `yaml:"map,omitempty" json:"map,omitempty"`
-	// Rules are the standard rules the standard is created with (#3210),
-	// evaluations over its slots together that raise on the system.
+	// Rules are the system event rules the standard is created bound to
+	// (#3210, #3253), evaluations over its slots together that fire on the
+	// system.
 	Rules []Rule `yaml:"rules,omitempty" json:"rules,omitempty"`
 }
 
-// Rule is one standard rule a template ships (#3210): the operator's own row
-// once the standard is created.
+// Rule is one system event rule a template ships (#3210, #3253): the
+// operator's own catalog rule once the standard is created, bound to it.
 type Rule struct {
-	Name        string   `yaml:"name" json:"name"`
-	Label       string   `yaml:"label" json:"label"`
-	Description string   `yaml:"description,omitempty" json:"description,omitempty"`
-	Fire        string   `yaml:"fire" json:"fire"`
-	Clear       string   `yaml:"clear,omitempty" json:"clear,omitempty"`
-	FireSustain int      `yaml:"fire_sustain_seconds,omitempty" json:"fire_sustain_seconds,omitempty"`
-	Severity    string   `yaml:"severity" json:"severity"`
-	Explains    []string `yaml:"explains,omitempty" json:"explains,omitempty"`
+	Name        string `yaml:"name" json:"name"`
+	Label       string `yaml:"label" json:"label"`
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
+	// FireCriteria and ClearCriteria are {expr} objects and FireSustain and
+	// ClearSustain Go durations, the shape POST /system-event-rules takes
+	// (#3329); no clear criteria clears on the negation of fire, and an
+	// absent sustain is 0s.
+	FireCriteria  Expr     `yaml:"fire_criteria" json:"fire_criteria"`
+	ClearCriteria *Expr    `yaml:"clear_criteria,omitempty" json:"clear_criteria,omitempty"`
+	FireSustain   string   `yaml:"fire_sustain,omitempty" json:"fire_sustain,omitempty"`
+	ClearSustain  string   `yaml:"clear_sustain,omitempty" json:"clear_sustain,omitempty"`
+	Severity      string   `yaml:"severity,omitempty" json:"severity,omitempty"`
+	Explains      []string `yaml:"explains,omitempty" json:"explains,omitempty"`
+	// FireEventType and ClearEventType are the event types the rule writes;
+	// rule-fired and rule-cleared, the generic pair, when absent.
+	FireEventType  string `yaml:"fire_event_type,omitempty" json:"fire_event_type,omitempty"`
+	ClearEventType string `yaml:"clear_event_type,omitempty" json:"clear_event_type,omitempty"`
+}
+
+// Expr is a rule criteria, {expr}: an expression over the standard's slots.
+type Expr struct {
+	Expr string `yaml:"expr" json:"expr"`
+}
+
+// sustain is a rule sustain parsed: a Go duration, 0 when empty, never
+// negative.
+func sustain(field, s string) (time.Duration, error) {
+	if s == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("%s %q is not a duration (15s, 1m)", field, s)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("%s %q is negative", field, s)
+	}
+	return d, nil
+}
+
+func (r *Rule) validate() error {
+	if err := checkName("a rule", r.Name); err != nil {
+		return err
+	}
+	if r.FireCriteria.Expr == "" {
+		return fmt.Errorf("rule %q has no fire_criteria expr", r.Name)
+	}
+	if r.ClearCriteria != nil && r.ClearCriteria.Expr == "" {
+		return fmt.Errorf("rule %q has an empty clear_criteria expr; leave it out to clear on the negation of fire", r.Name)
+	}
+	for _, f := range []struct{ name, v string }{{"fire_sustain", r.FireSustain}, {"clear_sustain", r.ClearSustain}} {
+		if _, err := sustain(f.name, f.v); err != nil {
+			return fmt.Errorf("rule %q: %w", r.Name, err)
+		}
+	}
+	return nil
 }
 
 // Choice is an exclusive-or group of slots (#626): a conforming system
@@ -480,6 +530,11 @@ func (s *Standard) validate() error {
 				return fmt.Errorf("contract line %q is declared twice", l.Name)
 			}
 			seen[l.Name] = true
+		}
+	}
+	for i := range s.Rules {
+		if err := s.Rules[i].validate(); err != nil {
+			return err
 		}
 	}
 	if s.Map != nil {

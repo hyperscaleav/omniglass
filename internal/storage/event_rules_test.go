@@ -48,15 +48,14 @@ func TestEventRules(t *testing.T) {
 	reach := storage.EventRuleSpec{
 		FireEventType: "rule-fired", Name: "reach-lost", Label: "Reachability lost", SampleKey: "endpoint-reachable",
 		Fire: criteria("eq", "down"), FireSustain: 30 * time.Second, Severity: "high",
-		Selector: storage.EventRuleSelector{Components: []string{"rule-target"}},
 	}
 	got, err := gw.CreateEventRule(ctx, "", reach, all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.SampleLane != "property" || got.Version != 1 || !got.Enabled || got.Official || got.ClearCriteria != nil ||
-		got.FireSustain != 30*time.Second || len(got.Selector.Components) != 1 || got.Selector.Components[0] == "rule-target" {
-		t.Fatalf("created %+v, want a property-lane rule, enabled, version 1, its component resolved to an id", got)
+		got.FireSustain != 30*time.Second {
+		t.Fatalf("created %+v, want a property-lane rule, enabled, version 1", got)
 	}
 	cpu := storage.EventRuleSpec{FireEventType: "rule-fired", Name: "room-hot", SampleKey: "room-temperature", Fire: criteria("gt", 90), Severity: "warning"}
 	hot, err := gw.CreateEventRule(ctx, "", cpu, all)
@@ -69,8 +68,6 @@ func TestEventRules(t *testing.T) {
 		"ordered on text":  {FireEventType: "rule-fired", Name: "r2", SampleKey: "endpoint-reachable", Fire: criteria("gt", "down"), Severity: "high"},
 		"text on a metric": {FireEventType: "rule-fired", Name: "r3", SampleKey: "room-temperature", Fire: criteria("eq", "hot"), Severity: "high"},
 		"unknown level":    {FireEventType: "rule-fired", Name: "r4", SampleKey: "room-temperature", Fire: criteria("gt", 1), Severity: "critical"},
-		"unknown type":     {FireEventType: "rule-fired", Name: "r5", SampleKey: "room-temperature", Fire: criteria("gt", 1), Severity: "high", Selector: storage.EventRuleSelector{ComponentTypes: []string{"no-such-type"}}},
-		"unknown target":   {FireEventType: "rule-fired", Name: "r6", SampleKey: "room-temperature", Fire: criteria("gt", 1), Severity: "high", Selector: storage.EventRuleSelector{Components: []string{"nobody"}}},
 		"bad clear":        {FireEventType: "rule-fired", Name: "r7", SampleKey: "room-temperature", Fire: criteria("gt", 1), Clear: ptrCriteria(criteria("eq", "x")), Severity: "high"},
 		"negative sustain": {FireEventType: "rule-fired", Name: "r8", SampleKey: "room-temperature", Fire: criteria("gt", 1), FireSustain: -time.Second, Severity: "high"},
 		"bad name":         {FireEventType: "rule-fired", Name: "Bad Name", SampleKey: "room-temperature", Fire: criteria("gt", 1), Severity: "high"},
@@ -150,9 +147,10 @@ func TestEventRuleEdgeCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "on-doomed", SampleKey: "doomed-metric",
-		Fire: criteria("gt", 1), Severity: "info", Selector: storage.EventRuleSelector{Components: []string{"doomed"}}}, all); err != nil {
+		Fire: criteria("gt", 1), Severity: "info"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, gw, "on-doomed", "doomed")
 	if err := gw.DeleteComponent(ctx, "", "doomed", all, all); err != nil {
 		t.Fatal(err)
 	}
@@ -171,20 +169,10 @@ func TestEventRuleEdgeCases(t *testing.T) {
 		t.Fatalf("a no-op patch moved the version from %d to %d (%v)", upd.Version, same.Version, err)
 	}
 
-	// A patch that restates the stored selector and key (a form that sends
-	// every field) is judged on what it changes: the stale references it
-	// carries over are not re-resolved, so a label edit saves. A selector
-	// entry or key the rule did not already hold must still exist.
-	if _, err := gw.CreateComponentType(ctx, "", storage.ComponentType{Name: "doomed-type", Label: "Doomed", Stem: strp("doomed")}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := gw.UpdateEventRule(ctx, "", "on-doomed", storage.EventRulePatch{Selector: &storage.EventRuleSelector{
-		ComponentTypes: []string{"doomed-type"}, Components: upd.Selector.Components}}, all); err != nil {
-		t.Fatalf("adding a component type that exists beside a stale component: %v", err)
-	}
-	if err := gw.DeleteComponentType(ctx, "", "doomed-type"); err != nil {
-		t.Fatal(err)
-	}
+	// A patch that restates the stored key (a form that sends every field)
+	// is judged on what it changes: the stale key it carries over is not
+	// re-resolved, so a label edit saves. A key the rule did not already
+	// hold must still exist.
 	stored, err := gw.GetEventRule(ctx, "on-doomed", all)
 	if err != nil {
 		t.Fatal(err)
@@ -192,18 +180,9 @@ func TestEventRuleEdgeCases(t *testing.T) {
 	label := "Doomed, relabelled"
 	key := stored.SampleKey
 	fire := stored.FireCriteria
-	sel := stored.Selector
-	relabelled, err := gw.UpdateEventRule(ctx, "", "on-doomed", storage.EventRulePatch{Label: &label, Selector: &sel, SampleKey: &key, Fire: &fire}, all)
-	if err != nil || relabelled.Label != label || len(relabelled.Selector.Components) != 1 || len(relabelled.Selector.ComponentTypes) != 1 {
-		t.Fatalf("a label edit restating a stale selector and key: %+v (%v), want it saved with the selector kept", relabelled, err)
-	}
-	for name, bad := range map[string]storage.EventRuleSelector{
-		"a new component that does not exist":      {ComponentTypes: sel.ComponentTypes, Components: append([]string{"nobody"}, sel.Components...)},
-		"a new component type that does not exist": {ComponentTypes: append([]string{"no-such-type"}, sel.ComponentTypes...), Components: sel.Components},
-	} {
-		if _, err := gw.UpdateEventRule(ctx, "", "on-doomed", storage.EventRulePatch{Selector: &bad}, all); !errors.Is(err, storage.ErrEventRuleInvalid) {
-			t.Errorf("%s: err %v, want ErrEventRuleInvalid", name, err)
-		}
+	relabelled, err := gw.UpdateEventRule(ctx, "", "on-doomed", storage.EventRulePatch{Label: &label, SampleKey: &key, Fire: &fire}, all)
+	if err != nil || relabelled.Label != label {
+		t.Fatalf("a label edit restating a stale key: %+v (%v), want it saved", relabelled, err)
 	}
 	nokey := "no-such-key"
 	if _, err := gw.UpdateEventRule(ctx, "", "on-doomed", storage.EventRulePatch{SampleKey: &nokey}, all); !errors.Is(err, storage.ErrEventRuleInvalid) {

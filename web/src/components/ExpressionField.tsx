@@ -40,11 +40,11 @@ export default function ExpressionField(p: {
   placeholder?: string;
   // How long typing must pause before a check (ms).
   debounce?: number;
-  // For the calc site (#999): the rule's inputs and owner kind, which give the
+  // For the calc site (#999): the rule's inputs and tier, which give the
   // expression its bindings (sampleKey is then the output key, which types the
-  // result).
+  // result). The check names the tier as the routes do (tier, #3333).
   inputs?: { alias: string; key: string }[];
-  ownerKind?: "component" | "system";
+  tier?: "component" | "system";
   // What to say while there is no key to check against.
   needsKey?: string;
   // A site whose bindings no sample key types (action: an action rule's when
@@ -84,7 +84,7 @@ export default function ExpressionField(p: {
     const body: ValidateExpression = { site: p.site, source };
     if (key) body.key = key;
     if (p.inputs) body.inputs = p.inputs.filter((i) => i.alias && i.key);
-    if (p.ownerKind) body.owner_kind = p.ownerKind;
+    if (p.tier) body.tier = p.tier;
     return body;
   };
 
@@ -93,7 +93,7 @@ export default function ExpressionField(p: {
   // change, on its own clock: typing, which holds the source check back
   // until a pause, never holds back the words the first one completes from.
   createEffect(
-    on([() => p.sampleKey, () => JSON.stringify(p.inputs ?? null), () => p.ownerKind, () => p.site], ([key]) => {
+    on([() => p.sampleKey, () => JSON.stringify(p.inputs ?? null), () => p.tier, () => p.site], ([key]) => {
       clearTimeout(vocabTimer);
       const n = ++vocabSeq;
       if (!key && !p.keyless) {
@@ -115,7 +115,7 @@ export default function ExpressionField(p: {
   );
 
   createEffect(
-    on([() => p.value, () => p.sampleKey, () => JSON.stringify(p.inputs ?? null), () => p.ownerKind, () => p.site], ([source, key]) => {
+    on([() => p.value, () => p.sampleKey, () => JSON.stringify(p.inputs ?? null), () => p.tier, () => p.site], ([source, key]) => {
       clearTimeout(timer);
       const n = ++seq;
       if ((!key && !p.keyless) || !source.trim()) {

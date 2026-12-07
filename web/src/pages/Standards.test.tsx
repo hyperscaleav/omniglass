@@ -8,7 +8,7 @@ import { STANDARDS_KEY, type Standard } from "../lib/standards";
 import { classifierPropertiesKey, type ClassifierProperty } from "../lib/classifier_properties";
 import { classifierMetricsKey } from "../lib/classifier_metrics";
 import { standardSlotsKey, type DeclaredSlot } from "../lib/system_slots";
-import { standardRulesKey } from "../lib/standard_rules";
+import { effectiveKey, normalizeEffective } from "../lib/rule_bindings";
 import { SYSTEMS_KEY } from "../lib/systems";
 import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
 import { METRICS_KEY } from "../lib/metric_types";
@@ -62,11 +62,14 @@ function mount(me: Me = admin, path = "/standards") {
   qc.setQueryData([...PRODUCTS_KEY], products);
   qc.setQueryData([...standardSlotsKey(uuidFor("std-huddle-space"))], slots);
   qc.setQueryData([...standardSlotsKey(uuidFor("std-meeting-room"))], []);
-  // The rules panel (#3211), keyed on the namespace and name.
-  qc.setQueryData([...standardRulesKey({ namespace: "local", id: "huddle-space" })], [
-    { name: "no-picture", label: "No picture on the display", standard: "huddle-space", severity: "high", enabled: true, fire_criteria: 'slot.display["power"] == "on"', fire_sustain_seconds: 0, clear_sustain_seconds: 0, explains: [], reads: [{ slot: "display", key: "power" }], created_at: "", updated_at: "" },
-  ]);
-  qc.setQueryData([...standardRulesKey({ namespace: "builtin", id: "meeting-room" })], []);
+  // The rules panel (#3211, #3257): the standard's effective rules, keyed on its uuid.
+  qc.setQueryData([...effectiveKey("system-event", "standard", uuidFor("std-huddle-space"))], { actions: ["bind"], rules: [
+    normalizeEffective("system-event", { rule: "no-picture", rule_namespace: "local", official: false, label: "No picture on the display", severity: "high", enabled: true, fire_criteria: { expr: 'slot.display["power"] == "on"' }, fire_sustain: "0s", clear_sustain: "0s", fire_event_type: "rule-fired", explains: [], reads: [{ slot: "display", key: "power" }], fields: {}, bound_via: ["standard"] }),
+  ] });
+  for (const id of ["std-huddle-space", "std-meeting-room"]) {
+    qc.setQueryData([...effectiveKey("system-calc", "standard", uuidFor(id))], { rules: [], actions: [] });
+    if (id === "std-meeting-room") qc.setQueryData([...effectiveKey("system-event", "standard", uuidFor(id))], { rules: [], actions: [] });
+  }
   qc.setQueryData([...SYSTEMS_KEY], []);
   qc.setQueryData([...ME_KEY], me);
   qc.setQueryData([...TEMPLATES_KEY], [

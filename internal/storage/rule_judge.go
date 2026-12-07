@@ -10,11 +10,12 @@ import (
 )
 
 // ruleJudges holds each rule's compiled criteria per (rule, version, data
-// type) (#957), so every path that decides a sample (the ingest, the prime,
-// the sweep, the reconcile scan and its settle) evaluates a program compiled
-// once per rule version, never per sample or per batch. A rule write bumps
-// the version, so an edit is a new key and needs no invalidation; the data
-// type is in the key because it types the value the program reads. Bounded:
+// type, override source) (#957, #3252), so every path that decides a sample
+// (the ingest, the prime, the sweep, the reconcile scan and its settle)
+// evaluates a program compiled once per rule version, never per sample or per
+// batch. A rule write bumps the version and a binding write its updated_at,
+// so an edit is a new key and needs no invalidation; the data type is in the
+// key because it types the value the program reads. Bounded:
 // past ruleJudgeCap entries the map starts over (keys are content-addressed,
 // a recompile is cheap). The zero value is ready; safe for concurrent use.
 type ruleJudges struct {
@@ -36,11 +37,17 @@ type ruleJudgeKey struct {
 	id       string
 	version  int
 	dataType string
+	// from is the binding versions an override's criteria came from
+	// (EventRule.criteriaFrom), "" for the rule's own: an override compiles
+	// once per binding version, and an edit to it is a new key (#3252).
+	from string
 }
 
 const ruleJudgeCap = 4096
 
-func judgeKey(r EventRule) ruleJudgeKey { return ruleJudgeKey{r.ID, r.Version, r.dataType} }
+func judgeKey(r EventRule) ruleJudgeKey {
+	return ruleJudgeKey{r.ID, r.Version, r.dataType, r.criteriaFrom}
+}
 
 // judge is the rule's compiled criteria, compiled on its version's first
 // use; a compile error is cached and returned the same way.
@@ -65,16 +72,18 @@ func (j *ruleJudges) judge(r EventRule) (*rules.Judge, error) {
 	return jj, err
 }
 
-// withCriteriaNotes sets r's CriteriaError and CriteriaWarnings from the
-// same cached compile the evaluator judges with: why its stored criteria do
-// not compile, or the warnings they compile with.
+// withCriteriaNotes sets r's CriteriaError, CriteriaWarnings and Variables
+// from the same cached compile the evaluator judges with: why its stored
+// criteria do not compile, or the warnings they compile with and the
+// variables they read.
 func (p *PG) withCriteriaNotes(r *EventRule) {
 	j, err := p.judges.judge(*r)
-	r.CriteriaError, r.CriteriaWarnings = nil, nil
+	r.CriteriaError, r.CriteriaWarnings, r.Variables = nil, nil, nil
 	if err != nil {
 		r.CriteriaError = criteriaFault(err)
 		return
 	}
+	r.Variables = j.Variables()
 	for _, w := range j.Warnings() {
 		r.CriteriaWarnings = append(r.CriteriaWarnings, CriteriaFault{Field: w.Field, Line: w.Line, Column: w.Column, Message: w.Message, Code: w.Code})
 	}
@@ -120,7 +129,8 @@ func (j *ruleJudges) firstFault(r EventRule) bool {
 // age (ruleHistory), empty for a rule that reads neither.
 func (p *PG) decide(r EventRule, o *ruleOwner, instance, source string, value any, h ruleHistory) (rules.Action, bool) {
 	s := rules.Sample{Value: value, Key: r.SampleKey, Instance: instance, Source: source,
-		Component: rules.Component{Name: o.comp.Name, Type: o.typeName, DependentPorts: o.ports}, Window: h.window, Age: h.age}
+		Component: rules.Component{Name: o.comp.Name, Type: o.typeName, DependentPorts: o.ports}, Window: h.window, Age: h.age,
+		Variables: h.vars}
 	action, err := p.decideSample(r, s)
 	if err != nil {
 		if p.judges.firstFault(r) {

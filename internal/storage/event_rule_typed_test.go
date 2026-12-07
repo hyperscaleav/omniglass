@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ func TestEventRuleTypedAndOptionalAlarm(t *testing.T) {
 	if err != nil {
 		t.Fatalf("an informational rule: %v", err)
 	}
+	bindEverywhere(t, gw, "hot-note")
 	if info.Severity != "" || info.FireEventType != "rule-fired" || info.ClearEventType != "" {
 		t.Fatalf("created %+v, want no severity, fire rule-fired, no clear type", info)
 	}
@@ -36,6 +38,7 @@ func TestEventRuleTypedAndOptionalAlarm(t *testing.T) {
 	if err != nil || paged.Severity != "high" || paged.ClearEventType != "rule-cleared" {
 		t.Fatalf("an alarm-raising rule %+v (%v), want high with the generic pair", paged, err)
 	}
+	bindEverywhere(t, gw, "hot-page")
 
 	for name, bad := range map[string]storage.EventRuleSpec{
 		"no fire type":      {Name: "t1", SampleKey: "room-temperature", Fire: criteria("gt", 1)},
@@ -43,8 +46,13 @@ func TestEventRuleTypedAndOptionalAlarm(t *testing.T) {
 		"unknown clear":     {Name: "t3", SampleKey: "room-temperature", Fire: criteria("gt", 1), FireEventType: "rule-fired", ClearEventType: "no-such-type"},
 		"unknown level":     {Name: "t4", SampleKey: "room-temperature", Fire: criteria("gt", 1), FireEventType: "rule-fired", Severity: "critical"},
 	} {
-		if _, err := gw.CreateEventRule(ctx, "", bad, all); !errors.Is(err, storage.ErrEventRuleInvalid) {
+		_, err := gw.CreateEventRule(ctx, "", bad, all)
+		if !errors.Is(err, storage.ErrEventRuleInvalid) {
 			t.Errorf("%s: err %v, want ErrEventRuleInvalid", name, err)
+		}
+		// The refusal names what is missing (#3251: the severity check keys on its constraint).
+		if bad.Severity != "" && (err == nil || !strings.Contains(err.Error(), "severity level does not exist")) {
+			t.Errorf("%s: err %v, want it to name the severity level", name, err)
 		}
 	}
 
@@ -126,15 +134,15 @@ func TestInformationalRuleRaisesNoAlarm(t *testing.T) {
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{Name: "note-down", SampleKey: "endpoint-reachable",
-		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, FireEventType: "rule-fired",
-		Selector: storage.EventRuleSelector{Components: []string{"bar-1"}}},
+		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, FireEventType: "rule-fired"},
 		f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, f.gw, "note-down", "bar-1")
 	// The official reachability rule reads the same key; disable it here so
 	// the only rule judging is the informational one.
 	off := false
-	if _, err := f.conn.Exec(ctx, `update event_rule set enabled = $1 where name = 'reachability-lost'`, off); err != nil {
+	if _, err := f.conn.Exec(ctx, `update component_event_rule set enabled = $1 where name = 'reachability-lost'`, off); err != nil {
 		t.Fatal(err)
 	}
 	if err := insertProperties(ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
@@ -169,7 +177,7 @@ func TestEventTypeEditKeepsStreaks(t *testing.T) {
 	r.observe(t, "tcp", "down", time.Now().UTC())
 	streaks := func() int {
 		t.Helper()
-		return count(t, r.f.conn, `select count(*) from event_rule_state s join event_rule e on e.id = s.rule_id where e.name = 'typed-streak'`)
+		return count(t, r.f.conn, `select count(*) from component_event_rule_state s join component_event_rule e on e.id = s.rule_id where e.name = 'typed-streak'`)
 	}
 	if n := streaks(); n != 1 {
 		t.Fatalf("after a down: %d streaks, want 1 pending", n)
@@ -209,15 +217,15 @@ func TestEventRuleTypeBackfill(t *testing.T) {
 	if err := migrate.Run(dsn); err != nil {
 		t.Fatal(err)
 	}
-	fire := scalar(t, conn, `select t.name from event_rule r join event_type t on t.id = r.fire_event_type_id where r.name = 'old-rule'`)
-	clear := scalar(t, conn, `select t.name from event_rule r join event_type t on t.id = r.clear_event_type_id where r.name = 'old-rule'`)
+	fire := scalar(t, conn, `select t.name from component_event_rule r join event_type t on t.id = r.fire_event_type_id where r.name = 'old-rule'`)
+	clear := scalar(t, conn, `select t.name from component_event_rule r join event_type t on t.id = r.clear_event_type_id where r.name = 'old-rule'`)
 	if fire != "rule-fired" || clear != "rule-cleared" {
 		t.Fatalf("the upgraded rule fires %q and clears %q, want rule-fired and rule-cleared", fire, clear)
 	}
-	if got := scalar(t, conn, `select is_nullable from information_schema.columns where table_name = 'event_rule' and column_name = 'fire_event_type_id'`); got != "NO" {
+	if got := scalar(t, conn, `select is_nullable from information_schema.columns where table_name = 'component_event_rule' and column_name = 'fire_event_type_id'`); got != "NO" {
 		t.Fatalf("fire_event_type_id nullable = %s, want NO after the backfill", got)
 	}
-	if got := scalar(t, conn, `select is_nullable from information_schema.columns where table_name = 'event_rule' and column_name = 'severity'`); got != "YES" {
+	if got := scalar(t, conn, `select is_nullable from information_schema.columns where table_name = 'component_event_rule' and column_name = 'severity'`); got != "YES" {
 		t.Fatalf("severity nullable = %s, want YES (null raises no alarm)", got)
 	}
 	if got := scalar(t, conn, `select is_nullable from information_schema.columns where table_name = 'event' and column_name = 'alarm_id'`); got != "YES" {
@@ -227,14 +235,14 @@ func TestEventRuleTypeBackfill(t *testing.T) {
 	// The firing table cascades like the streak table: a row goes with its
 	// component.
 	mustExec(t, conn, `insert into component (name, product_id) values ('cond-c', (select id from product where name = 'generic-device'))`)
-	mustExec(t, conn, `insert into event_rule_firing (rule_id, component_id, instance, since)
-		values ((select id from event_rule where name = 'old-rule'), (select id from component where name = 'cond-c'), 'tcp', now())`)
-	if _, err := conn.Exec(context.Background(), `insert into event_rule_firing (rule_id, component_id, instance, since)
-		values ((select id from event_rule where name = 'old-rule'), (select id from component where name = 'cond-c'), 'tcp', now())`); err == nil {
+	mustExec(t, conn, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
+		values ((select id from component_event_rule where name = 'old-rule'), (select id from component where name = 'cond-c'), 'tcp', now())`)
+	if _, err := conn.Exec(context.Background(), `insert into component_event_rule_firing (rule_id, component_id, instance, since)
+		values ((select id from component_event_rule where name = 'old-rule'), (select id from component where name = 'cond-c'), 'tcp', now())`); err == nil {
 		t.Fatal("a second firing for the same rule, component and instance was accepted")
 	}
 	mustExec(t, conn, `delete from component where name = 'cond-c'`)
-	if n := count(t, conn, `select count(*) from event_rule_firing`); n != 0 {
+	if n := count(t, conn, `select count(*) from component_event_rule_firing`); n != 0 {
 		t.Fatalf("%d firings outlived their component, want 0", n)
 	}
 }
@@ -252,7 +260,7 @@ func TestEventRuleTypeBackfillDown(t *testing.T) {
 	mustExec(t, conn, `insert into severity_level (name, rank, health_effect) values ('info', 10, 'none'), ('high', 40, 'outage')`)
 	mustExec(t, conn, `insert into event_type (name) values ('cond-x')`)
 	for _, r := range []struct{ name, severity string }{{"quiet", ""}, {"loud", "high"}} {
-		mustExec(t, conn, `insert into event_rule (name, sample_key, sample_lane, fire_criteria, severity, fire_event_type_id)
+		mustExec(t, conn, `insert into component_event_rule (name, sample_key, sample_lane, fire_criteria, severity, fire_event_type_id)
 			values ($1, 'endpoint-reachable', 'property', '{"op":"eq","value":"down"}', nullif($2, ''), (select id from event_type where name = 'cond-x'))`,
 			r.name, r.severity)
 	}

@@ -119,7 +119,7 @@ window ([calculations](/concepts/rules/calculations/#windows-and-folds)) and the
 ### Calendar rollover
 
 A fold's value changes when a window rolls over or slides, and no sample arrives to say so. The calc tick
-is what runs it: each computation writes `calc_rule_state.window_due_at`, the sooner of the window's next
+is what runs it: each computation writes `window_due_at` in the rule's state, the sooner of the window's next
 boundary and a minute on, and the tick re-marks every owner whose due time has passed, as it does for a
 `window_seconds` input whose oldest sample is leaving. A rolling window and a calendar one still running
 are due each minute, since their covered part grows; a `previous(...)` calendar window is closed and is

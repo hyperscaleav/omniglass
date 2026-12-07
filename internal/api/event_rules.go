@@ -30,17 +30,11 @@ type criteriaInput struct {
 	Value any    `json:"value,omitempty" required:"false" doc:"The short form's threshold: text for a property, a number for a metric"`
 }
 
-type selectorBody struct {
-	ComponentTypes []string `json:"component_types,omitempty" required:"false" doc:"Watch components whose type falls within one of these component types"`
-	Components     []string `json:"components,omitempty" required:"false" doc:"Watch these components (by name or id on write; ids on read)"`
-}
-
 type eventRuleBody struct {
 	ID               string              `json:"id" doc:"The rule's uuid, the stable form of name"`
 	Name             string              `json:"name"`
 	Label            string              `json:"label,omitempty"`
 	Description      string              `json:"description,omitempty"`
-	Selector         selectorBody        `json:"selector" doc:"The components the rule watches; both lists empty is every component"`
 	SampleKey        string              `json:"sample_key" doc:"The property or metric the rule reads"`
 	SampleLane       string              `json:"sample_lane" enum:"property,metric" doc:"Which lane the key reads, derived from the catalogs"`
 	FireCriteria     criteriaBody        `json:"fire_criteria" doc:"When the sample meets this for fire_sustain, the rule fires (and it opens an alarm when it names a severity)"`
@@ -62,11 +56,12 @@ type eventRuleBody struct {
 	LastJudgedAt     *time.Time          `json:"last_judged_at,omitempty" required:"false" doc:"When an ingested sample was last judged by the rule, to within 5s; absent when it never has been. A fleet-wide fact about the rule, naming no component"`
 	CriteriaError    *criteriaErrorBody  `json:"criteria_error,omitempty" required:"false" doc:"Why the rule's stored criteria do not compile (its key's data type changed under them, a row the backfill left in short form, or an expression a newer diagnostic refuses); absent when they compile. While present the rule holds: it judges nothing"`
 	CriteriaWarnings []criteriaErrorBody `json:"criteria_warnings,omitempty" required:"false" doc:"The warnings the stored criteria compile with (a likely mistake, such as == against a decimal), each with its code; notes only, never a fault: the rule judges all the same"`
+	Variables        []string            `json:"variables" doc:"The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the component evaluated; a write of one evaluates again the components under it"`
 }
 
 // criteriaErrorBody is a stored rule's criteria compile error.
 type criteriaErrorBody struct {
-	Field   string `json:"field" enum:"fire_criteria,clear_criteria" doc:"Which criteria"`
+	Field   string `json:"field,omitempty" required:"false" enum:"fire_criteria,clear_criteria" doc:"Which criteria, when the fault is in one"`
 	Line    int    `json:"line,omitempty" required:"false" doc:"The 1-based line of the fault, when it has one"`
 	Column  int    `json:"column,omitempty" required:"false" doc:"The 1-based column of the fault, when it has one"`
 	Message string `json:"message"`
@@ -106,12 +101,11 @@ func fromCriteriaBody(c criteriaInput) (rules.Criteria, error) {
 
 func toEventRuleBody(r *storage.EventRule) eventRuleBody {
 	b := eventRuleBody{ID: r.ID, Name: r.Name, Label: r.Label, Description: r.Description,
-		Selector:  selectorBody{ComponentTypes: r.Selector.ComponentTypes, Components: r.Selector.Components},
 		SampleKey: r.SampleKey, SampleLane: string(r.SampleLane), FireCriteria: toCriteriaBody(r.FireCriteria),
 		FireSustain: r.FireSustain.String(), ClearSustain: r.ClearSustain.String(), SampleWindow: r.SampleWindow.String(), Severity: r.Severity,
 		FireEventType: r.FireEventType, ClearEventType: r.ClearEventType, Message: r.Message, Enabled: r.Enabled, Official: r.Official, Namespace: catalogNamespaceOf(r.Official), Version: r.Version,
 		OpenAlarms: r.OpenAlarms, PendingStreaks: r.PendingStreaks, Firing: r.Firing, LastJudgedAt: r.LastJudgedAt,
-		CriteriaError: toCriteriaErrorBody(r.CriteriaError), CriteriaWarnings: toCriteriaWarnings(r.CriteriaWarnings)}
+		CriteriaError: toCriteriaErrorBody(r.CriteriaError), CriteriaWarnings: toCriteriaWarnings(r.CriteriaWarnings), Variables: orEmpty(r.Variables)}
 	if r.ClearCriteria != nil {
 		c := toCriteriaBody(*r.ClearCriteria)
 		b.ClearCriteria = &c
@@ -148,7 +142,6 @@ type createEventRuleInput struct {
 		Name           string         `json:"name" minLength:"1" doc:"The rule's name (lowercase kebab)"`
 		Label          string         `json:"label,omitempty" required:"false" doc:"A human label; also the alarm message when message is empty"`
 		Description    string         `json:"description,omitempty" required:"false" doc:"What the rule watches for and why"`
-		Selector       *selectorBody  `json:"selector,omitempty" required:"false" doc:"The components the rule watches (component types and components); absent is every component"`
 		SampleKey      string         `json:"sample_key" minLength:"1" doc:"The property or metric the rule reads"`
 		FireCriteria   criteriaInput  `json:"fire_criteria" doc:"The criteria the rule fires on: {expr}, or the short form {op, value}"`
 		ClearCriteria  *criteriaInput `json:"clear_criteria,omitempty" required:"false" doc:"The criteria that ends it: {expr} or {op, value}; absent clears on the negation of fire_criteria, !(fire)"`
@@ -160,6 +153,9 @@ type createEventRuleInput struct {
 		ClearEventType string         `json:"clear_event_type,omitempty" required:"false" doc:"The event type the rule writes when it clears, by name (rule-cleared is the generic one); absent, it writes none"`
 		Message        string         `json:"message,omitempty" required:"false" doc:"The alarm message; empty uses the label or the name"`
 		Enabled        *bool          `json:"enabled,omitempty" required:"false" doc:"Defaults to true"`
+		Product        string         `json:"product,omitempty" required:"false" doc:"Bind the new rule to this product, by name or uuid, in the same write; a point the rule does not fit refuses the create and leaves no rule. Takes what the bind takes"`
+		Component      string         `json:"component,omitempty" required:"false" doc:"Bind the new rule to this component, by name, in the same write"`
+		Transport      string         `json:"transport,omitempty" required:"false" doc:"Bind the new rule to this transport, by name, in the same write"`
 	}
 }
 
@@ -178,7 +174,6 @@ type updateEventRuleInput struct {
 	Body struct {
 		Label          *string        `json:"label,omitempty" required:"false" doc:"A human label; also the alarm message when message is empty"`
 		Description    *string        `json:"description,omitempty" required:"false" doc:"What the rule watches for and why"`
-		Selector       *selectorBody  `json:"selector,omitempty" required:"false" doc:"Replace the components the rule watches; absent leaves them unchanged, and an empty selector watches every component"`
 		SampleKey      *string        `json:"sample_key,omitempty" required:"false" doc:"The property or metric the rule reads"`
 		FireCriteria   *criteriaInput `json:"fire_criteria,omitempty" required:"false" doc:"The criteria the rule fires on: {expr}, or the short form {op, value}"`
 		ClearCriteria  *criteriaInput `json:"clear_criteria,omitempty" required:"false" doc:"The criteria that ends it: {expr} or {op, value}; absent clears on the negation of fire_criteria, !(fire)"`
@@ -198,8 +193,9 @@ type updateEventRuleInput struct {
 // live state (#921): the rules that raise alarms, gated rule:*. A rule reads
 // like a catalog (rule:read from any grant), its live state fenced to the
 // caller's component read scope; writing one takes an all-scope grant, since
-// its selector reaches the whole fleet (ruling 2 on #819, amended #921).
-// Official rules are read-only.
+// its bindings may reach the whole fleet (ruling 2 on #819, amended #921).
+// Official rules are read-only; where a rule applies is its bindings
+// (registerEventRuleBindingRoutes).
 func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "list-event-rule",
@@ -242,7 +238,7 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Path:          "/event-rules",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an event rule",
-		Description:   "Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.",
+		Description:   "Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.",
 	}, "rule", "create"), func(ctx context.Context, in *createEventRuleInput) (*eventRuleOutput, error) {
 		b := in.Body
 		fire, err := fromCriteriaBody(b.FireCriteria)
@@ -251,10 +247,7 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		}
 		spec := storage.EventRuleSpec{Name: b.Name, Label: b.Label, Description: b.Description, SampleKey: b.SampleKey,
 			Fire: fire, Severity: b.Severity, Message: b.Message, Enabled: b.Enabled,
-			FireEventType: b.FireEventType, ClearEventType: b.ClearEventType}
-		if b.Selector != nil {
-			spec.Selector = storage.EventRuleSelector{ComponentTypes: b.Selector.ComponentTypes, Components: b.Selector.Components}
-		}
+			FireEventType: b.FireEventType, ClearEventType: b.ClearEventType, VariableRead: a.scopeFor(ctx, "variable", "read")}
 		if b.ClearCriteria != nil {
 			c, err := fromCriteriaBody(*b.ClearCriteria)
 			if err != nil {
@@ -271,8 +264,25 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		if spec.SampleWindow, err = parseSustain("sample_window", b.SampleWindow); err != nil {
 			return nil, err
 		}
+		if b.Product != "" || b.Component != "" || b.Transport != "" {
+			point := "product"
+			switch {
+			case b.Component != "":
+				point = "component"
+			case b.Transport != "":
+				point = "transport"
+			}
+			if err := a.bindingGate(ctx, point); err != nil {
+				return nil, err
+			}
+			spec.Bind = &storage.EventRuleBindingSpec{Product: b.Product, Component: b.Component, Transport: b.Transport, VariableRead: spec.VariableRead}
+			spec.BindRead, spec.BindAction = a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "update")
+		}
 		r, err := gw.CreateEventRule(ctx, actorID(ctx), spec, a.scopeFor(ctx, "rule", "create"))
 		if err != nil {
+			if isEventBindingRefusal(err) {
+				return nil, mapEventRuleBindingCreateErr(err)
+			}
 			return nil, mapEventRuleErr(err)
 		}
 		return rereadEventRule(ctx, a, gw, r.Name)
@@ -283,15 +293,12 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		Method:      http.MethodPatch,
 		Path:        "/event-rules/{namespace}/{name}",
 		Summary:     "Update an event rule",
-		Description: "Patches a rule (an absent field is unchanged), bumping its version; disabling it stops new opens. Criteria take {expr} or the short form {op, value}, compiled as on create (a 422 names the criteria, line and column). An empty severity makes the rule informational and an empty clear_event_type drops its clear event; the fire event type cannot be emptied (422). Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
+		Description: "Patches a rule (an absent field is unchanged), bumping its version; disabling it stops new opens. Criteria take {expr} or the short form {op, value}, compiled as on create (a 422 names the criteria, line and column). An empty severity makes the rule informational and an empty clear_event_type drops its clear event; the fire event type cannot be emptied (422). A changed key or criteria is held to every binding of the rule: a point that does not report a changed key, or an override whose criteria no longer compile beside the rule's, refuses the edit with a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.",
 	}, "rule", "update"), func(ctx context.Context, in *updateEventRuleInput) (*eventRuleOutput, error) {
 		b := in.Body
 		patch := storage.EventRulePatch{Label: b.Label, Description: b.Description, SampleKey: b.SampleKey,
 			ClearNegates: b.ClearNegates, Severity: b.Severity, Message: b.Message, Enabled: b.Enabled,
-			FireEventType: b.FireEventType, ClearEventType: b.ClearEventType}
-		if b.Selector != nil {
-			patch.Selector = &storage.EventRuleSelector{ComponentTypes: b.Selector.ComponentTypes, Components: b.Selector.Components}
-		}
+			FireEventType: b.FireEventType, ClearEventType: b.ClearEventType, VariableRead: a.scopeFor(ctx, "variable", "read")}
 		if b.FireCriteria != nil {
 			c, err := fromCriteriaBody(*b.FireCriteria)
 			if err != nil {
@@ -329,6 +336,9 @@ func registerEventRuleRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 		}
 		r, err := gw.UpdateEventRule(ctx, actorID(ctx), in.Name, patch, a.scopeFor(ctx, "rule", "update"))
 		if err != nil {
+			if e := a.unfitBindings(ctx, gw, err); e != nil {
+				return nil, e
+			}
 			return nil, mapEventRuleErr(err)
 		}
 		return rereadEventRule(ctx, a, gw, r.Name)
@@ -480,7 +490,9 @@ func mapEventRuleErr(err error) error {
 	case errors.Is(err, storage.ErrEventRuleExists):
 		return huma.Error409Conflict("an event rule already has that name")
 	case errors.Is(err, storage.ErrEventRuleForbidden):
-		return huma.Error403Forbidden("writing an event rule needs an all-scope grant: its selector reaches the whole fleet")
+		return huma.Error403Forbidden("writing an event rule needs an all-scope grant: its bindings may reach the whole fleet")
+	case errors.Is(err, storage.ErrCriteriaVariableForbidden):
+		return huma.Error403Forbidden("criteria that read a variable take variable:read over every component or system they evaluate on: all-scope for a rule or a product, transport or standard binding")
 	case errors.Is(err, storage.ErrEventRuleInvalid):
 		var ce *rules.CriteriaError
 		if errors.As(err, &ce) {
@@ -489,4 +501,11 @@ func mapEventRuleErr(err error) error {
 		return huma.Error422UnprocessableEntity(err.Error())
 	}
 	return huma.Error500InternalServerError("event rule operation failed")
+}
+
+// isEventBindingRefusal is a create's same-write bind refused as a bind is.
+func isEventBindingRefusal(err error) bool {
+	return errors.Is(err, storage.ErrEventRuleBindingUnfit) || errors.Is(err, storage.ErrEventRuleBindingInvalid) ||
+		errors.Is(err, storage.ErrEventRuleBindingExists) || errors.Is(err, storage.ErrComponentNotFound) ||
+		errors.Is(err, storage.ErrComponentForbidden)
 }

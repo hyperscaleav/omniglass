@@ -937,6 +937,16 @@ func (p *PG) UpdateSystem(ctx context.Context, actorID, name string, patch Syste
 			patch.StandardID, standardPatchID = nil, nil
 		}
 		standardMoves = patch.StandardID != nil
+		// A system event rule's standard binding reaches the systems built
+		// to its standard, so the move takes its old and new standards' rows
+		// FOR SHARE before its own row: a binding written on either waits
+		// for the move, or the move for it, and neither marks or settles by
+		// a picture the other is changing (evaluateSystemRules' lock order).
+		if standardMoves {
+			if err := lockStandardRows(ctx, tx, "share", nullText(before.StandardID), nullText(standardPatchID)); err != nil {
+				return nil, err
+			}
+		}
 	}
 	// Moving onto a standard that declares a name the system declares itself
 	// would make the name mean two slots here (#503, ADR-0503). Judged only on
@@ -1272,7 +1282,18 @@ func (p *PG) ResetSystemName(ctx context.Context, actorID, name string, read, ac
 // recomputes health" (true for every component move, and for a system
 // reparent) does NOT generalize to a system's own location field, which the
 // health rollup depends on directly.
+//
+// A move changes what the system, its subtree and their primary members
+// resolve their variables to, so it evaluates them again as a variable write
+// does (ownersMoved, #3255), retried whole on a deadlock abort.
 func (p *PG) MoveSystem(ctx context.Context, actorID, name string, move SystemMove, read, action, locationRead scope.Set) (*System, error) {
+	return retryDeadlock(ctx, func() (*System, error) {
+		return p.moveSystemOnce(ctx, actorID, name, move, read, action, locationRead)
+	})
+}
+
+// moveSystemOnce is one attempt at MoveSystem's transaction.
+func (p *PG) moveSystemOnce(ctx context.Context, actorID, name string, move SystemMove, read, action, locationRead scope.Set) (*System, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin move system: %w", err)
@@ -1454,6 +1475,11 @@ func (p *PG) MoveSystem(ctx context.Context, actorID, name string, move SystemMo
 			return nil, err
 		}
 	}
+	if !sameOptional(before.ParentID, after.ParentID) || !sameOptional(before.LocationID, after.LocationID) {
+		if err := p.ownersMoved(ctx, tx, nil, []string{after.ID}); err != nil {
+			return nil, err
+		}
+	}
 	if err := writeAuditRes(ctx, tx, actorID, "move", "system", after.ID, before, after); err != nil {
 		return nil, err
 	}
@@ -1481,7 +1507,12 @@ func (p *PG) MoveSystem(ctx context.Context, actorID, name string, move SystemMo
 // DeleteSystem removes a system, same three-way split, refused while it has
 // child systems (the occupancy rule; member-component re-home is deferred).
 func (p *PG) DeleteSystem(ctx context.Context, actorID, name string, read, action scope.Set) error {
-	return scopedDelete(ctx, p, systemConfig, actorID, name, read, action)
+	// Its variables go with it, re-evaluating what they reached, which can
+	// cross a batch's locks: retried whole on a deadlock abort.
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, scopedDelete(ctx, p, systemConfig, actorID, name, read, action)
+	})
+	return err
 }
 
 func (p *PG) resolveSystemForAction(ctx context.Context, q querier, name string, read, action scope.Set) (*System, error) {

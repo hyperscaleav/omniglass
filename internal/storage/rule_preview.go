@@ -2,16 +2,19 @@ package storage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/transport"
 )
 
 // The preview's bounds (#959).
@@ -29,19 +32,47 @@ const (
 	// RulePreviewSeedProbe bounds the samples one series' seed probe reads,
 	// newest first, looking for a decisive one.
 	RulePreviewSeedProbe = 256
+	// RulePreviewOwnerCap bounds the components a preview judges, the bound
+	// every rule kind's preview takes (#3329): past it the rest are counted,
+	// not judged.
+	RulePreviewOwnerCap = 200
 )
 
 // rulePreviewRowCap is RulePreviewRowCap; a variable only so a test can
 // lower it.
 var rulePreviewRowCap = RulePreviewRowCap
 
-// RulePreviewSpec is a candidate rule: what it reads, what it watches, and
-// its criteria. Sustains are not part of it: a preview ignores them.
+// rulePreviewOwnerCap is RulePreviewOwnerCap, a variable for the same reason.
+var rulePreviewOwnerCap = RulePreviewOwnerCap
+
+// RulePreviewSpec is a candidate rule: what it reads and its criteria, and
+// where it is judged (#3329), as every rule kind's preview chooses: at the
+// point given (a product's components, one component, or the components with
+// an endpoint on a transport), else where the saved rule RuleID is bound, else
+// on every component. Sustains are not part of it: a preview ignores them.
 type RulePreviewSpec struct {
 	SampleKey string
-	Selector  EventRuleSelector
 	Fire      rules.Criteria
 	Clear     *rules.Criteria
+	// FireGiven and ClearGiven say the draft gave the criteria: they stand
+	// in for those in force on every series. A saved rule's criteria the
+	// draft leaves alone are read on each series as its bindings make them
+	// (each override field by field), as the system tier's preview reads
+	// them (#3333). ClearGiven with a nil Clear is a clear given as none:
+	// the negation of the fire criteria (clear_negates).
+	FireGiven, ClearGiven bool
+	// RuleID is the saved rule the candidate edits, "" for a new one: with
+	// no point, the preview evaluates on the components its bindings reach.
+	RuleID string
+	// Product, Component and Transport are the point, by name or uuid (a
+	// component by name within the read scope, a transport by name); at most
+	// one. A transport point evaluates the series of its endpoints alone, as
+	// a binding there reaches them.
+	Product, Component, Transport string
+	// VariableRead is the caller's variable read scope (#3255): criteria
+	// reading a variable need it over every owner they evaluate on
+	// (ErrCriteriaVariableForbidden). It grants nothing else.
+	VariableRead scope.Set
 }
 
 // RulePreviewSeries is a series the candidate holds in force now (since the
@@ -71,16 +102,90 @@ type RulePreview struct {
 	Since, Until time.Time
 	RowCap       int
 	// SeriesJudged of SeriesTotal series were judged whole; Truncated when
-	// the cap stopped the preview short of the rest.
+	// a cap stopped the preview short of the rest.
 	SeriesJudged, SeriesTotal int
 	Truncated                 bool
 	SustainsIgnored           bool
+	// Owners are the components holding a series of the key, by id, at most
+	// OwnerCap of OwnersTotal; OwnersJudged of them had every series judged.
+	Owners                    []RulePreviewOwner
+	OwnersJudged, OwnersTotal int
+	OwnerCap                  int
+}
+
+// RulePreviewOwner is a component the preview judged, or would have judged
+// but for a cap.
+type RulePreviewOwner struct {
+	ComponentID, ComponentName string
+	Judged                     bool
 }
 
 // previewCandidate is a component the candidate selects, in scope.
 type previewCandidate struct {
 	id, name, typeName string
 	ports              []string
+	// transportEndpoints names the component's endpoints on a transport
+	// point: the instances a binding there reaches.
+	transportEndpoints []string
+}
+
+// previewUnjudgeable is criteria a preview cannot evaluate: each sample is
+// evaluated alone, so a window would always be empty and an age always 0.
+func previewUnjudgeable(j *rules.Judge) bool { return j.ReadsWindow() || j.ReadsAge() }
+
+// previewJudges compiles each pair of criteria a preview meets once, and
+// reads each component's bindings of the rule once.
+type previewJudges struct {
+	lane     rules.Lane
+	dataType string
+	base     *rules.Judge
+	fire     rules.Criteria
+	clear    *rules.Criteria
+	compiled map[string]*rules.Judge
+	bound    map[string][]bindingRow
+}
+
+func (pj *previewJudges) of(fire rules.Criteria, clear *rules.Criteria) (*rules.Judge, error) {
+	key, _ := json.Marshal([]any{fire, clear})
+	if string(key) == mustJSON([]any{pj.fire, pj.clear}) {
+		return pj.base, nil
+	}
+	if j, ok := pj.compiled[string(key)]; ok {
+		return j, nil
+	}
+	j, err := rules.Compile(pj.lane, pj.dataType, fire, clear)
+	if err != nil {
+		return nil, err
+	}
+	if pj.compiled == nil {
+		pj.compiled = map[string]*rules.Judge{}
+	}
+	pj.compiled[string(key)] = j
+	return j, nil
+}
+
+func (pj *previewJudges) bindings(ctx context.Context, q querier, ruleID, comp string) ([]bindingRow, error) {
+	if rows, ok := pj.bound[comp]; ok {
+		return rows, nil
+	}
+	var raw []byte
+	if err := q.QueryRow(ctx, `select `+componentBindingsSQL("$1::uuid", "$2::uuid"), comp, ruleID).Scan(&raw); err != nil {
+		return nil, fmt.Errorf("storage: rule preview bindings: %w", err)
+	}
+	rows, err := decodeBindings(raw)
+	if err != nil {
+		return nil, err
+	}
+	if pj.bound == nil {
+		pj.bound = map[string][]bindingRow{}
+	}
+	pj.bound[comp] = rows
+	return rows, nil
+}
+
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 // previewSample is one sample a preview judges: id its arrival order, unless
@@ -114,7 +219,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	r := EventRule{SampleKey: spec.SampleKey, Selector: spec.Selector, FireCriteria: spec.Fire, ClearCriteria: spec.Clear}
+	r := EventRule{SampleKey: spec.SampleKey, FireCriteria: spec.Fire, ClearCriteria: spec.Clear}
 	if err := resolveRuleLane(ctx, tx, &r); err != nil {
 		return nil, err
 	}
@@ -122,13 +227,13 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrEventRuleInvalid, err)
 	}
-	if judge.ReadsWindow() || judge.ReadsAge() {
-		// A preview judges each sample alone, so a window would always be
+	if previewUnjudgeable(judge) {
+		// A preview evaluates each sample alone, so a window would always be
 		// empty, an age always 0, and a trend never move: refused, not
 		// answered wrong (#1985).
-		return nil, invalidRule("a preview judges each sample alone, so criteria that read window or age cannot be previewed")
+		return nil, invalidRule("a preview evaluates each sample alone, so criteria that read window or age cannot be previewed")
 	}
-	ids, err := previewSelectorIDs(ctx, tx, spec.Selector, visible)
+	reach, err := previewEventReach(ctx, tx, spec, visible)
 	if err != nil {
 		return nil, err
 	}
@@ -147,9 +252,10 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 	}
 	since := until.Add(-RulePreviewWindow)
 	out := &RulePreview{Window: RulePreviewWindow, Since: since, Until: until, RowCap: rulePreviewRowCap, SustainsIgnored: true,
-		InForce: []RulePreviewSeries{}, Edges: []RulePreviewEdge{}, StateUnknown: []RulePreviewSeries{}}
+		InForce: []RulePreviewSeries{}, Edges: []RulePreviewEdge{}, StateUnknown: []RulePreviewSeries{}, Owners: []RulePreviewOwner{},
+		OwnerCap: rulePreviewOwnerCap}
 
-	cands, err := previewCandidates(ctx, tx, spec.Selector, ids, visible)
+	cands, err := previewCandidates(ctx, tx, reach, visible)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +266,7 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 		candIDs = append(candIDs, c.id)
 	}
 	type series struct{ component, instance string }
-	var all []series
+	var found []series
 	if len(candIDs) > 0 {
 		rows, err := tx.Query(ctx, previewInstancesSQL(r.SampleLane, days), typeID, candIDs)
 		if err != nil {
@@ -172,23 +278,115 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 				rows.Close()
 				return nil, err
 			}
-			all = append(all, k)
+			found = append(found, k)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, err
 		}
 	}
+	// Each series is evaluated by the criteria in force on it (#3333): a
+	// saved rule as the bindings reaching its component and instance make
+	// it, the draft's criteria standing in for those it gives; a series its
+	// bindings switch the rule off on is not evaluated, nor one whose
+	// criteria in force read window or age. Criteria reading variables
+	// evaluate each component by its own (#3255), and only a component the
+	// caller may read them on: the outcome would read their values back.
+	judges := previewJudges{lane: r.SampleLane, dataType: r.dataType, base: judge, fire: spec.Fire, clear: spec.Clear}
+	judgeOf := map[series]*rules.Judge{}
+	vars := map[string]map[string]float64{}
+	var covered map[string]bool
+	var all []series
+	for _, k := range found {
+		if spec.Transport != "" && !slices.Contains(byID[k.component].transportEndpoints, k.instance) {
+			continue
+		}
+		j := judge
+		if spec.RuleID != "" {
+			bound, err := judges.bindings(ctx, tx, spec.RuleID, k.component)
+			if err != nil {
+				return nil, err
+			}
+			levels := levelsFor(bound, EventRule{ID: spec.RuleID}, k.instance)
+			e, on := effectiveRule(EventRule{ID: spec.RuleID, FireCriteria: spec.Fire, ClearCriteria: spec.Clear, Enabled: true}, levels)
+			reached := slices.ContainsFunc(levels, func(b *bindingRow) bool { return b != nil })
+			// Switched off by its bindings, or, with no point, reached by
+			// none (a transport binding reaches its endpoints' series, not
+			// the component's others): not evaluated, as ingest never does.
+			if (!on && reached) || (!reached && !previewHasPoint(spec)) {
+				continue
+			}
+			fire, clear := e.FireCriteria, e.ClearCriteria
+			if spec.FireGiven {
+				fire = spec.Fire
+			}
+			if spec.ClearGiven {
+				clear = spec.Clear
+			}
+			if j, err = judges.of(fire, clear); err != nil || previewUnjudgeable(j) {
+				continue
+			}
+		}
+		if j.ReadsVariables() {
+			if covered == nil {
+				keep, err := previewVariableCandidates(ctx, tx, cands, spec.VariableRead)
+				if err != nil {
+					return nil, err
+				}
+				covered = map[string]bool{}
+				for _, c := range keep {
+					covered[c.id] = true
+				}
+			}
+			if !covered[k.component] {
+				continue
+			}
+			if _, ok := vars[k.component]; !ok {
+				if vars[k.component], err = ownerVariables(ctx, tx, k.component, ""); err != nil {
+					return nil, err
+				}
+			}
+		}
+		judgeOf[k] = j
+		all = append(all, k)
+	}
 	out.SeriesTotal = len(all)
+	// Components in id order, each with its series: the owner cap takes the
+	// first OwnerCap whole, so a component is judged with all its series or
+	// not at all.
+	slices.SortFunc(all, func(a, b series) int {
+		if a.component != b.component {
+			return strings.Compare(a.component, b.component)
+		}
+		return strings.Compare(a.instance, b.instance)
+	})
+	ownerAt := map[string]int{}
+	for _, k := range all {
+		if _, ok := ownerAt[k.component]; !ok {
+			ownerAt[k.component] = len(out.Owners)
+			out.Owners = append(out.Owners, RulePreviewOwner{ComponentID: k.component, ComponentName: byID[k.component].name})
+		}
+	}
+	out.OwnersTotal = len(out.Owners)
+	pending := map[string]int{}
+	for _, k := range all {
+		pending[k.component]++
+	}
 
 	read := 0
 	for _, k := range all {
+		if ownerAt[k.component] >= rulePreviewOwnerCap {
+			out.Truncated = true
+			break
+		}
 		c := byID[k.component]
 		sample := func(v any) rules.Sample {
-			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, DependentPorts: c.ports}}
+			return rules.Sample{Value: v, Key: r.SampleKey, Instance: k.instance, Component: rules.Component{Name: c.name, Type: c.typeName, DependentPorts: c.ports},
+				Variables: vars[c.id]}
 		}
+		j := judgeOf[k]
 		decide := func(v any) rules.Action {
-			a, err := judge.Decide(sample(v))
+			a, err := j.Decide(sample(v))
 			if err != nil {
 				return rules.Hold
 			}
@@ -245,6 +443,13 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 			out.InForce = append(out.InForce, RulePreviewSeries{ComponentID: k.component, ComponentName: c.name, Instance: k.instance, Since: firedAt})
 		}
 		out.SeriesJudged++
+		if pending[k.component]--; pending[k.component] == 0 {
+			out.Owners[ownerAt[k.component]].Judged = true
+			out.OwnersJudged++
+		}
+	}
+	if len(out.Owners) > rulePreviewOwnerCap {
+		out.Owners = out.Owners[:rulePreviewOwnerCap]
 	}
 	return out, nil
 }
@@ -293,46 +498,77 @@ func judgedInArrival(window []previewSample) []previewSample {
 	return out
 }
 
-// previewSelectorIDs resolves the selector's components within the caller's
-// read scope (#627: scope decides before ambiguity does), so a component the
-// caller cannot read is refused exactly as one that does not exist.
-func previewSelectorIDs(ctx context.Context, q querier, sel EventRuleSelector, visible scope.Set) ([]string, error) {
-	for _, t := range sel.ComponentTypes {
-		var ok bool
-		if err := q.QueryRow(ctx, `select exists (select 1 from `+refRows("component_type", t)+` component_type where `+catalogRefCol(t)+` = $1)`, t).Scan(&ok); err != nil {
-			return nil, fmt.Errorf("storage: check rule component type: %w", err)
-		}
-		if !ok {
-			return nil, invalidRule("component type %q does not exist", t)
-		}
-	}
-	ids := make([]string, 0, len(sel.Components))
-	for _, ref := range sel.Components {
-		c, err := scopedByNameInScope(ctx, q, componentConfig, ref, "component", visible)
-		if err != nil {
-			return nil, invalidRule("component %q: %v", ref, ErrComponentNotFound)
-		}
-		ids = append(ids, c.ID)
-	}
-	return ids, nil
+// eventReach is where a component event rule's preview judges it: a
+// predicate over the component row c, with its one argument.
+type eventReach struct {
+	pred      string
+	arg       any
+	transport string
 }
 
-// previewCandidates is the components a candidate selects within the visible
-// scope, in one statement: every component when its selector is empty, else
-// those it names and those whose type falls within a type it names.
-func previewCandidates(ctx context.Context, q querier, sel EventRuleSelector, ids []string, visible scope.Set) ([]previewCandidate, error) {
-	f := newReadFilter(componentTable, visible, 4)
-	sub := `sub(id) as (select id from component_type_in_effect() component_type where name = any($2)
-			union select ct.id from component_type ct join sub on ct.parent_id = sub.id)`
-	with := "with recursive " + sub + " "
-	if f.With != "" {
-		with = f.With + ", " + sub + " "
+// countSet is how many of vs are set.
+func countSet(vs ...string) int {
+	n := 0
+	for _, v := range vs {
+		if v != "" {
+			n++
+		}
 	}
-	everyone := len(sel.Components) == 0 && len(sel.ComponentTypes) == 0
-	rows, err := q.Query(ctx, with+`select c.id::text, c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`
+	return n
+}
+
+// previewHasPoint reports whether a preview names a point to evaluate at.
+func previewHasPoint(spec RulePreviewSpec) bool {
+	return spec.Product != "" || spec.Component != "" || spec.Transport != ""
+}
+
+// previewEventReach resolves a preview's point within the caller's read
+// scope (#3329), as every rule kind's preview does: a product by name or
+// uuid (a catalog read), a component by name within the read scope, so one
+// that does not exist and one the caller may not read are refused alike.
+// With no point, the saved rule's bindings (its products, components and
+// transports), else every component.
+func previewEventReach(ctx context.Context, q querier, spec RulePreviewSpec, visible scope.Set) (eventReach, error) {
+	switch {
+	case countSet(spec.Product, spec.Component, spec.Transport) > 1:
+		return eventReach{}, invalidRule("a preview evaluates at one point at most: a product, a component or a transport")
+	case spec.Transport != "":
+		tr, ok := transport.ByName(spec.Transport)
+		if !ok {
+			return eventReach{}, invalidRule("transport %q is not one this server speaks", spec.Transport)
+		}
+		return eventReach{pred: "exists (select 1 from endpoint e where e.component = c.id and e.transport = $1)", arg: tr.Name, transport: tr.Name}, nil
+	case spec.Component != "":
+		c, err := scopedByNameInScope(ctx, q, componentConfig, spec.Component, "component", visible)
+		if err != nil {
+			return eventReach{}, invalidRule("component %q: %v", spec.Component, ErrComponentNotFound)
+		}
+		return eventReach{pred: "c.id = $1::uuid", arg: c.ID}, nil
+	case spec.Product != "":
+		var id string
+		if err := q.QueryRow(ctx, `select x.id::text from `+refRows("product", spec.Product)+` x where x.`+catalogRefCol(spec.Product)+` = $1`,
+			spec.Product).Scan(&id); err != nil {
+			return eventReach{}, invalidRule("product %q does not exist", spec.Product)
+		}
+		return eventReach{pred: "c.product_id = $1::uuid", arg: id}, nil
+	case spec.RuleID != "":
+		return eventReach{pred: `exists (select 1 from component_event_rule_binding b where b.rule_id = $1::uuid
+			and (b.component_id = c.id or b.product_id = c.product_id
+				or (b.transport is not null and exists (select 1 from endpoint e where e.component = c.id and e.transport = b.transport))))`,
+			arg: spec.RuleID}, nil
+	}
+	return eventReach{pred: "$1::bool", arg: true}, nil
+}
+
+// previewCandidates is the components a preview's reach selects within the
+// visible scope, in one statement.
+func previewCandidates(ctx context.Context, q querier, reach eventReach, visible scope.Set) ([]previewCandidate, error) {
+	f := newReadFilter(componentTable, visible, 3)
+	rows, err := q.Query(ctx, f.With+` select c.id::text, c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
+			coalesce((select array_agg(ep.name order by ep.name) from endpoint ep where ep.component = c.id and ep.transport = $2), '{}')
 		from component c left join product pr on pr.id = c.product_id left join component_type ct on ct.id = pr.component_type_id
-		where `+f.Pred("c.id")+` and ($1 or c.id = any($3::uuid[]) or pr.component_type_id in (select id from sub))
-		order by c.id`, append([]any{everyone, sel.ComponentTypes, ids}, f.Args...)...)
+		where `+f.Pred("c.id")+` and `+reach.pred+`
+		order by c.id`, append([]any{reach.arg, reach.transport}, f.Args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: rule preview selection: %w", err)
 	}
@@ -340,7 +576,7 @@ func previewCandidates(ctx context.Context, q querier, sel EventRuleSelector, id
 	var out []previewCandidate
 	for rows.Next() {
 		var c previewCandidate
-		if err := rows.Scan(&c.id, &c.name, &c.typeName, &c.ports); err != nil {
+		if err := rows.Scan(&c.id, &c.name, &c.typeName, &c.ports, &c.transportEndpoints); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -426,4 +662,32 @@ func previewProbe(ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]pr
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// previewVariableCandidates keeps the candidates the caller's variable read
+// covers: a preview of criteria reading variables judges no other.
+func previewVariableCandidates(ctx context.Context, tx pgx.Tx, cands []previewCandidate, varRead scope.Set) ([]previewCandidate, error) {
+	if varRead.All || len(cands) == 0 {
+		return cands, nil
+	}
+	ids := make([]string, 0, len(cands))
+	for _, c := range cands {
+		ids = append(ids, c.id)
+	}
+	vf := newReadFilter(componentTable, varRead, 2)
+	rows, err := tx.Query(ctx, vf.With+`select id::text from component where id = any($1::uuid[]) and `+vf.Pred("id"), append([]any{ids}, vf.Args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: preview variable read: %w", err)
+	}
+	keep, err := scanNames(rows, "preview variable read")
+	if err != nil {
+		return nil, err
+	}
+	out := cands[:0:0]
+	for _, c := range cands {
+		if slices.Contains(keep, c.id) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }

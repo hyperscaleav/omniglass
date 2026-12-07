@@ -17,7 +17,11 @@ type AuditEntry struct {
 	RealActorName string
 	Verb          string
 	Resource      string
-	ResourceID    string
+	// CurrentResource is the name Resource's kind goes by now: Resource
+	// itself unless the row was written under a name since retired
+	// (currentAuditResources).
+	CurrentResource string
+	ResourceID      string
 	// Old and New are the row images writeAuditRes recorded (raw JSON), the
 	// "to what?" half of the trail. Nil when the write had no image on that
 	// side: a create has no old, a delete no new. Callers pass them through
@@ -37,7 +41,8 @@ type AuditEntry struct {
 }
 
 // AuditFilter bounds a ListAuditLog read. Limit caps the rows (a sane default is
-// applied when zero). Resource and Verb, when set, filter to that kind of event.
+// applied when zero). Resource and Verb, when set, filter to that kind of event;
+// Resource matches a kind under its current name or a retired one alike.
 // Before, when set (RFC3339), pages backward: only rows strictly older than it.
 type AuditFilter struct {
 	Limit    int
@@ -87,12 +92,12 @@ func (p *PG) ListAuditLog(ctx context.Context, f AuditFilter) ([]AuditEntry, err
 		       `+userIdentJoinedCols("ac")+`, coalesce(a.actor_username, ''),
 		       coalesce(a.real_actor_user_id::text, ''),
 		       `+userIdentJoinedCols("ra")+`, coalesce(a.real_actor_username, ''),
-		       a.verb, a.resource, coalesce(a.resource_id, ''), a.old, a.new,
+		       a.verb, a.resource, `+currentAuditResourceSQL("a")+`, coalesce(a.resource_id, ''), a.old, a.new,
 		       coalesce(a.channel, ''), coalesce(a.client, ''), coalesce(a.agent, '')
 		from audit_log a`+
 		userIdentJoins("ac", "a.actor_user_id")+
 		userIdentJoins("ra", "a.real_actor_user_id")+`
-		where ($2 = '' or a.resource = $2)
+		where ($2 = '' or `+currentAuditResourceSQL("a")+` = any($8::text[]))
 		  and ($3 = '' or a.verb = $3)
 		  and ($4 = '' or a.ts < $4::timestamptz)
 		  and ($5 = '' or a.agent = $5)
@@ -106,7 +111,7 @@ func (p *PG) ListAuditLog(ctx context.Context, f AuditFilter) ([]AuditEntry, err
 		-- order flap between two reads of the same trail (#780).
 		order by a.seq desc
 		limit $1`,
-		limit, f.Resource, f.Verb, f.Before, f.Agent, f.Channel, f.Client)
+		limit, f.Resource, f.Verb, f.Before, f.Agent, f.Channel, f.Client, currentAuditResources(f.Resource))
 	if err != nil {
 		return nil, fmt.Errorf("storage: list audit log: %w", err)
 	}
@@ -119,7 +124,7 @@ func (p *PG) ListAuditLog(ctx context.Context, f AuditFilter) ([]AuditEntry, err
 		if err := rows.Scan(&e.ID, &e.TS,
 			&e.ActorID, &actorUser, &actorSvc, &actorOutpost, &actorSnap,
 			&e.RealActorID, &realUser, &realSvc, &realOutpost, &realSnap,
-			&e.Verb, &e.Resource, &e.ResourceID, &e.Old, &e.New, &e.Channel, &e.Client, &e.Agent); err != nil {
+			&e.Verb, &e.Resource, &e.CurrentResource, &e.ResourceID, &e.Old, &e.New, &e.Channel, &e.Client, &e.Agent); err != nil {
 			return nil, fmt.Errorf("storage: scan audit row: %w", err)
 		}
 		e.ActorName = liveOrSnapshot(userIdent(actorUser, actorSvc, actorOutpost), actorSnap)

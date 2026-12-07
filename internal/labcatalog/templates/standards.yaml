@@ -42,9 +42,9 @@ templates:
         - name: no-picture-main-display
           label: No picture on the Main Display
           description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
-          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
-          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
-          fire_sustain_seconds: 15
+          fire_criteria: { expr: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"' }
+          clear_criteria: { expr: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input' }
+          fire_sustain: 15s
           severity: high
   - kind: standard_template
     name: mr65
@@ -77,9 +77,9 @@ templates:
         - name: no-picture-main-display
           label: No picture on the Main Display
           description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
-          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
-          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
-          fire_sustain_seconds: 15
+          fire_criteria: { expr: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"' }
+          clear_criteria: { expr: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input' }
+          fire_sustain: 15s
           severity: high
   - kind: standard_template
     name: mr75
@@ -112,9 +112,9 @@ templates:
         - name: no-picture-main-display
           label: No picture on the Main Display
           description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
-          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
-          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
-          fire_sustain_seconds: 15
+          fire_criteria: { expr: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"' }
+          clear_criteria: { expr: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input' }
+          fire_sustain: 15s
           severity: high
   - kind: standard_template
     name: mr86
@@ -147,9 +147,9 @@ templates:
         - name: no-picture-main-display
           label: No picture on the Main Display
           description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
-          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
-          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
-          fire_sustain_seconds: 15
+          fire_criteria: { expr: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"' }
+          clear_criteria: { expr: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input' }
+          fire_sustain: 15s
           severity: high
   - kind: standard_template
     name: mr98
@@ -182,9 +182,9 @@ templates:
         - name: no-picture-main-display
           label: No picture on the Main Display
           description: The Main Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
-          fire: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"'
-          clear: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input'
-          fire_sustain_seconds: 15
+          fire_criteria: { expr: 'slot["main-display"]["power-state"] == "on" && slot["main-display"]["video-input"] == slot["main-display"].expected_input && slot["main-display"]["signal-state"] == "absent"' }
+          clear_criteria: { expr: 'slot["main-display"]["signal-state"] == "present" || slot["main-display"]["video-input"] != slot["main-display"].expected_input' }
+          fire_sustain: 15s
           severity: high
   - kind: standard_template
     name: training-room
@@ -265,16 +265,16 @@ templates:
         - name: no-picture-front-display
           label: No picture on the Front Display
           description: The Front Display is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.
-          fire: 'slot["front-display"]["power-state"] == "on" && slot["front-display"]["video-input"] == slot["front-display"].expected_input && slot["front-display"]["signal-state"] == "absent"'
-          clear: 'slot["front-display"]["signal-state"] == "present" || slot["front-display"]["video-input"] != slot["front-display"].expected_input'
-          fire_sustain_seconds: 15
+          fire_criteria: { expr: 'slot["front-display"]["power-state"] == "on" && slot["front-display"]["video-input"] == slot["front-display"].expected_input && slot["front-display"]["signal-state"] == "absent"' }
+          clear_criteria: { expr: 'slot["front-display"]["signal-state"] == "present" || slot["front-display"]["video-input"] != slot["front-display"].expected_input' }
+          fire_sustain: 15s
           severity: high
         - name: routing-front-display
           label: Routing mismatch on the Front Display
           description: The control processor routes one source to the output feeding the Front Display while it shows another input. Explains the no-picture alarm it causes.
-          fire: 'slot["control-system"]["selected-source"][slot["front-display"].route_instance] != slot["front-display"]["video-input"]'
-          clear: 'slot["control-system"]["selected-source"][slot["front-display"].route_instance] == slot["front-display"]["video-input"]'
-          fire_sustain_seconds: 15
+          fire_criteria: { expr: 'slot["control-system"]["selected-source"][slot["front-display"].route_instance] != slot["front-display"]["video-input"]' }
+          clear_criteria: { expr: 'slot["control-system"]["selected-source"][slot["front-display"].route_instance] == slot["front-display"]["video-input"]' }
+          fire_sustain: 15s
           severity: high
           explains: [no-picture-front-display]
   - kind: standard_template

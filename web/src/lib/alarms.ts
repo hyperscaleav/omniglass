@@ -68,7 +68,7 @@ export async function clearAlarm(name: string, id: string): Promise<void> {
   if (error) throw error;
 }
 
-// An alarm's OWNER (#3200): a component, or a system for a standard rule's
+// An alarm's OWNER (#3200): a component, or a system for a system event rule's
 // evaluation over its slots together. A system's alarm has no component
 // (component and component_id are empty), so every link and write goes by the
 // owner, never by component_id: that would build /components//...

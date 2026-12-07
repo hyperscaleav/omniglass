@@ -38,6 +38,7 @@ func newProjectorRig(t *testing.T) *projectorRig {
 		t.Fatal(err)
 	}
 	r.ids["projector-1"] = c.ID
+	bindOfficialRules(t, gw, product)
 	return r
 }
 

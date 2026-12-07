@@ -112,7 +112,7 @@ func TestOutpostRenameCarriesEveryRow(t *testing.T) {
 	if got := ids("product", "omniglass-outpost"); got != productID {
 		t.Errorf("product id %s, want it kept as %s", got, productID)
 	}
-	if got := ids("event_rule", "outpost-silent"); got != ruleID {
+	if got := ids("component_event_rule", "outpost-silent"); got != ruleID {
 		t.Errorf("event rule id %s, want it kept as %s", got, ruleID)
 	}
 	if _, err := conn.Exec(ctx, `insert into users (kind) values ('node')`); err == nil {

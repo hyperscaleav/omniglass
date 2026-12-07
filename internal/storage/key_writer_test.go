@@ -291,7 +291,7 @@ func TestWriterMismatchRefused(t *testing.T) {
 	if _, err := f.gw.CreateMetricType(f.ctx, "", storage.MetricTypeSpec{Name: "avg-uptime", DataType: "float"}); err != nil {
 		t.Fatalf("create the calc output type: %v", err)
 	}
-	rule, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "uptime-avg", OwnerKind: "component",
+	rule, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "uptime-avg", OwnerKind: "component",
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "avg-uptime"}, all)
 	if err != nil {
 		t.Fatalf("create the calc rule: %v", err)
@@ -301,7 +301,7 @@ func TestWriterMismatchRefused(t *testing.T) {
 		t.Fatalf("plant a legacy command type: %v", err)
 	}
 	var ruleID string
-	if err := f.conn.QueryRow(f.ctx, `select id::text from event_rule where name = 'reachability-lost'`).Scan(&ruleID); err != nil {
+	if err := f.conn.QueryRow(f.ctx, `select id::text from component_event_rule where name = 'reachability-lost'`).Scan(&ruleID); err != nil {
 		t.Fatalf("the seeded event rule: %v", err)
 	}
 	metric := func(key, instance string) []storage.MetricSampleWrite {
@@ -428,6 +428,11 @@ func TestWriterMismatchRefused(t *testing.T) {
 		"writeRuleEvent": {
 			{"a rule firing collection-failed", func() error { return f.gw.WriteRuleEvent(f.ctx, ruleID, "collection-failed", comp.ID, "ssh") }},
 		},
+		"writeSystemRuleEvent": {
+			{"a system rule firing collection-failed", func() error {
+				return f.gw.WriteSystemRuleEvent(f.ctx, "collection-failed", "00000000-0000-7000-8000-000000000001")
+			}},
+		},
 	}
 	for path := range storage.SampleWritePaths {
 		if len(refusals[path]) == 0 {
@@ -547,7 +552,7 @@ func TestEveryCatalogKeyHasOneWriterClass(t *testing.T) {
 	if _, err := f.gw.CreateMetricType(f.ctx, "", storage.MetricTypeSpec{Name: "avg-uptime", DataType: "float"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "uptime-avg", OwnerKind: "component",
+	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "uptime-avg", OwnerKind: "component",
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "avg-uptime"}, all); err != nil {
 		t.Fatal(err)
 	}
@@ -592,7 +597,7 @@ func TestDeclarationsRefuseAKeyTheirWriterDoesNot(t *testing.T) {
 	if _, err := f.gw.CreateMetricType(f.ctx, "", storage.MetricTypeSpec{Name: "avg-uptime", DataType: "float"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "uptime-avg", OwnerKind: "component",
+	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "uptime-avg", OwnerKind: "component",
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "avg-uptime"}, all); err != nil {
 		t.Fatal(err)
 	}
@@ -624,7 +629,7 @@ func TestDeclarationsRefuseAKeyTheirWriterDoesNot(t *testing.T) {
 	}
 
 	for _, out := range []string{"endpoint-reachable", "health", "icmp-rtt-avg"} {
-		_, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "forge-calc", OwnerKind: "component",
+		_, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "forge-calc", OwnerKind: "component",
 			Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: out}, all)
 		if !errors.Is(err, storage.ErrCalcRuleInvalid) || !strings.Contains(err.Error(), out) {
 			t.Errorf("a calc rule writing %s = %v, want it refused naming the key", out, err)
@@ -649,12 +654,12 @@ func TestCalcOutputAndCommandTargetExclude(t *testing.T) {
 	if _, err := f.gw.CreateCommandType(f.ctx, "", storage.CommandTypeSpec{Name: "set-commanded", TargetMetricType: "commanded"}); err != nil {
 		t.Fatalf("a command type on a collected key: %v", err)
 	}
-	_, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "takes-commanded", OwnerKind: "component",
+	_, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "takes-commanded", OwnerKind: "component",
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "commanded"}, all)
 	if !errors.Is(err, storage.ErrCalcRuleInvalid) || !strings.Contains(err.Error(), "set-commanded") {
 		t.Errorf("a calc rule over a command's target = %v, want it refused naming the command type", err)
 	}
-	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "owns-calculated", OwnerKind: "component",
+	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "owns-calculated", OwnerKind: "component",
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "calculated"}, all); err != nil {
 		t.Fatalf("a calc rule on a free key: %v", err)
 	}
@@ -791,7 +796,7 @@ func TestLegacyRuleFiringAReservedEventLetsTheSampleLand(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "down"`}, FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.conn.Exec(f.ctx, `update event_rule set fire_event_type_id = (select id from event_type where name = 'collection-failed')
+	if _, err := f.conn.Exec(f.ctx, `update component_event_rule set fire_event_type_id = (select id from event_type where name = 'collection-failed')
 		where name = 'legacy-forge'`); err != nil {
 		t.Fatal(err)
 	}

@@ -482,13 +482,13 @@ func FactsJSON() ([]byte, error) {
 			Name: t.Name, Label: t.Label, Description: t.Description, Subject: t.Subject, Text: t.Text})
 	}
 
-	var ers eventRulesDoc
-	if err := yaml.Unmarshal(eventRulesYAML, &ers); err != nil {
+	ers, err := parseEventRules(eventRulesYAML)
+	if err != nil {
 		return nil, fmt.Errorf("seed facts: event rules: %w", err)
 	}
 	for _, r := range ers.Rules {
 		fr := factsEventRule{Name: r.Name, Label: r.Label, Description: r.Description, SampleKey: r.SampleKey,
-			Fire: r.Fire, Clear: r.Clear, FireSustain: r.FireSustain, ClearSustain: r.ClearSustain, SampleWindow: r.SampleWindow, Severity: r.Severity,
+			Fire: r.FireCriteria.Expr, Clear: clearExpr(r.ClearCriteria), FireSustain: r.FireSustain, ClearSustain: r.ClearSustain, SampleWindow: r.SampleWindow, Severity: r.Severity,
 			FireEventType: r.FireEventType, ClearEventType: r.ClearEventType, Disabled: r.Enabled != nil && !*r.Enabled}
 		doc.EventRules = append(doc.EventRules, fr)
 	}
@@ -504,4 +504,13 @@ func FactsJSON() ([]byte, error) {
 		return nil, fmt.Errorf("seed facts: marshal: %w", err)
 	}
 	return append(out, '\n'), nil
+}
+
+// clearExpr is a rule's clear criteria expression, "" when it clears on the
+// negation of fire.
+func clearExpr(e *template.Expr) string {
+	if e == nil {
+		return ""
+	}
+	return e.Expr
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   type CalcRule,
   calcOwnerHref,
@@ -6,6 +6,11 @@ import {
   boundInputs,
   calcStarters,
   createCalcBody,
+  createCalcRule,
+  deleteCalcRule,
+  getCalcState,
+  listCalcRules,
+  updateCalcRule,
   draftFromCalcRule,
   emptyCalcDraft,
   hasErrors,
@@ -17,14 +22,16 @@ import {
   validateCalcDraft,
   valueTypeOf,
   withInputKey,
+  findCalcRow,
+  calcDrawerKind,
 } from "./calc_rules";
+import { uuidFor } from "./testids";
 
 const rule: CalcRule = {
   id: "11111111-1111-7111-8111-111111111111", name: "room-mean", owner_kind: "system",
-  selector: { system_types: ["meeting"] },
   inputs: [{ alias: "t", key: "room-temperature", key_id: "22222222-2222-7222-8222-222222222222", lane: "metric" }],
   reduce: { expr: "avg(t)" },
-  output_key: "avg-temp", output_lane: "metric", enabled: true, namespace: "local", official: false, version: 2,
+  output_key: "avg-temp", output_lane: "metric", enabled: true, namespace: "local", official: false, version: 2, variables: [],
   created_at: "2026-10-21T00:00:00Z", updated_at: "2026-10-21T00:00:00Z",
   owners_computed: 3, owners_pending: 1, owners_unsupported: 0, owners_failed: 0,
 };
@@ -110,7 +117,7 @@ describe("calc rules", () => {
     const d = draftFromCalcRule(rule);
     expect(d.inputs).toEqual([{ alias: "t", key: "room-temperature", aliasEdited: true }]);
     expect(createCalcBody({ ...d, name: "copy" })).toEqual({
-      name: "copy", owner_kind: "system", selector: { system_types: ["meeting"], systems: [] },
+      name: "copy",
       inputs: [{ alias: "t", key: "room-temperature" }], reduce: { expr: "avg(t)" }, output_key: "avg-temp", enabled: true,
     });
     expect(updateCalcBody(d, rule)).toEqual({});
@@ -118,11 +125,16 @@ describe("calc rules", () => {
     expect(updateCalcBody({ ...d, inputs: [{ alias: "temp", key: "room-temperature", aliasEdited: true }], expr: "avg(temp)" }, rule)).toEqual({
       inputs: [{ alias: "temp", key: "room-temperature" }], reduce: { expr: "avg(temp)" },
     });
-    expect(updateCalcBody({ ...d, enabled: false, systems: ["sys-1"] }, rule)).toEqual({
-      enabled: false, selector: { system_types: ["meeting"], systems: ["sys-1"] },
-    });
-    expect(previewCalcBody(d, "room-mean")).toMatchObject({ name: "room-mean", owner_kind: "system", output_key: "avg-temp", reduce: { expr: "avg(t)" } });
+    expect(updateCalcBody({ ...d, enabled: false }, rule)).toEqual({ enabled: false });
+    expect(previewCalcBody(d)).toMatchObject({ output_key: "avg-temp", reduce: { expr: "avg(t)" } });
     expect(previewCalcBody(d).name).toBeUndefined();
+    expect(previewCalcBody(d, rule)).not.toHaveProperty("owner_kind");
+    expect(previewCalcBody(d, rule)).not.toHaveProperty("selector");
+    // An edit sends only what it changed (#3333): an untouched form leaves
+    // each owner computing by the reduce its bindings put in force.
+    expect(previewCalcBody(d, rule)).toEqual({ name: rule.name });
+    expect(previewCalcBody({ ...d, expr: "max(t)" }, rule)).toEqual({ name: rule.name, reduce: { expr: "max(t)" } });
+    expect(createCalcBody(d)).not.toHaveProperty("owner_kind");
   });
 
   // An input held to an instance (#2905): the draft keeps the instance, so
@@ -130,7 +142,7 @@ describe("calc rules", () => {
   // instances is two inputs, and the same instance twice is a key read twice.
   it("keeps an input's instance through the draft", () => {
     const held: CalcRule = {
-      ...rule, owner_kind: "component", selector: {},
+      ...rule, owner_kind: "component",
       inputs: [
         { alias: "video", key: "outlet-state", key_id: "33333333-3333-7333-8333-333333333333", lane: "property", instance: "1" },
         { alias: "amp", key: "outlet-state", key_id: "33333333-3333-7333-8333-333333333333", lane: "property", instance: "3" },
@@ -161,7 +173,7 @@ describe("calc rules", () => {
   // read.
   it("keeps an input's window through an edit of its inputs", () => {
     const windowed: CalcRule = {
-      ...rule, owner_kind: "component", selector: {},
+      ...rule, owner_kind: "component",
       inputs: [{ alias: "t", key: "room-temperature", key_id: "22222222-2222-7222-8222-222222222222", lane: "metric", window_seconds: 300 }],
     };
     const d = draftFromCalcRule(windowed);
@@ -191,5 +203,64 @@ describe("calcOwnerHref", () => {
   it("lands a component on Telemetry and a system on its page", () => {
     expect(calcOwnerHref("component", "c-1")).toBe("/components/c-1?tab=telemetry");
     expect(calcOwnerHref("system", "s-1")).toBe("/systems/s-1");
+  });
+});
+
+// A rule is read and written through its own tier's catalog: a system rule at
+// /system-calc-rules, a component rule at /calc-rules.
+describe("calc rule tiers", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const ref = { namespace: "local", name: "r" };
+  function spy() {
+    const urls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const req = input as Request;
+      urls.push(`${req.method} ${new URL(req.url).pathname.replace("/api/v1", "")}`);
+      return new Response(req.method === "DELETE" ? null : JSON.stringify({ ...rule, owners: [], total: 0, pending_depth: 0 }), { status: req.method === "DELETE" ? 204 : 200, headers: { "Content-Type": "application/json" } });
+    });
+    return urls;
+  }
+  it("tags each listed rule with the tier its catalog computes on, which the API never names (#3329)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const path = new URL((input as Request).url).pathname;
+      const { owner_kind: _drop, ...wire } = rule;
+      const rows = path.endsWith("/system-calc-rules") ? [{ ...wire, name: "sys-r" }] : [{ ...wire, name: "comp-r" }];
+      return new Response(JSON.stringify({ calc_rules: rows }), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+    const got = await listCalcRules();
+    expect(got.map((r) => `${r.name}:${r.owner_kind}`)).toEqual(["comp-r:component", "sys-r:system"]);
+  });
+  it("sends a system rule to /system-calc-rules and a component rule to /calc-rules", async () => {
+    const urls = spy();
+    await updateCalcRule({ ...ref, owner_kind: "system" }, { enabled: false });
+    await deleteCalcRule({ ...ref, owner_kind: "system" });
+    await getCalcState(ref, 5, "system");
+    await createCalcRule({ name: "r", inputs: [], reduce: { expr: "1" }, output_key: "k" }, "system");
+    await updateCalcRule({ ...ref, owner_kind: "component" }, { enabled: false });
+    await deleteCalcRule({ ...ref, owner_kind: "component" });
+    await getCalcState(ref, 5, "component");
+    await createCalcRule({ name: "r", inputs: [], reduce: { expr: "1" }, output_key: "k" }, "component");
+    expect(urls).toEqual([
+      "PATCH /system-calc-rules/local/r", "DELETE /system-calc-rules/local/r", "GET /system-calc-rules/local/r/state", "POST /system-calc-rules",
+      "PATCH /calc-rules/local/r", "DELETE /calc-rules/local/r", "GET /calc-rules/local/r/state", "POST /calc-rules",
+    ]);
+  });
+});
+
+// A system rule's address is tiered (system:<address>), but an untiered one
+// (a legacy ?rule= or a local/room-mean bookmark) still finds it when no
+// component rule answers, and a reader links to its own tier (#3333 review).
+describe("finding a calc rule by its address", () => {
+  const sys = { ...rule, id: uuidFor("sys-room-mean"), name: "room-mean", namespace: "local", owner_kind: "system" as const };
+  const comp = { ...rule, id: uuidFor("comp-room-mean"), name: "room-mean", namespace: "local", owner_kind: "component" as const };
+  it("finds a system rule by an untiered name or address when no component rule has it", () => {
+    expect(findCalcRow([sys], "room-mean")).toBe(sys);
+    expect(findCalcRow([sys], "local/room-mean")).toBe(sys);
+    expect(findCalcRow([sys], "system:local/room-mean")).toBe(sys);
+    expect(findCalcRow([comp, sys], "room-mean")).toBe(comp);
+  });
+  it("links a reader to its tier's drawer", () => {
+    expect(calcDrawerKind(sys)).toBe("system_calc_rule");
+    expect(calcDrawerKind(comp)).toBe("calc_rule");
   });
 });

@@ -43,6 +43,7 @@ func TestRuleCriteriaAreExpressions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "short-form")
 	if !eqC(short.FireCriteria, exprCriteria(`value == "down"`)) || short.ClearCriteria == nil || !eqC(*short.ClearCriteria, exprCriteria(`value == "up"`)) {
 		t.Fatalf("stored %+v / %+v, want the lowered expressions", short.FireCriteria, short.ClearCriteria)
 	}
@@ -58,6 +59,7 @@ func TestRuleCriteriaAreExpressions(t *testing.T) {
 		Fire: exprCriteria(src), Clear: ptrCriteria(exprCriteria(`value == "up"`)), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "expr-form")
 	prop := func(instance, value string) {
 		t.Helper()
 		if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
@@ -79,11 +81,12 @@ func TestRuleCriteriaAreExpressions(t *testing.T) {
 		Fire: exprCriteria("value >= 40"), Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "metric-expr")
 	if err := insertMetrics(ctx, gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
 		Key: "room-temperature", Value: 41, TS: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, f.conn, `select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id
+	if n := count(t, f.conn, `select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 		where r.name = 'metric-expr' and a.cleared_at is null`); n != 1 {
 		t.Fatalf("the metric expression opened %d alarms, want 1", n)
 	}
@@ -124,6 +127,7 @@ func TestRuleCompilesOncePerVersion(t *testing.T) {
 		Fire: criteria("gt", 40), Severity: "high", FireEventType: "rule-fired"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "hot")
 	batch := func(base float64) {
 		t.Helper()
 		var ws []storage.MetricSampleWrite
@@ -161,6 +165,7 @@ func TestRuleRunErrorHoldsAndLogsOnce(t *testing.T) {
 		Fire: exprCriteria(`value + value + value contains "zz"`), Severity: "high", FireEventType: "rule-fired"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "greedy")
 	long := strings.Repeat("a", 6000)
 	for i := 0; i < 3; i++ {
 		if err := insertProperties(ctx, f.gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
@@ -172,7 +177,7 @@ func TestRuleRunErrorHoldsAndLogsOnce(t *testing.T) {
 		where t.name = 'endpoint-reachable' and length(p.value #>> '{}') = 6000`); n != 3 {
 		t.Fatalf("%d of 3 samples landed", n)
 	}
-	if n := count(t, f.conn, `select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id where r.name = 'greedy'`); n != 0 {
+	if n := count(t, f.conn, `select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id where r.name = 'greedy'`); n != 0 {
 		t.Fatalf("an over-budget rule opened %d alarms", n)
 	}
 	mu.Lock()
@@ -246,7 +251,7 @@ func TestCriteriaBackfill(t *testing.T) {
 	stored := func(name, col string) *rules.Criteria {
 		t.Helper()
 		var raw []byte
-		if err := conn.QueryRow(ctx, `select `+col+` from event_rule where name = $1`, name).Scan(&raw); err != nil {
+		if err := conn.QueryRow(ctx, `select `+col+` from component_event_rule where name = $1`, name).Scan(&raw); err != nil {
 			t.Fatal(err)
 		}
 		if raw == nil {
@@ -346,8 +351,14 @@ func TestCriteriaBackfill(t *testing.T) {
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "up-1", ProductName: &product}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
+	// The upgraded rule on a probe key binds to the transports probing it, so
+	// it reaches up-1 through its tcp endpoint, the instance the samples name.
+	if _, err := conn.Exec(ctx, `insert into endpoint (name, transport, component, params)
+		select 'tcp', 'tcp', id, '{}'::jsonb from component where name = 'up-1'`); err != nil {
+		t.Fatal(err)
+	}
 	openBy := func(rule string) int {
-		return count(t, conn, `select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id
+		return count(t, conn, `select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 			where r.name = '`+rule+`' and a.cleared_at is null`)
 	}
 	prop := func(v string) {
@@ -406,6 +417,7 @@ func TestCriteriaThatCannotCompileAreVisible(t *testing.T) {
 		Fire: criteria("eq", "down"), Severity: "high", FireEventType: "rule-fired"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "was-text")
 	mustExec(t, f.conn, `update property_type set data_type = 'bool' where name = 'endpoint-reachable'`)
 
 	// The official reachability rule reads the same key, so two rules'
@@ -427,7 +439,7 @@ func TestCriteriaThatCannotCompileAreVisible(t *testing.T) {
 	if n := rules.CompileCount() - before; n != 0 {
 		t.Fatalf("a second batch of 20 samples against rules that cannot compile compiled %d times, want 0 (the error is cached)", n)
 	}
-	if n := count(t, f.conn, `select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id where r.name = 'was-text'`); n != 0 {
+	if n := count(t, f.conn, `select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id where r.name = 'was-text'`); n != 0 {
 		t.Fatalf("a rule that cannot compile opened %d alarms", n)
 	}
 

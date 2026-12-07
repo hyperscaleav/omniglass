@@ -38,7 +38,7 @@ func TestCalcRuleWindowAPI(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	c.do(tok, http.MethodPost, "/metric-types", map[string]any{"name": "temp-5m", "data_type": "float"}, http.StatusCreated)
 
-	rule := map[string]any{"name": "temp-mean-5m", "owner_kind": "component",
+	rule := map[string]any{"name": "temp-mean-5m",
 		"inputs": []map[string]any{{"alias": "t", "key": "room-temperature", "window_seconds": 300}},
 		"reduce": map[string]any{"expr": "avg(t)"}, "output_key": "temp-5m"}
 	var made struct {
@@ -77,15 +77,19 @@ func TestCalcRuleWindowAPI(t *testing.T) {
 	}
 
 	for name, in := range map[string]map[string]any{
-		"over an hour": {"name": "too-long", "owner_kind": "component",
+		"over an hour": {"name": "too-long",
 			"inputs": []map[string]any{{"alias": "t", "key": "room-temperature", "window_seconds": 7200}},
 			"reduce": map[string]any{"expr": "avg(t)"}, "output_key": "temp-5m"},
-		"system rule": {"name": "sys-window", "owner_kind": "system",
+		"system rule": {"name": "sys-window",
 			"inputs": []map[string]any{{"alias": "t", "key": "room-temperature", "window_seconds": 60}},
 			"reduce": map[string]any{"expr": "avg(t)"}, "output_key": "temp-5m"},
 	} {
 		p := problem{}
-		if err := json.Unmarshal(c.do(tok, http.MethodPost, "/calc-rules", in, http.StatusUnprocessableEntity), &p); err != nil {
+		path := "/calc-rules"
+		if name == "system rule" {
+			path = "/system-calc-rules"
+		}
+		if err := json.Unmarshal(c.do(tok, http.MethodPost, path, in, http.StatusUnprocessableEntity), &p); err != nil {
 			t.Fatal(err)
 		}
 		if len(p.Errors) != 1 || p.Errors[0].Location != "body.inputs[0].window_seconds" {

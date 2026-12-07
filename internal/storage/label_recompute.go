@@ -35,8 +35,8 @@ import (
 // So a preview runs the apply, collects its change set, and rolls the
 // transaction back. It is exact by construction rather than by an argument, and
 // nothing else has to be kept in step with it. What it costs is honest to say:
-// a preview is not a pure read. It takes the operation lock, takes FOR UPDATE
-// on the rows it visits, and produces WAL that is then discarded, so it is an
+// a preview is not a pure read. It takes the operation lock, takes FOR NO KEY
+// UPDATE on the rows it visits, and produces WAL that is then discarded, so it is an
 // operator gesture rather than something to put behind a keystroke.
 //
 // What it still does NOT promise is atomicity ACROSS the pair. The fleet can
@@ -70,11 +70,15 @@ import (
 //   - One advisory lock for the whole operation, so two bulk recomputes never
 //     interleave. It is deliberately coarse: a bulk recompute is an operator
 //     gesture or the tail of a rename, not a hot path.
-//   - FOR UPDATE on the rows an apply selects, so a single-row stamp running
-//     concurrently in another transaction either lands before this read or
-//     waits for this transaction to commit. The single-row stamps need no lock
-//     of their own: each runs inside the write that already holds that row's
-//     lock from its own UPDATE ... RETURNING.
+//   - FOR NO KEY UPDATE on the rows an apply selects, so a single-row stamp
+//     running concurrently in another transaction either lands before this
+//     read or waits for this transaction to commit. The single-row stamps need
+//     no lock of their own: each runs inside the write that already holds that
+//     row's lock from its own UPDATE ... RETURNING. NO KEY, the strength the
+//     label's own UPDATE takes: a label is no key, so a foreign key's KEY SHARE
+//     on the row (a sample batch marking a calc rule on the component while it
+//     holds a rule row a membership write's re-evaluation waits on) is not
+//     made to wait on it, which closed a cycle (#3329).
 //
 // The order is fixed and stated so it cannot drift. The label lock comes before
 // every row this file locks and before any lock a membership write takes (the
@@ -245,7 +249,7 @@ func (p *PG) labelDrift(ctx context.Context, q querier, eng *label.Engine, kind 
 // change that makes this hazard real; resolve it after the scan instead.
 func forUpdateSuffix(forUpdate bool) string {
 	if forUpdate {
-		return " for update"
+		return " for no key update"
 	}
 	return ""
 }

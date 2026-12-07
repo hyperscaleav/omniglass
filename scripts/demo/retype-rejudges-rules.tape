@@ -1,13 +1,13 @@
-# A component that changes type is judged by the rules it moves across
+# A component that moves product is judged by the rules it moves across
 #
-# An event rule watches the display types for an endpoint that reads down. The Curie room's video bar
-# is unplugged, so its reachability reads down and stays down: an input that reports only on change
-# sends nothing more. Moving the bar to a product classified as a display brings it under the rule,
-# which judges its latest reading in the same write and raises at once; reclassifying that product
-# back to a video bar takes every component on it out of the rule, and the alarm clears (#941, #1920).
+# An event rule watches for an endpoint that reads down, bound to a product classified as a display.
+# The Curie room's video bar is unplugged, so its reachability reads down and stays down: an input
+# that reports only on change sends nothing more. Moving the bar onto that product brings it under the
+# rule, which judges its latest reading in the same write and raises at once; moving it back to its
+# own product takes it out of the rule, and the alarm clears (#941, #1920, #3224).
 
 Hide
-Type `demo_hush 'bar=hq-mr65-2-video-bar-1'`
+Type `demo_hush 'bar=hq-mr65-2-video-bar-1; own=$(omniglass component get "$bar" | jq -r .product)'`
 Enter
 Wait
 Type `demo_hush 'omniglass component impairment set "$bar" --unplugged'`
@@ -21,13 +21,25 @@ Enter
 Wait
 Show
 
-Type "# A rule on the display types: it raises a high alarm when an endpoint reads down"
+Type "# A rule in the catalog: it raises a high alarm when an endpoint reads down"
 Enter
 Wait
-Type `omniglass event-rule create --name displays-unreachable --sample-key endpoint-reachable --selector '{"component_types":["display"]}' --fire-criteria '{"expr":"value == \"down\""}' --fire-event-type rule-fired --severity high | jq -c '{name, selector}'`
+Type `omniglass event-rule create --name displays-unreachable --sample-key endpoint-reachable --fire-criteria '{"expr":"value == \"down\""}' --fire-event-type rule-fired --severity high | jq -c '{name, severity}'`
 Enter
 Wait
-Type "# The Curie room's bar is unplugged and reads down, but it is a video bar: the rule does not watch it"
+Type "# A product classified as a display, on the bar's own driver, and the rule bound to it"
+Enter
+Wait
+Type `drv=$(omniglass product get "$own" | jq -r .driver)`
+Enter
+Wait
+Type `omniglass product create --name curie-bar-as-display --label 'Curie bar as a display' --kind device --component-type display --driver-id "$drv" | jq -c '{name, component_type}'`
+Enter
+Wait
+Type `omniglass event-rule binding create displays-unreachable --product curie-bar-as-display | jq -c '{rule, point}'`
+Enter
+Wait
+Type "# The Curie room's bar is unplugged and reads down, but its product is not bound: the rule does not watch it"
 Enter
 Wait
 Type `omniglass component property sample list "$bar" endpoint-reachable --limit 1 | jq -c '.samples[0] | {instance, value}'`
@@ -36,13 +48,7 @@ Wait
 Type `omniglass component alarm list "$bar" | jq -c '[.alarms[] | select(.raised_by_rule == "displays-unreachable")] | length'`
 Enter
 Wait
-Type "# Move the bar to a product classified as a display, on the bar's own driver"
-Enter
-Wait
-Type `drv=$(omniglass product get "$(omniglass component get "$bar" | jq -r .product)" | jq -r .driver)`
-Enter
-Wait
-Type `omniglass product create --name curie-bar-as-display --label 'Curie bar as a display' --kind device --component-type display --driver-id "$drv" | jq -c '{name, component_type}'`
+Type "# Move the bar onto the bound product"
 Enter
 Wait
 Type `bar=$(omniglass component update "$bar" --product curie-bar-as-display | jq -r .name)`
@@ -54,12 +60,12 @@ Wait
 Type `omniglass component alarm list "$bar" | jq -c '[.alarms[] | select(.raised_by_rule == "displays-unreachable") | {raised_by_rule, severity}]'`
 Enter
 Wait
-Type "# Reclassify the product itself as a video bar: every component on it leaves the rule, and the alarm clears"
+Type "# Move the bar back to its own product: it leaves the rule, and the alarm clears"
 Enter
 Wait
-Type `omniglass product update curie-bar-as-display --component-type video-bar | jq -c '{name, component_type}'`
+Type `omniglass component update "$bar" --product "$own" | jq -c '{name, product}'`
 Enter
 Wait
-Type `omniglass component alarm list "$bar" | jq -c '[.alarms[] | select(.raised_by_rule == "displays-unreachable")] | length'`
+Type `omniglass component alarm list "$bar" | jq -c '[.alarms[] | select(.raised_by_rule == "displays-unreachable" and .cleared_at == null)] | length'`
 Enter
 Wait

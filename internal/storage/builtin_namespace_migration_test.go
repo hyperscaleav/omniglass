@@ -26,7 +26,7 @@ const builtinNamespaceVersion = "20261203213103"
 var namespaceColumnTables = []string{
 	"metric_type", "property_type", "event_type", "command_type",
 	"component_type", "system_type", "location_type", "secret_type",
-	"severity_level", "notification_type", "event_rule", "action_rule", "calc_rule",
+	"severity_level", "notification_type", "component_event_rule", "action_rule", "calc_rule",
 	"vendor", "product", "driver", "standard", "role", "notification_target",
 }
 
@@ -56,11 +56,36 @@ func countIn(t *testing.T, conn *pgx.Conn, namespace string) int {
 	t.Helper()
 	total := 0
 	for _, table := range namespaceColumnTables {
-		var n int
-		if err := conn.QueryRow(context.Background(), `select count(*) from `+table+` where namespace = $1`, namespace).Scan(&n); err != nil {
-			t.Fatalf("count %s in %s: %v", namespace, table, err)
+		// The component event rule sits under its pre-split name below the tier split (#3251).
+		if table == "component_event_rule" {
+			if err := conn.QueryRow(context.Background(), `select coalesce(to_regclass('component_event_rule'), to_regclass('event_rule'))::text`).Scan(&table); err != nil {
+				t.Fatalf("resolve the event rule table: %v", err)
+			}
 		}
-		total += n
+		// Likewise the calc rules: one table below the tier split (#3256), two above.
+		tables := []string{table}
+		if table == "calc_rule" {
+			var comp, sys *string
+			if err := conn.QueryRow(context.Background(), `select to_regclass('component_calc_rule')::text, to_regclass('system_calc_rule')::text`).Scan(&comp, &sys); err != nil {
+				t.Fatalf("resolve the calc rule tables: %v", err)
+			}
+			tables = nil
+			for _, name := range []*string{comp, sys} {
+				if name != nil {
+					tables = append(tables, *name)
+				}
+			}
+			if len(tables) == 0 {
+				tables = []string{"calc_rule"}
+			}
+		}
+		for _, table := range tables {
+			var n int
+			if err := conn.QueryRow(context.Background(), `select count(*) from `+table+` where namespace = $1`, namespace).Scan(&n); err != nil {
+				t.Fatalf("count %s in %s: %v", namespace, table, err)
+			}
+			total += n
+		}
 	}
 	return total
 }

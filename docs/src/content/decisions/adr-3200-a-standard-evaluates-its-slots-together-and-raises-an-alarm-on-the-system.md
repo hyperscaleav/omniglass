@@ -1,7 +1,7 @@
 ---
 title: "A standard evaluates its slots together and raises an alarm on the system"
 date: 2026-12-05
-status: Accepted
+status: "Accepted, amended (#3224)"
 summary: "An alarm may be owned by a system (amending ADR-0050): a standard rule, a new standard_rule row on the standard, evaluates the system's slots together over an environment generated from the standard (slot.<name>[\"<key>\"], exact key names in brackets checked at save), raises on the system naming its slots and the member it evaluated in each, and moves the system's health directly by its level's health effect beside the slots. A multi-member slot is evaluated once per member; a slot that is empty or on the choice not taken makes a rule that reads it not apply; clear means resolved, and a member leaving its slot clears its alarm as replaced. A system alarm is read under the system's read scope, each member named only within the reader's component read, and is routed by action rules like any alarm."
 refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2895, 1002]
 ---
@@ -97,3 +97,7 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
   Under the architect's ruling of 2026-12-05 (one event rule primitive at every level, one evaluation
   pipeline for every rule kind), #3224 decides the storage standard rules converge into, and #3249
   replaces the evaluator. Rules already written are migrated forward, not lost.
+- **Amended 2026-12-06 (#3224):** point 4's `standard_rule` is now `system_event_rule`, a namespaced
+  catalog entry bound to standards and systems, writing system-owned events and opening the system's
+  alarm only when it carries a severity; `/standards/{namespace}/{id}/rules` is retired into
+  `/system-event-rules` and its bindings ([ADR-3224](/developer/architecture/decisions/adr-3224/)).

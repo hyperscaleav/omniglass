@@ -314,6 +314,7 @@ func TestAnOperatorsEndClearsTheHeldAlarmOnTheInstance(t *testing.T) {
 		scope.Set{All: true}); err != nil {
 		t.Fatalf("create the port-hot rule: %v", err)
 	}
+	f.c.do(f.owner, http.MethodPost, "/event-rules/local/port-hot/bindings", map[string]any{"component": f.comp}, http.StatusCreated)
 	f.read(t, map[string]float64{"ge-0/0/1": 1200, "ge-0/0/2": 1400}, "ge-0/0/1", "ge-0/0/2")
 	f.read(t, map[string]float64{"ge-0/0/1": 1210}, "ge-0/0/1")
 

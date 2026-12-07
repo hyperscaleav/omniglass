@@ -121,7 +121,7 @@
     {
       "id": "alarm-on-what-you-are-looking-at",
       "title": "Alarm on what you are looking at",
-      "description": "From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.",
+      "description": "From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it bound to that component.",
       "lab": [],
       "setup": []
     },
@@ -165,7 +165,7 @@
     {
       "id": "derive-a-value-with-a-calc-rule",
       "title": "Derive a value with a calc rule",
-      "description": "Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview and save it, and find the derived value on a component, linked to its rule.",
+      "description": "Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it, save it, and bind it to a product, where it computes on each component.",
       "lab": [],
       "setup": []
     },
@@ -299,6 +299,13 @@
       "id": "open-status-under-admin",
       "title": "Open Outposts and Platform health from Admin",
       "description": "From Home, find Outposts and Platform health under Admin in the sidebar, open Outposts where a new outpost is set up, then open Platform health and read the build the server runs.",
+      "lab": [],
+      "setup": []
+    },
+    {
+      "id": "override-a-rule-on-one-component",
+      "title": "Override a rule on one component",
+      "description": "Open a display's rules, raise one rule's severity on that display alone, and see the field marked overridden here while the rest still inherit.",
       "lab": [],
       "setup": []
     },

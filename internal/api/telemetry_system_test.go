@@ -163,7 +163,7 @@ func TestASystemOwnsItsPushedTelemetry(t *testing.T) {
 	// The writer classes hold on the system arc too: health is the
 	// platform's, and a calc rule's output is that rule's alone.
 	c.do(ownerTok, http.MethodPost, "/metric-types", map[string]any{"name": "avg-temp", "data_type": "float"}, http.StatusCreated)
-	c.do(ownerTok, http.MethodPost, "/calc-rules", map[string]any{"name": "room-mean", "owner_kind": "system",
+	c.do(ownerTok, http.MethodPost, "/system-calc-rules", map[string]any{"name": "room-mean",
 		"inputs": []map[string]any{{"alias": "t", "key": "room-temperature"}}, "reduce": map[string]any{"expr": "avg(t)"}, "output_key": "avg-temp"}, http.StatusCreated)
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/telemetry:push", map[string]any{
 		"owner":      map[string]any{"kind": "system", "ref": "huddle-1"},

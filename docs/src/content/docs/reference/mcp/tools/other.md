@@ -9,7 +9,7 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-14 tools.
+13 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -22,7 +22,6 @@ What a client may assume of each tool, and its agent class, are explained on the
 | [`list-notification`](#list-notification) | List notifications | `notification:read` | read-only, idempotent |
 | [`list-secret-types`](#list-secret-types) | List secret types | `secret:read` | read-only, idempotent |
 | [`list-secrets`](#list-secrets) | List secrets | `secret:read` | read-only, idempotent |
-| [`create-standard-from-template`](#create-standard-from-template) | Create a standard from a template | `standard:create` | adds |
 | [`list-tasks`](#list-tasks) | List tasks in scope | `task:read` | read-only, idempotent |
 | [`list-transports`](#list-transports) | List the transports the platform speaks | `endpoint:read` | read-only, idempotent |
 | [`list-unclaimed-sources`](#list-unclaimed-sources) | List the sources no endpoint claims | `outpost:read` | read-only, idempotent |
@@ -32,7 +31,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 
 List the fleet's alarms
 
-What is wrong now across every component the caller may read, and every system's own alarm (a standard rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.
+What is wrong now across every component the caller may read, and every system's own alarm (a system event rule's, naming its slots) in the caller's system:read, in one read: by default the active alarms (state=cleared is the history, each row carrying when it cleared, and state=all both; since and until keep the alarms whose raised-to-cleared interval overlaps that range, so one raised before it and still open in it is kept, and since after until is a 400), worst severity first and newest first within a severity, each naming its component. Each row names its component's location and the systems it belongs to, each only where the caller may read it. Narrow it with severity (repeatable), location (a subtree, by name), acknowledged and snoozed; pass unacknowledged for the queue nobody has looked at. limit is the page size (default 200, at most 1000) and next_page_token continues past it, so a queue of any size pages rather than truncating. It is the triage read: find what is red without walking every component. Gated by component:read or system:read, and each row by its own tier: a component's alarm is listed within the caller's component scope, a system's own alarm within their system scope, so an out-of-scope alarm is never named.
 
 - Route: `GET /api/v1/alarms`
 - Gate: `component:read`
@@ -70,7 +69,7 @@ Recent audit-trail events, newest first, each with the actor and, for an imperso
 | `channel` | string | no | Filter to the events that arrived through one channel; direct is a plain API call, with no channel |
 | `client` | string | no | Filter to the events whose declared MCP client contains this term, case-insensitively |
 | `limit` | integer | no | Max rows to return, newest first (default 100, capped at 500) |
-| `resource` | string | no | Filter to one resource kind (e.g. auth, user_grant) |
+| `resource` | string | no | Filter to one resource kind (e.g. auth, user_grant), by its current name or a retired one: either matches the kind's rows written under both |
 | `verb` | string | no | Filter to one verb (e.g. login, create) |
 
 ## `list-component-types`
@@ -101,7 +100,7 @@ Lists every registered event type (official and custom). The catalog is fleet-wi
 
 Validate an expression
 
-Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and owner_kind, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
+Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.
 
 - Route: `POST /api/v1/expressions:validate`
 - Gate: `rule:read`
@@ -112,9 +111,10 @@ Compiles an expression against a registered site's environment and answers wheth
 |---|---|---|---|
 | `inputs` | array | no | For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid) |
 | `key` | string | no | The sample key that types the expression (required at both sites). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield |
-| `owner_kind` | string | no | For calc, what the rule derives on: each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component |
+| `owner_kind` | string | no | Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422 |
 | `site` | string | yes | Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria |
 | `source` | string | yes | The expression |
+| `tier` | string | no | For calc, the rule's tier, named as the routes name it (/calc-rules for component, /system-calc-rules for system): each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component |
 
 ## `preview-notification-type`
 
@@ -141,7 +141,7 @@ Renders the type's subject and text (or a draft of either, sent in the body) aga
 
 List notifications
 
-The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a standard rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
+The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a system event rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.
 
 - Route: `GET /api/v1/notifications`
 - Gate: `notification:read`
@@ -178,24 +178,6 @@ Lists the secrets the caller may see, with masked fields, filtered to the read s
 - Assume: read-only, idempotent
 - Agent class: read
 - Arguments: none
-
-## `create-standard-from-template`
-
-Create a standard from a template
-
-Writes one standard of your own (official false) from a standard template in the catalog: its slots, choices, property and metric contract lines and map, in one transaction, audited once as a create carrying the template it came from (from_template). Nothing points back at the template, so a later release can change the template without touching your standard, and your standard renames, edits and deletes like any you created. The name is the template's unless you give one; a taken name is a 409, so creating from the same template again needs a second name. A variant is created only once you hold the standard it hangs off (the parent you name, or yours named for the template's parent), else a 422 naming the template to create from first. An unknown template is a 404. Gated by standard:create.
-
-- Route: `POST /api/v1/standards:createFromTemplate`
-- Gate: `standard:create`
-- Assume: adds
-- Agent class: write
-
-| Argument | Type | Required | Description |
-|---|---|---|---|
-| `label` | string | no | The standard's label; omitted takes the template's |
-| `name` | string | no | The name the standard takes; omitted takes the template's |
-| `parent` | string | no | For a variant, the standard it hangs off, by name or uuid; omitted takes your standard named for the template's parent |
-| `template` | string | yes | The standard template to create from, by name |
 
 ## `list-tasks`
 

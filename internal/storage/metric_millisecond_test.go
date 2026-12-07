@@ -184,7 +184,7 @@ const metricMillisecondVersion = "20261106050800"
 // returns what the rules did, as the rows they wrote.
 func millisecondScenario(t *testing.T, noisy bool) []string {
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
@@ -193,6 +193,7 @@ func millisecondScenario(t *testing.T, noisy bool) []string {
 		Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"}, r.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, r.gw, "room-hot")
 	base := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
 	for i, v := range []float64{80, 95, 96, 97, 98, 70, 71} {
 		ts := base.Add(time.Duration(i) * time.Second)
@@ -249,7 +250,7 @@ func TestRulesJudgeAMillisecondScenarioAsBefore(t *testing.T) {
 func TestACalculatedSampleLandsOnTheMillisecond(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}

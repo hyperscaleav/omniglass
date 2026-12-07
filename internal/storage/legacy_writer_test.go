@@ -141,7 +141,8 @@ func TestCommandLifecycleIsTheCommandsAlone(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "hdmi1"`}, FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.conn.Exec(f.ctx, `update event_rule set fire_event_type_id = (select id from event_type where name = 'command-issued')
+	bindEverywhere(t, f.gw, "legacy-forge")
+	if _, err := f.conn.Exec(f.ctx, `update component_event_rule set fire_event_type_id = (select id from event_type where name = 'command-issued')
 		where name = 'legacy-forge'`); err != nil {
 		t.Fatal(err)
 	}
@@ -460,8 +461,11 @@ func TestStoredSpecsAndTasksCarryNoReservedEmit(t *testing.T) {
 	if _, err := f.gw.CreateMetricType(f.ctx, "", storage.MetricTypeSpec{Name: "avg-uptime", DataType: "float"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "uptime-avg", OwnerKind: "component",
+	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "uptime-avg", OwnerKind: "component",
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "avg-uptime"}, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.BindCalcRuleEverywhere(f.ctx, rules.OwnerComponent, "uptime-avg"); err != nil {
 		t.Fatal(err)
 	}
 	spec := `{"version":1,"transport":"tcp","inputs":[{"name":"host","kind":"string","required":true}],
@@ -581,17 +585,18 @@ func TestARuleWhoseEventBecameReservedCanStillLetGo(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "hdmi1"`}, FireEventType: "rule-fired", ClearEventType: "rule-cleared"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "legacy-clear")
 	if err := f.gw.InsertPropertySamples(f.ctx, storage.PushWriter(), []storage.PropertySampleWrite{
 		{OwnerKind: "component", OwnerID: d1, Key: "video-input", Value: "hdmi1"}}); err != nil {
 		t.Fatal(err)
 	}
 	firings := func() int {
-		return f.count(t, `select count(*) from event_rule_firing c join event_rule r on r.id = c.rule_id where r.name = 'legacy-clear'`)
+		return f.count(t, `select count(*) from component_event_rule_firing c join component_event_rule r on r.id = c.rule_id where r.name = 'legacy-clear'`)
 	}
 	if n := firings(); n != 1 {
 		t.Fatalf("the rule holds %d firings, want 1 in force", n)
 	}
-	if _, err := f.conn.Exec(f.ctx, `update event_rule set clear_event_type_id = (select id from event_type where name = 'command-issued')
+	if _, err := f.conn.Exec(f.ctx, `update component_event_rule set clear_event_type_id = (select id from event_type where name = 'command-issued')
 		where name = 'legacy-clear'`); err != nil {
 		t.Fatal(err)
 	}

@@ -53,6 +53,9 @@ var referenceFields = map[string]string{
 	"secret_type_id":     "secret_type",
 	// A notification target's bound credential (#618), by name beside its uuid.
 	"secret_id": "secret",
+	// A rule binding's point (#3257): a product, component, standard or
+	// system, by name beside its uuid.
+	"point_id": "point_name",
 	// A dependency edge's upstream component (#1648), by name beside its uuid.
 	"upstream_id": "upstream",
 	// A person target's group or person (#1341), by name beside its uuid.
@@ -94,6 +97,8 @@ var reverseNameOnlyOK = map[string]bool{}
 // Each entry is a real decision: if the target has a name, carry the name too.
 var idOnlyIsCorrect = map[string]string{
 	"resource_id":      "an audit row's target is polymorphic and may since have been deleted",
+	"binding_id":       "a rule binding has no name: its address is its point (product:<name>, component:<name>, transport:<name>), which the binding's own body carries",
+	"here_binding_id":  "the binding at the point read has no name of its own: its point is the entity the read is made at (#3257)",
 	"value_id":         "a stored property value has no name, only the property it answers",
 	"endpoint_id":      "an endpoint's name is unique only within its component: a body carries it beside the component, and the two are its address, <component>/<name> (#1133)",
 	"user_id":          "a user's identifier is per kind (a username, a machine user's name), so a body carries it in a kind-specific field, never a generic name pair",

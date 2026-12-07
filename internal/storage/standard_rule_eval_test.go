@@ -3,12 +3,14 @@ package storage_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -38,7 +40,7 @@ func (f *sysAlarmFixture) open(t *testing.T) []storage.Alarm {
 
 func (f *sysAlarmFixture) rule(t *testing.T, name, fire, clear string) {
 	t.Helper()
-	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: name, Label: sp(name),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, Label: sp(name),
 		FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high")}); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +76,7 @@ func TestNoPictureRaisesOnTheSystemAndClearsOnlyWhenResolved(t *testing.T) {
 	if len(open) != 1 || len(open[0].Slots) != 1 || open[0].Slots[0].Slot != "projection" || open[0].Slots[0].ComponentName != f.projectorN {
 		t.Fatalf("open system alarms = %+v, want one naming projection and %s", open, f.projectorN)
 	}
-	if open[0].RaisedByRule == nil || *open[0].RaisedByRule != "no-picture" || open[0].RaisedByRuleKind != "standard" {
+	if open[0].RaisedByRule == nil || *open[0].RaisedByRule != "no-picture" || open[0].RaisedByRuleKind != "system_event_rule" {
 		t.Fatalf("raised by %v (%s), want the standard rule no-picture", open[0].RaisedByRule, open[0].RaisedByRuleKind)
 	}
 	if v := f.healthReport(t, f.all).Verdict; v != "outage" {
@@ -135,6 +137,34 @@ func TestAReassignedMembersAlarmClearsAsReplaced(t *testing.T) {
 	}
 	if r := clearReason(t, f.ctx, f.dsn, open[0].ID); r != storage.ClearReasonReplaced {
 		t.Fatalf("clear reason = %q, want replaced", r)
+	}
+}
+
+// A member unassigned and assigned back before the sweep, its fault still
+// holding, raises again (#3253 review): the unassign ends the rule's firing
+// on it with its alarm, so the same fill fires afresh rather than reading as
+// still fired with no alarm open.
+func TestAMemberReassignedBeforeTheSweepRaisesAgain(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "no-picture", noPictureFire, noPictureClear)
+	f.report(t, f.projectorN, "power-state", "on", "video-input", "hdmi1", "signal-state", "absent")
+	f.sweep(t)
+	if len(f.open(t)) != 1 {
+		t.Fatal("no alarm before the unassign")
+	}
+	if err := f.gw.UnassignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.gw.AssignSlot(f.ctx, "", "room-101", "projection", f.projectorN, f.all, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	f.sweep(t)
+	if n := len(f.open(t)); n != 1 {
+		t.Fatalf("the member back in its slot, still dark: %d alarms open, want 1", n)
+	}
+	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired +alarm,rule-cleared +alarm,rule-fired +alarm" {
+		t.Fatalf("events = %s, want the replaced firing ended and a new one", got)
 	}
 }
 
@@ -306,7 +336,7 @@ func TestARoutingAlarmExplainsTheNoPictureAlarm(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +374,7 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
-	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: "routing", Label: sp("Routing mismatch"),
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "routing", Label: sp("Routing mismatch"),
 		FireCriteria: sp(routingFire), ClearCriteria: sp(routingClear), Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +384,7 @@ func TestDeletingARootsRulePromotesItsConsequence(t *testing.T) {
 	if open := f.open(t); len(open) != 2 {
 		t.Fatalf("open = %d, want the routing alarm and its consequence", len(open))
 	}
-	if err := f.gw.DeleteStandardRule(f.ctx, "", "classroom-std", "routing"); err != nil {
+	if err := f.gw.DeleteSystemEventRule(f.ctx, "", "routing", f.all); err != nil {
 		t.Fatal(err)
 	}
 	f.sweep(t)
@@ -381,11 +411,11 @@ func TestAChainOfExplainedRulesRootsUnderTheUltimateRoot(t *testing.T) {
 			present := `slot.projection["signal-state"] == "present"`
 			// The leaf first, so each rule's explains names a rule that exists.
 			for i := 2; i >= 0; i-- {
-				spec := storage.StandardRuleSpec{Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
+				spec := storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: names[i], FireCriteria: sp(absent), ClearCriteria: sp(present), Severity: sp("high")}
 				if i < 2 {
 					spec.Explains = []string{names[i+1]}
 				}
-				if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", spec); err != nil {
+				if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", spec); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -421,7 +451,7 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 	f := newRuleFixture(t)
 	mk := func(name, fire, clear string, explains ...string) {
 		t.Helper()
-		if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: name,
+		if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: name,
 			FireCriteria: sp(fire), ClearCriteria: sp(clear), Severity: sp("high"), Explains: explains}); err != nil {
 			t.Fatal(err)
 		}
@@ -463,7 +493,7 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 
 // A system whose evaluation fails is evaluated again on the next tick (#3248
 // review): its mark, a sample's in memory or a rule write's in
-// standard_rule_due, is spent only by an evaluation that commits.
+// system_event_rule_due, is spent only by an evaluation that commits.
 func TestAFailedEvaluationIsEvaluatedAgainOnTheNextTick(t *testing.T) {
 	t.Parallel()
 	failOnce := func(f *sysAlarmFixture) {

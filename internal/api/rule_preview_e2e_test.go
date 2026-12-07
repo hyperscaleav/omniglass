@@ -16,34 +16,67 @@ import (
 )
 
 type previewOut struct {
-	InForceNow []struct {
-		Component   string     `json:"component"`
-		ComponentID string     `json:"component_id"`
-		Instance    string     `json:"instance"`
-		Since       *time.Time `json:"since"`
-	} `json:"in_force_now"`
-	Edges []struct {
-		Component string    `json:"component"`
-		Instance  string    `json:"instance"`
-		At        time.Time `json:"at"`
-		Kind      string    `json:"kind"`
-	} `json:"edges"`
-	Window          string    `json:"window"`
-	WindowSince     time.Time `json:"window_since"`
-	RowCap          int       `json:"row_cap"`
-	Truncated       bool      `json:"truncated"`
-	SustainsIgnored bool      `json:"sustains_ignored"`
-	SeriesJudged    int       `json:"series_judged"`
-	SeriesTotal     int       `json:"series_total"`
-	StateUnknown    []struct {
-		Component string `json:"component"`
-	} `json:"state_unknown"`
+	Owners []struct {
+		Owner   string `json:"owner"`
+		OwnerID string `json:"owner_id"`
+		Judged  bool   `json:"evaluated"`
+		InForce []struct {
+			Instance string     `json:"instance"`
+			Since    *time.Time `json:"since"`
+		} `json:"in_force"`
+		Edges []struct {
+			Instance string    `json:"instance"`
+			At       time.Time `json:"at"`
+			Kind     string    `json:"kind"`
+		} `json:"edges"`
+		StateUnknown []struct {
+			Instance string `json:"instance"`
+		} `json:"state_unknown"`
+	} `json:"owners"`
+	OwnersJudged int  `json:"owners_judged"`
+	OwnersTotal  int  `json:"owners_total"`
+	OwnerCap     int  `json:"owner_cap"`
+	Truncated    bool `json:"truncated"`
+}
+
+type previewSeries struct {
+	component, kind string
+	since           *time.Time
+}
+
+// edges, inForce and unknown flatten the owners' rows, owner by owner.
+func (p previewOut) edges() []previewSeries {
+	var out []previewSeries
+	for _, o := range p.Owners {
+		for _, e := range o.Edges {
+			out = append(out, previewSeries{component: o.Owner, kind: e.Kind})
+		}
+	}
+	return out
+}
+
+func (p previewOut) inForce() []previewSeries {
+	var out []previewSeries
+	for _, o := range p.Owners {
+		for _, s := range o.InForce {
+			out = append(out, previewSeries{component: o.Owner, since: s.Since})
+		}
+	}
+	return out
+}
+
+func (p previewOut) unknown() int {
+	n := 0
+	for _, o := range p.Owners {
+		n += len(o.StateUnknown)
+	}
+	return n
 }
 
 // TestPreviewEventRuleAPI drives POST /event-rules:preview (#959): a
 // candidate rule's edges over the last 24h and the series it holds in force
-// now, judged within the caller's component read scope, sustains ignored
-// and said so, writing nothing. Gated by rule:read; a bad criterion is a 422
+// now, evaluated within the caller's component read scope, sustains not taken
+// (refused), writing nothing. Gated by rule:read; a bad criterion is a 422
 // at its position.
 func TestPreviewEventRuleAPI(t *testing.T) {
 	t.Parallel()
@@ -96,8 +129,11 @@ func TestPreviewEventRuleAPI(t *testing.T) {
 	placeViewer := setupScopedUser(t, ctx, dsn, "south-viewer", grantSpec{role: "viewer", scopeKind: "location", scopeID: loc.ID})
 	limited := setupLimitedUser(t, ctx, dsn)
 
-	body := map[string]any{"sample_key": "endpoint-reachable", "fire_criteria": map[string]any{"expr": `value == "down"`},
-		"selector": map[string]any{"components": []string{"pa-1", "pa-2"}}, "fire_sustain": "15s"}
+	body := map[string]any{"sample_key": "endpoint-reachable", "fire_criteria": map[string]any{"expr": `value == "down"`}}
+	// A preview evaluates each sample alone, so its body takes no sustain: one
+	// is refused as any field the body does not take is (#3333).
+	c.do(viewer, http.MethodPost, "/event-rules:preview", map[string]any{"sample_key": "endpoint-reachable",
+		"fire_criteria": map[string]any{"expr": `value == "down"`}, "fire_sustain": "15s"}, http.StatusUnprocessableEntity)
 	preview := func(tok string, b map[string]any) previewOut {
 		t.Helper()
 		var out previewOut
@@ -107,35 +143,39 @@ func TestPreviewEventRuleAPI(t *testing.T) {
 		return out
 	}
 	got := preview(viewer, body)
-	if !got.SustainsIgnored || got.Truncated || got.RowCap != storage.RulePreviewRowCap || got.Window != "24h0m0s" ||
-		got.SeriesJudged != 2 || got.SeriesTotal != 2 || len(got.StateUnknown) != 2 {
+	if got.Truncated || got.OwnerCap != storage.RulePreviewOwnerCap || got.OwnersJudged != 2 || got.OwnersTotal != 2 || got.unknown() != 2 {
 		t.Fatalf("bounds %+v", got)
 	}
 	// Neither series has a deciding sample before the window, so each starts
 	// unknown: pa-1's down sets its state and its up is a clear edge; pa-2's
 	// down sets it in force, with no edge to say since when.
-	if len(got.Edges) != 1 || got.Edges[0].Component != "pa-1" || got.Edges[0].Kind != "clear" {
-		t.Fatalf("edges %+v, want pa-1's clear", got.Edges)
+	if e := got.edges(); len(e) != 1 || e[0].component != "pa-1" || e[0].kind != "clear" {
+		t.Fatalf("edges %+v, want pa-1's clear", e)
 	}
-	if len(got.InForceNow) != 1 || got.InForceNow[0].Component != "pa-2" || got.InForceNow[0].Since != nil {
-		t.Fatalf("in force now %+v, want pa-2 with no since", got.InForceNow)
+	if f := got.inForce(); len(f) != 1 || f[0].component != "pa-2" || f[0].since != nil {
+		t.Fatalf("in force now %+v, want pa-2 with no since", f)
+	}
+	// At a point it judges that component alone (#3329).
+	if one := preview(viewer, map[string]any{"sample_key": "endpoint-reachable", "fire_criteria": map[string]any{"expr": `value == "down"`},
+		"component": "pa-2"}); len(one.Owners) != 1 || one.Owners[0].Owner != "pa-2" {
+		t.Fatalf("at pa-2 the preview reads %+v", one)
 	}
 
 	// The caller's component read scope fences the preview: watching every
 	// component, a viewer of pa-1 previews pa-1 alone, and a viewer of an
 	// empty place previews nothing.
 	everyone := map[string]any{"sample_key": "endpoint-reachable", "fire_criteria": map[string]any{"expr": `value == "down"`}}
-	if mine := preview(compViewer, everyone); len(mine.Edges) != 1 || mine.Edges[0].Component != "pa-1" || len(mine.InForceNow) != 0 {
+	if mine := preview(compViewer, everyone); len(mine.edges()) != 1 || mine.edges()[0].component != "pa-1" || len(mine.inForce()) != 0 {
 		t.Fatalf("a viewer of pa-1 sees %+v, want only pa-1's clear", mine)
 	}
-	if none := preview(placeViewer, everyone); len(none.Edges) != 0 || len(none.InForceNow) != 0 || none.SeriesTotal != 0 {
+	if none := preview(placeViewer, everyone); len(none.Owners) != 0 || none.OwnersTotal != 0 {
 		t.Fatalf("a viewer of an empty place sees %+v, want nothing", none)
 	}
 	// Naming a component the caller cannot read is the same 422 as naming
 	// one that does not exist: the preview does not say it is there.
 	named := func(comp string) []byte {
 		return c.do(compViewer, http.MethodPost, "/event-rules:preview", map[string]any{"sample_key": "endpoint-reachable",
-			"fire_criteria": map[string]any{"expr": `value == "down"`}, "selector": map[string]any{"components": []string{comp}}},
+			"fire_criteria": map[string]any{"expr": `value == "down"`}, "component": comp},
 			http.StatusUnprocessableEntity)
 	}
 	hidden, missing := named("pa-2"), named("no-such-component")

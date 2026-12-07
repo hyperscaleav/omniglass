@@ -43,7 +43,7 @@ type systemSlotBody struct {
 	PinnedProducts []string `json:"pinned_products" doc:"If set, a filling component's product must be one of these; empty accepts any product of an accepted type"`
 	Impact         string   `json:"impact" doc:"What an impaired slot means for its system: outage, degraded, or none"`
 	Alternate      string   `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626); absent when the slot is unconditional. The same form the write body takes, so a read round-trips into a write"`
-	ExpectedInput  string   `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), a declaration a standard rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it"`
+	ExpectedInput  string   `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), a declaration a system event rule reads as slot.<name>.expected_input; absent when none is declared. A system may override it"`
 }
 
 func toSystemSlotBody(r *storage.SystemSlot) systemSlotBody {
@@ -90,7 +90,7 @@ type effectiveSlotBody struct {
 	// (#3206), so a surface can say the room differs from its standard.
 	ExpectedInputDefault    string   `json:"expected_input_default,omitempty" doc:"The declaration's own expected input, whatever this system overrides it to"`
 	ExpectedInputOverridden bool     `json:"expected_input_overridden,omitempty" doc:"True when this system overrides the slot's expected input"`
-	RouteInstances          []string `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A standard rule reads it as slot.<name>.route_instance"`
+	RouteInstances          []string `json:"route_instances" doc:"assigned_to's route instance, index for index: the control processor output feeding each occupant (for example out1), empty where none is set. A system event rule reads it as slot.<name>.route_instance"`
 	AssignedTo              []string `json:"assigned_to" doc:"The components filling this slot in this system that the caller may read (component:read), by name; assigned and understaffed count every one"`
 	// Positions is index-for-index with AssignedTo: Positions[i] is
 	// AssignedTo[i]'s own 1-based position. A gap left by an unassign is
@@ -194,8 +194,8 @@ type slotSpecBody struct {
 	// way back except raw SQL, so a set pointer always means the caller said
 	// something about this field.
 	Alternate *string `json:"alternate,omitempty" doc:"The choice/alternate this slot joins, addressed as \"choice-name/alternate-name\" (#626). An empty string detaches the slot, making it unconditional; an unknown choice or alternate is a 422"`
-	// ExpectedInput is a declaration a standard rule reads (#3206).
-	ExpectedInput string `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), which a standard rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask"`
+	// ExpectedInput is a declaration a system event rule reads (#3206).
+	ExpectedInput string `json:"expected_input,omitempty" doc:"The input a display or projector slot is expected to show (for example hdmi1), which a system event rule reads as slot.<name>.expected_input. Clearing it means naming expected_input in update_mask"`
 }
 
 // resolveSlotWrite turns the body's update_mask into the write set the write
@@ -248,7 +248,7 @@ type setAssignmentRouteInput struct {
 	Slot      string `path:"slot" doc:"The slot name"`
 	Component string `path:"component" doc:"The component's name, or a dotted address (e.g. boi.17c.415a.$comp.display-1)"`
 	Body      *struct {
-		RouteInstance string `json:"route_instance,omitempty" doc:"The control processor output feeding this component in this slot (for example out1), which a standard rule reads as slot.<name>.route_instance; empty or absent clears it"`
+		RouteInstance string `json:"route_instance,omitempty" doc:"The control processor output feeding this component in this slot (for example out1), which a system event rule reads as slot.<name>.route_instance; empty or absent clears it"`
 	} `required:"false"`
 }
 
@@ -442,7 +442,7 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}/assignments/{component}:setRoute",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Set the route feeding a component in a slot",
-		Description:   "Records which control processor output feeds this component in this slot of this system (for example out1), the route_instance a standard rule reads to compare what the processor routes with what the display shows; an empty route_instance clears it. Output numbering is per installation, so it is the system's assignment that carries it. A component that does not fill the slot is a 404. Gated by system:update, and also needs component:update, as assigning does: an occupant outside the caller's component:read is a 404, a readable one outside component:update a 403.",
+		Description:   "Records which control processor output feeds this component in this slot of this system (for example out1), the route_instance a system event rule reads to compare what the processor routes with what the display shows; an empty route_instance clears it. Output numbering is per installation, so it is the system's assignment that carries it. A component that does not fill the slot is a 404. Gated by system:update, and also needs component:update, as assigning does: an occupant outside the caller's component:read is a 404, a readable one outside component:update a 403.",
 	}, "system", "update"), "component", "update"), func(ctx context.Context, in *setAssignmentRouteInput) (*struct{}, error) {
 		if err := requireComponentEndPermission(ctx, a); err != nil {
 			return nil, err
@@ -465,7 +465,7 @@ func registerSystemSlotRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Path:          "/systems/{name}/slots/{slot}:override",
 		DefaultStatus: http.StatusNoContent,
 		Summary:       "Override a slot's expected input in a system",
-		Description:   "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system's standard rules evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.",
+		Description:   "Sets what this system expects the slot to show, over the declaration's expected_input (the standard's, or the system's own): a room whose projector is cabled to hdmi3 while its standard expects hdmi1. The override survives a change of the declaration's default, and the system event rules bound to it evaluate by it. A null or absent expected_input withdraws the override. Gated by system:update; read and update scopes drive the 404 versus 403 split, and an unknown slot is a 404.",
 	}, "system", "update"), func(ctx context.Context, in *slotOverrideInput) (*struct{}, error) {
 		if err := gw.SetSlotOverride(ctx, actorID(ctx), in.Name, in.Slot, in.Body.ExpectedInput,
 			a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "update")); err != nil {

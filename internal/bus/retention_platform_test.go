@@ -47,6 +47,12 @@ func TestARetentionPassReportsOnItsPlatformComponent(t *testing.T) {
 		t.Fatalf("create outpost: %v (platform component %v)", err, outpost)
 	}
 	comp := *outpost.PlatformComponentID
+	// The shipped retention rule is bound to the server's product (#3252);
+	// the stand-in is an outpost's component, so it is bound there too.
+	if _, err := conn.Exec(ctx, `insert into component_event_rule_binding (rule_id, component_id)
+		select id, $1::uuid from component_event_rule where name = 'retention-behind'`, comp); err != nil {
+		t.Fatal(err)
+	}
 
 	// Behind is about the metric lane here, not the compactions: stand their
 	// marks at their targets, as the outpost_log test does, so neither has work.

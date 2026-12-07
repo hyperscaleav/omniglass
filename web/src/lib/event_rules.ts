@@ -215,8 +215,10 @@ export type RuleDraft = {
   clearEventType: string;
   message: string;
   enabled: boolean;
-  componentTypes: string[];
-  components: string[];
+  // previewAt is where the preview evaluates the draft (#3329): a product's
+  // components or one component, by uuid; null evaluates a saved rule where it
+  // is bound and a new one on every component. It binds nothing.
+  previewAt: PreviewPoint | null;
   // instance names the one value of the key the rule watches (an outlet, a
   // port; #2889, ADR-2877), "" for every instance. Its criteria are then
   // stored wrapped, `instance == "3" && (...)`, and the form holds the
@@ -246,9 +248,13 @@ export function emptyDraft(severity = ""): RuleDraft {
     fireBroken: false, clearBroken: false, fireKept: null, clearKept: null,
     fireSustain: "", clearSustain: "", severity, fireEventType: GENERIC_FIRE_EVENT_TYPE,
     clearEventType: GENERIC_CLEAR_EVENT_TYPE, message: "", enabled: true,
-    componentTypes: [], components: [], instance: "",
+    previewAt: null, instance: "",
   };
 }
+
+// A point a preview evaluates at: a product (every component built from it) or
+// one component, by uuid.
+export type PreviewPoint = { kind: "product" | "component"; id: string };
 
 // A criterion on one instance is stored as `instance == "N" && (<criterion>)`
 // (the spelling the outlet migration, 20261129154749, writes). splitInstance
@@ -324,8 +330,9 @@ export function draftFromRule(r: EventRule): RuleDraft {
     clearEventType: r.clear_event_type ?? "",
     message: r.message ?? "",
     enabled: r.enabled,
-    componentTypes: [...(r.selector?.component_types ?? [])],
-    components: [...(r.selector?.components ?? [])],
+    // A rule applies where it is bound (#3252): a stored rule's preview
+    // evaluates it there until a point is picked.
+    previewAt: null,
     instance,
   };
 }
@@ -376,7 +383,7 @@ export type DraftErrors = Partial<Record<"name" | "sampleKey" | "fireValue" | "c
 // editing names the rule being edited: an edit may rename it (#977), and its
 // name is judged only when it changed, by the shared entity name rule the
 // server applies (names.ts), so a stored name stays saveable as it is. No
-// severity is a choice, not a gap: "None (informational)" makes a rule that
+// severity is a choice, not a gap: "Informational (no alarm)" makes a rule that
 // records its events and raises no alarm (#951). The fire event type is
 // required; the clear one is optional.
 export function validateDraft(d: RuleDraft, editing?: string): DraftErrors {
@@ -434,7 +441,6 @@ export function createBody(d: RuleDraft, dataType?: string): CreateEventRule {
     clear_sustain: sustainOut(d.clearSustain),
     fire_event_type: d.fireEventType,
     enabled: d.enabled,
-    selector: { component_types: d.componentTypes, components: d.components },
   };
   // No severity is an informational rule: it records its events, raises no alarm.
   if (d.severity) body.severity = d.severity;
@@ -452,16 +458,13 @@ const sameCriteria = (a: RuleCriteriaInput, b: RuleCriteria | null | undefined) 
   const sf = shortForm(b);
   return !!sf && sf.op === a.op && JSON.stringify(sf.value) === JSON.stringify(a.value);
 };
-const sameList = (a: string[], b: string[] | null | undefined) => a.length === (b ?? []).length && a.every((x, i) => x === b![i]);
 const sameSustain = (draft: string, stored: string | undefined) => sustainWords(sustainOut(draft)) === sustainWords(stored);
 
 // updateBody: the PATCH an edit sends, carrying only what the edit changed
 // (absent is unchanged on the server). Restating an unchanged field is not
-// harmless: the server judges what it is sent, so a rule whose selected
-// component was since deleted could not take a label edit if the selector rode
-// along. The selector replaces wholesale, so it rides whole once any entry
-// moves; choosing "the opposite" over a rule that had a clear criterion says so
-// with clear_negates, since an absent clear_criteria changes nothing.
+// harmless: the server evaluates what it is sent. Choosing "the opposite" over a
+// rule that had a clear criterion says so with clear_negates, since an absent
+// clear_criteria changes nothing.
 export function updateBody(d: RuleDraft, was: EventRule, dataType?: string): UpdateEventRule {
   const body: UpdateEventRule = {};
   if (d.label.trim() !== (was.label ?? "")) body.label = d.label.trim();
@@ -488,9 +491,6 @@ export function updateBody(d: RuleDraft, was: EventRule, dataType?: string): Upd
   if (d.fireEventType !== was.fire_event_type) body.fire_event_type = d.fireEventType;
   if (d.clearEventType !== (was.clear_event_type ?? "")) body.clear_event_type = d.clearEventType;
   if (d.enabled !== was.enabled) body.enabled = d.enabled;
-  if (!sameList(d.componentTypes, was.selector?.component_types) || !sameList(d.components, was.selector?.components)) {
-    body.selector = { component_types: d.componentTypes, components: d.components };
-  }
   if (d.clearMode === "custom" && d.instance) {
     const clear = clearOut(d, dataType);
     if (d.clearBroken || clear.expr !== was.clear_criteria?.expr) body.clear_criteria = clear;
@@ -581,14 +581,25 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
   return { ...d, clearExpr: null, clearKept: kept, ...(sf ? { clearOp: sf.op, clearValue: valueText(sf.value) } : {}) };
 }
 
-// previewBody is the draft as a candidate rule for POST /event-rules:preview:
-// what it reads, what it watches and its criteria, as a save would send them.
-export function previewBody(d: RuleDraft, dataType?: string): PreviewEventRule {
+// previewBody is the draft as a candidate rule for POST /event-rules:preview,
+// the request every rule kind's preview takes (#3329): the saved rule it
+// edits (evaluated where it is bound when no point is picked), the point, and
+// what it reads and its criteria, as a save would send them. An edit sends
+// only the criteria the draft changed (#3333): a side it leaves alone is read
+// on each owner as that owner's bindings make it, overrides included. A saved
+// custom clear set back to the opposite rides as clear_negates, as the save
+// sends it.
+export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule): PreviewEventRule {
+  const fire = fireOut(d, dataType);
+  const clear = d.clearMode === "custom" ? clearOut(d, dataType) : undefined;
+  const changed = saved ? updateBody(d, saved, dataType) : undefined;
   return {
+    ...(saved ? { name: saved.name } : {}),
+    ...(d.previewAt ? { [d.previewAt.kind]: d.previewAt.id } : {}),
     sample_key: d.sampleKey,
-    selector: { component_types: d.componentTypes, components: d.components },
-    fire_criteria: fireOut(d, dataType),
-    clear_criteria: d.clearMode === "custom" ? clearOut(d, dataType) : undefined,
+    ...(!changed || "fire_criteria" in changed ? { fire_criteria: fire } : {}),
+    ...(!changed || "clear_criteria" in changed ? { clear_criteria: clear } : {}),
+    ...(changed?.clear_negates ? { clear_negates: true } : {}),
   };
 }
 

@@ -55,12 +55,12 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	// amp[0] is the one value of outlet 3: read unheld at outlet-state it
 	// would be outlet 1's (the lowest instance), so the value tells whether
 	// the instance is held.
-	amp, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "amp-power", OwnerKind: rules.OwnerComponent,
+	amp, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "amp-power", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "amp", Key: "outlet-3-state"}}, Reduce: rules.CalcReduce{Expr: `amp[0]`}, OutputKey: "amp-state"}, all)
 	if err != nil {
 		t.Fatalf("create amp-power: %v", err)
 	}
-	pair, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "pair-power", OwnerKind: rules.OwnerComponent,
+	pair, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "pair-power", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "video", Key: "outlet-1-state"}, {Alias: "amp", Key: "outlet-3-state"}},
 		Reduce: rules.CalcReduce{Expr: `video[0] + "/" + amp[0]`}, OutputKey: "pair-state"}, all)
 	if err != nil {
@@ -81,17 +81,27 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	if err := d.gw.AssignSlot(ctx, "", "rack-1", "power", "pdu-1", all, all, all, all); err != nil {
 		t.Fatalf("assign the PDU: %v", err)
 	}
-	rack, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "rack-amp", OwnerKind: rules.OwnerSystem, Selector: storage.CalcRuleSelector{Systems: []string{"rack-1"}},
+	rack, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "rack-amp", OwnerKind: rules.OwnerSystem,
 		Inputs: []rules.CalcInput{{Alias: "amp", Key: "outlet-3-state"}}, Reduce: rules.CalcReduce{Expr: `amp[0]`}, OutputKey: "rack-amp-state"}, all)
 	if err != nil {
 		t.Fatalf("create rack-amp: %v", err)
 	}
+	if _, err := d.gw.BindCalcRuleUnfit(ctx, rules.OwnerSystem, "rack-amp", storage.CalcRulePoint{System: "rack-1"}, storage.CalcRuleOverrides{}); err != nil {
+		t.Fatalf("bind rack-amp: %v", err)
+	}
 	// A disabled rule is carried too, and stays unmarked.
 	off := false
-	idle, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "idle-amp", OwnerKind: rules.OwnerComponent, Enabled: &off,
+	idle, err := d.gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "idle-amp", OwnerKind: rules.OwnerComponent, Enabled: &off,
 		Inputs: []rules.CalcInput{{Alias: "amp", Key: "outlet-3-state"}}, Reduce: rules.CalcReduce{Expr: `amp[0]`}, OutputKey: "idle-state"}, all)
 	if err != nil {
 		t.Fatalf("create idle-amp: %v", err)
+	}
+	// The component rules compute on the PDU, bound at it (a rule computes only
+	// where a binding reaches, #3256).
+	for _, name := range []string{"amp-power", "pair-power", "idle-amp"} {
+		if _, err := d.gw.BindCalcRuleUnfit(ctx, rules.OwnerComponent, name, storage.CalcRulePoint{Component: "pdu-1"}, storage.CalcRuleOverrides{}); err != nil {
+			t.Fatalf("bind %s: %v", name, err)
+		}
 	}
 	drain := func() {
 		t.Helper()
@@ -104,7 +114,9 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	state := func() []string {
 		t.Helper()
 		return sortedCopy(snapshotRows(t, d.conn, `select r.name, s.owner_kind, coalesce(s.value #>> '{}', '-'), s.rule_version, coalesce(s.missing::text, '[]')
-			from calc_rule_state s join calc_rule r on r.id = s.rule_id`, true))
+			from (select rule_id, 'component' as owner_kind, value, rule_version, missing from component_calc_rule_state
+				union all select rule_id, 'system', value, rule_version, missing from system_calc_rule_state) s
+			join (select id, name from component_calc_rule union all select id, name from system_calc_rule) r on r.id = s.rule_id`, true))
 	}
 	drain()
 	before := []string{"amp-power|component|off|1|[]", "pair-power|component|on/off|1|[]", "rack-amp|system|off|1|[]"}
@@ -123,7 +135,8 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	// Each input reads outlet-state at its outlet's instance (read through
 	// to_jsonb so a database with no instance column says so, not errors).
 	inputSQL := `select r.name || ' ' || i.alias || '=' || t.name || '[' || coalesce(to_jsonb(i)->>'instance', 'no instance') || '] v' || r.version
-		from calc_rule_input i join calc_rule r on r.id = i.rule_id join property_type t on t.id = i.property_type_id`
+		from (select * from component_calc_rule_input union all select * from system_calc_rule_input) i
+		join (select id, name, version from component_calc_rule union all select id, name, version from system_calc_rule) r on r.id = i.rule_id join property_type t on t.id = i.property_type_id`
 	if got, want := sortedCopy(snapshotRows(t, d.conn, inputSQL, true)), []string{
 		"amp-power amp=outlet-state[3] v" + itoa(int64(amp.Version+1)),
 		"idle-amp amp=outlet-state[3] v" + itoa(int64(idle.Version+1)),
@@ -141,7 +154,7 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 		and new->>'reason' = 'outlet-N-state became outlet-state at instance N (#2905)'`); n != 4 {
 		t.Errorf("audit rows for the rewritten rules: %d, want 4", n)
 	}
-	if n := count(t, d.conn, `select count(*) from calc_pending where rule_id = '`+idle.ID+`'`); n != 0 {
+	if n := count(t, d.conn, `select (select count(*) from component_calc_rule_pending where rule_id = '`+idle.ID+`') + (select count(*) from system_calc_rule_pending where rule_id = '`+idle.ID+`')`); n != 0 {
 		t.Errorf("%d marks for the disabled rule, want none", n)
 	}
 	// The rules' state is rebuilt at their new version: the backfill marks
@@ -175,14 +188,32 @@ func TestOutletCalcRulesSurviveTheBackfill(t *testing.T) {
 	}
 
 	// A re-run changes nothing.
-	snapshot := `select 'i' || i.rule_id || i.position || coalesce(i.property_type_id::text, '') || coalesce(to_jsonb(i)->>'instance', '') from calc_rule_input i
-		union all select 'r' || r.id || r.version from calc_rule r
+	snapshot := `select 'i' || i.rule_id || i.position || coalesce(i.property_type_id::text, '') || coalesce(to_jsonb(i)->>'instance', '')
+			from (select * from component_calc_rule_input union all select * from system_calc_rule_input) i
+		union all select 'r' || r.id || r.version from (select id, version from component_calc_rule union all select id, version from system_calc_rule) r
 		union all select 't' || t.id || t.name from property_type t
-		union all select 'p' || count(*) from calc_pending
-		union all select 's' || count(*) from calc_rule_state
+		union all select 'p' || (select count(*) from component_calc_rule_pending) + (select count(*) from system_calc_rule_pending)
+		union all select 's' || (select count(*) from component_calc_rule_state) + (select count(*) from system_calc_rule_state)
 		union all select 'l' || count(*) from audit_log`
+	// The backfill names calc_rule, which the tier split renamed: it runs again
+	// at the schema it was written for, so the database goes below the split
+	// and migrates forward again. A trip with no re-run is the baseline, so the
+	// split's own round trip is not mistaken for the backfill's change.
+	trip := func(rerun bool) {
+		t.Helper()
+		if err := migrate.RollbackBelow(d.dsn, calcTierSplitVersion); err != nil {
+			t.Fatalf("roll back below the calc tier split: %v", err)
+		}
+		if rerun {
+			rerunUp(t, d.conn, outletCalcInputFile)
+		}
+		if err := migrate.Run(d.dsn); err != nil {
+			t.Fatalf("migrate forward past the calc tier split: %v", err)
+		}
+	}
+	trip(false)
 	was := sortedCopy(snapshotRows(t, d.conn, snapshot, true))
-	rerunUp(t, d.conn, outletCalcInputFile)
+	trip(true)
 	if got := sortedCopy(snapshotRows(t, d.conn, snapshot, true)); !slices.Equal(was, got) {
 		t.Errorf("a re-run of the backfill changed the rows:\nbefore %v\n after %v", was, got)
 	}

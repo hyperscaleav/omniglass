@@ -81,6 +81,10 @@ func newHealthFixture(t *testing.T) *healthFixture {
 	if err := gw.AssignSlot(ctx, "", "hq-huddle", "table-mic", "bar-1", f.all, f.all, f.all, f.all); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
+	// The shipped reachability rule reaches a component through the
+	// transport of the endpoint a probe sample names (#3254); bar-1's
+	// samples name endpoints it has no row for, so it is bound directly.
+	bindComponents(t, gw, "reachability-lost", "bar-1")
 	return f
 }
 

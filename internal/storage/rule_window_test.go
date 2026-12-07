@@ -49,7 +49,7 @@ func TestWindowedRuleFiresOnATrend(t *testing.T) {
 	flat := func(i int) float64 { return 30 * (1 + 0.1*float64((i*37)%21-10)/10) }
 	open := func(rule, instance string) int {
 		t.Helper()
-		return count(t, f.conn, fmt.Sprintf(`select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id
+		return count(t, f.conn, fmt.Sprintf(`select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 			where r.name = '%s' and a.cleared_at is null and a.dedup_key like '%%:%s'`, rule, instance))
 	}
 	spec := func(name string) storage.EventRuleSpec {
@@ -63,6 +63,7 @@ func TestWindowedRuleFiresOnATrend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "trend-primed")
 	if primed.SampleWindow != time.Hour {
 		t.Fatalf("stored sample_window %s, want 1h", primed.SampleWindow)
 	}
@@ -74,6 +75,7 @@ func TestWindowedRuleFiresOnATrend(t *testing.T) {
 	if _, err := gw.CreateEventRule(ctx, "", spec("trend-ingest"), all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "trend-ingest")
 	series("rise-after", rise)
 	series("flat-after", flat)
 	if open("trend-ingest", "rise-after") != 1 || open("trend-ingest", "flat-after") != 0 {
@@ -189,10 +191,11 @@ func TestARuleReadsItsSeriesAge(t *testing.T) {
 			SampleWindow: time.Hour, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 			t.Fatal(err)
 		}
+		bindEverywhere(t, gw, name)
 	}
 	open := func(rule, component string) int {
 		t.Helper()
-		return count(t, f.conn, fmt.Sprintf(`select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id
+		return count(t, f.conn, fmt.Sprintf(`select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 			where r.name = '%s' and a.cleared_at is null and a.component_id = (select id from component where id::text = '%s' or name = '%s')`,
 			rule, component, component))
 	}

@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -201,6 +204,9 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 			Value:     raw,
 			OwnerRead: a.ownerReadFor(ctx, in.Body.OwnerKind),
 		}, a.scopeFor(ctx, "variable", "create"))
+		if e := a.variableInUse(ctx, gw, err); e != nil {
+			return nil, e
+		}
 		if err != nil {
 			return nil, mapVariableErr(err)
 		}
@@ -227,6 +233,9 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		v, err := gw.UpdateVariable(ctx, actorID(ctx), in.Variable, storage.VariablePatch{Value: raw, Label: in.Body.Label},
 			a.scopeFor(ctx, "variable", "read"), a.scopeFor(ctx, "variable", "update"),
 			a.canPlatform(ctx, "update"))
+		if e := a.variableInUse(ctx, gw, err); e != nil {
+			return nil, e
+		}
 		if err != nil {
 			return nil, mapVariableErr(err)
 		}
@@ -244,6 +253,9 @@ func registerVariableRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err := gw.DeleteVariable(ctx, actorID(ctx), in.Variable,
 			a.scopeFor(ctx, "variable", "read"), a.scopeFor(ctx, "variable", "delete"),
 			a.canPlatform(ctx, "delete")); err != nil {
+			if e := a.variableInUse(ctx, gw, err); e != nil {
+				return nil, e
+			}
 			return nil, mapVariableErr(err)
 		}
 		return nil, nil
@@ -264,6 +276,8 @@ func mapVariableErr(err error) error {
 		return huma.Error403Forbidden("forbidden")
 	case errors.Is(err, storage.ErrVariableExists):
 		return huma.Error409Conflict("a variable with this name already exists at this scope")
+	case errors.Is(err, storage.ErrVariableInUse):
+		return huma.Error409Conflict("rules read this variable; change them first")
 	case errors.Is(err, storage.ErrUnknownValueType):
 		return huma.Error422UnprocessableEntity("unknown value_type")
 	case errors.Is(err, storage.ErrVariableOwnerNotFound):
@@ -279,4 +293,45 @@ func mapVariableErr(err error) error {
 	default:
 		return huma.Error500InternalServerError("variable operation failed")
 	}
+}
+
+// variableInUse is the 409 for a variable write (or an owner's delete taking
+// its variables) refused because rules read the name (#3255), naming only
+// the rules the caller may read (refusal-names-unreadable-row): a rule needs
+// rule:read, and a read only a binding's override makes needs the caller's
+// read of that binding's component or system too. A failed scope check fails
+// closed. nil when err is no such refusal.
+func (a *authenticator) variableInUse(ctx context.Context, gw storage.Gateway, err error) error {
+	var in *storage.VariableInUseError
+	if !errors.As(err, &in) {
+		return nil
+	}
+	var named []string
+	if a.allows(ctx, "rule", "read") {
+		ids := map[string][]string{}
+		for _, r := range in.Readers {
+			if r.OwnerID != "" {
+				ids[r.OwnerKind] = append(ids[r.OwnerKind], r.OwnerID)
+			}
+		}
+		readable := map[string]bool{}
+		for kind, list := range ids {
+			ok, serr := gw.InScopeIDs(ctx, kind, list, a.scopeFor(ctx, kind, "read"))
+			if serr != nil {
+				return huma.Error500InternalServerError("variable operation failed")
+			}
+			for id, yes := range ok {
+				readable[id] = readable[id] || yes
+			}
+		}
+		for _, r := range in.Readers {
+			if (r.OwnerID == "" || readable[r.OwnerID]) && !slices.Contains(named, r.Rule) {
+				named = append(named, r.Rule)
+			}
+		}
+	}
+	if len(named) == 0 {
+		return huma.Error409Conflict(fmt.Sprintf("rules read variable %q, so %s; change them first", in.Name, in.Why))
+	}
+	return huma.Error409Conflict(fmt.Sprintf("%s read variable %q, so %s; change them first", strings.Join(named, ", "), in.Name, in.Why))
 }

@@ -11,7 +11,7 @@ import TemplatePreview from "../components/TemplatePreview";
 import StartFromTemplateForm from "../components/StartFromTemplateForm";
 import { identityColumn } from "../components/IdentityCell";
 import { Plus } from "../components/icons";
-import { useMe, can } from "../lib/auth";
+import { useMe } from "../lib/auth";
 import { entityLabel } from "../lib/entities";
 import { type Chip } from "../lib/predicate";
 import { type BladeDef, createBladeController, useBladeEdit } from "../lib/blades";
@@ -20,9 +20,8 @@ import {
   TEMPLATES_KEY,
   TEMPLATE_HINT,
   listTemplates,
-  missingNeeds,
   permText,
-  startNeeds,
+  startMissing,
   templateSummary,
 } from "../lib/templates";
 
@@ -120,7 +119,7 @@ function TemplateBladeBody(p: { name: string }): JSX.Element {
   // What the route asks of a start: standard:create.
   const missing = createMemo(() => {
     const t = row();
-    return t ? missingNeeds(startNeeds(t), (r, a) => can(me.data, r, a)) : [];
+    return t ? startMissing(t, me.data) : [];
   });
   const mayStart = () => !!row() && missing().length === 0;
 

@@ -224,7 +224,7 @@ func (p *PG) rejudgePortRules(ctx context.Context, d *ComponentDependency) {
 	if d == nil || d.Kind != DependencyPath || d.Port == "" {
 		return
 	}
-	rows, err := p.pool.Query(ctx, `select id::text, name from event_rule where enabled and sample_key = $1`, PortLinkKey)
+	rows, err := p.pool.Query(ctx, `select id::text, name from component_event_rule where enabled and sample_key = $1`, PortLinkKey)
 	if err != nil {
 		slog.Warn("a port's rules could not be read to judge again", "facility", "rules", "port", d.Port, "error", err.Error())
 		return

@@ -368,8 +368,8 @@ func TestPlatformViewServerPanelsCarryTheirCatalogAndAlarms(t *testing.T) {
 	defer conn.Close(ctx)
 	if _, err := conn.Exec(ctx, `
 		insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id, cleared_at)
-		values ($1::uuid, 'warning', 'ingest is behind', 'lag', (select id from event_rule where name = 'ingest-lag-high'), null),
-		       ($1::uuid, 'warning', 'retention caught up', 'ret', (select id from event_rule where name = 'retention-behind'), now())`,
+		values ($1::uuid, 'warning', 'ingest is behind', 'lag', (select id from component_event_rule where name = 'ingest-lag-high'), null),
+		       ($1::uuid, 'warning', 'retention caught up', 'ret', (select id from component_event_rule where name = 'retention-behind'), now())`,
 		server); err != nil {
 		t.Fatalf("raise the alarms: %v", err)
 	}

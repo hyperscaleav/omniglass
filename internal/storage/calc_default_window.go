@@ -136,14 +136,16 @@ func checkDefaultWindowValue(name, valueType string, value json.RawMessage) erro
 }
 
 // defaultWindowRulesSQL reads, and takes FOR SHARE in id order, every
-// enabled rule with an input naming the default window.
-const defaultWindowRulesSQL = calcRuleSelect + ` where c.enabled and exists (select 1 from calc_rule_input i
+// enabled rule of a tier with an input naming the default window.
+func defaultWindowRulesSQL(t calcTier) string {
+	return calcRuleSelect(t) + ` where c.enabled and exists (select 1 from ` + t.input + ` i
 	where i.rule_id = c.id and i."window" = 'default') order by c.id for share of c`
+}
 
 // defaultWindowWritten brings the rules reading the default window in line
 // with a write of the calc-window variable (create, update or delete), in
-// the write's transaction: each such enabled rule is marked on every owner it
-// selects (markCalcRuleOwners), so its next computation reads the window as
+// the write's transaction: each such enabled rule is marked on every owner its
+// bindings reach (markCalcRuleOwners), so its next computation reads the window as
 // it now resolves. The rules are taken FOR SHARE in id order before any
 // mark, the order a rule write takes its row and then its marks, so this
 // write waits on a rule write rather than holding a mark the rule write's
@@ -163,22 +165,24 @@ const defaultWindowRulesSQL = calcRuleSelect + ` where c.enabled and exists (sel
 // read, at compute time (readOwnerFold), because which rules read it is
 // which owners they select under that rung.
 func (p *PG) defaultWindowWritten(ctx context.Context, tx pgx.Tx, platform, deleted bool) error {
-	rows, err := tx.Query(ctx, defaultWindowRulesSQL)
-	if err != nil {
-		return fmt.Errorf("storage: find default window rules: %w", err)
-	}
 	var found []CalcRule
-	for rows.Next() {
-		r, err := scanCalcRule(rows)
+	for _, t := range calcTiers {
+		rows, err := tx.Query(ctx, defaultWindowRulesSQL(t))
 		if err != nil {
-			rows.Close()
 			return fmt.Errorf("storage: find default window rules: %w", err)
 		}
-		found = append(found, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("storage: find default window rules: %w", err)
+		for rows.Next() {
+			r, err := scanCalcRule(rows)
+			if err != nil {
+				rows.Close()
+				return fmt.Errorf("storage: find default window rules: %w", err)
+			}
+			found = append(found, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("storage: find default window rules: %w", err)
+		}
 	}
 	for _, r := range found {
 		if platform {
@@ -201,7 +205,7 @@ func (p *PG) defaultWindowWritten(ctx context.Context, tx pgx.Tx, platform, dele
 				return fmt.Errorf("%w: calc rule %s reads the default window and cannot read this one: %v", ErrVariableRefused, r.Name, ce.Err)
 			}
 		}
-		if err := markCalcRuleOwners(ctx, tx, r); err != nil {
+		if err := markCalcRuleOwners(ctx, tx, r, nil); err != nil {
 			return err
 		}
 	}

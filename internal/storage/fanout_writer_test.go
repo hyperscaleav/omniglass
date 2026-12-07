@@ -61,9 +61,12 @@ func TestFanoutWriterIsHeldToTheConduitsBindings(t *testing.T) {
 	if _, err := f.gw.CreateMetricType(f.ctx, "", storage.MetricTypeSpec{Name: "avg-uptime", DataType: "float"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "uptime-avg", OwnerKind: "system",
+	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "uptime-avg", OwnerKind: "system",
 		Inputs: []rules.CalcInput{{Alias: "u", Key: "uptime"}}, Reduce: rules.CalcReduce{Expr: "avg(u)"}, OutputKey: "avg-uptime"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
+	}
+	if err := f.gw.BindCalcRuleEverywhere(f.ctx, rules.OwnerSystem, "uptime-avg"); err != nil {
+		t.Fatal(err)
 	}
 	w := storage.FanoutWriter(f.conduit)
 	metric := func(owner, key string) []storage.MetricSampleWrite {
@@ -223,21 +226,24 @@ func TestAStaleFlagOnAFannedRowIsHeldToTheCatalog(t *testing.T) {
 	if err := f.gw.UpsertMetricType(f.ctx, storage.MetricType{Name: "fan-in", DataType: "float", Official: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{Name: "fan-calc", OwnerKind: rules.OwnerComponent,
+	if _, err := f.gw.CreateCalcRule(f.ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "fan-calc", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "fan-in"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "fan-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
 	}
+	if err := f.gw.BindCalcRuleEverywhere(f.ctx, rules.OwnerComponent, "fan-calc"); err != nil {
+		t.Fatal(err)
+	}
 	land := func(id, namespace string, bare bool) int {
 		t.Helper()
-		before := f.count(t, `select count(*) from calc_pending`)
+		before := f.count(t, `select count(*) from component_calc_rule_pending`)
 		if _, err := f.gw.LandBatch(f.ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(),
 			Fanned: &storage.FannedRows{Writer: storage.FanoutWriter(f.conduit), Metrics: []storage.MetricSampleWrite{
 				{OwnerKind: "component", OwnerID: panel, Namespace: namespace, BareInEffect: bare, Key: "fan-in", Value: 2, Source: "disp-1/http"}}},
 		}); err != nil {
 			t.Fatalf("land %s: %v", id, err)
 		}
-		return f.count(t, `select count(*) from calc_pending`) - before
+		return f.count(t, `select count(*) from component_calc_rule_pending`) - before
 	}
 	if n := land("fan-stale-flag", "builtin", true); n != 0 {
 		t.Errorf("a fanned builtin/fan-in flagged by a stale catalog marked %d calc rules pending, want 0", n)

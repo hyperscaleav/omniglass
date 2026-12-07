@@ -561,6 +561,90 @@ test.describe("operator console", () => {
     expect((await page.request.delete(`/api/v1/notification-targets/${target}`)).ok()).toBeTruthy();
   });
 
+  // #3257: a rule binds where it applies and is overridden there, one model
+  // for every kind. A rule made bound nowhere says so on its blade and binds to
+  // a product from it; the product's blade then lists it, a field overridden
+  // there reads overridden here, and Inherit hands it back.
+  test("rules: bind a rule to a product from its blade, then override and inherit a field on the product", async ({ page }) => {
+    const trouble = watchTrouble(page);
+    const rule = `e2e-bind-${Date.now()}`;
+    const blade = page.locator("aside[data-blade]");
+    const created = await page.request.post("/api/v1/event-rules", {
+      data: { name: rule, sample_key: "endpoint-reachable", fire_criteria: { expr: 'value == "down"' }, fire_event_type: "rule-fired", severity: "warning" },
+    });
+    expect(created.ok()).toBeTruthy();
+    const products = (await (await page.request.get("/api/v1/products")).json()).products as { name: string; namespace: string; label?: string }[];
+    const product = products[0];
+    const productLabel = product.label || product.name;
+
+    await page.goto(`/web/event-rules?open=local/${rule}`);
+    const bindings = blade.getByTestId("rule-bindings");
+    await expect(bindings.getByTestId("bindings-empty")).toContainText("Bound nowhere");
+    await bindings.getByRole("button", { name: "Bind", exact: true }).click();
+    await bindings.getByLabel("Bind to product").fill(productLabel);
+    await page.getByRole("option").filter({ hasText: product.name }).first().click();
+    await bindings.getByTestId("bind-form").getByRole("button", { name: "Bind", exact: true }).click();
+    await expect(bindings.getByTestId(`binding-product:${product.name}`)).toBeVisible();
+
+    await page.goto(`/web/products?open=${product.namespace}/${product.name}`);
+    const row = blade.getByTestId(`effective-rule-${rule}`);
+    await expect(row.getByTestId("rule-via")).toHaveText("bound here");
+    await row.getByRole("button", { name: `Show how ${rule} applies here` }).click();
+    await row.getByRole("button", { name: `Override Severity for ${rule}` }).click();
+    await row.getByLabel(`Severity for ${rule}`, { exact: true }).selectOption("high");
+    await row.getByRole("button", { name: `Save Severity for ${rule}` }).click();
+    const severity = row.locator('[data-field="severity"]');
+    await expect(severity).toHaveAttribute("data-origin", "overridden");
+    await row.getByRole("button", { name: `Inherit Severity for ${rule}` }).click();
+    await expect(severity).toHaveAttribute("data-origin", "inherited");
+
+    expect((await page.request.delete(`/api/v1/event-rules/local/${rule}`)).ok()).toBeTruthy();
+    expect(trouble).toEqual([]);
+  });
+
+  // #3257: what the console offers on rules is the server's answer. A deploy
+  // grant at a location reads the systems placed there but modifies none of
+  // them (its update stays on the system tier), so a system there shows its
+  // rules with no write: the console used to offer them on the permission
+  // alone. The owner, on the same page, is offered the bind (the control).
+  test("rules: a deploy grant at a location sees no rule write on a system it may not modify", async ({ page, browser, baseURL }) => {
+    const stamp = Date.now();
+    const site = `e2e-deploy-site-${stamp}`;
+    const sys = `e2e-deploy-sys-${stamp}`;
+    const user = `e2e-deploy-${stamp}`;
+    const password = "Deploy-pass-3257-xyz";
+    const loc = await page.request.post("/api/v1/locations", { data: { name: site, location_type: "campus" } });
+    expect(loc.ok()).toBeTruthy();
+    const locId = ((await loc.json()) as { id: string }).id;
+    const made = await page.request.post("/api/v1/systems", { data: { name: sys, location: site } });
+    expect(made.ok()).toBeTruthy();
+    const sysId = ((await made.json()) as { id: string }).id;
+    const u = await page.request.post("/api/v1/users", { data: { username: user, label: "E2E Deploy", password } });
+    expect(u.ok()).toBeTruthy();
+    const userId = ((await u.json()) as { id: string }).id;
+    expect((await page.request.post(`/api/v1/users/${userId}/grants`, { data: { role: "deploy", scope_kind: "location", scope_id: locId } })).ok()).toBeTruthy();
+
+    await page.goto(`/web/systems/${sysId}`);
+    await expect(page.getByTestId("system-rules").getByRole("button", { name: /^Bind an? .* here$/ }).first()).toBeVisible();
+
+    const ctx = await browser.newContext({ baseURL });
+    const as = await ctx.newPage();
+    await as.goto("/web/login");
+    await as.locator("#login-username").fill(user);
+    await as.locator("#login-password").fill(password);
+    await as.getByRole("button", { name: "Sign in", exact: true }).click();
+    await as.waitForURL((url) => !url.pathname.endsWith("/login"));
+    // Watched once signed in: the login page's own session probe answers 401.
+    const trouble = watchTrouble(as);
+    await as.goto(`/web/systems/${sysId}`);
+    const rules = as.getByTestId("system-rules");
+    await expect(rules.getByTestId("effective-system-event-empty")).toBeVisible();
+    await expect(rules.getByRole("button", { name: /Bind/ })).toHaveCount(0);
+    expect(trouble).toEqual([]);
+    await ctx.close();
+    await page.request.delete(`/api/v1/users/${userId}`);
+  });
+
   test("platform health: the Home tile opens the page, which names the build, its verdict and a row per outpost", async ({ page }) => {
     await page.goto("/web/");
     const tile = page.getByTestId("home-platform");

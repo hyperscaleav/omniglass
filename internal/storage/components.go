@@ -325,7 +325,12 @@ func (p *PG) GetComponent(ctx context.Context, name string, read scope.Set) (*Co
 }
 
 func (p *PG) DeleteComponent(ctx context.Context, actorID, name string, read, action scope.Set) error {
-	return scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
+	// Its variables go with it, re-evaluating what they reached, which can
+	// cross a batch's locks: retried whole on a deadlock abort.
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, scopedDelete(ctx, p, componentConfig, actorID, name, read, action)
+	})
+	return err
 }
 
 // ComponentNameTaken reports whether name is already used within the placement
@@ -743,11 +748,33 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 			namePatch, ordinalPatch = &newName, &newOrdinal
 		}
 	}
-	// A product patch can move the component between types, so the event rules
-	// that select it by type are re-judged below against its selection before.
-	var selectionBefore componentSelection
+	// A product patch moves the component out of its product's event rule
+	// bindings and into the new product's, so the rules either binds are
+	// re-judged below against the bindings before (#3252).
+	//
+	// The move serializes with a binding write on either product, and on the
+	// component (newRuleEvaluator's lock order): the component's row first,
+	// then its old and new products' rows FOR SHARE, so no binding of either
+	// can land, move or go between this read and the rebind below.
+	var (
+		bindingsBefore []bindingRow
+		priorProduct   string
+	)
 	if patch.ProductName != nil {
-		if selectionBefore, err = readComponentSelection(ctx, tx, before.ID); err != nil {
+		if err := tx.QueryRow(ctx, `select product_id::text from component where id = $1::uuid for no key update`, before.ID).
+			Scan(&priorProduct); err != nil {
+			return nil, fmt.Errorf("storage: lock component %s: %w", before.Name, err)
+		}
+		nextProduct := ""
+		if patchProductID != nil {
+			nextProduct = *patchProductID
+		} else if nextProduct, err = genericDeviceProductID(ctx, tx); err != nil {
+			return nil, err
+		}
+		if err := lockProductRows(ctx, tx, "share", priorProduct, nextProduct); err != nil {
+			return nil, err
+		}
+		if bindingsBefore, err = readBindingsOn(ctx, tx, before.ID, priorProduct); err != nil {
 			return nil, err
 		}
 	}
@@ -808,20 +835,17 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 	// A product swap no longer moves health (see the doc comment above): a
 	// component's verdict is its own active alarms, unaffected by what it is
 	// classified as. The next AssignSlot is where a changed product matters.
-	// It does move which event rules select it (#941): a rule it came into
-	// judges its newest sample now, and one it left ends its conditions here,
-	// so neither waits on a sample a transition-only input may never send.
+	// It does move which event rules are bound to it (#941, #3252): a rule it
+	// came into judges its newest sample now, and one it left ends its
+	// conditions here, so neither waits on a sample a transition-only input
+	// may never send.
 	// And it moves which component calc rules select it (#1015). The three
 	// steps keep the lock order a sample write takes: the event rule rows,
 	// then the calc marks, then the series and health locks the judging takes.
 	if before.ProductID == nil || after.ProductID == nil || *before.ProductID != *after.ProductID {
 		var rs ruleReselect
 		if patch.ProductName != nil {
-			selectionAfter, err := readComponentSelection(ctx, tx, after.ID)
-			if err != nil {
-				return nil, err
-			}
-			if rs, err = lockReselect(ctx, tx, selectionBefore.lineage, selectionAfter.lineage); err != nil {
+			if rs, err = lockMoveReselect(ctx, tx, after.ID, priorProduct, bindingsBefore); err != nil {
 				return nil, err
 			}
 		}
@@ -858,7 +882,19 @@ func (p *PG) updateComponentOnce(ctx context.Context, actorID, name string, patc
 // here now requires action.All too, closing that gap. Health is unaffected: a
 // component's own verdict is purely its active alarms (#626), so neither a
 // relocate nor a reparent has ever moved it, and this move continues that.
+//
+// A move changes what the component (and, by a reparent, its subtree)
+// resolves its variables to, so it evaluates them again by the rules that
+// read any, as a variable write does (ownersMoved, #3255); that can cross a
+// batch's locks, so the move is retried whole on a deadlock abort.
 func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move ComponentMove, read, action, locationRead scope.Set) (*Component, error) {
+	return retryDeadlock(ctx, func() (*Component, error) {
+		return p.moveComponentOnce(ctx, actorID, name, move, read, action, locationRead)
+	})
+}
+
+// moveComponentOnce is one attempt at MoveComponent's transaction.
+func (p *PG) moveComponentOnce(ctx context.Context, actorID, name string, move ComponentMove, read, action, locationRead scope.Set) (*Component, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin move component: %w", err)
@@ -1045,6 +1081,11 @@ func (p *PG) MoveComponent(ctx context.Context, actorID, name string, move Compo
 	}
 	if namePatch != nil {
 		if err := announceOutpostsOf(ctx, tx, pathDependentOutpostsSQL, after.ID); err != nil {
+			return nil, err
+		}
+	}
+	if !sameOptional(before.ParentID, after.ParentID) || !sameOptional(before.LocationID, after.LocationID) {
+		if err := p.ownersMoved(ctx, tx, []string{after.ID}, nil); err != nil {
 			return nil, err
 		}
 	}

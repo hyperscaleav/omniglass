@@ -207,7 +207,7 @@ var retiredIdentifiers = []BannedTerm{
 	},
 
 	// The naming rules of ADR-0072. Scoped tightly: a bare \bEvent\b would collide
-	// with the live event table, event_type, event_rule, and EventWrite, which are
+	// with the live event table, event_type, component_event_rule, and EventWrite, which are
 	// all current vocabulary. Only the retired identifiers are named.
 	{
 		Pattern:     regexp.MustCompile(`\b(MetricSampleEvent|StateSampleEvent|EventOccurrence)\b`),
@@ -456,6 +456,36 @@ var retiredIdentifiers = []BannedTerm{
 		Pattern:     regexp.MustCompile(`outlet-(?:off|on)`),
 		Replacement: "set-outlet (params outlet and state: on, off or reboot)",
 		Origin:      "ADR-2877",
+	},
+
+	// The rule model (ADR-3224, #3258): four catalogs split by tier, every
+	// rule bound where it applies. The pre-split tables are named whole (the
+	// word boundary keeps component_event_rule and calc_rule_input out of
+	// reach); the standard-owned rule and its route retired into the system
+	// event rule catalog and its bindings; a rule's selector and a calc
+	// rule's owner kind retired into bindings and the catalog's tier. The
+	// bare word selector stays legal: a driver's extraction selectors, a
+	// view binding's entity selector and the preview's components are live.
+	{
+		// A catalog reference's kind (the console's drawer page) keeps the
+		// spellings event_rule and calc_rule as JSON enum values, and an audit
+		// row written before the rename keeps them as its resource: a live
+		// value, not a table, so a quoted one passes.
+		Pattern:     regexp.MustCompile(`\bevent_rule\b|\bcalc_rule\b`),
+		Replacement: "component_event_rule, component_calc_rule or system_calc_rule: the catalog of the rule's tier",
+		Origin:      "ADR-3224",
+		Allow:       regexp.MustCompile(`"(?:event|calc)_rule"`),
+	}, {
+		// An audit row written before the rename keeps standard_rule as its
+		// resource, a live stored value, so a quoted one passes.
+		Pattern:     regexp.MustCompile(`(?i)\bstandard_rule\b|\bstandard[ -]rules?\b|/standards/[^\s/]+/[^\s/]+/rules\b`),
+		Replacement: "system event rule (system_event_rule), bound to the standard; its routes are /system-event-rules and its bindings",
+		Origin:      "ADR-3224",
+		Allow:       regexp.MustCompile(`"standard_rule"`),
+	}, {
+		Pattern:     regexp.MustCompile("(?i)\\brules?(?:'s|s')? selectors?\\b|\\bcalc rules?(?:'s|s')? `?owner_kind`?"),
+		Replacement: "a binding (a rule applies where a binding reaches it; a calc rule's tier is its catalog)",
+		Origin:      "ADR-3224",
 	},
 }
 

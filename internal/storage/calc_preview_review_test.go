@@ -12,11 +12,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// A preview's selector resolves in the caller's scope (#998 review 1): a
+// A preview's point resolves in the caller's scope (#998 review 1): a
 // name that does not exist and a name the caller may not read are refused
 // alike, and a name shared in and out of scope resolves to the one in scope,
 // naming no other.
-func TestCalcPreviewSelectorInScope(t *testing.T) {
+func TestCalcPreviewPointInScope(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
 	for _, loc := range []string{"east", "west"} {
@@ -39,7 +39,7 @@ func TestCalcPreviewSelectorInScope(t *testing.T) {
 	}
 	viewer := scope.Set{SelfIDs: []string{in.ID}}
 	spec := func(ref string) storage.CalcRuleSpec {
-		return storage.CalcRuleSpec{OwnerKind: rules.OwnerComponent, Selector: storage.CalcRuleSelector{Components: []string{ref}},
+		return storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, OwnerKind: rules.OwnerComponent, Point: storage.CalcRulePoint{Component: ref},
 			Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}
 	}
 	_, errMissing := r.gw.PreviewCalcRule(r.ctx, spec("no-such-one"), viewer, scope.Set{})
@@ -162,11 +162,11 @@ func TestCalcStatePendingDepthScoped(t *testing.T) {
 	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: other.ID, Key: "room-temperature", Value: 2, TS: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
-	all, err := r.gw.CalcRuleState(r.ctx, "temp-mean", r.all, r.all, 0)
+	all, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "temp-mean", r.all, r.all, 0)
 	if err != nil || all.PendingDepth != 2 {
 		t.Fatalf("fleet pending %+v (%v), want 2", all, err)
 	}
-	one, err := r.gw.CalcRuleState(r.ctx, "temp-mean", scope.Set{SelfIDs: []string{r.comp}}, scope.Set{}, 0)
+	one, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "temp-mean", scope.Set{SelfIDs: []string{r.comp}}, scope.Set{}, 0)
 	if err != nil || one.PendingDepth != 1 {
 		t.Fatalf("scoped pending %+v (%v), want 1", one, err)
 	}

@@ -24,20 +24,21 @@ the builtins it admits, and its run budget. The table below is generated from th
 
 <ExpressionSites />
 
-- **criteria**: an [event rule's](/concepts/health-and-alarms/alarms-actions/#the-event_rule) fire and clear criteria,
-  over one sample (`value`, `key`, `instance`, `component`) and, for a trend rule, its `window` and
-  `age`.
-- **calc**: a [calc rule's](/concepts/rules/calculations/) reduce. Its bindings are authored with each
+- **criteria**: an [event rule's](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule) fire and clear criteria,
+  over one sample (`value`, `key`, `instance`, `component`), the component's variables (`var`, see
+  [below](#reading-a-variable)) and, for a trend rule, its `window` and `age`.
+- **calc**: a [calc rule's](/concepts/rules/calculations/) reduce, which reads the owner's variables through `var` too. Its bindings are authored with each
   rule: every input by its alias as the list of its values, from a struct type built when the rule is
   written, so the table describes them rather than listing them.
-- **standard**: a [standard rule's](/admin-guide/catalog/standards/#standard-rules) fire and clear
-  criteria, over a standard's slots together. Its environment is generated from the standard when the
-  rule is saved: a record per slot, `slot.<name>` or `slot["<name>"]`, carrying the slot's declarations
+- **standard**: a [system event rule's](/admin-guide/catalog/standards/#system-event-rules) fire and clear
+  criteria, over a standard's slots together. Its environment is generated from the standard the rule is
+  bound to (checked when it is saved against the slots it names, and when it is bound against the
+  standard's own): a record per slot, `slot.<name>` or `slot["<name>"]`, carrying the slot's declarations
   (`expected_input`, `route_instance`, `member`) and the members' current values of the keys the rule
   reads, each written by its exact name in brackets: `slot.projection["signal-state"]`, a metric as its
   number, and `slot["control-system"]["selected-source"]["out1"]` for one instance. A slot the standard
   does not declare, or a key the catalog does not hold, fails the compile with its line and column, so
-  the table describes it rather than listing it.
+  the table describes it rather than listing it. It reads the system's variables through `var` too.
 - **action**: an [action rule's](/concepts/health-and-alarms/alarms-actions/#the-action_rule-when-a-message-is-sent)
   `when`, over one alarm transition: the alarm facts a notification renders, in snake_case, plus the
   severity's rank. A test holds the two to one declaration, so a predicate and a message see the same
@@ -47,6 +48,42 @@ the builtins it admits, and its run budget. The table below is generated from th
 same declarations: given a site, a source and its context (the sample key for criteria; the output key
 and inputs for calc), it says whether the expression compiles, with each diagnostic, and returns the
 site's bindings, builtins and budget.
+
+## Reading a variable
+
+An event rule's criteria, a system event rule's and a [calc rule's](/concepts/rules/calculations/) reduce read a [variable](/concepts/values/variables/) by
+its name in brackets: `value > var["max-temperature"]` (or `var.hysteresis` for a name with no hyphen).
+The value is resolved down the [cascade](/concepts/values/cascade/) for the owner being evaluated: a
+component's (platform, its location, its primary system, the component) for an event rule, a system's
+(platform, its location, the system) for a system event rule, and the cascade of the
+component or system a calc rule computes on (platform, location, system, component). So one shipped rule serves every room,
+and a room that runs warm sets `max-temperature` at its own location and changes only its own threshold.
+
+- **A number.** `var` binds a variable whose value is an `int` or a `float`, read as a number. A name is
+  always a constant, so what a rule reads is known when it is saved.
+- **Checked at save, where it evaluates.** A name must resolve to a number where the criteria will be
+  evaluated: for a rule (an event rule, or a calc rule's own reduce), or a binding to a product, transport or standard, anywhere in the catalog; for a
+  binding to one component or system, down that owner's cascade. One that does not, or resolves to a
+  `string`, `bool` or `json` there, refuses the save with the criteria, line and column, as any compile
+  fault is, and a name that exists only beyond that owner answers exactly as one that exists nowhere.
+  The rule then lists the variables it reads (`variables` on the rule's read).
+- **Read for the owner.** An owner whose cascade resolves the name to nothing, or to a value of another
+  type, cannot be evaluated by the rule: it holds there, as on a sample its criteria cannot read.
+- **Evaluated again when what it resolves changes.** A variable created, changed or deleted at a level
+  evaluates again, in the same write, every owner under that level whose rule reads it: a component's
+  newest samples are evaluated at once by each such event rule, and a system is marked due for its next
+  evaluation. A component or system that moves (a new location, parent or primary system), and the owners
+  a deleted owner's variables reached, are evaluated again the same way. An owner elsewhere is untouched.
+  This one re-evaluation rule serves every rule kind
+  ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
+  The compiled criteria are kept: the values are the program's input, not part of it.
+- **Protected.** The last row of a variable a rule reads cannot be deleted, on its own or with the owner
+  it belongs to, and a row of another type cannot be created under its name: each is refused (409)
+  naming the rules you may read.
+- **Read under your read.** Writing criteria that read a variable takes `variable:read` over every owner
+  they evaluate on: all-scope for a rule, or for a binding to a product, transport or standard, and over
+  the component or system for a binding to one. A preview of such criteria evaluates only what you may read
+  the variables of.
 
 ## Compiling once
 
@@ -162,6 +199,7 @@ it runs.
 
 ## Limits today
 
+- **A variable reads as a number only.** `var` binds `int` and `float` variables; a `string`, `bool` or `json` variable cannot be read by criteria or by a calc reduce. Tracked in [#3294](https://github.com/hyperscaleav/omniglass/issues/3294).
 - **No expressions in drivers.** A driver emit transforms with `cast`, `scale` and enum `map` only, and a driver function has no guard, so a driver cannot compute a value (`raw / 100.0`) or skip a step on a condition. Binary and raw-TCP protocols have no frame `encode` or `decode` helpers. Tracked in [#1331](https://github.com/hyperscaleav/omniglass/issues/1331).
 - **Few expression sites.** Rule `scope`, views and lists `filter`, dynamic group membership and calc `filter`, `worst` and `time_in_state` are not expression sites, so an operator cannot write those as expressions. Tracked in [#1023](https://github.com/hyperscaleav/omniglass/issues/1023).
 - **No unit conversion or divergence.** An expression reads a key in its canonical unit only (no `convert`), and there is no `disagree` for comparing two sources of one key. Tracked in [#2609](https://github.com/hyperscaleav/omniglass/issues/2609).

@@ -81,7 +81,7 @@ func (p *PG) AlarmTimeline(ctx context.Context, componentID, alarmID string, vie
 	var rule string
 	err = p.pool.QueryRow(ctx, `select coalesce(
 			(select e.source_rule from event e where e.alarm_id = a.id and e.source_rule is not null order by e.id limit 1),
-			(select r.name from event_rule r where r.id = a.raised_by_rule_id), '')
+			(select r.name from component_event_rule r where r.id = a.raised_by_rule_id), '')
 		from alarm a where a.id = $1::uuid and a.component_id = $2::uuid`, alarmID, componentID).Scan(&rule)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrAlarmNotFound

@@ -8,6 +8,7 @@ import (
 	"github.com/hyperscaleav/omniglass/db"
 	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -20,7 +21,7 @@ func TestCalcInputsHeldByID(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
 	tempID := scalar(t, r.conn, `select id::text from metric_type where name = 'room-temperature'`)
-	rule, err := r.create(storage.CalcRuleSpec{Name: "spread", OwnerKind: rules.OwnerComponent,
+	rule, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "spread", OwnerKind: rules.OwnerComponent,
 		Inputs:    []rules.CalcInput{{Alias: "t", Key: tempID}, {Alias: "n", Key: "occupancy-count"}},
 		Reduce:    rules.CalcReduce{Expr: "max(t) - min(t) + max(n)"},
 		OutputKey: "temp-sum"})
@@ -30,7 +31,7 @@ func TestCalcInputsHeldByID(t *testing.T) {
 	if in := rule.Inputs[0]; in.Alias != "t" || in.Key != "room-temperature" || in.KeyID != tempID || in.Lane != rules.LaneMetric {
 		t.Fatalf("input %+v, want t reading room-temperature by its id on the metric lane", in)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_rule_input where rule_id = '`+rule.ID+`' and metric_type_id = '`+tempID+`'`); n != 1 {
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_input where rule_id = '`+rule.ID+`' and metric_type_id = '`+tempID+`'`); n != 1 {
 		t.Fatalf("%d input rows hold room-temperature by id, want 1", n)
 	}
 	r.metric("room-temperature", "north", 20)
@@ -54,20 +55,37 @@ func TestCalcInputsHeldByID(t *testing.T) {
 	if got := r.calculated("temp-sum"); len(got) != 2 || got[1] != "12 spread 1" {
 		t.Fatalf("temp-sum rows %v after the rename, want 12 (26 - 15 + 1)", got)
 	}
-	got, err := r.gw.GetCalcRule(r.ctx, "spread")
+	got, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "spread")
 	if err != nil || got.Inputs[0].Key != "room-temp-renamed" || got.Inputs[0].KeyID != tempID || got.CalcError != nil {
 		t.Fatalf("after the rename %+v (%v), want input t named room-temp-renamed, same id, compiling", got, err)
 	}
 	same := []rules.CalcInput{{Alias: "t", Key: "room-temp-renamed"}, {Alias: "n", Key: "occupancy-count"}}
-	up, err := r.gw.UpdateCalcRule(r.ctx, "", "spread", storage.CalcRulePatch{Inputs: &same}, r.all)
+	up, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "spread", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &same}, r.all)
 	if err != nil || up.Version != 1 {
 		t.Fatalf("the same inputs by their names now: %+v (%v), want no change (version 1)", up, err)
 	}
 	// A cycle is told by key names now, though the graph holds ids.
-	_, err = r.create(storage.CalcRuleSpec{Name: "back", OwnerKind: rules.OwnerComponent,
+	_, err = r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "back", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "s", Key: "temp-sum"}}, Reduce: rules.CalcReduce{Expr: "max(s)"}, OutputKey: "room-temp-renamed"})
 	if err == nil || !strings.Contains(err.Error(), "temp-sum -> room-temp-renamed -> temp-sum") {
 		t.Fatalf("a loop through the renamed key: %v, want it named by the new name", err)
+	}
+}
+
+// calcTierSplitVersion is the migration that split calc_rule by tier (#3256).
+const calcTierSplitVersion = "20261206184110"
+
+// execBelowCalcSplit runs an old backfill's SQL again at the schema it was
+// written for: the backfills name calc_rule, which the tier split renamed, so
+// the database goes below the split, runs the SQL, and migrates forward again.
+func execBelowCalcSplit(t *testing.T, dsn string, exec func(string, ...any), sql string) {
+	t.Helper()
+	if err := migrate.RollbackBelow(dsn, calcTierSplitVersion); err != nil {
+		t.Fatalf("roll back below the calc tier split: %v", err)
+	}
+	exec(sql)
+	if err := migrate.Run(dsn); err != nil {
+		t.Fatalf("migrate forward past the calc tier split: %v", err)
 	}
 }
 
@@ -139,7 +157,7 @@ func TestCalcRuleInputBackfill(t *testing.T) {
 		t.Helper()
 		rows, err := conn.Query(ctx, `select c.name, c.enabled, c.reduce->>'expr', coalesce(string_agg(i.position || ':' || i.alias || ':' || i.lane || ':' ||
 				coalesce(pt.name, mt.name), ',' order by i.position), '')
-			from calc_rule c left join calc_rule_input i on i.rule_id = c.id
+			from component_calc_rule c left join component_calc_rule_input i on i.rule_id = c.id
 			left join property_type pt on pt.id = i.property_type_id left join metric_type mt on mt.id = i.metric_type_id
 			group by c.name, c.enabled, c.reduce order by c.name`)
 		if err != nil {
@@ -173,13 +191,13 @@ func TestCalcRuleInputBackfill(t *testing.T) {
 	if got := snapshot(); got != want {
 		t.Fatalf("after the backfill:\n%s\nwant:\n%s", got, want)
 	}
-	if n := count(t, conn, `select count(*) from information_schema.columns where table_name = 'calc_rule' and column_name = 'inputs'`); n != 0 {
-		t.Error("calc_rule.inputs survived the migration")
+	if n := count(t, conn, `select count(*) from information_schema.columns where table_name = 'component_calc_rule' and column_name = 'inputs'`); n != 0 {
+		t.Error("component_calc_rule.inputs survived the migration")
 	}
 
 	// The backfill again, at head and from just after itself, changes
 	// nothing.
-	exec(calcBackfillUpSQL(t))
+	execBelowCalcSplit(t, dsn, exec, calcBackfillUpSQL(t))
 	if got := snapshot(); got != want {
 		t.Fatalf("a second backfill at head changed the rules:\n%s", got)
 	}
@@ -202,14 +220,14 @@ func TestCalcRuleInputBackfill(t *testing.T) {
 	}
 	defer gw.Close()
 	for _, name := range []string{"any-up", "mean", "peak", "pick", "up-count"} {
-		got, err := gw.GetCalcRule(ctx, name)
+		got, err := gw.GetCalcRule(ctx, rules.OwnerComponent, name)
 		if err != nil || got.CalcError != nil || len(got.Inputs) != 1 || got.Inputs[0].KeyID == "" {
 			t.Errorf("%s reads %+v (%v), want one input held by id and a reduce that compiles", name, got, err)
 		}
 	}
 	// A rule's stored expression that read a scalar no longer compiles
 	// over a list, and says so.
-	if got, err := gw.GetCalcRule(ctx, "mixed"); err != nil || got.CalcError == nil {
+	if got, err := gw.GetCalcRule(ctx, rules.OwnerComponent, "mixed"); err != nil || got.CalcError == nil {
 		t.Errorf("mixed reads %+v (%v), want a calc_error", got, err)
 	}
 }
@@ -248,7 +266,7 @@ func TestCalcRuleReservedAliasBackfill(t *testing.T) {
 	}
 	enabled := func() string {
 		t.Helper()
-		return scalar(t, conn, `select string_agg(name || '=' || enabled::text, ',' order by name) from calc_rule`)
+		return scalar(t, conn, `select string_agg(name || '=' || enabled::text, ',' order by name) from component_calc_rule`)
 	}
 	want := "by-avg=false,by-members=false,by-value=false,fine=true"
 	if got := enabled(); got != want {
@@ -259,7 +277,7 @@ func TestCalcRuleReservedAliasBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
-	exec(strings.TrimPrefix(up, "-- migrate:up"))
+	execBelowCalcSplit(t, dsn, exec, strings.TrimPrefix(up, "-- migrate:up"))
 	if got := enabled(); got != want {
 		t.Fatalf("a second run %s, want %s", got, want)
 	}
@@ -268,7 +286,7 @@ func TestCalcRuleReservedAliasBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer gw.Close()
-	got, err := gw.GetCalcRule(ctx, "by-value")
+	got, err := gw.GetCalcRule(ctx, rules.OwnerComponent, "by-value")
 	if err != nil || got.CalcError == nil || got.CalcError.Field != "inputs[0].alias" {
 		t.Fatalf("by-value reads %+v (%v), want a calc_error on its alias", got, err)
 	}
@@ -278,6 +296,7 @@ func TestCalcRuleReservedAliasBackfill(t *testing.T) {
 	for _, later := range []string{
 		"migrations/20261118150100_calc_rule_alias_reserved_trend.sql",
 		"migrations/20261127011751_calc_rule_alias_reserved_expr118.sql",
+		"migrations/" + calcVarAliasFile,
 	} {
 		raw, err := db.FS.ReadFile(later)
 		if err != nil {
@@ -327,7 +346,7 @@ func TestCalcRuleTrendAliasBackfill(t *testing.T) {
 	}
 	enabled := func() string {
 		t.Helper()
-		return scalar(t, conn, `select string_agg(name || '=' || enabled::text, ',' order by name) from calc_rule`)
+		return scalar(t, conn, `select string_agg(name || '=' || enabled::text, ',' order by name) from component_calc_rule`)
 	}
 	const want = "by-slope=false,fine=true"
 	if got := enabled(); got != want {
@@ -338,7 +357,7 @@ func TestCalcRuleTrendAliasBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
-	exec(strings.TrimPrefix(up, "-- migrate:up"))
+	execBelowCalcSplit(t, dsn, exec, strings.TrimPrefix(up, "-- migrate:up"))
 	if got := enabled(); got != want {
 		t.Fatalf("a second run %s, want %s", got, want)
 	}
@@ -347,7 +366,7 @@ func TestCalcRuleTrendAliasBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer gw.Close()
-	got, err := gw.GetCalcRule(ctx, "by-slope")
+	got, err := gw.GetCalcRule(ctx, rules.OwnerComponent, "by-slope")
 	if err != nil || got.CalcError == nil || got.CalcError.Field != "inputs[0].alias" {
 		t.Fatalf("by-slope reads %+v (%v), want a calc_error on its alias", got, err)
 	}
@@ -387,7 +406,7 @@ func TestCalcRuleExpr118AliasBackfill(t *testing.T) {
 	}
 	enabled := func() string {
 		t.Helper()
-		return scalar(t, conn, `select string_agg(name || '=' || enabled::text, ',' order by name) from calc_rule`)
+		return scalar(t, conn, `select string_agg(name || '=' || enabled::text, ',' order by name) from component_calc_rule`)
 	}
 	const want = "by-log2=false,by-merge=false,fine=true"
 	if got := enabled(); got != want {
@@ -398,7 +417,7 @@ func TestCalcRuleExpr118AliasBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
-	exec(strings.TrimPrefix(up, "-- migrate:up"))
+	execBelowCalcSplit(t, dsn, exec, strings.TrimPrefix(up, "-- migrate:up"))
 	if got := enabled(); got != want {
 		t.Fatalf("a second run %s, want %s", got, want)
 	}
@@ -407,7 +426,7 @@ func TestCalcRuleExpr118AliasBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer gw.Close()
-	got, err := gw.GetCalcRule(ctx, "by-merge")
+	got, err := gw.GetCalcRule(ctx, rules.OwnerComponent, "by-merge")
 	if err != nil || got.CalcError == nil || got.CalcError.Field != "inputs[0].alias" {
 		t.Fatalf("by-merge reads %+v (%v), want a calc_error on its alias", got, err)
 	}
@@ -424,7 +443,7 @@ func TestKeyWrittenByCalcRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	off := false
-	busy, err := r.create(storage.CalcRuleSpec{Name: "busy", OwnerKind: rules.OwnerComponent, Enabled: &off,
+	busy, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "busy", OwnerKind: rules.OwnerComponent, Enabled: &off,
 		Inputs: []rules.CalcInput{{Alias: "c", Key: "in-call"}}, Reduce: rules.CalcReduce{Expr: "any(c)"}, OutputKey: "busy-flag"})
 	if err != nil {
 		t.Fatal(err)
@@ -456,6 +475,75 @@ func TestKeyWrittenByCalcRule(t *testing.T) {
 	for _, p := range pts {
 		if p.Name == "busy-flag" && (p.WrittenBy == nil || p.WrittenBy.RuleID != busy.ID) {
 			t.Errorf("the list's busy-flag %+v, want written by busy", p)
+		}
+	}
+}
+
+// calcVarAliasFile reserves var, the cascaded variables a reduce reads (#3256).
+const calcVarAliasFile = "20261206184111_calc_rule_alias_reserved_var.sql"
+
+// TestCalcRuleVarAliasBackfill proves the var reservation's migration (#3256):
+// a reduce reads the owner's variables as var, so a rule of either tier whose
+// alias is var is disabled and reads back with a calc_error on that alias; a
+// rule with a fine alias is left alone; the backfill run again changes
+// nothing.
+func TestCalcRuleVarAliasBackfill(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	dsn := storagetest.NewDSN(t)
+	version, _, _ := strings.Cut(calcVarAliasFile, "_")
+	if err := migrate.RollbackBelow(dsn, version); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	conn := connectDSN(t, dsn)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`insert into metric_type (name, data_type) values ('va-in', 'float'), ('va-out-a', 'float'), ('va-out-b', 'float'), ('va-out-c', 'float')`)
+	for _, r := range []struct{ tier, name, alias, out string }{
+		{"component", "comp-var", "var", "va-out-a"}, {"system", "sys-var", "var", "va-out-b"}, {"component", "fine", "rtt", "va-out-c"},
+	} {
+		exec(`insert into `+r.tier+`_calc_rule (name, reduce, output_lane, output_metric_type_id, enabled)
+			values ($1, '{"expr": "max(`+r.alias+`)"}', 'metric', (select id from metric_type where name = $2), true)`, r.name, r.out)
+		exec(`insert into `+r.tier+`_calc_rule_input (rule_id, position, alias, lane, metric_type_id)
+			values ((select id from `+r.tier+`_calc_rule where name = $1), 0, $2, 'metric', (select id from metric_type where name = 'va-in'))`, r.name, r.alias)
+	}
+	if err := migrate.Run(dsn); err != nil {
+		t.Fatal(err)
+	}
+	enabled := func() string {
+		t.Helper()
+		return scalar(t, conn, `select string_agg(name || '=' || enabled::text, ',' order by name)
+			from (select name, enabled from component_calc_rule union all select name, enabled from system_calc_rule) r`)
+	}
+	const want = "comp-var=false,fine=true,sys-var=false"
+	if got := enabled(); got != want {
+		t.Fatalf("after the migration %s, want %s", got, want)
+	}
+	raw, err := db.FS.ReadFile("migrations/" + calcVarAliasFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up, _, _ := strings.Cut(string(raw), "-- migrate:down")
+	exec(strings.TrimPrefix(up, "-- migrate:up"))
+	if got := enabled(); got != want {
+		t.Fatalf("a second run %s, want %s", got, want)
+	}
+	gw, err := storage.NewPG(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gw.Close()
+	for kind, name := range map[string]string{rules.OwnerComponent: "comp-var", rules.OwnerSystem: "sys-var"} {
+		got, err := gw.GetCalcRule(ctx, kind, name)
+		if err != nil || got.CalcError == nil || got.CalcError.Field != "inputs[0].alias" {
+			t.Errorf("%s reads %+v (%v), want a calc_error on its alias", name, got, err)
 		}
 	}
 }

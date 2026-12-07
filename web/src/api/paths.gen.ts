@@ -488,6 +488,42 @@ export interface paths {
       error: og.updateCalcRuleResponseError["data"];
     };
   };
+  "/calc-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listCalcRuleBindingResponseSuccess["data"];
+      error: og.listCalcRuleBindingResponseError["data"];
+    };
+    post: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.createCalcRuleBinding>[2]>;
+      bodyRequired: true;
+      data: og.createCalcRuleBindingResponseSuccess["data"];
+      error: og.createCalcRuleBindingResponseError["data"];
+    };
+  };
+  "/calc-rules/{namespace}/{name}/bindings/{binding}": {
+    delete: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteCalcRuleBindingResponseSuccess["data"];
+      error: og.deleteCalcRuleBindingResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateCalcRuleBinding>[3]>;
+      bodyRequired: true;
+      data: og.updateCalcRuleBindingResponseSuccess["data"];
+      error: og.updateCalcRuleBindingResponseError["data"];
+    };
+  };
   "/calc-rules/{namespace}/{name}/state": {
     get: {
       path: { "namespace": string; "name": string };
@@ -730,6 +766,16 @@ export interface paths {
       error: og.unsnoozeComponentAlarmResponseError["data"];
     };
   };
+  "/components/{name}/calc-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentCalcRulesResponseSuccess["data"];
+      error: og.listComponentCalcRulesResponseError["data"];
+    };
+  };
   "/components/{name}/commands": {
     get: {
       path: { "name": string };
@@ -816,6 +862,16 @@ export interface paths {
       bodyRequired: false;
       data: og.effectiveVariablesResponseSuccess["data"];
       error: og.effectiveVariablesResponseError["data"];
+    };
+  };
+  "/components/{name}/event-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listComponentEventRulesResponseSuccess["data"];
+      error: og.listComponentEventRulesResponseError["data"];
     };
   };
   "/components/{name}/events": {
@@ -1352,6 +1408,42 @@ export interface paths {
       bodyRequired: true;
       data: og.updateEventRuleResponseSuccess["data"];
       error: og.updateEventRuleResponseError["data"];
+    };
+  };
+  "/event-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listEventRuleBindingResponseSuccess["data"];
+      error: og.listEventRuleBindingResponseError["data"];
+    };
+    post: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.createEventRuleBinding>[2]>;
+      bodyRequired: true;
+      data: og.createEventRuleBindingResponseSuccess["data"];
+      error: og.createEventRuleBindingResponseError["data"];
+    };
+  };
+  "/event-rules/{namespace}/{name}/bindings/{binding}": {
+    delete: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteEventRuleBindingResponseSuccess["data"];
+      error: og.deleteEventRuleBindingResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateEventRuleBinding>[3]>;
+      bodyRequired: true;
+      data: og.updateEventRuleBindingResponseSuccess["data"];
+      error: og.updateEventRuleBindingResponseError["data"];
     };
   };
   "/event-rules/{namespace}/{name}/state": {
@@ -2238,6 +2330,26 @@ export interface paths {
       error: og.updateProductResponseError["data"];
     };
   };
+  "/products/{namespace}/{id}/calc-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listProductCalcRulesResponseSuccess["data"];
+      error: og.listProductCalcRulesResponseError["data"];
+    };
+  };
+  "/products/{namespace}/{id}/event-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listProductEventRulesResponseSuccess["data"];
+      error: og.listProductEventRulesResponseError["data"];
+    };
+  };
   "/products/{namespace}/{id}/metrics": {
     get: {
       path: { "namespace": string; "id": string };
@@ -2666,60 +2778,6 @@ export interface paths {
       error: og.deleteStandardPropertyResponseError["data"];
     };
   };
-  "/standards/{namespace}/{id}/rules": {
-    get: {
-      path: { "namespace": string; "id": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.listStandardRulesResponseSuccess["data"];
-      error: og.listStandardRulesResponseError["data"];
-    };
-    post: {
-      path: { "namespace": string; "id": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.createStandardRule>[2]>;
-      bodyRequired: true;
-      data: og.createStandardRuleResponseSuccess["data"];
-      error: og.createStandardRuleResponseError["data"];
-    };
-  };
-  "/standards/{namespace}/{id}/rules/{rule}": {
-    get: {
-      path: { "namespace": string; "id": string; "rule": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.getStandardRuleResponseSuccess["data"];
-      error: og.getStandardRuleResponseError["data"];
-    };
-    delete: {
-      path: { "namespace": string; "id": string; "rule": string };
-      query: never;
-      body: never;
-      bodyRequired: false;
-      data: og.deleteStandardRuleResponseSuccess["data"];
-      error: og.deleteStandardRuleResponseError["data"];
-    };
-    patch: {
-      path: { "namespace": string; "id": string; "rule": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.updateStandardRule>[3]>;
-      bodyRequired: true;
-      data: og.updateStandardRuleResponseSuccess["data"];
-      error: og.updateStandardRuleResponseError["data"];
-    };
-  };
-  "/standards/{namespace}/{id}/rules:preview": {
-    post: {
-      path: { "namespace": string; "id": string };
-      query: never;
-      body: NonNullable<Parameters<typeof og.previewStandardRules>[2]>;
-      bodyRequired: true;
-      data: og.previewStandardRulesResponseSuccess["data"];
-      error: og.previewStandardRulesResponseError["data"];
-    };
-  };
   "/standards/{namespace}/{id}/slots": {
     get: {
       path: { "namespace": string; "id": string };
@@ -2748,6 +2806,26 @@ export interface paths {
       error: og.setStandardSlotResponseError["data"];
     };
   };
+  "/standards/{namespace}/{id}/system-calc-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listStandardSystemCalcRulesResponseSuccess["data"];
+      error: og.listStandardSystemCalcRulesResponseError["data"];
+    };
+  };
+  "/standards/{namespace}/{id}/system-event-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listStandardSystemEventRulesResponseSuccess["data"];
+      error: og.listStandardSystemEventRulesResponseError["data"];
+    };
+  };
   "/standards/{namespace}/{id}:rename": {
     post: {
       path: { "namespace": string; "id": string };
@@ -2766,6 +2844,226 @@ export interface paths {
       bodyRequired: true;
       data: og.createStandardFromTemplateResponseSuccess["data"];
       error: og.createStandardFromTemplateResponseError["data"];
+    };
+  };
+  "/system-calc-rules": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listSystemCalcRuleResponseSuccess["data"];
+      error: og.listSystemCalcRuleResponseError["data"];
+    };
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.createSystemCalcRule>[0]>;
+      bodyRequired: true;
+      data: og.createSystemCalcRuleResponseSuccess["data"];
+      error: og.createSystemCalcRuleResponseError["data"];
+    };
+  };
+  "/system-calc-rules/{namespace}/{name}": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemCalcRuleResponseSuccess["data"];
+      error: og.getSystemCalcRuleResponseError["data"];
+    };
+    delete: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteSystemCalcRuleResponseSuccess["data"];
+      error: og.deleteSystemCalcRuleResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateSystemCalcRule>[2]>;
+      bodyRequired: true;
+      data: og.updateSystemCalcRuleResponseSuccess["data"];
+      error: og.updateSystemCalcRuleResponseError["data"];
+    };
+  };
+  "/system-calc-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listSystemCalcRuleBindingResponseSuccess["data"];
+      error: og.listSystemCalcRuleBindingResponseError["data"];
+    };
+    post: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.createSystemCalcRuleBinding>[2]>;
+      bodyRequired: true;
+      data: og.createSystemCalcRuleBindingResponseSuccess["data"];
+      error: og.createSystemCalcRuleBindingResponseError["data"];
+    };
+  };
+  "/system-calc-rules/{namespace}/{name}/bindings/{binding}": {
+    delete: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteSystemCalcRuleBindingResponseSuccess["data"];
+      error: og.deleteSystemCalcRuleBindingResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateSystemCalcRuleBinding>[3]>;
+      bodyRequired: true;
+      data: og.updateSystemCalcRuleBindingResponseSuccess["data"];
+      error: og.updateSystemCalcRuleBindingResponseError["data"];
+    };
+  };
+  "/system-calc-rules/{namespace}/{name}/state": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: NonNullable<Parameters<typeof og.getSystemCalcRuleState>[2]>;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemCalcRuleStateResponseSuccess["data"];
+      error: og.getSystemCalcRuleStateResponseError["data"];
+    };
+  };
+  "/system-calc-rules/{namespace}/{name}:rename": {
+    post: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.renameSystemCalcRule>[2]>;
+      bodyRequired: true;
+      data: og.renameSystemCalcRuleResponseSuccess["data"];
+      error: og.renameSystemCalcRuleResponseError["data"];
+    };
+  };
+  "/system-calc-rules:preview": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.previewSystemCalcRule>[0]>;
+      bodyRequired: true;
+      data: og.previewSystemCalcRuleResponseSuccess["data"];
+      error: og.previewSystemCalcRuleResponseError["data"];
+    };
+  };
+  "/system-event-rules": {
+    get: {
+      path: never;
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listSystemEventRuleResponseSuccess["data"];
+      error: og.listSystemEventRuleResponseError["data"];
+    };
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.createSystemEventRule>[0]>;
+      bodyRequired: true;
+      data: og.createSystemEventRuleResponseSuccess["data"];
+      error: og.createSystemEventRuleResponseError["data"];
+    };
+  };
+  "/system-event-rules/{namespace}/{name}": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemEventRuleResponseSuccess["data"];
+      error: og.getSystemEventRuleResponseError["data"];
+    };
+    delete: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteSystemEventRuleResponseSuccess["data"];
+      error: og.deleteSystemEventRuleResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateSystemEventRule>[2]>;
+      bodyRequired: true;
+      data: og.updateSystemEventRuleResponseSuccess["data"];
+      error: og.updateSystemEventRuleResponseError["data"];
+    };
+  };
+  "/system-event-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listSystemEventRuleBindingResponseSuccess["data"];
+      error: og.listSystemEventRuleBindingResponseError["data"];
+    };
+    post: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.createSystemEventRuleBinding>[2]>;
+      bodyRequired: true;
+      data: og.createSystemEventRuleBindingResponseSuccess["data"];
+      error: og.createSystemEventRuleBindingResponseError["data"];
+    };
+  };
+  "/system-event-rules/{namespace}/{name}/bindings/{binding}": {
+    delete: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.deleteSystemEventRuleBindingResponseSuccess["data"];
+      error: og.deleteSystemEventRuleBindingResponseError["data"];
+    };
+    patch: {
+      path: { "namespace": string; "name": string; "binding": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.updateSystemEventRuleBinding>[3]>;
+      bodyRequired: true;
+      data: og.updateSystemEventRuleBindingResponseSuccess["data"];
+      error: og.updateSystemEventRuleBindingResponseError["data"];
+    };
+  };
+  "/system-event-rules/{namespace}/{name}/state": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemEventRuleStateResponseSuccess["data"];
+      error: og.getSystemEventRuleStateResponseError["data"];
+    };
+  };
+  "/system-event-rules/{namespace}/{name}:rename": {
+    post: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: NonNullable<Parameters<typeof og.renameSystemEventRule>[2]>;
+      bodyRequired: true;
+      data: og.renameSystemEventRuleResponseSuccess["data"];
+      error: og.renameSystemEventRuleResponseError["data"];
+    };
+  };
+  "/system-event-rules:preview": {
+    post: {
+      path: never;
+      query: never;
+      body: NonNullable<Parameters<typeof og.previewSystemEventRule>[0]>;
+      bodyRequired: true;
+      data: og.previewSystemEventRuleResponseSuccess["data"];
+      error: og.previewSystemEventRuleResponseError["data"];
     };
   };
   "/system-types": {
@@ -3088,6 +3386,26 @@ export interface paths {
       bodyRequired: true;
       data: og.swapSlotPositionsResponseSuccess["data"];
       error: og.swapSlotPositionsResponseError["data"];
+    };
+  };
+  "/systems/{name}/system-calc-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listSystemSystemCalcRulesResponseSuccess["data"];
+      error: og.listSystemSystemCalcRulesResponseError["data"];
+    };
+  };
+  "/systems/{name}/system-event-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.listSystemSystemEventRulesResponseSuccess["data"];
+      error: og.listSystemSystemEventRulesResponseError["data"];
     };
   };
   "/systems/{name}:listTags": {
@@ -3806,6 +4124,46 @@ export interface paths {
       error: og.renameVendorResponseError["data"];
     };
   };
+  "/views/calc-rules/{namespace}/{name}/bind-options": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: NonNullable<Parameters<typeof og.getCalcRuleBindOptionsView>[2]>;
+      body: never;
+      bodyRequired: false;
+      data: og.getCalcRuleBindOptionsViewResponseSuccess["data"];
+      error: og.getCalcRuleBindOptionsViewResponseError["data"];
+    };
+  };
+  "/views/calc-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getCalcRuleBindingsViewResponseSuccess["data"];
+      error: og.getCalcRuleBindingsViewResponseError["data"];
+    };
+  };
+  "/views/components/{name}/calc-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentCalcRulesViewResponseSuccess["data"];
+      error: og.getComponentCalcRulesViewResponseError["data"];
+    };
+  };
+  "/views/components/{name}/event-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getComponentEventRulesViewResponseSuccess["data"];
+      error: og.getComponentEventRulesViewResponseError["data"];
+    };
+  };
   "/views/components/{name}/glance": {
     get: {
       path: { "name": string };
@@ -3814,6 +4172,26 @@ export interface paths {
       bodyRequired: false;
       data: og.getComponentGlanceViewResponseSuccess["data"];
       error: og.getComponentGlanceViewResponseError["data"];
+    };
+  };
+  "/views/event-rules/{namespace}/{name}/bind-options": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: NonNullable<Parameters<typeof og.getEventRuleBindOptionsView>[2]>;
+      body: never;
+      bodyRequired: false;
+      data: og.getEventRuleBindOptionsViewResponseSuccess["data"];
+      error: og.getEventRuleBindOptionsViewResponseError["data"];
+    };
+  };
+  "/views/event-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getEventRuleBindingsViewResponseSuccess["data"];
+      error: og.getEventRuleBindingsViewResponseError["data"];
     };
   };
   "/views/fleet": {
@@ -3846,6 +4224,86 @@ export interface paths {
       error: og.getPlatformSimulationViewResponseError["data"];
     };
   };
+  "/views/products/{namespace}/{id}/calc-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getProductCalcRulesViewResponseSuccess["data"];
+      error: og.getProductCalcRulesViewResponseError["data"];
+    };
+  };
+  "/views/products/{namespace}/{id}/event-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getProductEventRulesViewResponseSuccess["data"];
+      error: og.getProductEventRulesViewResponseError["data"];
+    };
+  };
+  "/views/standards/{namespace}/{id}/system-calc-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getStandardSystemCalcRulesViewResponseSuccess["data"];
+      error: og.getStandardSystemCalcRulesViewResponseError["data"];
+    };
+  };
+  "/views/standards/{namespace}/{id}/system-event-rules": {
+    get: {
+      path: { "namespace": string; "id": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getStandardSystemEventRulesViewResponseSuccess["data"];
+      error: og.getStandardSystemEventRulesViewResponseError["data"];
+    };
+  };
+  "/views/system-calc-rules/{namespace}/{name}/bind-options": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: NonNullable<Parameters<typeof og.getSystemCalcRuleBindOptionsView>[2]>;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemCalcRuleBindOptionsViewResponseSuccess["data"];
+      error: og.getSystemCalcRuleBindOptionsViewResponseError["data"];
+    };
+  };
+  "/views/system-calc-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemCalcRuleBindingsViewResponseSuccess["data"];
+      error: og.getSystemCalcRuleBindingsViewResponseError["data"];
+    };
+  };
+  "/views/system-event-rules/{namespace}/{name}/bind-options": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: NonNullable<Parameters<typeof og.getSystemEventRuleBindOptionsView>[2]>;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemEventRuleBindOptionsViewResponseSuccess["data"];
+      error: og.getSystemEventRuleBindOptionsViewResponseError["data"];
+    };
+  };
+  "/views/system-event-rules/{namespace}/{name}/bindings": {
+    get: {
+      path: { "namespace": string; "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemEventRuleBindingsViewResponseSuccess["data"];
+      error: og.getSystemEventRuleBindingsViewResponseError["data"];
+    };
+  };
   "/views/systems/{name}/glance": {
     get: {
       path: { "name": string };
@@ -3854,6 +4312,26 @@ export interface paths {
       bodyRequired: false;
       data: og.getSystemGlanceViewResponseSuccess["data"];
       error: og.getSystemGlanceViewResponseError["data"];
+    };
+  };
+  "/views/systems/{name}/system-calc-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemSystemCalcRulesViewResponseSuccess["data"];
+      error: og.getSystemSystemCalcRulesViewResponseError["data"];
+    };
+  };
+  "/views/systems/{name}/system-event-rules": {
+    get: {
+      path: { "name": string };
+      query: never;
+      body: never;
+      bodyRequired: false;
+      data: og.getSystemSystemEventRulesViewResponseSuccess["data"];
+      error: og.getSystemSystemEventRulesViewResponseError["data"];
     };
   };
   "/views/windowed-value": {

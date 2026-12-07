@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -18,7 +19,7 @@ func (r *evalRig) metricAt(key string, v float64, ts time.Time) {
 }
 
 func windowSpec(name string, seconds int) storage.CalcRuleSpec {
-	return storage.CalcRuleSpec{Name: name, OwnerKind: rules.OwnerComponent,
+	return storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature", Window: seconds}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}
 }
 
@@ -39,7 +40,7 @@ func TestCalcWindowAverages(t *testing.T) {
 	if len(rule.Inputs) != 1 || rule.Inputs[0].Window != 300 {
 		t.Fatalf("inputs %+v, want the 300s window kept", rule.Inputs)
 	}
-	got, err := r.gw.GetCalcRule(r.ctx, "temp-5m")
+	got, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "temp-5m")
 	if err != nil || got.Inputs[0].Window != 300 {
 		t.Fatalf("read back %+v, %v; want the 300s window", got, err)
 	}
@@ -75,7 +76,7 @@ func TestCalcWindowAgesOut(t *testing.T) {
 	if got := r.calculated("avg-temp"); len(got) != 1 || got[0] != "15 temp-8s 1" {
 		t.Fatalf("avg-temp rows %v, want 15 over both samples", got)
 	}
-	due := scalar(t, r.conn, `select (window_due_at is not null)::text from calc_rule_state`)
+	due := scalar(t, r.conn, `select (window_due_at is not null)::text from component_calc_rule_state`)
 	if due != "true" {
 		t.Fatalf("window_due_at set %s, want a due time for the oldest sample", due)
 	}
@@ -95,7 +96,7 @@ func TestCalcWindowAgesOut(t *testing.T) {
 	if got := r.calculated("avg-temp"); len(got) != 2 {
 		t.Fatalf("avg-temp rows %v after the window emptied, want still two", got)
 	}
-	if got := scalar(t, r.conn, `select missing::text || ' ' || (window_due_at is null)::text from calc_rule_state`); got != `["room-temperature"] true` {
+	if got := scalar(t, r.conn, `select missing::text || ' ' || (window_due_at is null)::text from component_calc_rule_state`); got != `["room-temperature"] true` {
 		t.Fatalf("state %q, want the input missing and no due time", got)
 	}
 	if n := r.drain(); n != 0 {
@@ -137,7 +138,7 @@ func TestCalcWindowRefused(t *testing.T) {
 	for name, spec := range map[string]storage.CalcRuleSpec{
 		"over an hour": windowSpec("too-long", 3601),
 		"negative":     windowSpec("negative", -5),
-		"system rule": {Name: "sys-window", OwnerKind: rules.OwnerSystem,
+		"system rule": {ComponentRead: scope.Set{All: true}, Name: "sys-window", OwnerKind: rules.OwnerSystem,
 			Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature", Window: 60}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"},
 	} {
 		_, err := r.create(spec)
@@ -150,7 +151,7 @@ func TestCalcWindowRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	long := []rules.CalcInput{{Alias: "t", Key: "room-temperature", Window: 7200}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "temp-now", storage.CalcRulePatch{Inputs: &long}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "temp-now", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &long}, r.all); !errors.Is(err, storage.ErrCalcRuleInvalid) {
 		t.Errorf("update to a 2h window: %v, want ErrCalcRuleInvalid", err)
 	}
 }

@@ -40,10 +40,11 @@ func TestCalcDefaultWindowAPI(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	c.do(tok, http.MethodPost, "/metric-types", map[string]any{"name": "availability", "data_type": "float"}, http.StatusCreated)
 	c.do(tok, http.MethodPost, "/property-types", map[string]any{"name": "link-status", "data_type": "string"}, http.StatusCreated)
+	calcProduct(t, c, tok, "link-dev", nil, []string{"local/link-status"})
 	var comp struct {
 		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(c.do(tok, http.MethodPost, "/components", map[string]any{"name": "codec-1", "product": "generic-device"}, http.StatusCreated), &comp); err != nil {
+	if err := json.Unmarshal(c.do(tok, http.MethodPost, "/components", map[string]any{"name": "codec-1", "product": "link-dev"}, http.StatusCreated), &comp); err != nil {
 		t.Fatal(err)
 	}
 	if err := gw.InsertPropertySamples(ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: comp.ID,
@@ -62,7 +63,7 @@ func TestCalcDefaultWindowAPI(t *testing.T) {
 	c.do(tok, http.MethodPost, "/variables", map[string]any{"name": "calc-window", "value_type": "json",
 		"owner_kind": "platform", "value": map[string]any{"window": "previous(day)", "zone": "UTC"}}, http.StatusCreated)
 
-	rule := map[string]any{"name": "link-availability", "owner_kind": "component",
+	rule := map[string]any{"name": "link-availability",
 		"inputs": []map[string]any{{"alias": "avail", "key": "link-status", "window": "default", "fold": `time_in_state("healthy")`}},
 		"reduce": map[string]any{"expr": "avail * 100"}, "output_key": "availability"}
 	var made struct {
@@ -77,6 +78,7 @@ func TestCalcDefaultWindowAPI(t *testing.T) {
 	if len(made.Inputs) != 1 || made.Inputs[0].Window != "default" || made.Inputs[0].Zone != "" {
 		t.Fatalf("made inputs %+v, want window default, no zone", made.Inputs)
 	}
+	c.do(tok, http.MethodPost, "/calc-rules/local/link-availability/bindings", map[string]any{"product": "link-dev"}, http.StatusCreated)
 	type state struct {
 		Owners []struct {
 			Value       json.RawMessage `json:"value"`

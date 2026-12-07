@@ -1,10 +1,10 @@
-# Alarm on what you are looking at (#2432): from a component's own page, "Alarm on
-# this" opens the new-rule form with the metric and the component already filled
-# in. A submit with gaps names each one, the label follows the name, and the
+# Alarm on what you are looking at (#2432, #3257): from a component's own page,
+# "Alarm on this" opens the new-rule form with the metric and the component
+# already filled in, and saving binds the rule to that component. A submit with gaps names each one, the label follows the name, and the
 # preview says in words what the rule would have done over the last day, the
 # series it names and plainly that it cannot hold the sustain you typed.
 title: Alarm on what you are looking at
-description: From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.
+description: From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it bound to that component.
 steps:
   - goto: /components/hq-mr86-1-touch-control-1?tab=telemetry
     caption: The Hubble room's touch panel, with every value it holds. Each metric has a way to raise an alarm on it.
@@ -12,8 +12,10 @@ steps:
     caption: Its row's menu offers what you may do with the value.
   - click: '[data-testid=menu-alarm]'
     caption: Alarm on this opens a new rule that already reads this metric on this component.
-  - wait: { selector: '[aria-label="Selected"]:has-text("Touch Control")' }
-    caption: The component is filled in, and the picker names where it sits, so two panels with one label are not mistaken.
+  - wait: { selector: '[data-testid=rule-applies-to]' }
+    caption: The component is filled in, both where the rule applies and where its preview runs.
+  - hover: '[data-testid=rule-applies-to]'
+    caption: Applies to is this component. Saving binds the rule here; Every names its product instead.
   - click: { role: button, name: Create rule }
     caption: Submit with nothing else filled in.
   - wait: { selector: '[data-testid="form-problems"]' }
@@ -28,13 +30,13 @@ steps:
   - type: { target: { role: textbox, name: For at least, exact: true }, text: 30s }
     caption: And only when it holds for 30 seconds.
   - click: { role: button, name: Preview, exact: true }
-    caption: Preview judges the draft against the last day of samples, writing nothing.
-  - wait: { selector: '[data-testid="preview-sentence"]', timeout: 15000 }
-    caption: A sentence in the words you entered, naming the series by its component and metric.
-  - wait: { selector: '[data-testid="preview-sustain"]' }
+    caption: Preview evaluates the draft against the last day of samples, writing nothing.
+  - wait: { selector: '[data-testid="preview-owner"]', timeout: 15000 }
+    caption: A row per component it reaches, what the rule would have done there, and the series and edges that say why.
+  - wait: { selector: '[data-testid="preview-note"]' }
     caption: The 30 seconds is named, and why the preview cannot apply it, so the counts read as the most the rule would have done.
     poster: true
   - click: { role: button, name: Create rule }
-    caption: Save it. The rule judges every sample from now on.
+    caption: Save it. It is bound to this panel, so it evaluates every sample the panel reports from now on.
   - wait: { selector: 'aside[data-blade] a:has-text("alarms page")', timeout: 10000 }
     caption: Its drawer reads in words first, with a link to the alarms it raises; the expressions sit behind Show expression.

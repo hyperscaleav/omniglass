@@ -454,6 +454,9 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 		}
 		hq = "" // no outpost runs, so none narrates itself
 	}
+	if err := seedSceneRules(ctx, gw, actorID, scene); err != nil {
+		return res, err
+	}
 	if err := seedSceneTelemetry(ctx, gw, actorID, scene, byName, sysIDs, hq); err != nil {
 		return res, err
 	}
@@ -681,7 +684,8 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 // (#2757): a standard declares a metric on the system, a device reports it on
 // its component, and a rule reads it from every member the system's slots hold
 // and writes one value as the room's own. Seeded with the plan, as the plan's
-// components are, and inert in a room with no such member.
+// components are, bound to every standard declaring slots (#3256), and inert
+// in a room with no such member.
 // It is a function, not a shared value: creating a rule writes the resolved
 // key ids back into its inputs, which would carry one database's ids to the next.
 func roomRules() []storage.CalcRuleSpec {
@@ -709,13 +713,17 @@ func roomRules() []storage.CalcRuleSpec {
 // and leaves them as they are.
 func seedRoomRules(ctx context.Context, gw storage.Gateway, actorID string) error {
 	for _, spec := range roomRules() {
-		if _, err := gw.GetCalcRule(ctx, spec.Name); err == nil {
+		if _, err := gw.GetCalcRule(ctx, spec.OwnerKind, spec.Name); err == nil {
 			continue
 		} else if !errors.Is(err, storage.ErrCalcRuleNotFound) {
 			return fmt.Errorf("devseed: look up calc rule %q: %w", spec.Name, err)
 		}
+		spec.ComponentRead = scope.Set{All: true}
 		if _, err := gw.CreateCalcRule(ctx, actorID, spec, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrCalcRuleExists) {
 			return fmt.Errorf("devseed: create calc rule %q: %w", spec.Name, err)
+		}
+		if err := bindCalcRuleWhereItFits(ctx, gw, actorID, spec.OwnerKind, spec.Name); err != nil {
+			return fmt.Errorf("devseed: bind calc rule %q: %w", spec.Name, err)
 		}
 	}
 	return nil

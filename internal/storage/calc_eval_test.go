@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
@@ -55,7 +56,7 @@ func (r *evalRig) drain() int {
 
 func (r *evalRig) pending() int {
 	r.t.Helper()
-	return count(r.t, r.conn, `select count(*) from calc_pending`)
+	return count(r.t, r.conn, `select (select count(*) from component_calc_rule_pending) + (select count(*) from system_calc_rule_pending)`)
 }
 
 // calculated is the calculated rows of a metric output on the component, as
@@ -89,11 +90,11 @@ func (r *evalRig) calculated(key string) []string {
 func TestCalcDerivesComponentSamples(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "per-person", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "per-person", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}, {Alias: "n", Key: "occupancy-count"}},
 		Reduce: rules.CalcReduce{Expr: "avg(t) * max(n)"}, OutputKey: "temp-sum"}); err != nil {
 		t.Fatal(err)
@@ -117,7 +118,7 @@ func TestCalcDerivesComponentSamples(t *testing.T) {
 	if got := r.calculated("temp-sum"); len(got) != 0 {
 		t.Fatalf("temp-sum rows %v with an input missing, want none", got)
 	}
-	if got := scalar(t, r.conn, `select s.missing::text || ' ' || (s.value is null)::text from calc_rule_state s join calc_rule c on c.id = s.rule_id
+	if got := scalar(t, r.conn, `select s.missing::text || ' ' || (s.value is null)::text from component_calc_rule_state s join component_calc_rule c on c.id = s.rule_id
 		where c.name = 'per-person'`); got != `["occupancy-count"] true` {
 		t.Fatalf("per-person state %q, want occupancy-count missing and no value", got)
 	}
@@ -137,7 +138,7 @@ func TestCalcDerivesComponentSamples(t *testing.T) {
 	if got := r.calculated("avg-temp"); len(got) != 1 {
 		t.Fatalf("avg-temp rows %v, want still one: the reducer folds the named instances, not the aggregate beside them", got)
 	}
-	if got := scalar(t, r.conn, `select s.missing::text || ' ' || s.value::text from calc_rule_state s join calc_rule c on c.id = s.rule_id
+	if got := scalar(t, r.conn, `select s.missing::text || ' ' || s.value::text from component_calc_rule_state s join component_calc_rule c on c.id = s.rule_id
 		where c.name = 'per-person'`); got != `[] 66` {
 		t.Fatalf("per-person state %q, want nothing missing and 66", got)
 	}
@@ -146,7 +147,7 @@ func TestCalcDerivesComponentSamples(t *testing.T) {
 	// nothing.
 	off := false
 	r.metric("occupancy-count", "", 4)
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "per-person", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "per-person", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &off}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -160,7 +161,7 @@ func TestCalcDerivesComponentSamples(t *testing.T) {
 
 	// Deleting a rule keeps its history: the samples it wrote stay, with
 	// the name, version and id of the rule that wrote them.
-	if err := r.gw.DeleteCalcRule(r.ctx, "", "per-person", r.all); err != nil {
+	if err := r.gw.DeleteCalcRule(r.ctx, "", rules.OwnerComponent, "per-person", r.all); err != nil {
 		t.Fatal(err)
 	}
 	if got := r.calculated("temp-sum"); len(got) != 1 || got[0] != "66 per-person 1" {
@@ -177,7 +178,7 @@ func TestCalcDerivesComponentSamples(t *testing.T) {
 func TestCalcPropertyOutputAndEventRule(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "busy", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "busy", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "call", Key: "in-call"}, {Alias: "n", Key: "occupancy-count"}},
 		Reduce: rules.CalcReduce{Expr: "any(call) || max(n) > 0"}, OutputKey: "busy-flag"}); err != nil {
 		t.Fatal(err)
@@ -186,6 +187,7 @@ func TestCalcPropertyOutputAndEventRule(t *testing.T) {
 		Fire: rules.Criteria{Expr: "value"}, Severity: "high", FireEventType: "rule-fired"}, r.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, r.gw, "busy-now")
 	r.property("in-call", "false")
 	r.metric("occupancy-count", "", 0)
 	r.drain()
@@ -203,7 +205,7 @@ func TestCalcPropertyOutputAndEventRule(t *testing.T) {
 	if got := scalar(t, r.conn, `select value #>> '{}' from property where component_id = '`+r.comp+`' and source_rule = 'busy' order by id desc limit 1`); got != "true" {
 		t.Fatalf("busy-flag reads %q, want true", got)
 	}
-	if n := count(t, r.conn, `select count(*) from alarm a join event_rule e on e.id = a.raised_by_rule_id
+	if n := count(t, r.conn, `select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id
 		where a.cleared_at is null and a.component_id = '`+r.comp+`' and e.name = 'busy-now'`); n != 1 {
 		t.Fatalf("%d open busy-now alarms on the derived sample, want 1", n)
 	}
@@ -217,11 +219,11 @@ func TestCalcPropertyOutputAndEventRule(t *testing.T) {
 func TestCalcChainAndNoSelfMark(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "first", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "first", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(t) + 1"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.create(storage.CalcRuleSpec{Name: "second", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "second", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "a", Key: "avg-temp"}, {Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(a) * 2 + max(t)"},
 		OutputKey: "temp-twice"}); err != nil {
 		t.Fatal(err)
@@ -237,7 +239,7 @@ func TestCalcChainAndNoSelfMark(t *testing.T) {
 		if _, err := r.gw.DrainCalcPending(r.ctx, 1); err != nil {
 			t.Fatal(err)
 		}
-		if n := count(t, r.conn, `select count(*) from calc_pending p join calc_rule c on c.id = p.rule_id where c.name = 'first'`); n != 0 {
+		if n := count(t, r.conn, `select count(*) from component_calc_rule_pending p join component_calc_rule c on c.id = p.rule_id where c.name = 'first'`); n != 0 {
 			t.Fatalf("first is marked after a drain: its own write re-marked it")
 		}
 	}
@@ -254,18 +256,24 @@ func TestCalcChainAndNoSelfMark(t *testing.T) {
 	// output is its own (the calc writer class, ADR-0161), so no other writer
 	// lands a temp-sum sample to mark it: the sample and the mark it would
 	// leave are planted the same way.
-	if _, err := r.conn.Exec(r.ctx, `with c as (insert into calc_rule (name, owner_kind, reduce, output_lane, output_metric_type_id)
-			values ('self', 'component', '{"expr": "max(s) + 1"}', 'metric', (select id from metric_type where name = 'temp-sum')) returning id)
-		insert into calc_rule_input (rule_id, position, alias, lane, metric_type_id)
+	if _, err := r.conn.Exec(r.ctx, `with c as (insert into component_calc_rule (name, reduce, output_lane, output_metric_type_id)
+			values ('self', '{"expr": "max(s) + 1"}', 'metric', (select id from metric_type where name = 'temp-sum')) returning id)
+		insert into component_calc_rule_input (rule_id, position, alias, lane, metric_type_id)
 		select c.id, 0, 's', 'metric', (select id from metric_type where name = 'temp-sum') from c`); err != nil {
+		t.Fatal(err)
+	}
+	// Bound where every rule here is (a binding written straight into its table
+	// skips the cycle check, as the row does).
+	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_binding (rule_id, product_id)
+		select c.id, p.id from component_calc_rule c, product p where c.name = 'self'`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.conn.Exec(r.ctx, storagetest.WideMetricInsert(`ts, owner_kind, component_id, metric_type_id, instance, value, provenance, source`,
 		`values (now(), 'component', $1::uuid, (select id from metric_type where name = 'temp-sum'), '', 1, 'observed', 'test')`), r.comp); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into calc_pending (rule_id, owner_kind, component_id)
-		values ((select id from calc_rule where name = 'self'), 'component', $1::uuid)`, r.comp); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id)
+		values ((select id from component_calc_rule where name = 'self'), $1::uuid)`, r.comp); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.pending(); n != 1 {
@@ -284,7 +292,7 @@ func TestCalcChainAndNoSelfMark(t *testing.T) {
 func TestCalcDrainReplicasAndRestart(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +379,7 @@ func TestCalcDrainReplicasAndRestart(t *testing.T) {
 func TestCalcIgnoresDeclaredInputs(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "call-copy", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "call-copy", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "call", Key: "in-call"}}, Reduce: rules.CalcReduce{Expr: "any(call)"}, OutputKey: "busy-flag"}); err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +410,7 @@ func TestCalcIgnoresDeclaredInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark()
-	if got := scalar(t, r.conn, `select error from calc_rule_state where component_id = '`+r.comp+`'`); got != "" {
+	if got := scalar(t, r.conn, `select error from component_calc_rule_state where component_id = '`+r.comp+`'`); got != "" {
 		t.Fatalf("the rule's state records %q over a cleared declaration, want no error", got)
 	}
 	if n := r.pending(); n != 0 {
@@ -411,10 +419,10 @@ func TestCalcIgnoresDeclaredInputs(t *testing.T) {
 }
 
 // TestCalcComponentRetype proves a component's product change brings the
-// component rules in line (#1015), as markSystemCalcRules does for a system:
-// retyped out of a rule's selector, its state and any mark there go; retyped
-// back in, the rule is marked over the values it already holds and computes
-// without waiting for a new sample.
+// component rules in line (#1015, #3256): moved out of the product a rule is
+// bound at, its state and any mark there go; moved back in, the rule is marked
+// over the values it already holds and computes without waiting for a new
+// sample.
 func TestCalcComponentRetype(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
@@ -422,19 +430,17 @@ func TestCalcComponentRetype(t *testing.T) {
 	if _, err := r.gw.UpdateComponent(r.ctx, "", r.comp, storage.ComponentPatch{ProductName: &display}, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	spec := avgSpec("display-mean")
-	spec.Selector = storage.CalcRuleSelector{ComponentTypes: []string{"display"}}
-	if _, err := r.create(spec); err != nil {
+	if _, err := r.createAt(avgSpec("display-mean"), storage.CalcRulePoint{Product: display}); err != nil {
 		t.Fatal(err)
 	}
 	r.metric("room-temperature", "", 20)
 	r.drain()
-	state := `select count(*) from calc_rule_state where component_id = '` + r.comp + `'`
+	state := `select count(*) from component_calc_rule_state where component_id = '` + r.comp + `'`
 	if n := count(t, r.conn, state); n != 1 {
 		t.Fatalf("%d state rows on the display, want 1", n)
 	}
 
-	// Out of the selector, with a mark pending: the state and the mark go.
+	// Out of the product, with a mark pending: the state and the mark go.
 	r.metric("room-temperature", "", 21)
 	if r.pending() != 1 {
 		t.Fatal("the sample did not mark the rule")
@@ -443,10 +449,10 @@ func TestCalcComponentRetype(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := count(t, r.conn, state); n != 0 {
-		t.Fatalf("%d state rows after the retype out of the selector, want none", n)
+		t.Fatalf("%d state rows after the move out of the product, want none", n)
 	}
 	if n := r.pending(); n != 0 {
-		t.Fatalf("%d marks after the retype out of the selector, want none", n)
+		t.Fatalf("%d marks after the move out of the product, want none", n)
 	}
 
 	// Back in: marked on the value it holds, and it computes.
@@ -454,14 +460,14 @@ func TestCalcComponentRetype(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := r.pending(); n != 1 {
-		t.Fatalf("%d marks after the retype into the selector, want 1", n)
+		t.Fatalf("%d marks after the move into the product, want 1", n)
 	}
 	r.drain()
 	if got := r.calculated("avg-temp"); len(got) != 2 || got[1] != "21 display-mean 1" {
 		t.Fatalf("avg-temp rows %v, want 20 then 21 by display-mean v1", got)
 	}
 
-	// A product change within the selector, or a save that re-states the
+	// A save that re-states the
 	// product, marks nothing it would not compute.
 	if _, err := r.gw.UpdateComponent(r.ctx, "", r.comp, storage.ComponentPatch{ProductName: &display}, r.all, r.all); err != nil {
 		t.Fatal(err)
@@ -471,9 +477,9 @@ func TestCalcComponentRetype(t *testing.T) {
 	}
 }
 
-// A component retyped out of a rule's selector while a serve holds the
-// rule's mark there does not wait on the serve, and the serve, rechecking
-// selection after the retype commits, computes nothing and leaves no state.
+// A component moved out of the product a rule is bound at while a serve holds
+// the rule's mark there does not wait on the serve, and the serve, rechecking
+// the binding after the move commits, computes nothing and leaves no state.
 func TestCalcComponentRetypeWhileServing(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
@@ -481,9 +487,7 @@ func TestCalcComponentRetypeWhileServing(t *testing.T) {
 	if _, err := r.gw.UpdateComponent(r.ctx, "", r.comp, storage.ComponentPatch{ProductName: &display}, r.all, r.all); err != nil {
 		t.Fatal(err)
 	}
-	spec := avgSpec("display-mean")
-	spec.Selector = storage.CalcRuleSelector{ComponentTypes: []string{"display"}}
-	if _, err := r.create(spec); err != nil {
+	if _, err := r.createAt(avgSpec("display-mean"), storage.CalcRulePoint{Product: display}); err != nil {
 		t.Fatal(err)
 	}
 	r.metric("room-temperature", "", 20)
@@ -519,19 +523,18 @@ func TestCalcComponentRetypeWhileServing(t *testing.T) {
 	}
 	r.drain()
 	if got := r.calculated("avg-temp"); len(got) != 0 {
-		t.Fatalf("avg-temp rows %v after leaving the selector, want none", got)
+		t.Fatalf("avg-temp rows %v after leaving the product, want none", got)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_rule_state where component_id = '`+r.comp+`'`); n != 0 {
-		t.Fatalf("%d state rows after leaving the selector, want none", n)
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_state where component_id = '`+r.comp+`'`); n != 0 {
+		t.Fatalf("%d state rows after leaving the product, want none", n)
 	}
 }
 
-// TestCalcProductRetype proves a product's reclassification brings the calc
-// rules of every component of that product in line (#1030), as
-// TestCalcComponentRetype does for one component: retyped out of a rule's
-// selector, the state on every component goes at the drain; retyped back in,
-// the rule computes on every component holding one of its inputs without a
-// new sample.
+// TestCalcProductRetype proves a product's reclassification moves nothing
+// (#3256): a calc rule is bound to a product, not selected by its component
+// type, so changing the product's type marks no rule, drops no state and
+// computes nothing new on any component of it (it did while rules selected by
+// type, #1030).
 func TestCalcProductRetype(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
@@ -539,7 +542,6 @@ func TestCalcProductRetype(t *testing.T) {
 	displayType := p.ComponentType
 	videoBarType := "video-bar"
 
-	// Create two components of product P (display type).
 	comp1, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "product-target-1", ProductName: &p.Name}, r.all, r.all, r.all, r.all, r.all)
 	if err != nil {
 		t.Fatal(err)
@@ -548,15 +550,9 @@ func TestCalcProductRetype(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Create a rule selecting display type.
-	spec := avgSpec("display-mean")
-	spec.Selector = storage.CalcRuleSelector{ComponentTypes: []string{displayType}}
-	if _, err := r.create(spec); err != nil {
+	if _, err := r.createAt(avgSpec("display-mean"), storage.CalcRulePoint{Product: p.Name}); err != nil {
 		t.Fatal(err)
 	}
-
-	// Add metrics to both components, drain so state rows exist.
 	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{
 		{OwnerKind: "component", OwnerID: comp1.ID, Key: "room-temperature", Value: 20, Source: "test", TS: time.Now()},
 		{OwnerKind: "component", OwnerID: comp2.ID, Key: "room-temperature", Value: 21, Source: "test", TS: time.Now()},
@@ -564,47 +560,22 @@ func TestCalcProductRetype(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.drain()
-	state := `select count(*) from calc_rule_state where component_id in ('` + comp1.ID + `', '` + comp2.ID + `')`
+	state := `select count(*) from component_calc_rule_state where component_id in ('` + comp1.ID + `', '` + comp2.ID + `')`
 	if n := count(t, r.conn, state); n != 2 {
 		t.Fatalf("%d state rows on the product's components, want 2", n)
 	}
 
-	// Reclassify product to video-bar: both components are marked, and the
-	// serve drops the state of a rule that no longer selects them.
-	if _, err := r.gw.UpdateProduct(r.ctx, "", p.Name, storage.ProductPatch{ComponentType: &videoBarType}); err != nil {
-		t.Fatal(err)
-	}
-	if n := r.pending(); n != 2 {
-		t.Fatalf("%d marks after product reclassify out, want 2", n)
-	}
-	r.drain()
-	if n := count(t, r.conn, state); n != 0 {
-		t.Fatalf("%d state rows after product reclassify out and drain, want none", n)
-	}
-
-	// Reclassify back to display: marked on values held, computes on drain
-	// with no new sample.
-	if _, err := r.gw.UpdateProduct(r.ctx, "", p.Name, storage.ProductPatch{ComponentType: &displayType}); err != nil {
-		t.Fatal(err)
-	}
-	if n := r.pending(); n != 2 {
-		t.Fatalf("%d marks after product reclassify back, want 2", n)
-	}
-	r.drain()
-	if n := count(t, r.conn, state); n != 2 {
-		t.Fatalf("%d state rows after drain post-reclassify, want 2", n)
-	}
-
-	// A patch that leaves the type (a label, or the component_type restated)
-	// inserts no marks.
-	label := "Renamed"
-	if _, err := r.gw.UpdateProduct(r.ctx, "", p.Name, storage.ProductPatch{Label: &label}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.gw.UpdateProduct(r.ctx, "", p.Name, storage.ProductPatch{ComponentType: &displayType}); err != nil {
-		t.Fatal(err)
-	}
-	if n := r.pending(); n != 0 {
-		t.Fatalf("%d marks after a patch leaving the type, want none", n)
+	// Reclassify the product out and back: nothing is marked, nothing goes.
+	for _, to := range []*string{&videoBarType, &displayType} {
+		if _, err := r.gw.UpdateProduct(r.ctx, "", p.Name, storage.ProductPatch{ComponentType: to}); err != nil {
+			t.Fatal(err)
+		}
+		if n := r.pending(); n != 0 {
+			t.Fatalf("%d marks after the product's type changed to %s, want none", n, *to)
+		}
+		r.drain()
+		if n := count(t, r.conn, state); n != 2 {
+			t.Fatalf("%d state rows after the product's type changed to %s, want 2 kept", n, *to)
+		}
 	}
 }

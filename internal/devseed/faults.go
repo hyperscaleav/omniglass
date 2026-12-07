@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection/probekeys"
+	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/template"
 	"github.com/hyperscaleav/omniglass/sim/impair"
 )
 
@@ -80,37 +83,70 @@ type EventRule struct {
 	Label       string `yaml:"label"`
 	Description string `yaml:"description"`
 	SampleKey   string `yaml:"sample_key"`
-	// ComponentTypes narrows the rule to components of these types (each
-	// with its descendants); empty is every component.
-	ComponentTypes []string `yaml:"component_types"`
-	Fire           string   `yaml:"fire"`
-	FireSustain    string   `yaml:"fire_sustain"`
-	Clear          string   `yaml:"clear"`
-	Severity       string   `yaml:"severity"`
-	FireEventType  string   `yaml:"fire_event_type"`
-	ClearEventType string   `yaml:"clear_event_type"`
+	// Products are the products the rule is bound to (#3252); empty binds
+	// it to every product reporting its key (a probe key: every product).
+	Products []string `yaml:"products"`
+	// FireCriteria and ClearCriteria are {expr} objects, the API's shape
+	// (#3329); no clear criteria clears on the negation of fire.
+	FireCriteria   template.Expr  `yaml:"fire_criteria"`
+	ClearCriteria  *template.Expr `yaml:"clear_criteria"`
+	FireSustain    string         `yaml:"fire_sustain"`
+	ClearSustain   string         `yaml:"clear_sustain"`
+	Severity       string         `yaml:"severity"`
+	FireEventType  string         `yaml:"fire_event_type"`
+	ClearEventType string         `yaml:"clear_event_type"`
 }
 
-// seedEventRules creates the fleet's own rules. One that exists is left as
-// it stands, so a re-run changes nothing.
+// seedEventRules creates the fleet's own rules and binds them. One that
+// exists is left as it stands, and a binding already there too, so a re-run
+// changes nothing. The official rules bind to the lab's own (local)
+// products by the boot seed's function (#3252).
 func seedEventRules(ctx context.Context, gw storage.Gateway, actorID string, doc Doc) error {
+	var products []string
 	for _, r := range doc.EventRules {
 		spec := storage.EventRuleSpec{Name: r.Name, Label: r.Label, Description: r.Description, SampleKey: r.SampleKey,
-			Selector: storage.EventRuleSelector{ComponentTypes: r.ComponentTypes},
-			Fire:     rules.Criteria{Expr: r.Fire}, Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType}
-		if r.Clear != "" {
-			spec.Clear = &rules.Criteria{Expr: r.Clear}
+			Fire: rules.Criteria{Expr: r.FireCriteria.Expr}, Severity: r.Severity, FireEventType: r.FireEventType, ClearEventType: r.ClearEventType}
+		if r.ClearCriteria != nil {
+			spec.Clear = &rules.Criteria{Expr: r.ClearCriteria.Expr}
 		}
-		if r.FireSustain != "" {
-			d, err := time.ParseDuration(r.FireSustain)
-			if err != nil {
-				return fmt.Errorf("devseed: event rule %s fire_sustain: %w", r.Name, err)
+		for _, s := range []struct {
+			field, v string
+			to       *time.Duration
+		}{{"fire_sustain", r.FireSustain, &spec.FireSustain}, {"clear_sustain", r.ClearSustain, &spec.ClearSustain}} {
+			if s.v == "" {
+				continue
 			}
-			spec.FireSustain = d
+			d, err := time.ParseDuration(s.v)
+			if err != nil {
+				return fmt.Errorf("devseed: event rule %s %s: %w", r.Name, s.field, err)
+			}
+			*s.to = d
 		}
 		if _, err := gw.CreateEventRule(ctx, actorID, spec, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrEventRuleExists) {
 			return fmt.Errorf("devseed: create event rule %s: %w", r.Name, err)
 		}
+		bindTo, every := r.Products, len(r.Products) == 0
+		if every {
+			if products == nil {
+				ps, err := gw.ListProducts(ctx)
+				if err != nil {
+					return fmt.Errorf("devseed: list products: %w", err)
+				}
+				for _, p := range ps {
+					products = append(products, p.Name)
+				}
+			}
+			bindTo = products
+		}
+		if err := bindWhereItFits(bindTo, every, storage.ErrEventRuleBindingExists, storage.ErrEventRuleBindingUnfit, func(p string) error {
+			_, err := gw.CreateEventRuleBinding(ctx, actorID, r.Name, storage.EventRuleBindingSpec{Product: p}, scope.Set{All: true}, scope.Set{All: true})
+			return err
+		}); err != nil {
+			return fmt.Errorf("devseed: bind event rule %s: %w", r.Name, err)
+		}
+	}
+	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceLocal, labcatalog.ProductNames()); err != nil {
+		return fmt.Errorf("devseed: bind official event rules: %w", err)
 	}
 	return nil
 }
@@ -146,6 +182,9 @@ func seedFaultReadings(ctx context.Context, gw storage.Gateway, doc Doc, compIDs
 			endpoint = r.Instance
 		}
 		w := storage.OutpostWriter(id, endpoint)
+		if err := bindProbeRules(ctx, gw, id, r.Key); err != nil {
+			return fmt.Errorf("devseed: fault reading %s on %q: %w", r.Key, f.Component, err)
+		}
 		var err error
 		switch v := r.Value.(type) {
 		case string:
@@ -165,6 +204,30 @@ func seedFaultReadings(ctx context.Context, gw storage.Gateway, doc Doc, compIDs
 		}
 		if err != nil {
 			return fmt.Errorf("devseed: fault reading %s on %q: %w", r.Key, f.Component, err)
+		}
+	}
+	return nil
+}
+
+// bindProbeRules binds the official rules on a probe key to a component
+// directly, ahead of a fault reading on it: a fleet with no simulator plants
+// no endpoint, so the transport binding the rule ships with (#3254) reaches
+// nothing there. A binding already there is left alone.
+func bindProbeRules(ctx context.Context, gw storage.Gateway, componentID, key string) error {
+	if !probekeys.IsNative(key) {
+		return nil
+	}
+	rs, err := gw.ListEventRules(ctx, scope.Set{All: true})
+	if err != nil {
+		return err
+	}
+	for _, r := range rs {
+		if !r.Official || r.SampleKey != key {
+			continue
+		}
+		if _, err := gw.CreateEventRuleBinding(ctx, "", r.Name, storage.EventRuleBindingSpec{Component: componentID},
+			scope.Set{All: true}, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrEventRuleBindingExists) {
+			return fmt.Errorf("bind %s: %w", r.Name, err)
 		}
 	}
 	return nil
@@ -253,4 +316,72 @@ func seedSubscriptions(ctx context.Context, gw storage.Gateway, actorID string, 
 		}
 	}
 	return nil
+}
+
+// bindWhereItFits binds a rule (bind) to each of points, one kind of rule or
+// another: a point already bound (exists) is left as it is, and, when every
+// is set (the rule names no points, so it goes everywhere it fits), a point
+// it does not fit (unfit) is passed over. Any other refusal is the seed's.
+func bindWhereItFits(points []string, every bool, exists, unfit error, bind func(point string) error) error {
+	for _, p := range points {
+		err := bind(p)
+		switch {
+		case err == nil, errors.Is(err, exists):
+		case every && errors.Is(err, unfit):
+		default:
+			return fmt.Errorf("to %s: %w", p, err)
+		}
+	}
+	return nil
+}
+
+// bindCalcRuleWhereItFits binds a lab calc rule where an empty selector
+// reached before bindings (#3256), as far as it fits: a component rule on
+// every product reporting its inputs, a system rule on every standard
+// declaring slots and every system built to none.
+func bindCalcRuleWhereItFits(ctx context.Context, gw storage.Gateway, actorID, kind, name string) error {
+	all := scope.Set{All: true}
+	bind := func(pt storage.CalcRulePoint) error {
+		_, err := gw.CreateCalcRuleBinding(ctx, actorID, kind, name, storage.CalcRuleBindingSpec{CalcRulePoint: pt, VariableRead: all}, all, all, all)
+		return err
+	}
+	if kind != rules.OwnerSystem {
+		ps, err := gw.ListProducts(ctx)
+		if err != nil {
+			return fmt.Errorf("devseed: list products: %w", err)
+		}
+		names := make([]string, 0, len(ps))
+		for _, p := range ps {
+			names = append(names, p.ID)
+		}
+		return bindWhereItFits(names, true, storage.ErrCalcRuleBindingExists, storage.ErrCalcRuleBindingUnfit, func(p string) error {
+			return bind(storage.CalcRulePoint{Product: p})
+		})
+	}
+	stds, err := gw.ListStandards(ctx)
+	if err != nil {
+		return fmt.Errorf("devseed: list standards: %w", err)
+	}
+	ids := make([]string, 0, len(stds))
+	for _, s := range stds {
+		ids = append(ids, s.ID)
+	}
+	if err := bindWhereItFits(ids, true, storage.ErrCalcRuleBindingExists, storage.ErrCalcRuleBindingUnfit, func(id string) error {
+		return bind(storage.CalcRulePoint{Standard: id})
+	}); err != nil {
+		return err
+	}
+	systems, err := gw.ListSystems(ctx, all)
+	if err != nil {
+		return fmt.Errorf("devseed: list systems: %w", err)
+	}
+	var loose []string
+	for _, s := range systems {
+		if s.StandardID == nil {
+			loose = append(loose, s.Name)
+		}
+	}
+	return bindWhereItFits(loose, true, storage.ErrCalcRuleBindingExists, storage.ErrCalcRuleBindingUnfit, func(n string) error {
+		return bind(storage.CalcRulePoint{System: n})
+	})
 }

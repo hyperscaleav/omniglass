@@ -11,6 +11,95 @@ sidebar:
 
 Commands for the event-rule resource
 
+### `omniglass event-rule binding`
+
+Commands for the binding resource
+
+#### `omniglass event-rule binding create`
+
+Bind an event rule
+
+```
+omniglass event-rule binding create <name> [flags]
+```
+
+Binds a rule to exactly one point: a product (every component of it), a component, or a transport (every endpoint on it), with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: a product must report the rule's key (its contract declares it, its driver emits it, a component calc rule derives it, or a probe lands it on its components' endpoints: a key only some transports' probes land, such as tcp-connect-time, needs an endpoint on such a transport), as must a component's product, and a transport's probe must land the key, else a 422 naming the key. A second binding of the rule to one point is a 409. Every component the binding reaches is evaluated at once, so a condition that already holds opens without waiting for a sample. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus product:update for a product, component:update (scoped to the component) for a component, or rule:update for a transport; a product or transport binding also takes component:update on an all-scope grant, since it reaches components past any one scope.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--clear-criteria` | string | (none) | Override the clear criteria here: {expr} or {op, value} |
+| `--clear-sustain` | string | (none) | Override the clear sustain here, a Go duration |
+| `--component` | string | (none) | Bind this component, by name |
+| `--enabled` | bool | `false` | Override whether the rule evaluates here |
+| `--fire-criteria` | string | (none) | Override the fire criteria here: {expr} or {op, value} |
+| `--fire-sustain` | string | (none) | Override the fire sustain here, a Go duration |
+| `--product` | string | (none) | Bind every component of this product, by name; give exactly one of product, component and transport |
+| `--severity` | string | (none) | Override the severity level the alarm is raised at here, by name |
+| `--transport` | string | (none) | Bind every endpoint on this transport (its probe must land the rule's key) |
+
+Example:
+
+```sh
+omniglass event-rule binding create <name>
+```
+
+#### `omniglass event-rule binding delete`
+
+Unbind an event rule
+
+```
+omniglass event-rule binding delete <name> <binding>
+```
+
+Removes a binding: the rule no longer applies where only it reached, and what the rule held there ends (each firing with its clear event and the alarm it resolves). A shipped binding cannot be deleted (409): disable it with an override instead. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant. Hard delete: the row is removed.
+
+Example:
+
+```sh
+omniglass event-rule binding delete <name> product:generic-device
+```
+
+#### `omniglass event-rule binding list`
+
+List an event rule's bindings
+
+```
+omniglass event-rule binding list <name>
+```
+
+Lists where a rule is bound: its product bindings (every component of the product), its transport bindings (every endpoint on the transport), and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
+
+Example:
+
+```sh
+omniglass event-rule binding list <name>
+```
+
+#### `omniglass event-rule binding update`
+
+Override an event rule where it is bound
+
+```
+omniglass event-rule binding update <name> <binding> [flags]
+```
+
+Patches a binding's overrides: an absent field is unchanged, null (an empty object {} for criteria) inherits the rule's value again, and a value overrides it. Criteria take {expr} or {op, value} and compile on the rule's key (a 422 names the criteria, line and column). Every component the binding reaches is evaluated again: an override changing the criteria, the severity or a sustain re-evaluates there, and one disabling the rule ends what it held. A shipped binding takes overrides like any other. Audited. Gated by rule:read plus the binding point's write permission: product:update, component:update (scoped to the component) or rule:update for a transport, a product or transport binding also with component:update on an all-scope grant.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--clear-criteria` | string | (none) | The clear criteria here, {expr} or {op, value}; an empty object {} inherits again |
+| `--clear-sustain` | string | (none) | The clear sustain here, a Go duration; null inherits again |
+| `--enabled` | string | (none) | Whether the rule evaluates here; null inherits again |
+| `--fire-criteria` | string | (none) | The fire criteria here, {expr} or {op, value}; an empty object {} inherits again |
+| `--fire-sustain` | string | (none) | The fire sustain here, a Go duration; null inherits again |
+| `--severity` | string | (none) | The severity level the alarm is raised at here, by name; null inherits again |
+
+Example:
+
+```sh
+omniglass event-rule binding update <name> product:generic-device
+```
+
 ### `omniglass event-rule create`
 
 Create an event rule
@@ -19,13 +108,14 @@ Create an event rule
 omniglass event-rule create [flags]
 ```
 
-Authors a rule that fires on each component it watches when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. Audited. Gated by rule:create, with an all-scope grant.
+Authors a rule that fires on each component it is bound to (POST /event-rules/{namespace}/{name}/bindings; a new rule is bound nowhere) when its sample key meets the fire criteria for the fire sustain, and clears when the clear criteria (or the negation of fire) holds for the clear sustain. It names the event type it writes when it fires (required) and, optionally, when it clears; with a severity it also raises an alarm while it is firing, and without one it is informational. Criteria are expressions over the sample (value, key, instance, source, component.name, component.type, component.dependent_ports) yielding true or false; a metric rule with a sample_window also reads window, the series' points over that span, oldest first, so slope, growth and span can fire it on a sustained trend (criteria that read window need a sample_window, and a sample_window needs criteria that read it), and any metric rule may read age, how long the series has run in seconds (a process's own key, since the process started), to hold a trend until a fill or a restart's refill is past; a body may give {expr} or the short form {op, value}, and the answer is always {expr}. The key must be a registered property or metric, the criteria must compile against its lane (an unknown name or a result that is not a bool is a 422 naming the criteria, line and column), the event types registered and the severity, when given, a level that exists (else 422); a name already taken is a 409. A product, component or transport in the body binds the new rule there in the same write, as every rule kind's create may: it takes what the bind takes (rule:read and the point's write permission, a product or transport binding an all-scope grant), and a point the rule does not fit refuses the create with the bind's status and leaves no rule. Audited. Gated by rule:create, with an all-scope grant.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--clear-criteria` | string | (none) | The criteria that ends it: {expr} or {op, value}; absent clears on the negation of fire_criteria, !(fire) |
 | `--clear-event-type` | string | (none) | The event type the rule writes when it clears, by name (rule-cleared is the generic one); absent, it writes none |
 | `--clear-sustain` | string | (none) | A Go duration; empty is 0s |
+| `--component` | string | (none) | Bind the new rule to this component, by name, in the same write |
 | `--description` | string | (none) | What the rule watches for and why |
 | `--enabled` | bool | `false` | Defaults to true |
 | `--fire-criteria` | string | (none) | The criteria the rule fires on: {expr}, or the short form {op, value} |
@@ -35,10 +125,11 @@ Authors a rule that fires on each component it watches when its sample key meets
 | `--message` | string | (none) | The alarm message; empty uses the label or the name |
 | `--name` | string | (none) | The rule's name (lowercase kebab) |
 | `--namespace` | string | (none) | The namespace the new row lives in. Absent or local lands it in local, the operator's; builtin is refused (422), since only the boot seed writes the platform's rows |
+| `--product` | string | (none) | Bind the new rule to this product, by name or uuid, in the same write; a point the rule does not fit refuses the create and leaves no rule. Takes what the bind takes |
 | `--sample-key` | string | (none) | The property or metric the rule reads |
 | `--sample-window` | string | (none) | A metric rule's trend window, a Go duration up to 168h: the criteria read window, the series' points over it, oldest first; empty is 0s, no window |
-| `--selector` | string | (none) | The components the rule watches (component types and components); absent is every component |
 | `--severity` | string | (none) | The severity level the alarm is raised at, by name; absent or empty, the rule is informational and raises no alarm |
+| `--transport` | string | (none) | Bind the new rule to this transport, by name, in the same write |
 
 Example:
 
@@ -102,21 +193,23 @@ Preview an event rule
 omniglass event-rule preview [flags]
 ```
 
-Judges a candidate rule (sample key, selector, criteria) without writing anything, as the ingest would have with no sustains (the answer says they are ignored): over each series it selects on components the caller may read, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have judged (a late sample older than one before it decides nothing). Answers the edges it would have written and the series it would hold in force now. Its reads are index probes per series, capped at row_cap window samples taken a whole series at a time: series_judged of series_total, and truncated when the cap stopped it. A selector naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is judged alone. Gated by rule:read.
+Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--clear-criteria` | string | (none) | The criteria it clears on; absent, the negation of fire_criteria |
-| `--clear-sustain` | string | (none) | Accepted and ignored, like fire_sustain |
-| `--fire-criteria` | string | (none) | The criteria it fires on: {expr}, or the short form {op, value} |
-| `--fire-sustain` | string | (none) | Accepted so a rule body previews as it is, and ignored: a preview judges each sample alone |
-| `--sample-key` | string | (none) | The property or metric the candidate rule reads |
-| `--selector` | string | (none) | The components it watches; absent or empty, every component |
+| `--clear-criteria` | string | (none) | The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria |
+| `--clear-negates` | bool | `false` | Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the saved rule's clear criteria |
+| `--component` | string | (none) | Evaluate it on this component, by name |
+| `--fire-criteria` | string | (none) | The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule |
+| `--name` | string | (none) | A saved rule to preview, by name or uuid: evaluated where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule |
+| `--product` | string | (none) | Evaluate it on the components of this product, by name or uuid |
+| `--sample-key` | string | (none) | The property or metric the candidate reads; required for a new rule |
+| `--transport` | string | (none) | Evaluate it on the series of the endpoints on this transport, as a binding there reaches them, by name |
 
 Example:
 
 ```sh
-omniglass event-rule preview --fire-criteria <json> --sample-key sample_key
+omniglass event-rule preview
 ```
 
 ### `omniglass event-rule rename`
@@ -167,7 +260,7 @@ Update an event rule
 omniglass event-rule update <name> [flags]
 ```
 
-Patches a rule (an absent field is unchanged), bumping its version; disabling it stops new opens. Criteria take {expr} or the short form {op, value}, compiled as on create (a 422 names the criteria, line and column). An empty severity makes the rule informational and an empty clear_event_type drops its clear event; the fire event type cannot be emptied (422). Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
+Patches a rule (an absent field is unchanged), bumping its version; disabling it stops new opens. Criteria take {expr} or the short form {op, value}, compiled as on create (a 422 names the criteria, line and column). An empty severity makes the rule informational and an empty clear_event_type drops its clear event; the fire event type cannot be emptied (422). A changed key or criteria is held to every binding of the rule: a point that does not report a changed key, or an override whose criteria no longer compile beside the rule's, refuses the edit with a 422 naming the binding when the caller reads the component it is on, and no binding otherwise. Official rules are read-only (409). Audited. Gated by rule:update, with an all-scope grant.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -184,7 +277,6 @@ Patches a rule (an absent field is unchanged), bumping its version; disabling it
 | `--message` | string | (none) | The alarm message; empty uses the label or the name |
 | `--sample-key` | string | (none) | The property or metric the rule reads |
 | `--sample-window` | string | (none) | How far back the criteria's window reads the metric's series, a Go duration up to 168h; empty is 0s, no window |
-| `--selector` | string | (none) | Replace the components the rule watches; absent leaves them unchanged, and an empty selector watches every component |
 | `--severity` | string | (none) | The severity level the alarm is raised at, by name; empty makes the rule informational (no alarm) |
 
 Example:

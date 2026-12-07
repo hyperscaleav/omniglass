@@ -340,6 +340,13 @@ terms:
     schema: EventRuleBody
     permission: rule
     nav: /event-rules
+  - word: system event rule
+    plural: system event rules
+    definition: A rule that evaluates a system's slots together and fires on the system when its criteria hold, opening the system's alarm if it carries a severity.
+    audience: admin
+    collection: system-event-rules
+    schema: SystemEventRuleBody
+    permission: rule
   # What a rule holds between its fire and its clear (ADR-2038). Condition is
   # banned only in the rule's sense (a condition a rule held, an alarm's
   # condition, the condition-started type); the English condition (a
@@ -361,6 +368,12 @@ terms:
     schema: CalcRuleBody
     permission: rule
     nav: /calc-rules
+  - word: system calc rule
+    plural: system calc rules
+    definition: A calc rule that derives a value on each system it is bound to, from its members' values or the system's own.
+    audience: admin
+    collection: system-calc-rules
+    permission: rule
   - word: action rule
     plural: action rules
     definition: A rule that decides when a notification about an alarm is sent, and to which targets.

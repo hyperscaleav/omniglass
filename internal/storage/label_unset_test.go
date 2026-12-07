@@ -111,7 +111,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			}
 			return "name", "lbl-sec"
 		},
-		"standard_rule": func(t *testing.T) (string, string) {
+		"system_event_rule": func(t *testing.T) (string, string) {
 			if err := gw.UpsertStandard(ctx, storage.Standard{Name: "lbl-rule-std"}); err != nil {
 				t.Fatalf("upsert standard: %v", err)
 			}
@@ -119,7 +119,7 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 				t.Fatalf("declare slot: %v", err)
 			}
 			fire, sev, label := `slot.display["power-state"] == "off"`, "warning", blank
-			if _, err := gw.CreateStandardRule(ctx, "", "lbl-rule-std", storage.StandardRuleSpec{Name: "lbl-rule",
+			if _, err := createBoundRule(ctx, gw, "lbl-rule-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "lbl-rule",
 				Label: &label, FireCriteria: &fire, Severity: &sev}); err != nil {
 				t.Fatalf("create standard rule: %v", err)
 			}
@@ -200,21 +200,29 @@ func TestEveryWritePathStoresNullForAnUnsetLabel(t *testing.T) {
 			}
 			return "name", "lbl-metric"
 		},
-		"event_rule": func(t *testing.T) (string, string) {
+		"component_event_rule": func(t *testing.T) (string, string) {
 			v, _ := json.Marshal("down")
 			if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "lbl-rule", Label: blank, SampleKey: "endpoint-reachable",
 				Fire: rules.Criteria{Op: "eq", Value: v}, Severity: "high"}, scope.Set{All: true}); err != nil {
-				t.Fatalf("create event_rule: %v", err)
+				t.Fatalf("create component_event_rule: %v", err)
 			}
 			return "name", "lbl-rule"
 		},
-		"calc_rule": func(t *testing.T) (string, string) {
-			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "lbl-calc", Label: blank, OwnerKind: rules.OwnerComponent,
+		"component_calc_rule": func(t *testing.T) (string, string) {
+			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "lbl-calc", Label: blank, OwnerKind: rules.OwnerComponent,
 				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 				OutputKey: "occupancy-count"}, scope.Set{All: true}); err != nil {
-				t.Fatalf("create calc_rule: %v", err)
+				t.Fatalf("create component_calc_rule: %v", err)
 			}
 			return "name", "lbl-calc"
+		},
+		"system_calc_rule": func(t *testing.T) (string, string) {
+			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "lbl-sys-calc", Label: blank, OwnerKind: rules.OwnerSystem,
+				Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
+				OutputKey: "occupancy-count"}, scope.Set{All: true}); err != nil {
+				t.Fatalf("create system_calc_rule: %v", err)
+			}
+			return "name", "lbl-sys-calc"
 		},
 		"severity_level": func(t *testing.T) (string, string) {
 			if _, err := gw.CreateSeverityLevel(ctx, "", storage.SeverityLevel{Name: "lbl-severity", Label: blank, Color: "gray", Rank: 777}, all); err != nil {

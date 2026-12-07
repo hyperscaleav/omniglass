@@ -25,7 +25,7 @@ func TestCompileCalcWindowedInput(t *testing.T) {
 	for _, b := range c.Env.Bindings() {
 		got[b.Name] = b.Type
 	}
-	want := map[string]string{"rtt": "[]record", "rtt[].value": "float64", "rtt[].at": "float64", "rtt[].instance": "string"}
+	want := map[string]string{"rtt": "[]record", "rtt[].value": "float64", "rtt[].at": "float64", "rtt[].instance": "string", "var": "map[string]float64"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("bindings %v, want %v", got, want)
 	}

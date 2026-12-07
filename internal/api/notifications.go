@@ -23,7 +23,7 @@ type notificationBody struct {
 	Alarm         string         `json:"alarm" doc:"The alarm it is about, by uuid"`
 	Component     string         `json:"component" doc:"The alarm's component, by name; empty for a system's alarm"`
 	ComponentID   string         `json:"component_id" doc:"The component's uuid; empty for a system's alarm"`
-	System        string         `json:"system,omitempty" doc:"The system a system's alarm is on, by name (a standard rule's evaluation over its slots); absent for a component's alarm"`
+	System        string         `json:"system,omitempty" doc:"The system a system's alarm is on, by name (a system event rule's evaluation over its slots); absent for a component's alarm"`
 	SystemID      string         `json:"system_id,omitempty" doc:"That system's uuid"`
 	Transition    string         `json:"transition" enum:"raised,cleared" doc:"The alarm edge it is about"`
 	ActionRule    string         `json:"action_rule" doc:"The action rule that queued it, by name (kept after the rule is deleted)"`
@@ -106,7 +106,7 @@ func registerNotificationRoutes(api huma.API, a *authenticator, gw storage.Gatew
 		Method:      http.MethodGet,
 		Path:        "/notifications",
 		Summary:     "List notifications",
-		Description: "The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a standard rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.",
+		Description: "The messages sent, on their way, or failed about alarms, newest first, filtered by alarm, target or status. Only notifications about components in the caller's component read scope, and about systems in their system read scope (a system's alarm, raised by a system event rule), are listed. A row addressed to a person names them only to that person and to holders of user:read:admin. Gated by notification:read.",
 	}, "notification", "read"), func(ctx context.Context, in *listNotificationsInput) (*listNotificationsOutput, error) {
 		ns, err := gw.ListNotifications(ctx, storage.NotificationFilter{AlarmID: in.Alarm, Target: in.Target, Status: in.Status, Limit: in.Limit},
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "system", "read"), recipientView(ctx, a))

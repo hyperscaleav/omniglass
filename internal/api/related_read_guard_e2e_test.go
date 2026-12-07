@@ -56,6 +56,12 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 	owner := userWithGrants(t, ctx, dsn, "owner-all", []grant{{role: "owner", scopeKind: "all"}})
 
+	// A calc rule binds only to a point that reports its key (#3256): vis-comp
+	// is built from a product whose contract declares the key the guarded
+	// rules read.
+	c.do(owner, http.MethodPost, "/property-types", map[string]any{"name": "guard-status", "data_type": "string"}, http.StatusCreated)
+	calcProduct(t, c, owner, "guard-dev", nil, []string{"local/guard-status"})
+
 	// Every row a reader must not see is named zq-*, so a leaked name is a
 	// plain substring; its id is checked too.
 	c.do(owner, http.MethodPost, "/locations", map[string]any{"name": "zq-site", "location_type": "building"}, http.StatusCreated)
@@ -65,7 +71,7 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	c.do(owner, http.MethodPost, "/locations", map[string]any{"name": "vis-floor", "location_type": "floor", "parent": "zq-site"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/components", map[string]any{"name": "zq-parent", "product": "generic-device", "location": "zq-site"}, http.StatusCreated)
 	c.do(owner, http.MethodPost, "/components", map[string]any{
-		"name": "vis-comp", "product": "generic-device", "parent": "zq-parent", "location": "zq-site", "system": "zq-sys",
+		"name": "vis-comp", "product": "guard-dev", "parent": "zq-parent", "location": "zq-site", "system": "zq-sys",
 	}, http.StatusCreated)
 	c.do(owner, http.MethodPut, "/systems/vis-sys/members/vis-comp", nil, http.StatusNoContent)
 	c.do(owner, http.MethodPost, "/components", map[string]any{"name": "zq-member", "product": "generic-device"}, http.StatusCreated)
@@ -106,23 +112,32 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 	// a binding on the hidden location past its fold's tier: the rule's
 	// state and preview say why it did not compute, and must not name the
 	// location the window came from (#3172).
-	c.do(owner, http.MethodPost, "/property-types", map[string]any{"name": "guard-status", "data_type": "string"}, http.StatusCreated)
-	for _, m := range []string{"guard-avail", "guard-avail-preview"} {
+	for _, m := range []string{"guard-avail", "guard-avail-preview", "guard-sys-avail", "guard-sys-avail-preview"} {
 		c.do(owner, http.MethodPost, "/metric-types", map[string]any{"name": m, "data_type": "float"}, http.StatusCreated)
 	}
 	if err := gw.InsertPropertySamples(ctx, storage.PushWriter(), []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "vis-comp",
 		Key: "guard-status", Value: "up", Source: "test", TS: now.Add(-time.Hour)}}); err != nil {
 		t.Fatalf("insert guard-status: %v", err)
 	}
-	guardRule := map[string]any{"name": "guard-calc", "owner_kind": "component", "selector": map[string]any{"components": []string{entityID(t, c, owner, "/components", "vis-comp")}},
+	guardRule := map[string]any{"name": "guard-calc",
 		"inputs": []map[string]any{{"alias": "up", "key": "guard-status", "window": "default", "fold": `time_in_state("up")`}},
 		"reduce": map[string]any{"expr": "up"}, "output_key": "guard-avail"}
 	c.do(owner, http.MethodPost, "/calc-rules", guardRule, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/calc-rules/local/guard-calc/bindings", map[string]any{"component": "vis-comp"}, http.StatusCreated)
+	// The system tier too: a rule on vis-sys folding the same property over
+	// a window of its own, bound to the system.
+	guardSysRule := map[string]any{"name": "guard-sys-calc",
+		"inputs": []map[string]any{{"alias": "up", "key": "guard-status", "window": "last_7d", "fold": `time_in_state("up")`}},
+		"reduce": guardRule["reduce"], "output_key": "guard-sys-avail"}
+	c.do(owner, http.MethodPost, "/system-calc-rules", guardSysRule, http.StatusCreated)
+	c.do(owner, http.MethodPost, "/system-calc-rules/local/guard-sys-calc/bindings", map[string]any{"system": "vis-sys"}, http.StatusCreated)
 	// The preview reads every owner its reader may read, so it names no
-	// component in its selector (a reader that cannot open vis-comp would
-	// be refused the selector, not shown the leak).
-	guardPreview := map[string]any{"name": "guard-calc-preview", "owner_kind": "component", "inputs": guardRule["inputs"],
+	// point (a reader that cannot open vis-comp would be refused the point,
+	// not shown the leak).
+	guardPreview := map[string]any{"name": "guard-calc-preview", "inputs": guardRule["inputs"],
 		"reduce": guardRule["reduce"], "output_key": "guard-avail-preview"}
+	guardSysPreview := map[string]any{"name": "guard-sys-calc-preview", "inputs": guardSysRule["inputs"],
+		"reduce": guardRule["reduce"], "output_key": "guard-sys-avail-preview"}
 	c.do(owner, http.MethodPost, "/variables", map[string]any{"name": "calc-window", "value_type": "json", "owner_kind": "location",
 		"owner": "zq-site", "value": map[string]any{"window": "previous(year)"}}, http.StatusCreated)
 	if _, err := gw.DrainCalcPending(ctx, 10); err != nil {
@@ -146,11 +161,11 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 		fill map[string]string
 	}{
 		{"component reader", grant{role: "viewer", scopeKind: "component", scopeID: entityID(t, c, owner, "/components", "vis-comp")},
-			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc"}},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}},
 		{"system reader", grant{role: "viewer", scopeKind: "system", scopeID: entityID(t, c, owner, "/systems", "vis-sys")},
-			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc"}},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "zq-site", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}},
 		{"location reader", grant{role: "viewer", scopeKind: "location", scopeID: entityID(t, c, owner, "/locations", "vis-floor")},
-			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "vis-floor", "/calc-rules/": "guard-calc"}},
+			map[string]string{"/components/": "vis-comp", "/systems/": "vis-sys", "/locations/": "vis-floor", "/calc-rules/": "guard-calc", "/system-calc-rules/": "guard-sys-calc"}},
 	}
 	// The routes the sweep reaches, and the ones it cannot fill, so a route
 	// it silently skips is at least counted.
@@ -200,10 +215,12 @@ func TestNoReadNamesARowItsReaderCannotOpen(t *testing.T) {
 		}
 		// The calc preview is a POST that computes as the state does: its
 		// error must not name the default window's hidden source either.
-		raw := c.do(tok, http.MethodPost, "/calc-rules:preview", guardPreview, http.StatusOK)
-		for name, id := range hidden {
-			if strings.Contains(string(raw), name) || strings.Contains(string(raw), id) {
-				t.Errorf("%s: POST /calc-rules:preview names %s, which it cannot open: %s", r.name, name, clip(raw, name, id))
+		for path, body := range map[string]map[string]any{"/calc-rules:preview": guardPreview, "/system-calc-rules:preview": guardSysPreview} {
+			raw := c.do(tok, http.MethodPost, path, body, http.StatusOK)
+			for name, id := range hidden {
+				if strings.Contains(string(raw), name) || strings.Contains(string(raw), id) {
+					t.Errorf("%s: POST %s names %s, which it cannot open: %s", r.name, path, name, clip(raw, name, id))
+				}
 			}
 		}
 	}
@@ -230,8 +247,14 @@ func fillPath(route string, params []string, fill map[string]string) (string, bo
 		case "component":
 			v = fill["/components/"]
 		case "namespace":
-			if strings.HasPrefix(route, "/calc-rules/") {
+			if strings.HasPrefix(route, "/calc-rules/") || strings.HasPrefix(route, "/system-calc-rules/") {
 				v = "local"
+			}
+		case "binding":
+			if strings.HasPrefix(route, "/calc-rules/") {
+				v = "component:vis-comp"
+			} else if strings.HasPrefix(route, "/system-calc-rules/") {
+				v = "system:vis-sys"
 			}
 		}
 		if v == "" {

@@ -194,7 +194,7 @@ func (p *PG) WriterRulingViolations(ctx context.Context) ([]RulingViolation, err
 	// A rule's fire or clear event, and a command type's target, a writer
 	// other than the rule's or the command's own now holds.
 	decls, err := p.pool.Query(ctx, `
-		select 'event rule ' || r.name, t.name, 'event-rule' from event_rule r join event_type t on t.id in (r.fire_event_type_id, r.clear_event_type_id)
+		select 'event rule ' || r.name, t.name, 'event-rule' from component_event_rule r join event_type t on t.id in (r.fire_event_type_id, r.clear_event_type_id)
 		union all select 'command type ' || c.name, t.name, 'command' from command_type c join property_type t on t.id = c.target_property_type_id
 		union all select 'command type ' || c.name, t.name, 'command' from command_type c join metric_type t on t.id = c.target_metric_type_id`)
 	if err != nil {
@@ -279,7 +279,7 @@ func (p *PG) HealRetiredSeries(ctx context.Context) (int, error) {
 	rows, err := p.pool.Query(ctx, `
 		select r.id::text, r.name, rs.sample->>'component_id', rs.sample->>'instance'
 		from retired_sample rs
-		join event_rule r on r.enabled and r.sample_lane = rs.lane
+		join component_event_rule r on r.enabled and r.sample_lane = rs.lane
 		left join metric_type mt on rs.lane = 'metric' and mt.id::text = rs.sample->>'metric_type_id'
 		left join property_type pt on rs.lane = 'property' and pt.id::text = rs.sample->>'property_type_id'
 		where rs.healed_at is null and rs.id <= $1 and rs.sample->>'component_id' is not null and r.sample_key = coalesce(mt.name, pt.name)

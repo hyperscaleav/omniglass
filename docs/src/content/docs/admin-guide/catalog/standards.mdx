@@ -74,7 +74,8 @@ In the console, the **New standard** drawer offers **From scratch** (the form ab
 template**: pick one of the standard templates, read the slots and choices it would write, give the
 standard a name if you want one of your own, and **Create standard** lands on your new standard's panel
 with a note naming the template ([starting from a template](/user-guide/fleet-setup/templates/)). Creating one from a template (with
-`standard:create`, `POST /standards:createFromTemplate`) writes one
+`standard:create`, `POST /standards:createFromTemplate`; a template that ships system event rules also
+takes `rule:create` and the standard binding's permissions, since it writes and binds them) writes one
 standard, **not official and not read-only**, carrying the template's slots, choices, property and
 metric contract lines and map, in one write:
 
@@ -194,7 +195,7 @@ From the CLI: `omniglass standard slot list meeting-room`,
 
 ### What a slot expects: its declarations
 
-A slot can also declare what it **should be**, so a [standard rule](#standard-rules) can evaluate what its
+A slot can also declare what it **should be**, so a [system event rule](#system-event-rules) can evaluate what its
 members report against it. The set is small and fixed:
 
 - **`expected_input`**, on the slot: the input a display or projector slot is expected to show, for
@@ -216,19 +217,29 @@ A rule reads them as `slot.projection.expected_input` and `slot.projection.route
 and setting a route need `system:update`; setting a route, like staffing, also needs `component:update`
 over the member.
 
-## Standard rules
+## System event rules
 
 Some problems are true of no single box. The control processor routes `hdmi1` to the projection slot
 while the projector sits on `hdmi3`; the projector is on, on the input the room expects, and shows no
-picture. Neither device is broken on its own, so neither carries the alarm: a **standard rule** evaluates
-the room's slots together, and its alarm is **the system's**, naming the slots and the members it evaluated
+picture. Neither device is broken on its own, so neither carries the alarm: a **system event rule**
+evaluates the room's slots together, writes its events on **the system**, and, with a severity, opens
+the system's alarm, naming the slots and the members it evaluated
 ([health](/concepts/health-and-alarms/health/#a-systems-own-alarm),
 [ADR-3200](/developer/architecture/decisions/adr-3200/)). A component alarm stays what it is: one box's
 truth, a worn lamp or a due filter.
 
+**A rule is a catalog entry, bound where it applies.** A system event rule lives in its own catalog
+(`/system-event-rules`, in the `local` namespace for yours), written once, and applies where it is
+**bound**: to a **standard** (every system built to it) or to one **system**. One rule bound to three
+standards evaluates on all their rooms without a copy. A system reached both through its standard and
+through a binding of its own evaluates the rule once and opens one alarm. Every rule kind binds this
+way ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
+
 A rule is shaped like an event rule: a **fire criteria**, an optional **clear criteria** (absent, it
-clears on the negation of fire), fire and clear **sustains**, a **severity level** and a **message**. Its
-expressions read the standard's slots by name, each key by its exact name in brackets:
+clears on the negation of fire), fire and clear **sustains**, a **fire event type** (required;
+`rule-fired` is the generic one), an optional **clear event type** (`rule-cleared`), an optional
+**severity level** and a **message**. Its expressions read a standard's slots by name, each key by its
+exact name in brackets:
 
 ```text
 # no picture on the expected input
@@ -247,17 +258,52 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   `slot.<name>["<key>"][<instance>]` reads one instance of it (a processor's output, a switch's port).
   `slot.<name>.expected_input`, `.route_instance` and `.member` are the
   [declarations](#what-a-slot-expects-its-declarations) and the member's name.
-- A rule is **compiled at save** against the standard: a slot it does not declare, or a key the catalog
-  does not hold (`signal_state` for `signal-state` included), is refused naming the field, line and
-  column. A rule that reads no slot is refused too.
+- `var["<name>"]` reads a number [variable](/admin-guide/values/variables/) resolved for the system
+  (platform, its location, the system): `slot.projection["light-source-hours"] > var["lamp-hours"]` lets
+  one room retire its lamps earlier. A name that resolves to no number where the rule evaluates is
+  refused at save with its line and column (a number only for now,
+  [#3294](https://github.com/hyperscaleav/omniglass/issues/3294)), and a write of the variable, or a move
+  of the system, marks the systems it changes due at once
+  ([reading a variable](/concepts/rules/expressions/#reading-a-variable)).
+- A rule is **compiled at save** against the slots it names and the catalog: a key the catalog does not
+  hold (`signal_state` for `signal-state` included) is refused naming the field, line and column. A
+  rule that reads no slot is refused too. The rule records the **slots** it reads.
+- **A binding must fit.** Binding a rule to a standard that does not declare every slot it reads (for a
+  system, the system's own standard) is refused with a 422 naming the slot. An edit to a bound rule is
+  held to its bindings the same way, and refused naming the binding.
+- **An edit evaluates again in place**, as an event rule's does on components. Editing a rule's
+  criteria, severity or sustains, or a binding's override of them, keeps an alarm whose condition still
+  holds open (the same alarm, its acknowledgement kept, no second fire event) and clears one whose
+  condition no longer holds as resolved on the next evaluation. A severity turned off resolves the open
+  alarms and keeps the firings; one turned on first evaluates each firing under the edit (one whose
+  condition no longer holds clears, with no alarm) and opens an alarm for each left; a change from one
+  level to another leaves an open alarm at the level it was raised at. An edit that changes the slots
+  the criteria read ends what the rule held (reason rule), since its firings were about other members.
+  Disabling a rule, or a binding's override disabling it, ends what it held.
+- **What it writes.** When a rule fires on a system it writes its fire event owned by the system (read
+  on the system's events, `GET /systems/{name}/events`), and when it clears its clear event; with a
+  severity it also opens the system's alarm while it is fired, the events naming the alarm. A rule with
+  no severity writes its events alone.
 - A rule that reads an **empty slot**, a slot on the **choice not taken**, a declaration left unset, a
   key the member has not reported, or an instance it indexes that the member does not report (the output
   a route names) **does not apply**: it neither fires nor clears. An instance is named by a constant or
-  by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks reads
-  why (`compile_error`), evaluates nothing, and can still be disabled or deleted.
+  by a slot's route, `[slot.projection.route_instance]`. A rule a later slot withdrawal breaks on a
+  standard reads why there (`criteria_error` on the standard's rules, with the criteria, line and column), evaluates nothing there, and can
+  still be disabled or deleted.
 - **Clear means resolved.** A rule that gates on what the room's schedule moves (power, occupancy) carries
   its own clear on the fault's reading, so the alarm holds when the room empties or the projector powers
   off, and is still open at the next meeting if the picture is still missing.
+
+**Overrides.** A binding may override the rule where it binds: whether it is **enabled**, its
+**severity**, its **criteria** and its **sustains**. The most specific binding wins, field by field: a
+system's own binding over its standard's, its standard's over the rule. A system's override changes
+that system alone; the standard's other rooms are untouched. An overriding criteria is held to the
+standard as the rule is. A binding change evaluates again in place, as an edit does: what still holds
+on a system is kept, and every system the binding reaches is evaluated again; only a binding that
+disables the rule on a system, one deleted where no other level reaches, or one that leaves the
+criteria in force there reading other slots (a firing is about the members it read, so it ends as
+the rule's) ends what the rule held there (its firing, with its clear event, and its alarm). The rule's own **enabled** stays its global switch. An **official** rule, one the
+platform ships, is never edited, only overridden on its bindings.
 
 **One root, not two alarms.** A rule may declare the rules it **explains** (`explains`): a routing
 mismatch explains the no-picture it causes. When both fire on a slot and member they share, the
@@ -268,35 +314,115 @@ parent's outage gives its dependents
 Fix the route and the picture still missing, and the no-picture alarm becomes a root of its own,
 announced as raised. Correlation is by declaration only, never inferred from timing.
 
-**The rules that ship.** A standard created from a shipped template arrives with them, as your own
-rows: **no picture on the expected input** (`no-picture-<slot>`) on every display and projector slot
-that shows the room's content (`projection`, `main-display`, `class-display`, `front-display`,
-`confidence-display`), and **routing mismatch** (`routing-<slot>`) on each of those when the standard
-has a `control-system` slot, declared to explain the no-picture on the same slot. Each such slot
-expects `hdmi1`; a room cabled otherwise overrides it. Both hold fire for 15 seconds and clear at once;
-a confidence monitor's rules raise at `average`, the rest at `high`.
+**The rules that ship.** A standard created from a shipped template arrives with them bound to it, as
+your own catalog rules: **no picture on the expected input** (`no-picture-<slot>`) on every display and
+projector slot that shows the room's content (`projection`, `main-display`, `class-display`,
+`front-display`, `confidence-display`), and **routing mismatch** (`routing-<slot>`) on each of those when
+the standard has a `control-system` slot, declared to explain the no-picture on the same slot. Each such
+slot expects `hdmi1`; a room cabled otherwise overrides it. Both hold fire for 15 seconds and clear at
+once, writing `rule-fired` and `rule-cleared`; a confidence monitor's rules raise at `average`, the rest
+at `high`. Two templates that ship the same rule share one catalog rule bound to both, so every room
+with a `projection` slot carries one `no-picture-projection`; a template whose rule of that name differs
+in any field gets its own, named for the standard that first wrote it (`<standard>-<rule>`).
 
-**Preview before you save.** `omniglass standard rule preview <standard> --system <room>` (or the
-standard's Rules panel) evaluates the saved rules, or a draft, against one conforming system as it reads
-now, writing nothing: what each slot's member reports and whether the rule would fire, clear or hold. A
-member you may not read is not named, nothing it reports is shown, and a binding holding one is not
+A template writes each rule in the shape the API takes, so a rule reads the same in a template, a
+`POST /system-event-rules` body and `omniglass system-event-rule get`: criteria are `{expr}` objects and
+sustains are durations. A shipped rule, its criteria abridged:
+
+```yaml
+rules:
+  - name: no-picture-projection
+    label: No picture on the Projector
+    fire_criteria: { expr: 'slot.projection["power-state"] == "on" && slot.projection["signal-state"] == "absent"' }
+    clear_criteria: { expr: 'slot.projection["signal-state"] == "present"' }
+    fire_sustain: 15s
+    severity: high
+```
+
+**Preview before you bind.** `omniglass system-event-rule preview --name <rule> --system <room>` (or the
+standard's Rules panel, or the rule's blade on the **Event rules** page) evaluates the rule as the
+systems read now, writing nothing: at the system or standard given, else on the systems its bindings
+reach, each as the bindings reaching it make the rule (its own fields when none does), or with draft
+criteria in their place: what each slot's member reports and whether the rule would fire, clear or
+hold. The answer is one row per system, as every rule kind's preview answers; whether a binding
+reaches them is said once under the totals when every row agrees, and otherwise only on the rows a
+binding does not reach. A
+member you may not read is not named, nothing it reports is shown, and a fill holding one is not
 evaluated for you, so a draft cannot read it back.
 
-**The Rules panel.** A standard's blade lists its rules under **Rules**, each with its label, its
-severity, whether it is **enabled**, the keys it reads slot by slot and its fire criteria; a rule that
-no longer compiles carries a warning saying why. Choose a conforming system in its **Preview** picker
-(only systems built to this standard are offered) and each rule shows each binding's outcome first,
-**would fire**, **would clear**, **would hold**, or **not applicable** with the reason, then the member
-in each slot it reads and the values read (an instanced key one value per instance). The panel previews saved rules;
-a draft is previewed from the CLI. With `standard:update`, on a standard of your own, the blade's edit
-mode adds the authoring: **Add a rule** (name it, then its criteria, sustains, severity and message),
-an **Edit** pencil on each rule, **Enable** or **Disable**, and **Delete**, each written at once. An
-official standard's rules are read-only.
+**The Rules panel.** A standard's blade lists the rules bound to it under **Rules**, the **Event
+rules** and the **Calc rules**, each as the standard's binding makes it, with its label, its severity
+(or **informational**: events only, no alarm), **disabled** when it is, how many fields are overridden here, the keys it reads
+slot by slot and its fire criteria (when every rule is bound here, one line under the list says so); a rule that does not compile against this standard carries a
+warning saying why. Opening a rule shows each field as it applies here, those set here marked
+**overridden here** (one from the rule itself carries no mark), and the rule's bindings; with `rule:read`, `standard:update` and an all-scope
+`system:update` (a standard binding reaches every system built to it), **Override**, **Inherit**,
+**Disable here** and **Unbind here** write the standard's binding, and **Bind a rule** binds a catalog
+rule to the standard, each offered where the server says you may. A system's **Overview** lists the
+same rules as they apply to that system, and overrides them on the system alone with `system:update`
+over it, the same
+editor the [event rules page](/admin-guide/automation/rules/#bindings-and-overrides-in-the-console)
+walks. Choose a conforming system in its **Preview** picker (only
+systems built to this standard are offered) and each rule shows each fill's outcome first, **would
+fire**, **would clear**, **would hold**, or **not applicable** with the reason, then the member in each
+slot it reads and the values read (an instanced key one value per instance). With `standard:update` and
+`rule:update`, on a standard of your own, the blade's edit mode adds the authoring: **Add a rule** (name
+it, then its criteria, sustains, severity, or **Events only** for a rule that opens no alarm, and message;
+it is written into the catalog with the generic event pair and bound here in one write, so a standard
+that does not declare a slot it reads refuses it and nothing is left behind), an **Edit** pencil on each
+rule (it edits the catalog rule as the catalog holds it, before any binding's override, and sends only
+the fields you changed, so every standard it is bound to reads the change). An official standard's
+rules are read-only in the catalog.
 
-From the CLI: `omniglass standard rule list <standard>`, `omniglass standard rule create <standard> --name
-<rule> --fire-criteria <expr> --clear-criteria <expr> --severity <level>`, `omniglass standard rule update`
-and `omniglass standard rule delete`. Authoring a standard's rules needs `standard:update`, as editing
-its slots does.
+The catalog is listed on **Catalog > Event rules**, the one page for both tiers (as **Calc rules** lists
+both calc tiers): a system event rule's row shows the slots it reads, with **system** beneath them,
+where a component rule shows its key, with its severity (or **informational**: events only, no alarm), its live state
+and its origin; **System** above the list (or `tier:system`) shows only them. A rule's blade states its criteria and sustains, its
+**version**, any warnings its criteria compile with, the events it writes, the rules it explains, its
+bindings (the same **Bindings** panel every rule kind's blade carries, where you bind it to a standard
+or a system and override it there), and the live lists a component rule's blade has: **Firing**,
+**Open alarms** and **Waiting out a sustain**, each row a system with the members it evaluated, slot
+by slot, each linked (a member you may not read is counted, not named). Then the same **Preview** every
+rule kind has, at a standard or system you pick, else where it is bound. Its footer is every rule
+kind's: **Edit**, **Delete** on the left, **Disable** / **Enable** under **More actions**. **New rule**
+asks which tier first (**On systems**) and writes a rule bound nowhere; bind it from its blade. The
+form, on create and edit alike, takes the **Fire event type** and **Clear event type** from the event
+type catalog (`rule-fired` and `rule-cleared` until you pick others), and the rules it **Explains**;
+a changed **Name** on edit renames the rule, the other changes saved first and the rename last. A
+system's alarm, in the queue, its drawer and the system's **Why** strip, links to its rule there.
+
+From the CLI:
+
+```bash
+omniglass system-event-rule create --name display-dark --fire-criteria '{"expr":"<expr>"}' --clear-criteria '{"expr":"<expr>"}' \
+  --severity high --fire-event-type rule-fired --clear-event-type rule-cleared --standard meeting-room
+omniglass system-event-rule binding create display-dark --standard huddle-room
+omniglass system-event-rule binding create display-dark --system hq-mr86-1 --severity warning
+omniglass system-event-rule binding update display-dark system:hq-mr86-1 --fire-sustain 1m
+omniglass standard system-event-rule list meeting-room
+omniglass system system-event-rule list hq-mr86-1
+omniglass system-event-rule state list display-dark
+omniglass system-event-rule rename display-dark --name display-dark-main
+```
+
+`state list` lists what a rule holds now, as it does for every rule kind: its firings, its open alarms and
+its streaks waiting out a sustain, each on a system with the fill's members by slot (a member you may
+not read is listed by its slot alone). `rename` moves only the rule's address: its bindings, firings,
+alarms and streaks hold its uuid and stay, and another rule's `explains` follows the new name. A rule
+reads back with its `version`, which bumps on every edit that changes it (a rename is not one), and the
+`criteria_warnings` its criteria compile with (`==` against a decimal, say).
+
+Each standard's and each system's rules read with every field marked inherited (`rule`) or overridden by
+the binding at `standard` or `system`. Writing a catalog rule needs `rule:create`, `rule:update` or
+`rule:delete` with an all-scope grant, as an event rule does, and writing its criteria also needs
+`component:read` with an all-scope grant, since they evaluate every member of every system it is bound
+to, now and later. Binding to a standard needs `rule:read`,
+`standard:update` on any grant, and `system:update` on an all-scope grant, since it reaches every system
+built to the standard wherever it sits;
+binding to a system needs `rule:read` and `system:update` over that system, and an overriding criteria
+there also needs `component:read` over every member filling a slot it reads, since it evaluates them (on
+a standard binding, with an all-scope grant, as the rule's own criteria do).
+Every binding write is audited.
 
 ## Staff a system against its standard
 
@@ -378,8 +504,6 @@ the cause, clear it, read the history) is on
 
 ## Limits today
 
-- **Standard rules are a design of their own.** A standard's rules live in their own table, routes and
-  CLI, apart from event rules, and are evaluated by a sweep of their own. They become event rules
-  attached to a standard, one rule model at every level from component type to system, in
-  [#3224](https://github.com/hyperscaleav/omniglass/issues/3224), and one evaluation pipeline for every
-  rule kind in [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).
+- **System event rules are evaluated by a sweep of their own.** They follow the component tier's rule
+  model (a catalog, bindings, overrides), but run apart from it; one evaluation pipeline for every rule
+  kind is [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).

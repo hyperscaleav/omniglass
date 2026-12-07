@@ -174,10 +174,13 @@ func TestAQualifiedSampleIsHeldToItsOwnRowsWriter(t *testing.T) {
 	if err := gw.UpsertMetricType(ctx, storage.MetricType{Name: "calc-out", DataType: "float", Official: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "calc", OwnerKind: rules.OwnerComponent,
+	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "calc", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "calc-in"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "calc-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
+	}
+	if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, "calc"); err != nil {
+		t.Fatalf("bind the calc rule: %v", err)
 	}
 	w := storage.PushWriter()
 	if err := gw.InsertMetricSamples(ctx, w, []storage.MetricSampleWrite{
@@ -219,10 +222,13 @@ func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 	if err := gw.UpsertMetricType(ctx, storage.MetricType{Name: "calc-in", DataType: "float", Official: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "calc", OwnerKind: rules.OwnerComponent,
+	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "calc", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "calc-in"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "calc-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
+	}
+	if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, "calc"); err != nil {
+		t.Fatalf("bind the calc rule: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
@@ -231,7 +237,7 @@ func TestALandedQualifiedSampleMarksNoCalcRule(t *testing.T) {
 	t.Cleanup(func() { _ = conn.Close(ctx) })
 	pending := func() int {
 		var n int
-		if err := conn.QueryRow(ctx, `select count(*) from calc_pending`).Scan(&n); err != nil {
+		if err := conn.QueryRow(ctx, `select count(*) from component_calc_rule_pending`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}
 		return n
@@ -295,10 +301,13 @@ func TestAQualifiedSampleOfTheBareRowIsJudgedAndNeverFallsBackToOg(t *testing.T)
 	if err := gw.UpsertMetricType(ctx, storage.MetricType{Name: "calc-in", DataType: "float", Official: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: "calc", OwnerKind: rules.OwnerComponent,
+	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "calc", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "calc-in"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"},
 		OutputKey: "calc-out"}, all); err != nil {
 		t.Fatalf("calc rule: %v", err)
+	}
+	if err := gw.BindCalcRuleEverywhere(ctx, rules.OwnerComponent, "calc"); err != nil {
+		t.Fatalf("bind the calc rule: %v", err)
 	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
@@ -317,10 +326,10 @@ func TestAQualifiedSampleOfTheBareRowIsJudgedAndNeverFallsBackToOg(t *testing.T)
 	if _, err := gw.LandBatch(ctx, storage.IngestBatch{BatchID: "local", Writer: storage.PushWriter(), Metrics: []storage.MetricSampleWrite{sample}}); err != nil {
 		t.Fatalf("land local/calc-in: %v", err)
 	}
-	if n := count(`select count(*) from calc_pending`); n != 1 {
+	if n := count(`select count(*) from component_calc_rule_pending`); n != 1 {
 		t.Errorf("local/calc-in, the row calc-in reaches, marked %d calc rules pending, want 1", n)
 	}
-	if err := gw.DeleteCalcRule(ctx, "", "calc", all); err != nil {
+	if err := gw.DeleteCalcRule(ctx, "", rules.OwnerComponent, "calc", all); err != nil {
 		t.Fatalf("delete calc rule: %v", err)
 	}
 	if err := gw.DeleteMetricType(ctx, "", "calc-in"); err != nil {

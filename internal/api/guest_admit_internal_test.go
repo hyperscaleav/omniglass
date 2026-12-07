@@ -23,6 +23,8 @@ func TestGuestAdmitsReadsOnly(t *testing.T) {
 		{"its own user", http.MethodGet, "/auth/me", "", true},
 		{"views run", http.MethodPost, "/views:run", "view:read", true},
 		{"a preview", http.MethodPost, "/calc-rules:preview", "rule:read", true},
+		{"a system preview", http.MethodPost, "/system-calc-rules:preview", "rule:read", true},
+		{"a calc binding", http.MethodPost, "/calc-rules/{namespace}/{name}/bindings", "component:update", false},
 		{"a create", http.MethodPost, "/locations", "location:create", false},
 		{"an acknowledge", http.MethodPost, "/alarms/{id}:acknowledge", "alarm:acknowledge", false},
 		{"a subscribe", http.MethodPost, "/auth/me/action-rules", "notification:subscribe", false},

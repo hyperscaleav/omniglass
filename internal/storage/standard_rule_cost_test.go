@@ -40,7 +40,7 @@ func TestABatchCarryingARuleReadKeyCostsOneRead(t *testing.T) {
 	// No rule reads signal-state yet: the baseline, after a first landing.
 	land("signal-state", "present")
 	without := land("signal-state", "absent")
-	if _, err := f.gw.CreateStandardRule(f.ctx, "", "classroom-std", storage.StandardRuleSpec{Name: "no-picture",
+	if _, err := createBoundRule(f.ctx, f.gw, "classroom-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture",
 		FireCriteria: sp(noPictureFire), ClearCriteria: sp(noPictureClear), Severity: sp("high")}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestABatchCarryingARuleReadKeyCostsOneRead(t *testing.T) {
 		t.Fatalf("a batch carrying a rule-read key costs %d statements, want %d (one dispatch read)", len(with), len(without)+1)
 	}
 	for _, s := range with {
-		for _, table := range []string{"standard_rule_due", "standard_rule_state", "insert into alarm"} {
+		for _, table := range []string{"system_event_rule_due", "system_event_rule_state", "insert into alarm"} {
 			if strings.Contains(s, "insert into "+table) || (table == "insert into alarm" && strings.Contains(s, table)) {
 				t.Fatalf("the batch wrote %s on the hot path: %.120s", table, s)
 			}
@@ -74,7 +74,7 @@ func BenchmarkStandardRuleDecide(b *testing.B) {
 	bind := noPictureBinding()
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, _, err := j.Decide(bind); err != nil {
+		if _, _, err := j.Decide(bind, nil); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -189,7 +189,7 @@ func newRuleBench(tb testing.TB, systems int) *ruleBench {
 		tb.Fatal(err)
 	}
 	fire, clear, sev := noPictureFire, noPictureClear, "high"
-	if _, err := gw.CreateStandardRule(ctx, "", "bench-std", storage.StandardRuleSpec{Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev}); err != nil {
+	if _, err := createBoundRule(ctx, gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev}); err != nil {
 		tb.Fatal(err)
 	}
 	if err := gw.SweepStandardRules(ctx, time.Now()); err != nil {

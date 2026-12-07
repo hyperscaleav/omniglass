@@ -17,7 +17,8 @@ type validateExpressionInput struct {
 		Site      string          `json:"site" enum:"action,calc,criteria" doc:"Where the expression is written: action, an action rule's when; calc, a calc rule's reduce; criteria, an event rule's fire_criteria or clear_criteria"`
 		Source    string          `json:"source" doc:"The expression"`
 		Key       string          `json:"key,omitempty" required:"false" doc:"The sample key that types the expression (required at both sites). For criteria, the key the rule reads: its lane and data type type the value (a metric is a number; a property is text, or a bool for a bool property). For calc, the rule's output key: its type is the result the reduce must yield"`
-		OwnerKind string          `json:"owner_kind,omitempty" required:"false" enum:"component,system" doc:"For calc, what the rule derives on: each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component"`
+		Tier      string          `json:"tier,omitempty" required:"false" enum:"component,system" doc:"For calc, the rule's tier, named as the routes name it (/calc-rules for component, /system-calc-rules for system): each input binds by its alias as the list of its current values (one per instance on a component, every member's on a system); a system also binds members, one record per slot-bound member with value.<alias> and has.<alias> per input; defaults to component"`
+		OwnerKind string          `json:"owner_kind,omitempty" required:"false" enum:"component,system" doc:"Deprecated: the older name of tier, read when tier is absent; a body giving both, differently, is a 422"`
 		Inputs    []calcInputBody `json:"inputs,omitempty" required:"false" doc:"For calc (required there), the rule's inputs: each bound by its alias, typed by its key (by name or uuid)"`
 	}
 }
@@ -83,7 +84,7 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		Method:      http.MethodPost,
 		Path:        "/expressions:validate",
 		Summary:     "Validate an expression",
-		Description: "Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and owner_kind, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.",
+		Description: "Compiles an expression against a registered site's environment and answers whether it compiles, with positioned diagnostics, and the site's bindings, admitted builtins and run budget, all generated from the site's declaration. For criteria a sample key is required, and types the value (a metric is a number; a property is text, or a bool for a bool property). For calc the key is the rule's output key, typing the result, and the rule's inputs (and its tier, component by default) give the bindings, each input's alias bound to the list of its key's type (a system also binds members, one record per member); an input that is unknown, or an alias that is not an identifier, is reserved or repeats, is a 422; a name the expression uses that no alias binds is a diagnostic carrying that name (unbound); the answer's value_type so reveals a key's lane and data type to a rule:read holder, as the rule list already does. Compiles without the engine's program cache and stores and runs nothing. An unknown site, a missing or unknown key is a 422. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *validateExpressionInput) (*validateExpressionOutput, error) {
 		site, ok := rules.LookupSite(in.Body.Site)
 		if !ok {
@@ -110,7 +111,14 @@ func registerExpressionRoutes(api huma.API, a *authenticator, gw storage.Gateway
 		env := v.Env
 		if site.Bindings != "" {
 			var err error
-			if env, err = calcValidateEnv(ctx, gw, in.Body.OwnerKind, in.Body.Inputs, valueType); err != nil {
+			tier := in.Body.Tier
+			switch {
+			case tier == "":
+				tier = in.Body.OwnerKind
+			case in.Body.OwnerKind != "" && in.Body.OwnerKind != tier:
+				return nil, huma.Error422UnprocessableEntity("tier and owner_kind name different tiers; give tier alone")
+			}
+			if env, err = calcValidateEnv(ctx, gw, tier, in.Body.Inputs, valueType); err != nil {
 				return nil, err
 			}
 		}

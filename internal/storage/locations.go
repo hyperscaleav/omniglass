@@ -1316,7 +1316,18 @@ func resolveLocationTypeID(ctx context.Context, q querier, ref *string) (*string
 // MoveComponent); this is the one deliberate asymmetry the ADR documents rather
 // than closes, because adding clear-to-root to locations is a product capability
 // nobody has asked for, not a security fix.
+//
+// A reparent changes what every component and system placed in the subtree
+// resolves its variables to, so it evaluates them again as a variable write
+// does (ownersMoved, #3255), retried whole on a deadlock abort.
 func (p *PG) MoveLocation(ctx context.Context, actorID, name string, move LocationMove, read, action scope.Set) (*Location, error) {
+	return retryDeadlock(ctx, func() (*Location, error) {
+		return p.moveLocationOnce(ctx, actorID, name, move, read, action)
+	})
+}
+
+// moveLocationOnce is one attempt at MoveLocation's transaction.
+func (p *PG) moveLocationOnce(ctx context.Context, actorID, name string, move LocationMove, read, action scope.Set) (*Location, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin move location: %w", err)
@@ -1414,6 +1425,21 @@ func (p *PG) MoveLocation(ctx context.Context, actorID, name string, move Locati
 	// secrets along, so each outpost collecting one of them hears.
 	if !sameOptional(before.ParentID, after.ParentID) {
 		if err := announceOutpostsOf(ctx, tx, subtreeLocationOutpostsSQL, after.ID); err != nil {
+			return nil, err
+		}
+	}
+	if !sameOptional(before.ParentID, after.ParentID) {
+		const placed = `with recursive sub(id) as (select $1::uuid union all select l.id from location l join sub on l.parent_id = sub.id)
+			cycle id set cyc using path `
+		comps, err := queryIDs(ctx, tx, placed+`select c.id::text from component c where c.location_id in (select id from sub)`, after.ID)
+		if err != nil {
+			return nil, err
+		}
+		systems, err := queryIDs(ctx, tx, placed+`select s.id::text from system s where s.location_id in (select id from sub)`, after.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.ownersMoved(ctx, tx, comps, systems); err != nil {
 			return nil, err
 		}
 	}
@@ -1578,7 +1604,12 @@ func (p *PG) ResetLocationName(ctx context.Context, actorID, name string, read, 
 // locations (the "occupied" rule, for the structural children this slice knows
 // about; placed systems and components join the check when they land).
 func (p *PG) DeleteLocation(ctx context.Context, actorID, name string, read, action scope.Set) error {
-	return scopedDelete(ctx, p, locationConfig, actorID, name, read, action)
+	// Its variables go with it, re-evaluating what they reached, which can
+	// cross a batch's locks: retried whole on a deadlock abort.
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, scopedDelete(ctx, p, locationConfig, actorID, name, read, action)
+	})
+	return err
 }
 
 // resolveForAction enforces the read-then-action scope split for a location

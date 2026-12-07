@@ -28,6 +28,7 @@ func TestRuleEvaluator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "reach-lost")
 	prop := func(component, instance, value string) {
 		t.Helper()
 		if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: component,
@@ -92,17 +93,17 @@ func TestRuleEvaluator(t *testing.T) {
 	}
 	prop("bar-1", "tcp", "up")
 
-	// A selector confines a rule: a metric rule on one named component, with
+	// A binding confines a rule: a metric rule bound to one component, with
 	// an explicit clear criterion.
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "other-c"}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	clear := criteria("lt", 28)
 	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "too-hot", SampleKey: "room-temperature",
-		Fire: criteria("gt", 30), Clear: &clear, Severity: "warning", Message: "Running hot",
-		Selector: storage.EventRuleSelector{Components: []string{"bar-1"}}}, all); err != nil {
+		Fire: criteria("gt", 30), Clear: &clear, Severity: "warning", Message: "Running hot"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, gw, "too-hot", "bar-1")
 	metric := func(component string, v float64) {
 		t.Helper()
 		if err := insertMetrics(ctx, gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: component,
@@ -127,14 +128,17 @@ func TestRuleEvaluator(t *testing.T) {
 		t.Fatalf("27 left %d alarms, want cleared", n)
 	}
 
-	// A component-type selector watches components of that type (a subtype
-	// counts); others are left alone.
+	// A product binding watches the product's components; others are left
+	// alone.
 	disp := storagetest.MintProduct(t, ctx, gw, "display")
 	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: "wall-1", ProductName: &disp.Name}, all, all, all, all, all); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "display-hot", SampleKey: "room-temperature",
-		Fire: criteria("gt", 40), Severity: "info", Selector: storage.EventRuleSelector{ComponentTypes: []string{"display"}}}, all); err != nil {
+		Fire: criteria("gt", 40), Severity: "info"}, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.ExportBindRule(ctx, gw, "display-hot", storage.EventRuleBindingSpec{Product: disp.Name}); err != nil {
 		t.Fatal(err)
 	}
 	metric("other-c", 45)
@@ -159,6 +163,7 @@ func TestRuleEvaluatorJudgesOnlyTheNewestSample(t *testing.T) {
 		Fire: criteria("eq", "down"), Severity: "high"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "reach-lost")
 	now := time.Now()
 	w := func(v string, at time.Time) storage.PropertySampleWrite {
 		return storage.PropertySampleWrite{OwnerKind: "component", OwnerID: "bar-1", Key: "endpoint-reachable", Instance: "tcp", Value: v, TS: at}
@@ -182,7 +187,7 @@ func TestRuleEvaluatorJudgesOnlyTheNewestSample(t *testing.T) {
 
 // A rule's alarms are its own: they never collide with a hand-raised alarm
 // whose message matches the rule's name, and a rule disabled, deleted or
-// narrowed clears the open alarms it no longer watches.
+// unbound clears the open alarms it no longer watches.
 func TestRuleAlarmsBelongToTheirRule(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -195,6 +200,7 @@ func TestRuleAlarmsBelongToTheirRule(t *testing.T) {
 		Fire: criteria("gt", 30), Severity: "warning"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, gw, "hot", "bar-1", "other-c")
 	hand, err := gw.RaiseAlarm(ctx, "", "bar-1", storage.AlarmSpec{Severity: "info", Message: "hot"})
 	if err != nil {
 		t.Fatal(err)
@@ -217,15 +223,14 @@ func TestRuleAlarmsBelongToTheirRule(t *testing.T) {
 		t.Fatalf("after the rule's clear bar-1 holds %+v, want only the hand-raised alarm", got)
 	}
 
-	// Narrowing the selector clears the alarm on a component it no longer
-	// watches; disabling clears the rest.
+	// Unbinding a component clears the alarm on it; disabling clears the
+	// rest.
 	metric("bar-1", 35)
-	narrow := storage.EventRuleSelector{Components: []string{"bar-1"}}
-	if _, err := gw.UpdateEventRule(ctx, "", "hot", storage.EventRulePatch{Selector: &narrow}, all); err != nil {
+	if err := gw.DeleteEventRuleBinding(ctx, "", "hot", "component:other-c", all, all); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := gw.ListAlarms(ctx, "other-c", storage.AlarmFilter{}); len(got) != 0 {
-		t.Fatalf("narrowing the selector left %d alarms on other-c", len(got))
+		t.Fatalf("unbinding other-c left %d alarms on it", len(got))
 	}
 	off := false
 	if _, err := gw.UpdateEventRule(ctx, "", "hot", storage.EventRulePatch{Enabled: &off}, all); err != nil {
@@ -260,10 +265,12 @@ func TestEventRuleState(t *testing.T) {
 		Fire: criteria("eq", "down"), Severity: "high"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "reach-lost")
 	if _, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "slow-hot", SampleKey: "room-temperature",
 		Fire: criteria("gt", 30), FireSustain: time.Minute, Severity: "info"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "slow-hot")
 	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-1",
 		Key: "endpoint-reachable", Instance: "tcp", Value: "down", TS: time.Now()}}); err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -18,6 +19,10 @@ type StandardOptions struct {
 	Name   string
 	Label  string
 	Parent string
+	// RuleCreate and SystemUpdate are the caller's scopes, which a template
+	// carrying rules needs on an all-scope grant
+	// (storage.StandardFromTemplate).
+	RuleCreate, SystemUpdate scope.Set
 }
 
 // ErrNotAStandard is a standard asked of a template that is not a standard template.
@@ -36,6 +41,9 @@ func StandardSpec(t *Template, opt StandardOptions) (storage.StandardFromTemplat
 		Name:     orDefault(opt.Name, t.Name),
 		Label:    orDefault(opt.Label, t.Label),
 		Parent:   orDefault(opt.Parent, s.Parent),
+
+		RuleCreate:   opt.RuleCreate,
+		SystemUpdate: opt.SystemUpdate,
 	}
 	for _, c := range s.Choices {
 		spec := storage.SlotChoiceSpec{Name: c.Name, Label: c.Label}
@@ -60,11 +68,23 @@ func StandardSpec(t *Template, opt StandardOptions) (storage.StandardFromTemplat
 		f.Metrics = append(f.Metrics, storage.StandardMetricSpec{MetricTypeName: l.Name, DefaultValue: l.Default, Required: l.Required})
 	}
 	for _, r := range s.Rules {
-		spec := storage.StandardRuleSpec{Name: r.Name, Label: ptr(r.Label), Description: ptr(r.Description),
-			FireCriteria: ptr(r.Fire), ClearCriteria: ptr(r.Clear), Severity: ptr(r.Severity), Explains: r.Explains}
-		if r.FireSustain > 0 {
-			d := time.Duration(r.FireSustain) * time.Second
-			spec.FireSustain = &d
+		spec := storage.SystemEventRuleSpec{Name: r.Name, Label: ptr(r.Label), Description: ptr(r.Description),
+			FireCriteria: ptr(r.FireCriteria.Expr), Severity: ptr(r.Severity), Explains: r.Explains,
+			FireEventType: ptr(orDefault(r.FireEventType, "rule-fired")), ClearEventType: ptr(orDefault(r.ClearEventType, "rule-cleared"))}
+		if r.ClearCriteria != nil {
+			spec.ClearCriteria = ptr(r.ClearCriteria.Expr)
+		}
+		for _, s := range []struct {
+			field, v string
+			to       **time.Duration
+		}{{"fire_sustain", r.FireSustain, &spec.FireSustain}, {"clear_sustain", r.ClearSustain, &spec.ClearSustain}} {
+			d, err := sustain(s.field, s.v)
+			if err != nil {
+				return storage.StandardFromTemplate{}, fmt.Errorf("template: %s rule %s: %w", t.Name, r.Name, err)
+			}
+			if d > 0 {
+				*s.to = &d
+			}
 		}
 		f.Rules = append(f.Rules, spec)
 	}
@@ -118,7 +138,10 @@ func CreateAllStandards(ctx context.Context, gw storage.Gateway, c *Catalog, act
 					continue
 				}
 			}
-			if _, err := CreateStandardFromTemplate(ctx, gw, c, actorID, t.Name, StandardOptions{}); err != nil {
+			// The seed and the lab write as the platform, so the rules a
+			// template carries are theirs to write.
+			all := scope.Set{All: true}
+			if _, err := CreateStandardFromTemplate(ctx, gw, c, actorID, t.Name, StandardOptions{RuleCreate: all, SystemUpdate: all}); err != nil {
 				return created, fmt.Errorf("template: create %s from its template: %w", t.Name, err)
 			}
 			created = append(created, t.Name)

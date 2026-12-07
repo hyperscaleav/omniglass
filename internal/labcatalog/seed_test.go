@@ -242,3 +242,39 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+// The lab binds the official rules only to its own products: an operator's
+// product reporting an official rule's key is bound by the operator, by hand,
+// never officially by the lab's seed (#3329). battery-low reads
+// battery-charge; an operator's UPS declaring it is left unbound, while the
+// lab's own products reporting it are bound.
+func TestTheLabBindsOfficialRulesOnlyToItsOwnProducts(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gw, conn := bootSeeded(t)
+	if _, err := gw.CreateProduct(ctx, "", storage.Product{Name: "my-ups", Label: "My UPS"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `insert into product_metric (product_id, metric_type_id)
+		select p.id, m.id from product p, metric_type m where p.name = 'my-ups' and m.name = 'battery-charge'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := labcatalog.Seed(ctx, gw, ""); err != nil {
+		t.Fatal(err)
+	}
+	bound := func(where string) int {
+		t.Helper()
+		var n int
+		if err := conn.QueryRow(ctx, `select count(*) from component_event_rule_binding b join product p on p.id = b.product_id
+			join component_event_rule r on r.id = b.rule_id where r.name = 'battery-low' and `+where).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := bound(`p.name = 'my-ups'`); n != 0 {
+		t.Errorf("the operator's product carries %d bindings of battery-low after the lab's seed, want none", n)
+	}
+	if n := bound(`p.namespace = 'local' and b.official`); n == 0 {
+		t.Error("no lab product carries an official binding of battery-low")
+	}
+}

@@ -1,7 +1,7 @@
 {
   "id": "derive-a-value-with-a-calc-rule",
   "title": "Derive a value with a calc rule",
-  "description": "Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview and save it, and find the derived value on a component, linked to its rule.",
+  "description": "Author a calc rule and the metric it writes in one drawer, write the expression that takes each component's slowest TCP connect time, preview it, save it, and bind it to a product, where it computes on each component.",
   "steps": [
     {
       "n": 1,
@@ -48,63 +48,69 @@
     {
       "n": 8,
       "kind": "type",
-      "caption": "The alias is a list of the endpoints' values. Fold it with max; the editor offers the alias as it is typed.",
+      "caption": "The alias is a list of the endpoints' values. Fold it with max, so the slowest wins; the editor checks that it yields a number.",
       "still": "step-08.png"
     },
     {
       "n": 9,
-      "kind": "press",
-      "caption": "Take the alias it offers.",
+      "kind": "click",
+      "caption": "Preview computes the draft on each component now, writing nothing.",
       "still": "step-09.png"
     },
     {
       "n": 10,
-      "kind": "type",
-      "caption": "Close it. The slowest endpoint wins, and the editor checks that it yields a number.",
+      "kind": "wait",
+      "caption": "A row per component, the value it would write there, in the same panel every rule kind's preview answers in.",
       "still": "step-10.png"
     },
     {
       "n": 11,
       "kind": "click",
-      "caption": "Preview computes the draft on each component now, writing nothing.",
+      "caption": "Save it. The rule computes on the products and components it is bound to.",
       "still": "step-11.png"
     },
     {
       "n": 12,
-      "kind": "wait",
-      "caption": "The value it would write on each component.",
+      "kind": "click",
+      "caption": "The saved rule computes nothing until a binding says where. Bind it; a product covers every component built from it.",
       "still": "step-12.png"
     },
     {
       "n": 13,
-      "kind": "click",
-      "caption": "Save it. The rule computes again whenever an input changes.",
+      "kind": "type",
+      "caption": "Find the product.",
       "still": "step-13.png"
     },
     {
       "n": 14,
-      "kind": "click",
-      "caption": "Its blade lists the value it last computed on each component. Open one.",
+      "kind": "press",
+      "caption": "The touch panel in the meeting rooms and classrooms. Each answers TCP.",
       "still": "step-14.png"
     },
     {
       "n": 15,
-      "kind": "click",
-      "caption": "It opens on Telemetry, every value the component holds. The derived one's menu says where it came from.",
+      "kind": "press",
+      "caption": "Choose it.",
       "still": "step-15.png"
     },
     {
       "n": 16,
-      "kind": "wait",
-      "caption": "And leads to the calc rule that wrote it.",
+      "kind": "click",
+      "caption": "Bind it. The product reports TCP connect time, so the binding fits.",
       "still": "step-16.png"
+    },
+    {
+      "n": 17,
+      "kind": "wait",
+      "caption": "Every panel built from it is now an owner, its value pending its next TCP probe, then listed here on each.",
+      "still": "step-17.png"
     }
   ],
-  "poster": "step-12.png",
+  "poster": "step-17.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 56.9,
-    "bytes": 1009149,
-    "previewBytes": 787190
+    "seconds": 59.1,
+    "bytes": 1012594,
+    "previewBytes": 721816
   }
 }

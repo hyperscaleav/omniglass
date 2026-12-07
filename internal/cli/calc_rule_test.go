@@ -24,7 +24,7 @@ func TestCalcRuleCommands(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	out, err := runCLI(t, "calc-rule", "create", "--name", "temp-mean", "--owner-kind", "component",
+	out, err := runCLI(t, "calc-rule", "create", "--name", "temp-mean",
 		"--inputs", `[{"alias":"t","key":"room-temperature"}]`, "--reduce", `{"expr":"avg(t)"}`, "--output-key", "avg-temp",
 		"--server", srv.URL)
 	if err != nil {
@@ -34,6 +34,25 @@ func TestCalcRuleCommands(t *testing.T) {
 	reduce, _ := body["reduce"].(map[string]any)
 	if method != http.MethodPost || path != "/api/v1/calc-rules" || len(inputs) != 1 || reduce["expr"] != "avg(t)" || body["output_key"] != "avg-temp" {
 		t.Fatalf("the CLI sent %s %s %v, want POST /api/v1/calc-rules with the inputs, reduce and output key", method, path, body)
+	}
+
+	// A system rule is its own catalog (#3256), and a rule computes where a
+	// binding says.
+	out, err = runCLI(t, "system-calc-rule", "create", "--name", "room-mean",
+		"--inputs", `[{"alias":"t","key":"room-temperature"}]`, "--reduce", `{"expr":"avg(t)"}`, "--output-key", "avg-temp",
+		"--server", srv.URL)
+	if err != nil {
+		t.Fatalf("system create failed: %v (%s)", err, out)
+	}
+	if method != http.MethodPost || path != "/api/v1/system-calc-rules" || body["output_key"] != "avg-temp" || body["owner_kind"] != nil {
+		t.Fatalf("the CLI sent %s %s %v, want POST /api/v1/system-calc-rules with no owner kind", method, path, body)
+	}
+	out, err = runCLI(t, "calc-rule", "binding", "create", "temp-mean", "--product", "generic-device", "--server", srv.URL)
+	if err != nil {
+		t.Fatalf("binding create failed: %v (%s)", err, out)
+	}
+	if method != http.MethodPost || path != "/api/v1/calc-rules/local/temp-mean/bindings" || body["product"] != "generic-device" {
+		t.Fatalf("the CLI sent %s %s %v, want POST /api/v1/calc-rules/local/temp-mean/bindings {product: generic-device}", method, path, body)
 	}
 
 	out, err = runCLI(t, "calc-rule", "rename", "temp-mean", "--name", "temp-peak", "--server", srv.URL)

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/db"
+	"github.com/hyperscaleav/omniglass/internal/migrate"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -101,8 +102,15 @@ func TestDriverRenameKeepsAttachedEndpointsCollecting(t *testing.T) {
 	if _, err := conn.Exec(ctx, driverRenameUpSQL(t)); err != nil {
 		t.Fatalf("apply driver rename: %v", err)
 	}
+	// It names the rule tables as they were then, below the tier split (#3251).
+	if err := migrate.RollbackBelow(dsn, ruleCatalogTierVersion); err != nil {
+		t.Fatalf("roll back below the tier split: %v", err)
+	}
 	if _, err := conn.Exec(ctx, builtinNamespaceUpSQL(t)); err != nil {
 		t.Fatalf("apply the builtin namespace rename: %v", err)
+	}
+	if err := migrate.Run(dsn); err != nil {
+		t.Fatalf("migrate forward: %v", err)
 	}
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -33,7 +34,7 @@ func TestCalcPreviewOrdersValuedFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer storage.SetCalcPreviewOwnerCap(2)()
-	pv, err := r.gw.PreviewCalcRule(r.ctx, storage.CalcRuleSpec{OwnerKind: rules.OwnerComponent,
+	pv, err := r.gw.PreviewCalcRule(r.ctx, storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "occupancy-count"}}, Reduce: rules.CalcReduce{Expr: "max(t) * 1.0"}, OutputKey: "temp-sum"},
 		r.all, r.all)
 	if err != nil {
@@ -55,7 +56,7 @@ func TestCalcPreviewOrdersValuedFirst(t *testing.T) {
 func TestCalcRuleStateOrderAndLimit(t *testing.T) {
 	t.Parallel()
 	r := newSystemRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "ratio", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "ratio", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "occupancy-count"}, {Alias: "u", Key: "room-temperature"}},
 		Reduce: rules.CalcReduce{Expr: "10.0 / (max(t) - 2) + max(u)"}, OutputKey: "temp-sum"}); err != nil {
 		t.Fatal(err)
@@ -69,7 +70,7 @@ func TestCalcRuleStateOrderAndLimit(t *testing.T) {
 	r.temp("m4", "", 1)
 	r.drain()
 	r.occupancy("m4", 12) // pending again
-	all, err := r.gw.CalcRuleState(r.ctx, "ratio", r.all, r.all, 0)
+	all, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "ratio", r.all, r.all, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestCalcRuleStateOrderAndLimit(t *testing.T) {
 	if got := len(names); got != 4 || names[0] != "m1" || names[1] != "m4" || names[2] != "m3" || names[3] != "m2" || all.Total != 4 {
 		t.Fatalf("state order %v (total %d), want m1 (error), m4 (pending), m3 (missing), m2 (valued)", names, all.Total)
 	}
-	two, err := r.gw.CalcRuleState(r.ctx, "ratio", r.all, r.all, 2)
+	two, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "ratio", r.all, r.all, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

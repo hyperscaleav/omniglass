@@ -115,6 +115,26 @@ describe("Audit page", () => {
     expect(queryByText("delete")).toBeNull();
   });
 
+  it("filters a retired resource name as the server resolves it, from the map the server sends", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
+      events: [
+        { id: "old", ts: "2026-07-07T10:02:00Z", actor: "u-bob", actor_name: "bob", verb: "create", resource: "standard_rule", current_resource: "system_event_rule", resource_id: "r-1" },
+        { id: "new", ts: "2026-07-07T10:01:00Z", actor: "u-bob", actor_name: "bob", verb: "rename", resource: "system_event_rule", current_resource: "system_event_rule", resource_id: "r-1" },
+        { id: "cmp", ts: "2026-07-07T10:00:00Z", actor: "u-bob", actor_name: "bob", verb: "patch", resource: "component_event_rule", current_resource: "component_event_rule", resource_id: "r-2" },
+      ],
+      retired_resources: { standard_rule: ["system_event_rule"] },
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    const { findByText, getByRole, queryByText } = render(() => <Audit />);
+    await findByText("patch");
+    const input = getByRole("combobox") as HTMLInputElement;
+    fireEvent.input(input, { target: { value: "resource:standard_rule" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(queryByText("patch")).toBeNull());
+    // The row written under the old name and the one under the new both stay.
+    expect(queryByText("create")).toBeTruthy();
+    expect(queryByText("rename")).toBeTruthy();
+  });
+
   it("pages older through the server `before` cursor", async () => {
     // A full first page (== AUDIT_PAGE) means there may be more, so load-older is
     // live; the oldest row carries a known timestamp the cursor must use.

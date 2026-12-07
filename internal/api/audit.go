@@ -16,7 +16,7 @@ import (
 
 type auditListInput struct {
 	Limit    int    `query:"limit" doc:"Max rows to return, newest first (default 100, capped at 500)"`
-	Resource string `query:"resource" doc:"Filter to one resource kind (e.g. auth, user_grant)"`
+	Resource string `query:"resource" doc:"Filter to one resource kind (e.g. auth, user_grant), by its current name or a retired one: either matches the kind's rows written under both"`
 	Verb     string `query:"verb" doc:"Filter to one verb (e.g. login, create)"`
 	Before   string `query:"before" doc:"Only events strictly older than this RFC3339 timestamp (paging backward)"`
 	Agent    string `query:"agent" doc:"Filter to the events one agent took on its person's behalf (the name its agent token was minted with)"`
@@ -33,7 +33,10 @@ type auditEventBody struct {
 	RealActorName string `json:"real_actor_name,omitempty"`
 	Verb          string `json:"verb"`
 	Resource      string `json:"resource"`
-	ResourceID    string `json:"resource_id,omitempty"`
+	// CurrentResource is the name the resource's kind goes by now; it
+	// differs from Resource only on a row written under a retired name.
+	CurrentResource string `json:"current_resource" doc:"The name the resource's kind goes by now: resource itself, unless the row was written under a name since retired"`
+	ResourceID      string `json:"resource_id,omitempty"`
 	// The row images the write recorded: the "to what?" half of the trail. A
 	// create carries only new, a delete only old, an update both. The write
 	// side owns redaction (sealed secret material and credential hashes are
@@ -51,6 +54,9 @@ type auditEventBody struct {
 type auditListOutput struct {
 	Body struct {
 		Events []auditEventBody `json:"events"`
+		// RetiredResources resolves an old spelling the way the resource
+		// filter does (#3329), so a client filtering rows itself agrees.
+		RetiredResources map[string][]string `json:"retired_resources" doc:"Each retired resource name with the names a resource filter typed with it matches now (current_resource): rows written before a kind took its catalog's name read under the new one"`
 	}
 }
 
@@ -83,13 +89,14 @@ func registerAuditRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 			return nil, huma.Error500InternalServerError("list audit log")
 		}
 		out := &auditListOutput{}
+		out.Body.RetiredResources = storage.RetiredAuditResourceNames()
 		out.Body.Events = make([]auditEventBody, 0, len(entries))
 		for _, e := range entries {
 			out.Body.Events = append(out.Body.Events, auditEventBody{
 				ID: e.ID, TS: e.TS,
 				Actor: e.ActorID, ActorName: e.ActorName,
 				RealActor: e.RealActorID, RealActorName: e.RealActorName,
-				Verb: e.Verb, Resource: e.Resource, ResourceID: e.ResourceID,
+				Verb: e.Verb, Resource: e.Resource, CurrentResource: e.CurrentResource, ResourceID: e.ResourceID,
 				Old: auditImage(e.Old), New: auditImage(e.New),
 				Channel: e.Channel, Client: e.Client, Agent: e.Agent,
 			})

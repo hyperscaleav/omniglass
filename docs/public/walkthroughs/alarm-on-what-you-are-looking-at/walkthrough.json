@@ -1,7 +1,7 @@
 {
   "id": "alarm-on-what-you-are-looking-at",
   "title": "Alarm on what you are looking at",
-  "description": "From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it.",
+  "description": "From a component's Telemetry, start a rule on one metric, see the form name what is missing, preview it in plain words, and save it bound to that component.",
   "steps": [
     {
       "n": 1,
@@ -24,81 +24,87 @@
     {
       "n": 4,
       "kind": "wait",
-      "caption": "The component is filled in, and the picker names where it sits, so two panels with one label are not mistaken.",
+      "caption": "The component is filled in, both where the rule applies and where its preview runs.",
       "still": "step-04.png"
     },
     {
       "n": 5,
-      "kind": "click",
-      "caption": "Submit with nothing else filled in.",
+      "kind": "hover",
+      "caption": "Applies to is this component. Saving binds the rule here; Every names its product instead.",
       "still": "step-05.png"
     },
     {
       "n": 6,
-      "kind": "wait",
-      "caption": "The form says what is missing by name, puts the focus on the first, and each name is a link to its field.",
+      "kind": "click",
+      "caption": "Submit with nothing else filled in.",
       "still": "step-06.png"
     },
     {
       "n": 7,
-      "kind": "type",
-      "caption": "Name it. The label beneath follows, in words, until you write your own.",
+      "kind": "wait",
+      "caption": "The form says what is missing by name, puts the focus on the first, and each name is a link to its field.",
       "still": "step-07.png"
     },
     {
       "n": 8,
-      "kind": "select",
-      "caption": "Poll Duration is a number, so it can be compared any way.",
+      "kind": "type",
+      "caption": "Name it. The label beneath follows, in words, until you write your own.",
       "still": "step-08.png"
     },
     {
       "n": 9,
-      "kind": "type",
-      "caption": "Fire above 2.",
+      "kind": "select",
+      "caption": "Poll Duration is a number, so it can be compared any way.",
       "still": "step-09.png"
     },
     {
       "n": 10,
       "kind": "type",
-      "caption": "And only when it holds for 30 seconds.",
+      "caption": "Fire above 2.",
       "still": "step-10.png"
     },
     {
       "n": 11,
-      "kind": "click",
-      "caption": "Preview judges the draft against the last day of samples, writing nothing.",
+      "kind": "type",
+      "caption": "And only when it holds for 30 seconds.",
       "still": "step-11.png"
     },
     {
       "n": 12,
-      "kind": "wait",
-      "caption": "A sentence in the words you entered, naming the series by its component and metric.",
+      "kind": "click",
+      "caption": "Preview evaluates the draft against the last day of samples, writing nothing.",
       "still": "step-12.png"
     },
     {
       "n": 13,
       "kind": "wait",
-      "caption": "The 30 seconds is named, and why the preview cannot apply it, so the counts read as the most the rule would have done.",
+      "caption": "A row per component it reaches, what the rule would have done there, and the series and edges that say why.",
       "still": "step-13.png"
     },
     {
       "n": 14,
-      "kind": "click",
-      "caption": "Save it. The rule judges every sample from now on.",
+      "kind": "wait",
+      "caption": "The 30 seconds is named, and why the preview cannot apply it, so the counts read as the most the rule would have done.",
       "still": "step-14.png"
     },
     {
       "n": 15,
+      "kind": "click",
+      "caption": "Save it. It is bound to this panel, so it evaluates every sample the panel reports from now on.",
+      "still": "step-15.png"
+    },
+    {
+      "n": 16,
       "kind": "wait",
       "caption": "Its drawer reads in words first, with a link to the alarms it raises; the expressions sit behind Show expression.",
-      "still": "step-15.png"
+      "still": "step-16.png"
     }
   ],
-  "poster": "step-13.png",
+  "poster": "step-14.png",
   "preview": "preview.webp",
   "budget": {
     "seconds": 54.9,
-    "bytes": 921974,
-    "previewBytes": 635628
+    "bytes": 1026064,
+    "previewBytes": 652518
   }
 }

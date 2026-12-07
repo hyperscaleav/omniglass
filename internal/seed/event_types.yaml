@@ -77,8 +77,9 @@ event_types:
   - name: rule-fired
     label: Rule Fired
     description: >-
-      An event rule fired on a component and endpoint: the generic fire event
-      for a rule that needs no semantic type of its own. Written once at the
+      An event rule fired on a component and endpoint, or a system event rule
+      on a system: the generic fire event for a rule that needs no semantic
+      type of its own. Written once at the
       edge, after the rule's fire sustain, never per sample while the rule
       stays fired.
   - name: rule-cleared

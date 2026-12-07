@@ -1,6 +1,7 @@
 import { type Accessor, type JSX, For, Show, untrack } from "solid-js";
 import KeyedFor from "./KeyedFor";
 import { ChevronDown } from "./icons";
+import { NAME_MIN_W } from "./TreeList";
 
 // FlatTable (#3093) is the table a flat list draws: aligned columns under one
 // header, a row per item, optional heading rows that group them, and a
@@ -68,6 +69,10 @@ export default function FlatTable<T>(props: {
   fallback?: JSX.Element;
 }) {
   const hasTrailing = () => !!(props.trailing || props.trailingAt);
+  // A fixed layout gives Name what the declared widths leave, so it asks the
+  // table for those widths plus Name's floor (TreeList's rule, one rule for
+  // every list): the card scrolls sideways before Name is squeezed out.
+  const fixedMinWidth = () => props.columns.reduce((sum, c) => sum + (c.width?.endsWith("px") ? parseInt(c.width, 10) : 0), NAME_MIN_W + (hasTrailing() ? 40 : 0));
   const span = () => props.columns.length + (hasTrailing() ? 1 : 0);
   const ariaSort = (key: string) => (props.sort?.key !== key ? "none" : props.sort.dir === 1 ? "ascending" : "descending");
   const Th = (p: { col: FlatColumn<T> }) => {
@@ -119,7 +124,8 @@ export default function FlatTable<T>(props: {
     </Show>
   );
   return (
-    <table class={`table table-sm ${props.fixedLayout ? "table-fixed w-full" : ""} ${props.class ?? ""}`} aria-label={props.label}>
+    <table class={`table table-sm ${props.fixedLayout ? "table-fixed w-full" : ""} ${props.class ?? ""}`} aria-label={props.label}
+      style={props.fixedLayout ? { "min-width": `${fixedMinWidth()}px` } : undefined}>
       <Show when={props.columns.some((c) => c.width)}>
         <colgroup>
           <For each={props.columns}>{(c) => <col style={c.width ? { width: c.width } : undefined} />}</For>

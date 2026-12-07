@@ -24,14 +24,20 @@ Wait
 Type `omniglass metric-type create --name voltage-month-avg --data-type float | jq -c '{name}'`
 Enter
 Wait
-Type `omniglass calc-rule create --name voltage-month-avg --owner-kind component --selector "{\"components\":[\"$p\"]}" --inputs '[{"alias":"v","key":"voltage","window":"last_30d","fold":"avg"}]' --reduce '{"expr":"v"}' --output-key voltage-month-avg | jq -c '.inputs[] | {alias, key, window, fold}'`
+Type `omniglass calc-rule create --name voltage-month-avg --inputs '[{"alias":"v","key":"voltage","window":"last_30d","fold":"avg"}]' --reduce '{"expr":"v"}' --output-key voltage-month-avg | jq -c '.inputs[] | {alias, key, window, fold}'`
+Enter
+Wait
+Type "# It computes where it is bound"
+Enter
+Wait
+Type `omniglass calc-rule binding create voltage-month-avg --component "$p" | jq -c '{rule, address}'`
 Enter
 Wait
 
 Type "# A percentile reads the samples alone: past their 14 days it is refused, naming the limit"
 Enter
 Wait
-Type `omniglass calc-rule create --name voltage-month-p95 --owner-kind component --inputs '[{"alias":"v","key":"voltage","window":"last_30d","fold":"p95"}]' --reduce '{"expr":"v"}' --output-key voltage-month-avg 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '.errors[0] | "\(.location): \(.message)"' || true`
+Type `omniglass calc-rule create --name voltage-month-p95 --inputs '[{"alias":"v","key":"voltage","window":"last_30d","fold":"p95"}]' --reduce '{"expr":"v"}' --output-key voltage-month-avg 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '.errors[0] | "\(.location): \(.message)"' || true`
 Enter
 Wait
 

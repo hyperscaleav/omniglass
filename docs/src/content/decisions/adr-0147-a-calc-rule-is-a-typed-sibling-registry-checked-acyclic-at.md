@@ -1,7 +1,7 @@
 ---
 title: "A calc rule is a typed sibling registry, checked acyclic at authoring"
 date: 2026-10-21
-status: "Accepted, amended (#1018)"
+status: "Accepted, amended (#1018, #3224)"
 summary: "`calc_rule` is a sibling of `event_rule` with typed columns (inputs `{as, key}`, a named reducer or an expression, the output key by id); every write compiles the reduce against a calc expression site of its own and refuses a cycle in the key graph, a second enabled writer of a key, `health` as an input or output, and an output a collection declares (a native probe key or a driver's emits); a reduce that stops compiling reads back as `calc_error`; **Amended (#1018):** the reduce is always an expression, its named reducers now list functions, and inputs are held by uuid in `calc_rule_input`, each bound by an alias as the list of its values"
 ---
 
@@ -89,3 +89,7 @@ summary: "`calc_rule` is a sibling of `event_rule` with typed columns (inputs `{
      single hidden member's value (subtracting the visible members' values from `sum(t)`, or `max(t)`
      above every visible one), exactly as the named reducers already could; the withholding stops a
      direct read of one member, not inference from an aggregate the rule's state shows anyway.
+- **Amended 2026-12-06 (#3224):** `calc_rule` splits by tier into `component_calc_rule` and
+  `system_calc_rule`, so a rule carries no owner kind, and its selector is retired: a rule computes
+  where a binding reaches it ([ADR-3224](/developer/architecture/decisions/adr-3224/)). The registry's
+  typed columns, its authoring checks and its key graph stand.

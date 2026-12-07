@@ -54,6 +54,15 @@ see it. Rows return newest first, filterable by `resource`, `verb`, `agent`, `ch
 paged backward with `before` and `limit` (default 100, at most 500). Redaction is the write side's:
 the read passes images through verbatim.
 
+A rule audits under its catalog's name: `component_event_rule`, `system_event_rule`,
+`component_calc_rule` or `system_calc_rule`, and a binding under the catalog's name and `_binding`
+(`component_event_rule_binding`). Rows written before a rule kind took its catalog's name keep the
+name they were written under: `"event_rule"`, `event_rule_binding`, `"standard_rule"` and, for both
+calc tiers, `"calc_rule"`. The `resource` filter takes the
+current name or a retired one and matches the kind's rows under both, and every row carries
+`current_resource`, the name its kind goes by now, so a rule's history reads as one list across the
+rename. An old `"calc_rule"` row reads as the tier its image's `OwnerKind` names.
+
 ## Retention and integrity
 
 Audit is append-only by construction.

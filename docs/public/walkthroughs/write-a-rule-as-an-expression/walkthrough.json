@@ -84,7 +84,7 @@
     {
       "n": 14,
       "kind": "wait",
-      "caption": "In words, what the rule would have done over the day, with the series it names. A sustain you typed is named as not applied.",
+      "caption": "A row per component, what the rule would have done there over the day, with its series and edges. A sustain you typed is named as not applied.",
       "still": "step-14.png"
     },
     {
@@ -109,8 +109,8 @@
   "poster": "step-14.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 59.7,
-    "bytes": 1088327,
-    "previewBytes": 757194
+    "seconds": 58.1,
+    "bytes": 1115650,
+    "previewBytes": 746612
   }
 }

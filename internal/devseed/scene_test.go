@@ -142,8 +142,22 @@ func TestTrainingSceneLandsTheInventory(t *testing.T) {
 			t.Errorf("event rule %s: %v", name, err)
 		}
 	}
-	if _, err := gw.GetCalcRule(ctx, "room-temperature-mean"); err != nil {
+	if _, err := gw.GetCalcRule(ctx, "component", "room-temperature-mean"); err != nil {
 		t.Errorf("calc rule: %v", err)
+	}
+	// The scene's rule names no point, so the seed binds it on every product
+	// that reports room-temperature and nowhere else (#3256). The scene's
+	// products carry no room-temperature of their own (it is a system
+	// metric of the occupied-space standards), so there may be none; any
+	// binding there is is a product's.
+	bs, err := gw.ListCalcRuleBindings(ctx, "component", "room-temperature-mean", all)
+	if err != nil {
+		t.Errorf("calc rule bindings: %v", err)
+	}
+	for _, b := range bs {
+		if b.Point != "product" {
+			t.Errorf("the seed bound room-temperature-mean at %s %s, want products only", b.Point, b.PointName)
+		}
 	}
 	op, err := gw.ResolveUsername(ctx, "operator")
 	if err != nil {

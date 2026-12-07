@@ -1,5 +1,6 @@
-# Write a rule for every room built to a standard (#3200, #3211): open the
-# meeting room standard, add a rule over its display slot in edit mode,
+# Write a rule for every room built to a standard (#3200, #3211, #3253): open
+# the meeting room standard, add a rule over its display slot in edit mode (a
+# system event rule written into the catalog and bound to the standard),
 # preview the standard's rules against the Hubble room, whose display the
 # training scene has lost its signal, and see the new rule would fire there.
 # The rule reads signal-state alone, which the scene holds absent, so the
@@ -12,7 +13,7 @@ steps:
   - click: 'text=Meeting Room 86'
     caption: Open the meeting room standard.
   - click: { role: button, name: Edit, exact: true }
-    caption: Edit mode lets you add, change or withdraw its rules.
+    caption: Edit mode lets you add, change or remove its rules.
   - type: { target: { role: textbox, name: New rule name, exact: true }, text: display-dark }
     caption: Name the rule.
   - type: { target: { role: textbox, name: Label for the new rule, exact: true }, text: Display dark }
@@ -22,9 +23,9 @@ steps:
   - select: { target: { role: combobox, name: Severity for the new rule, exact: true }, value: high }
     caption: Raise it at high.
   - click: { role: button, name: Add rule, exact: true }
-    caption: Add it. The server compiles it against the standard's slots and the catalog, and every room built to the standard is evaluated at once.
-  - wait: { selector: '[data-testid="standard-rule-display-dark"]', timeout: 15000 }
-    caption: The rule is listed with the keys it reads.
+    caption: Add it. It is written into the rule catalog and bound to this standard, which must declare the slot it reads, and every room built to the standard is evaluated.
+  - wait: { selector: '[data-testid="effective-rule-display-dark"]', timeout: 15000 }
+    caption: The rule is listed among the standard's rules, bound here, with the slots it reads.
   - type: { target: 'input[aria-label="Preview against system"]', text: Hubble }
     caption: Preview the standard's rules against one room, writing nothing.
   - press: ArrowDown

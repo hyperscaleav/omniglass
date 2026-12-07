@@ -22,6 +22,7 @@ func (r *tableRig) hot(t *testing.T) {
 		scope.Set{All: true}); err != nil {
 		t.Fatalf("create the fan-hot rule: %v", err)
 	}
+	bindEverywhere(t, r.gw, "fan-hot")
 }
 
 // alarm is the rig's rule alarm on instance, the newest (open or not).
@@ -43,7 +44,7 @@ func (r *tableRig) alarm(t *testing.T, instance string) storage.Alarm {
 // firing reports whether the rule holds a firing on instance.
 func (r *tableRig) firing(t *testing.T, instance string) bool {
 	t.Helper()
-	return r.count(t, `select count(*) from event_rule_firing f join event_rule x on x.id = f.rule_id
+	return r.count(t, `select count(*) from component_event_rule_firing f join component_event_rule x on x.id = f.rule_id
 		where x.name = 'fan-hot' and f.component_id = $1::uuid and f.instance = '`+instance+`'`) == 1
 }
 

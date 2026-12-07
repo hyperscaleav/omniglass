@@ -76,9 +76,8 @@ type CalcRuleFixture struct {
 func seedCalcRules(ctx context.Context, gw storage.Gateway, actorID string, doc Doc) error {
 	all := scope.Set{All: true}
 	for _, c := range doc.CalcRules {
-		// Looked up first: a re-create would trip the one-writer check on its own
-		// output before it could report that the name is taken.
-		if _, err := gw.GetCalcRule(ctx, c.Name); err == nil {
+		// Looked up first, so a re-seed writes nothing.
+		if _, err := gw.GetCalcRule(ctx, c.OwnerKind, c.Name); err == nil {
 			continue
 		} else if !errors.Is(err, storage.ErrCalcRuleNotFound) {
 			return fmt.Errorf("devseed: look up calc rule %q: %w", c.Name, err)
@@ -97,10 +96,13 @@ func seedCalcRules(ctx context.Context, gw storage.Gateway, actorID string, doc 
 		}
 		_, err := gw.CreateCalcRule(ctx, actorID, storage.CalcRuleSpec{
 			Name: c.Name, Label: c.Label, Description: c.Description, OwnerKind: c.OwnerKind,
-			Inputs: inputs, Reduce: rules.CalcReduce{Expr: c.Reduce}, OutputKey: c.Output.Name,
+			Inputs: inputs, Reduce: rules.CalcReduce{Expr: c.Reduce}, OutputKey: c.Output.Name, ComponentRead: all,
 		}, all)
 		if err != nil && !errors.Is(err, storage.ErrCalcRuleExists) {
 			return fmt.Errorf("devseed: create calc rule %q: %w", c.Name, err)
+		}
+		if err := bindCalcRuleWhereItFits(ctx, gw, actorID, c.OwnerKind, c.Name); err != nil {
+			return fmt.Errorf("devseed: bind calc rule %q: %w", c.Name, err)
 		}
 	}
 	return nil

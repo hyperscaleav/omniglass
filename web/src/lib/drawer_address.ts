@@ -39,6 +39,8 @@ export const DRAWER_PAGES = {
   command_type: "/command-types",
   event_rule: "/event-rules",
   calc_rule: "/calc-rules",
+  system_calc_rule: "/calc-rules",
+  system_event_rule: "/event-rules",
   severity_level: "/severity-levels",
   vendor: "/vendors",
   product: "/products",
@@ -57,11 +59,21 @@ export const DRAWER_PAGES = {
 
 export type DrawerKind = keyof typeof DRAWER_PAGES;
 
+// A page serving two catalogs whose names may meet tells their rows apart by a
+// prefix on the address: the Event rules and Calc rules pages each list both
+// tiers (#3329), and a system rule's row is system:<namespace>/<name> (or
+// system:<uuid>), so a component rule of the same name never answers it.
+export const DRAWER_ADDRESS_PREFIX: Partial<Record<DrawerKind, string>> = {
+  system_event_rule: "system:",
+  system_calc_rule: "system:",
+};
+
 export const DRAWER_PARAM = "open";
 
 // drawerHref is the link to a list page with one row's drawer open. Pure.
 export function drawerHref(kind: DrawerKind, address: string, extra: Record<string, string> = {}): string {
-  const q = new URLSearchParams({ [DRAWER_PARAM]: address });
+  const prefix = DRAWER_ADDRESS_PREFIX[kind] ?? "";
+  const q = new URLSearchParams({ [DRAWER_PARAM]: address.startsWith(prefix) ? address : prefix + address });
   for (const [k, v] of Object.entries(extra)) if (k !== DRAWER_PARAM) q.set(k, v);
   return `${DRAWER_PAGES[kind]}?${q.toString()}`;
 }

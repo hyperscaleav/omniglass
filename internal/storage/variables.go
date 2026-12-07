@@ -101,15 +101,12 @@ const variableCols = `id, name, coalesce(label, ''), value_type, owner_kind, com
 // transaction. The calc-window variable is the default window (#3172): its
 // value must be one (checkDefaultWindowValue), and its write re-marks every
 // rule reading the default (defaultWindowWritten); UpdateVariable and
-// DeleteVariable do the same. That re-marking can cross a calc tick's locks
-// (a tick serving one rule marks a rule downstream of it), so a calc-window
-// write is retried whole on a deadlock abort (retryDeadlock); update and
-// delete, which learn the name inside the transaction, retry any write.
+// DeleteVariable do the same. A write of a name rule criteria read evaluates
+// those rules again under it, or is refused (variableWritten, #3255). Either
+// can cross the locks of a tick or a batch acting on the same rules, so every
+// variable write is retried whole on a deadlock abort (retryDeadlock).
 func (p *PG) CreateVariable(ctx context.Context, actorID string, spec VariableSpec, create scope.Set) (*Variable, error) {
-	if spec.Name == rules.DefaultWindowVariable {
-		return retryDeadlock(ctx, func() (*Variable, error) { return p.createVariableOnce(ctx, actorID, spec, create) })
-	}
-	return p.createVariableOnce(ctx, actorID, spec, create)
+	return retryDeadlock(ctx, func() (*Variable, error) { return p.createVariableOnce(ctx, actorID, spec, create) })
 }
 
 // createVariableOnce is one attempt at CreateVariable's transaction.
@@ -133,12 +130,21 @@ func (p *PG) createVariableOnce(ctx context.Context, actorID string, spec Variab
 		return nil, fmt.Errorf("storage: begin create variable: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The name's lock first, the head of the order rule_variables.go
+	// documents.
+	if err := lockAdvisory(ctx, tx, variableNameLockKey(spec.Name)); err != nil {
+		return nil, err
+	}
 
 	ownerID, err := p.resolveVariableOwner(ctx, tx, spec.OwnerKind, spec.OwnerName, create, spec.OwnerRead)
 	if err != nil {
 		return nil, err
 	}
 
+	// The owner's row before the variable's (lockVariableOwner).
+	if err := lockVariableOwner(ctx, tx, spec.OwnerKind, ownerID); err != nil {
+		return nil, err
+	}
 	compID, sysID, locID := arcColumns(spec.OwnerKind, ownerID)
 	v, err := scanVariableRow(tx.QueryRow(ctx, `
 		insert into variable (name, label, value_type, owner_kind, component_id, system_id, location_id, value)
@@ -147,6 +153,9 @@ func (p *PG) createVariableOnce(ctx context.Context, actorID string, spec Variab
 		spec.Name, labelOrNull(spec.Label), spec.ValueType, spec.OwnerKind, compID, sysID, locID, []byte(spec.Value)))
 	if err != nil {
 		return nil, mapVariableWriteErr(err)
+	}
+	if err := p.variableWritten(ctx, tx, variableWrite{name: v.Name, valueType: v.ValueType, ownerKind: v.OwnerKind, ownerID: v.OwnerID}); err != nil {
+		return nil, err
 	}
 	if v.Name == rules.DefaultWindowVariable {
 		if err := p.defaultWindowWritten(ctx, tx, v.OwnerKind == "platform", false); err != nil {
@@ -238,6 +247,15 @@ func (p *PG) updateVariableOnce(ctx context.Context, actorID, ref string, patch 
 			return nil, err
 		}
 	}
+	// The name's lock before the row's (rule_variables.go); the name is fixed
+	// at creation, so the row read unlocked above names it still.
+	if err := lockAdvisory(ctx, tx, variableNameLockKey(row.name)); err != nil {
+		return nil, err
+	}
+	// The owner's row before the variable's (lockVariableOwner).
+	if err := lockVariableOwner(ctx, tx, row.ownerKind, row.ownerID); err != nil {
+		return nil, err
+	}
 	// The before-image, read under the row lock the update then takes (ADR-1442).
 	before, err := scanVariableRow(tx.QueryRow(ctx, `select `+variableCols+` from variable where id = $1 for update`, row.id))
 	if err != nil {
@@ -256,6 +274,11 @@ func (p *PG) updateVariableOnce(ctx context.Context, actorID, ref string, patch 
 	}
 	if v.OwnerName, err = arcOwnerName(ctx, tx, v.OwnerKind, v.OwnerID); err != nil {
 		return nil, err
+	}
+	if patch.Value != nil {
+		if err := p.variableWritten(ctx, tx, variableWrite{name: v.Name, valueType: v.ValueType, ownerKind: v.OwnerKind, ownerID: v.OwnerID}); err != nil {
+			return nil, err
+		}
 	}
 	if v.Name == rules.DefaultWindowVariable && patch.Value != nil {
 		if err := p.defaultWindowWritten(ctx, tx, v.OwnerKind == "platform", false); err != nil {
@@ -297,11 +320,22 @@ func (p *PG) deleteVariableOnce(ctx context.Context, actorID, ref string, read, 
 	// Named so the delete and the audit row visibly key on the same thing, the
 	// variable's primary key, rather than on whatever the caller passed in.
 	variableID := row.id
+	// The name's lock before the row's (rule_variables.go).
+	if err := lockAdvisory(ctx, tx, variableNameLockKey(row.name)); err != nil {
+		return err
+	}
+	if err := lockVariableOwner(ctx, tx, row.ownerKind, row.ownerID); err != nil {
+		return err
+	}
 	// `delete ... returning` is the whole subject (label included), read under the
 	// delete's own row lock, so the audit row reads the same once the variable is gone.
 	before, err := scanVariableRow(tx.QueryRow(ctx, `delete from variable where id = $1 returning `+variableCols, variableID))
 	if err != nil {
 		return fmt.Errorf("storage: delete variable: %w", err)
+	}
+	if err := p.variableWritten(ctx, tx, variableWrite{name: before.Name, valueType: before.ValueType, ownerKind: before.OwnerKind,
+		ownerID: before.OwnerID, deleted: true}); err != nil {
+		return err
 	}
 	if before.Name == rules.DefaultWindowVariable {
 		if err := p.defaultWindowWritten(ctx, tx, before.OwnerKind == "platform", true); err != nil {

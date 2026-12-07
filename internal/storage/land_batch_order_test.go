@@ -21,10 +21,10 @@ func TestABatchJudgesEachSampleOfASeriesInOrder(t *testing.T) {
 		Name: "hot-room", SampleKey: "room-temperature", Severity: "high",
 		Fire: criteria("gt", 30), Clear: ptrCriteria(criteria("lt", 25)),
 		FireEventType: "rule-fired", ClearEventType: "rule-cleared",
-		Selector: storage.EventRuleSelector{Components: []string{"bar-1"}},
 	}, r.f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, r.f.gw, "hot-room", "bar-1")
 	r.name = "hot-room"
 
 	ts := time.Now().UTC().Add(-time.Minute).Truncate(time.Millisecond)

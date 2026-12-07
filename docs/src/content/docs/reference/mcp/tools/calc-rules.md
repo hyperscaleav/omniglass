@@ -9,12 +9,13 @@ sidebar:
 
 What a client may assume of each tool, and its agent class, are explained on the [MCP tools overview](/reference/mcp/).
 
-4 tools.
+5 tools.
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
 | [`list-calc-rule`](#list-calc-rule) | List calc rules | `rule:read` | read-only, idempotent |
 | [`get-calc-rule`](#get-calc-rule) | Get a calc rule | `rule:read` | read-only, idempotent |
+| [`list-calc-rule-binding`](#list-calc-rule-binding) | List a calc rule's bindings | `rule:read` | read-only, idempotent |
 | [`get-calc-rule-state`](#get-calc-rule-state) | Get a calc rule's live state | `rule:read` | read-only, idempotent |
 | [`preview-calc-rule`](#preview-calc-rule) | Preview a calc rule | `rule:read` | read-only, idempotent |
 
@@ -22,7 +23,7 @@ What a client may assume of each tool, and its agent class, are explained on the
 
 List calc rules
 
-Lists the calc rules, by name: the authored config that derives an output key on each owner from aliased inputs, each with its live state as counts (owners_computed, owners_pending, owners_unsupported, owners_failed) over the owners the caller may read. Rules read like a catalog, so every rule is listed whatever the caller's scope. Gated by rule:read.
+Lists the calc rules, by name: the authored config that derives an output key on each component a binding of it reaches from aliased inputs, each with its live state as counts (owners_computed, owners_pending, owners_unsupported, owners_failed) over the owners the caller may read. Rules read like a catalog, so every rule is listed whatever the caller's scope. Gated by rule:read.
 
 - Route: `GET /api/v1/calc-rules`
 - Gate: `rule:read`
@@ -46,11 +47,27 @@ Returns one calc rule by name (or uuid). Gated by rule:read.
 | `name` | string | yes | The rule's name (its uuid is accepted too) |
 | `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
 
+## `list-calc-rule-binding`
+
+List a calc rule's bindings
+
+Lists where a rule is bound: its product bindings (every component of the product) and its component bindings on components the caller may read, each with its overrides. Gated by rule:read.
+
+- Route: `GET /api/v1/calc-rules/{namespace}/{name}/bindings`
+- Gate: `rule:read`
+- Assume: read-only, idempotent
+- Agent class: read
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `name` | string | yes | The rule's name (its uuid is accepted too) |
+| `namespace` | string | yes | The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318) |
+
 ## `get-calc-rule-state`
 
 Get a calc rule's live state
 
-What a calc rule last did on each owner the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.
+What a calc rule last did on each component the caller may read (components by the component read scope, systems by the system read scope), each owner named now: the value it computed, when and at which version, the inputs it found no value of, a system's members that held none and the instances it left out as stale (named when the caller may read the component, else counted), an error, since when a system has had no members, and whether the owner is pending (with when a deferred mark is due). Ordered on the server, failing owners first, then pending, then those it wrote nothing for, then those holding a value, each by name, and at most limit of them; total and the pending depth count every owner the caller may read, listed or not. Gated by rule:read.
 
 - Route: `GET /api/v1/calc-rules/{namespace}/{name}/state`
 - Gate: `rule:read`
@@ -67,7 +84,7 @@ What a calc rule last did on each owner the caller may read (components by the c
 
 Preview a calc rule
 
-Computes a candidate calc rule now, on each owner it selects that the caller may read, with the reduce the tick runs, and writes nothing (a read-only transaction). For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A component rule previews the selected components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output another enabled rule or a collection writes, or health are each a 422, so the author learns before saving; given a saved rule's name it is judged as an edit of that rule. The selector's names resolve in the caller's read scope: a name that does not exist and one the caller may not read are the same 422, and a name shared in and out of scope means the one in scope. A preview takes no lock a save waits on. Gated by rule:read.
+Computes a candidate calc rule now, with the reduce the tick runs, and writes nothing (a read-only transaction), on each component the caller may read that it would compute on: those a product or component given in the body reaches, else those a saved rule's bindings reach (name), else every component; a saved rule's own inputs, reduce and output stand in for any the body leaves out. For each owner it answers the value the rule would write, the output's current value and whether they differ, the inputs with no value, the members skipped and the instances left out as stale (named when the caller may read the component, else counted). An expression that reads one member's value by position (members[1].value.t, or an element of an input's list) over a system with a member the caller may not read is withheld on that system, its error counting the members out of scope; one that folds each input's list whole (avg(t), max(t)) shows the aggregate. A reduce that reads a variable (var["name"]) is withheld, the same way, on an owner outside the caller's variable read, so a preview never reads a variable's value back. A component rule previews the components holding one of its inputs, as the tick would mark them. The owners holding a current value of the output are computed first, so the cap never hides one, and the answer lists the owners holding a value or that the rule would write one on first, each by name. At most owner_cap owners are computed, and a bound on total input reads stops a preview over large systems early, a whole owner at a time (owners_judged of owners_total, truncated past either). The candidate is checked as a save would check it: a reduce that does not compile, a cycle in the key graph, an output a collection writes, health, or an output key another enabled rule writes where the point given (or a saved rule's bindings) could meet it, as a bind there would refuse, are each a 422, so the author learns before saving; given a saved rule's name it is evaluated as an edit of that rule. A point's name resolves in the caller's read scope: a name that does not exist and one the caller may not read are the same 422. A preview takes no lock a save waits on. Gated by rule:read.
 
 - Route: `POST /api/v1/calc-rules:preview`
 - Gate: `rule:read`
@@ -76,9 +93,9 @@ Computes a candidate calc rule now, on each owner it selects that the caller may
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
-| `inputs` | array | yes | The keys the rule reads, each by a unique alias its reduce uses |
-| `name` | string | no | A saved rule's name, to preview an edit of it (its stored version is then not a second writer of its key); absent for a new rule |
-| `output_key` | string | yes | The property or metric the rule would write |
-| `owner_kind` | string | yes | What the rule derives a value on |
-| `reduce` | object | yes |  |
-| `selector` | object | no |  |
+| `component` | string | no | Compute on this component, by name |
+| `inputs` | array | no | The keys the rule reads, each by a unique alias its reduce uses; required for a new rule |
+| `name` | string | no | A saved rule to preview, by name: computed where its bindings reach unless a point is given, its own inputs, reduce and output standing in for any the body leaves out; absent for a new rule |
+| `output_key` | string | no | The property or metric the rule would write; required for a new rule |
+| `product` | string | no | Compute on the components of this product, by name or uuid |
+| `reduce` | object | no |  |

@@ -30,24 +30,27 @@ stored credential to a destination, the most sensitive class, whatever else it d
 `tools/list`, each tool's `_meta` carries `omniglass/agent_policy`, its class and the policy the install resolves
 for it: the strictest of the class, the caller's roles and an override on the tool itself.
 
-109 tools, one page per resource.
+129 tools, one page per resource.
 
 | Resource | Tools |
 |---|---|
 | [auth](/reference/mcp/tools/auth/) | 3 |
-| [calc-rules](/reference/mcp/tools/calc-rules/) | 4 |
-| [components](/reference/mcp/tools/components/) | 32 |
+| [calc-rules](/reference/mcp/tools/calc-rules/) | 5 |
+| [components](/reference/mcp/tools/components/) | 34 |
 | [dependency-proposals](/reference/mcp/tools/dependency-proposals/) | 3 |
 | [drivers](/reference/mcp/tools/drivers/) | 6 |
 | [endpoints](/reference/mcp/tools/endpoints/) | 8 |
-| [event-rules](/reference/mcp/tools/event-rules/) | 4 |
+| [event-rules](/reference/mcp/tools/event-rules/) | 5 |
 | [locations](/reference/mcp/tools/locations/) | 8 |
 | [outposts](/reference/mcp/tools/outposts/) | 3 |
-| [products](/reference/mcp/tools/products/) | 2 |
-| [systems](/reference/mcp/tools/systems/) | 18 |
+| [products](/reference/mcp/tools/products/) | 4 |
+| [standards](/reference/mcp/tools/standards/) | 3 |
+| [system-calc-rules](/reference/mcp/tools/system-calc-rules/) | 5 |
+| [system-event-rules](/reference/mcp/tools/system-event-rules/) | 5 |
+| [systems](/reference/mcp/tools/systems/) | 20 |
 | [templates](/reference/mcp/tools/templates/) | 2 |
 | [views](/reference/mcp/tools/views/) | 2 |
-| [Other tools](/reference/mcp/tools/other/) | 14 |
+| [Other tools](/reference/mcp/tools/other/) | 13 |
 
 | Tool | What it does | Gate | Assume |
 |---|---|---|---|
@@ -58,6 +61,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`list-auth-me-notifications`](/reference/mcp/tools/auth/#list-auth-me-notifications) | List your inbox | `notification:read` | read-only, idempotent |
 | [`list-calc-rule`](/reference/mcp/tools/calc-rules/#list-calc-rule) | List calc rules | `rule:read` | read-only, idempotent |
 | [`get-calc-rule`](/reference/mcp/tools/calc-rules/#get-calc-rule) | Get a calc rule | `rule:read` | read-only, idempotent |
+| [`list-calc-rule-binding`](/reference/mcp/tools/calc-rules/#list-calc-rule-binding) | List a calc rule's bindings | `rule:read` | read-only, idempotent |
 | [`get-calc-rule-state`](/reference/mcp/tools/calc-rules/#get-calc-rule-state) | Get a calc rule's live state | `rule:read` | read-only, idempotent |
 | [`preview-calc-rule`](/reference/mcp/tools/calc-rules/#preview-calc-rule) | Preview a calc rule | `rule:read` | read-only, idempotent |
 | [`list-component-types`](/reference/mcp/tools/other/#list-component-types) | List component types | `component_type:read` | read-only, idempotent |
@@ -70,6 +74,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`snooze-component-alarm`](/reference/mcp/tools/components/#snooze-component-alarm) | Snooze an alarm | `alarm:snooze` | adds |
 | [`get-component-alarm-timeline`](/reference/mcp/tools/components/#get-component-alarm-timeline) | Read an alarm's timeline | `alarm:read` | read-only, idempotent |
 | [`unsnooze-component-alarm`](/reference/mcp/tools/components/#unsnooze-component-alarm) | End an alarm's snooze | `alarm:snooze` | adds |
+| [`list-component-calc-rules`](/reference/mcp/tools/components/#list-component-calc-rules) | List the calc rules bound to a component | `component:read` | read-only, idempotent |
 | [`list-component-commands`](/reference/mcp/tools/components/#list-component-commands) | List a component's commands | `command:read` | read-only, idempotent |
 | [`get-component-command`](/reference/mcp/tools/components/#get-component-command) | Read a command | `command:read` | read-only, idempotent |
 | [`issue-component-command`](/reference/mcp/tools/components/#issue-component-command) | Issue a command to a component | `command:issue` | destructive, open-world |
@@ -77,6 +82,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`create-component-dependency`](/reference/mcp/tools/components/#create-component-dependency) | Record that a component depends on another | `component:update` | adds |
 | [`delete-component-dependency`](/reference/mcp/tools/components/#delete-component-dependency) | Remove a component's dependency on another | `component:update` | destructive, idempotent |
 | [`effective-tags`](/reference/mcp/tools/components/#effective-tags) | Effective tags for a component | `component:read` | read-only, idempotent |
+| [`list-component-event-rules`](/reference/mcp/tools/components/#list-component-event-rules) | List the event rules bound to a component | `component:read` | read-only, idempotent |
 | [`list-component-events`](/reference/mcp/tools/components/#list-component-events) | List a component's recent events | `component:read` | read-only, idempotent |
 | [`get-component-health`](/reference/mcp/tools/components/#get-component-health) | Read a component's health | `component:read` | read-only, idempotent |
 | [`list-identity-bindings`](/reference/mcp/tools/components/#list-identity-bindings) | List the identities a conduit component fans out | `component:read` | read-only, idempotent |
@@ -112,6 +118,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`rotate-endpoint-token`](/reference/mcp/tools/endpoints/#rotate-endpoint-token) | Rotate a webhook endpoint's token | `endpoint:update` | destructive |
 | [`list-event-rule`](/reference/mcp/tools/event-rules/#list-event-rule) | List event rules | `rule:read` | read-only, idempotent |
 | [`get-event-rule`](/reference/mcp/tools/event-rules/#get-event-rule) | Get an event rule | `rule:read` | read-only, idempotent |
+| [`list-event-rule-binding`](/reference/mcp/tools/event-rules/#list-event-rule-binding) | List an event rule's bindings | `rule:read` | read-only, idempotent |
 | [`get-event-rule-state`](/reference/mcp/tools/event-rules/#get-event-rule-state) | Get an event rule's live state | `rule:read` | read-only, idempotent |
 | [`preview-event-rule`](/reference/mcp/tools/event-rules/#preview-event-rule) | Preview an event rule | `rule:read` | read-only, idempotent |
 | [`list-event-type`](/reference/mcp/tools/other/#list-event-type) | List event types | `event_type:read` | read-only, idempotent |
@@ -131,9 +138,23 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`list-outpost-logs`](/reference/mcp/tools/outposts/#list-outpost-logs) | List an outpost's recent self-logs | `outpost:read` | read-only, idempotent |
 | [`list-products`](/reference/mcp/tools/products/#list-products) | List products | `product:read` | read-only, idempotent |
 | [`get-product`](/reference/mcp/tools/products/#get-product) | Get a product | `product:read` | read-only, idempotent |
+| [`list-product-calc-rules`](/reference/mcp/tools/products/#list-product-calc-rules) | List the calc rules bound to a product | `product:read` | read-only, idempotent |
+| [`list-product-event-rules`](/reference/mcp/tools/products/#list-product-event-rules) | List the event rules bound to a product | `product:read` | read-only, idempotent |
 | [`list-secret-types`](/reference/mcp/tools/other/#list-secret-types) | List secret types | `secret:read` | read-only, idempotent |
 | [`list-secrets`](/reference/mcp/tools/other/#list-secrets) | List secrets | `secret:read` | read-only, idempotent |
-| [`create-standard-from-template`](/reference/mcp/tools/other/#create-standard-from-template) | Create a standard from a template | `standard:create` | adds |
+| [`list-standard-system-calc-rules`](/reference/mcp/tools/standards/#list-standard-system-calc-rules) | List the system calc rules bound to a standard | `standard:read` | read-only, idempotent |
+| [`list-standard-system-event-rules`](/reference/mcp/tools/standards/#list-standard-system-event-rules) | List the system event rules bound to a standard | `standard:read` | read-only, idempotent |
+| [`create-standard-from-template`](/reference/mcp/tools/standards/#create-standard-from-template) | Create a standard from a template | `standard:create` | adds |
+| [`list-system-calc-rule`](/reference/mcp/tools/system-calc-rules/#list-system-calc-rule) | List system calc rules | `rule:read` | read-only, idempotent |
+| [`get-system-calc-rule`](/reference/mcp/tools/system-calc-rules/#get-system-calc-rule) | Get a system calc rule | `rule:read` | read-only, idempotent |
+| [`list-system-calc-rule-binding`](/reference/mcp/tools/system-calc-rules/#list-system-calc-rule-binding) | List a system calc rule's bindings | `rule:read` | read-only, idempotent |
+| [`get-system-calc-rule-state`](/reference/mcp/tools/system-calc-rules/#get-system-calc-rule-state) | Get a system calc rule's live state | `rule:read` | read-only, idempotent |
+| [`preview-system-calc-rule`](/reference/mcp/tools/system-calc-rules/#preview-system-calc-rule) | Preview a system calc rule | `rule:read` | read-only, idempotent |
+| [`list-system-event-rule`](/reference/mcp/tools/system-event-rules/#list-system-event-rule) | List system event rules | `rule:read` | read-only, idempotent |
+| [`get-system-event-rule`](/reference/mcp/tools/system-event-rules/#get-system-event-rule) | Get a system event rule | `rule:read` | read-only, idempotent |
+| [`list-system-event-rule-binding`](/reference/mcp/tools/system-event-rules/#list-system-event-rule-binding) | List a system event rule's bindings | `rule:read` | read-only, idempotent |
+| [`get-system-event-rule-state`](/reference/mcp/tools/system-event-rules/#get-system-event-rule-state) | Get a system event rule's live state | `rule:read` | read-only, idempotent |
+| [`preview-system-event-rule`](/reference/mcp/tools/system-event-rules/#preview-system-event-rule) | Preview a system event rule | `rule:read` | read-only, idempotent |
 | [`list-systems`](/reference/mcp/tools/systems/#list-systems) | List systems in scope | `system:read` | read-only, idempotent |
 | [`create-system`](/reference/mcp/tools/systems/#create-system) | Create a system | `system:create` | adds |
 | [`get-system`](/reference/mcp/tools/systems/#get-system) | Get a system | `system:read` | read-only, idempotent |
@@ -151,6 +172,8 @@ for it: the strictest of the class, the caller's roles and an override on the to
 | [`list-system-metric-series`](/reference/mcp/tools/systems/#list-system-metric-series) | Read one metric series' samples | `system:read` | read-only, idempotent |
 | [`list-system-properties`](/reference/mcp/tools/systems/#list-system-properties) | List a system's properties and where each stands | `system:read` | read-only, idempotent |
 | [`list-system-property-series`](/reference/mcp/tools/systems/#list-system-property-series) | Read one property series' change history | `system:read` | read-only, idempotent |
+| [`list-system-system-calc-rules`](/reference/mcp/tools/systems/#list-system-system-calc-rules) | List the system calc rules bound to a system | `system:read` | read-only, idempotent |
+| [`list-system-system-event-rules`](/reference/mcp/tools/systems/#list-system-system-event-rules) | List the system event rules bound to a system | `system:read` | read-only, idempotent |
 | [`batch-create-systems`](/reference/mcp/tools/systems/#batch-create-systems) | Create many systems in one write | `system:create` | adds |
 | [`list-tasks`](/reference/mcp/tools/other/#list-tasks) | List tasks in scope | `task:read` | read-only, idempotent |
 | [`list-templates`](/reference/mcp/tools/templates/#list-templates) | List templates | `template:read` | read-only, idempotent |
@@ -163,7 +186,7 @@ for it: the strictest of the class, the caller's roles and an override on the to
 
 <script is:inline>
 (function () {
-  var groups = {"accept-dependency-proposal":"dependency-proposals","acknowledge-component-alarm":"components","acknowledge-system-alarm":"systems","add-system-member":"systems","batch-create-components":"components","batch-create-locations":"locations","batch-create-systems":"systems","create-component":"components","create-component-dependency":"components","create-driver":"drivers","create-endpoint":"endpoints","create-location":"locations","create-standard-from-template":"other","create-system":"systems","delete-component-dependency":"components","delete-endpoint":"endpoints","delete-identity-binding":"components","dismiss-dependency-proposal":"dependency-proposals","effective-tags":"components","get-auth-me":"auth","get-auth-me-agent-policy":"auth","get-calc-rule":"calc-rules","get-calc-rule-state":"calc-rules","get-component":"components","get-component-alarm-timeline":"components","get-component-command":"components","get-component-health":"components","get-component-reachability":"components","get-driver":"drivers","get-endpoint":"endpoints","get-event-rule":"event-rules","get-event-rule-state":"event-rules","get-location":"locations","get-location-health":"locations","get-outpost":"outposts","get-product":"products","get-system":"systems","get-system-health":"systems","get-template":"templates","get-windowed-value-view":"views","issue-component-command":"components","list-alarms":"other","list-audit-log":"other","list-auth-me-notifications":"auth","list-calc-rule":"calc-rules","list-component-alarms":"components","list-component-commands":"components","list-component-dependencies":"components","list-component-events":"components","list-component-logs":"components","list-component-metric-series":"components","list-component-metrics":"components","list-component-properties":"components","list-component-property-series":"components","list-component-tags":"components","list-component-types":"other","list-components":"components","list-dependency-proposals":"dependency-proposals","list-drivers":"drivers","list-endpoints":"endpoints","list-event-rule":"event-rules","list-event-type":"other","list-identity-bindings":"components","list-location-metrics":"locations","list-location-properties":"locations","list-locations":"locations","list-notification":"other","list-outpost-logs":"outposts","list-outposts":"outposts","list-products":"products","list-secret-types":"other","list-secrets":"other","list-system-alarms":"systems","list-system-events":"systems","list-system-logs":"systems","list-system-members":"systems","list-system-metric-series":"systems","list-system-metrics":"systems","list-system-properties":"systems","list-system-property-series":"systems","list-systems":"systems","list-tasks":"other","list-templates":"templates","list-transports":"other","list-unbound-identities":"components","list-unclaimed-sources":"other","list-vendors":"other","preview-calc-rule":"calc-rules","preview-driver":"drivers","preview-event-rule":"event-rules","preview-notification-type":"other","put-identity-binding":"components","remove-component-tag":"components","retry-endpoint":"endpoints","rotate-endpoint-token":"endpoints","run-endpoint-poll":"endpoints","run-views":"views","set-component-tag":"components","snooze-component-alarm":"components","snooze-system-alarm":"systems","unsnooze-component-alarm":"components","unsnooze-system-alarm":"systems","update-component":"components","update-driver":"drivers","update-endpoint":"endpoints","update-location":"locations","update-system":"systems","validate-driver-spec":"drivers","validate-expression":"other"};
+  var groups = {"accept-dependency-proposal":"dependency-proposals","acknowledge-component-alarm":"components","acknowledge-system-alarm":"systems","add-system-member":"systems","batch-create-components":"components","batch-create-locations":"locations","batch-create-systems":"systems","create-component":"components","create-component-dependency":"components","create-driver":"drivers","create-endpoint":"endpoints","create-location":"locations","create-standard-from-template":"standards","create-system":"systems","delete-component-dependency":"components","delete-endpoint":"endpoints","delete-identity-binding":"components","dismiss-dependency-proposal":"dependency-proposals","effective-tags":"components","get-auth-me":"auth","get-auth-me-agent-policy":"auth","get-calc-rule":"calc-rules","get-calc-rule-state":"calc-rules","get-component":"components","get-component-alarm-timeline":"components","get-component-command":"components","get-component-health":"components","get-component-reachability":"components","get-driver":"drivers","get-endpoint":"endpoints","get-event-rule":"event-rules","get-event-rule-state":"event-rules","get-location":"locations","get-location-health":"locations","get-outpost":"outposts","get-product":"products","get-system":"systems","get-system-calc-rule":"system-calc-rules","get-system-calc-rule-state":"system-calc-rules","get-system-event-rule":"system-event-rules","get-system-event-rule-state":"system-event-rules","get-system-health":"systems","get-template":"templates","get-windowed-value-view":"views","issue-component-command":"components","list-alarms":"other","list-audit-log":"other","list-auth-me-notifications":"auth","list-calc-rule":"calc-rules","list-calc-rule-binding":"calc-rules","list-component-alarms":"components","list-component-calc-rules":"components","list-component-commands":"components","list-component-dependencies":"components","list-component-event-rules":"components","list-component-events":"components","list-component-logs":"components","list-component-metric-series":"components","list-component-metrics":"components","list-component-properties":"components","list-component-property-series":"components","list-component-tags":"components","list-component-types":"other","list-components":"components","list-dependency-proposals":"dependency-proposals","list-drivers":"drivers","list-endpoints":"endpoints","list-event-rule":"event-rules","list-event-rule-binding":"event-rules","list-event-type":"other","list-identity-bindings":"components","list-location-metrics":"locations","list-location-properties":"locations","list-locations":"locations","list-notification":"other","list-outpost-logs":"outposts","list-outposts":"outposts","list-product-calc-rules":"products","list-product-event-rules":"products","list-products":"products","list-secret-types":"other","list-secrets":"other","list-standard-system-calc-rules":"standards","list-standard-system-event-rules":"standards","list-system-alarms":"systems","list-system-calc-rule":"system-calc-rules","list-system-calc-rule-binding":"system-calc-rules","list-system-event-rule":"system-event-rules","list-system-event-rule-binding":"system-event-rules","list-system-events":"systems","list-system-logs":"systems","list-system-members":"systems","list-system-metric-series":"systems","list-system-metrics":"systems","list-system-properties":"systems","list-system-property-series":"systems","list-system-system-calc-rules":"systems","list-system-system-event-rules":"systems","list-systems":"systems","list-tasks":"other","list-templates":"templates","list-transports":"other","list-unbound-identities":"components","list-unclaimed-sources":"other","list-vendors":"other","preview-calc-rule":"calc-rules","preview-driver":"drivers","preview-event-rule":"event-rules","preview-notification-type":"other","preview-system-calc-rule":"system-calc-rules","preview-system-event-rule":"system-event-rules","put-identity-binding":"components","remove-component-tag":"components","retry-endpoint":"endpoints","rotate-endpoint-token":"endpoints","run-endpoint-poll":"endpoints","run-views":"views","set-component-tag":"components","snooze-component-alarm":"components","snooze-system-alarm":"systems","unsnooze-component-alarm":"components","unsnooze-system-alarm":"systems","update-component":"components","update-driver":"drivers","update-endpoint":"endpoints","update-location":"locations","update-system":"systems","validate-driver-spec":"drivers","validate-expression":"other"};
   var tool;
   try { tool = decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
   if (Object.prototype.hasOwnProperty.call(groups, tool)) location.replace('/reference/mcp/tools/' + groups[tool] + '/#' + tool);

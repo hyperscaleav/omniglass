@@ -87,7 +87,11 @@ const calcStateRank = `case when coalesce(s.error, '') <> '' then 0
 // owners the component and system read scopes admit, ordered by
 // calcStateRank and then name, at most limit owners (CalcStateLimit when it
 // is not positive, never more than CalcStateMaxLimit).
-func (p *PG) CalcRuleState(ctx context.Context, ref string, components, systems scope.Set, limit int) (*CalcRuleLive, error) {
+func (p *PG) CalcRuleState(ctx context.Context, kind, ref string, components, systems scope.Set, limit int) (*CalcRuleLive, error) {
+	if err := checkCalcKind(kind); err != nil {
+		return nil, err
+	}
+	t := calcTierOf(kind)
 	if limit <= 0 {
 		limit = CalcStateLimit
 	}
@@ -99,7 +103,7 @@ func (p *PG) CalcRuleState(ctx context.Context, ref string, components, systems 
 		return nil, fmt.Errorf("storage: begin calc rule state: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	r, err := readCalcRule(ctx, tx, ref, false)
+	r, err := readCalcRule(ctx, tx, kind, ref, false)
 	if err != nil {
 		return nil, err
 	}
@@ -125,11 +129,11 @@ func (p *PG) CalcRuleState(ctx context.Context, ref string, components, systems 
 				pd.marked_at is not null, case when pd.marked_at > now() then pd.marked_at end,
 				s.window_start, s.window_end, s.covered_from, s.covered_through,
 				count(*) over (), count(*) filter (where pd.marked_at is not null) over ()
-			from (select ` + col + ` as id from calc_rule_state where rule_id = $1::uuid and ` + col + ` is not null
-				union select ` + col + ` from calc_pending where rule_id = $1::uuid and ` + col + ` is not null) k
+			from (select ` + col + ` as id from ` + t.state + ` where rule_id = $1::uuid and ` + col + ` is not null
+				union select ` + col + ` from ` + t.pending + ` where rule_id = $1::uuid and ` + col + ` is not null) k
 			join ` + string(table) + ` o on o.id = k.id
-			left join calc_rule_state s on s.rule_id = $1::uuid and s.` + col + ` = o.id
-			left join calc_pending pd on pd.rule_id = $1::uuid and pd.` + col + ` = o.id
+			left join ` + t.state + ` s on s.rule_id = $1::uuid and s.` + col + ` = o.id
+			left join ` + t.pending + ` pd on pd.rule_id = $1::uuid and pd.` + col + ` = o.id
 			where ` + f.Pred("o.id") + ` order by ` + calcStateRank + `, o.name, o.id limit $2`
 		res, err := tx.Query(ctx, q, append([]any{r.ID, limit}, f.Args...)...)
 		if err != nil {
@@ -315,7 +319,7 @@ type CalcPreviewOwner struct {
 	Error         string
 }
 
-// CalcPreview is a candidate rule computed on the owners it selects in
+// CalcPreview is a candidate rule computed on the owners it reaches in
 // scope, at most OwnerCap of OwnersTotal (Truncated past it, or past the
 // work cap).
 type CalcPreview struct {
@@ -325,38 +329,51 @@ type CalcPreview struct {
 	Truncated                 bool
 }
 
-// PreviewCalcRule computes a candidate rule on every owner it selects
-// within the read scopes, with the reduce the tick runs, in a read-only
+// PreviewCalcRule computes a candidate rule on the owners it would compute
+// on within the read scopes, with the reduce the tick runs, in a read-only
 // transaction that writes nothing and takes no lock a save waits on (the
-// graph is read from the transaction's snapshot). The selector's names
-// resolve in the caller's scope first, so a name that does not exist and
-// one the caller may not read are refused alike. The candidate is then
-// checked as a save would check it (prepareCalcRule: it compiles, closes no
-// cycle, takes no key another enabled rule or a collection writes), so a
-// rule that could not be saved is refused here with the same error; given a
-// saved rule's name it is judged as an edit of that rule. The candidate is
-// compiled and the key catalog read once; a component preview selects the
-// components holding one of its inputs, as the tick would mark them.
+// graph is read from the transaction's snapshot). The owners are those a
+// binding point given in the spec reaches (its name resolved in the caller's
+// scope first, so a name that does not exist and one the caller may not read
+// are refused alike), else those a saved rule of the name's bindings reach,
+// else every owner of the rule's kind. The candidate is then checked as a
+// save would check it (prepareCalcRule: it compiles, closes no cycle, takes
+// no key a collection writes), so a rule that could not be saved is refused
+// here with the same error, and, where the point given (or a saved rule's
+// bindings) reaches an owner another enabled rule writing the key reaches,
+// refused as a bind there is (checkCalcWriters); given a saved rule's name it
+// is judged as an edit of that rule. The candidate is compiled and the key catalog read once;
+// a component preview computes on the components holding one of its inputs,
+// as the tick would mark them.
 func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components, systems scope.Set) (*CalcPreview, error) {
 	tx, err := p.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, fmt.Errorf("storage: begin calc preview: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	r := CalcRule{Name: spec.Name, OwnerKind: spec.OwnerKind, Selector: spec.Selector, Inputs: spec.Inputs, Reduce: spec.Reduce,
+	if err := checkCalcKind(spec.OwnerKind); err != nil {
+		return nil, err
+	}
+	r := CalcRule{Name: spec.Name, OwnerKind: spec.OwnerKind, Inputs: spec.Inputs, Reduce: spec.Reduce,
 		OutputKey: spec.OutputKey, Enabled: true, candidate: true}
 	if r.Name == "" {
 		r.Name = "preview"
-	} else if saved, err := readCalcRule(ctx, tx, r.Name, false); err == nil {
+	} else if saved, err := readCalcRule(ctx, tx, r.OwnerKind, r.Name, false); err == nil {
 		r.ID = saved.ID
 	} else if !errors.Is(err, ErrCalcRuleNotFound) {
 		return nil, err
 	}
-	if err := resolveSelectorInScope(ctx, tx, &r, components, systems); err != nil {
+	reach, err := previewReach(ctx, tx, r, spec.Point, components, systems)
+	if err != nil {
 		return nil, err
 	}
 	var outIDs [2]any
 	if err := p.prepareCalcRule(ctx, tx, &r, calcCheckAll, &outIDs); err != nil {
+		return nil, err
+	}
+	// Where it would be bound (the point given, a saved rule's bindings), the
+	// one-writer check a bind runs there.
+	if err := checkCalcWriters(ctx, tx, r, outIDs, reach.broadID, reach.narrowID); err != nil {
 		return nil, err
 	}
 	plan, fault, err := p.calcPlan(ctx, tx, r)
@@ -366,7 +383,7 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 	if fault != "" {
 		return nil, invalidCalc("reduce", "%s", fault)
 	}
-	owners, err := previewCalcOwners(ctx, tx, r, components, systems)
+	owners, err := previewCalcOwners(ctx, tx, r, reach, components, systems)
 	if err != nil {
 		return nil, err
 	}
@@ -384,14 +401,48 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 	var all []computed
 	var ids []string
 	work := 0
+	plans := map[string]calcPlan{r.Reduce.Expr: plan}
+	skipped := 0
 	for i, o := range owners {
-		if i >= calcPreviewOwnerCap {
+		if i-skipped >= calcPreviewOwnerCap {
 			pv.Truncated = true
 			break
 		}
 		if p.calcHook != nil {
 			if err := p.calcHook("preview"); err != nil {
 				return nil, err
+			}
+		}
+		// A saved rule computes on each owner as its bindings there make it
+		// (#3333): the reduce the most specific override sets, unless the
+		// draft gives one, and not at all where they switch it off.
+		er, plan := r, plan
+		if r.ID != "" {
+			levels, err := calcLevelsOn(ctx, tx, r, o.owner.id)
+			if err != nil {
+				return nil, err
+			}
+			e, on := effectiveCalc(r, levels)
+			if !on && slices.ContainsFunc(levels, func(l *calcBindingRow) bool { return l != nil }) {
+				pv.OwnersTotal--
+				skipped++
+				continue
+			}
+			if !spec.ReduceGiven && e.Reduce.Expr != r.Reduce.Expr {
+				er.Reduce = e.Reduce
+				var ok bool
+				if plan, ok = plans[er.Reduce.Expr]; !ok {
+					var fault string
+					if plan, fault, err = p.calcPlan(ctx, tx, er); err != nil {
+						return nil, err
+					}
+					if fault != "" {
+						all = append(all, computed{row: CalcPreviewOwner{OwnerKind: o.owner.kind, OwnerID: o.owner.id, OwnerName: o.name, Missing: []string{},
+							Error: "the reduce its binding here sets does not compile: " + fault}})
+						continue
+					}
+					plans[er.Reduce.Expr] = plan
+				}
 			}
 		}
 		members, hidden := 1, 0
@@ -405,6 +456,23 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 				if hidden, err = hiddenCalcMembers(ctx, tx, ms, components); err != nil {
 					return nil, err
 				}
+			}
+		}
+		// A reduce reading variables previews only for a caller whose
+		// variable read covers the owner: the value would read them back
+		// (#3255), as an event rule's preview holds it (#3333).
+		if plan.prog.ReadsVariables() {
+			tbl := componentTable
+			if o.owner.kind == rules.OwnerSystem {
+				tbl = systemTable
+			}
+			if err := requireVariableRead(ctx, tx, true, spec.VariableRead, tbl, o.owner.id); err != nil {
+				if !errors.Is(err, ErrCriteriaVariableForbidden) {
+					return nil, err
+				}
+				all = append(all, computed{row: CalcPreviewOwner{OwnerKind: o.owner.kind, OwnerID: o.owner.id, OwnerName: o.name, Missing: []string{},
+					Error: "withheld: the reduce reads a variable outside your variable read here"}})
+				continue
 			}
 		}
 		if hidden > 0 {
@@ -423,7 +491,7 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 			break
 		}
 		work += cost
-		res, err := p.reduceWith(ctx, tx, r, o.owner, plan)
+		res, err := p.reduceWith(ctx, tx, er, o.owner, plan)
 		if err != nil {
 			return nil, err
 		}
@@ -479,30 +547,67 @@ func (p *PG) PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components,
 	return pv, nil
 }
 
-// resolveSelectorInScope resolves a preview's selector names to ids within
-// the caller's read scope, the way the event rule preview does: a name that
-// is absent and one that is out of scope give the same refusal, and a name
-// shared in and out of scope resolves among the rows in scope only.
-func resolveSelectorInScope(ctx context.Context, q querier, r *CalcRule, components, systems scope.Set) error {
-	ids := make([]string, 0, len(r.Selector.Components))
-	for _, ref := range r.Selector.Components {
-		c, err := scopedByNameInScope(ctx, q, componentConfig, ref, "component", components)
-		if err != nil {
-			return invalidCalc("selector", "component %q does not exist", ref)
+// calcReach is the owners a preview computes over: one binding point's
+// (pred over the owner row o, its argument arg as $1), the saved rule's bindings',
+// or every owner of the kind.
+type calcReach struct {
+	pred string
+	arg  string
+	// broadID and narrowID are the point given, a product or standard, or a
+	// component or system, by uuid: where the candidate would be bound.
+	broadID, narrowID string
+}
+
+// previewReach resolves a preview's point, in the caller's read scope: a
+// product or standard by name or uuid (a catalog read), a component or system
+// by name within the read scope, so a name that does not exist and one the
+// caller may not read are refused alike. With no point, a saved rule's
+// bindings, else every owner of the kind.
+func previewReach(ctx context.Context, tx pgx.Tx, r CalcRule, pt CalcRulePoint, components, systems scope.Set) (calcReach, error) {
+	t := calcTierOf(r.OwnerKind)
+	n := 0
+	for _, s := range []string{pt.Product, pt.Component, pt.Standard, pt.System} {
+		if s != "" {
+			n++
 		}
-		ids = append(ids, c.ID)
 	}
-	r.Selector.Components = ids
-	sysIDs := make([]string, 0, len(r.Selector.Systems))
-	for _, ref := range r.Selector.Systems {
-		s, err := scopedByNameInScope(ctx, q, systemConfig, ref, "system", systems)
+	switch {
+	case n > 1:
+		return calcReach{}, invalidCalc("point", "a preview computes over one point at most")
+	case n == 0 && r.ID != "":
+		return calcReach{pred: t.boundSQL("$1::uuid", "o"), arg: r.ID}, nil
+	case n == 0:
+		return calcReach{pred: "$1 = ''"}, nil
+	}
+	if (t.kind == rules.OwnerComponent) != (pt.Product != "" || pt.Component != "") {
+		return calcReach{}, invalidCalc("point", "a %s rule computes over a %s or a %s", t.kind, t.broadPoint, t.narrowPoint)
+	}
+	switch {
+	case pt.Component != "":
+		c, err := scopedByNameInScope(ctx, tx, componentConfig, pt.Component, "component", components)
 		if err != nil {
-			return invalidCalc("selector", "system %q does not exist", ref)
+			return calcReach{}, invalidCalc("point", "component %q does not exist", pt.Component)
 		}
-		sysIDs = append(sysIDs, s.ID)
+		return calcReach{pred: "o.id = $1::uuid", arg: c.ID, narrowID: c.ID}, nil
+	case pt.System != "":
+		s, err := scopedByNameInScope(ctx, tx, systemConfig, pt.System, "system", systems)
+		if err != nil {
+			return calcReach{}, invalidCalc("point", "system %q does not exist", pt.System)
+		}
+		return calcReach{pred: "o.id = $1::uuid", arg: s.ID, narrowID: s.ID}, nil
+	case pt.Standard != "":
+		id, _, err := standardRef(ctx, tx, pt.Standard)
+		if err != nil {
+			return calcReach{}, invalidCalc("point", "standard %q does not exist", pt.Standard)
+		}
+		return calcReach{pred: "o.standard_id = $1::uuid", arg: id, broadID: id}, nil
 	}
-	r.Selector.Systems = sysIDs
-	return nil
+	var id string
+	if err := tx.QueryRow(ctx, `select x.id::text from `+refRows("product", pt.Product)+` x where x.`+catalogRefCol(pt.Product)+` = $1`,
+		pt.Product).Scan(&id); err != nil {
+		return calcReach{}, invalidCalc("point", "product %q does not exist", pt.Product)
+	}
+	return calcReach{pred: "o.product_id = $1::uuid", arg: id, broadID: id}, nil
 }
 
 type previewOwner struct {
@@ -564,63 +669,31 @@ func orderPreviewOwners(ctx context.Context, tx pgx.Tx, r CalcRule, owners []pre
 	return nil
 }
 
-// previewCalcOwners is the owners a candidate selects within the read
-// scope, by id: a component rule's selected components holding a value of
-// one of its inputs (the ones the tick would mark), a system rule's selected
-// systems.
-func previewCalcOwners(ctx context.Context, tx pgx.Tx, r CalcRule, components, systems scope.Set) ([]previewOwner, error) {
-	if r.OwnerKind == rules.OwnerComponent {
-		cands, err := previewCandidates(ctx, tx, r.Selector.components(), r.Selector.Components, components)
-		if err != nil {
-			return nil, err
-		}
-		ids := make([]string, len(cands))
-		for i, c := range cands {
-			ids[i] = c.id
-		}
+// previewCalcOwners is the owners of a preview's reach within the read
+// scope, by id: for a component rule those holding a value of one of its
+// inputs (the ones the tick would mark).
+func previewCalcOwners(ctx context.Context, tx pgx.Tx, r CalcRule, reach calcReach, components, systems scope.Set) ([]previewOwner, error) {
+	t := calcTierOf(r.OwnerKind)
+	// The reach's argument is $1; a component rule's held check reads $2 and
+	// $3; the scope filter's follow.
+	vis, held, args := systems, "true", []any{reach.arg}
+	if t.kind == rules.OwnerComponent {
 		metricIDs, propertyIDs := inputTypeIDs(r.Inputs)
-		rows, err := tx.Query(ctx, `select c.id::text from unnest($1::uuid[]) as c(id)
-			where `+metricHeldSQL("c.id", "any($2::uuid[])")+`
-				or exists (select 1 from property x where x.component_id = c.id and x.property_type_id = any($3::uuid[]))`, ids, metricIDs, propertyIDs)
-		if err != nil {
-			return nil, fmt.Errorf("storage: calc preview holders: %w", err)
-		}
-		holds := map[string]bool{}
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			holds[id] = true
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		var out []previewOwner
-		for _, c := range cands {
-			if holds[c.id] {
-				out = append(out, previewOwner{owner: calcOwner{kind: rules.OwnerComponent, id: c.id}, name: c.name})
-			}
-		}
-		return out, nil
+		vis, args = components, append(args, metricIDs, propertyIDs)
+		held = `(` + metricHeldSQL("o.id", "any($2::uuid[])") + `
+			or exists (select 1 from property x where x.component_id = o.id and x.property_type_id = any($3::uuid[])))`
 	}
-	sel, err := json.Marshal(r.Selector)
+	f := newReadFilter(t.ownerTable, vis, len(args)+1)
+	args = append(args, f.Args...)
+	rows, err := tx.Query(ctx, f.With+` select o.id::text, o.name from `+string(t.ownerTable)+` o
+		where `+reach.pred+` and `+held+` and `+f.Pred("o.id")+` order by o.id`, args...)
 	if err != nil {
-		return nil, err
-	}
-	f := newReadFilter(systemTable, systems, 2)
-	rows, err := tx.Query(ctx, f.With+` select s.id::text, s.name from system s, (select $1::jsonb as selector) r
-		where `+systemSelectedSQL("r", "s")+` and `+f.Pred("s.id")+` order by s.id`, append([]any{sel}, f.Args...)...)
-	if err != nil {
-		return nil, fmt.Errorf("storage: calc preview selection: %w", err)
+		return nil, fmt.Errorf("storage: calc preview owners: %w", err)
 	}
 	defer rows.Close()
 	var out []previewOwner
 	for rows.Next() {
-		var o previewOwner
-		o.owner.kind = rules.OwnerSystem
+		o := previewOwner{owner: calcOwner{kind: t.kind}}
 		if err := rows.Scan(&o.owner.id, &o.name); err != nil {
 			return nil, err
 		}
@@ -638,26 +711,26 @@ type CalcCounts struct {
 }
 
 // CalcRuleCounts counts every rule's live state, by rule id, over the
-// owners the component and system read scopes admit: one statement per owner
-// kind, so a list reads every rule's counts at once.
+// owners the component and system read scopes admit: one statement per tier,
+// so a list reads every rule's counts at once.
 func (p *PG) CalcRuleCounts(ctx context.Context, components, systems scope.Set) (map[string]CalcCounts, error) {
 	out := map[string]CalcCounts{}
-	for _, kind := range []string{rules.OwnerComponent, rules.OwnerSystem} {
-		table, vis := componentTable, components
-		if kind == rules.OwnerSystem {
-			table, vis = systemTable, systems
+	for _, t := range calcTiers {
+		table, vis := t.ownerTable, components
+		if t.kind == rules.OwnerSystem {
+			vis = systems
 		}
-		col := calcOwner{kind: kind}.col()
+		col := t.ownerCol
 		f := newReadFilter(table, vis, 1)
 		q := f.With + ` select r.id::text,
-				(select count(*) from calc_rule_state s where s.rule_id = r.id and s.` + col + ` is not null and ` + f.Pred("s."+col) + `
+				(select count(*) from ` + t.state + ` s where s.rule_id = r.id and s.` + col + ` is not null and ` + f.Pred("s."+col) + `
 					and s.value is not null and s.error = '' and s.missing = '[]'),
-				(select count(*) from calc_pending d where d.rule_id = r.id and d.` + col + ` is not null and ` + f.Pred("d."+col) + `),
-				(select count(*) from calc_rule_state s where s.rule_id = r.id and s.` + col + ` is not null and ` + f.Pred("s."+col) + `
+				(select count(*) from ` + t.pending + ` d where d.rule_id = r.id and d.` + col + ` is not null and ` + f.Pred("d."+col) + `),
+				(select count(*) from ` + t.state + ` s where s.rule_id = r.id and s.` + col + ` is not null and ` + f.Pred("s."+col) + `
 					and s.error = '' and (s.missing <> '[]' or s.no_members_since is not null)),
-				(select count(*) from calc_rule_state s where s.rule_id = r.id and s.` + col + ` is not null and ` + f.Pred("s."+col) + `
+				(select count(*) from ` + t.state + ` s where s.rule_id = r.id and s.` + col + ` is not null and ` + f.Pred("s."+col) + `
 					and s.error <> '')
-			from calc_rule r where r.owner_kind = '` + kind + `'`
+			from ` + t.rule + ` r`
 		rows, err := p.pool.Query(ctx, q, f.Args...)
 		if err != nil {
 			return nil, fmt.Errorf("storage: calc rule counts: %w", err)

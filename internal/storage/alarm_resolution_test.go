@@ -37,6 +37,7 @@ func newResolutionRig(t *testing.T) *resolutionRig {
 		Fire: criteria("eq", "down"), FireSustain: 10 * time.Second, Clear: ptrCriteria(criteria("eq", "up")), Severity: "high"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "probe-lost")
 	r.root = f.raise(t, "switch-1", "high", "unreachable")
 	for _, d := range []string{"display-1", "display-2"} {
 		r.probe(t, d, "down")
@@ -61,7 +62,7 @@ func (r *resolutionRig) probe(t *testing.T, comp, v string) {
 // switch's clear if it has one, moves back by d.
 func (r *resolutionRig) elapse(t *testing.T, d time.Duration) {
 	t.Helper()
-	if _, err := r.conn.Exec(r.ctx, `update event_rule_state set since = since - make_interval(secs => $1)`, d.Seconds()); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component_event_rule_state set since = since - make_interval(secs => $1)`, d.Seconds()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.conn.Exec(r.ctx, `update alarm set cleared_at = cleared_at - make_interval(secs => $1) where cleared_at is not null`, d.Seconds()); err != nil {

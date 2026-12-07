@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
@@ -29,9 +28,6 @@ type ruleEvaluator struct {
 	p     *PG
 	byKey map[string][]EventRule
 	owner map[string]*ruleOwner
-	types map[string]uuid.UUID
-	// picks caches whether a rule selects an owner, per batch.
-	picks map[[2]string]bool
 	// now is the transaction's clock: the receipt time a streak starts at.
 	now time.Time
 	// judged is the rules the batch judged a sample by, stamped once at the
@@ -45,18 +41,25 @@ type ruleEvaluator struct {
 // ruleLive is a rule's coalesced last-judged stamp (#929). A batch judges only
 // rules its transaction holds FOR SHARE (newRuleEvaluator), so no rule can be
 // deleted under it and first sight needs no owner check.
-var ruleLive = liveStamp{table: "event_rule_live", key: "rule_id", at: "last_judged_at"}
+var ruleLive = liveStamp{table: "component_event_rule_live", key: "rule_id", at: "last_judged_at"}
 
-// ruleOwner is what a selector needs to know about a component.
+// ruleOwner is what a rule needs to know about a component: what the
+// criteria read of it, and the event rule bindings reaching it.
 type ruleOwner struct {
-	comp   Component
-	typeID uuid.UUID
-	hasTyp bool
+	comp Component
 	// typeName is the component's type by name, "" when its product names
 	// none: the criteria's component.type (#957).
 	typeName string
 	// ports is the criteria's component.dependent_ports (#2895).
 	ports []string
+	// bindings is every event rule binding reaching the component: its own,
+	// its product's, and those of the transports its endpoints are on (#3252).
+	bindings []bindingRow
+	// vars are the component's number variables down its cascade, what a
+	// criteria's var reads (#3255), resolved on the first rule that reads
+	// any (variables).
+	vars     map[string]float64
+	varsRead bool
 }
 
 // newRuleEvaluator loads the enabled rules reading any of keys; nil when no
@@ -79,6 +82,27 @@ type ruleOwner struct {
 // health lock. A severity
 // level write (UpdateSeverityLevel) enters the same order at its top: the
 // rules naming the level FOR UPDATE, then the level's row, then health.
+//
+// Above the rule rows sit the rows a binding's reach turns on (#3252): a
+// product binding's write takes its product's row FOR UPDATE, a component
+// binding's write its component's row FOR NO KEY UPDATE, and a component's
+// product change its own row (FOR NO KEY UPDATE) then its old and new
+// products' rows FOR SHARE, each before any rule row, so a move and a
+// binding write on the same product or component serialize and neither
+// rebinds by bindings the other is changing. Nothing takes a product row
+// after a rule row: an ingest and a rule write take none, and an ingest's
+// key share on a component passes a no-key-update lock.
+//
+// Above everything sits a variable's name lock (#3255, rule_variables.go): a
+// variable write takes it, then its owner's row FOR KEY SHARE, then its own
+// row, then the rules reading the name FOR UPDATE in id order, then the
+// series and health locks its prime takes, and marks systems due last; an
+// owner's delete takes its variables' names, then its row; a rule or binding
+// write whose criteria read a variable takes the name's lock before any
+// point or rule row; and a move (a component, system or location, or a
+// membership) holds its moved rows before the rules it re-evaluates. No sample
+// write takes a name lock or a variable row, so a variable write never holds
+// one while waiting on a rule a batch holds that waits on it.
 //
 // In a landing batch the rules were read and locked once, for every lane,
 // before any lane wrote (lockGroups), so a lane judges by those rows rather
@@ -109,7 +133,7 @@ func (p *PG) newRuleEvaluator(ctx context.Context, tx pgx.Tx, keys []string) (*r
 // loadEventRules reads the enabled event rules reading keys FOR SHARE, in id
 // order (newRuleEvaluator says why the lock), by sample key.
 func loadEventRules(ctx context.Context, tx pgx.Tx, keys []string) (map[string][]EventRule, error) {
-	rows, err := tx.Query(ctx, `select `+eventRuleCols+` from event_rule where enabled and sample_key = any($1)
+	rows, err := tx.Query(ctx, `select `+eventRuleCols+` from component_event_rule where enabled and sample_key = any($1)
 		order by id for share`, keys)
 	if err != nil {
 		return nil, fmt.Errorf("storage: load event rules: %w", err)
@@ -126,10 +150,10 @@ func loadEventRules(ctx context.Context, tx pgx.Tx, keys []string) (map[string][
 	return byKey, rows.Err()
 }
 
-// newRuleMatcher is an evaluator's selector machinery, usable on its own to
-// ask which components a rule watches.
+// newRuleMatcher is an evaluator's binding and selector machinery, usable on
+// its own to ask which components a rule is bound to.
 func newRuleMatcher(p *PG, byKey map[string][]EventRule) *ruleEvaluator {
-	return &ruleEvaluator{p: p, byKey: byKey, owner: map[string]*ruleOwner{}, types: map[string]uuid.UUID{}, picks: map[[2]string]bool{},
+	return &ruleEvaluator{p: p, byKey: byKey, owner: map[string]*ruleOwner{},
 		judged: map[string]bool{}}
 }
 
@@ -138,86 +162,27 @@ func (e *ruleEvaluator) ownerFacts(ctx context.Context, tx pgx.Tx, componentID s
 		return o, nil
 	}
 	o := &ruleOwner{comp: Component{ID: componentID}}
-	var typeID *string
-	if err := tx.QueryRow(ctx, `select c.name, p.component_type_id::text, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+` from component c
+	var bound []byte
+	if err := tx.QueryRow(ctx, `select c.name, coalesce(ct.name, ''), `+dependentPortsSQL("c.id")+`,
+			`+componentBindingsSQL("c.id", "")+` from component c
 		left join product p on p.id = c.product_id left join component_type ct on ct.id = p.component_type_id
-		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &typeID, &o.typeName, &o.ports); err != nil {
+		where c.id = $1::uuid`, componentID).Scan(&o.comp.Name, &o.typeName, &o.ports, &bound); err != nil {
 		return nil, fmt.Errorf("storage: rule owner %s: %w", componentID, err)
 	}
-	if typeID != nil {
-		if id, err := uuid.Parse(*typeID); err == nil {
-			o.typeID, o.hasTyp = id, true
-		}
+	var err error
+	if o.bindings, err = decodeBindings(bound); err != nil {
+		return nil, err
 	}
 	e.owner[componentID] = o
 	return o, nil
 }
 
-func (e *ruleEvaluator) typeID(ctx context.Context, tx pgx.Tx, name string) (uuid.UUID, bool) {
-	if id, ok := e.types[name]; ok {
-		return id, true
-	}
-	var s string
-	if err := tx.QueryRow(ctx, `select id::text from `+refRows("component_type", name)+` component_type where `+catalogRefCol(name)+` = $1`, name).Scan(&s); err != nil {
-		return uuid.UUID{}, false
-	}
-	id, err := uuid.Parse(s)
-	if err != nil {
-		return uuid.UUID{}, false
-	}
-	e.types[name] = id
-	return id, true
-}
-
-// selects reports whether a rule watches a component: every component when
-// its selector is empty, else one it names or one whose type falls within a
-// type it names. Cached per batch; the type walk runs in the transaction and
-// its error is returned, so a fault never silently skips a fire or a clear.
-func (e *ruleEvaluator) selects(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwner) (bool, error) {
-	key := [2]string{r.ID, o.comp.ID}
-	if v, ok := e.picks[key]; ok {
-		return v, nil
-	}
-	v, err := e.pick(ctx, tx, r, o)
-	if err != nil {
-		return false, err
-	}
-	e.picks[key] = v
-	return v, nil
-}
-
-func (e *ruleEvaluator) pick(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwner) (bool, error) {
-	sel := r.Selector
-	if len(sel.Components) == 0 && len(sel.ComponentTypes) == 0 {
-		return true, nil
-	}
-	for _, id := range sel.Components {
-		if id == o.comp.ID {
-			return true, nil
-		}
-	}
-	if !o.hasTyp {
-		return false, nil
-	}
-	for _, name := range sel.ComponentTypes {
-		accepted, ok := e.typeID(ctx, tx, name)
-		if !ok {
-			continue // the type was deleted: the rule matches nothing by it
-		}
-		var within bool
-		if err := tx.QueryRow(ctx, `with recursive up(id, parent_id) as (
-				select id, parent_id from component_type where id = $1
-				union all
-				select ct.id, ct.parent_id from component_type ct join up on ct.id = up.parent_id
-			) cycle id set is_cycle using path
-			select exists (select 1 from up where id = $2)`, o.typeID, accepted).Scan(&within); err != nil {
-			return false, fmt.Errorf("storage: rule type match: %w", err)
-		}
-		if within {
-			return true, nil
-		}
-	}
-	return false, nil
+// bound is an event rule as it applies to a sample of instance on a
+// component: the copy its bindings make (effectiveRule), and whether it
+// evaluates there at all. A component bound at more than one level holds one
+// evaluation, so one alarm (#3252).
+func (e *ruleEvaluator) bound(r EventRule, o *ruleOwner, instance string) (EventRule, bool) {
+	return effectiveRule(r, levelsFor(o.bindings, r, instance))
 }
 
 // ruleDedupKey is what a rule's alarm is about on its owner: the
@@ -409,15 +374,12 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		return nil, err
 	}
 	var judged []string
-	for _, r := range e.byKey[key] {
-		picked, err := e.selects(ctx, tx, r, o)
-		if err != nil {
-			return nil, err
-		}
-		if !picked {
+	for _, rule := range e.byKey[key] {
+		r, on := e.bound(rule, o, instance)
+		if !on {
 			continue
 		}
-		history, err := e.p.ruleHistory(ctx, tx, r, ownerID, instance)
+		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
 		if err != nil {
 			return nil, err
 		}
@@ -529,7 +491,7 @@ func ruleSeriesLockKey(ruleID, componentID, instance string) string {
 // endFiring, which resolves it; the alarm is never stranded.
 func firingInForce(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) (bool, error) {
 	var inForce bool
-	if err := tx.QueryRow(ctx, `select exists (select 1 from event_rule_firing where rule_id = $1::uuid
+	if err := tx.QueryRow(ctx, `select exists (select 1 from component_event_rule_firing where rule_id = $1::uuid
 			and component_id = $2::uuid and instance = $3)
 		or exists (select 1 from alarm a where a.component_id = $2::uuid and a.cleared_at is null
 			and `+ruleAlarmOn("$1::uuid", "$3")+`)`,
@@ -789,7 +751,7 @@ func newestOfSeries(ctx context.Context, tx pgx.Tx, lane rules.Lane, key, compon
 	return decodeObservers(componentID, instance, raw)
 }
 
-// primeRule judges the newest sample of every series a rule selects, at the
+// primeRule judges the newest sample of every series a rule is bound to, at the
 // transaction's clock, as though each had just arrived: a rule created,
 // enabled, or materially changed while it is already firing starts
 // its streak (or acts, with no sustain) rather than waiting on a sample a
@@ -810,14 +772,11 @@ func (p *PG) primeRule(ctx context.Context, tx pgx.Tx, r EventRule) error {
 		if err != nil {
 			return err
 		}
-		picked, err := m.selects(ctx, tx, r, o)
-		if err != nil {
-			return err
-		}
-		if !picked {
+		er, on := m.bound(r, o, inst[0].instance)
+		if !on {
 			continue
 		}
-		if err := p.primeSeries(ctx, tx, r, o, inst, now); err != nil {
+		if err := p.primeSeries(ctx, tx, er, o, inst, now); err != nil {
 			return err
 		}
 	}
@@ -830,8 +789,8 @@ func (p *PG) primeRule(ctx context.Context, tx pgx.Tx, r EventRule) error {
 // instance it selects, and reselectComponentRules for a rule a component
 // came into.
 func (p *PG) primeSeries(ctx context.Context, tx pgx.Tx, r EventRule, o *ruleOwner, inst []seriesSample, now time.Time) error {
-	component, instance := inst[0].component, inst[0].instance
-	history, err := p.ruleHistory(ctx, tx, r, component, instance)
+	instance := inst[0].instance
+	history, err := p.ruleHistory(ctx, tx, r, o, instance)
 	if err != nil {
 		return err
 	}
@@ -870,7 +829,7 @@ func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compon
 // firing already there writes nothing, so an edge writes its event
 // once whatever path reaches it.
 func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, s edgeSample) error {
-	tag, err := tx.Exec(ctx, `insert into event_rule_firing (rule_id, component_id, instance, since)
+	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
 		values ($1::uuid, $2::uuid, $3, now()) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s firing on %s: %w", r.Name, comp.Name, err)
@@ -910,7 +869,7 @@ func (p *PG) raiseRuleAlarm(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 // no fire event either; firingInForce counts it as in force) is resolved
 // with no event, so its episode never has an end without a start.
 func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s edgeSample, cause clearCause) error {
-	tag, err := tx.Exec(ctx, `delete from event_rule_firing where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
+	tag, err := tx.Exec(ctx, `delete from component_event_rule_firing where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 		r.ID, comp.ID, instance)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s clear on %s: %w", r.Name, comp.Name, err)
@@ -973,7 +932,7 @@ func pendingWord(a rules.Action) string {
 func loadStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance string) (rules.Streak, error) {
 	var pending string
 	var since time.Time
-	err := tx.QueryRow(ctx, `select pending, since from event_rule_state
+	err := tx.QueryRow(ctx, `select pending, since from component_event_rule_state
 		where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`, ruleID, componentID, instance).Scan(&pending, &since)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return rules.Streak{}, nil
@@ -991,11 +950,11 @@ func loadStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance st
 // saveStreak writes a pending streak, or removes the row when none is.
 func saveStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance string, s rules.Streak) error {
 	if s.Pending == rules.Hold {
-		_, err := tx.Exec(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
+		_, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 			ruleID, componentID, instance)
 		return err
 	}
-	_, err := tx.Exec(ctx, `insert into event_rule_state (rule_id, component_id, instance, pending, since)
+	_, err := tx.Exec(ctx, `insert into component_event_rule_state (rule_id, component_id, instance, pending, since)
 		values ($1::uuid, $2::uuid, $3, $4, $5)
 		on conflict (rule_id, component_id, instance) do update set pending = excluded.pending, since = excluded.since`,
 		ruleID, componentID, instance, pendingWord(s.Pending), s.Since)
@@ -1013,8 +972,10 @@ func saveStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance st
 // ingest judging by the rule holds its row, so the disable waits for that
 // batch's streaks to land before deleting them (newRuleEvaluator).
 func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
-	rows, err := p.pool.Query(ctx, `select s.component_id::text, s.instance, s.pending, s.since, `+ruleCols("r.")+`
-		from event_rule_state s join event_rule r on r.id = s.rule_id
+	// Each streak is due by its effective sustains: an override on a binding
+	// reaching the component holds it to its own (#3252).
+	rows, err := p.pool.Query(ctx, `select s.component_id::text, s.instance, s.pending, s.since, `+componentBindingsSQL("s.component_id", "r.id")+`, `+ruleCols("r.")+`
+		from component_event_rule_state s join component_event_rule r on r.id = s.rule_id
 		where r.enabled order by s.component_id, s.rule_id, s.instance`)
 	if err != nil {
 		return fmt.Errorf("storage: rule sweep: %w", err)
@@ -1024,12 +985,19 @@ func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
 		var d dueStreak
 		var pending string
 		var since time.Time
-		r, err := scanEventRuleAfter(rows, &d.component, &d.instance, &pending, &since)
+		var bound []byte
+		rule, err := scanEventRuleAfter(rows, &d.component, &d.instance, &pending, &since, &bound)
 		if err != nil {
 			rows.Close()
 			return err
 		}
-		d.rule, d.now = r, now
+		bs, err := decodeBindings(bound)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		r, _ := effectiveRule(rule, levelsFor(bs, rule, d.instance))
+		d.rule, d.now = rule, now
 		d.streak = rules.Streak{Pending: rules.Clear, Since: since}
 		if pending == "fire" {
 			d.streak.Pending = rules.Fire
@@ -1076,7 +1044,7 @@ type dueStreak struct {
 // read (same pending, same since): a row a sample, an edit, or another
 // sweep moved in the meantime comes back empty and the sweep does nothing.
 // It then acts only when the act still holds: the rule is still enabled and
-// still selects the component, and the series' newest sample still decides
+// still bound to the component, and the series' newest sample still decides
 // the streak's action; otherwise the claimed streak is simply dropped. A fire
 // a planned disruption holds back (#2927) is not claimed: its streak stays,
 // due, for the first sweep after the hold ends.
@@ -1086,7 +1054,7 @@ func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 		return fmt.Errorf("storage: begin rule sweep: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where id = $1 for share`, d.rule.ID))
+	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from component_event_rule where id = $1 for share`, d.rule.ID))
 	live := err == nil && r.Enabled
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return fmt.Errorf("storage: rule sweep reread %s: %w", d.rule.Name, err)
@@ -1103,7 +1071,7 @@ func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 		}
 	}
 	var claimed int
-	err = tx.QueryRow(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3
+	err = tx.QueryRow(ctx, `delete from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3
 		and pending = $4 and since = $5 returning 1`,
 		d.rule.ID, d.component, d.instance, pendingWord(d.streak.Pending), d.streak.Since).Scan(&claimed)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -1137,15 +1105,15 @@ func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d due
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	picked, err := m.selects(ctx, tx, r, o)
-	if err != nil || !picked {
-		return nil, nil, nil, err
+	r, on := m.bound(r, o, d.instance)
+	if !on {
+		return nil, nil, nil, nil
 	}
 	newest, err := p.newestSamples(ctx, tx, r.SampleLane, r.SampleKey, d.component, d.instance)
 	if err != nil || len(newest) == 0 {
 		return nil, nil, nil, err
 	}
-	history, err := p.ruleHistory(ctx, tx, r, d.component, d.instance)
+	history, err := p.ruleHistory(ctx, tx, r, o, d.instance)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -1168,7 +1136,7 @@ func (p *PG) streakStillHolds(ctx context.Context, tx pgx.Tx, r EventRule, d due
 // component): a rule disabled or deleted lets go of what it holds, one
 // narrowed lets go of what it no longer watches, and a component that left
 // a rule's selection lets go of what the rule held on it.
-func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner) (bool, error)) error {
+func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error)) error {
 	rows, err := tx.Query(ctx, `select component_id::text, dedup_key from alarm where raised_by_rule_id = $1 and cleared_at is null
 		and ($2::uuid is null or component_id = $2::uuid)`, r.ID, nullIfEmpty(on))
 	if err != nil {
@@ -1196,7 +1164,7 @@ func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r E
 			return err
 		}
 		if keep != nil {
-			kept, err := keep(o)
+			kept, err := keep(o, ruleKeyInstance(a.dedup))
 			if err != nil {
 				return err
 			}
@@ -1217,13 +1185,13 @@ func (p *PG) clearRuleAlarms(ctx context.Context, tx pgx.Tx, actorID string, r E
 // force, and one narrowed lets go of what it no longer watches. Any alarm
 // the rule still holds open with no firing behind it (an upgrade the
 // backfill did not reach) is resolved after, by clearRuleAlarms.
-func (p *PG) endRuleFirings(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, keep func(*ruleOwner) (bool, error)) error {
+func (p *PG) endRuleFirings(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, keep func(*ruleOwner, string) (bool, error)) error {
 	return p.endFiringsOn(ctx, tx, actorID, r, "", keep)
 }
 
 // endFiringsOn is endRuleFirings on one component when on is set ("" for
 // every component).
-func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner) (bool, error)) error {
+func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, on string, keep func(*ruleOwner, string) (bool, error)) error {
 	conds, err := ruleFirings(ctx, tx, r, on)
 	if err != nil {
 		return err
@@ -1235,7 +1203,7 @@ func (p *PG) endFiringsOn(ctx context.Context, tx pgx.Tx, actorID string, r Even
 			return err
 		}
 		if keep != nil {
-			kept, err := keep(o)
+			kept, err := keep(o, c.instance)
 			if err != nil {
 				return err
 			}
@@ -1259,7 +1227,7 @@ type ruleFiring struct{ component, instance string }
 // ruleFirings lists the firings a rule holds, on one component when on is
 // set ("" for every component).
 func ruleFirings(ctx context.Context, tx pgx.Tx, r EventRule, on string) ([]ruleFiring, error) {
-	rows, err := tx.Query(ctx, `select component_id::text, instance from event_rule_firing where rule_id = $1::uuid
+	rows, err := tx.Query(ctx, `select component_id::text, instance from component_event_rule_firing where rule_id = $1::uuid
 		and ($2::uuid is null or component_id = $2::uuid)
 		order by component_id, instance`, r.ID, nullIfEmpty(on))
 	if err != nil {
@@ -1278,7 +1246,8 @@ func ruleFirings(ctx context.Context, tx pgx.Tx, r EventRule, on string) ([]rule
 }
 
 // settleSeverity carries a severity turned on or off to the firings a
-// rule holds (#949). Turned on, each firing opens its
+// rule holds (#949), each judged by its effective severity (a binding's
+// override stands over the rule's, #3252). Turned on, each firing opens its
 // alarm; turned off, each alarm the rule holds open resolves, and its
 // firing stays. Neither writes a fire or clear event: the firing
 // did not move, so an episode keeps exactly one fire and one clear event,
@@ -1286,47 +1255,52 @@ func ruleFirings(ctx context.Context, tx pgx.Tx, r EventRule, on string) ([]rule
 // editor. A change from one level to another leaves open alarms at the level
 // they were raised at.
 func (p *PG) settleSeverity(ctx context.Context, tx pgx.Tx, actorID string, old, r EventRule) error {
-	switch {
-	case old.Severity == "" && r.Severity != "":
-		conds, err := ruleFirings(ctx, tx, r, "")
-		if err != nil {
-			return err
-		}
-		m := newRuleMatcher(p, nil)
-		for _, c := range conds {
-			o, err := m.ownerFacts(ctx, tx, c.component)
-			if err != nil {
-				return err
-			}
-			if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
-				return err
-			}
-			if _, err := p.raiseRuleAlarm(ctx, tx, actorID, r, &o.comp, c.instance); err != nil {
-				return err
-			}
-		}
-	case old.Severity != "" && r.Severity == "":
-		conds, err := ruleFirings(ctx, tx, r, "")
-		if err != nil {
-			return err
-		}
-		m := newRuleMatcher(p, nil)
-		for _, c := range conds {
-			o, err := m.ownerFacts(ctx, tx, c.component)
-			if err != nil {
-				return err
-			}
-			if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
-				return err
-			}
-			if _, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, &o.comp, c.instance, clearCause{}); err != nil {
-				return err
-			}
-		}
-		// An alarm open with no firing behind it has nothing left to hold it.
-		return p.clearRuleAlarms(ctx, tx, actorID, r, "", nil)
+	if (old.Severity == "") == (r.Severity == "") {
+		return nil
 	}
-	return nil
+	conds, err := ruleFirings(ctx, tx, r, "")
+	if err != nil {
+		return err
+	}
+	m := newRuleMatcher(p, nil)
+	for _, c := range conds {
+		o, err := m.ownerFacts(ctx, tx, c.component)
+		if err != nil {
+			return err
+		}
+		was, _ := m.bound(old, o, c.instance)
+		is, _ := m.bound(r, o, c.instance)
+		if err := p.settleFiringSeverity(ctx, tx, actorID, was, is, o, c.instance); err != nil {
+			return err
+		}
+	}
+	if r.Severity != "" {
+		return nil
+	}
+	// An alarm open with no firing behind it has nothing left to hold it,
+	// unless an override still raises one there.
+	return p.clearRuleAlarms(ctx, tx, actorID, r, "", func(o *ruleOwner, instance string) (bool, error) {
+		is, _ := m.bound(r, o, instance)
+		return is.Severity != "", nil
+	})
+}
+
+// settleFiringSeverity carries one firing's effective severity from was to
+// is: an alarm opened when it turns on, resolved when it turns off, under the
+// series lock.
+func (p *PG) settleFiringSeverity(ctx context.Context, tx pgx.Tx, actorID string, was, is EventRule, o *ruleOwner, instance string) error {
+	if (was.Severity == "") == (is.Severity == "") {
+		return nil
+	}
+	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(is.ID, o.comp.ID, instance)); err != nil {
+		return err
+	}
+	if is.Severity != "" {
+		_, err := p.raiseRuleAlarm(ctx, tx, actorID, is, &o.comp, instance)
+		return err
+	}
+	_, err := p.clearRuleAlarmTx(ctx, tx, actorID, is, &o.comp, instance, clearCause{})
+	return err
 }
 
 // sampleKeys lists a batch's distinct keys.
@@ -1450,7 +1424,7 @@ func (p *PG) EventRuleState(ctx context.Context, name string, visible scope.Set)
 		return nil, err
 	}
 	rows, err = p.pool.Query(ctx, f.With+`select s.component_id::text, c.name, s.instance, s.pending, s.since
-		from event_rule_state s join component c on c.id = s.component_id
+		from component_event_rule_state s join component c on c.id = s.component_id
 		where s.rule_id = $1 and `+f.Pred("s.component_id")+` order by s.since`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("storage: rule %s streaks: %w", name, err)
@@ -1525,12 +1499,13 @@ func (p *PG) drifted(c ruleCandidate) bool {
 }
 
 // readsHistory reports whether a rule's criteria read its series' window
-// or age (#1985), which only a query reads: drifted cannot judge its series
-// in memory, so a pass rejudges each one it touched (rejudgeSeries reads
-// the history and leaves an agreeing series as it found it).
+// or age (#1985), or its owner's variables (#3255), which only a query
+// reads: drifted cannot judge its series in memory, so a pass rejudges each
+// one it touched (rejudgeSeries reads the history and leaves an agreeing
+// series as it found it).
 func (p *PG) readsHistory(r EventRule) bool {
 	j, err := p.judges.judge(r)
-	return err == nil && ((r.SampleWindow > 0 && j.ReadsWindow()) || j.ReadsAge())
+	return err == nil && ((r.SampleWindow > 0 && j.ReadsWindow()) || j.ReadsAge() || j.ReadsVariables())
 }
 
 // ruleWork is one series a reconcile pass works, and what the scan read of it.
@@ -1651,8 +1626,8 @@ func (st *RuleReconcileState) settle(k ruleSeries, err error) (dropped bool) {
 // only the series that took a sample past its mark, judges each enabled
 // rule's state against its newest sample in memory, and opens a transaction
 // only for one that drifted, plus any series held for a retry. When nothing
-// drifted it costs two statements per lane with an enabled rule; a series a
-// rule's selector leaves out is not drift.
+// drifted it costs two statements per lane with an enabled rule; a series no
+// binding of the rule reaches is not drift.
 //
 // A fresh state starts RuleReconcileLookback ids back from the newest
 // sample, not at the start of history. The marks always advance: a series
@@ -1742,13 +1717,6 @@ func (p *PG) ReconcileEventRules(ctx context.Context, st *RuleReconcileState) er
 			}
 		}
 	}
-	drifted, err = p.watched(ctx, drifted)
-	if err != nil {
-		return err
-	}
-	if rejudge, err = p.watched(ctx, rejudge); err != nil {
-		return err
-	}
 	for _, w := range reconcileWork(drifted, st.retry, rejudge, ruleReconcileRejudgeCap) {
 		if ctx.Err() != nil {
 			break // the pass's deadline: the retry set and the marks keep what is left
@@ -1836,10 +1804,20 @@ func ruleCandidates(ctx context.Context, q querier, lane rules.Lane, from, to in
 	var out []ruleCandidate
 	for rows.Next() {
 		var c ruleCandidate
-		var raw []byte
-		r, err := scanEventRuleTrailing(rows, &c.component, &c.instance, &raw, &c.inForce, &c.pending, &c.componentName, &c.componentType, &c.componentPorts)
+		var raw, bound []byte
+		rule, err := scanEventRuleTrailing(rows, &c.component, &c.instance, &raw, &c.inForce, &c.pending, &c.componentName, &c.componentType, &c.componentPorts, &bound)
 		if err != nil {
 			return nil, err
+		}
+		bs, err := decodeBindings(bound)
+		if err != nil {
+			return nil, err
+		}
+		// A series no binding reaches, or one an override disables, is not
+		// the rule's to judge: not drift (#3252).
+		r, on := effectiveRule(rule, levelsFor(bs, rule, c.instance))
+		if !on {
+			continue
 		}
 		obs, err := decodeObservers(c.component, c.instance, raw)
 		if err != nil {
@@ -1858,7 +1836,7 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 	touched := fmt.Sprintf(`select distinct s.component_id, s.%[2]s_id as type_id, s.instance
 			from %[1]s s
 			where s.id > $2 and s.id <= $3 and s.component_id is not null
-			and s.%[2]s_id in (select t.id from %[2]s t join event_rule r on r.sample_key = t.name
+			and s.%[2]s_id in (select t.id from %[2]s t join component_event_rule r on r.sample_key = t.name
 				where r.enabled and r.sample_lane = $1)`, table, typeTable)
 	if lane == rules.LaneMetric {
 		// The series of the samples past the mark, read first and on their
@@ -1870,61 +1848,28 @@ func ruleCandidatesSQL(lane rules.Lane, days string) string {
 			from (select distinct series_id from metric where id > $2 and id <= $3) m
 			join metric_series s on s.id = m.series_id
 			where s.owner_kind = 'component'
-			and s.metric_type_id in (select t.id from metric_type t join event_rule r on r.sample_key = t.name
+			and s.metric_type_id in (select t.id from metric_type t join component_event_rule r on r.sample_key = t.name
 				where r.enabled and r.sample_lane = $1)`
 	}
 	return fmt.Sprintf(`with touched as (
 			%[6]s
 		)
 		select %[3]s, tc.component_id::text, tc.instance, n.value,
-			(exists (select 1 from event_rule_firing c where c.rule_id = r.id and c.component_id = tc.component_id
+			(exists (select 1 from component_event_rule_firing c where c.rule_id = r.id and c.component_id = tc.component_id
 				and c.instance = tc.instance)
 			or exists (select 1 from alarm a where a.component_id = tc.component_id and a.cleared_at is null
 				and %[5]s)),
-			st.pending, comp.name, coalesce(ct.name, ''), `+dependentPortsSQL("comp.id")+`
+			st.pending, comp.name, coalesce(ct.name, ''), `+dependentPortsSQL("comp.id")+`, `+componentBindingsSQL("tc.component_id", "r.id")+`
 		from touched tc
 		join component comp on comp.id = tc.component_id
 		left join product pr on pr.id = comp.product_id
 		left join component_type ct on ct.id = pr.component_type_id
 		join %[2]s t on t.id = tc.type_id
-		join event_rule r on r.enabled and r.sample_lane = $1 and r.sample_key = t.name
+		join component_event_rule r on r.enabled and r.sample_lane = $1 and r.sample_key = t.name
 		cross join lateral (%[4]s) n
-		left join event_rule_state st on st.rule_id = r.id and st.component_id = tc.component_id and st.instance = tc.instance`,
+		left join component_event_rule_state st on st.rule_id = r.id and st.component_id = tc.component_id and st.instance = tc.instance`,
 		table, typeTable, ruleCols("r."), seriesNewestSQL(lane, "tc.component_id", "tc.type_id", "tc.instance", days),
 		ruleAlarmOn("r.id", "tc.instance"), touched)
-}
-
-// watched keeps the candidates whose rule selects their component, judged
-// in one read transaction with one matcher, so each component's facts and
-// each rule's type walk are read once.
-func (p *PG) watched(ctx context.Context, cands []ruleCandidate) ([]ruleCandidate, error) {
-	if len(cands) == 0 {
-		return nil, nil
-	}
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("storage: begin rule reconcile selection: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	m := newRuleMatcher(p, nil)
-	var out []ruleCandidate
-	for _, c := range cands {
-		o, err := m.ownerFacts(ctx, tx, c.component)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		picked, err := m.selects(ctx, tx, c.rule, o)
-		if err != nil {
-			return nil, err
-		}
-		if picked {
-			out = append(out, c)
-		}
-	}
-	return out, nil
 }
 
 // reconcileSeries re-judges one drifted series in its own transaction,
@@ -1951,7 +1896,7 @@ func (p *PG) rejudgeSeries(ctx context.Context, c ruleCandidate, releaseEmpty bo
 	if _, err := tx.Exec(ctx, `set local lock_timeout = '2s'`); err != nil {
 		return err
 	}
-	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from event_rule where id = $1 for share`, c.rule.ID))
+	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from component_event_rule where id = $1 for share`, c.rule.ID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -1972,9 +1917,9 @@ func (p *PG) rejudgeSeries(ctx context.Context, c ruleCandidate, releaseEmpty bo
 	if err != nil {
 		return err
 	}
-	picked, err := m.selects(ctx, tx, r, o)
-	if err != nil || !picked {
-		return err
+	r, on := m.bound(r, o, c.instance)
+	if !on {
+		return nil
 	}
 	if _, err := p.judgeSeriesTx(ctx, tx, "", r, o, c.instance, releaseEmpty, clearCause{}); err != nil {
 		return err
@@ -2005,13 +1950,13 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {
 			return false, err
 		}
-		if _, err := tx.Exec(ctx, `delete from event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
+		if _, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 			r.ID, o.comp.ID, instance); err != nil {
 			return false, fmt.Errorf("storage: rule %s release streak on %s: %w", r.Name, o.comp.Name, err)
 		}
 		return true, nil
 	}
-	history, err := p.ruleHistory(ctx, tx, r, o.comp.ID, instance)
+	history, err := p.ruleHistory(ctx, tx, r, o, instance)
 	if err != nil {
 		return false, err
 	}

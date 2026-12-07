@@ -574,6 +574,16 @@ type AssignOptions struct {
 // (#3206), in the one transaction: idempotent on the slot, and an existing
 // assignment's route instance is set (or cleared) in place.
 func (p *PG) AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error {
+	// Staffing binds, and so moves the component's cascade (ownersMoved),
+	// taking rule rows and calc marks that can cross a batch's locks: retried
+	// whole on a deadlock abort, as AddMember is (#3329).
+	_, err := retryDeadlock(ctx, func() (struct{}, error) {
+		return struct{}{}, p.assignSlotOnce(ctx, actorID, systemName, slotName, componentName, opts, read, action, componentRead, componentAction)
+	})
+	return err
+}
+
+func (p *PG) assignSlotOnce(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin assign slot: %w", err)
@@ -712,6 +722,13 @@ func (p *PG) assignSlotTx(ctx context.Context, tx pgx.Tx, actorID, systemName, s
 	// recompute below, which is the fixed lock order (label, then membership,
 	// then health).
 	if err := p.cascadeComponentLabel(ctx, tx, component.ID); err != nil {
+		return err
+	}
+	// The first membership is the component's primary, so its variable
+	// cascade may have moved, as AddMember's does (#3255). Before the marks
+	// below: the rule rows, then the marks (ownersMoved's order). A composite
+	// (a plan) runs it once at its end instead (healthDeferral, #3333).
+	if err := p.movedOrDefer(ctx, tx, deferred, []string{component.ID}); err != nil {
 		return err
 	}
 	// Next free position: the lowest unused positive integer within

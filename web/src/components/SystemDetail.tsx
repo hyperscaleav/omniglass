@@ -8,6 +8,7 @@ import ImpactedBy from "./ImpactedBy";
 import { rootSuffix, rootWords } from "../lib/consequence";
 import HealthHistory from "./HealthHistory";
 import Eyebrow from "./Eyebrow";
+import EffectiveRules from "./EffectiveRules";
 import DetailGate from "./DetailGate";
 import LocationCard from "./LocationCard";
 import MemberRows from "./MemberRows";
@@ -22,7 +23,7 @@ import { FLEET_VIEW_KEY, fleetView, childrenIndex } from "../lib/fleet";
 import { systemHealth, systemHealthKey, healthOf } from "../lib/health";
 import { systemSlots, systemSlotsKey } from "../lib/system_slots";
 import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { listStandardRules, ruleLabel, standardRulesKey } from "../lib/standard_rules";
+import { listSystemRules, ruleLabel, systemRulesKey } from "../lib/standard_rules";
 import { drawerHref } from "../lib/drawer_address";
 import { catalogAddress } from "../lib/catalog_key";
 import { mapMarkers, parseStandardMap } from "../lib/system_map";
@@ -190,23 +191,23 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const bodyOf = createMemo(() => (vm() ? componentCards(vm()!) : undefined));
   const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
   const standardRow = createMemo(() => (standards.data ?? []).find((x) => x.name === standard()));
-  // The system's own alarms name their standard rule (#3211): its label where
-  // the reader may read the standard's rules, else its name.
-  const standardRules = useQuery(() => {
-    const std = standardRow();
-    return {
-      queryKey: std ? standardRulesKey({ namespace: std.namespace, id: std.name }) : ["standard-rules", "none"],
-      queryFn: () => listStandardRules({ namespace: std!.namespace, id: std!.name }),
-      enabled: !!std && !!std.namespace && can(me.data, "standard", "read"),
-    };
-  });
+  // The system's own alarms name their rule (#3211, #3253): its label among
+  // the rules bound to the system, else its name.
+  const systemName = () => systemsList.data?.find((s) => s.id === id())?.name;
+  const standardRules = useQuery(() => ({
+    queryKey: systemRulesKey(id()),
+    queryFn: () => listSystemRules(systemName()!),
+    enabled: !!systemName() && can(me.data, "system", "read"),
+  }));
   const ruleWords = (name: string) => {
     const r = (standardRules.data ?? []).find((x) => x.name === name);
     return r ? ruleLabel(r) : name;
   };
-  const rulesHref = () => {
-    const std = standardRow();
-    return std?.namespace ? drawerHref("standard", catalogAddress(std)) : undefined;
+  // A system alarm's rule opens on the Event rules page, on its system tier
+  // (#3329), by its namespace and name where the system's rules name it.
+  const ruleHref = (name: string) => {
+    const r = (standardRules.data ?? []).find((x) => x.name === name);
+    return drawerHref("system_event_rule", r?.rule_namespace ? catalogAddress({ namespace: r.rule_namespace, name }) : name);
   };
   const mapDecl = createMemo(() => {
     const raw = (standardRow() as { map?: unknown } | undefined)?.map;
@@ -495,9 +496,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                                 {/* The rule's label only where it adds to the message:
                                     a shipped rule's label is often its message. */}
                                 <Show when={a.rule && ruleWords(a.rule).trim().toLowerCase() !== a.message.trim().toLowerCase()}>
-                                  <Show when={rulesHref()} fallback={<span data-testid="why-rule" class="font-data text-xs text-base-content/80">{ruleWords(a.rule)}</span>}>
-                                    {(href) => <A data-testid="why-rule" href={href()} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</A>}
-                                  </Show>
+                                  <A data-testid="why-rule" href={ruleHref(a.rule)} class="font-data text-xs text-base-content/80 hover:underline">{ruleWords(a.rule)}</A>
                                 </Show>
                                 {/* The slots by name: on the system's own page a slot
                                     names its member; the members ride the tooltip. */}
@@ -614,6 +613,14 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
                       <MemberRows rows={members().rows} groups={members().groups} onOpen={openComponent} />
                     </Show>
                   </section>
+                  {/* The rules evaluated on the system (#3257), as they apply
+                      here, field by field inherited or overridden, authored on
+                      what the server says the caller may. */}
+                  <Show when={systemName()}>
+                    <section data-testid="system-rules" class="flex flex-col gap-2">
+                      <EffectiveRules entity={{ kind: "system", id: id() }} parent={standardRow() ? entityLabel(standardRow()!) : standard()} />
+                    </section>
+                  </Show>
                   <Show when={mapDecl()}>
                     {(decl) => (
                       // SystemMap pads itself; the negative margin lines its

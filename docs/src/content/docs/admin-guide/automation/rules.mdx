@@ -7,16 +7,27 @@ sidebar:
 
 import SeededSet from '../../../../components/SeededSet.astro';
 
-**Catalog, under Actions: Rules** (with `rule:read`) is where alarms come from when nobody raises
+**Catalog, under Actions: Event rules** (with `rule:read`) is where alarms come from when nobody raises
 them by hand, and where what happened is recorded when nobody needs paging. An **event rule** watches
-one property or metric on the components it selects. When the value meets its **fire criteria** for
+one property or metric on the components it is [bound](#bind-a-rule) to. When the value meets its **fire criteria** for
 long enough, the rule **fires** on that component: it writes an event and, when it
 has a severity, raises an alarm; when the value meets its **clear criteria** the rule clears there, with
 its own event, and the alarm clears. A rule with no severity is **informational**: it writes its
 events and pages nobody. The alarm it opens is an ordinary alarm: its severity level
 declares what it does to the component's health (none, degraded or outage), a system slot the component
 fills stops counting it only while the level declares outage, and it can be acknowledged like any other ([alarms on a component](/user-guide/daily-work/alarms/#alarms-on-a-component)).
-How the evaluator works is on [alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-event_rule).
+How the evaluator works is on [alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule).
+
+The page is **Catalog, under Actions: Event rules**, and it lists both tiers, as Calc rules lists both
+of its own: the component rules this page covers, and the
+[system event rules](/admin-guide/catalog/standards/#system-event-rules) that evaluate a standard's
+slots together. Each row names its tier under what it reads (*component · metric*, *system · slot*);
+**All**, **Component** and **System** above the list show
+one tier or both, the same filter as typing `tier:system` (each moves the other); a
+component rule's row shows the key it reads and a system rule's the slots it reads. Both open the same
+blade, whose fields switch with the tier while its bindings, live lists, preview, version, rename and
+footer (edit, delete, and disable under **More actions**) are shared, and **New rule** asks for the tier
+first.
 
 Beside it, **Catalog, under Actions: Severity** (with `severity_level:read`) lists the levels a rule
 raises at, and is where you add your own (with `severity_level:create` on an all-scope grant).
@@ -25,7 +36,7 @@ raises at, and is where you add your own (with `severity_level:create` on an all
 
 Rules **read like a catalog**: any grant carrying `rule:read`, wherever it is scoped, lists every
 rule. The live counts and a rule's open alarms and streaks name components, so they cover only the
-components you may read. **Writing** a rule is fleet-wide, since its selector reaches every component:
+components you may read. **Writing** a rule is fleet-wide, since its bindings may reach every component:
 a caller who holds `rule:create` only on a grant bounded to a location or system is not offered **New
 rule** (nor Edit, Disable or Delete without the matching permission on an all-scope grant), since the
 server would refuse the write.
@@ -48,7 +59,7 @@ whose recorder reports failed, `lamp-out` an average one on a component whose ow
 and `agent-stale` a warning on a component whose management agent has not beaten for five minutes.
 A component's alarm states a truth of that one box; a
 condition across components (no picture on the input a room expects, a routing mismatch) is evaluated by
-a [standard rule](/admin-guide/catalog/standards/#standard-rules) over the system's slots, and its alarm is
+a [system event rule](/admin-guide/catalog/standards/#system-event-rules) over the system's slots, and its alarm is
 the system's, so a display reading no signal raises nothing on the display itself. A muted microphone or a
 DSP input peaking at 0 dBFS raises nothing either, since the room may mean either. The rest watch Omniglass itself. `ingest-lag-high` opens a warning alarm on
 the server's own component when the server lands telemetry more than 30 s behind its samples for 2
@@ -114,27 +125,30 @@ clear measured 13 to 17 seconds more, past the minute.
 
 ## Read the list
 
-Each row is a rule: its **name** (label above), what it **reads** (the sample key and its lane),
+Each row is a rule: its **name** (label above), what it **reads** (the sample key, its tier and lane),
 its **criteria** in words ("reads above 40 °C for 1m", "clears on the opposite"), its **severity** in
 the level's color (or a grey **informational** chip for a rule that raises no alarm), its **live**
 state, and its **origin** (official or custom). The live column counts ride on the list itself, which
-refreshes every 10 seconds:
+refreshes every 10 seconds. A system rule's row reads the same way, counted on systems instead of
+components:
 
-- **N firing**: the rule's firings right now, one per component and endpoint where it is firing.
-  Every rule fires, informational or not.
-- **N open**: alarms the rule raised that are still open, one per component and endpoint.
-- **N pending**: components whose samples point at fire (or clear) and are waiting out the sustain.
+- **N firing**: the rule's firings right now, one per component and endpoint (or system and slot
+  member) where it is firing. Every rule fires, informational or not.
+- **N open**: alarms the rule raised that are still open, one per component and endpoint (or system
+  and slot member).
+- **N pending**: components (or systems) whose samples point at fire (or clear) and are waiting out
+  the sustain.
 - **disabled**: the rule evaluates nothing, and holds nothing open (disabling cleared it).
 - **clear**: enabled, and holding nothing right now.
 
-The **(i)** at the end of each live cell says when the rule **last judged a sample** ("Last judged a
+The **(i)** at the end of a component rule's live cell says when the rule **last judged a sample** ("Last judged a
 sample 12s ago (to within 5s)"), or that it has not judged one yet ("Has not judged a sample yet"). That is what tells a quiet rule from a deaf one: a rule reading
 **clear** that judged a sample seconds ago is watching a healthy fleet, while one that has not judged
 anything for an hour reads a key that has stopped arriving (a probe removed, a collector down) and
 would not notice a fault. The time is to within 5 seconds, since the server writes it at most once
 per rule every 5 seconds rather than on every sample.
 
-Pick a row to open its blade: the criteria, what it watches, when it last judged a sample (the
+Pick a row to open its blade: the criteria, what it reads, when it last evaluated a sample (the
 **Last judged** fact), and the two live lists, each component linked to its own page with where it
 sits.
 
@@ -150,7 +164,7 @@ sits.
   second thought still reads as words in the list.
 - **Reads**: one property or metric from the catalogs, found by typing: the list filters on the
   label and the name, groups metrics and properties under their own headings, and shows each
-  option's name and unit beside its label. When the rule watches exactly one component, that
+  option's name and unit beside its label. When the preview is on exactly one component, that
   component's own metrics and properties come first under **On** its name. Its **lane** decides how it
   compares: a property is text, compared only for equality; a metric is a number, compared any way.
   The comparison list beside the value offers exactly what the chosen key's lane allows, in words.
@@ -162,7 +176,9 @@ sits.
 - **Write as an expression**: switches the criteria to an expression, starting from the one the
   comparison lowers to. Write any true-or-false expression over the sample: `value`, `key`,
   `instance`, and the `component` with its `name` and `type`, with comparisons, `&&`, `||`, `!` and a
-  few functions (`value == "down" && instance != "aux"`). The field is a code editor: it colors the
+  few functions (`value == "down" && instance != "aux"`). A threshold one room changes is a
+  [variable](/admin-guide/values/variables/) the criteria read by name, `value > var["max-temperature"]`,
+  resolved for each component the rule evaluates ([reading a variable](/concepts/rules/expressions/#reading-a-variable)). The field is a code editor: it colors the
   expression as you write it, offers the names it may use and the functions it may call as you begin a
   word (Ctrl-Space asks at any point; Enter takes the highlighted one, Tab moves on to the next field),
   and shows what a name holds when you hover it. It is checked as you type: a mistake is underlined
@@ -186,7 +202,7 @@ sits.
 - **Clears after at least**: the **clear sustain**, set independently: a long clear sustain holds an
   alarm through a noisy recovery without delaying the alarm.
 - **Severity**: the level the alarm is raised at, worst first. A level declares its health effect: outage takes its
-  component out, degraded degrades it, and none leaves it healthy (the alarm is still listed). **None (informational)** makes a rule that records what happened
+  component out, degraded degrades it, and none leaves it healthy (the alarm is still listed). **Informational (no alarm)** makes a rule that records what happened
   as events and raises no alarm: it pages nobody and moves no health. A new rule starts at the worst
   level that does not take its component out; editing a rule never fills a level in for it.
 - **Fire event type** and **Clear event type**: the [events](/concepts/telemetry/events/) the rule writes,
@@ -195,16 +211,19 @@ sits.
   once when it clears (after the clear sustain). `rule-fired` and `rule-cleared` are
   the generic pair; a pair the catalog already models (`call-started` / `call-ended`) says what
   happened instead.
-- **Watches component types** and **Watches components**: the components it selects. A type
-  includes every type beneath it. Leave both empty to watch every component. A component that comes
-  under a watched type later (its product changed, or its product's type did) is judged on its latest
-  value at once, so one already down raises without waiting for a new reading; one that leaves the
-  type has the rule's alarm on it cleared. Components are found by
-  typing too, and each option shows where the component sits (its location and system), since a
-  fleet repeats labels: forty panels can all be `Display 1`.
-- **Instance**: shown when the rule watches exactly one component that has several values of the key
+- **Preview at**: where the preview evaluates the draft, a **product** (every component built from it) or
+  one **component**. A rule also binds at a **transport**, and the preview route takes that point too
+  (`transport` on `POST /event-rules:preview`: the series of the endpoints on it). On each component a
+  saved rule reads as its bindings there make it: a binding's overriding criteria are the ones in
+  force unless the draft changes them, and a component a binding switches the rule off on is not
+  evaluated. Left empty, a saved rule previews where it is
+  bound and a new one on every component you can read. Components are found by typing, and each
+  option shows where the component sits (its location and system), since a fleet repeats labels:
+  forty panels can all be `Display 1`. It is not saved: a rule applies where it is
+  [bound](#bind-a-rule).
+- **Instance**: shown when the preview is at one component that has several values of the key
   it reads (an outlet, a port: one row of a table its endpoint reads), listing them with the missing
-  ones marked. **Every instance** judges each one on its own; naming one stores the criteria wrapped
+  ones marked. **Every instance** evaluates each one on its own; naming one stores the criteria wrapped
   in it, `instance == "3" && (value == "off")`, the shape the outlet migration wrote for the rules
   that named `outlet-3-state`, and such a rule opens back into the instance and the comparison inside.
 - **Message**, **Description**, **Enabled**.
@@ -212,24 +231,37 @@ sits.
 Every field is checked as you type. **Create rule** is never greyed: pressed with the rule not
 whole, it says so in one sentence above the form (**To create the rule, fill in Name, Reads and Fires
 when it reads.**), puts the focus on the first field that needs fixing, and each name in the sentence
-takes you to its field, with the reason beside it. When it is created, the rule judges the newest sample of every series it selects at once, so criteria
-that already hold start their sustain then rather than waiting for the next change.
+takes you to its field, with the reason beside it. A rule created is bound nowhere, so it evaluates nothing
+yet; when it is [bound](#bind-a-rule), it evaluates the newest sample of every series the binding reaches at
+once, so criteria that already hold start their sustain then rather than waiting for the next change.
 
-**Preview**, at the foot of the drawer, runs the draft against the last day of its key's samples on
-the components you can read, without saving or writing anything. It opens with a sentence in the
-words you entered: *In the last 24h, Temperature above 40 °C would have fired 3 times on 2 of 40
-series (Display 1, Display 7) and cleared twice. Right now 1 series (Display 7) would be in force.*
-Under it, where it would be firing (**in force now**) and the **edges** it would have written, fire and
-clear, newest last. Every series is named by its component and the metric, linked to the component,
-with where it sits.
+**Preview**, at the foot of the drawer (and on a saved rule's blade), runs the draft against the last
+day of its key's samples on the components it reaches that you can read, without saving or writing
+anything. It answers as every rule kind's preview does, in one panel: a line saying how many components
+it evaluated, then a row per component, linked, with where it sits and what the rule would have done
+there (*would have fired twice, cleared once, in force now*, or *would not have fired*), and under it
+the series it would hold **in force** and the **edges** it would have written, fire and clear, each with
+when.
 
-The preview judges each sample alone and cannot wait out a sustain. When you typed one (**For at
-least** or **Clears after at least**) it says so beside the sentence, in your words (*You asked for it to
+The preview evaluates each sample alone and cannot wait out a sustain. When you typed one (**For at
+least** or **Clears after at least**) it says so above the rows, in your words (*You asked for it to
 hold for at least 30s before firing. The preview cannot apply that...*), and the counts read as the
 most the rule would have done: a reading that passed within the sustain still shows as a firing. A
-series with nothing deciding in the week before the window started unknown, and the panel names those;
-on a fleet with more samples than the preview's cap it judges whole series up to it and says how many
-of how many.
+series with nothing deciding in the week before the window started unknown: its row says so, and when
+several rows would say it, one line under the totals says it once for all of them (*12 series had no
+sample before the window, so their first reading set their state.*). On a
+fleet past the preview's caps (200 components, and a bound on the samples it reads) it evaluates whole
+components up to them and says how many of how many.
+
+Every rule kind previews the same way, in the same panel ([calc rules](/admin-guide/automation/calc-rules/)
+and [system event rules](/admin-guide/catalog/standards/#system-event-rules) too): each catalog's
+`:preview` takes a saved rule by `name` (any field the body gives standing in for its own, and
+`clear_negates` setting its clear back to the opposite of its fire criteria, as an edit does) or a new
+one, and a point of its tier (`product` or `component`, `standard` or `system`); with no point a saved
+rule is evaluated where it is bound and a new one on every owner. The answer is one row per owner
+evaluated, by `owner` and `owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and
+`truncated`; an event rule's row holds its `in_force`, `edges` and `state_unknown` series and whether it
+was `evaluated` whole.
 
 A preview refuses a [trend rule](#write-a-trend-rule)'s criteria (those that read `window` or `age`):
 it judges each sample alone, so it could only ever answer that a trend never fires.
@@ -249,8 +281,12 @@ the expression itself, an unfinished line pointed at, the fix, a preview of the 
 ### Alarm on this
 
 Each value on a component's **Telemetry** tab offers **Alarm on this** in its row's menu (with `rule:create`).
-It opens **New rule** with **Reads** and **Watches components** already filled in, so only the
-condition is left to write. The same form opens from any address of the shape
+It opens **New rule** with **Reads** and **Preview at** already filled in, so only the
+condition is left to write, and with **Applies to** set to **This component**: saving creates the rule
+and [binds](#bind-a-rule) it there in the same write. **Every** with the component's product binds it to
+the product instead, and **Bind later** saves it bound nowhere; each choice is offered only where the
+server says you may bind (a product binding takes `product:update` and an all-scope `component:update`). A
+bind the server refuses leaves no rule behind, and the drawer says why. The same form opens from any address of the shape
 `/event-rules?new=1&reads=<key>&component=<id>`; the intent is read once and then removed from the
 address, so a reload does not reopen it. A key with [instances](/user-guide/fleet-setup/entities/#a-keys-instances)
 offers it on the key's row, and on each instance's. A probe's result does not offer it.
@@ -330,16 +366,102 @@ Two behaviors follow from acting on edges:
   rule. One consequence: turning a severity off and back on raises an alarm again for every firing still
   held, including one whose alarm was cleared by hand.
 
+## Bind a rule
+
+A rule applies where it is **bound**, and nowhere else: a rule you create is bound nowhere until you
+bind it. Event and calc rules, at the component and the system tier, all bind the same way
+([ADR-3224](/developer/architecture/decisions/adr-3224/)). A binding names one point:
+
+- a **product**: every component of that product, now and later;
+- a **component**: that one component;
+- a **transport**: every endpoint on that transport.
+
+One rule bound to two products evaluates on the components of both, with no copy. A binding must
+**fit**: the product (or the component's product) must report the rule's key, through its contract,
+its driver's emits, a component calc rule, or a probe that lands it (a key every probe lands, such as
+`endpoint-reachable`, fits any product; one only some transports' probes land, such as `tcp-connect-time`,
+needs an endpoint on such a transport, on one of the product's components or on the bound component),
+and a transport's probe must land the key; one that does not is refused, naming the key. The console's **Bind** picker lists only the products,
+components and transports the rule fits, by that same check, and only where you may bind. Every binding write takes `rule:read`. Binding to a component
+takes `component:update` over that component. Binding to a product takes `product:update`, on any grant,
+and `component:update` on an all-scope grant, since a product binding reaches every component of it
+wherever it sits; binding to a transport takes `rule:update` and the same all-scope `component:update`.
+The same holds for overriding or removing one. Every binding write is audited.
+
+A binding may **override** the rule where it binds: whether it evaluates there, its severity, its fire
+and clear criteria, and its sustains, each left out to inherit the rule's. A component's own binding
+wins over its product's (or its transport's), and either over the rule; the rule's own **Enabled**
+still turns it off everywhere. A component bound through its product and directly holds one
+evaluation and raises one alarm. Criteria that read a variable, the rule's or an override's, take
+`variable:read` over the component a binding reaches (all-scope for a product or transport binding). A binding made, changed or removed evaluates the components it reaches
+at once: a condition that already holds opens without waiting for a reading, and one the rule no
+longer evaluates ends there, its alarm cleared.
+
+The shipped rules come bound: each to the shipped products that report its key, the platform's rules
+to the server and outpost products, and `reachability-lost` to every transport whose probe reports
+`endpoint-reachable` (udp included, which is not dialed). A shipped rule on a device key no shipped
+product reports (`lamp-out`, `battery-low`) comes bound nowhere, since no device product ships; bind it
+to your products that report the key (the lab binds it to its own). A shipped rule
+is never edited, but it is overridden: a shipped binding cannot be deleted, so to turn a shipped rule
+off on one product or transport, override it there with **enabled** off, and to turn it off on one
+component, bind it to that component with **enabled** off.
+
+```sh
+omniglass event-rule binding create input-moved --product boreal-edge-55
+omniglass event-rule binding create input-moved --component hq-display-1 --severity warning
+omniglass event-rule binding update input-moved component:hq-display-1 --fire-sustain 5m
+omniglass event-rule binding update reachability-lost transport:telnet --enabled false
+omniglass event-rule binding list input-moved
+omniglass product event-rule list boreal-edge-55
+omniglass component event-rule list hq-display-1
+omniglass event-rule binding delete input-moved component:hq-display-1
+```
+
+A binding is addressed by its point (`product:<name>`, `component:<name>`, `transport:<name>`) or its
+uuid. In an update, a field set to `null` (an empty `{}` for criteria) inherits the rule's value again.
+A product's and a component's rules read back as their bindings make them, each field marked as
+inherited from the rule or overridden, and by which binding.
+
+### Bindings and overrides in the console
+
+A rule's blade lists its bindings under **Bound to**: each names its point (a product, a component,
+or a transport) and what it overrides there; one that overrides nothing carries no second line, and
+what every binding shares (its point, that it shipped with the platform) one line under the list says
+once.
+**Bind** binds the rule to a product, to one component or to a transport, and the bin beside a
+binding removes it; a
+shipped binding is never removed. Each choice is offered only on the permission it takes, so a
+technician whose grant reaches some components binds to one component and never to a product. A rule
+bound nowhere says so, and offers **Bind**.
+
+A product's blade and a component's **Overview** list the rules that apply there, under **Event rules**
+and **Calc rules**: each with how it reaches (bound here, through its product, or through a transport),
+its severity and state, and how many fields are overridden here. Opening a row shows each overridable
+field with the value in force: one from the rule itself carries no mark, one inherited from its
+product or a transport names it, and one set here is marked **overridden here**; the rule's bindings
+follow beneath. Where you may bind here,
+**Override** sets one field here, **Inherit** hands it back, **Disable here** turns the rule
+off here alone, **Unbind here** removes this entity's own binding, and **Bind a rule** binds a catalog
+rule here. What is offered is what the server says you may do: the console reads these rows through
+views (`/views/...`) that carry the caller's actions, computed by the checks the writes take, so it never
+offers a write the server would refuse. The public routes (`/event-rules/{namespace}/{name}/bindings`, a
+product's or component's `event-rules`) stay plain resource reads, without hints, and every write goes
+through them. An override written on a component that the rule reached only through its product makes the
+component's own binding; it raises no second alarm. A viewer reads the same rows with nothing to change.
+
+::walkthrough{#override-a-rule-on-one-component}
+
 ## Edit, disable, delete
 
 On a custom rule's blade, **Edit** (with `rule:update`) reopens the drawer with every field, the
 name included. **Delete** sits on the left of the blade's footer, as on every other blade, and
-**Disable** / **Enable** under **More actions**. Saving sends only what you changed, so a rule that still watches a component or component type
-deleted since it was written stays editable: the form marks such an entry **deleted** (it matches
-nothing by it) and you can remove it or leave it. Changing what the rule judges (its key, criteria, selector or sustains) starts its pending
-streaks over and judges the newest samples again; changing its label, description, message or
-severity or event types leaves them running. Narrowing what it watches clears its firings (each with
-its clear event) and clears its alarms on the components it no longer selects. **Disable** stops
+**Disable** / **Enable** under **More actions**. Saving sends only what you changed. Changing what the
+rule evaluates (its key, criteria or sustains) starts its pending streaks over and evaluates the newest
+samples again, and is refused when a binding would no longer fit it: a binding's point that does not
+report a changed key, or a binding's override criteria that would no longer compile on it (change or
+lift the binding first). The refusal names the binding when you can read the component it is on, and
+no binding otherwise; changing its label, description, message or severity or event types leaves them
+running. **Disable** stops
 evaluation, clears every firing the rule holds with its clear event, and clears its open
 alarms (each stays in its component's history as cleared); **Enable** judges the newest samples at once, so criteria that
 still hold start their sustain again. **Delete** (with `rule:delete`, behind a confirm) clears what the
@@ -423,10 +545,16 @@ Every console action is the same API call, with the same checks
 | Edit, Disable, Enable | `omniglass event-rule update <name>` | `PATCH /event-rules/{namespace}/{name}` |
 | Rename (Edit, the Name field) | `omniglass event-rule rename <name> --name <new>` | `POST /event-rules/{namespace}/{name}:rename` |
 | Delete | `omniglass event-rule delete <name>` | `DELETE /event-rules/{namespace}/{name}` |
+| A rule's blade, Bound to | `omniglass event-rule binding list <name>` | `GET /event-rules/{namespace}/{name}/bindings` |
+| Bind, Bind a rule, Alarm on this | `omniglass event-rule binding create <name>` | `POST /event-rules/{namespace}/{name}/bindings` |
+| Override, Inherit, Disable here | `omniglass event-rule binding update <name> <binding>` | `PATCH /event-rules/{namespace}/{name}/bindings/{binding}` |
+| Unbind, Unbind here | `omniglass event-rule binding delete <name> <binding>` | `DELETE /event-rules/{namespace}/{name}/bindings/{binding}` |
+| A product's blade, Event rules | `omniglass product event-rule list <product>` | `GET /products/{namespace}/{id}/event-rules` |
+| A component's Overview, Event rules | `omniglass component event-rule list <component>` | `GET /components/{name}/event-rules` |
 
 The worked example from a terminal, with criteria as JSON and sustains as durations. A criterion is
 an expression, `{"expr": "..."}`, over the sample: `value`, `key`, `instance`, and `component` with
-its `name` and `type` ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-event_rule) names each). The
+its `name` and `type` ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule) names each). The
 short form `{op, value}`, the comparisons the API reference lists for `op`, still works and is stored
 as the expression it means; a rule always reads back as its expression.
 
@@ -435,8 +563,8 @@ omniglass event-rule create --name input-moved --label "Input moved off HDMI 1" 
   --sample-key video-input --fire-criteria '{"op":"eq","value":"hdmi2"}' --severity average
 omniglass event-rule create --name slow-to-answer --sample-key icmp-rtt-avg \
   --fire-criteria '{"expr":"value > 200 && instance != \"aux\""}' --fire-sustain 2m \
-  --clear-criteria '{"op":"lt","value":100}' --clear-sustain 5m --severity warning \
-  --selector '{"component_types":["display"]}'
+  --clear-criteria '{"op":"lt","value":100}' --clear-sustain 5m --severity warning
+omniglass event-rule binding create slow-to-answer --product boreal-edge-55
 omniglass event-rule update slow-to-answer --enabled=false
 omniglass event-rule rename slow-to-answer --name rtt-high
 omniglass event-rule state list input-moved
@@ -446,7 +574,20 @@ A key that is not a registered property or metric, a criterion that does not com
 name, or a result that is not true or false; the 422 names the criterion, line and column), or a
 severity level that does not exist is refused with a 422; a name already taken is a 409 (on create and
 on rename); an official rule refuses every write, a rename included, with a 409. Every write is audited,
-and every write answers the rule with its `id`, the handle a client keeps across renames.
+and every write answers the rule with its `id`, the handle a client keeps across renames. A create may
+bind the new rule in the same write, as every rule kind's create may (`--product`, `--component` or
+`--transport`, held to what the bind takes); a point the rule does not fit refuses the create and leaves
+no rule.
+
+### When a variable changes
+
+A rule whose criteria read a variable evaluates each component by the value its cascade resolves there.
+Creating, changing or deleting that variable at a location, a system, a component or the platform evaluates
+again, in the same write, the newest samples of every component under it that a rule reading it is bound
+to: a room whose `max-temperature` drops below its reading raises at once, with no new sample, and a room
+elsewhere is not touched. Moving a component (a new location, parent or primary system) evaluates it the
+same way by what it now resolves. The last row of a variable a rule reads cannot be deleted, on its own
+or with its owner (409, naming the rules you may read); change the rule first.
 
 ## Limits today
 

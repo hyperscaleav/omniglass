@@ -140,9 +140,10 @@ func CalcBuiltins() []string { return calcVariant(ValueNumber, "").Env.Builtins(
 
 // calcSiteBindings are the names the calc site binds itself, or keeps for
 // itself, beside a rule's aliases: members (a system rule's records), the
-// record's value and has, and the owners' own names (component, system), kept
-// so a later binding of them never changes what a stored rule means.
-var calcSiteBindings = []string{"component", "has", "members", "system", "value"}
+// record's value and has, var (the owner's cascaded variables, #3256), and the
+// owners' own names (component, system), kept so a later binding of them never
+// changes what a stored rule means.
+var calcSiteBindings = []string{"component", "has", "members", "system", "value", VariableBinding}
 
 // CalcReservedNames is every name an alias may not take: the expression
 // language's keywords, builtin and list function names, and the calc site's
@@ -194,6 +195,8 @@ type CalcProgram struct {
 	inputs    []TypedInput
 	output    string
 	envType   reflect.Type // the expression's input struct
+	// vars are the variables the reduce reads, sorted (#3256).
+	vars []string
 }
 
 // valueGoType is the Go type a value type binds as.
@@ -346,7 +349,7 @@ func calcEnv(ownerKind string, inputs []TypedInput, output string) (expression.E
 		lists[i] = reflect.StructField{Name: fmt.Sprintf("In%d", i), Type: bound,
 			Tag: reflect.StructTag(fmt.Sprintf("expr:%q doc:%q", x.Alias, doc))}
 	}
-	typ := reflect.StructOf(lists)
+	typ := reflect.StructOf(append(slices.Clone(lists), varField))
 	if ownerKind == OwnerSystem {
 		typ = systemEnvType(inputs, lists)
 	}
@@ -397,8 +400,13 @@ func systemEnvType(inputs []TypedInput, lists []reflect.StructField) reflect.Typ
 		{Name: "Has", Type: reflect.StructOf(has), Tag: `expr:"has" doc:"Whether the member holds its own value of each plain input, by its alias"`},
 	})
 	return reflect.StructOf(append(slices.Clone(lists), reflect.StructField{Name: "Members", Type: reflect.SliceOf(member),
-		Tag: `expr:"members" doc:"The system's slot-bound members, one record each, by name then id"`}))
+		Tag: `expr:"members" doc:"The system's slot-bound members, one record each, by name then id"`}, varField))
 }
+
+// varField binds the owner's number variables (#3256), last in the env, after
+// the inputs (and a system's members).
+var varField = reflect.StructField{Name: "Var", Type: reflect.TypeFor[map[string]float64](),
+	Tag: `expr:"var" doc:"The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"`}
 
 // CompileCalc checks a rule's reduce against its owner kind, its inputs and
 // its output key's value type: the expression compiles against CalcEnv.
@@ -412,12 +420,26 @@ func CompileCalc(ownerKind string, inputs []TypedInput, reduce CalcReduce, outpu
 	if reduce.Expr == "" {
 		return nil, calcErr("reduce.expr", "a reduce is an expression over the inputs by alias, e.g. max(%s)", inputs[0].Alias)
 	}
+	uses, _, bad := variableUses(reduce.Expr)
+	if bad != nil {
+		return nil, &CalcError{Field: "reduce.expr", Err: bad}
+	}
 	p, err := expression.Compile(reduce.Expr, env)
 	if err != nil {
 		return nil, &CalcError{Field: "reduce.expr", Err: calcDiagnostic(err)}
 	}
-	return &CalcProgram{Env: env, Program: p, ownerKind: ownerKind, inputs: slices.Clone(inputs), output: output, envType: typ}, nil
+	return &CalcProgram{Env: env, Program: p, ownerKind: ownerKind, inputs: slices.Clone(inputs), output: output, envType: typ,
+		vars: variableNames(uses)}, nil
 }
+
+// Variables are the variables the reduce reads, sorted, each once (#3256).
+func (c *CalcProgram) Variables() []string { return slices.Clone(c.vars) }
+
+// ReadsVariables reports whether the reduce reads any variable.
+func (c *CalcProgram) ReadsVariables() bool { return len(c.vars) > 0 }
+
+// ReadsVariable reports whether the reduce reads the variable name.
+func (c *CalcProgram) ReadsVariable(name string) bool { return slices.Contains(c.vars, name) }
 
 // Warnings are the warnings the reduce compiled with: notes on a rule that
 // computes all the same.

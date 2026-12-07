@@ -473,8 +473,8 @@ A component can also be broken through its own API. A family's control route tha
 list of values is a **quick set** (#2462), offered in the console as a named action (Power off,
 Input: hdmi2), and the simulator reports each component's **faults**, the settable paths held off their
 defaults, which the component's row in the fleet read carries. An unplugged component's endpoint reads
-`down`, and the official `reachability-lost` [event rule](/concepts/health-and-alarms/alarms-actions/#the-event_rule)
-opens an alarm on it after its sustain.
+`down`, and the official `reachability-lost` [event rule](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule),
+bound to every transport whose probe reports reachability, opens an alarm on it after its sustain.
 
 ### Faults inside a component
 
@@ -496,7 +496,7 @@ tenth, which the official `light-source-worn` rule raises; `filter-due` as `filt
 `filter-due` raises; and `no-sync` as `signal-state` `absent`. A component's alarm states a truth of
 that one box, and no picture on the input a room expects is a condition across the room's components
 (the source, the switcher, the display), so it is the room's standard that evaluates it: a
-[standard rule](/admin-guide/catalog/standards/#standard-rules) raises on the system
+[system event rule](/admin-guide/catalog/standards/#system-event-rules) bound to it raises on the system
 ([ADR-3175](/developer/architecture/decisions/adr-3175/), [ADR-3200](/developer/architecture/decisions/adr-3200/)).
 `routing-stuck` on a control processor and `input-ignored` on a display do the same through the
 standard's routing rule.
@@ -511,7 +511,7 @@ it sits. Two are readings and no alarm, for the same reason as `no-sync`: a micr
 `mute` `true`, and a DSP's `input-clipping` reads the first table microphone's `peak-level` (an
 instance per channel, walked off the DSP's channel table) at 0 dBFS. A mute can be meant (a panel
 waiting for its turn, a mic parked for the break) and a level is right or wrong only against what the
-room feeds the channel, so whether either is a fault is for the room's standard rules to evaluate
+room feeds the channel, so whether either is a fault is for the rules bound to the room's standard to evaluate
 (#3200), not for a single box's rule.
 
 A fault that takes an input (`no-sync`) is planted on the input named, or with none on the input the

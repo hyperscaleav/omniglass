@@ -552,10 +552,10 @@ func TestRetiredRowsReleaseTheFiringsTheyRaised(t *testing.T) {
 	belowNarrowMetric(t, r.f.dsn)
 	r.rule(storage.EventRuleSpec{Name: "edge", Severity: "high", ClearEventType: "rule-cleared"})
 	if _, err := r.f.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "legacy", SampleKey: "endpoint-reachable",
-		Fire: criteria("eq", "down"), Clear: ptrCriteria(criteria("eq", "up")), FireEventType: "rule-fired",
-		Selector: storage.EventRuleSelector{Components: []string{"bar-1"}}}, r.f.all); err != nil {
+		Fire: criteria("eq", "down"), Clear: ptrCriteria(criteria("eq", "up")), FireEventType: "rule-fired"}, r.f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, r.f.gw, "legacy", "bar-1")
 	if _, err := r.f.conn.Exec(r.ctx, `insert into endpoint (name, transport, component, params)
 		select v.name, v.name, (select id from component where name = 'bar-1'), '{"target":"127.0.0.1:1"}'::jsonb
 		from (values ('tcp'), ('http')) v(name)`); err != nil {
@@ -585,7 +585,7 @@ func TestRetiredRowsReleaseTheFiringsTheyRaised(t *testing.T) {
 			r.openAlarm("tcp"), r.openAlarm("ghost"), r.openAlarm("http"), r.firings())
 	}
 	// The legacy rule's fire event is one the ruling now reserves.
-	if _, err := r.f.conn.Exec(r.ctx, `update event_rule set fire_event_type_id = (select id from event_type where name = 'collection-failed')
+	if _, err := r.f.conn.Exec(r.ctx, `update component_event_rule set fire_event_type_id = (select id from event_type where name = 'collection-failed')
 		where name = 'legacy'`); err != nil {
 		t.Fatal(err)
 	}

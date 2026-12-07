@@ -1,16 +1,18 @@
 import { api } from "../api/client";
-import type { CatalogNameRef } from "./catalog_key";
-import type { CalcInputBody, CalcInputReadBody, CalcOwnerStateBody, CalcPreviewInputBody, CalcPreviewOutputBody, CalcPreviewOwnerBody, CalcReduceBody, CalcRuleBody, CalcSelectorBody, CreateCalcRuleInputBody, UpdateCalcRuleInputBody } from "../api/api.gen";
-import { drawerHref } from "./drawer_address";
+import { catalogAddress, findCatalogRow, type CatalogNameRef } from "./catalog_key";
+import type { CalcInputBody, CalcInputReadBody, CalcOwnerStateBody, ComponentCalcPreviewInputBody, SystemCalcPreviewInputBody, CalcPreviewOutputBody, CalcPreviewOwnerBody, CalcReduceBody, CalcRuleBody, CreateCalcRuleInputBody, UpdateCalcRuleInputBody } from "../api/api.gen";
+import { DRAWER_ADDRESS_PREFIX, drawerHref } from "./drawer_address";
 import { entityNameError } from "./names";
 import { CALC_ALIAS_MAX, CALC_RESERVED_NAMES } from "./calc_names.gen";
 
 // The calc rules data layer (#999, #1018, epic #525; ADR-0147, ADR-0148): thin
-// typed wrappers over /calc-rules plus the pure core the Calc rules page reads
-// a rule through. A calc rule derives one output key on each owner it selects
-// (each component, or each system from its slot-bound members) by an
-// expression over its inputs, each bound by its alias as the list of its
-// current values. Rules read like a catalog:
+// typed wrappers over /calc-rules (component rules) and /system-calc-rules
+// (system rules), the same catalog split by tier, plus the pure core the Calc
+// rules page reads a rule through. A calc rule derives one output key on each
+// owner a binding reaches (each component, or each system from its slot-bound
+// members) by an expression over its inputs, each bound by its alias as the
+// list of its current values. Every read or write of a rule goes to its own
+// tier's route, by the rule's owner kind. Rules read like a catalog:
 // any rule:read lists them all, with live counts over the owners the caller
 // may read; writing one takes an all-scope grant.
 //
@@ -23,34 +25,63 @@ import { CALC_ALIAS_MAX, CALC_RESERVED_NAMES } from "./calc_names.gen";
 type Lists<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]> };
 export type CalcInput = CalcInputBody;
 export type CalcInputRead = CalcInputReadBody;
-export type CalcRule = Lists<CalcRuleBody, "inputs">;
+// A rule's tier is the catalog it was read from, never a field of the API's
+// (#3329): the layer tags each row with it, so the page reads one list.
+export type OwnerKind = "component" | "system";
+export type CalcRule = Lists<CalcRuleBody, "inputs"> & { owner_kind: OwnerKind };
 export type CalcReduce = CalcReduceBody;
-export type CalcSelector = CalcSelectorBody;
-export type CalcOwnerState = Lists<CalcOwnerStateBody, "missing" | "skipped" | "stale">;
+export type CalcOwnerState = Lists<CalcOwnerStateBody, "missing" | "skipped" | "stale"> & { owner_kind: OwnerKind };
 export type CalcRuleState = { owners: CalcOwnerState[]; total: number; pending_depth: number };
-export type CalcPreviewInput = CalcPreviewInputBody;
-export type CalcPreviewOwner = Lists<CalcPreviewOwnerBody, "missing" | "skipped" | "stale">;
+// A preview body on either tier: the candidate and the tier's points (#3329).
+export type CalcPreviewInput = ComponentCalcPreviewInputBody & SystemCalcPreviewInputBody;
+export type CalcPreviewOwner = Lists<CalcPreviewOwnerBody, "missing" | "skipped" | "stale"> & { owner_kind: OwnerKind };
 export type CalcPreview = Omit<CalcPreviewOutputBody, "owners"> & { owners: CalcPreviewOwner[] };
 export type CreateCalcRule = CreateCalcRuleInputBody;
 export type UpdateCalcRule = UpdateCalcRuleInputBody;
-export type OwnerKind = CalcRule["owner_kind"];
 
 export const CALC_RULES_KEY = ["calc_rules"] as const;
-// Keyed by the rule's namespace and name (ADR-0318), so builtin/x and local/x keep apart.
-export const calcStateKey = (ref: CatalogNameRef, limit?: number) => ["calc_rules", ref.namespace, ref.name, "state", limit ?? 0] as const;
+// Keyed by the rule's tier, namespace and name (ADR-0318), so builtin/x and
+// local/x keep apart, and so do a component rule and a system rule of one name.
+export const calcStateKey = (ref: CatalogNameRef, limit?: number, kind: OwnerKind = "component") => ["calc_rules", kind, ref.namespace, ref.name, "state", limit ?? 0] as const;
 
 // calcRuleHref is where a calc rule opens: the Calc rules page, its blade open.
 // The ref is the rule's name or its uuid; the page resolves either.
 export const calcRuleHref = (ref: string) => drawerHref("calc_rule", ref);
 
-export async function listCalcRules(): Promise<CalcRule[]> {
-  const { data, error } = await api.GET("/calc-rules");
-  if (error) throw error;
-  return (data?.calc_rules ?? []).map(normalizeRule);
+const SYSTEM_PREFIX = DRAWER_ADDRESS_PREFIX.system_calc_rule!;
+
+// calcRowId is a rule's row address on the Calc rules page: a system rule's
+// carries the tier's prefix (system:<namespace>/<name>), so a component rule
+// of the same name, in the other catalog, never answers it (#3333).
+export const calcRowId = (r: CalcRule) => (r.owner_kind === "system" ? SYSTEM_PREFIX : "") + catalogAddress(r);
+
+// findCalcRow reads a row address: system:<address> names the system tier;
+// any other names a component rule first, else a system rule (a uuid, which a
+// link written by either tier carries, or an untiered name a legacy ?rule= or
+// bookmark carries).
+export function findCalcRow(rows: readonly CalcRule[] | undefined, id: string): CalcRule | undefined {
+  if (!rows || !id) return undefined;
+  const sys = rows.filter((r) => r.owner_kind === "system");
+  if (id.startsWith(SYSTEM_PREFIX)) return findCatalogRow(sys, id.slice(SYSTEM_PREFIX.length));
+  return findCatalogRow(rows.filter((r) => r.owner_kind === "component"), id) ?? findCatalogRow(sys, id);
 }
 
-function normalizeRule(r: CalcRuleBody): CalcRule {
-  return { ...r, inputs: r.inputs ?? [] };
+// calcDrawerKind is the drawer a rule opens in: its tier's, so a link to a
+// system rule never lands on a component rule of the same name.
+export const calcDrawerKind = (r: Pick<CalcRule, "owner_kind">): "calc_rule" | "system_calc_rule" =>
+  r.owner_kind === "system" ? "system_calc_rule" : "calc_rule";
+
+// listCalcRules lists both catalogs, component rules then system rules; each
+// row is tagged with the tier its catalog computes on.
+export async function listCalcRules(): Promise<CalcRule[]> {
+  const [comp, sys] = await Promise.all([api.GET("/calc-rules"), api.GET("/system-calc-rules")]);
+  if (comp.error) throw comp.error;
+  if (sys.error) throw sys.error;
+  return [...(comp.data?.calc_rules ?? []).map((r) => normalizeRule(r, "component")), ...(sys.data?.calc_rules ?? []).map((r) => normalizeRule(r, "system"))];
+}
+
+function normalizeRule(r: CalcRuleBody, kind: OwnerKind): CalcRule {
+  return { ...r, inputs: r.inputs ?? [], owner_kind: kind };
 }
 
 function lists<T extends { missing?: string[] | null; skipped?: unknown[] | null; stale?: unknown[] | null }>(o: T) {
@@ -60,45 +91,52 @@ function lists<T extends { missing?: string[] | null; skipped?: unknown[] | null
 // getCalcState reads a rule's state on the owners the caller may read, at
 // most limit of them in the server's order (failing, pending, missing,
 // valued), with how many there are in all.
-export async function getCalcState(ref: CatalogNameRef, limit?: number): Promise<CalcRuleState> {
-  const { data, error } = await api.GET("/calc-rules/{namespace}/{name}/state", { params: { path: { namespace: ref.namespace, name: ref.name }, query: limit ? { limit } : {} } });
+export async function getCalcState(ref: CatalogNameRef, limit?: number, kind: OwnerKind = "component"): Promise<CalcRuleState> {
+  const params = { path: { namespace: ref.namespace, name: ref.name }, query: limit ? { limit } : {} };
+  const { data, error } = kind === "system" ? await api.GET("/system-calc-rules/{namespace}/{name}/state", { params }) : await api.GET("/calc-rules/{namespace}/{name}/state", { params });
   if (error) throw error;
   return {
-    owners: (data?.owners ?? []).map((o) => lists(o) as CalcOwnerState),
+    owners: (data?.owners ?? []).map((o) => ({ ...lists(o), owner_kind: kind }) as CalcOwnerState),
     total: data?.total ?? 0,
     pending_depth: data?.pending_depth ?? 0,
   };
 }
 
-export async function createCalcRule(body: CreateCalcRule): Promise<CalcRule> {
-  const { data, error } = await api.POST("/calc-rules", { body });
+export async function createCalcRule(body: CreateCalcRule, kind: OwnerKind = "component"): Promise<CalcRule> {
+  const { data, error } = kind === "system" ? await api.POST("/system-calc-rules", { body }) : await api.POST("/calc-rules", { body });
   if (error) throw error;
-  return normalizeRule(data as CalcRuleBody);
+  return normalizeRule(data as CalcRuleBody, kind);
 }
 
-export async function updateCalcRule(ref: CatalogNameRef, body: UpdateCalcRule): Promise<CalcRule> {
-  const { data, error } = await api.PATCH("/calc-rules/{namespace}/{name}", { params: { path: { namespace: ref.namespace, name: ref.name } }, body });
+// A rule is addressed by its ref and its owner kind, which picks its catalog.
+export type CalcRuleRef = CatalogNameRef & { owner_kind?: OwnerKind };
+
+export async function updateCalcRule(ref: CalcRuleRef, body: UpdateCalcRule): Promise<CalcRule> {
+  const params = { path: { namespace: ref.namespace, name: ref.name } };
+  const { data, error } = ref.owner_kind === "system" ? await api.PATCH("/system-calc-rules/{namespace}/{name}", { params, body }) : await api.PATCH("/calc-rules/{namespace}/{name}", { params, body });
   if (error) throw error;
-  return normalizeRule(data as CalcRuleBody);
+  return normalizeRule(data as CalcRuleBody, ref.owner_kind ?? "component");
 }
 
 // renameCalcRule moves a rule's name: its own custom method, as for event
 // rules (#977); nothing inside the platform holds the name.
-export async function renameCalcRule(ref: CatalogNameRef, to: string): Promise<CalcRule> {
-  const { data, error } = await api.POST("/calc-rules/{namespace}/{name}:rename", { params: { path: { namespace: ref.namespace, name: ref.name } }, body: { name: to } });
+export async function renameCalcRule(ref: CalcRuleRef, to: string): Promise<CalcRule> {
+  const params = { path: { namespace: ref.namespace, name: ref.name } };
+  const { data, error } = ref.owner_kind === "system" ? await api.POST("/system-calc-rules/{namespace}/{name}:rename", { params, body: { name: to } }) : await api.POST("/calc-rules/{namespace}/{name}:rename", { params, body: { name: to } });
   if (error) throw error;
-  return normalizeRule(data as CalcRuleBody);
+  return normalizeRule(data as CalcRuleBody, ref.owner_kind ?? "component");
 }
 
-export async function deleteCalcRule(ref: CatalogNameRef): Promise<void> {
-  const { error } = await api.DELETE("/calc-rules/{namespace}/{name}", { params: { path: { namespace: ref.namespace, name: ref.name } } });
+export async function deleteCalcRule(ref: CalcRuleRef): Promise<void> {
+  const params = { path: { namespace: ref.namespace, name: ref.name } };
+  const { error } = ref.owner_kind === "system" ? await api.DELETE("/system-calc-rules/{namespace}/{name}", { params }) : await api.DELETE("/calc-rules/{namespace}/{name}", { params });
   if (error) throw error;
 }
 
-export async function previewCalcRule(body: CalcPreviewInput): Promise<CalcPreview> {
-  const { data, error } = await api.POST("/calc-rules:preview", { body });
+export async function previewCalcRule(body: CalcPreviewInput, kind: OwnerKind = "component"): Promise<CalcPreview> {
+  const { data, error } = kind === "system" ? await api.POST("/system-calc-rules:preview", { body }) : await api.POST("/calc-rules:preview", { body });
   if (error) throw error;
-  return { ...(data as CalcPreviewOutputBody), owners: (data?.owners ?? []).map((o) => lists(o) as CalcPreviewOwner) };
+  return { ...(data as CalcPreviewOutputBody), owners: (data?.owners ?? []).map((o) => ({ ...lists(o), owner_kind: kind }) as CalcPreviewOwner) };
 }
 
 // ---- the value types ------------------------------------------------------
@@ -196,10 +234,6 @@ export type CalcDraft = {
   label: string;
   description: string;
   ownerKind: OwnerKind;
-  componentTypes: string[];
-  components: string[];
-  systemTypes: string[];
-  systems: string[];
   inputs: DraftInput[];
   expr: string;
   outputKey: string;
@@ -208,7 +242,7 @@ export type CalcDraft = {
 
 export function emptyCalcDraft(): CalcDraft {
   return {
-    name: "", label: "", description: "", ownerKind: "component", componentTypes: [], components: [], systemTypes: [], systems: [],
+    name: "", label: "", description: "", ownerKind: "component",
     inputs: [{ alias: "", key: "", aliasEdited: false }], expr: "", outputKey: "", enabled: true,
   };
 }
@@ -219,10 +253,6 @@ export function draftFromCalcRule(r: CalcRule): CalcDraft {
     label: r.label ?? "",
     description: r.description ?? "",
     ownerKind: r.owner_kind,
-    componentTypes: [...(r.selector?.component_types ?? [])],
-    components: [...(r.selector?.components ?? [])],
-    systemTypes: [...(r.selector?.system_types ?? [])],
-    systems: [...(r.selector?.systems ?? [])],
     inputs: (r.inputs ?? []).map((i) => ({ ...inputOut(i), aliasEdited: true })),
     expr: r.reduce.expr ?? "",
     outputKey: r.output_key,
@@ -284,20 +314,13 @@ export function boundInputs(inputs: DraftInput[]): CalcInput[] {
   return out;
 }
 
-function selectorOut(d: CalcDraft): CalcSelector {
-  return d.ownerKind === "system"
-    ? { system_types: d.systemTypes, systems: d.systems }
-    : { component_types: d.componentTypes, components: d.components };
-}
-
 const inputsOut = (d: CalcDraft): CalcInput[] => d.inputs.map(inputOut);
 
-// createCalcBody: the POST a valid draft sends.
+// createCalcBody: the POST a valid draft sends; the owner kind picks the
+// catalog it goes to, so it is not in the body.
 export function createCalcBody(d: CalcDraft): CreateCalcRule {
   const body: CreateCalcRule = {
     name: d.name.trim(),
-    owner_kind: d.ownerKind,
-    selector: selectorOut(d),
     inputs: inputsOut(d),
     reduce: { expr: d.expr },
     output_key: d.outputKey,
@@ -316,11 +339,6 @@ export function updateCalcBody(d: CalcDraft, was: CalcRule): UpdateCalcRule {
   const body: UpdateCalcRule = {};
   if (d.label.trim() !== (was.label ?? "")) body.label = d.label.trim();
   if (d.description.trim() !== (was.description ?? "")) body.description = d.description.trim();
-  const sel = selectorOut(d);
-  const wasSel = was.owner_kind === "system"
-    ? { system_types: was.selector?.system_types ?? [], systems: was.selector?.systems ?? [] }
-    : { component_types: was.selector?.component_types ?? [], components: was.selector?.components ?? [] };
-  if (!same(sel, wasSel)) body.selector = sel;
   const inputs = inputsOut(d);
   if (!same(inputs, was.inputs.map(inputOut))) body.inputs = inputs;
   if (d.expr !== (was.reduce.expr ?? "")) body.reduce = { expr: d.expr };
@@ -330,17 +348,20 @@ export function updateCalcBody(d: CalcDraft, was: CalcRule): UpdateCalcRule {
 }
 
 // previewCalcBody: the candidate a preview computes. An edit names the saved
-// rule, so its own stored version is not a second writer of its output.
-export function previewCalcBody(d: CalcDraft, editing?: string): CalcPreviewInput {
-  const body: CalcPreviewInput = {
-    owner_kind: d.ownerKind,
-    selector: selectorOut(d),
-    inputs: inputsOut(d),
-    reduce: { expr: d.expr },
-    output_key: d.outputKey,
+// rule, so its own stored version is not a second writer of its output and the
+// preview reaches where its bindings reach, and sends only what it changed
+// (#3333): a reduce it leaves alone is read on each owner as that owner's
+// bindings make it, overrides included. A new rule previews on every owner of
+// its tier.
+export function previewCalcBody(d: CalcDraft, was?: CalcRule): CalcPreviewInput {
+  if (!was) return { inputs: inputsOut(d), reduce: { expr: d.expr }, output_key: d.outputKey };
+  const changed = updateCalcBody(d, was);
+  return {
+    name: was.name,
+    ...(changed.inputs ? { inputs: changed.inputs } : {}),
+    ...(changed.reduce ? { reduce: changed.reduce } : {}),
+    ...(changed.output_key !== undefined ? { output_key: changed.output_key } : {}),
   };
-  if (editing) body.name = editing;
-  return body;
 }
 
 // ---- starters ---------------------------------------------------------------

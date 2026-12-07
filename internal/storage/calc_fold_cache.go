@@ -14,7 +14,7 @@ import (
 
 // Incremental folds (#3103). A combinable metric fold over a long window
 // keeps its span's closed periods' partials per (rule, input, owner) in
-// calc_fold_hour, an ordinary logged table: a row a whole UTC day the trend
+// a tier's calc rule fold hours, an ordinary logged table: a row a whole UTC day the trend
 // compaction has closed, a row an hour otherwise (foldPeriodsSQL). A
 // computation reads its partial edge hour, the kept rows (one small row
 // each), the periods not yet kept, and the open tail, rather than every trend
@@ -252,16 +252,17 @@ func readKeptHours(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcO
 	var n, rows int64
 	var sum, lo, hi, first, last *float64
 	var firstAt, lastAt, covered *time.Time
+	hours := calcTierOf(owner.kind).foldHour
 	err := tx.QueryRow(ctx, `with `+foldPeriodsSQL+`,
 			pruned as (
-				delete from calc_fold_hour x where x.rule_id = $5::uuid and x.position = $6 and x.owner_id = $1::uuid
+				delete from `+hours+` x where x.rule_id = $5::uuid and x.position = $6 and x.owner_id = $1::uuid
 					and not exists (select 1 from pe where pe.s = x.hour and pe.span = x.span_hours)),
 			g as (select dd.hour, dd.gen from calc_fold_dirty dd where dd.owner_id = $1::uuid and dd.type_id = $2::uuid
 				and (dd.hour = '-infinity' or (dd.hour >= $3::timestamptz and dd.hour < (select c from m)))),
 			sg as (select coalesce((select g.gen from g where g.hour = '-infinity'), 0) as gen),
 			pg as (select pe.s, pe.span, `+foldGensSQL+` as gens from pe),
 			k as (select pg.s, pg.span, x.hour as kept, x.n, x.sm, x.mn, x.mx, x.fv, x.first_at, x.lv, x.last_at, x.covered_from
-				from pg left join calc_fold_hour x on x.rule_id = $5::uuid and x.position = $6 and x.owner_id = $1::uuid
+				from pg left join `+hours+` x on x.rule_id = $5::uuid and x.position = $6 and x.owner_id = $1::uuid
 					and x.hour = pg.s and x.span_hours = pg.span and x.gens = pg.gens and x.series_gen = (select gen from sg))
 		select (select c from m), coalesce(sum(k.n), 0)::bigint, sum(k.sm), min(k.mn), max(k.mx),
 			(array_agg(k.fv order by k.first_at) filter (where k.n > 0))[1], min(k.first_at),
@@ -295,7 +296,7 @@ func foldRuns(starts []time.Time, spans []int32) (from, to []time.Time) {
 	return from, to
 }
 
-// foldHourColumns is calc_fold_hour's partial columns, in the order the
+// foldHourColumns is a kept fold hour's partial columns, in the order the
 // hourly folds yield them.
 const foldHourColumns = `n, sm, mn, mx, fv, first_at, lv, last_at, covered_from, rows_read`
 
@@ -310,7 +311,8 @@ const foldHourColumns = `n, sm, mn, mx, fv, first_at, lv, last_at, covered_from,
 // hour's row is tagged with its period's start (its day's, when the day is a
 // period, else its own), so the periods meet their hours on an equality, one
 // hash join, never a range test of every hour against every period.
-func foldFillSQL(lane, col string) string {
+func foldFillSQL(lane string, owner calcOwner) string {
+	col, hours := owner.col(), calcTierOf(owner.kind).foldHour
 	return `with r as (select * from unnest($5::timestamptz[], $6::timestamptz[]) as r(s, e)),
 			hp as (select f.* from r cross join lateral (` + combinableHoursSQLOver(lane, "r.s", "r.e", "$4") + `)
 				as f(hr, ` + foldHourColumns + `)),
@@ -328,9 +330,9 @@ func foldFillSQL(lane, col string) string {
 				from pe left join hq hp on hp.ps = pe.s
 				group by pe.s, pe.span),
 			inside as (
-				delete from calc_fold_hour k using pe where k.rule_id = $9::uuid and k.position = $10 and k.owner_id = $1::uuid
+				delete from ` + hours + ` k using pe where k.rule_id = $9::uuid and k.position = $10 and k.owner_id = $1::uuid
 					and k.hour > pe.s and k.hour < pe.s + pe.span * interval '1 hour'),
-			ins as (insert into calc_fold_hour (rule_id, position, ` + col + `, hour, span_hours, gens, series_gen, ` + foldHourColumns + `)
+			ins as (insert into ` + hours + ` (rule_id, position, ` + col + `, hour, span_hours, gens, series_gen, ` + foldHourColumns + `)
 				select $9::uuid, $10, $1::uuid, x.s, x.span, x.gens, (select gen from sg), ` + foldHourColumns + ` from x order by x.s
 				on conflict (rule_id, position, owner_id, hour) do update set span_hours = excluded.span_hours, gens = excluded.gens,
 					series_gen = excluded.series_gen, n = excluded.n, sm = excluded.sm,
@@ -358,7 +360,7 @@ func metricCached(ctx context.Context, tx pgx.Tx, key foldCacheKey, owner calcOw
 	}
 	if len(kept.starts) > 0 {
 		from, to := foldRuns(kept.starts, kept.spans)
-		now, err := combinableParts(ctx, tx, foldFillSQL(plan.days, owner.col()), owner.id, in.KeyID, in.Instance, plan.trendDays,
+		now, err := combinableParts(ctx, tx, foldFillSQL(plan.days, owner), owner.id, in.KeyID, in.Instance, plan.trendDays,
 			from, to, kept.starts, kept.spans, key.rule, key.pos)
 		if err != nil {
 			return wrap(err)
@@ -397,17 +399,23 @@ func (p *PG) PruneCalcFoldHours(ctx context.Context, before time.Time, limit int
 	if limit <= 0 {
 		return 0, fmt.Errorf("storage: prune calc fold hours: limit %d, want at least 1", limit)
 	}
-	tag, err := p.pool.Exec(ctx, `delete from calc_fold_hour where ctid = any(array(
-		select ctid from calc_fold_hour where hour < $1 limit $2))`, before, limit)
-	if err != nil {
-		return 0, fmt.Errorf("storage: prune calc fold hours: %w", err)
+	var n int64
+	for _, t := range calcTiers {
+		if n >= int64(limit) {
+			break
+		}
+		tag, err := p.pool.Exec(ctx, `delete from `+t.foldHour+` where ctid = any(array(
+			select ctid from `+t.foldHour+` where hour < $1 limit $2))`, before, int64(limit)-n)
+		if err != nil {
+			return n, fmt.Errorf("storage: prune calc fold hours: %w", err)
+		}
+		n += tag.RowsAffected()
 	}
-	n := tag.RowsAffected()
 	if left := int64(limit) - n; left > 0 {
 		gens, err := p.pool.Exec(ctx, `delete from calc_fold_dirty where ctid = any(array(
 			select d.ctid from calc_fold_dirty d
 			where d.dirtied_at < now() - make_interval(secs => $2)
-				and (select 1 from calc_fold_hour k join calc_rule_input i on i.rule_id = k.rule_id and i.position = k.position
+				and (select 1 from `+allCalcFoldHoursSQL+` k join `+allCalcInputsSQL+` i on i.rule_id = k.rule_id and i.position = k.position
 					where k.owner_id = d.owner_id and i.metric_type_id = d.type_id and (d.hour = '-infinity'
 						or (k.hour <= d.hour and k.hour > d.hour - interval '24 hours' and d.hour < k.hour + k.span_hours * interval '1 hour'))
 					limit 1) is null

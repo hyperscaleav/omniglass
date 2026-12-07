@@ -64,7 +64,7 @@ func TestRuleRename(t *testing.T) {
 		from alarm where id = '`+alarm+`'`); got != wantKey+" "+id+" true" {
 		t.Fatalf("after the rename the alarm reads %q, want it open, keyed and raised by the uuid", got)
 	}
-	if n := count(t, r.f.conn, `select count(*) from audit_log where resource = 'event_rule' and verb = 'rename' and resource_id = '`+id+`'
+	if n := count(t, r.f.conn, `select count(*) from audit_log where resource = 'component_event_rule' and verb = 'rename' and resource_id = '`+id+`'
 		and old->>'Name' = 'before' and new->>'Name' = 'after'`); n != 1 {
 		t.Fatalf("%d rename audit rows keyed on the uuid, want 1", n)
 	}
@@ -124,8 +124,8 @@ func TestRuleRenameKeepsStreaks(t *testing.T) {
 	r.rule(storage.EventRuleSpec{Name: "slow", Severity: "high", FireSustain: time.Hour})
 	r.observe("tcp", "down")
 	streak := func() string {
-		return scalar(t, r.f.conn, `select coalesce((select pending || '@' || since::text from event_rule_state s
-			join event_rule e on e.id = s.rule_id where e.name = '`+r.name+`'), '')`)
+		return scalar(t, r.f.conn, `select coalesce((select pending || '@' || since::text from component_event_rule_state s
+			join component_event_rule e on e.id = s.rule_id where e.name = '`+r.name+`'), '')`)
 	}
 	held := streak()
 	if held == "" {
@@ -216,15 +216,15 @@ func TestRuleLegacyKeyAlarmIsTheRules(t *testing.T) {
 			key += ":" + instance
 		}
 		mustExec(t, r.f.conn, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id)
-			values ((select id from component where name = 'bar-1'), 'high', 'old replica', $1, (select id from event_rule where name = 'legacy'))`, key)
+			values ((select id from component where name = 'bar-1'), 'high', 'old replica', $1, (select id from component_event_rule where name = 'legacy'))`, key)
 		if firing {
-			mustExec(t, r.f.conn, `insert into event_rule_firing (rule_id, component_id, instance, since)
-				values ((select id from event_rule where name = 'legacy'), (select id from component where name = 'bar-1'), $1, now())`, instance)
+			mustExec(t, r.f.conn, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
+				values ((select id from component_event_rule where name = 'legacy'), (select id from component where name = 'bar-1'), $1, now())`, instance)
 		}
 		return scalar(t, r.f.conn, `select id::text from alarm where dedup_key = '`+key+`' and cleared_at is null`)
 	}
 	openCount := func() int {
-		return count(t, r.f.conn, `select count(*) from alarm a join event_rule e on e.id = a.raised_by_rule_id
+		return count(t, r.f.conn, `select count(*) from alarm a join component_event_rule e on e.id = a.raised_by_rule_id
 			where e.name = 'legacy' and a.cleared_at is null`)
 	}
 	cleared := func(id string) bool {

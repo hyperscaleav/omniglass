@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 func (r *evalRig) avgRule(name, input, output string) {
 	r.t.Helper()
-	if _, err := r.create(storage.CalcRuleSpec{Name: name, OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: input}}, Reduce: rules.CalcReduce{Expr: "max(t)"}, OutputKey: output}); err != nil {
 		r.t.Fatal(err)
 	}
@@ -71,12 +72,12 @@ func TestCalcRemarkWritesNoTuple(t *testing.T) {
 	if n := r.pending(); n != 1 {
 		t.Fatalf("%d marks, want 1", n)
 	}
-	before := scalar(t, r.conn, `select ctid::text from calc_pending`)
+	before := scalar(t, r.conn, `select ctid::text from component_calc_rule_pending`)
 	r.metric("room-temperature", "", 31)
 	if n := r.pending(); n != 1 {
 		t.Fatalf("%d marks after the re-mark, want 1", n)
 	}
-	if after := scalar(t, r.conn, `select ctid::text from calc_pending`); after != before {
+	if after := scalar(t, r.conn, `select ctid::text from component_calc_rule_pending`); after != before {
 		t.Fatalf("the re-mark moved the mark from %s to %s: it wrote a new tuple", before, after)
 	}
 }
@@ -93,14 +94,14 @@ func TestCalcIngestRetriesADeadlock(t *testing.T) {
 	// earlier one's output, so the tick's write of the first marks the
 	// second. Mark order is by rule id, so the second rule is created first
 	// (uuidv7 ids sort by creation).
-	if _, err := r.create(storage.CalcRuleSpec{Name: "second", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "second", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "a", Key: "avg-temp"}, {Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "max(a) + max(t)"},
 		OutputKey: "temp-twice", Enabled: ptrBool(false)}); err != nil {
 		t.Fatal(err)
 	}
 	r.avgRule("first", "room-temperature", "avg-temp")
 	on := true
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "second", storage.CalcRulePatch{Enabled: &on}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "second", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &on}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.metric("room-temperature", "", 10)
@@ -110,7 +111,7 @@ func TestCalcIngestRetriesADeadlock(t *testing.T) {
 	}
 	// Leave only first's mark, then hold the tick mid-serve of it.
 	r.metric("room-temperature", "", 11)
-	if _, err := r.conn.Exec(r.ctx, `delete from calc_pending where rule_id = (select id from calc_rule where name = 'second')`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `delete from component_calc_rule_pending where rule_id = (select id from component_calc_rule where name = 'second')`); err != nil {
 		t.Fatal(err)
 	}
 	taken, resume := make(chan struct{}), make(chan struct{})
@@ -171,7 +172,7 @@ func TestCalcRuleWriteMarks(t *testing.T) {
 		t.Fatalf("avg-temp %q, want 20", got)
 	}
 	twice := rules.CalcReduce{Expr: "max(t) * 2"}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "echo", storage.CalcRulePatch{Reduce: &twice}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "echo", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Reduce: &twice}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -186,13 +187,13 @@ func TestCalcRuleWriteMarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	off, on := false, true
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "echo", storage.CalcRulePatch{Enabled: &off}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "echo", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &off}, r.all); err != nil {
 		t.Fatal(err)
 	}
-	if r.pending() != 0 || count(t, r.conn, `select count(*) from calc_rule_state`) != 0 {
+	if r.pending() != 0 || count(t, r.conn, `select count(*) from component_calc_rule_state`) != 0 {
 		t.Fatal("a disabled rule kept marks or state")
 	}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "echo", storage.CalcRulePatch{Enabled: &on}, r.all); err != nil {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "echo", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Enabled: &on}, r.all); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.pending(); n != 1 {
@@ -200,9 +201,11 @@ func TestCalcRuleWriteMarks(t *testing.T) {
 	}
 }
 
-// A narrowed selector drops the state of owners it no longer selects
-// (review finding 8).
-func TestCalcStateFollowsTheSelector(t *testing.T) {
+// Narrowing a rule's bindings drops the state of owners they no longer reach
+// (review finding 8): the rule, bound at every product, is rebound at one
+// component alone. A binding write leaves the rule's version where it was, so
+// the kept owner's state is the one it already had.
+func TestCalcStateFollowsTheBinding(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
 	other, err := r.gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: "other-one"}, r.all, r.all, r.all, r.all, r.all)
@@ -216,19 +219,25 @@ func TestCalcStateFollowsTheSelector(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.drain()
-	if n := count(t, r.conn, `select count(*) from calc_rule_state`); n != 2 {
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_state`); n != 2 {
 		t.Fatalf("%d state rows, want 2", n)
 	}
-	sel := storage.CalcRuleSelector{Components: []string{"calc-target"}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "echo", storage.CalcRulePatch{Selector: &sel}, r.all); err != nil {
+	bs, err := r.gw.ListCalcRuleBindings(r.ctx, rules.OwnerComponent, "echo", r.all)
+	if err != nil {
 		t.Fatal(err)
 	}
+	r.bindAt(rules.OwnerComponent, "echo", storage.CalcRulePoint{Component: "calc-target"})
+	for _, b := range bs {
+		if err := r.gw.DeleteCalcRuleBinding(r.ctx, "", rules.OwnerComponent, "echo", b.ID, r.all, r.all); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r.drain()
-	if n := count(t, r.conn, `select count(*) from calc_rule_state where component_id = '`+other.ID+`'`); n != 0 {
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_state where component_id = '`+other.ID+`'`); n != 0 {
 		t.Fatalf("the dropped owner kept %d state rows", n)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_rule_state where component_id = '`+r.comp+`' and rule_version = 2`); n != 1 {
-		t.Fatal("the kept owner's state was not rewritten at the new version")
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_state where component_id = '`+r.comp+`' and rule_version = 1`); n != 1 {
+		t.Fatal("the kept owner lost its state")
 	}
 }
 
@@ -255,10 +264,10 @@ func TestCalcFailingMarkDefers(t *testing.T) {
 	if err != nil || d.Served != 1 || d.Deferred != 1 || d.Depth != 1 {
 		t.Fatalf("drain %+v (%v), want one served, one deferred, one still pending", d, err)
 	}
-	if n := count(t, r.conn, `select count(*) from calc_pending where marked_at > now()`); n != 1 {
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_pending where marked_at > now()`); n != 1 {
 		t.Fatal("the failed mark was not pushed back")
 	}
-	if n := count(t, r.conn, `select count(*) from calc_rule_state where error like '%injected fault%'`); n != 1 {
+	if n := count(t, r.conn, `select count(*) from component_calc_rule_state where error like '%injected fault%'`); n != 1 {
 		t.Fatal("the failure is not in the rule's state")
 	}
 	// Not due yet: a drain leaves it.
@@ -290,7 +299,7 @@ func TestCalcOutputByRecordedLane(t *testing.T) {
 func TestCalcReducerInstances(t *testing.T) {
 	t.Parallel()
 	r := newEvalRig(t)
-	if _, err := r.create(storage.CalcRuleSpec{Name: "mean", OwnerKind: rules.OwnerComponent,
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "mean", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}); err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +314,7 @@ func TestCalcReducerInstances(t *testing.T) {
 	if got := r.latest("avg-temp"); got != "15" {
 		t.Fatalf("avg-temp %q, want 15 (a and b; not the aggregate, not the stale one)", got)
 	}
-	if got := scalar(t, r.conn, `select stale::text from calc_rule_state`); got != `[{"key": "room-temperature", "instance": "old", "component": "`+r.comp+`"}]` {
+	if got := scalar(t, r.conn, `select stale::text from component_calc_rule_state`); got != `[{"key": "room-temperature", "instance": "old", "component": "`+r.comp+`"}]` {
 		t.Fatalf("state stale %s, want the old instance named", got)
 	}
 }

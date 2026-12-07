@@ -277,7 +277,7 @@ func (p *PG) LandSeededAlarms(ctx context.Context, source string, alarms []Seede
 			continue
 		}
 		var id string
-		if err := tx.QueryRow(ctx, `select r.id::text from event_rule_in_effect() r where r.name = $1`, a.Rule).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `select r.id::text from component_event_rule_in_effect() r where r.name = $1`, a.Rule).Scan(&id); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return 0, fmt.Errorf("storage: seeded alarm: no event rule %q", a.Rule)
 			}

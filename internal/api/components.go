@@ -475,6 +475,9 @@ func registerComponentRoutes(api huma.API, a *authenticator, gw storage.Gateway)
 	})), "component", "delete"), func(ctx context.Context, in *componentPathInput) (*struct{}, error) {
 		if err := gw.DeleteComponent(ctx, actorID(ctx), in.Name,
 			a.scopeFor(ctx, "component", "read"), a.scopeFor(ctx, "component", "delete")); err != nil {
+			if e := a.variableInUse(ctx, gw, err); e != nil {
+				return nil, e
+			}
 			return nil, a.deleteRefusal(ctx, gw, "component", in.Name, err, mapComponentErr(err))
 		}
 		return nil, nil

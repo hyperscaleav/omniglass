@@ -93,7 +93,8 @@ report window (#1628), beside the pipeline figures
 attempts, so a loss reads as a ratio where 0 is healthy.
 
 - **Calc**: `calc-pending-depth` is the deepest the pending set stood at any pass in the window,
-  marks still waiting out their debounce included; `calc-served-count` the marks the window's passes
+  counting the marks of the owner keys the server holds (today every key) and marks still waiting out
+  their debounce; `calc-served-count` the marks the window's passes
   computed; `calc-pass-duration` a pass's mean milliseconds. Healthy is a depth that falls back toward
   0 between bursts and a pass well under its second. The windowed folds' cost sits beside them
   (#3103): `calc-fold-count` the fold computations (one per fold input per owner), `calc-fold-rows`

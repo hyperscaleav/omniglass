@@ -1,4 +1,6 @@
-import { For, Show, createContext, createEffect, createMemo, createSignal, on, useContext, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, useContext, type JSX } from "solid-js";
+import { RULE_FIELD_LABELS } from "../lib/rule_words";
+import SeverityOptions from "../components/SeverityOptions";
 import { createStore } from "solid-js/store";
 import { A, useSearchParams } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -11,36 +13,53 @@ import Eyebrow from "../components/Eyebrow";
 import InfoTip from "../components/InfoTip";
 import ExpressionField from "../components/ExpressionField";
 import ExpressionNotes from "../components/ExpressionNotes";
-import Button from "../components/Button";
 import Picker, { PICKER_CLASS } from "../components/ui/Picker";
 import Collapsible from "../components/ui/Collapsible";
 import AlarmTimeline, { createTimelineToggles } from "../components/AlarmTimeline";
 import { EVENT_TYPES_KEY, listEventTypes } from "../lib/event_types";
 import SeverityBadge from "../components/SeverityBadge";
 import CatalogRef from "../components/CatalogRef";
-import ComponentTypeSelect from "../components/ComponentTypeSelect";
+import EntityLink from "../components/EntityLink";
 import { identityColumn } from "../components/IdentityCell";
-import { Ban, Pencil, Plus, RotateCcw, Save, X } from "../components/icons";
+import { Ban, Pencil, Plus, RotateCcw, Save } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import { useMe, canFleet, fleetView } from "../lib/auth";
+import { PRODUCTS_KEY, listProducts } from "../lib/products";
+import { bindBody, effectiveKey, listEffective } from "../lib/rule_bindings";
+import { invalidateRuleReads } from "../components/RuleBindings";
+import SegmentedControl from "../components/ui/SegmentedControl";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { useSeverity } from "../lib/severity";
 import { PROPERTIES_KEY, listProperties } from "../lib/properties";
 import { METRICS_KEY, listMetricTypes, type MetricRow } from "../lib/metric_types";
-import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
 import { COMPONENTS_KEY, listComponents } from "../lib/components";
 import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
 import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
 import { componentInstances, componentInstancesKey } from "../lib/component_instances";
 import { nounWords, rowNoun } from "../lib/instance_groups";
-import { componentOptions, humanizeName, placeOf, readsKeyFromParam, readsOptions, readsValue, ruleFormPrefill, type RuleFormPrefill } from "../lib/rule_form";
+import { humanizeName, placeOf, readsKeyFromParam, readsOptions, readsValue, ruleFormPrefill, type RuleFormPrefill } from "../lib/rule_form";
 import { createFieldFocus, formProblems } from "../lib/form_problems";
-import { previewWords, seriesLabel } from "../lib/rule_preview";
+import { fromEventPreview } from "../lib/rule_preview";
+import RulePreview, { pointBody } from "../components/RulePreview";
+import { RulesUiContext } from "../lib/rules_ui";
+import { SystemEventRuleForm, systemEventRuleBlade } from "../components/SystemEventRule";
+import RuleSeverity from "../components/RuleSeverity";
+import {
+  SYSTEM_EVENT_RULES_KEY,
+  isSystemAddress,
+  listSystemEventRules,
+  readsSummary,
+  systemAddressOf,
+  systemEventRuleRowId,
+  type SystemEventRule,
+} from "../lib/system_event_rules";
+import Truncate from "../components/ui/Truncate";
+import { previewEventRule } from "../lib/expressions";
 import {
   type DraftErrors,
   type EventRule,
@@ -50,7 +69,6 @@ import {
   EVENT_RULES_KEY,
   OPS_BY_LANE,
   clearWords,
-  conditionWords,
   criteriaErrorWords,
   createBody,
   createEventRule,
@@ -75,14 +93,22 @@ import {
   validateDraft,
   withLane,
 } from "../lib/event_rules";
-import { previewEventRule, type RulePreview } from "../lib/expressions";
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
+import RuleBindings from "../components/RuleBindings";
+import TierFilter from "../components/TierFilter";
+import type { Chip } from "../lib/predicate";
 
-// Rules (Catalog > Actions > Rules, #921): the event rule catalog. A rule reads
-// one sample key across the components it selects and raises an alarm at its
+// Event rules (Catalog > Event rules, #921): both event rule catalogs on one
+// page (#3329, architect ruling), as Calc rules serves both calc tiers. A row's
+// tier says which: a component rule (below) or a system event rule, an
+// evaluation over a standard's slots together (components/SystemEventRule),
+// whose row shows its slots where a component rule's shows its key, and whose
+// blade shares the bindings panel, the preview and the edit drawer. A
+// component rule reads
+// one sample key on each component where it is bound and raises an alarm at its
 // severity when the value meets its fire criteria for the fire sustain; it
 // clears on its clear criteria (or the opposite) held for the clear sustain.
 // Each row shows what it reads, its criteria in words, and its live state (open
@@ -91,8 +117,9 @@ import CatalogKey from "../components/CatalogKey";
 // surface: the official reachability rule's counts move while a simulated
 // component is unplugged. Official rules are read-only. Rules read like a
 // catalog, so any rule:read lists them all (the live counts cover only the
-// components the caller may read); a rule's selector reaches the whole fleet,
-// so every write is judged on the caller's all-scope permissions (fleetView).
+// components the caller may read); a rule's bindings may reach the whole
+// fleet, so every write is evaluated on the caller's all-scope permissions
+// (fleetView).
 
 // The hints, written once: each is the (i) beside the field or fact it explains,
 // on the form and the detail alike.
@@ -101,12 +128,14 @@ export const RULE_HINTS = {
     "Which value of the key the rule watches, when the component has several: an outlet, a port, one row of a table its endpoint reads. Every instance judges each value on its own; naming one stores the criteria as instance == \"N\" && (...). A missing instance holds its alarm until it returns or ends.",
   reads:
     "A rule reads one sample key: a property (text, compared with is or is not) or a metric (a number, compared any way). The lane follows the catalog the key is in.",
-  selector:
-    "The components the rule watches: those whose type falls within a listed component type, and those listed by name. Leave both empty to watch every component.",
+  previewAt:
+    "Where the preview evaluates the draft: every component built from a product, or one component. Left empty, a saved rule is evaluated where it is bound and a new one on every component you can read. The preview binds nothing: the rule applies where it is bound, on its blade or on a product's or component's rules.",
   criteria:
     "The fire criteria open an alarm; the clear criteria close it. A rule with no clear criteria of its own clears on the opposite of its fire criteria.",
   expression:
     "An expression over the arriving sample that is true or false: value, key, instance and component (its name and type), with comparisons, and, or and a few functions. It is checked as you type against what the rule reads, and a mistake is pointed at by line and column.",
+  previewSaved:
+    "Runs the rule against the last day of its key's samples without writing anything: at the product or component you pick, else on the components its bindings reach that you can read. For each, the edges it would have written and what it would hold in force now. It cannot wait out a sustain, so its counts are the most it would have done.",
   preview:
     "Runs this draft against the last day of its key's samples, on the components you can read, without saving or writing anything: the edges it would have written and what it would hold in force now. It cannot wait out a sustain, so a sustain you typed is not in the counts; it says so when you have typed one.",
   sustain:
@@ -123,6 +152,8 @@ export const RULE_HINTS = {
     "A streak is a component waiting out a sustain: its samples point at fire or clear, and once the streak has held for the sustain the alarm opens or clears.",
   judged:
     "When the rule last judged a sample of its key arriving from a component it watches, to within 5s. A rule whose key has stopped arriving goes quiet here while its alarms stay as they were; a disabled rule judges nothing.",
+  applies:
+    "Where the rule applies once saved: on this component alone, or on every component of its product. Saving binds it there in the same write; a rule bound nowhere evaluates nothing. Bind it elsewhere from its blade.",
   official: "Official rules ship with Omniglass and update with it, so they are read-only. Author your own beside them.",
   enabled: "A disabled rule evaluates nothing, and disabling it clears the alarms it holds open (each stays in its component's history). Enabling it again judges the newest samples at once.",
   message: "The alarm's message. Blank uses the rule's label, or its name.",
@@ -131,6 +162,8 @@ export const RULE_HINTS = {
   deleted:
     "Deleted since the rule was written, so the rule matches nothing by it; the rest of what it watches still applies. Remove it to tidy the rule, or leave it: saving other changes keeps it as it is.",
 } as const;
+
+type ApplyTo = "component" | "product" | "none";
 
 const LIST_POLL_MS = 10_000;
 const DETAIL_POLL_MS = 5_000;
@@ -148,14 +181,16 @@ function useMetricUnit(): (r: EventRule) => string | undefined {
   return (r) => (r.sample_lane === "metric" ? byName().get(r.sample_key) || undefined : undefined);
 }
 
-function readsCell(r: EventRule, linked = false): JSX.Element {
+// tier, on a list row, names the rule's tier ahead of its lane: the list
+// carries no column of its own for it (#3329), so the identifier keeps its room.
+function readsCell(r: EventRule, linked = false, tier?: string): JSX.Element {
   return (
     <span class="flex min-w-0 flex-col leading-snug">
       {/* The drawer opens the metric or property the rule judges; a list row stays plain text, since a row click already opens this drawer. */}
-      <Show when={linked} fallback={<Tooltip as="span" class="truncate font-data text-[12px]" content={r.sample_key}>{r.sample_key}</Tooltip>}>
+      <Show when={linked} fallback={<Tooltip as="span" class="block max-w-full truncate font-data text-[12px]" content={r.sample_key}>{r.sample_key}</Tooltip>}>
         <CatalogRef kind={r.sample_lane === "property" ? "property" : "metric"} name={r.sample_key} />
       </Show>
-      <span class="text-[11px] text-faint">{r.sample_lane}</span>
+      <span class="truncate text-[11px] text-faint"><Show when={tier}>{(t) => <><span>{t()}</span>{" · "}</>}</Show>{r.sample_lane}</span>
     </span>
   );
 }
@@ -169,22 +204,20 @@ function alarmWords(r: EventRule): string {
 // severityCell is a rule's level, or the quiet neutral chip an informational
 // rule (no severity) wears: it raises no alarm, so there is no level to show.
 function severityCell(severity: string | undefined): JSX.Element {
-  return severity
-    ? <SeverityBadge name={severity} />
-    : <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content="Records its events and raises no alarm">informational</Tooltip>;
+  return <RuleSeverity severity={severity} />;
 }
 
-// The live state at a glance, from the counts on the list row: firings
-// in the info hue, open alarms in the error hue, streaks in the warning
-// hue, and a quiet "clear" when the rule holds nothing right now. A disabled
-// rule says so first (disabling ended what it held). Its (i) says when it
-// last judged a sample, which tells a quiet rule from one whose key has
-// stopped arriving; the (i) stops its click so opening the hint does not
-// open the row.
-function RuleLive(p: { rule: EventRule }): JSX.Element {
-  const open = () => p.rule.open_alarms;
-  const pending = () => p.rule.pending_streaks;
-  const firing = () => p.rule.firing;
+// The live state at a glance, from the counts the server puts on either
+// tier's row (one rendering, #3329): firings in the info hue, open alarms in
+// the error hue, streaks in the warning hue, and a quiet "clear" when the
+// rule holds nothing right now. A disabled rule says so first (disabling
+// ended what it held). A component rule's (i) says when it last judged a
+// sample, which tells a quiet rule from one whose key has stopped arriving;
+// the (i) stops its click so opening the hint does not open the row.
+function RuleLive(p: { rule: Row }): JSX.Element {
+  const open = () => p.rule.open_alarms ?? 0;
+  const pending = () => p.rule.pending_streaks ?? 0;
+  const firing = () => p.rule.firing ?? 0;
   return (
     <span class="inline-flex flex-wrap items-center gap-1" data-live={p.rule.name}>
       <Show when={!p.rule.enabled}>
@@ -202,9 +235,13 @@ function RuleLive(p: { rule: EventRule }): JSX.Element {
       <Show when={p.rule.enabled && firing() === 0 && open() === 0 && pending() === 0}>
         <span class="text-[12px] text-faint">clear</span>
       </Show>
-      <span class="inline-flex" onClick={(e) => e.stopPropagation()}>
-        <InfoTip label={`when ${p.rule.name} last judged a sample`} text={judgedWords(p.rule.last_judged_at)} />
-      </span>
+      <Show when={p.rule.tier === "component" ? p.rule : undefined}>
+        {(c) => (
+          <span class="inline-flex" onClick={(e) => e.stopPropagation()}>
+            <InfoTip label={`when ${c().name} last judged a sample`} text={judgedWords(c().last_judged_at)} />
+          </span>
+        )}
+      </Show>
     </span>
   );
 }
@@ -212,14 +249,46 @@ function RuleLive(p: { rule: EventRule }): JSX.Element {
 // The page owns the edit Drawer: a blade's Edit closes the stack and opens it
 // (a form never stacks over a blade), and saving or closing lands back on the
 // rule's blade.
-type RulesUi = { openEdit: (name: string) => void };
-const RulesUiContext = createContext<RulesUi>();
+
+// A row of either tier, tagged with it.
+type Row = (EventRule & { tier: "component" }) | (SystemEventRule & { tier: "system" });
+
+const rowIdOf = (r: Row) => (r.tier === "system" ? systemEventRuleRowId(r) : catalogAddress(r));
+
+// findRow reads a row address: system:<address> names the system tier; any
+// other names a component rule, else (a uuid) either tier.
+function findRow(rows: Row[], id: string): Row | undefined {
+  const sys = rows.filter((r) => r.tier === "system");
+  if (isSystemAddress(id)) return findCatalogRow(sys, systemAddressOf(id));
+  return findCatalogRow(rows.filter((r) => r.tier === "component"), id) ?? sys.find((r) => r.id === id);
+}
+
+// A system rule's slots, the keys on each a hover away: a fleet's reads run
+// long, and the slots are what a standard must declare.
+function slotsCell(r: SystemEventRule): JSX.Element {
+  return (
+    <span class="flex min-w-0 flex-col leading-snug">
+      <Tooltip as="span" tabIndex={0} class="block max-w-full truncate font-data text-[12px]" content={readsSummary(r) || "no slot"}>
+        {(r.slots ?? []).join(", ") || "no slot"}
+      </Tooltip>
+      <span class="truncate text-[11px] text-faint"><span>system</span>{" · "}{(r.slots ?? []).length === 1 ? "slot" : "slots"}</span>
+    </span>
+  );
+}
+
+const SYSTEM_TIER_HINT =
+  "A system event rule evaluates a system's slots together: it reads what the members filling them report and, on every system it is bound to, writes its events on the system and, with a severity, opens the system's alarm.";
 
 export default function Rules(): JSX.Element {
   const me = useMe();
   const qc = useQueryClient();
   const rules = useQuery(() => ({ queryKey: EVENT_RULES_KEY, queryFn: listEventRules, refetchInterval: LIST_POLL_MS }));
-  const rows = () => (rules.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
+  const systemRules = useQuery(() => ({ queryKey: SYSTEM_EVENT_RULES_KEY, queryFn: listSystemEventRules, refetchInterval: LIST_POLL_MS }));
+  const all = createMemo<Row[]>(() => [
+    ...(rules.data ?? []).map((r) => ({ ...r, tier: "component" as const })),
+    ...(systemRules.data ?? []).map((r) => ({ ...r, tier: "system" as const })),
+  ]);
+  const rows = () => all().slice().sort((a, b) => a.name.localeCompare(b.name) || a.tier.localeCompare(b.tier));
   const unit = useMetricUnit();
   const canCreate = () => canFleet(me.data, "rule", "create");
   const blades = createBladeController();
@@ -231,100 +300,179 @@ export default function Rules(): JSX.Element {
   const prefill = openNew ? ruleFormPrefill(params) : undefined;
   if (openNew) queueMicrotask(() => setParams({ new: undefined, reads: undefined, component: undefined }, { replace: true }));
   const [editing, setEditing] = createSignal<string | null>(null);
-  const editRow = () => findCatalogRow(rules.data, editing() ?? "");
-  const backToBlade = (name: string) => {
+  // The filter's chips, which the tier control reads and sets too.
+  const [chips, setChips] = createSignal<Chip[]>([]);
+  const editRow = () => findRow(all(), editing() ?? "");
+  const backToBlade = (r: Row) => {
     setEditing(null);
-    blades.push({ kind: "rule", id: name });
+    blades.push({ kind: r.tier === "system" ? "system-event-rule" : "rule", id: rowIdOf(r) });
   };
   // A link names a rule through the list's drawer address (/event-rules?open=<name or
   // uuid>, drawerHref): an event row on Activity points at the rule that wrote it. The
   // older ?rule= still opens, and a uuid (an event written before a rename) resolves too.
+  // A system event rule's address carries its tier (system:<namespace>/<name>).
 
-  const columns: FlatColumn<EventRule>[] = [
-    identityColumn<EventRule>(),
-    { key: "reads", label: "Reads", width: "150px", sortVal: (r) => r.sample_key, cell: readsCell },
+  const columns: FlatColumn<Row>[] = [
+    identityColumn<Row>(),
+    // The tier rides under what a rule reads ("component · metric", "system ·
+    // slot"), and the All / Component / System control above filters by it.
+    { key: "reads", label: "Reads", width: "140px", sortVal: (r) => `${r.tier} ${r.tier === "system" ? (r.slots ?? []).join(",") : r.sample_key}`, cell: (r) => (r.tier === "system" ? slotsCell(r) : readsCell(r, false, "component")) },
     {
       key: "criteria",
       label: "Criteria",
-      width: "230px",
-      cell: (r) => (
-        <Show
-          when={r.criteria_error}
-          fallback={
-            <Tooltip as="span" tabIndex={0} class="flex min-w-0 max-w-44 flex-col text-[12px] leading-snug" content={`${fireWords(r, unit(r))}, ${clearWords(r, unit(r))}`}>
-              <span class="truncate">{fireWords(r, unit(r))}</span>
-              <span class="truncate text-faint">{clearWords(r, unit(r))}</span>
-            </Tooltip>
-          }
-        >
-          {(e) => (
-            <Tooltip as="span" tabIndex={0} data-criteria-error={r.name} class="text-[12px] leading-snug text-error" content={`${criteriaErrorWords(e())}: ${e().message}`}>
-              criteria do not compile
-            </Tooltip>
-          )}
-        </Show>
-      ),
+      width: "140px",
+      cell: (r) => (r.tier === "system"
+        ? (
+          <Show
+            when={r.criteria_error}
+            fallback={<Truncate as="code" class="block max-w-full font-data text-[12px]" text={r.fire_criteria.expr} />}
+          >
+            {(e) => (
+              <Tooltip as="span" tabIndex={0} data-criteria-error={r.name} class="text-[12px] leading-snug text-error" content={e().message}>
+                criteria do not compile
+              </Tooltip>
+            )}
+          </Show>
+        )
+        : (
+          <Show
+            when={r.criteria_error}
+            fallback={
+              <Tooltip as="span" tabIndex={0} class="flex min-w-0 max-w-full flex-col text-[12px] leading-snug" content={`${fireWords(r, unit(r))}, ${clearWords(r, unit(r))}`}>
+                <span class="truncate">{fireWords(r, unit(r))}</span>
+                <span class="truncate text-faint">{clearWords(r, unit(r))}</span>
+              </Tooltip>
+            }
+          >
+            {(e) => (
+              <Tooltip as="span" tabIndex={0} data-criteria-error={r.name} class="text-[12px] leading-snug text-error" content={`${criteriaErrorWords(e())}: ${e().message}`}>
+                criteria do not compile
+              </Tooltip>
+            )}
+          </Show>
+        )),
     },
-    { key: "severity", label: "Severity", width: "88px", sortVal: (r) => r.severity ?? "", cell: (r) => severityCell(r.severity) },
-    { key: "live", label: "Live", width: "120px", cell: (r) => <RuleLive rule={r} /> },
-    { key: "official", label: "Origin", width: "84px", sortVal: (r) => String(r.official), cell: (r) => originBadge(r.official) },
+    { key: "severity", label: "Severity", width: "86px", sortVal: (r) => r.severity ?? "", cell: (r) => severityCell(r.severity) },
+    {
+      key: "live", label: "Live", width: "116px",
+      cell: (r) => <RuleLive rule={r} />,
+    },
+    { key: "official", label: "Origin", width: "75px", sortVal: (r) => String(r.official), cell: (r) => originBadge(r.official) },
   ];
 
   return (
-    <RulesUiContext.Provider value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
+    <RulesUiContext.Provider value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
       <div class="flex min-h-full flex-col gap-4">
-        <FlatList<EventRule>
+        <FlatList<Row>
           config={{
-            entity: { name: "rule", plural: "rules" },
+            entity: { name: "event rule", plural: "event rules" },
+            // Two tiers' cells differ in shape (a key, or a standard's slots):
+            // the columns hold their widths so neither tier's widest cell
+            // pushes the live state and origin out of the list.
+            fixedLayout: true,
             rows,
-            loading: () => rules.isPending,
-            error: () => rules.error,
+            loading: () => rules.isPending || systemRules.isPending,
+            error: () => rules.error ?? systemRules.error,
             filterKeys: [
               { key: "name", type: "string", hint: "substring", get: (r) => `${entityLabel(r)} ${catalogAddress(r)}`, values: () => [] },
-              { key: "reads", type: "string", hint: "exact", get: (r) => r.sample_key, values: () => [...new Set(rows().map((r) => r.sample_key))] },
-              { key: "lane", type: "string", hint: "exact", get: (r) => r.sample_lane, values: () => ["property", "metric"] },
+              { key: "tier", type: "string", hint: "exact", get: (r) => r.tier, values: () => ["component", "system"] },
+              { key: "reads", type: "string", hint: "exact", get: (r) => (r.tier === "system" ? "" : r.sample_key), values: () => [...new Set(rows().flatMap((r) => (r.tier === "system" ? [] : [r.sample_key])))] },
+              { key: "slot", type: "string", hint: "exact", get: (r) => (r.tier === "system" ? (r.slots ?? []).join(" ") : ""), values: () => [...new Set(rows().flatMap((r) => (r.tier === "system" ? r.slots ?? [] : [])))].sort() },
+              { key: "lane", type: "string", hint: "exact", get: (r) => (r.tier === "system" ? "" : r.sample_lane), values: () => ["property", "metric"] },
               { key: "severity", type: "string", hint: "exact", get: (r) => r.severity ?? "informational", values: () => [...new Set(rows().map((r) => r.severity ?? "informational"))] },
               { key: "enabled", type: "string", hint: "exact", get: (r) => (r.enabled ? "enabled" : "disabled"), values: () => ["enabled", "disabled"] },
               { key: "official", type: "string", hint: "exact", get: (r) => (r.official ? "official" : "custom"), values: () => ["official", "custom"] },
             ],
-            filterPlaceholder: "filter rules by name, key, severity…",
+            filterPlaceholder: "filter by name, key, slot, severity…",
+            chips,
+            onChips: setChips,
             columns,
-            empty: "No rules yet.",
-            rowId: (r) => catalogAddress(r),
-            rowFind: findCatalogRow,
+            empty: "No event rules yet.",
+            rowId: rowIdOf,
+            rowFind: findRow,
             rowAlt: (r) => r.id,
             legacyParam: "rule",
-            blades: { registry: { rule: ruleBlade }, rootKind: "rule", controller: blades },
+            blades: {
+              registry: { rule: ruleBlade, "system-event-rule": systemEventRuleBlade },
+              rootKind: "rule",
+              rowKind: (r) => (r.tier === "system" ? "system-event-rule" : "rule"),
+              controller: blades,
+            },
             railExtra: () => (
-              <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
-                What a rule does
-                <InfoTip
-                  label="rules"
-                  text="A rule watches one property or metric on the components it selects. When the value meets its fire criteria for its sustain, it fires: it writes an event and, when it has a severity, raises an alarm. It clears the same way. A rule with no severity is informational: events only, no alarm. Live counts refresh every few seconds."
-                />
-              </span>
+              <>
+                <TierFilter chips={chips} onChips={setChips} />
+                <span class="mr-1 inline-flex items-center gap-1.5 text-[12px] text-faint">
+                  What an event rule does
+                  <InfoTip
+                    label="event rules"
+                    text={`A component rule watches one property or metric on the products and components it is bound to. When the value meets its fire criteria for its sustain, it fires: it writes an event and, when it has a severity, raises an alarm. It clears the same way. A rule with no severity is informational: events only, no alarm. ${SYSTEM_TIER_HINT} Live counts refresh every few seconds.`}
+                  />
+                </span>
+              </>
             ),
             create: canCreate()
-              ? { label: "New rule", can: canCreate, openInitially: openNew, body: (ctx) => <RuleForm mode="create" prefill={prefill} onSaved={ctx.select} /> }
+              ? { label: "New rule", can: canCreate, openInitially: openNew, body: (ctx) => <NewRule prefill={prefill} onSaved={ctx.select} /> }
               : undefined,
           }}
         />
       </div>
       <Show when={editing() ? editRow() : undefined}>
         {(r) => (
-          <Drawer open={true} onClose={() => backToBlade(r().name)} title={<span>Edit {entityLabel(r())}</span>}>
-            <RuleForm
-              mode="edit"
-              rule={r()}
-              onSaved={async (saved) => {
-                await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
-                backToBlade(saved.name);
-              }}
-            />
+          <Drawer open={true} onClose={() => backToBlade(r())} title={<span>Edit {entityLabel(r())}</span>}>
+            {(() => {
+              const row = r();
+              return row.tier === "system"
+                ? (
+                  <SystemEventRuleForm
+                    mode="edit"
+                    rule={row}
+                    onSaved={async (saved) => {
+                      await qc.invalidateQueries({ queryKey: SYSTEM_EVENT_RULES_KEY });
+                      backToBlade({ ...saved, tier: "system" });
+                    }}
+                  />
+                )
+                : (
+                  <RuleForm
+                    mode="edit"
+                    rule={row}
+                    onSaved={async (saved) => {
+                      await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
+                      backToBlade({ ...saved, tier: "component" });
+                    }}
+                  />
+                );
+            })()}
           </Drawer>
         )}
       </Show>
     </RulesUiContext.Provider>
+  );
+}
+
+// NewRule is the create drawer: the tier first (a component rule reads one key
+// on the components it is bound to; a system rule evaluates a standard's slots
+// together), then that tier's form. "Alarm on this" opens it on components.
+function NewRule(p: { prefill?: RuleFormPrefill; onSaved: (r: Row) => void }): JSX.Element {
+  const [tier, setTier] = createSignal<Row["tier"]>("component");
+  return (
+    <div class="flex flex-col gap-3">
+      <Show when={!p.prefill}>
+        <SegmentedControl
+          label="Applies to"
+          showLabel
+          options={[{ value: "component", label: "On components" }, { value: "system", label: "On systems" }]}
+          value={tier()}
+          onChange={(v) => setTier(v as Row["tier"])}
+        />
+      </Show>
+      <Show
+        when={tier() === "system"}
+        fallback={<RuleForm mode="create" prefill={p.prefill} onSaved={(r) => p.onSaved({ ...r, tier: "component" })} />}
+      >
+        <SystemEventRuleForm mode="create" onSaved={(r) => p.onSaved({ ...r, tier: "system" })} />
+      </Show>
+    </div>
   );
 }
 
@@ -356,28 +504,6 @@ export const ruleBlade: BladeDef = {
   Title: (p) => <RuleBladeTitle name={p.id} />,
   Body: (p) => <RuleBladeBody name={p.id} />,
 };
-
-// The selector in words: every component, or the types and components it lists.
-function SelectorFacts(p: { rule: EventRule }): JSX.Element {
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  const byId = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, c])));
-  const types = () => p.rule.selector?.component_types ?? [];
-  const comps = () => p.rule.selector?.components ?? [];
-  return (
-    <Show when={types().length + comps().length > 0} fallback={<span class="text-sm text-muted">Every component</span>}>
-      <div class="flex flex-wrap gap-1.5">
-        <For each={types()}>{(t) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content="Component type"><CatalogRef kind="component_type" name={t} /></Tooltip>}</For>
-        <For each={comps()}>
-          {(id) => (
-            <A href={`/components/${id}`} class="badge badge-outline badge-sm hover:underline">
-              {byId().get(id) ? entityLabel(byId().get(id)!) : id}
-            </A>
-          )}
-        </For>
-      </div>
-    </Show>
-  );
-}
 
 // The cap on a live list in the blade: the first few rows, then a count of the
 // rest, so a rule holding a whole fleet open stays a glance.
@@ -488,7 +614,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   edit.bind({
     primary: () => {
       const r = row();
-      return r && !r.official && canUpdate() && ui ? { label: "Edit", icon: <Pencil size={15} />, onClick: () => ui.openEdit(r.name) } : undefined;
+      return r && !r.official && canUpdate() && ui ? { label: "Edit", icon: <Pencil size={15} />, onClick: () => ui.openEdit(catalogAddress(r)) } : undefined;
     },
     destructive: () => {
       const r = row();
@@ -528,7 +654,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <div class="grid grid-cols-2 gap-3 text-sm">
-            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} />} />
+            <KVStacked bind="name" value={<CatalogKey namespace={r().namespace} name={r().name} oneLine />} />
             <KVStacked
               label="Origin"
               value={
@@ -542,10 +668,11 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
               label="Severity"
               value={
                 <span class="inline-flex items-center gap-1.5">
+                  {/* The level named once, by its pill; the link beside it opens it. */}
                   {severityCell(r().severity)}
                   <InfoTip label="severity" text={RULE_HINTS.severity} />
                   <Show when={r().severity}>
-                    <span class="text-[11px]"><CatalogRef kind="severity_level" name={r().severity} /></span>
+                    {(sev) => <span class="text-[11px]"><EntityLink kind="severity_level" entity={{ name: sev(), label: "Open level" }} /></span>}
                   </Show>
                   <A href="/severity-levels" class="link text-[11px] text-faint hover:text-base-content">All levels</A>
                 </span>
@@ -584,8 +711,6 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
           <section class="flex flex-col gap-2">
             <Eyebrow label="Reads" hint={RULE_HINTS.reads} />
             <div>{readsCell(r(), true)}</div>
-            <Eyebrow label="Watches" hint={RULE_HINTS.selector} class="mt-1" />
-            <SelectorFacts rule={r()} />
           </section>
 
           <section class="flex flex-col gap-2">
@@ -637,6 +762,9 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
               </span>
             </div>
           </section>
+
+          <RuleBindings kind="component-event" rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
+
 
           <section class="flex flex-col gap-2" aria-label="Firing">
             <Eyebrow
@@ -700,6 +828,17 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
               />
             </Show>
           </section>
+
+          <RulePreview
+            tier="component"
+            hint={RULE_HINTS.previewSaved}
+            pointHint={RULE_HINTS.previewAt}
+            resetOn={() => catalogAddress(r())}
+            placeholder="Where it is bound, or pick a product or component…"
+            run={async (at) => fromEventPreview(await previewEventRule({ name: r().name, ...pointBody(at) }), {
+              reads: r().sample_key, fireSustain: r().fire_sustain, clearSustain: r().clear_sustain,
+            })}
+          />
         </div>
       )}
     </Show>
@@ -707,17 +846,6 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
 }
 
 // ---- the form ----------------------------------------------------------------
-
-// DeletedMark rides a selector chip whose entry no longer exists: the word, and
-// the (i) saying what that means for the rule.
-function DeletedMark(p: { what: string }): JSX.Element {
-  return (
-    <span class="inline-flex items-center gap-0.5 text-[10px] italic">
-      deleted
-      <InfoTip label={`deleted ${p.what}`} text={RULE_HINTS.deleted} />
-    </span>
-  );
-}
 
 // RuleForm authors a rule, on create and on edit alike; a Drawer hosts it and
 // draws its action rail. An edit may rename (#977), on the entity forms' save
@@ -730,8 +858,8 @@ function DeletedMark(p: { what: string }): JSX.Element {
 // them (lib/form_problems reads both).
 const FORM_ORDER = ["name", "sampleKey", "fireValue", "fireExpr", "fireSustain", "clearValue", "clearExpr", "clearSustain", "fireEventType"] as const;
 const FORM_LABELS: Record<(typeof FORM_ORDER)[number], string> = {
-  name: "Name", sampleKey: "Reads", fireValue: "Fires when it reads", fireExpr: "Fires when", fireSustain: "For at least",
-  clearValue: "Clears when it reads", clearExpr: "Clears when", clearSustain: "Clears after at least", fireEventType: "Fire event type",
+  name: "Name", sampleKey: "Reads", fireValue: "Fires when it reads", fireExpr: RULE_FIELD_LABELS.fireCriteria, fireSustain: RULE_FIELD_LABELS.fireSustain,
+  clearValue: "Clears when it reads", clearExpr: RULE_FIELD_LABELS.clearCriteria, clearSustain: RULE_FIELD_LABELS.clearSustain, fireEventType: "Fire event type",
 };
 
 export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill?: RuleFormPrefill; onSaved: (r: EventRule) => void }): JSX.Element {
@@ -739,11 +867,41 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const severity = useSeverity();
   const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
   const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
-  const componentTypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
+  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
+  // Where a rule started from a component ("Alarm on this") applies once
+  // saved (#3257): on that component, on every component of its product, or
+  // nowhere yet. Saving binds it there in the same flow.
+  const startedOn = createMemo(() => (p.mode === "create" && p.prefill?.component ? (components.data ?? []).find((c) => c.id === p.prefill!.component) : undefined));
+  // By the component's product uuid: a builtin and a local product may share a name.
+  const startedProduct = createMemo(() => (products.data ?? []).find((x) => x.id === startedOn()?.product_id));
+  // Which the caller may bind at, the server says: each point's effective
+  // read carries its actions, the checks a bind there takes.
+  const hereCaps = useQuery(() => ({
+    queryKey: effectiveKey("component-event", "component", startedOn()?.id ?? ""),
+    queryFn: () => listEffective("component-event", { kind: "component", id: startedOn()!.id }),
+    enabled: !!startedOn(),
+  }));
+  const productCaps = useQuery(() => ({
+    queryKey: effectiveKey("component-event", "product", startedProduct()?.id ?? ""),
+    queryFn: () => listEffective("component-event", { kind: "product", id: startedProduct()!.id, namespace: startedProduct()!.namespace }),
+    enabled: !!startedProduct(),
+  }));
+  const applyChoices = createMemo(() => {
+    const c = startedOn();
+    if (!c) return [];
+    const out: { value: ApplyTo; label: string }[] = [];
+    if (hereCaps.data?.actions.includes("bind")) out.push({ value: "component", label: "This component" });
+    const pr = startedProduct();
+    if (pr && productCaps.data?.actions.includes("bind")) out.push({ value: "product", label: `Every ${entityLabel(pr)}` });
+    out.push({ value: "none", label: "Bind later" });
+    return out;
+  });
+  const [applyTo, setApplyTo] = createSignal<ApplyTo | null>(null);
+  const applied = (): ApplyTo => applyTo() ?? applyChoices()[0]?.value ?? "none";
   const [d, setD] = createStore<RuleDraft>(
-    p.rule ? draftFromRule(p.rule) : { ...emptyDraft(), components: p.prefill?.component ? [p.prefill.component] : [] },
+    p.rule ? draftFromRule(p.rule) : { ...emptyDraft(), previewAt: p.prefill?.component ? { kind: "component", id: p.prefill.component } : null },
   );
   const focus = createFieldFocus();
   let formEl: HTMLFormElement | undefined;
@@ -801,7 +959,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const componentById = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, c])));
   // When the rule watches exactly one component, that component's own metrics
   // and properties head the Reads list: the question is usually about them.
-  const watched = createMemo(() => (d.components.length === 1 ? componentById().get(d.components[0]) : undefined));
+  const watched = createMemo(() => (d.previewAt?.kind === "component" ? componentById().get(d.previewAt.id) : undefined));
   // Both read by id (#2909, ADR-0062): a component's name is unique only
   // within its location, and two of the same name answer 409.
   const ownMetrics = useQuery(() => ({ queryKey: effectiveMetricsKey(watched()?.id ?? ""), queryFn: () => effectiveMetrics(watched()!.id), enabled: !!watched() }));
@@ -832,16 +990,14 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     if (d.instance && !out.some((o) => o.value === d.instance)) out.push({ value: d.instance, label: d.instance });
     return out;
   });
-  const componentChoices = createMemo(() => componentOptions((components.data ?? []).filter((c) => !d.components.includes(c.id))));
+  const pointValue = () => (d.previewAt ? `${d.previewAt.kind}:${d.previewAt.id}` : null);
+  const setPoint = (v: string | null) => {
+    if (!v) return setD("previewAt", null);
+    const [kind, id] = v.split(":") as ["product" | "component", string];
+    setD("previewAt", { kind, id });
+  };
   const readsMeta = createMemo(() => (d.lane === "metric" ? metrics.data?.find((m) => m.name === d.sampleKey) : properties.data?.find((x) => x.name === d.sampleKey)));
   const readsLabel = () => (readsMeta() ? entityLabel(readsMeta()!) : d.sampleKey);
-  const readsUnit = () => (d.lane === "metric" ? metrics.data?.find((m) => m.name === d.sampleKey)?.unit || undefined : undefined);
-  // A selector entry the catalogs no longer hold (deleted after the rule was
-  // written) is judged only once its list has landed, so nothing reads as
-  // deleted while loading.
-  const typeNames = createMemo(() => (componentTypes.data ? new Set(componentTypes.data.map((t) => t.name)) : undefined));
-  const typeGone = (t: string) => !!typeNames() && !typeNames()!.has(t);
-  const componentGone = (id: string) => !!components.data && !componentById().has(id);
   const keyValue = () => (d.sampleKey ? `${d.lane}:${d.sampleKey}` : "");
   // A property's data type types its value (a bool property compares true or
   // false), which is how the builder's comparison lowers.
@@ -894,7 +1050,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     if (sep < 0) return;
     // Another key's instances are its own: a named one does not carry over.
     const key = v.slice(sep + 1);
-    setD(withLane({ ...d, componentTypes: [...d.componentTypes], components: [...d.components], instance: key === d.sampleKey ? d.instance : "" }, key, v.slice(0, sep) as RuleLane));
+    setD(withLane({ ...d, instance: key === d.sampleKey ? d.instance : "" }, key, v.slice(0, sep) as RuleLane));
   }
 
   const actions = useFormActions();
@@ -920,7 +1076,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     setFormErr(null);
     try {
       if (p.mode === "create") {
-        const saved = await createEventRule(createBody(d, dataType()));
+        // The create names where it applies, so the rule and its binding are
+        // one write (#3333): a point the server refuses leaves no rule.
+        const where = applied();
+        const target = where === "component" ? startedOn()?.id : where === "product" ? startedProduct()?.id : undefined;
+        const saved = await createEventRule({ ...createBody(d, dataType()), ...(where !== "none" && target ? bindBody(where, target) : {}) });
+        if (where !== "none" && target) await invalidateRuleReads(qc);
         await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
         p.onSaved(saved);
         return;
@@ -1002,6 +1163,18 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         {err("sampleKey")}
       </FieldRow>
 
+      <Show when={applyChoices().length > 1}>
+        <FieldRow label="Applies to" info={RULE_HINTS.applies}>
+          <SegmentedControl
+            label="Applies to"
+            data-testid="rule-applies-to"
+            options={applyChoices()}
+            value={applied()}
+            onChange={(v) => setApplyTo(v as ApplyTo)}
+          />
+        </FieldRow>
+      </Show>
+
       <Show
         when={d.fireExpr !== null}
         fallback={
@@ -1024,7 +1197,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
           </FieldRow>
         }
       >
-        <FieldRow label="Fires when" info={RULE_HINTS.expression}>
+        <FieldRow label={RULE_FIELD_LABELS.fireCriteria} info={RULE_HINTS.expression}>
           <ExpressionField
             site="criteria"
             sampleKey={d.sampleKey}
@@ -1038,7 +1211,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </FieldRow>
       </Show>
       <ModeToggle side="fire" />
-      <FieldRow label="For at least" info={RULE_HINTS.sustain}>
+      <FieldRow label={RULE_FIELD_LABELS.fireSustain} info={RULE_HINTS.sustain}>
         <input
           ref={focus.register("fireSustain")}
           class="input input-bordered w-full font-data"
@@ -1083,7 +1256,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
             </FieldRow>
           }
         >
-          <FieldRow label="Clears when" info={RULE_HINTS.expression}>
+          <FieldRow label={RULE_FIELD_LABELS.clearCriteria} info={RULE_HINTS.expression}>
             <ExpressionField
               site="criteria"
               sampleKey={d.sampleKey}
@@ -1098,7 +1271,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </Show>
         <ModeToggle side="clear" />
       </Show>
-      <FieldRow label="Clears after at least" info={RULE_HINTS.sustain}>
+      <FieldRow label={RULE_FIELD_LABELS.clearSustain} info={RULE_HINTS.sustain}>
         <input
           ref={focus.register("clearSustain")}
           class="input input-bordered w-full font-data"
@@ -1110,16 +1283,13 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         {err("clearSustain")}
       </FieldRow>
 
-      <FieldRow label="Severity" info={RULE_HINTS.severity}>
+      <FieldRow label={RULE_FIELD_LABELS.severity} info={RULE_HINTS.severity}>
         <select
           ref={bindSelectValue(() => d.severity, () => severity().levels)}
           class="select select-bordered w-full"
           onChange={(e) => { setSeverityChosen(true); setD("severity", e.currentTarget.value); }}
         >
-          <For each={[...severity().levels].reverse()}>
-            {(l) => <option value={l.name}>{entityLabel(l)}{l.outage ? " (outage)" : ""}</option>}
-          </For>
-          <option value="">None (informational)</option>
+          <SeverityOptions />
         </select>
       </FieldRow>
 
@@ -1145,50 +1315,6 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         </select>
       </FieldRow>
 
-      <FieldRow label="Watches component types" info={RULE_HINTS.selector}>
-        <ComponentTypeSelect
-          types={componentTypes.data ?? []}
-          value=""
-          emptyLabel={d.componentTypes.length ? "Add another component type…" : "Add a component type…"}
-          onChange={(v) => { if (v && !d.componentTypes.includes(v)) setD("componentTypes", [...d.componentTypes, v]); }}
-        />
-      </FieldRow>
-      <FieldRow label="Watches components" hint="Labels repeat across a fleet; each option shows where the component sits.">
-        <Picker
-          options={componentChoices()}
-          value={null}
-          onChange={(v) => { if (v && !d.components.includes(v)) setD("components", [...d.components, v]); }}
-          placeholder={d.components.length ? "Add another component…" : "Type to find a component…"}
-        />
-      </FieldRow>
-      <div class="-mt-2 flex flex-wrap items-center gap-1.5" aria-label="Selected">
-        <Show when={d.componentTypes.length + d.components.length > 0} fallback={<span class="text-[12px] text-faint">Every component</span>}>
-          <For each={d.componentTypes}>
-            {(t) => (
-              <span class="badge badge-ghost badge-sm gap-1 font-data" classList={{ "text-faint": typeGone(t) }}>
-                {t}
-                <Show when={typeGone(t)}><DeletedMark what={`component type ${t}`} /></Show>
-                <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop watching ${t}`} onClick={() => setD("componentTypes", d.componentTypes.filter((x) => x !== t))}>
-                  <X size={11} />
-                </button>
-              </span>
-            )}
-          </For>
-          <For each={d.components}>
-            {(id) => (
-              <span class="badge badge-outline badge-sm gap-1" classList={{ "badge-ghost font-data text-faint": componentGone(id) }}>
-                {componentById().get(id) ? entityLabel(componentById().get(id)!) : id}
-                <Show when={componentById().get(id)}>{(c) => <span class="text-[10px] font-normal text-faint">{placeOf(c())}</span>}</Show>
-                <Show when={componentGone(id)}><DeletedMark what={`component ${id}`} /></Show>
-                <button type="button" class="opacity-60 hover:opacity-100" aria-label={`Stop watching ${componentById().get(id)?.name ?? id}`} onClick={() => setD("components", d.components.filter((x) => x !== id))}>
-                  <X size={11} />
-                </button>
-              </span>
-            )}
-          </For>
-        </Show>
-      </div>
-
       <Show when={instanceChoices().length > 0}>
         <FieldRow label={instanceWords().title} info={RULE_HINTS.instance}>
           <select
@@ -1211,124 +1337,20 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         <input type="checkbox" class="toggle toggle-sm" checked={d.enabled} onChange={(e) => setD("enabled", e.currentTarget.checked)} />
       </FieldRow>
 
-      <RulePreviewPanel
-        draft={d}
-        dataType={dataType()}
+      <RulePreview
+        tier="component"
+        hint={RULE_HINTS.preview}
+        pointHint={RULE_HINTS.previewAt}
         ready={!!d.sampleKey && !errors().fireValue && !errors().fireExpr && !errors().clearValue && !errors().clearExpr && !exprBad()}
-        reads={readsLabel()}
-        condition={conditionWords(d, readsLabel(), readsUnit(), instanceKey() ? rowNoun(instanceKey()!) : "")}
-        whereIs={(id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; }}
+        resetOn={() => JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}
+        point={pointValue()}
+        onPoint={setPoint}
+        placeholder={p.rule ? "Where it is bound, or pick a product or component…" : "Every component, or pick a product or component…"}
+        run={async () => fromEventPreview(await previewEventRule(previewBody(d, dataType(), p.rule)), {
+          reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain,
+          where: (id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; },
+        })}
       />
     </form>
-  );
-}
-
-// RulePreviewPanel runs the draft as a candidate rule against the last day of
-// its key's samples (POST /event-rules:preview, #959). It answers in words that
-// match what was typed (lib/rule_preview): what the rule would have done, the
-// series it would hold in force now (owner and metric, with where each sits)
-// and the edges it would have written. It writes nothing, and the server
-// judges each sample alone, so a sustain the operator typed is named as not
-// applied rather than left to a footnote that contradicts the form.
-function RulePreviewPanel(p: {
-  draft: RuleDraft;
-  dataType?: string;
-  ready: boolean;
-  reads: string;
-  condition: string;
-  whereIs: (componentId: string) => string;
-}): JSX.Element {
-  const [result, setResult] = createSignal<RulePreview | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  const [failed, setFailed] = createSignal<string | null>(null);
-  let section: HTMLElement | undefined;
-  // An answer is to the draft it was asked about: once that changes, it goes.
-  createEffect(on(() => JSON.stringify(previewBody(p.draft, p.dataType)), () => setResult(null), { defer: true }));
-  async function run() {
-    setBusy(true);
-    setFailed(null);
-    try {
-      setResult(await previewEventRule(previewBody(p.draft, p.dataType)));
-      // The answer lands at the foot of a long drawer: bring the panel up so
-      // it is read, not scrolled for.
-      section?.scrollIntoView?.({ block: "start", behavior: "smooth" });
-    } catch (e) {
-      setResult(null);
-      setFailed(describeError(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const SeriesName = (q: { s: { component: string; component_id: string; instance?: string } }) => (
-    <span data-testid="preview-series" class="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-      <A href={`/components/${q.s.component_id}`} class="link link-hover">{q.s.component}</A>
-      <span class="text-muted">· {p.reads}</span>
-      <Show when={q.s.instance}><span class="font-data text-muted">{q.s.instance}</span></Show>
-      <Show when={p.whereIs(q.s.component_id)}><span class="text-[11px] text-faint">in {p.whereIs(q.s.component_id)}</span></Show>
-    </span>
-  );
-  return (
-    <section ref={section} aria-label="Preview" class="flex flex-col gap-2 border-t border-base-300 pt-3">
-      <Eyebrow
-        label="Preview"
-        hint={RULE_HINTS.preview}
-        right={
-          <Button intent="quiet" size="xs" loading={busy()} disabled={!p.ready} onClick={() => void run()}>
-            Preview
-          </Button>
-        }
-      />
-      <Show when={failed()}>{(m) => <div role="alert" class="alert alert-error alert-soft text-sm"><span>{m()}</span></div>}</Show>
-      <Show when={result()}>
-        {(r) => {
-          const words = () =>
-            previewWords(r(), { reads: p.reads, condition: p.condition, fireSustain: p.draft.fireSustain, clearSustain: p.draft.clearSustain });
-          return (
-            <div data-testid="preview-result" class="flex flex-col gap-2 text-sm">
-              <p data-testid="preview-sentence" class="text-sm">{words().sentence}</p>
-              <Show when={words().sustain}>
-                {(w) => <div data-testid="preview-sustain" class="alert alert-info alert-soft text-[12px]"><span>{w()}</span></div>}
-              </Show>
-              <Show when={words().cap}>
-                {(w) => <div data-testid="preview-truncated" class="alert alert-warning alert-soft text-[12px]"><span>{w()}</span></div>}
-              </Show>
-              <Show when={words().unknown}>
-                {(w) => <span data-testid="preview-unknown" class="text-[11px] text-muted">{w()}</span>}
-              </Show>
-              <Eyebrow label={`In force now (${r().in_force_now?.length ?? 0})`} />
-              <Show when={(r().in_force_now ?? []).length > 0} fallback={<span class="text-[12px] text-faint">Nothing in force.</span>}>
-                <ul class="flex flex-col gap-0.5">
-                  <For each={r().in_force_now ?? []}>
-                    {(s) => (
-                      <li class="flex items-center gap-2 text-[12px]">
-                        <SeriesName s={s} />
-                        <span class="ml-auto flex-none text-[11px] text-faint">
-                          {s.since ? <Tooltip as="span" tabIndex={0} content={fmtTime(s.since)}>since {rel(s.since)}</Tooltip> : "since before the window"}
-                        </span>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </Show>
-              <Eyebrow label={`Edges in the last ${r().window === "24h0m0s" ? "24h" : r().window} (${r().edges?.length ?? 0})`} />
-              <Show when={(r().edges ?? []).length > 0} fallback={<span class="text-[12px] text-faint">No edge.</span>}>
-                <ul class="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
-                  <For each={r().edges ?? []}>
-                    {(e) => (
-                      <li data-testid="preview-edge" class="flex items-center gap-2 text-[12px]">
-                        <span class={`badge badge-sm ${e.kind === "fire" ? "badge-soft badge-warning" : "badge-soft badge-success"}`}>{e.kind}</span>
-                        <Tooltip as="span" class="min-w-0 truncate" content={seriesLabel(e, p.reads)}>{e.component}</Tooltip>
-                        <Show when={e.instance}><span class="font-data text-muted">{e.instance}</span></Show>
-                        <Tooltip as="span" tabIndex={0} class="ml-auto flex-none text-[11px] text-faint" content={fmtTime(e.at)}>{rel(e.at)}</Tooltip>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </Show>
-            </div>
-          );
-        }}
-      </Show>
-    </section>
   );
 }

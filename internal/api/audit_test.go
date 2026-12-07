@@ -62,6 +62,21 @@ func TestAuditLogAPI(t *testing.T) {
 		return false
 	}
 
+	// The response names each retired resource with the names it matches
+	// now, the server's own resolution, so the console filters by it (#3329).
+	var aliases struct {
+		Retired map[string][]string `json:"retired_resources"`
+	}
+	if err := json.Unmarshal(c.do(ownerTok, http.MethodGet, "/audit-log?limit=1", nil, http.StatusOK), &aliases); err != nil {
+		t.Fatal(err)
+	}
+	if got := aliases.Retired["event_rule"]; len(got) != 1 || got[0] != "component_event_rule" {
+		t.Fatalf("retired_resources[event_rule] = %v, want [component_event_rule]", got)
+	}
+	if got := aliases.Retired["calc_rule"]; len(got) != 2 {
+		t.Fatalf("retired_resources[calc_rule] = %v, want both calc tiers", got)
+	}
+
 	// Create a human with a password (an audited create), then sign it in.
 	var created struct {
 		ID string `json:"id"`

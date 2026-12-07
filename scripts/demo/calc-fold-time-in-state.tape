@@ -24,14 +24,20 @@ Wait
 Type `omniglass metric-type create --name amp-on-today --data-type float | jq -c '{name}'`
 Enter
 Wait
-Type `omniglass calc-rule create --name amp-on-today --owner-kind component --selector "{\"components\":[\"$p\"]}" --inputs '[{"alias":"on","key":"outlet-state","instance":"3","window":"over(day)","zone":"America/Denver","fold":"time_in_state(\"on\")"}]' --reduce '{"expr":"on * 100"}' --output-key amp-on-today | jq -c '.inputs[] | {alias, key, instance, window, zone, fold}'`
+Type `omniglass calc-rule create --name amp-on-today --inputs '[{"alias":"on","key":"outlet-state","instance":"3","window":"over(day)","zone":"America/Denver","fold":"time_in_state(\"on\")"}]' --reduce '{"expr":"on * 100"}' --output-key amp-on-today | jq -c '.inputs[] | {alias, key, instance, window, zone, fold}'`
+Enter
+Wait
+Type "# It computes where it is bound"
+Enter
+Wait
+Type `omniglass calc-rule binding create amp-on-today --component "$p" | jq -c '{rule, address}'`
 Enter
 Wait
 
 Type "# A window past what the time-in-state rollup keeps is refused, naming the fold and the limit"
 Enter
 Wait
-Type `omniglass calc-rule create --name amp-on-2y --owner-kind component --inputs '[{"alias":"on","key":"outlet-state","instance":"3","window":"previous(year)","fold":"time_in_state(\"on\")"}]' --reduce '{"expr":"on * 100"}' --output-key amp-on-today 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '.errors[0] | "\(.location): \(.message)"' || true`
+Type `omniglass calc-rule create --name amp-on-2y --inputs '[{"alias":"on","key":"outlet-state","instance":"3","window":"previous(year)","fold":"time_in_state(\"on\")"}]' --reduce '{"expr":"on * 100"}' --output-key amp-on-today 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r '.errors[0] | "\(.location): \(.message)"' || true`
 Enter
 Wait
 

@@ -578,14 +578,55 @@ type Gateway interface {
 	// its uuid, so nothing inside the platform moves with it.
 	RenameEventRule(ctx context.Context, actorID, name, newName string, action scope.Set) (*EventRule, error)
 	DeleteEventRule(ctx context.Context, actorID, name string, action scope.Set) error
-	// Calc rules (#995): read like a catalog, written with an all-scope
-	// grant; official rules read-only. A ref is a rule's name or uuid.
-	ListCalcRules(ctx context.Context) ([]CalcRule, error)
-	GetCalcRule(ctx context.Context, ref string) (*CalcRule, error)
+	// Event rule bindings (#3252): a rule applies where a binding reaches,
+	// a product, a component or a transport, and a binding
+	// may override the rule there. A component binding takes the caller's
+	// component update scope (read picks the refusal); a binding is addressed
+	// by its uuid or by its point (product:<name>, component:<name>,
+	// transport:<name>).
+	ListEventRuleBindings(ctx context.Context, rule string, visible scope.Set) ([]EventRuleBinding, error)
+	GetEventRuleBinding(ctx context.Context, rule, ref string, visible scope.Set) (*EventRuleBinding, error)
+	CreateEventRuleBinding(ctx context.Context, actorID, rule string, spec EventRuleBindingSpec, read, action scope.Set) (*EventRuleBinding, error)
+	UpdateEventRuleBinding(ctx context.Context, actorID, rule, binding string, patch EventRuleBindingPatch, read, action scope.Set) (*EventRuleBinding, error)
+	DeleteEventRuleBinding(ctx context.Context, actorID, rule, binding string, read, action scope.Set) error
+	// EffectiveEventRulesForProduct and EffectiveEventRulesForComponent read
+	// the rules bound there as their bindings make them, each field marked
+	// with where it came from.
+	EffectiveEventRulesForProduct(ctx context.Context, product string) ([]EffectiveEventRule, error)
+	EffectiveEventRulesForComponent(ctx context.Context, component string, read scope.Set) ([]EffectiveEventRule, error)
+	// BindOfficialEventRules binds each official rule to the products of a
+	// namespace reporting its key (nil products: every builtin one; else only
+	// those named), or a probe rule to every dialed transport, insert only:
+	// the boot seed (builtin) and the lab (its own local products).
+	BindOfficialEventRules(ctx context.Context, namespace string, products []string) error
+	// UnboundOfficialEventRules names the official rules no binding reaches.
+	UnboundOfficialEventRules(ctx context.Context) ([]string, error)
+	// Calc rules (#995, #3256): two catalogs by the tier they compute on
+	// (kind: component or system), read like a catalog, written with an
+	// all-scope grant; official rules read-only. A ref is a rule's name or
+	// uuid.
+	ListCalcRules(ctx context.Context, kind string) ([]CalcRule, error)
+	GetCalcRule(ctx context.Context, kind, ref string) (*CalcRule, error)
 	CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSpec, create scope.Set) (*CalcRule, error)
-	UpdateCalcRule(ctx context.Context, actorID, ref string, patch CalcRulePatch, action scope.Set) (*CalcRule, error)
-	RenameCalcRule(ctx context.Context, actorID, ref, newName string, action scope.Set) (*CalcRule, error)
-	DeleteCalcRule(ctx context.Context, actorID, ref string, action scope.Set) error
+	UpdateCalcRule(ctx context.Context, actorID, kind, ref string, patch CalcRulePatch, action scope.Set) (*CalcRule, error)
+	RenameCalcRule(ctx context.Context, actorID, kind, ref, newName string, action scope.Set) (*CalcRule, error)
+	DeleteCalcRule(ctx context.Context, actorID, kind, ref string, action scope.Set) error
+	// Calc rule bindings (#3256): where a rule computes, a product or
+	// component for a component rule, a standard or system for a system
+	// rule, with overrides; and the effective rules at a point or an owner.
+	ListCalcRuleBindings(ctx context.Context, kind, rule string, visible scope.Set) ([]CalcRuleBinding, error)
+	GetCalcRuleBinding(ctx context.Context, kind, rule, ref string, visible scope.Set) (*CalcRuleBinding, error)
+	CreateCalcRuleBinding(ctx context.Context, actorID, kind, rule string, spec CalcRuleBindingSpec, read, action, compRead scope.Set) (*CalcRuleBinding, error)
+	UpdateCalcRuleBinding(ctx context.Context, actorID, kind, rule, binding string, patch CalcRuleBindingPatch, read, action, compRead scope.Set) (*CalcRuleBinding, error)
+	DeleteCalcRuleBinding(ctx context.Context, actorID, kind, rule, binding string, read, action scope.Set) error
+	EffectiveCalcRulesForPoint(ctx context.Context, kind, point string) ([]EffectiveCalcRule, error)
+	EffectiveCalcRulesForOwner(ctx context.Context, kind, owner string, read scope.Set) ([]EffectiveCalcRule, error)
+	// RuleBindOptions is the points of one kind (product, component,
+	// transport, standard, system) a rule of ruleKind (component-event,
+	// component-calc, system-event, system-calc) fits, by the fit its bind
+	// takes, in id order: every catalog row, every transport by name (an
+	// event rule's alone), and the components or systems read admits.
+	RuleBindOptions(ctx context.Context, ruleKind, rule, point string, read scope.Set) ([]string, error)
 	// DrainCalcPending serves up to limit pending calc rule marks (#996):
 	// reduce each rule's inputs on its owner and write the output.
 	DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
@@ -594,9 +635,9 @@ type Gateway interface {
 	CalcRuleCounts(ctx context.Context, components, systems scope.Set) (map[string]CalcCounts, error)
 	// CalcRuleState reads a calc rule's live state on the owners the
 	// component and system read scopes admit (#998).
-	CalcRuleState(ctx context.Context, ref string, components, systems scope.Set, limit int) (*CalcRuleLive, error)
-	// PreviewCalcRule computes a candidate calc rule on the owners it
-	// selects in scope, writing nothing (#998).
+	CalcRuleState(ctx context.Context, kind, ref string, components, systems scope.Set, limit int) (*CalcRuleLive, error)
+	// PreviewCalcRule computes a candidate calc rule on the owners it would
+	// compute on in scope, writing nothing (#998).
 	PreviewCalcRule(ctx context.Context, spec CalcRuleSpec, components, systems scope.Set) (*CalcPreview, error)
 	// SampleKeyType reads which lane a sample key reads and, for a property,
 	// its data type: what types an expression's value (#958).
@@ -1175,7 +1216,6 @@ type Gateway interface {
 	AssignSlot(ctx context.Context, actorID, systemName, slotName, componentName string, read, action, componentRead, componentAction scope.Set) error
 	// AssignSlotWith is AssignSlot with the assignment's own declarations
 	// (#3206): the control processor output feeding the component.
-	// Standard rules (#3205): a standard's evaluations over its slots.
 	// AcknowledgeSystemAlarm records a human seeing a system's own alarm
 	// (#3204); the system is resolved in scope by the caller.
 	AcknowledgeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
@@ -1183,12 +1223,33 @@ type Gateway interface {
 	// on its identity (#3211).
 	SnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string, d time.Duration) (*Alarm, error)
 	UnsnoozeSystemAlarm(ctx context.Context, actorID, systemID, alarmID string) (*Alarm, error)
-	ListStandardRules(ctx context.Context, stdRef string) ([]StandardRule, error)
-	GetStandardRule(ctx context.Context, stdRef, name string) (*StandardRule, error)
-	CreateStandardRule(ctx context.Context, actorID, stdRef string, spec StandardRuleSpec) (*StandardRule, error)
-	UpdateStandardRule(ctx context.Context, actorID, stdRef, name string, spec StandardRuleSpec) (*StandardRule, error)
-	DeleteStandardRule(ctx context.Context, actorID, stdRef, name string) error
-	PreviewStandardRules(ctx context.Context, stdRef, systemName string, draft *StandardRuleSpec, read, compRead scope.Set) ([]StandardRulePreview, error)
+	// System event rules (#3205, #3253): a catalog of evaluations over a
+	// standard's slots, bound to standards and systems. A write needs an
+	// all-scope grant (action), as a component event rule's does.
+	// ListSystemEventRules lists every rule with its live state counted over
+	// the systems visible admits; CountSystemEventRuleState counts one's.
+	ListSystemEventRules(ctx context.Context, visible scope.Set) ([]SystemEventRule, error)
+	CountSystemEventRuleState(ctx context.Context, r *SystemEventRule, visible scope.Set) error
+	GetSystemEventRule(ctx context.Context, ref string) (*SystemEventRule, error)
+	CreateSystemEventRule(ctx context.Context, actorID string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)
+	UpdateSystemEventRule(ctx context.Context, actorID, ref string, spec SystemEventRuleSpec, action scope.Set) (*SystemEventRule, error)
+	DeleteSystemEventRule(ctx context.Context, actorID, ref string, action scope.Set) error
+	// RenameSystemEventRule moves a rule's name; SystemEventRuleState reads
+	// what it holds on the systems visible admits (#3333).
+	RenameSystemEventRule(ctx context.Context, actorID, ref, newName string, action scope.Set) (*SystemEventRule, error)
+	SystemEventRuleState(ctx context.Context, ref string, visible, compRead scope.Set) (*SystemEventRuleLive, error)
+	PreviewSystemEventRule(ctx context.Context, spec SystemEventRulePreviewSpec, read, compRead, varRead scope.Set) (*SystemEventRulePreviewSet, error)
+	// System event rule bindings: read and action are the caller's system
+	// scopes, compRead its component read (an overriding criteria on a
+	// system binding reads the members); a standard binding takes an
+	// all-scope grant.
+	ListSystemEventRuleBindings(ctx context.Context, rule string, visible scope.Set) ([]SystemEventRuleBinding, error)
+	GetSystemEventRuleBinding(ctx context.Context, rule, ref string, visible scope.Set) (*SystemEventRuleBinding, error)
+	CreateSystemEventRuleBinding(ctx context.Context, actorID, rule string, spec SystemEventRuleBindingSpec, read, action, compRead scope.Set) (*SystemEventRuleBinding, error)
+	UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, patch SystemEventRuleBindingPatch, read, action, compRead scope.Set) (*SystemEventRuleBinding, error)
+	DeleteSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, read, action scope.Set) error
+	EffectiveSystemEventRulesForStandard(ctx context.Context, standard string) ([]EffectiveSystemEventRule, error)
+	EffectiveSystemEventRulesForSystem(ctx context.Context, system string, read scope.Set) ([]EffectiveSystemEventRule, error)
 	AssignSlotWith(ctx context.Context, actorID, systemName, slotName, componentName string, opts AssignOptions, read, action, componentRead, componentAction scope.Set) error
 	// SetSlotOverride sets or withdraws (nil) a system's override of a
 	// slot's expected input (#3206).
@@ -1535,6 +1596,10 @@ type PG struct {
 	// evaluationHook is a test seam on a system's standard-rule evaluation
 	// (system_alarms_export_test.go): an error fails that evaluation.
 	evaluationHook func(systemID string) error
+	// ruleLockRoundHook is a test seam between the rounds in which an
+	// evaluation takes its rules' locks (lockSystemRulesShared): round counts
+	// from 1.
+	ruleLockRoundHook func(systemID string, round int)
 }
 
 // Option configures a PG at construction. The secret provider is optional so

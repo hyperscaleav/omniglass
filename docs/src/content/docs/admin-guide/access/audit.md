@@ -22,6 +22,12 @@ Filtering runs over the rows already loaded; **Load older** pages further back i
 up short is a cue to load older and look deeper. The rows scroll inside the list's card, so the count and
 **Load older** stay at its foot however many pages you have loaded.
 
+The **resource** facet groups a kind by the name it goes by now, so a rule's rows read together across
+the release that renamed its kind: an event rule's rows written before then keep the name they were
+written under in the **Resource** column and still come up under `resource:component_event_rule`.
+Typing a kind's old name finds the same rows (the shared calc rule name finds both calc tiers), as
+the API's `resource` filter does, from the list of retired names the server sends with each page.
+
 The **Id** column shows the resource's **name** (a user's username), resolved from the row's own
 change images; hovering it reveals the stable uuid the trail actually stores, which is what keeps a row
 attributable after a rename. `resource_id` is always the resource's primary key, so a row whose images

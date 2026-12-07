@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -22,13 +23,14 @@ type Component struct {
 
 // MetricInput is the criteria site's prepared input on the metric lane.
 type MetricInput struct {
-	Value     float64   `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
-	Key       string    `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
-	Instance  string    `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
-	Source    string    `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
-	Component Component `expr:"component" doc:"The component the sample is about"`
-	Window    []Point   `expr:"window" doc:"The series' samples over the rule's sample_window, oldest first, each a record of value and at (unix seconds), in at most 360 even buckets, each the mean of its newest 4 samples; empty for a rule with no sample_window. Read it with slope, growth and span"`
-	Age       float64   `expr:"age" doc:"How long the series has run, in seconds: since the process last started for a process's own key (process-uptime), else since the series' oldest sample still kept; gate a trend on it so a fill from empty or a refill after a restart is not growth"`
+	Value     float64            `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
+	Key       string             `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
+	Instance  string             `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
+	Source    string             `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
+	Component Component          `expr:"component" doc:"The component the sample is about"`
+	Var       map[string]float64 `expr:"var" doc:"The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"`
+	Window    []Point            `expr:"window" doc:"The series' samples over the rule's sample_window, oldest first, each a record of value and at (unix seconds), in at most 360 even buckets, each the mean of its newest 4 samples; empty for a rule with no sample_window. Read it with slope, growth and span"`
+	Age       float64            `expr:"age" doc:"How long the series has run, in seconds: since the process last started for a process's own key (process-uptime), else since the series' oldest sample still kept; gate a trend on it so a fill from empty or a refill after a restart is not growth"`
 }
 
 // Point is one point of the series a windowed rule reads (#1985): a value,
@@ -60,20 +62,22 @@ func WindowBucket(window time.Duration) time.Duration {
 // TextInput is the prepared input for a property whose data type is string
 // or json (json stays text for now).
 type TextInput struct {
-	Value     string    `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
-	Key       string    `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
-	Instance  string    `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
-	Source    string    `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
-	Component Component `expr:"component" doc:"The component the sample is about"`
+	Value     string             `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
+	Key       string             `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
+	Instance  string             `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
+	Source    string             `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
+	Component Component          `expr:"component" doc:"The component the sample is about"`
+	Var       map[string]float64 `expr:"var" doc:"The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"`
 }
 
 // BoolInput is the prepared input for a bool property.
 type BoolInput struct {
-	Value     bool      `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
-	Key       string    `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
-	Instance  string    `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
-	Source    string    `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
-	Component Component `expr:"component" doc:"The component the sample is about"`
+	Value     bool               `expr:"value" doc:"The sample's value, typed by the key: a metric's number, a property's text, or a bool property's truth value"`
+	Key       string             `expr:"key" doc:"The sample key the rule reads: a property or a metric, by name"`
+	Instance  string             `expr:"instance" doc:"Which value of the key the sample is (a port, an outlet, a channel), empty for the component's own value"`
+	Source    string             `expr:"source" doc:"The sample's observer: the endpoint whose task collected it, a push sender's name, or <conduit>/<endpoint> for a fanned value"`
+	Component Component          `expr:"component" doc:"The component the sample is about"`
+	Var       map[string]float64 `expr:"var" doc:"The owner's number variables (int and float), resolved down its cascade (platform, location, system, component), read by name: var[\"max-temperature\"]. A variable that resolves to nothing for the owner holds the rule there"`
 }
 
 // The criteria site's environments: the criteria builtins, the criteria
@@ -115,6 +119,9 @@ type Sample struct {
 	Component Component
 	Window    []Point
 	Age       float64
+	// Variables are the owner's number variables, resolved down its
+	// cascade, by name: what var reads (#3255).
+	Variables map[string]float64
 }
 
 // CriteriaError is a criterion refused at compile time, naming which
@@ -139,6 +146,8 @@ type Judge struct {
 	fire, clear Criteria
 	fireProg    *expression.Program
 	clearProg   *expression.Program // nil: the negation of fire
+	// vars are the variables the criteria read, sorted (#3255).
+	vars []string
 }
 
 var compiles atomic.Int64
@@ -154,28 +163,49 @@ func Compile(lane Lane, dataType string, fire Criteria, clear *Criteria) (*Judge
 	env := CriteriaEnv(lane, dataType)
 	j := &Judge{lane: lane, dataType: dataType}
 	var err error
-	if j.fire, j.fireProg, err = compileOne(fire, lane, dataType, env, "fire_criteria"); err != nil {
+	var fireVars, clearVars []variableUse
+	if j.fire, j.fireProg, fireVars, err = compileOne(fire, lane, dataType, env, "fire_criteria"); err != nil {
 		return nil, err
 	}
 	if clear != nil {
-		if j.clear, j.clearProg, err = compileOne(*clear, lane, dataType, env, "clear_criteria"); err != nil {
+		if j.clear, j.clearProg, clearVars, err = compileOne(*clear, lane, dataType, env, "clear_criteria"); err != nil {
 			return nil, err
 		}
 	}
+	j.vars = variableNames(fireVars, clearVars)
 	return j, nil
 }
 
-func compileOne(c Criteria, lane Lane, dataType string, env expression.Env, field string) (Criteria, *expression.Program, error) {
+func compileOne(c Criteria, lane Lane, dataType string, env expression.Env, field string) (Criteria, *expression.Program, []variableUse, error) {
 	short := c.Expr == ""
 	low, err := Lower(c, lane, dataType)
 	if err != nil {
-		return Criteria{}, nil, &CriteriaError{Field: field, Short: short, Err: err}
+		return Criteria{}, nil, nil, &CriteriaError{Field: field, Short: short, Err: err}
 	}
 	p, err := expression.Compile(low.Expr, env)
 	if err != nil {
-		return Criteria{}, nil, &CriteriaError{Field: field, Short: short, Err: err}
+		return Criteria{}, nil, nil, &CriteriaError{Field: field, Short: short, Err: err}
 	}
-	return low, p, nil
+	// var is read by a constant name only, so what a rule reads is known
+	// at save (#3255).
+	uses, _, bad := variableUses(low.Expr)
+	if bad != nil {
+		return Criteria{}, nil, nil, &CriteriaError{Field: field, Short: short, Err: bad}
+	}
+	return low, p, uses, nil
+}
+
+// Variables are the variables the criteria read, sorted, each once (#3255).
+func (j *Judge) Variables() []string { return slices.Clone(j.vars) }
+
+// ReadsVariables reports whether the criteria read any variable, so a store
+// resolves an owner's variables only for a rule that asks for them.
+func (j *Judge) ReadsVariables() bool { return len(j.vars) > 0 }
+
+// ReadsVariable reports whether the criteria read the variable name.
+func (j *Judge) ReadsVariable(name string) bool {
+	_, ok := slices.BinarySearch(j.vars, name)
+	return ok
 }
 
 // FieldDiagnostic is a diagnostic on one of a rule's expressions, naming
@@ -242,6 +272,9 @@ func (j *Judge) Clear() *Criteria {
 // number that is no number, a run over its budget) is the caller's to hold
 // on. Pure; sustains are the caller's concern.
 func (j *Judge) Decide(s Sample) (Action, error) {
+	if n := missingVariable(j.vars, s.Variables); n != "" {
+		return Hold, fmt.Errorf("variable %q does not resolve to a number here", n)
+	}
 	in, err := j.input(s)
 	if err != nil {
 		return Hold, err
@@ -285,7 +318,7 @@ func (j *Judge) input(s Sample) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return MetricInput{Value: f, Key: s.Key, Instance: s.Instance, Source: s.Source, Component: s.Component, Window: s.Window, Age: s.Age}, nil
+		return MetricInput{Value: f, Key: s.Key, Instance: s.Instance, Source: s.Source, Component: s.Component, Window: s.Window, Age: s.Age, Var: s.Variables}, nil
 	case j.dataType == "bool":
 		var b bool
 		switch v := s.Value.(type) {
@@ -302,13 +335,13 @@ func (j *Judge) input(s Sample) (any, error) {
 		default:
 			return nil, fmt.Errorf("sample value %v is not a bool", s.Value)
 		}
-		return BoolInput{Value: b, Key: s.Key, Instance: s.Instance, Source: s.Source, Component: s.Component}, nil
+		return BoolInput{Value: b, Key: s.Key, Instance: s.Instance, Source: s.Source, Component: s.Component, Var: s.Variables}, nil
 	}
 	text, ok := s.Value.(string)
 	if !ok {
 		return nil, fmt.Errorf("a property compares text, not %T", s.Value)
 	}
-	return TextInput{Value: text, Key: s.Key, Instance: s.Instance, Source: s.Source, Component: s.Component}, nil
+	return TextInput{Value: text, Key: s.Key, Instance: s.Instance, Source: s.Source, Component: s.Component, Var: s.Variables}, nil
 }
 
 func number(v any) (float64, error) {

@@ -24,6 +24,7 @@ func TestRuleSustains(t *testing.T) {
 		ClearSustain: 10 * time.Second, Severity: "high"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, gw, "reach-lost")
 	// A streak is timed by the server's receipt clock, so the sweep is
 	// handed times relative to now, and elapse stands in for server time
 	// passing between two samples by moving the pending streaks back.
@@ -36,7 +37,7 @@ func TestRuleSustains(t *testing.T) {
 	}
 	elapse := func(d time.Duration) {
 		t.Helper()
-		if _, err := f.conn.Exec(ctx, `update event_rule_state set since = since - make_interval(secs => $1)`, d.Seconds()); err != nil {
+		if _, err := f.conn.Exec(ctx, `update component_event_rule_state set since = since - make_interval(secs => $1)`, d.Seconds()); err != nil {
 			t.Fatal(err)
 		}
 	}

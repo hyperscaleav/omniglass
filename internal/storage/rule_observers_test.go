@@ -47,21 +47,23 @@ func TestARuleJudgesEachObserverOfAnInstance(t *testing.T) {
 	mustExec(t, conn, `insert into endpoint (name, transport, component, outpost_id, params) values
 		('tcp', 'tcp', $1::uuid, (select user_id from outpost where name = 'edge'), '{"target":"10.0.0.1:23"}'::jsonb),
 		('ssh', 'ssh', $1::uuid, (select user_id from outpost where name = 'edge'), '{"target":"10.0.0.1:22"}'::jsonb)`, comp.ID)
-	sel := storage.EventRuleSelector{Components: []string{"lamp-1"}}
 	hot, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "lamp-hot",
-		SampleKey: "temperature", Fire: criteria("gt", 50), Severity: "high", Selector: sel}, all)
+		SampleKey: "temperature", Fire: criteria("gt", 50), Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create lamp-hot: %v", err)
 	}
 	sshHot, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "ssh-hot",
-		SampleKey: "temperature", Fire: rules.Criteria{Expr: `source == "ssh" && value > 50`}, Severity: "high", Selector: sel}, all)
+		SampleKey: "temperature", Fire: rules.Criteria{Expr: `source == "ssh" && value > 50`}, Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create ssh-hot: %v", err)
 	}
 	slow, err := gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "lamp-hot-sustained",
-		SampleKey: "temperature", Fire: criteria("gt", 50), FireSustain: time.Hour, Severity: "high", Selector: sel}, all)
+		SampleKey: "temperature", Fire: criteria("gt", 50), FireSustain: time.Hour, Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create lamp-hot-sustained: %v", err)
+	}
+	for _, rule := range []string{"lamp-hot", "ssh-hot", "lamp-hot-sustained"} {
+		bindComponents(t, gw, rule, "lamp-1")
 	}
 	base := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
 	seq := 0
@@ -85,7 +87,7 @@ func TestARuleJudgesEachObserverOfAnInstance(t *testing.T) {
 	}
 	pending := func(r *storage.EventRule) string {
 		t.Helper()
-		got := snapshotRows(t, conn, `select pending from event_rule_state where rule_id = '`+r.ID+`'`, true)
+		got := snapshotRows(t, conn, `select pending from component_event_rule_state where rule_id = '`+r.ID+`'`, true)
 		if len(got) == 0 {
 			return ""
 		}

@@ -1,73 +1,135 @@
 import { api } from "../api/client";
 import type {
-  PreviewStandardRulesOutputBody,
-  StandardRuleBindingBody,
-  StandardRuleBody,
-  StandardRulePreviewBody,
-  StandardRuleSlotReadingBody,
+  EffectiveSystemEventRuleBody,
+  SystemEventRuleBody,
+  PreviewSystemEventRuleOutputBody,
+  SystemEventRuleFillBody,
+  SystemEventRuleSlotReadingBody,
 } from "../api/api.gen";
 import type { CatalogIdRef } from "./catalog_key";
 import { entityLabel } from "./entities";
 
-// Standard rules (#3200, #3211): a standard's evaluations over its slots
-// together. A rule reads the members filling its slots (slot.<name>["<key>"])
-// and, evaluated on every conforming system, raises its alarm on the system,
-// naming the slots and members it evaluated. Read at standard:read, authored at
-// standard:update; the preview evaluates them against one conforming system as it
-// reads now, writing nothing.
+// A standard's rules (#3200, #3211, #3253): the system event rules bound to
+// a standard, each a catalog rule over the slots it reads. A rule reads the
+// members filling its slots (slot.<name>["<key>"]) and, evaluated on every
+// system built to the standard, writes its events on the system and, with a
+// severity, opens the system's alarm, naming the slots and members it
+// evaluated. The standard's list is its effective rules (each as its standard
+// binding makes it); adding a rule writes it into the catalog and binds it to
+// the standard in one write; editing one edits the catalog rule (only the
+// fields changed, from the rule as the catalog holds it). Overrides, binds and
+// unbinds on the standard are the effective rules' own (lib/rule_bindings,
+// #3257). The preview evaluates them against one system as it reads now,
+// writing nothing.
 
-export type StandardRule = StandardRuleBody;
-export type StandardRulePreview = StandardRulePreviewBody;
-export type StandardRuleBinding = StandardRuleBindingBody;
-export type StandardRuleSlotReading = StandardRuleSlotReadingBody;
+export type StandardRule = EffectiveSystemEventRuleBody & { name: string };
+export type StandardRulePreview = { rule: string; namespace: string; error?: string; fills: SystemEventRuleFillBody[] };
+export type StandardRuleFill = SystemEventRuleFillBody;
+export type StandardRuleSlotReading = SystemEventRuleSlotReadingBody;
 
 export const STANDARD_RULES_PREFIX = ["standard-rules"] as const;
 export const standardRulesKey = (ref: CatalogIdRef) => [...STANDARD_RULES_PREFIX, ref.namespace, ref.id] as const;
+export const systemRulesKey = (systemId: string) => ["system-rules", systemId] as const;
 
-const path = (ref: CatalogIdRef) => ({ namespace: ref.namespace, id: ref.id });
+const withName = (r: EffectiveSystemEventRuleBody): StandardRule => ({ ...r, name: r.rule });
 
-export async function listStandardRules(ref: CatalogIdRef): Promise<StandardRule[]> {
-  const { data, error } = await api.GET("/standards/{namespace}/{id}/rules", { params: { path: path(ref) } });
+// listSystemRules is the rules bound to one system, through its standard or
+// its own binding.
+export async function listSystemRules(system: string): Promise<StandardRule[]> {
+  const { data, error } = await api.GET("/systems/{name}/system-event-rules", { params: { path: { name: system } } });
   if (error) throw error;
-  return (data?.rules ?? []) as StandardRule[];
+  return (data?.system_event_rules ?? []).map(withName);
 }
 
-// The fields an author writes. The route's body takes every one of them (the
-// handler's spec), wider than the generated input type, which carries the name
-// alone; the body is sent as written.
+// The fields an author writes, as text: criteria as their expression ("" for
+// a clear that negates fire), sustains as Go durations.
 export type StandardRuleSpec = {
   label?: string;
   description?: string;
   fire_criteria?: string;
   clear_criteria?: string;
-  fire_sustain_seconds?: number;
-  clear_sustain_seconds?: number;
+  fire_sustain?: string;
+  clear_sustain?: string;
   severity?: string;
   message?: string;
   enabled?: boolean;
+  // The events it writes and the rules it explains (#3333): the rule form
+  // on the Event rules page sets them; a standard's panel leaves them as
+  // they are.
+  fire_event_type?: string;
+  clear_event_type?: string;
+  explains?: string[];
 };
 
-export async function createStandardRule(ref: CatalogIdRef, name: string, spec: StandardRuleSpec): Promise<StandardRule> {
-  const { data, error } = await api.POST("/standards/{namespace}/{id}/rules", { params: { path: path(ref) }, body: { name, ...spec } as { name: string } });
-  if (error) throw error;
-  return data as StandardRule;
+// wireOf turns a spec into the rule's body, the shape every rule kind takes
+// (#3329): a criterion an {expr} object, a sustain a duration. An emptied
+// clear criteria on an edit drops it (clear_negates); on a create it is left
+// out.
+export function wireOf(spec: StandardRuleSpec, update: boolean): Record<string, unknown> {
+  const { fire_criteria, clear_criteria, ...rest } = spec;
+  const out: Record<string, unknown> = { ...rest };
+  if (fire_criteria !== undefined) out.fire_criteria = { expr: fire_criteria };
+  if (clear_criteria) out.clear_criteria = { expr: clear_criteria };
+  else if (clear_criteria === "" && update) out.clear_negates = true;
+  return out;
 }
 
-export async function updateStandardRule(ref: CatalogIdRef, rule: string, spec: StandardRuleSpec): Promise<StandardRule> {
-  const { data, error } = await api.PATCH("/standards/{namespace}/{id}/rules/{rule}", { params: { path: { ...path(ref), rule } }, body: spec as Record<string, never> });
-  if (error) throw error;
-  return data as StandardRule;
-}
-
-export async function deleteStandardRule(ref: CatalogIdRef, rule: string): Promise<void> {
-  const { error } = await api.DELETE("/standards/{namespace}/{id}/rules/{rule}", { params: { path: { ...path(ref), rule } } });
+// createStandardRule writes a rule into the catalog, with the generic event
+// pair, bound to the standard in the same write when one is given: a bind the
+// standard refuses leaves no rule behind.
+export async function createStandardRule(ref: CatalogIdRef | null, name: string, spec: StandardRuleSpec): Promise<void> {
+  const body = { name, ...(ref ? { standard: ref.id } : {}), fire_event_type: "rule-fired", clear_event_type: "rule-cleared", ...wireOf(spec, false) };
+  const { error } = await api.POST("/system-event-rules", { body: body as { name: string } });
   if (error) throw error;
 }
 
-export async function previewStandardRules(ref: CatalogIdRef, system: string, rule?: string): Promise<PreviewStandardRulesOutputBody> {
-  const { data, error } = await api.POST("/standards/{namespace}/{id}/rules:preview", { params: { path: path(ref) }, body: { system, ...(rule ? { rule } : {}) } });
+export type CatalogRule = SystemEventRuleBody;
+export const catalogRuleKey = (namespace: string, name: string) => ["system-event-rule", namespace, name] as const;
+
+// getCatalogRule reads a rule as the catalog holds it, before any binding's
+// override: what an edit of the rule starts from.
+export async function getCatalogRule(rule: Pick<StandardRule, "name" | "rule_namespace">): Promise<CatalogRule> {
+  const { data, error } = await api.GET("/system-event-rules/{namespace}/{name}", { params: { path: { namespace: rule.rule_namespace, name: rule.name } } });
   if (error) throw error;
-  return data as PreviewStandardRulesOutputBody;
+  return data as CatalogRule;
+}
+
+// changedFields is the part of spec that differs from the catalog rule as it
+// stands: an edit sends only what the author changed.
+export function changedFields(spec: StandardRuleSpec, from: CatalogRule): StandardRuleSpec {
+  const out: Record<string, unknown> = {};
+  const was: Record<string, unknown> = {
+    label: from.label ?? "", description: from.description ?? "", fire_criteria: from.fire_criteria.expr, clear_criteria: from.clear_criteria?.expr ?? "",
+    fire_sustain: from.fire_sustain, clear_sustain: from.clear_sustain, severity: from.severity ?? "",
+    message: from.message ?? "", enabled: from.enabled,
+    fire_event_type: from.fire_event_type, clear_event_type: from.clear_event_type ?? "", explains: from.explains ?? [],
+  };
+  const same = (a: unknown, b: unknown) => (Array.isArray(a) ? JSON.stringify(a) === JSON.stringify(b) : a === b);
+  for (const [k, v] of Object.entries(spec)) if (v !== undefined && !same(v, was[k])) out[k] = v;
+  return out as StandardRuleSpec;
+}
+
+// updateStandardRule edits the catalog rule: every standard and system it is
+// bound to reads the change.
+export async function updateStandardRule(rule: Pick<StandardRule, "name" | "rule_namespace">, spec: StandardRuleSpec): Promise<void> {
+  const { error } = await api.PATCH("/system-event-rules/{namespace}/{name}", {
+    params: { path: { namespace: rule.rule_namespace, name: rule.name } },
+    body: wireOf(spec, true) as Record<string, never>,
+  });
+  if (error) throw error;
+}
+
+// previewStandardRules previews each rule against a system, writing nothing.
+export async function previewStandardRules(rules: Pick<StandardRule, "name" | "rule_namespace">[], system: string): Promise<StandardRulePreview[]> {
+  return Promise.all(
+    rules.map(async (r) => {
+      // The preview every rule kind takes (#3329): the saved rule, at a point.
+      const { data, error } = await api.POST("/system-event-rules:preview", { body: { name: r.name, system } });
+      if (error) throw error;
+      const owner = (data as PreviewSystemEventRuleOutputBody).owners?.[0];
+      return { rule: r.name, namespace: r.rule_namespace, error: owner?.error, fills: owner?.fills ?? [] };
+    }),
+  );
 }
 
 // ruleLabel is a rule as an operator reads it: its label, else its name.
@@ -81,18 +143,23 @@ export function readsWords(reads: { slot: string; key: string }[] | null | undef
   return [...by.entries()].map(([slot, keys]) => `${slot}: ${keys.join(", ")}`).join("; ");
 }
 
-// bindingOutcome is what a preview binding says the rule would do: fire,
-// clear or hold, or "not applicable: <why>" when the rule does not apply.
-export function bindingOutcome(b: Pick<StandardRuleBinding, "applies" | "missing" | "would" | "error">): string {
+// fillOutcome is what a preview fill says the rule would do: fire, clear or
+// hold, or "not applicable: <why>" when the rule does not apply.
+export function fillOutcome(b: Pick<StandardRuleFill, "applies" | "missing" | "would" | "error">): string {
   if (b.error) return `error: ${b.error}`;
   if (!b.applies) return b.missing ? `not applicable: ${b.missing}` : "not applicable";
   return `would ${b.would}`;
 }
 
-// readingWords is one slot's reading in a preview binding: the member (or
-// that the slot has none the reader may see), and each value read, an
-// instanced key one value per instance.
+// readingWords is one slot's reading in a preview fill: the member (or that
+// the slot has none the reader may see), and each value read, an instanced
+// key one value per instance.
 export function readingWords(s: StandardRuleSlotReading): string {
+  return readingParts(s).join(", ");
+}
+
+// readingParts is each reading a member reports on its slot, one per entry.
+export function readingParts(s: StandardRuleSlotReading): string[] {
   const parts: string[] = [];
   for (const [k, v] of Object.entries(s.values ?? {})) parts.push(`${k} = ${v}`);
   for (const [k, by] of Object.entries(s.instances ?? {})) {
@@ -100,5 +167,5 @@ export function readingWords(s: StandardRuleSlotReading): string {
   }
   if (s.expected_input) parts.push(`expected_input = ${s.expected_input}`);
   if (s.route_instance) parts.push(`route_instance = ${s.route_instance}`);
-  return parts.join(", ");
+  return parts;
 }

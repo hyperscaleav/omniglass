@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render, screen, within } from "@solidjs/testing-library";
 import FlatTable from "./FlatTable";
+import { NAME_MIN_W } from "./TreeList";
 
 // FlatTable (#3093): the table FlatList draws, as a primitive another list
 // (the Telemetry tab) consumes without the list shell: aligned columns,
@@ -32,6 +33,12 @@ describe("FlatTable", () => {
     setAt("05:43:25 PM");
     expect(screen.getByTestId("trend-head").textContent).toBe("Trend · 05:43:25 PM");
     expect(screen.getAllByRole("columnheader")[1]).toContainElement(screen.getByTestId("trend-head"));
+  });
+
+  it("gives a fixed layout's Name the floor TreeList gives it, so the card scrolls before Name is squeezed out (#3329)", () => {
+    const cols = [columns[0], { ...columns[1], width: "120px" }, { key: "w", label: "W", width: "90px", cell: () => <span /> }];
+    render(() => <FlatTable label="Things" fixedLayout columns={cols} rows={[{ id: "a", v: 1 }]} trailing={() => <span />} trailingLabel="Actions" />);
+    expect(screen.getByRole("table", { name: "Things" }).style.minWidth).toBe(`${120 + 90 + 40 + NAME_MIN_W}px`);
   });
 
   it("holds the trailing cell at 40px even beside a column that takes the spare width (#3094)", () => {

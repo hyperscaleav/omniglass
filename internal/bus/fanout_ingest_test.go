@@ -392,6 +392,12 @@ func TestAnOwnersRuleJudgesAFannedValue(t *testing.T) {
 		Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
 		t.Fatal(err)
 	}
+	// The component reports call-state only as the conduit fans it in, which
+	// a binding's fit check does not read, so it is bound directly (#3252).
+	if _, err := f.conn.Exec(f.ctx, `insert into component_event_rule_binding (rule_id, component_id)
+		select r.id, c.id from component_event_rule r, component c where r.name = $1 and c.name = $2`, "in-a-call", "bar-p"); err != nil {
+		t.Fatal(err)
+	}
 	subject, ev := f.webhookLane(&ogv1.TelemetryBatch{Properties: []*ogv1.PropertySample{
 		{Name: "call-state", ValueJson: `"active"`, Identity: room("zr-p")}}})
 	f.deliver(t, subject, ev, "")
@@ -425,6 +431,12 @@ func TestARulesFannedAlarmClearsAcrossAConduitRename(t *testing.T) {
 	}
 	if _, err := f.gw.CreateEventRule(f.ctx, "", storage.EventRuleSpec{Name: "in-a-call-r", SampleKey: "call-state",
 		Fire: rules.Criteria{Expr: `value == "active"`}, Severity: "high", FireEventType: "rule-fired"}, all); err != nil {
+		t.Fatal(err)
+	}
+	// The component reports call-state only as the conduit fans it in, which
+	// a binding's fit check does not read, so it is bound directly (#3252).
+	if _, err := f.conn.Exec(f.ctx, `insert into component_event_rule_binding (rule_id, component_id)
+		select r.id, c.id from component_event_rule r, component c where r.name = $1 and c.name = $2`, "in-a-call-r", "bar-r"); err != nil {
 		t.Fatal(err)
 	}
 	callState := func(state string) *ogv1.TelemetryBatch {

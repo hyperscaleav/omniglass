@@ -19,6 +19,9 @@ import (
 // after the boot seed: a lab driver names shipped catalog keys and secret
 // types, and a lab product a shipped component type.
 //
+// The official event rules are bound to the lab's products they fit, as the
+// boot seed binds them to its own.
+//
 // Only what the lab declares is reconciled: a contract line an operator or a
 // lab stage added to a lab product (a lifecycle date) is left in place.
 func Seed(ctx context.Context, gw storage.Gateway, actorID string) error {
@@ -36,6 +39,13 @@ func Seed(ctx context.Context, gw storage.Gateway, actorID string) error {
 		if err := seedProduct(ctx, gw, actorID, p); err != nil {
 			return err
 		}
+	}
+	// The official event rules on a device key fit no shipped product, so
+	// they bind to the lab's own products that report their keys (#3224), by
+	// the boot seed's function: insert only, an override on one stands. Only
+	// the lab's: an operator's local product is bound by hand (#3329).
+	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceLocal, ProductNames()); err != nil {
+		return fmt.Errorf("labcatalog: bind official event rules: %w", err)
 	}
 	return nil
 }

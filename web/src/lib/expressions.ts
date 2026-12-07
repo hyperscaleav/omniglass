@@ -10,18 +10,18 @@ export type ValidateExpression = ValidateExpressionInputBody;
 export type ExpressionCheck = ValidateExpressionOutputBody;
 export type { ExpressionDiagnostic, ExpressionBinding } from "../api/api.gen";
 export type PreviewEventRule = PreviewEventRuleInputBody;
-export type RulePreview = PreviewEventRuleOutputBody;
-
 export async function validateExpression(body: ValidateExpression): Promise<ExpressionCheck> {
   const { data, error } = await api.POST("/expressions:validate", { body });
   if (error) throw error;
   return data as ExpressionCheck;
 }
 
-export async function previewEventRule(body: PreviewEventRule): Promise<RulePreview> {
+// previewEventRule asks what a candidate rule would have done: one row per
+// component (#3329), read into the one answer by lib/rule_preview.
+export async function previewEventRule(body: PreviewEventRule): Promise<PreviewEventRuleOutputBody> {
   const { data, error } = await api.POST("/event-rules:preview", { body });
   if (error) throw error;
-  return data as RulePreview;
+  return data as PreviewEventRuleOutputBody;
 }
 
 // caretOf is the offending line of a source and a caret under a diagnostic's

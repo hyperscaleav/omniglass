@@ -25,9 +25,10 @@ func TestRuleLastJudged(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "judge", SampleKey: "endpoint-reachable",
-		Fire: criteria("eq", "down"), Severity: "high", Selector: storage.EventRuleSelector{Components: []string{"bar-1"}}}, all); err != nil {
+		Fire: criteria("eq", "down"), Severity: "high"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindComponents(t, f.gw, "judge", "bar-1")
 	judged := func() *time.Time {
 		t.Helper()
 		r, err := f.gw.GetEventRule(ctx, "judge", all)
@@ -79,8 +80,8 @@ func TestRuleLastJudged(t *testing.T) {
 	if got := judged(); !sameTime(got, first) {
 		t.Fatalf("a batch inside the bound restamped the rule from %v to %v", first, got)
 	}
-	if _, err := f.conn.Exec(ctx, `update event_rule_live l set last_judged_at = last_judged_at - interval '1 minute'
-		from event_rule r where r.id = l.rule_id and r.name = 'judge'`); err != nil {
+	if _, err := f.conn.Exec(ctx, `update component_event_rule_live l set last_judged_at = last_judged_at - interval '1 minute'
+		from component_event_rule r where r.id = l.rule_id and r.name = 'judge'`); err != nil {
 		t.Fatal(err)
 	}
 	aged := judged()
@@ -113,8 +114,8 @@ func TestRuleStampNeverWaits(t *testing.T) {
 	r := newStreakRig(t, "busy", 0)
 	ctx := context.Background()
 	r.observe(t, "tcp", "down", time.Now().UTC())
-	if _, err := r.f.conn.Exec(ctx, `update event_rule_live l set last_judged_at = last_judged_at - interval '1 minute'
-		from event_rule e where e.id = l.rule_id and e.name = 'busy'`); err != nil {
+	if _, err := r.f.conn.Exec(ctx, `update component_event_rule_live l set last_judged_at = last_judged_at - interval '1 minute'
+		from component_event_rule e where e.id = l.rule_id and e.name = 'busy'`); err != nil {
 		t.Fatal(err)
 	}
 	other, err := pgx.Connect(ctx, r.f.dsn)
@@ -127,7 +128,7 @@ func TestRuleStampNeverWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `select 1 from event_rule_live l join event_rule e on e.id = l.rule_id where e.name = 'busy' for update of l`); err != nil {
+	if _, err := tx.Exec(ctx, `select 1 from component_event_rule_live l join component_event_rule e on e.id = l.rule_id where e.name = 'busy' for update of l`); err != nil {
 		t.Fatal(err)
 	}
 	quick, cancel := context.WithTimeout(ctx, 3*time.Second)

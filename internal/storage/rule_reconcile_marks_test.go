@@ -20,6 +20,7 @@ func TestReconcileClampsStoredMetricMarkPastTheNewestSample(t *testing.T) {
 		Fire: criteria("gt", 30), FireSustain: time.Minute, Severity: "warning"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "slow")
 	reconcile(t, f, &storage.RuleReconcileState{Durable: true})
 	past := maxSampleID(t, f, "metric") + 1_000_000
 	if _, err := f.conn.Exec(ctx, `update rule_reconcile_mark set older_metric_id = $1, newer_metric_id = $1`, past); err != nil {
@@ -31,12 +32,12 @@ func TestReconcileClampsStoredMetricMarkPastTheNewestSample(t *testing.T) {
 		Key: "http-response-time", Instance: "http", Value: 35, TS: time.Now()}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.conn.Exec(ctx, `delete from event_rule_state s using event_rule r where r.id = s.rule_id and r.name = 'slow'`); err != nil {
+	if _, err := f.conn.Exec(ctx, `delete from component_event_rule_state s using component_event_rule r where r.id = s.rule_id and r.name = 'slow'`); err != nil {
 		t.Fatal(err)
 	}
 	reconcile(t, f, st)
 	var n int
-	if err := f.conn.QueryRow(ctx, `select count(*) from event_rule_state s join event_rule r on r.id = s.rule_id where r.name = 'slow'`).Scan(&n); err != nil {
+	if err := f.conn.QueryRow(ctx, `select count(*) from component_event_rule_state s join component_event_rule r on r.id = s.rule_id where r.name = 'slow'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
@@ -67,7 +68,7 @@ func TestReconcileCatchesUpFromFarBehindInBoundedSpans(t *testing.T) {
 	span := int64(storage.RuleReconcileLookback)
 	bump(3 * span / 2)
 	r.observe(t, "tcp", "down", time.Now().UTC()) // drift one and a half lookbacks in
-	if _, err := r.f.conn.Exec(ctx, `delete from event_rule_state s using event_rule e where e.id = s.rule_id and e.name = 'chunked'`); err != nil {
+	if _, err := r.f.conn.Exec(ctx, `delete from component_event_rule_state s using component_event_rule e where e.id = s.rule_id and e.name = 'chunked'`); err != nil {
 		t.Fatal(err)
 	}
 	bump(7 * span / 2)
@@ -79,7 +80,7 @@ func TestReconcileCatchesUpFromFarBehindInBoundedSpans(t *testing.T) {
 	held := func() bool {
 		t.Helper()
 		var n int
-		if err := r.f.conn.QueryRow(ctx, `select count(*) from event_rule_state s join event_rule e on e.id = s.rule_id
+		if err := r.f.conn.QueryRow(ctx, `select count(*) from component_event_rule_state s join component_event_rule e on e.id = s.rule_id
 			where e.name = 'chunked' and s.instance = 'tcp'`).Scan(&n); err != nil {
 			t.Fatal(err)
 		}

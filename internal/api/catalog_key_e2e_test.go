@@ -153,7 +153,7 @@ func TestAShadowedOgRowAnswersItsOwnAddressOnEveryCatalog(t *testing.T) {
 		{"event-types", "event_type", map[string]any{"name": "twin-event"}},
 		{"command-types", "command_type", map[string]any{"name": "twin-command"}},
 		{"notification-types", "notification_type", map[string]any{"name": "twin-note", "subject": "s", "text": "t"}},
-		{"event-rules", "event_rule", map[string]any{"name": "twin-rule", "sample_key": "endpoint-reachable",
+		{"event-rules", "component_event_rule", map[string]any{"name": "twin-rule", "sample_key": "endpoint-reachable",
 			"fire_criteria": map[string]any{"op": "eq", "value": "down"}, "fire_event_type": "rule-fired"}},
 		{"vendors", "vendor", map[string]any{"name": "twin-vendor", "label": "Twin"}},
 		{"standards", "standard", map[string]any{"name": "twin-standard", "label": "Twin"}},

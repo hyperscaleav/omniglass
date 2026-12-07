@@ -8,16 +8,20 @@
 package seed
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"io"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/template"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"gopkg.in/yaml.v3"
 )
@@ -294,6 +298,13 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	if err := seedProducts(ctx, gw); err != nil {
 		return err
 	}
+	// The official event rules bind to the products reporting their keys, and
+	// a probe rule to every transport whose probe lands its key (#3252,
+	// #3254), after the rules, the drivers and the products' contracts they
+	// read. Insert only: an override on a shipped binding stands.
+	if err := gw.BindOfficialEventRules(ctx, storage.NamespaceBuiltin, nil); err != nil {
+		return fmt.Errorf("seed: bind official event rules: %w", err)
+	}
 	// The platform system last: it is of a seeded system type, and the outpost
 	// components it adopts are of a seeded product (#1625).
 	if err := gw.EnsurePlatform(ctx); err != nil {
@@ -369,16 +380,16 @@ func seedMetricTypes(ctx context.Context, gw storage.Gateway) error {
 // seedEventRules installs the official event rules, authoritative on
 // conflict; an operator's own rules are untouched.
 func seedEventRules(ctx context.Context, gw storage.Gateway) error {
-	var doc eventRulesDoc
-	if err := yaml.Unmarshal(eventRulesYAML, &doc); err != nil {
-		return fmt.Errorf("seed: parse event_rules: %w", err)
+	doc, err := parseEventRules(eventRulesYAML)
+	if err != nil {
+		return err
 	}
 	for _, r := range doc.Rules {
 		spec := storage.EventRuleSpec{Name: r.Name, Label: r.Label, Description: r.Description, SampleKey: r.SampleKey,
-			Fire: rules.Criteria{Expr: r.Fire}, Severity: r.Severity, Message: r.Message,
+			Fire: rules.Criteria{Expr: r.FireCriteria.Expr}, Severity: r.Severity, Message: r.Message,
 			FireEventType: r.FireEventType, ClearEventType: r.ClearEventType, Enabled: r.Enabled}
-		if r.Clear != "" {
-			spec.Clear = &rules.Criteria{Expr: r.Clear}
+		if r.ClearCriteria != nil {
+			spec.Clear = &rules.Criteria{Expr: r.ClearCriteria.Expr}
 		}
 		var err error
 		if spec.FireSustain, err = parseSeedDuration(r.FireSustain); err != nil {
@@ -398,17 +409,20 @@ func seedEventRules(ctx context.Context, gw storage.Gateway) error {
 }
 
 // eventRulesDoc is event_rules.yaml, read by the seeder and the facts render.
+// A rule is spelled as POST /event-rules takes it (#3329, one model):
+// fire_criteria and clear_criteria {expr} objects (no clear criteria clears on
+// the negation of fire), sustains and the window Go durations.
 type eventRulesDoc struct {
 	Rules []struct {
-		Name         string `yaml:"name"`
-		Label        string `yaml:"label"`
-		Description  string `yaml:"description"`
-		SampleKey    string `yaml:"sample_key"`
-		Fire         string `yaml:"fire"`
-		Clear        string `yaml:"clear"`
-		FireSustain  string `yaml:"fire_sustain"`
-		ClearSustain string `yaml:"clear_sustain"`
-		SampleWindow string `yaml:"sample_window"`
+		Name          string         `yaml:"name"`
+		Label         string         `yaml:"label"`
+		Description   string         `yaml:"description"`
+		SampleKey     string         `yaml:"sample_key"`
+		FireCriteria  template.Expr  `yaml:"fire_criteria"`
+		ClearCriteria *template.Expr `yaml:"clear_criteria"`
+		FireSustain   string         `yaml:"fire_sustain"`
+		ClearSustain  string         `yaml:"clear_sustain"`
+		SampleWindow  string         `yaml:"sample_window"`
 		// Enabled, absent for on, ships a rule off (#1985).
 		Enabled        *bool  `yaml:"enabled"`
 		Severity       string `yaml:"severity"`
@@ -416,6 +430,18 @@ type eventRulesDoc struct {
 		FireEventType  string `yaml:"fire_event_type"`
 		ClearEventType string `yaml:"clear_event_type"`
 	} `yaml:"rules"`
+}
+
+// parseEventRules reads event_rules.yaml, refusing a key it does not know, so
+// the old fire: and clear: strings fail the load naming the key.
+func parseEventRules(data []byte) (eventRulesDoc, error) {
+	var doc eventRulesDoc
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil && !errors.Is(err, io.EOF) {
+		return eventRulesDoc{}, fmt.Errorf("seed: parse event_rules (criteria are fire_criteria and clear_criteria, {expr}): %w", err)
+	}
+	return doc, nil
 }
 
 func parseSeedDuration(s string) (time.Duration, error) {

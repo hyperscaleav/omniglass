@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -36,7 +37,7 @@ type searchEntityBody struct {
 }
 
 type searchCatalogBody struct {
-	Kind   string `json:"kind" enum:"product,driver,calc_rule,event_rule,metric" doc:"Which catalog the entry belongs to; the console opens its drawer on that catalog's page"`
+	Kind   string `json:"kind" enum:"product,driver,calc_rule,system_calc_rule,event_rule,system_event_rule,metric" doc:"Which catalog the entry belongs to; the console opens its drawer on that catalog's page"`
 	Name   string `json:"name" doc:"The entry's name, its address in the catalog"`
 	Label  string `json:"label,omitempty" doc:"The entry's display label"`
 	Detail string `json:"detail,omitempty" doc:"A short qualifier: a product's vendor, a driver's version, a metric's unit"`
@@ -52,7 +53,7 @@ type searchOutput struct {
 		Locations  []searchEntityBody  `json:"locations"`
 		Systems    []searchEntityBody  `json:"systems"`
 		Components []searchEntityBody  `json:"components"`
-		Catalog    []searchCatalogBody `json:"catalog" doc:"Catalog hits across products, drivers, calc rules, event rules and metrics, best match first, at most limit of each kind"`
+		Catalog    []searchCatalogBody `json:"catalog" doc:"Catalog hits across products, drivers, calc rules, event rules (component and system) and metrics, best match first, at most limit of each kind"`
 	}
 }
 
@@ -117,7 +118,7 @@ func registerSearchRoutes(api huma.API, a *authenticator, gw storage.Gateway, lo
 		Method:      http.MethodGet,
 		Path:        "/search",
 		Summary:     "Find locations, systems, components and catalog entries by name",
-		Description: "The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.",
+		Description: "The read behind the command palette. Returns up to limit hits of each kind whose name or label holds q, case-insensitively, best match first (exact, then prefix, then the rest by name). Locations, systems and components are searched inside the caller's own read scope for each kind, so nothing outside it appears; a caller with no scope for a kind gets an empty group, not an error. Each fleet hit carries its location_path, so many components with one name are told apart, and a component hit also carries the same chain, its primary system and that system's address as labels (location_labels, system_label, system_location) for a console to show in place of slugs. Catalog hits cover products (product:read), drivers (driver:read), calc rules and event rules of both tiers (rule:read) and metrics (metric_type:read), each only for a caller who holds that permission. Gated by location:read, the floor of every fleet reader; the component group also needs component:read.",
 	}, "location", "read"), "component", "read"), func(ctx context.Context, in *searchInput) (*searchOutput, error) {
 		if strings.TrimSpace(in.Q) == "" {
 			return nil, huma.Error422UnprocessableEntity("q must name something to find")
@@ -213,13 +214,19 @@ func searchCatalog(ctx context.Context, a *authenticator, gw storage.Gateway, te
 		add(all)
 	}
 	if a.allows(ctx, "rule", "read") {
-		calc, err := gw.ListCalcRules(ctx)
-		if err != nil {
-			return nil, err
-		}
-		all := make([]searchCatalogBody, 0, len(calc))
-		for _, r := range calc {
-			all = append(all, searchCatalogBody{Kind: "calc_rule", Name: r.Name, Label: r.Label, Detail: r.OutputKey})
+		var all []searchCatalogBody
+		for _, c := range calcCatalogs {
+			calc, err := gw.ListCalcRules(ctx, c.kind)
+			if err != nil {
+				return nil, err
+			}
+			kind := "calc_rule"
+			if c.kind == rules.OwnerSystem {
+				kind = "system_calc_rule"
+			}
+			for _, r := range calc {
+				all = append(all, searchCatalogBody{Kind: kind, Name: r.Name, Label: r.Label, Detail: r.OutputKey})
+			}
 		}
 		add(all)
 		ev, err := gw.ListEventRules(ctx, a.scopeFor(ctx, "component", "read"))
@@ -229,6 +236,15 @@ func searchCatalog(ctx context.Context, a *authenticator, gw storage.Gateway, te
 		all = make([]searchCatalogBody, 0, len(ev))
 		for _, r := range ev {
 			all = append(all, searchCatalogBody{Kind: "event_rule", Name: r.Name, Label: r.Label, Detail: r.SampleKey})
+		}
+		add(all)
+		sys, err := gw.ListSystemEventRules(ctx, a.scopeFor(ctx, "system", "read"))
+		if err != nil {
+			return nil, err
+		}
+		all = make([]searchCatalogBody, 0, len(sys))
+		for _, r := range sys {
+			all = append(all, searchCatalogBody{Kind: "system_event_rule", Name: r.Name, Label: r.Label, Detail: strings.Join(r.Slots, ", ")})
 		}
 		add(all)
 	}

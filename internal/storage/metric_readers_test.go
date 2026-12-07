@@ -157,13 +157,13 @@ func (r *blockRig) ruleReads() map[string]string {
 	all := scope.Set{All: true}
 	out := map[string]string{}
 	replay := storage.RulePreviewSpec{SampleKey: "prune-rtt", Fire: criteria("gt", 3),
-		Selector: storage.EventRuleSelector{Components: []string{"prune-c1"}}}
+		Component: "prune-c1"}
 	calcs := map[string]storage.CalcRuleSpec{}
 	for name, in := range map[string]rules.CalcInput{
 		"the windowed calc": {Alias: "x", Key: "prune-rtt", Window: int(rules.MaxCalcWindow / time.Second)},
 		"the current calc":  {Alias: "x", Key: "prune-rtt"},
 	} {
-		calcs[name] = storage.CalcRuleSpec{Name: "readers-avg", OwnerKind: rules.OwnerComponent,
+		calcs[name] = storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "readers-avg", OwnerKind: rules.OwnerComponent,
 			Inputs: []rules.CalcInput{in}, Reduce: rules.CalcReduce{Expr: "avg(x)"}, OutputKey: "test-block-avg"}
 	}
 	for _, at := range r.readerInstants() {
@@ -224,7 +224,7 @@ func TestTheRuleReadsReadTheSameOnceFolded(t *testing.T) {
 // ruleInForce is how many series event rule name holds in force.
 func (r *blockRig) ruleInForce(name string) int {
 	r.t.Helper()
-	return r.count(`select count(*) from event_rule_firing c join event_rule e on e.id = c.rule_id where e.name = $1`, name)
+	return r.count(`select count(*) from component_event_rule_firing c join component_event_rule e on e.id = c.rule_id where e.name = $1`, name)
 }
 
 // lowRule creates an event rule that fires on a prune-rtt below 10 (and the
@@ -238,9 +238,10 @@ func (r *blockRig) lowRule(name string) {
 		}
 	}
 	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: name, SampleKey: "prune-rtt", Fire: criteria("lt", 10),
-		Selector: storage.EventRuleSelector{Components: []string{"prune-c1"}}, FireEventType: "readers-low"}, scope.Set{All: true}); err != nil {
+		FireEventType: "readers-low"}, scope.Set{All: true}); err != nil {
 		r.t.Fatal(err)
 	}
+	bindComponents(r.t, r.gw, name, "prune-c1")
 }
 
 // TestAnEventRuleJudgesTheSameOnceFolded: an event rule primes from a

@@ -518,8 +518,10 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerEventTypeRoutes(api, a, gw)
 	registerSeverityLevelRoutes(api, a, gw)
 	registerEventRuleRoutes(api, a, gw)
+	registerEventRuleBindingRoutes(api, a, gw)
 	registerCalcRuleRoutes(api, a, gw)
 	registerCalcRuleStateRoutes(api, a, gw)
+	registerCalcRuleBindingRoutes(api, a, gw)
 	registerEventRuleStateRoute(api, a, gw)
 	registerEventRulePreviewRoute(api, a, gw)
 	registerExpressionRoutes(api, a, gw)
@@ -547,7 +549,8 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerEffectiveMetricRoutes(api, a, gw)
 	registerTableInstanceRoutes(api, a, gw)
 	registerSlotRoutes(api, a, gw)
-	registerStandardRuleRoutes(api, a, gw)
+	registerSystemEventRuleRoutes(api, a, gw)
+	registerSystemEventRuleBindingRoutes(api, a, gw)
 	registerMemberRoutes(api, a, gw)
 	registerIdentityBindingRoutes(api, a, gw)
 	registerComponentDependencyRoutes(api, a, gw)
@@ -562,6 +565,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerViewRoutes(api, a, gw, viewLog)
 	registerWindowedValueView(api, a, gw, viewLog)
 	registerGlanceViewRoutes(api, a, gw, viewLog)
+	registerRuleBindingViewRoutes(api, a, gw)
 	registerSearchRoutes(api, a, gw, viewLog)
 	watch := o.viewWatch
 	watch.shutdown = o.streams

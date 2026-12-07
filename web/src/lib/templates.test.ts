@@ -10,9 +10,11 @@ import {
   permText,
   standardBody,
   startNeeds,
+  startMissing,
   templateSummary,
 } from "./templates";
 import { uuidFor } from "./testids";
+import type { Me } from "./auth";
 
 // The template catalog's pure rules (#1329): what a standard template's body
 // says it creates, what the start form posts, and where a success lands. The
@@ -54,6 +56,25 @@ describe("what a start needs, mirroring the route", () => {
     const deploy = new Set(["location:create", "system:create", "component:create"]);
     expect(permText(missingNeeds(startNeeds(std), (r, a) => deploy.has(`${r}:${a}`)))).toBe("standard:create");
     expect(missingNeeds(startNeeds(std), () => true)).toEqual([]);
+  });
+
+  it("asks the rule writes too of a template that carries rules (#3333)", () => {
+    const withRules = { ...std, standard: { ...std.standard!, rules: [{ name: "no-picture-main-display" }] } } as unknown as Template;
+    expect(startNeeds(withRules)).toEqual([["standard", "create"], ["rule", "create"], ["rule", "read"], ["standard", "update"], ["system", "update"]]);
+    const maker = new Set(["standard:create"]);
+    expect(permText(missingNeeds(startNeeds(withRules), (r, a) => maker.has(`${r}:${a}`)))).toBe("rule:create, rule:read, standard:update, system:update");
+  });
+});
+
+describe("what a start is missing, judged as the route judges it", () => {
+  it("counts only an all-scope grant for the rule writes, so a location-scoped user is not offered Start (#3333 review)", () => {
+    const withRules = { ...std, standard: { ...std.standard!, rules: [{ name: "no-picture-main-display" }] } } as unknown as Template;
+    const scoped: Me = { user: { id: "p", kind: "person" }, grants: [],
+      permissions: ["standard:create", "standard:update", "rule:create", "rule:read", "system:update"],
+      fleet_permissions: ["standard:create", "standard:update", "rule:read"] };
+    expect(permText(startMissing(withRules, scoped))).toBe("rule:create, system:update");
+    expect(startMissing(std, scoped)).toEqual([]);
+    expect(startMissing(withRules, { ...scoped, fleet_permissions: scoped.permissions })).toEqual([]);
   });
 });
 

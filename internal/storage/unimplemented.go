@@ -1223,17 +1223,46 @@ func (UnimplementedGateway) RenameEventRule(context.Context, string, string, str
 func (UnimplementedGateway) DeleteEventRule(context.Context, string, string, scope.Set) error {
 	return nil
 }
-func (UnimplementedGateway) ListCalcRules(context.Context) ([]CalcRule, error) { return nil, nil }
-func (UnimplementedGateway) GetCalcRule(context.Context, string) (*CalcRule, error) {
+func (UnimplementedGateway) ListEventRuleBindings(context.Context, string, scope.Set) ([]EventRuleBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) GetEventRuleBinding(context.Context, string, string, scope.Set) (*EventRuleBinding, error) {
+	return nil, ErrEventRuleBindingNotFound
+}
+func (UnimplementedGateway) CreateEventRuleBinding(context.Context, string, string, EventRuleBindingSpec, scope.Set, scope.Set) (*EventRuleBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) UpdateEventRuleBinding(context.Context, string, string, string, EventRuleBindingPatch, scope.Set, scope.Set) (*EventRuleBinding, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) DeleteEventRuleBinding(context.Context, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+func (UnimplementedGateway) EffectiveEventRulesForProduct(context.Context, string) ([]EffectiveEventRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) EffectiveEventRulesForComponent(context.Context, string, scope.Set) ([]EffectiveEventRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) BindOfficialEventRules(context.Context, string, []string) error {
+	return nil
+}
+func (UnimplementedGateway) UnboundOfficialEventRules(context.Context) ([]string, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) ListCalcRules(context.Context, string) ([]CalcRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) GetCalcRule(context.Context, string, string) (*CalcRule, error) {
 	return nil, ErrCalcRuleNotFound
 }
 func (UnimplementedGateway) CreateCalcRule(context.Context, string, CalcRuleSpec, scope.Set) (*CalcRule, error) {
 	return nil, ErrCalcRuleInvalid
 }
-func (UnimplementedGateway) UpdateCalcRule(context.Context, string, string, CalcRulePatch, scope.Set) (*CalcRule, error) {
+func (UnimplementedGateway) UpdateCalcRule(context.Context, string, string, string, CalcRulePatch, scope.Set) (*CalcRule, error) {
 	return nil, ErrCalcRuleNotFound
 }
-func (UnimplementedGateway) RenameCalcRule(context.Context, string, string, string, scope.Set) (*CalcRule, error) {
+func (UnimplementedGateway) RenameCalcRule(context.Context, string, string, string, string, scope.Set) (*CalcRule, error) {
 	return nil, ErrCalcRuleNotFound
 }
 func (UnimplementedGateway) DrainCalcPending(context.Context, int) (CalcDrain, error) {
@@ -1242,14 +1271,38 @@ func (UnimplementedGateway) DrainCalcPending(context.Context, int) (CalcDrain, e
 func (UnimplementedGateway) CalcRuleCounts(context.Context, scope.Set, scope.Set) (map[string]CalcCounts, error) {
 	return map[string]CalcCounts{}, nil
 }
-func (UnimplementedGateway) CalcRuleState(context.Context, string, scope.Set, scope.Set, int) (*CalcRuleLive, error) {
+func (UnimplementedGateway) CalcRuleState(context.Context, string, string, scope.Set, scope.Set, int) (*CalcRuleLive, error) {
 	return nil, ErrCalcRuleNotFound
 }
 func (UnimplementedGateway) PreviewCalcRule(context.Context, CalcRuleSpec, scope.Set, scope.Set) (*CalcPreview, error) {
 	return nil, ErrCalcRuleInvalid
 }
-func (UnimplementedGateway) DeleteCalcRule(context.Context, string, string, scope.Set) error {
+func (UnimplementedGateway) DeleteCalcRule(context.Context, string, string, string, scope.Set) error {
 	return ErrCalcRuleNotFound
+}
+func (UnimplementedGateway) ListCalcRuleBindings(context.Context, string, string, scope.Set) ([]CalcRuleBinding, error) {
+	return nil, ErrCalcRuleNotFound
+}
+func (UnimplementedGateway) GetCalcRuleBinding(context.Context, string, string, string, scope.Set) (*CalcRuleBinding, error) {
+	return nil, ErrCalcRuleBindingNotFound
+}
+func (UnimplementedGateway) CreateCalcRuleBinding(context.Context, string, string, string, CalcRuleBindingSpec, scope.Set, scope.Set, scope.Set) (*CalcRuleBinding, error) {
+	return nil, ErrCalcRuleNotFound
+}
+func (UnimplementedGateway) UpdateCalcRuleBinding(context.Context, string, string, string, string, CalcRuleBindingPatch, scope.Set, scope.Set, scope.Set) (*CalcRuleBinding, error) {
+	return nil, ErrCalcRuleBindingNotFound
+}
+func (UnimplementedGateway) DeleteCalcRuleBinding(context.Context, string, string, string, string, scope.Set, scope.Set) error {
+	return ErrCalcRuleBindingNotFound
+}
+func (UnimplementedGateway) EffectiveCalcRulesForPoint(context.Context, string, string) ([]EffectiveCalcRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) EffectiveCalcRulesForOwner(context.Context, string, string, scope.Set) ([]EffectiveCalcRule, error) {
+	return nil, nil
+}
+func (UnimplementedGateway) RuleBindOptions(context.Context, string, string, string, scope.Set) ([]string, error) {
+	return nil, nil
 }
 func (UnimplementedGateway) SweepEventRules(context.Context, time.Time) error { return nil }
 func (UnimplementedGateway) ReconcileEventRules(context.Context, *RuleReconcileState) error {
@@ -1543,27 +1596,67 @@ func (UnimplementedGateway) SetAssignmentRoute(context.Context, string, string, 
 	return nil
 }
 
-func (UnimplementedGateway) ListStandardRules(context.Context, string) ([]StandardRule, error) {
+func (UnimplementedGateway) ListSystemEventRules(context.Context, scope.Set) ([]SystemEventRule, error) {
 	return nil, nil
 }
 
-func (UnimplementedGateway) GetStandardRule(context.Context, string, string) (*StandardRule, error) {
-	return nil, ErrStandardRuleNotFound
-}
-
-func (UnimplementedGateway) CreateStandardRule(context.Context, string, string, StandardRuleSpec) (*StandardRule, error) {
-	return nil, ErrStandardRuleNotFound
-}
-
-func (UnimplementedGateway) UpdateStandardRule(context.Context, string, string, string, StandardRuleSpec) (*StandardRule, error) {
-	return nil, ErrStandardRuleNotFound
-}
-
-func (UnimplementedGateway) DeleteStandardRule(context.Context, string, string, string) error {
+func (UnimplementedGateway) CountSystemEventRuleState(context.Context, *SystemEventRule, scope.Set) error {
 	return nil
 }
 
-func (UnimplementedGateway) PreviewStandardRules(context.Context, string, string, *StandardRuleSpec, scope.Set, scope.Set) ([]StandardRulePreview, error) {
+func (UnimplementedGateway) GetSystemEventRule(context.Context, string) (*SystemEventRule, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) CreateSystemEventRule(context.Context, string, SystemEventRuleSpec, scope.Set) (*SystemEventRule, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) UpdateSystemEventRule(context.Context, string, string, SystemEventRuleSpec, scope.Set) (*SystemEventRule, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) RenameSystemEventRule(context.Context, string, string, string, scope.Set) (*SystemEventRule, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) SystemEventRuleState(context.Context, string, scope.Set, scope.Set) (*SystemEventRuleLive, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) DeleteSystemEventRule(context.Context, string, string, scope.Set) error {
+	return nil
+}
+
+func (UnimplementedGateway) PreviewSystemEventRule(context.Context, SystemEventRulePreviewSpec, scope.Set, scope.Set, scope.Set) (*SystemEventRulePreviewSet, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) ListSystemEventRuleBindings(context.Context, string, scope.Set) ([]SystemEventRuleBinding, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) GetSystemEventRuleBinding(context.Context, string, string, scope.Set) (*SystemEventRuleBinding, error) {
+	return nil, ErrSystemEventRuleBindingNotFound
+}
+
+func (UnimplementedGateway) CreateSystemEventRuleBinding(context.Context, string, string, SystemEventRuleBindingSpec, scope.Set, scope.Set, scope.Set) (*SystemEventRuleBinding, error) {
+	return nil, ErrSystemEventRuleNotFound
+}
+
+func (UnimplementedGateway) UpdateSystemEventRuleBinding(context.Context, string, string, string, SystemEventRuleBindingPatch, scope.Set, scope.Set, scope.Set) (*SystemEventRuleBinding, error) {
+	return nil, ErrSystemEventRuleBindingNotFound
+}
+
+func (UnimplementedGateway) DeleteSystemEventRuleBinding(context.Context, string, string, string, scope.Set, scope.Set) error {
+	return nil
+}
+
+func (UnimplementedGateway) EffectiveSystemEventRulesForStandard(context.Context, string) ([]EffectiveSystemEventRule, error) {
+	return nil, nil
+}
+
+func (UnimplementedGateway) EffectiveSystemEventRulesForSystem(context.Context, string, scope.Set) ([]EffectiveSystemEventRule, error) {
 	return nil, nil
 }
 

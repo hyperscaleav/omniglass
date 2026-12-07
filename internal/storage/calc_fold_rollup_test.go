@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -33,8 +34,10 @@ func (r *evalRig) pruneTransitions() {
 // refold makes every fold due now and serves it.
 func (r *evalRig) refold() {
 	r.t.Helper()
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
-		r.t.Fatal(err)
+	for _, tbl := range []string{"component_calc_rule_state", "system_calc_rule_state"} {
+		if _, err := r.conn.Exec(r.ctx, `update `+tbl+` set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+			r.t.Fatal(err)
+		}
 	}
 	r.drain()
 }
@@ -142,10 +145,9 @@ func TestCalcSystemFoldReadsTheRollup(t *testing.T) {
 	r.healthAt("sys-1", "healthy", week.Add(30*time.Hour))
 	r.healthAt("sys-1", "down", week.Add(100*time.Hour+15*time.Minute))
 	r.healthAt("sys-1", "healthy", week.Add(150*time.Hour+30*time.Minute))
-	spec := storage.CalcRuleSpec{Name: "sys-avail-week", OwnerKind: rules.OwnerSystem,
-		Selector: storage.CalcRuleSelector{Systems: []string{r.ids["sys-1"]}},
-		Inputs:   []rules.CalcInput{healthFold("previous(week)")}, Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}
-	if _, err := r.create(spec); err != nil {
+	spec := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "sys-avail-week", OwnerKind: rules.OwnerSystem,
+		Inputs: []rules.CalcInput{healthFold("previous(week)")}, Reduce: rules.CalcReduce{Expr: "avail"}, OutputKey: "availability"}
+	if _, err := r.createAt(spec, storage.CalcRulePoint{System: "sys-1"}); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -168,7 +170,7 @@ func TestCalcSystemFoldReadsTheRollup(t *testing.T) {
 	if rows() >= n {
 		t.Fatalf("%d health rows after the prune, from %d: want the compacted ones gone", rows(), n)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update system_calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()

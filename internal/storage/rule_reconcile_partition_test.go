@@ -89,6 +89,7 @@ func TestReconcileReadsSkipAFinishedDay(t *testing.T) {
 		Fire: criteria("gt", 30), Severity: "warning"}, f.all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "slow")
 	part, _ := finishedDay(t, f)
 	done, err := f.gw.SummarizeMetricPartitions(ctx)
 	if err != nil {
@@ -193,6 +194,7 @@ func TestReconcileFiresOnALateSampleOnce(t *testing.T) {
 		Fire: criteria("gt", 30), Severity: "warning"}, all); err != nil {
 		t.Fatal(err)
 	}
+	bindEverywhere(t, f.gw, "late")
 	_, at := finishedDay(t, f)
 	if _, err := f.gw.SummarizeMetricPartitions(ctx); err != nil {
 		t.Fatal(err)
@@ -218,7 +220,7 @@ func TestReconcileFiresOnALateSampleOnce(t *testing.T) {
 		reconcile(t, f, st)
 	}
 	var raised int
-	if err := f.conn.QueryRow(ctx, `select count(*) from alarm a join event_rule r on r.id = a.raised_by_rule_id
+	if err := f.conn.QueryRow(ctx, `select count(*) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 		where r.name = 'late'`).Scan(&raised); err != nil {
 		t.Fatal(err)
 	}

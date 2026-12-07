@@ -42,7 +42,7 @@ two consecutive sample rows):
    Built.
 3. **derived**: an event rule fuses signals into an operator-meaningful fact. Built for event rules:
    a rule writes its fire event when it fires and its clear event when it clears, once per edge, in
-   the same transaction as the alarm transition ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-event_rule)).
+   the same transaction as the alarm transition ([alarms and actions](/concepts/health-and-alarms/alarms-actions/#the-component_event_rule)).
 4. **scheduled**: the clock fired a schedule. Nothing writes it: there is no clock, and no derivation rule turns a raw log line into a registered event.
 
 Raw log lines are a separate ingest lane, not events

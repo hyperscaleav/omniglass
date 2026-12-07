@@ -53,3 +53,43 @@ func (p *PG) ExportEvaluateSystem(ctx context.Context, systemID string) error {
 func (p *PG) ExportSystemIDByName(ctx context.Context, name string, id *string) error {
 	return p.pool.QueryRow(ctx, `select id::text from system where name = $1`, name).Scan(id)
 }
+
+// ExportEvaluateSystemRules evaluates one system's rules now, as the sweep
+// does, returning its error rather than logging it.
+func (p *PG) ExportEvaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
+	return p.evaluateSystemRules(ctx, systemID, now)
+}
+
+// ExportSetRuleLockRoundHook runs h between the rounds in which an evaluation
+// takes its rules' locks.
+func (p *PG) ExportSetRuleLockRoundHook(h func(systemID string, round int)) { p.ruleLockRoundHook = h }
+
+// ExportSystemRuleLockKey is the string a system event rule's evaluating lock
+// hashes.
+func ExportSystemRuleLockKey(ruleID string) string { return systemRuleLockKey(ruleID) }
+
+// ExportSystemRuleNameLockKey is the string a system event rule name's lock
+// hashes.
+func ExportSystemRuleNameLockKey(name string) string { return systemRuleNameLockKey(name) }
+
+// ExportSetEvaluationOwner makes o the process's evaluation owner (#3311), nil
+// for soleOwner again.
+func (p *PG) ExportSetEvaluationOwner(o EvaluationOwner) { p.owner = o }
+
+// ExportOwnerKeyOf is the owner key of an owner (#3311), as every evaluator
+// resolves it.
+func (p *PG) ExportOwnerKeyOf(ctx context.Context, kind, id string) (OwnerKey, error) {
+	return ownerKeyOf(ctx, p.pool, kind, id)
+}
+
+// ExportOwnerKeySQL renders the owner key of an owner row through
+// ownerKeySQL, the form a claim filters on (#3311): kind, then the row's
+// component, system and location ids ("" for none).
+func (p *PG) ExportOwnerKeySQL(ctx context.Context, kind, componentID, systemID, locationID string) (OwnerKey, error) {
+	var s string
+	if err := p.pool.QueryRow(ctx, `select `+ownerKeySQL("$1::text", "nullif($2, '')::uuid", "nullif($3, '')::uuid", "nullif($4, '')::uuid"),
+		kind, componentID, systemID, locationID).Scan(&s); err != nil {
+		return OwnerKey{}, err
+	}
+	return parseOwnerKey(s)
+}

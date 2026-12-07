@@ -112,7 +112,7 @@ func TestExpressionDiagnosticsAPI(t *testing.T) {
 
 	// A calc rule an error rule refuses is a 422 carrying the code.
 	var p problem
-	rule := map[string]any{"name": "counts", "owner_kind": "component",
+	rule := map[string]any{"name": "counts",
 		"inputs": []map[string]any{{"alias": "c", "key": "in-call"}}, "reduce": map[string]any{"expr": "sum(c) > 0"}, "output_key": "busy-flag"}
 	if err := json.Unmarshal(c.do(ownerTok, http.MethodPost, "/calc-rules", rule, http.StatusUnprocessableEntity), &p); err != nil {
 		t.Fatal(err)

@@ -63,6 +63,7 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create rule: %v", err)
 	}
+	bindEverywhere(t, gw, "hot-snmp")
 	if err := migrate.RollbackBelow(dsn, rekeyEmptyInstanceVersion); err != nil {
 		t.Fatalf("roll back below the rewrite: %v", err)
 	}
@@ -212,18 +213,22 @@ func TestEndpointNamedSeriesMoveToTheEmptyInstance(t *testing.T) {
 		t.Errorf("the alarm closed before the rewrite: cleared at %v (%v), want it untouched at %v", closedAt, err, at(2))
 	}
 	var firings, streaks int
-	if err := conn.QueryRow(ctx, `select (select count(*) from event_rule_firing where rule_id = $1::uuid),
-		(select count(*) from event_rule_state where rule_id = $1::uuid)`, rule.ID).Scan(&firings, &streaks); err != nil || firings != 0 || streaks != 0 {
+	if err := conn.QueryRow(ctx, `select (select count(*) from component_event_rule_firing where rule_id = $1::uuid),
+		(select count(*) from component_event_rule_state where rule_id = $1::uuid)`, rule.ID).Scan(&firings, &streaks); err != nil || firings != 0 || streaks != 0 {
 		t.Errorf("the rule's firings and streaks on the old key: %d and %d (%v), want none", firings, streaks, err)
 	}
 	var expr string
 	var version int
-	if err := conn.QueryRow(ctx, `select fire_criteria->>'expr', version from event_rule where id = $1::uuid`, rule.ID).Scan(&expr, &version); err != nil ||
+	if err := conn.QueryRow(ctx, `select fire_criteria->>'expr', version from component_event_rule where id = $1::uuid`, rule.ID).Scan(&expr, &version); err != nil ||
 		expr != `source == "snmp" && value > 50` || version != rule.Version+1 {
 		t.Errorf("the rule's criterion: %q at version %d (%v), want it to name snmp as the source at version %d", expr, version, err, rule.Version+1)
 	}
 
 	// A re-run changes nothing.
+	// The rewrite names the rule tables as they were, below the tier split (#3251).
+	if err := migrate.RollbackBelow(dsn, ruleCatalogTierVersion); err != nil {
+		t.Fatalf("roll back below the tier split: %v", err)
+	}
 	state := `select 'p' || p.id || p.instance || p.source from property p
 		union all select 's' || s.id || s.instance || s.source from metric_series s
 		union all select 'm' || m.series_id || '/' || count(*) from metric m group by m.series_id
@@ -289,6 +294,7 @@ func TestAnAlarmOpenAtTheRewriteIsRaisedAfreshOnTheNewKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create rule: %v", err)
 	}
+	bindEverywhere(t, gw, "lamp-hot")
 	base := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
 	land := func(id, instance string, v float64, at time.Duration) {
 		t.Helper()

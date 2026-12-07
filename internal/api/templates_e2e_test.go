@@ -207,8 +207,10 @@ func TestANonLabServerOffersNoLabTemplate(t *testing.T) {
 	defer srv.Close()
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
+	// The wire's template, read as it is sent (its rules are names, not the
+	// catalog's rule bodies).
 	var all struct {
-		Templates []template.Template `json:"templates"`
+		Templates []json.RawMessage `json:"templates"`
 	}
 	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/templates", nil, http.StatusOK), &all); err != nil {
 		t.Fatal(err)
@@ -216,8 +218,14 @@ func TestANonLabServerOffersNoLabTemplate(t *testing.T) {
 	if len(all.Templates) == 0 {
 		t.Fatal("a non-lab server offers no template at all")
 	}
-	for _, tm := range all.Templates {
-		raw, _ := json.Marshal(tm)
+	for _, raw := range all.Templates {
+		var tm struct {
+			Kind template.Kind `json:"kind"`
+			Name string        `json:"name"`
+		}
+		if err := json.Unmarshal(raw, &tm); err != nil {
+			t.Fatal(err)
+		}
 		for _, p := range labcatalog.Products() {
 			if strings.Contains(string(raw), `"`+p.Name+`"`) {
 				t.Errorf("a non-lab server offers %s, which names the lab's %s", tm.Name, p.Name)
@@ -255,7 +263,9 @@ func TestANonLabServerCreatesTheSimpleMeetingRoomStandard(t *testing.T) {
 	c := &apiClient{t: t, ctx: ctx, base: srv.URL}
 
 	var list struct {
-		Templates []template.Template `json:"templates"`
+		Templates []struct {
+			Name string `json:"name"`
+		} `json:"templates"`
 	}
 	if err := json.Unmarshal(c.do(owner, http.MethodGet, "/templates?kind=standard_template", nil, http.StatusOK), &list); err != nil {
 		t.Fatal(err)

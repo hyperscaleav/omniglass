@@ -29,6 +29,7 @@ func twoMissingThrees(t *testing.T) *tableFixture {
 		scope.Set{All: true}); err != nil {
 		t.Fatalf("create the fan-hot rule: %v", err)
 	}
+	f.c.do(f.owner, http.MethodPost, "/event-rules/local/fan-hot/bindings", map[string]any{"component": f.comp}, http.StatusCreated)
 	var sensors string
 	if err := f.conn.QueryRow(f.ctx, `select t.id from task t join endpoint e on e.id = t.endpoint_id
 		where e.component = $1::uuid and t.spec->>'function' = 'sensors'`, f.compID).Scan(&sensors); err != nil {

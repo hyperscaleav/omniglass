@@ -147,9 +147,9 @@ event_rules:
     label: Response slow
     description: A device took more than a quarter second to answer its SNMP agent's probe, held for 15 seconds.
     sample_key: snmp-response-time
-    fire: 'value > 250'
+    fire_criteria: { expr: 'value > 250' }
     fire_sustain: 15s
-    clear: 'value <= 100'
+    clear_criteria: { expr: 'value <= 100' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
@@ -157,8 +157,8 @@ event_rules:
     label: Display powered off
     description: A display reports its power off, so its room shows nothing.
     sample_key: power-state
-    component_types: [display]
-    fire: 'value == "off"'
+    products: [boreal-edge-55, boreal-edge-65, boreal-edge-75, boreal-edge-86, boreal-edge-98]
+    fire_criteria: { expr: 'value == "off"' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared

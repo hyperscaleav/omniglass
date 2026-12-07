@@ -39,7 +39,7 @@ func (r *evalRig) statusAt(comp, v string, ts time.Time) {
 }
 
 func foldSpec(name, win, expr string) storage.CalcRuleSpec {
-	return storage.CalcRuleSpec{Name: name, OwnerKind: rules.OwnerComponent,
+	return storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: name, OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "avail", Key: "link-status", WindowExpr: win, Fold: `time_in_state("healthy")`}},
 		Reduce: rules.CalcReduce{Expr: expr}, OutputKey: "availability"}
 }
@@ -60,7 +60,7 @@ func (r *evalRig) foldState(rule, comp string) foldState {
 	var due *time.Time
 	if err := r.conn.QueryRow(r.ctx, `select s.value::text, s.missing::text, s.window_start, s.window_end, s.covered_from, s.covered_through,
 			s.computed_at, s.window_due_at
-		from calc_rule_state s join calc_rule c on c.id = s.rule_id where c.name = $1 and s.component_id = $2`, rule, comp).
+		from component_calc_rule_state s join component_calc_rule c on c.id = s.rule_id where c.name = $1 and s.component_id = $2`, rule, comp).
 		Scan(&value, &s.missing, &s.start, &s.end, &s.from, &s.through, &s.computedAt, &due); err != nil {
 		r.t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestCalcFoldTimeInStateExactShare(t *testing.T) {
 	}
 
 	// The state route returns the spans.
-	live, err := r.gw.CalcRuleState(r.ctx, "avail-yesterday", r.all, r.all, 0)
+	live, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "avail-yesterday", r.all, r.all, 0)
 	if err != nil || len(live.Owners) != 1 {
 		t.Fatalf("state %+v, %v", live, err)
 	}
@@ -125,7 +125,7 @@ func TestCalcFoldTimeInStateExactShare(t *testing.T) {
 		t.Fatalf("state owner %+v, want the span and its coverage", o)
 	}
 	// A reader outside the owner's scope gets no state for it.
-	hidden, err := r.gw.CalcRuleState(r.ctx, "avail-yesterday", scope.Set{}, scope.Set{}, 0)
+	hidden, err := r.gw.CalcRuleState(r.ctx, rules.OwnerComponent, "avail-yesterday", scope.Set{}, scope.Set{}, 0)
 	if err != nil || len(hidden.Owners) != 0 || hidden.Total != 0 {
 		t.Fatalf("state out of scope %+v, %v; want no owner", hidden, err)
 	}
@@ -187,13 +187,12 @@ func TestCalcFoldRollsOver(t *testing.T) {
 	r.statusAt(roll.ID, "healthy", now.Add(-4*time.Hour))
 	r.statusAt(roll.ID, "down", now.Add(-2*time.Hour))
 	prevSpec := foldSpec("avail-prev", "previous(day)", "avail")
-	prevSpec.Selector = storage.CalcRuleSelector{Components: []string{r.comp}}
-	if _, err := r.create(prevSpec); err != nil {
+	if _, err := r.createAt(prevSpec, storage.CalcRulePoint{Component: r.comp}); err != nil {
 		t.Fatal(err)
 	}
 	rollSpec := foldSpec("avail-rolling", "last_6h", "avail")
-	rollSpec.Selector, rollSpec.OutputKey = storage.CalcRuleSelector{Components: []string{roll.ID}}, "temp-twice"
-	if _, err := r.create(rollSpec); err != nil {
+	rollSpec.OutputKey = "temp-twice"
+	if _, err := r.createAt(rollSpec, storage.CalcRulePoint{Component: roll.ID}); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
@@ -223,7 +222,7 @@ func TestCalcFoldRollsOver(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.drain(); n != 2 {
@@ -296,7 +295,7 @@ func TestCalcFoldTierRefusal(t *testing.T) {
 		t.Fatalf("year: %v, want it admitted", err)
 	}
 	long := []rules.CalcInput{{Alias: "avail", Key: "link-status", WindowExpr: "previous(year)", Fold: `time_in_state("healthy")`}}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "avail-year", storage.CalcRulePatch{Inputs: &long}, r.all); !errors.As(err, &ce) || ce.Field != "inputs[0].window" {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "avail-year", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Inputs: &long}, r.all); !errors.As(err, &ce) || ce.Field != "inputs[0].window" {
 		t.Fatalf("update to previous(year): %v, want a refusal on inputs[0].window", err)
 	}
 	days := 400
@@ -395,11 +394,11 @@ func TestCalcFoldTierCheckedAtCompute(t *testing.T) {
 	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"trend_days": 20}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
-	got := scalar(t, r.conn, `select error || ' | ' || (value is null)::text from calc_rule_state`)
+	got := scalar(t, r.conn, `select error || ' | ' || (value is null)::text from component_calc_rule_state`)
 	if !strings.Contains(got, "time_in_state over month reaches 32 days; property time-in-state hours are kept 20 days (retention.trend_days)") ||
 		!strings.HasSuffix(got, "| true") {
 		t.Fatalf("state %q, want the fold refused at compute naming the limit, and no value", got)
@@ -429,11 +428,11 @@ func TestCalcFoldRefusalStaysDue(t *testing.T) {
 	if _, err := r.gw.UpsertSettingBinding(r.ctx, "", "platform", "retention", map[string]any{"trend_days": 20}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_state set window_due_at = now() - interval '1 second', computed_at = now() - interval '2 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	r.drain()
-	if got := scalar(t, r.conn, `select (error <> '')::text || ' ' || (window_due_at is not null)::text from calc_rule_state`); got != "true true" {
+	if got := scalar(t, r.conn, `select (error <> '')::text || ' ' || (window_due_at is not null)::text from component_calc_rule_state`); got != "true true" {
 		t.Fatalf("refused state error and due %q, want an error and a due time", got)
 	}
 	if _, err := r.gw.SetPropertyTypeRetention(r.ctx, "", "link-status", &high); err != nil {
@@ -444,14 +443,14 @@ func TestCalcFoldRefusalStaysDue(t *testing.T) {
 	}
 	// The minute passes: the recorded times move back, a null due time stays
 	// null, so only a recorded due time re-marks the owner.
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule_state set window_due_at = window_due_at - interval '2 minutes',
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_state set window_due_at = window_due_at - interval '2 minutes',
 		computed_at = computed_at - interval '2 minutes'`); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.drain(); n != 1 {
 		t.Fatalf("served %d once due, want the refused owner re-marked", n)
 	}
-	if got := scalar(t, r.conn, `select error || ' | ' || coalesce(value::text, 'null') from calc_rule_state`); got != " | 1" {
+	if got := scalar(t, r.conn, `select error || ' | ' || coalesce(value::text, 'null') from component_calc_rule_state`); got != " | 1" {
 		t.Fatalf("state %q after retention was raised, want no error and the share 1", got)
 	}
 }

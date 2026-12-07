@@ -57,6 +57,7 @@ func allScopes() storage.PlanScopes {
 // only to a standard the fleet holds (ADR-3287).
 func holdStandard(t *testing.T, gw storage.Gateway, f storage.StandardFromTemplate) {
 	t.Helper()
+	f.RuleCreate, f.SystemUpdate = scope.Set{All: true}, scope.Set{All: true}
 	if _, err := gw.CreateStandardFromTemplate(context.Background(), "", f); err != nil {
 		t.Fatalf("hold standard %s: %v", f.Name, err)
 	}

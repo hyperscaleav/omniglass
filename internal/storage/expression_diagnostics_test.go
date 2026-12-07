@@ -20,7 +20,7 @@ func TestStoredRuleDiagnostics(t *testing.T) {
 	t.Parallel()
 	r := newCalcRig(t)
 	// A warning: an input the reduce never names.
-	spec := storage.CalcRuleSpec{Name: "busy", OwnerKind: rules.OwnerComponent,
+	spec := storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "busy", OwnerKind: rules.OwnerComponent,
 		Inputs: []rules.CalcInput{{Alias: "c", Key: "in-call"}, {Alias: "t", Key: "room-temperature"}},
 		Reduce: rules.CalcReduce{Expr: "any(c)"}, OutputKey: "busy-flag"}
 	got, err := r.create(spec)
@@ -31,10 +31,10 @@ func TestStoredRuleDiagnostics(t *testing.T) {
 		got.CalcWarnings[0].Field != "reduce.expr" || got.CalcWarnings[0].Message == "" {
 		t.Fatalf("created %+v / %+v, want one unused-alias warning on reduce.expr", got.CalcError, got.CalcWarnings)
 	}
-	if g, err := r.gw.GetCalcRule(r.ctx, "busy"); err != nil || len(g.CalcWarnings) != 1 {
+	if g, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "busy"); err != nil || len(g.CalcWarnings) != 1 {
 		t.Fatalf("get %+v (%v), want the warning", g, err)
 	}
-	if list, err := r.gw.ListCalcRules(r.ctx); err != nil || len(list) != 1 || len(list[0].CalcWarnings) != 1 {
+	if list, err := r.gw.ListCalcRules(r.ctx, rules.OwnerComponent); err != nil || len(list) != 1 || len(list[0].CalcWarnings) != 1 {
 		t.Fatalf("list %+v (%v), want the warning", list, err)
 	}
 	// An error rule refuses at create and at update, with its code.
@@ -46,15 +46,15 @@ func TestStoredRuleDiagnostics(t *testing.T) {
 		t.Fatalf("create: %v, want refused by sum-of-bools", err)
 	}
 	reduce := rules.CalcReduce{Expr: "sum(c) > 0 && len(t) > 0"}
-	if _, err := r.gw.UpdateCalcRule(r.ctx, "", "busy", storage.CalcRulePatch{Reduce: &reduce}, r.all); !errors.As(err, &ee) || ee.Code != "sum-of-bools" {
+	if _, err := r.gw.UpdateCalcRule(r.ctx, "", rules.OwnerComponent, "busy", storage.CalcRulePatch{ComponentRead: scope.Set{All: true}, Reduce: &reduce}, r.all); !errors.As(err, &ee) || ee.Code != "sum-of-bools" {
 		t.Fatalf("update: %v, want refused by sum-of-bools", err)
 	}
 	// A row that trips it (written before the rule existed, or outside the
 	// gateway) reads it as its fault, and is not rewritten.
-	if _, err := r.conn.Exec(r.ctx, `update calc_rule set reduce = '{"expr": "sum(c) > 0 && len(t) > 0"}', version = version + 1 where id = $1`, got.ID); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule set reduce = '{"expr": "sum(c) > 0 && len(t) > 0"}', version = version + 1 where id = $1`, got.ID); err != nil {
 		t.Fatal(err)
 	}
-	g, err := r.gw.GetCalcRule(r.ctx, "busy")
+	g, err := r.gw.GetCalcRule(r.ctx, rules.OwnerComponent, "busy")
 	if err != nil || g.CalcError == nil || g.CalcError.Code != "sum-of-bools" || g.CalcError.Line != 1 || g.CalcError.Column != 1 {
 		t.Fatalf("the stored row reads %+v (%v), want calc_error sum-of-bools at 1:1", g, err)
 	}

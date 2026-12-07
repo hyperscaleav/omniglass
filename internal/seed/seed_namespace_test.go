@@ -17,8 +17,13 @@ import (
 // listing it here (#1431).
 func officialTables(t *testing.T, ctx context.Context, conn *pgx.Conn) []string {
 	t.Helper()
+	// A rule binding's official marks one the seed ships (#3252), overridden
+	// but never deleted, on every rule kind's binding table (#3329); a binding
+	// is no catalog row (it has no name), and its rule's namespace already
+	// says whose the rule is.
 	rows, err := conn.Query(ctx, `select table_name from information_schema.columns
-		where table_schema = 'public' and column_name = 'official' order by table_name`)
+		where table_schema = 'public' and column_name = 'official'
+		  and table_name !~ '_rule_binding$' order by table_name`)
 	if err != nil {
 		t.Fatalf("list official tables: %v", err)
 	}

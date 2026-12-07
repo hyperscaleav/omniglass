@@ -102,16 +102,19 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the expression rule: %v", err)
 	}
+	bindEverywhere(t, d.gw, "amp-off")
 	shortRule, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "video-off",
 		SampleKey: "outlet-1-state", Fire: criteria("eq", "off"), Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create the short-form rule: %v", err)
 	}
+	bindEverywhere(t, d.gw, "video-off")
 	shadowed, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "dsp-off",
 		SampleKey: "outlet-2-state", Fire: rules.Criteria{Expr: `value == "off"`}, Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create the rule an operator's own type comes to shadow: %v", err)
 	}
+	bindEverywhere(t, d.gw, "dsp-off")
 	// A criterion that does not lower (a short form on a non-string value)
 	// is left as it is, never replaced by {"expr": null}.
 	odd, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "pump-odd",
@@ -119,11 +122,13 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create the rule whose criterion will not lower: %v", err)
 	}
+	bindEverywhere(t, d.gw, "pump-odd")
 	other, err := d.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "hot",
 		SampleKey: "temperature", Fire: rules.Criteria{Expr: `value > 50`}, Severity: "high"}, all)
 	if err != nil {
 		t.Fatalf("create the other rule: %v", err)
 	}
+	bindEverywhere(t, d.gw, "hot")
 	d.rollBack(t)
 	conn := d.conn
 	mustExec(t, conn, `update event_rule set fire_criteria = '{"op": "eq", "value": 1}'::jsonb where id = $1::uuid`, odd.ID)
@@ -193,7 +198,7 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	}
 	// The rules read outlet-state at their outlet's instance.
 	ruleSQL := `select name || ' ' || sample_key || ' ' || coalesce(fire_criteria->>'expr', fire_criteria::text) || ' | ' ||
-		coalesce(clear_criteria->>'expr', '') || ' v' || version from event_rule where name in ('amp-off', 'video-off', 'dsp-off', 'hot', 'pump-odd')`
+		coalesce(clear_criteria->>'expr', '') || ' v' || version from component_event_rule where name in ('amp-off', 'video-off', 'dsp-off', 'hot', 'pump-odd')`
 	if got, want := sortedCopy(snapshotRows(t, conn, ruleSQL, true)), []string{
 		`amp-off outlet-state instance == "3" && (value == "off") | instance == "3" && (value == "on") v` + itoa(int64(exprRule.Version+1)),
 		`dsp-off outlet-2-state value == "off" |  v` + itoa(int64(shadowed.Version)),
@@ -203,7 +208,7 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	}; !slices.Equal(got, want) {
 		t.Errorf("rules after the backfill:\n got %v\nwant %v", got, want)
 	}
-	if got := sortedCopy(snapshotRows(t, conn, `select r.name || ' cleared=' || (a.cleared_at is not null) from alarm a join event_rule r on r.id = a.raised_by_rule_id
+	if got := sortedCopy(snapshotRows(t, conn, `select r.name || ' cleared=' || (a.cleared_at is not null) from alarm a join component_event_rule r on r.id = a.raised_by_rule_id
 		where a.component_id = '`+d.comp.ID+`'`, true)); !slices.Equal(got, []string{"amp-off cleared=true", "amp-off cleared=true", "hot cleared=false"}) {
 		t.Errorf("alarms after the backfill: %v, want amp-off's both closed and hot's open", got)
 	}
@@ -214,8 +219,8 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 		t.Errorf("audit rows closing amp-off's alarm with the reason: %d (%v), want 1", reasons, err)
 	}
 	var firings, streaks int
-	if err := conn.QueryRow(ctx, `select (select count(*) from event_rule_firing where rule_id = $1::uuid),
-		(select count(*) from event_rule_state where rule_id = $1::uuid)`, exprRule.ID).Scan(&firings, &streaks); err != nil || firings != 0 || streaks != 0 {
+	if err := conn.QueryRow(ctx, `select (select count(*) from component_event_rule_firing where rule_id = $1::uuid),
+		(select count(*) from component_event_rule_state where rule_id = $1::uuid)`, exprRule.ID).Scan(&firings, &streaks); err != nil || firings != 0 || streaks != 0 {
 		t.Errorf("amp-off's firings and streaks on the old key: %d and %d (%v), want none", firings, streaks, err)
 	}
 
@@ -233,6 +238,10 @@ func TestOutletSeriesMoveToOutletStateInstances(t *testing.T) {
 	}
 
 	// A re-run changes nothing.
+	// The backfill names the rule tables as they were, below the tier split (#3251).
+	if err := migrate.RollbackBelow(d.dsn, ruleCatalogTierVersion); err != nil {
+		t.Fatalf("roll back below the tier split: %v", err)
+	}
 	state := `select 'p' || p.id || p.property_type_id || p.instance || p.source from property p
 		union all select 't' || t.id || t.name from property_type t
 		union all select 'a' || a.id || coalesce(a.cleared_at::text, '') from alarm a
@@ -284,6 +293,10 @@ func TestARuleOnAnOutletFiresOnItsInstanceAfterTheBackfill(t *testing.T) {
 	if err := seed.Run(ctx, d.gw); err != nil {
 		t.Fatalf("seed after the backfill: %v", err)
 	}
+	// pdu-1's product reports no outlet-state and pdu-1 holds no sample of it
+	// yet, so the binding migration (#3252) bound the rule to the products
+	// that do; it is bound to pdu-1 as an operator would.
+	bindComponents(t, d.gw, "amp-off", "pdu-1")
 	if _, err := d.gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: "edge"}, all, all); err != nil {
 		t.Fatalf("create outpost: %v", err)
 	}

@@ -26,6 +26,7 @@ import SessionNotice from "./SessionNotice";
 import PollTest from "./PollTest";
 import { CalcRuleLink } from "./RuleLink";
 import TelemetryTab from "./TelemetryTab";
+import EffectiveRules from "./EffectiveRules";
 import { COMPONENT_INSTANCES_PREFIX, componentInstances, componentInstancesKey, removeInstance, instanceTableKeys } from "../lib/component_instances";
 import { useBlades } from "../lib/blades";
 import { createLeaveGuard } from "../lib/leave_guard";
@@ -639,6 +640,16 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                   canUpdate={can(me.data, "component", "update") && (Array.isArray(c().actions) ? c().actions!.includes("update") : true)}
                   canDecide={can(me.data, "component", "update")}
                 />
+              )}
+            </Show>
+            {/* The rules that apply here (#3257): each as it applies to this
+                component, field by field inherited or overridden, authored
+                as the server says the caller may. */}
+            <Show when={component()}>
+              {(c) => (
+                <section data-testid="leaf-rules" class="rounded-box border border-base-300 bg-base-100 p-3.5 text-sm">
+                  <EffectiveRules entity={{ kind: "component", id: c().id }} parent={product() ? entityLabel(product()!) : c().product} />
+                </section>
               )}
             </Show>
             {/* A component that speaks for many owners (a conduit, #1389):

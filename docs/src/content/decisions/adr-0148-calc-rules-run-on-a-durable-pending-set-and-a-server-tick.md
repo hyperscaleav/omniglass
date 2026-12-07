@@ -1,11 +1,11 @@
 ---
 title: "Calc rules run on a durable pending set and a server tick, not a JetStream consumer"
 date: 2026-10-21
-status: "Accepted, amended (#1018)"
-summary: "Component calc rules run on a durable `calc_pending` set marked in the sample-write transaction and drained by a 1s server tick (`SKIP LOCKED`, one transaction per mark), writing calculated samples through the same path so event rules judge them; marks are held by their writer until commit, the ingest retries a deadlock, a failing mark is deferred, a rule write recomputes its owners; a write never marks its own rule; a missing input writes nothing and is recorded in `calc_rule_state`; an unchanged result writes no row. Diverges from the JetStream calc consumer (#430). **Amended (#1018):** every input binds as the list of its per-instance values, an expression's included, and the marking probe reads `calc_rule_input` by key id"
+status: "Accepted, amended (#1018, #3311)"
+summary: "Component calc rules run on a durable `calc_pending` set marked in the sample-write transaction and drained by a 1s server tick (`SKIP LOCKED`, one transaction per mark), writing calculated samples through the same path so event rules evaluate them; marks are held by their writer until commit, the ingest retries a deadlock, a failing mark is deferred, a rule write recomputes its owners; a write never marks its own rule; a missing input writes nothing and is recorded in `calc_rule_state`; an unchanged result writes no row. Diverges from the JetStream calc consumer (#430). **Amended (#1018):** every input binds as the list of its per-instance values, an expression's included, and the marking probe reads `calc_rule_input` by key id. **Amended (#3311):** replicas no longer share the queue: each drains only the marks of the owner keys it holds"
 ---
 
-- **Date:** 2026-10-21 | **Status:** Accepted | **Pages:** [calculations](/concepts/rules/calculations/), [datapoints](/concepts/telemetry/properties/), [messaging](/developer/architecture/messaging/)
+- **Date:** 2026-10-21 | **Status:** Accepted | **Pages:** [calculations](/concepts/rules/calculations/), [datapoints](/concepts/telemetry/properties/), [messaging](/developer/architecture/messaging/), [state placement](/developer/architecture/state-placement/)
 - **Decision:** Component calc rules run (#996, epic #525 decision 1), as the event rule sweep does
   (ADR-0144 point 6), off the stream:
   1. **Marks in the sample write.** The sample-write transaction inserts a `calc_pending` row (rule,
@@ -71,3 +71,11 @@ summary: "Component calc rules run on a durable `calc_pending` set marked in the
   expression read the aggregate instance alone. A system member's record still carries its own
   aggregate value. The marking probe reads `calc_rule_input` by key id (the inputs' GIN index went with
   the jsonb column), so a property and a metric of one name mark only the rules reading that lane's key.
+- **Amended 2026-12-06 (#3311):** point 2's shared queue no longer holds. The calc drain asks one
+  `EvaluationOwner` per owner key, as the system event rule sweep does (a system is its own key; a component takes its primary system's,
+  else its location's, else the fleet's; [ADR-3224](/developer/architecture/decisions/adr-3224/)), and
+  each replica's drain claims, heads and windows only the marks of the owner keys it holds, its depth
+  counting those alone. Workers within one replica still share its marks under `SKIP LOCKED`, and no new
+  queue was added. The marks now live per tier (`component_calc_rule_pending`, `system_calc_rule_pending`)
+  and a rule marks the owners its bindings reach, not the owners a selector picks (ADR-3224). Until a
+  placement leader assigns keys, one server holds every key and every statement is unchanged.
