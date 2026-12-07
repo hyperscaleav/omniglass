@@ -155,7 +155,19 @@ fi
 [ -n "$sha" ] || { printf 'push=false\nreason=the agent left no commits and no edits\n'; exit 0; }
 
 ahead=$(gitb rev-list --count "${main}..${sha}")
-touched=$(gitb diff --name-only "${main}...${sha}" | grep '^\.github/workflows/' || true)
+# The workflow files the agent's push would change (its token may not push
+# any): against the branch as GitHub has it, or main for a branch it never
+# pushed. What the branch already held is not the agent's (a person's PR may
+# change workflows, #3360), and a file that now matches main came in with a
+# merge of main.
+if [ -n "$remote_sha" ]; then range=("$remote_sha" "$sha"); else range=("${main}...${sha}"); fi
+touched=""
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  if [ -n "$remote_sha" ] && [ "$(gitb rev-parse -q --verify "${sha}:${f}" || true)" = "$(gitb rev-parse -q --verify "${main}:${f}" || true)" ]; then continue; fi
+  touched+="${f}"$'\n'
+done < <(gitb diff --name-only "${range[@]}" -- .github/workflows/)
+touched=${touched%$'\n'}
 [ -z "$touched" ] || fail "${branch} changes workflow files, which the agent's push may not: ${touched//$'\n'/, }"
 
 push=true reason=""

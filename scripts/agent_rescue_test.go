@@ -310,6 +310,63 @@ func TestRescueRefusesABranchThatChangesWorkflows(t *testing.T) {
 	}
 }
 
+// A PR whose own diff changes a workflow (pushed by a person) is not the
+// agent's to have changed: the refusal is for workflow edits the agent would
+// push, not for what the branch already holds (#3360).
+func workflowPR(t *testing.T, e *rescueEnv) {
+	t.Helper()
+	gitIn(t, e.ws, "checkout", "-q", "-b", "ci/issue-9-wf")
+	writeFile(t, e.ws, ".github/workflows/x.yml", "name: x\n")
+	commitAll(t, e.ws, "ci: x")
+	gitIn(t, e.ws, "push", "-q", "origin", "ci/issue-9-wf")
+}
+
+func TestRescueOfAWorkflowPRWithNoAgentChangesPushesNothing(t *testing.T) {
+	e := newRescueEnv(t)
+	workflowPR(t, e)
+	got, errs, code := e.rescue("BRANCH=ci/issue-9-wf")
+	if code != 0 || got["push"] != "false" {
+		t.Fatalf("exit %d, got %v (%s)", code, got, errs)
+	}
+}
+
+func TestRescueOfAWorkflowPRSavesTheAgentsOtherEdits(t *testing.T) {
+	e := newRescueEnv(t)
+	workflowPR(t, e)
+	writeFile(t, e.ws, "code.go", "package x // the fix\n")
+	got, errs, code := e.rescue("BRANCH=ci/issue-9-wf")
+	if code != 0 || got["push"] != "true" || got["dirty"] != "true" {
+		t.Fatalf("exit %d, got %v (%s)", code, got, errs)
+	}
+}
+
+func TestRescueOfAWorkflowPRStillRefusesTheAgentsWorkflowEdit(t *testing.T) {
+	e := newRescueEnv(t)
+	workflowPR(t, e)
+	writeFile(t, e.ws, ".github/workflows/x.yml", "name: changed by the agent\n")
+	_, errs, code := e.rescue("BRANCH=ci/issue-9-wf")
+	if code != 1 || !strings.Contains(errs, ".github/workflows/x.yml") {
+		t.Fatalf("exit %d, stderr %q", code, errs)
+	}
+}
+
+func TestRescueOfAWorkflowPRIgnoresWorkflowChangesAMergeOfMainBrought(t *testing.T) {
+	e := newRescueEnv(t)
+	workflowPR(t, e)
+	mainClone := filepath.Join(t.TempDir(), "m")
+	gitIn(t, filepath.Dir(mainClone), "clone", "-q", e.remote, mainClone)
+	writeFile(t, mainClone, ".github/workflows/y.yml", "name: y\n")
+	commitAll(t, mainClone, "ci: main adds y")
+	gitIn(t, mainClone, "push", "-q", "origin", "main")
+	gitIn(t, e.ws, "fetch", "-q", "origin")
+	gitIn(t, e.ws, "merge", "-q", "--no-edit", "--no-ff", "origin/main")
+	writeFile(t, e.ws, "code.go", "package x // the fix\n")
+	got, errs, code := e.rescue("BRANCH=ci/issue-9-wf")
+	if code != 0 || got["push"] != "true" {
+		t.Fatalf("exit %d, got %v (%s)", code, got, errs)
+	}
+}
+
 // agent-fix names the PR's branch, and the agent works in the checkout itself.
 func TestRescueForAFixTakesTheBranchTheCheckoutHasOut(t *testing.T) {
 	e := newRescueEnv(t)
