@@ -50,6 +50,12 @@ type EvalCost struct {
 	Transitions int
 	Skips       int
 	Took        time.Duration
+	// Rules is the evaluations of those counted, by the rule that was
+	// evaluated (#3281): what a unit's Took is shared among, by evaluations,
+	// to attribute time to a rule. A unit that evaluated rules of more than
+	// one id reports each; nil for a unit with no evaluation or none that
+	// named its rule.
+	Rules map[string]int
 }
 
 // EvalAccount receives each EvalCost, on the evaluating goroutine. It must
@@ -67,6 +73,7 @@ type evalRecordKey struct{}
 type evalRecord struct {
 	kind                            EvalKind
 	evaluations, transitions, skips int
+	rules                           map[string]int
 }
 
 // WithEvalAccount puts an account on ctx: every evaluation run under it
@@ -96,7 +103,7 @@ func beginEval(ctx context.Context, kind EvalKind) (context.Context, func()) {
 	rec := &evalRecord{kind: kind}
 	start := time.Now()
 	return context.WithValue(ctx, evalRecordKey{}, rec), func() {
-		a.Evaluated(EvalCost{Kind: kind, Evaluations: rec.evaluations, Transitions: rec.transitions, Skips: rec.skips, Took: time.Since(start)})
+		a.Evaluated(EvalCost{Kind: kind, Evaluations: rec.evaluations, Transitions: rec.transitions, Skips: rec.skips, Took: time.Since(start), Rules: rec.rules})
 	}
 }
 
@@ -104,6 +111,20 @@ func beginEval(ctx context.Context, kind EvalKind) (context.Context, func()) {
 func evalCounted(ctx context.Context) {
 	if r, ok := ctx.Value(evalRecordKey{}).(*evalRecord); ok {
 		r.evaluations++
+	}
+}
+
+// evalRuleCounted is evalCounted for a rule whose id is known: the evaluation
+// is also booked to the rule (#3281).
+func evalRuleCounted(ctx context.Context, ruleID string) {
+	if r, ok := ctx.Value(evalRecordKey{}).(*evalRecord); ok {
+		r.evaluations++
+		if ruleID != "" {
+			if r.rules == nil {
+				r.rules = map[string]int{}
+			}
+			r.rules[ruleID]++
+		}
 	}
 }
 

@@ -720,7 +720,7 @@ func (e *batchEvaluator) sweepStreakBatch(ctx context.Context, dues []dueStreak)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, d := range dues {
-		evalCounted(ctx)
+		evalRuleCounted(ctx, d.rule.ID)
 		if err := e.p.sweepStreakIn(ctx, tx, d); err != nil {
 			return err
 		}
@@ -1222,7 +1222,7 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 	failed = map[string]error{}
 	if !r.Enabled || r.OwnerKind != t.kind {
 		for range owners {
-			evalCounted(ctx)
+			evalRuleCounted(ctx, r.ID)
 		}
 		return owners, failed, nil, nil
 	}
@@ -1238,7 +1238,7 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 		return nil, nil, nil, err
 	}
 	for _, o := range owners {
-		evalCounted(ctx)
+		evalRuleCounted(ctx, r.ID)
 		er, on := effectiveCalc(r, levelsOf[o])
 		if !on {
 			if err := dropCalcWorkOn(ctx, tx, r.OwnerKind, o, r.ID); err != nil {

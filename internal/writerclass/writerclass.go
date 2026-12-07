@@ -237,6 +237,29 @@ const (
 	EvalPassCount      = "eval-pass-count"
 	EvalEvaluatedCount = "eval-evaluated-count"
 	EvalSkippedCount   = "eval-skipped-count"
+	// The capacity model's live figures (#3281). Per queue (instance = the
+	// queue's name, "evaluation:<kind>" for a rule kind): arrivals a second,
+	// the mean service time of one arrival in ms, the workers serving, and
+	// utilization, arrival x service / workers, 1 meaning every worker busy.
+	QueueArrivalRate = "queue-arrival-rate"
+	QueueServiceTime = "queue-service-time"
+	QueueWorkers     = "queue-workers"
+	QueueUtilization = "queue-utilization"
+	// Live cost attribution (#3281). Per rule (instance = the rule's id, the
+	// costliest 200 of the window) the mean ms one evaluation took and the
+	// evaluations; the rules below that cut roll up per rule kind (instance =
+	// the kind) in the tail keys. A driver task reads the same way: the mean
+	// samples one poll returned and the polls, the tail rolled up by the
+	// task's transport. SeriesBytes is the stored bytes one series costs.
+	EvalRuleDuration       = "eval-rule-duration"
+	EvalRuleEvaluatedCount = "eval-rule-evaluated-count"
+	EvalTailDuration       = "eval-tail-duration"
+	EvalTailEvaluatedCount = "eval-tail-evaluated-count"
+	TaskPollSamples        = "task-poll-samples"
+	TaskPollCount          = "task-poll-count"
+	TaskTailPollSamples    = "task-tail-poll-samples"
+	TaskTailPollCount      = "task-tail-poll-count"
+	SeriesBytes            = "series-bytes"
 	// The push lane's one publisher (#1746): every caller that waited for
 	// the publish turn, those whose wait ran out (answered 503, minting
 	// nothing), and the wait itself, its p99 and its largest.
@@ -426,6 +449,19 @@ var platform = map[string]string{
 	EvalPassCount:                serverPipelineWriter,
 	EvalEvaluatedCount:           serverPipelineWriter,
 	EvalSkippedCount:             serverPipelineWriter,
+	QueueArrivalRate:             serverPipelineWriter,
+	QueueServiceTime:             serverPipelineWriter,
+	QueueWorkers:                 serverPipelineWriter,
+	QueueUtilization:             serverPipelineWriter,
+	EvalRuleDuration:             serverPipelineWriter,
+	EvalRuleEvaluatedCount:       serverPipelineWriter,
+	EvalTailDuration:             serverPipelineWriter,
+	EvalTailEvaluatedCount:       serverPipelineWriter,
+	TaskPollSamples:              serverPipelineWriter,
+	TaskPollCount:                serverPipelineWriter,
+	TaskTailPollSamples:          serverPipelineWriter,
+	TaskTailPollCount:            serverPipelineWriter,
+	SeriesBytes:                  serverSelfWriter,
 	PushLanePublishCount:         serverPipelineWriter,
 	PushLaneRefusalCount:         serverPipelineWriter,
 	PushLaneTurnWaitP99:          serverPipelineWriter,

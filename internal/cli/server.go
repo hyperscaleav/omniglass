@@ -293,7 +293,8 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	// The server's self-report, once a collection report window, until
 	// shutdown cancels it. A server with no component writes nothing, and
 	// still re-reads its slow-query setting each window.
-	go self.reporter(gw, serverComponentID, c.DataDir, log, busSrv.Sampler()).Run(notifyCtx)
+	go self.reporter(gw, serverComponentID, c.DataDir, log, busSrv.Sampler(), queueSampler(gw, busSrv, notif),
+		platformmetric.SeriesBytesSampler(gw)).Run(notifyCtx)
 	go ring.Run(notifyCtx, api.SimLoopOutposts(busSrv, time.Now))
 
 	errc := make(chan error, 1)
