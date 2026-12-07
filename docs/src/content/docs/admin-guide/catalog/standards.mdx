@@ -275,9 +275,11 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
   criteria, severity or sustains, or a binding's override of them, keeps an alarm whose condition still
   holds open (the same alarm, its acknowledgement kept, no second fire event) and clears one whose
   condition no longer holds as resolved on the next evaluation. A severity turned off resolves the open
-  alarms and keeps the firings; one turned on opens an alarm for each firing; a change from one level to
-  another leaves an open alarm at the level it was raised at. Disabling a rule, or a binding's override
-  disabling it, ends what it held.
+  alarms and keeps the firings; one turned on first evaluates each firing under the edit (one whose
+  condition no longer holds clears, with no alarm) and opens an alarm for each left; a change from one
+  level to another leaves an open alarm at the level it was raised at. An edit that changes the slots
+  the criteria read ends what the rule held (reason rule), since its firings were about other members.
+  Disabling a rule, or a binding's override disabling it, ends what it held.
 - **What it writes.** When a rule fires on a system it writes its fire event owned by the system (read
   on the system's events, `GET /systems/{name}/events`), and when it clears its clear event; with a
   severity it also opens the system's alarm while it is fired, the events naming the alarm. A rule with
@@ -296,9 +298,10 @@ clear: slot["control-system"]["selected-source"][slot.projection.route_instance]
 **severity**, its **criteria** and its **sustains**. The most specific binding wins, field by field: a
 system's own binding over its standard's, its standard's over the rule. A system's override changes
 that system alone; the standard's other rooms are untouched. An overriding criteria is held to the
-standard as the rule is. A binding change that moves the rule's evaluation on a system ends what the
-rule held there (its firing, with its clear event, and its alarm), and every system the binding reaches
-is evaluated again. The rule's own **enabled** stays its global switch. An **official** rule, one the
+standard as the rule is. A binding change evaluates again in place, as an edit does: what still holds
+on a system is kept, and every system the binding reaches is evaluated again; only a binding that
+disables the rule on a system, or one deleted where no other level reaches, ends what the rule held
+there (its firing, with its clear event, and its alarm). The rule's own **enabled** stays its global switch. An **official** rule, one the
 platform ships, is never edited, only overridden on its bindings.
 
 **One root, not two alarms.** A rule may declare the rules it **explains** (`explains`): a routing

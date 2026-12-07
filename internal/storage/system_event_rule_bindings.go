@@ -1072,10 +1072,11 @@ func (p *PG) UpdateSystemEventRuleBinding(ctx context.Context, actorID, rule, bi
 	return &updated, nil
 }
 
-// DeleteSystemEventRuleBinding removes a binding, audited, and ends what the
-// rule held on every system it reached where its evaluation moved (each
-// firing with its clear event, each alarm with reason rule); a system still
-// reached through its other level is evaluated again under it.
+// DeleteSystemEventRuleBinding removes a binding, audited, and settles each
+// system it reached in place (settleSystemRule): where the rule no longer
+// applies, what it held ends (each firing with its clear event, each alarm
+// with reason rule); a system still reached through its other level keeps
+// what still holds and is evaluated again under it.
 func (p *PG) DeleteSystemEventRuleBinding(ctx context.Context, actorID, rule, binding string, read, action scope.Set) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
