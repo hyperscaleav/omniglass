@@ -319,7 +319,13 @@ func (e *batchEvaluator) judgeMarked(ctx context.Context) error {
 		a, b := marks[i], marks[j]
 		return a.component+a.key+a.instance+a.source+string(a.lane) < b.component+b.key+b.instance+b.source+string(b.lane)
 	})
-	return e.judgeAll(ctx, marks, judgeOpts{})
+	// A series whose judgment failed is marked again for the next tick: its
+	// mark is only in memory, and its sample may never land again.
+	return e.judgeAll(ctx, marks, judgeOpts{failed: func(m seriesMark) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.marks[m] = true
+	}})
 }
 
 // judgeAll judges marks a batch a transaction (judgeBatch); a batch that
@@ -336,7 +342,7 @@ func (e *batchEvaluator) judgeAll(ctx context.Context, marks []seriesMark, o jud
 					if o.failed != nil {
 						o.failed(m)
 					}
-					slog.Warn("event rule evaluation failed; the series is judged at its next sample", "facility", "rules",
+					slog.Warn("event rule evaluation failed; the series is judged again on a later tick", "facility", "rules",
 						"component", m.component, "key", m.key, "error", err.Error())
 				}
 			}
@@ -559,8 +565,19 @@ func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark) error {
 		return err
 	}
 	n := newest[m]
-	if err := ev.observe(ctx, tx, m.lane, "component", m.component, m.key, m.instance, m.source, n.ts, n.value); err != nil {
+	// judge, not observe: observe swallows a rule's failure (an ingest is
+	// never refused for a rule's sake), which here would note the series
+	// judged and lose the judgment of a sample that may never land again (a
+	// property value the transition guard then holds unchanged). A failure
+	// is the caller's to retry.
+	ctx, done := beginEval(ctx, EvalComponentEvent)
+	defer done()
+	judged, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
+	if err != nil {
 		return err
+	}
+	for _, id := range judged {
+		ev.judged[id] = true
 	}
 	if err := ev.stampJudged(ctx, tx); err != nil {
 		return err
