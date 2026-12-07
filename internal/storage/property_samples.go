@@ -105,16 +105,13 @@ var propertyOwnerKinds = []string{"component", "system", "location", "outpost"}
 // owner kind in one statement (#1582), so a tick of many task groups costs
 // the statements of one; a series it carries more than once lands one row at
 // a time, in order, so each row's guard reads the row before it.
-func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySet, transitionOnly bool) (int, error) {
+func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySet, transitionOnly bool) (coalesced int, err error) {
 	ctx, finishDue := p.collectDue(ctx, tx)
-	coalesced, err := p.writePropertySetsIn(ctx, tx, sets, transitionOnly)
-	if err != nil {
-		return 0, err
-	}
-	return coalesced, finishDue()
-}
-
-func (p *PG) writePropertySetsIn(ctx context.Context, tx pgx.Tx, sets []propertySet, transitionOnly bool) (coalesced int, err error) {
+	defer func() {
+		if err == nil {
+			err = finishDue()
+		}
+	}()
 	w, err := sharedWriter(writeProperty, sets, func(s propertySet) KeyWriter { return s.w })
 	if err != nil {
 		return 0, err

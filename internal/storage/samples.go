@@ -259,23 +259,23 @@ func (p *PG) writeMetricSamples(ctx context.Context, tx pgx.Tx, w KeyWriter, evs
 // output (a calc rule's writer, its lineage set). Every set's rows are held to
 // their keys' writer class under that set's writer (ADR-0161); the sets share
 // one row identity (writeIdentity), so all of them land as one batch: a tick
-// of many task groups costs the statements of one (#1582). The event rules
-// reading the batch's keys judge every sample, in the batch's order (#919),
-// after it lands: a series the batch carries once lands with the others in
+// of many task groups costs the statements of one (#1582). A landing
+// judges no event rule (#3309): it marks the series a rule reads due, in this
+// transaction (noteDue), for the pipeline to judge, except the bench's
+// reference that judges each sample in the batch's order after it lands
+// (#919). A series the batch carries once lands with the others in
 // one statement, a series it carries more than once one row at a time
 // (ADR-1274). The calc rules reading the keys are marked pending on each
 // owner (#996), never the rule that produced the batch.
-func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) error {
+func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (err error) {
 	// A write outside a sampleWrite (a calc drain's output) writes the due
 	// marks of the series it landed itself, once its lanes have landed.
 	ctx, finishDue := p.collectDue(ctx, tx)
-	if err := p.writeMetricSetsIn(ctx, tx, sets); err != nil {
-		return err
-	}
-	return finishDue()
-}
-
-func (p *PG) writeMetricSetsIn(ctx context.Context, tx pgx.Tx, sets []metricSet) error {
+	defer func() {
+		if err == nil {
+			err = finishDue()
+		}
+	}()
 	w, err := sharedWriter(writeMetric, sets, func(s metricSet) KeyWriter { return s.w })
 	if err != nil {
 		return err

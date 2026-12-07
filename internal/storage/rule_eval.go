@@ -328,11 +328,6 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 var judgeFault atomic.Pointer[func(key, instance string) error]
 
 func (e *ruleEvaluator) judgeOrFault(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) ([]string, error) {
-	if f := judgeFault.Load(); f != nil {
-		if err := (*f)(key, instance); err != nil {
-			return nil, err
-		}
-	}
 	return e.judge(ctx, tx, lane, ownerID, key, instance, source, ts, value)
 }
 
@@ -436,6 +431,11 @@ func (e *ruleEvaluator) stampJudged(ctx context.Context, tx pgx.Tx) error {
 //
 // It returns the ids of the rules that judged the sample.
 func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) ([]string, error) {
+	if f := judgeFault.Load(); f != nil {
+		if err := (*f)(key, instance); err != nil {
+			return nil, err
+		}
+	}
 	// The tick's batch has checked every sample it judges against the newest
 	// in one statement (newestKnown), so it asks no more per sample.
 	if !e.newestKnown {
