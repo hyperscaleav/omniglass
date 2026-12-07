@@ -50,3 +50,9 @@ refs: [3360, 1180, 1132, 149]
   the tag and recording in CI with a smaller selection (the cost and the tag chore stay, and the
   video still has to be written), and dropping video for text (the clip is what a reviewer reads
   first).
+- **Amended (#3369):** an agent-built PR records and publishes its own story in its run, the same
+  `make story` and `make story-publish` a person runs. Its checkout already pushes with the run's
+  token, so no separate trusted step is needed; `story.sh` builds the evidence commit in the
+  checkout's own repository and pushes it through `origin`. The `story: none (agent-built ...)`
+  line in point 2 is retired, and point 2's "Nothing records in CI" now reads: no CI job of
+  its own records a story; an agent records its PR's story inside its build run.

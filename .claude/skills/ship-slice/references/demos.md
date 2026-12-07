@@ -5,7 +5,8 @@ from the simulator in its own process, all in Docker: the same lab a learner run
 banner and all):
 
 - **A PR's story** is the one short video every PR carries at the top of its body (#3360). It is
-  recorded on the author's machine, never in CI.
+  recorded where the work was done: the author's machine, or an agent's own run (#3369). No CI
+  job records one.
 - **A demo** is a longer recording of a feature working, kept for the docs and for local
   proof. A demo is one concept with two recorders, one for each way the product is driven:
   - A **terminal demo** shows CLI and API work. It is a [VHS](https://github.com/charmbracelet/vhs)
@@ -20,7 +21,8 @@ walkthrough never share one (`make test-web` refuses it). A demo is also a test:
 fails when a command it types exits non-zero or a wait in it runs out; a walkthrough fails when a
 step's result never appears. Either fails when its recording is over budget.
 
-Nothing here records in CI, and a PR is not required to tag or record a demo. The docs embed
+No CI job records a demo or a story (an agent records its PR's story in its own run, #3369), and
+a PR is not required to tag or record a demo. The docs embed
 walkthroughs ([below](#embed-a-walkthrough-in-the-docs)), and `make demo ID=<id>` records any demo
 locally. Why the PR carries one story and CI records nothing is
 [ADR-3360](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-3360/).
@@ -88,7 +90,9 @@ make story-publish PR=<n> ID=<id>
 ```
 
 This commits the recording and its script to the PR's evidence ref, `refs/walkthroughs/pr-<n>`
-(never the branch), and writes the clip into the PR body between the `<!-- omniglass-demo-clip -->`
+(never the branch), building the commit in the checkout's own repository and pushing it through
+`origin`, so it pushes wherever the checkout can (`make story-publish` is `story.sh publish`;
+`story.sh commit` is the same push without `gh`), and writes the clip into the PR body between the `<!-- omniglass-demo-clip -->`
 markers. GitHub's page plays inline only a video uploaded to GitHub, so where `gh image
 check-token` passes (a workstation with a browser signed in to GitHub) publish uploads the mp4
 and the body plays it with pause and scrub controls. Elsewhere (a headless worker, CI) the clip is
@@ -98,10 +102,9 @@ shows.
 
 **None, only with a reason.** A test-only, docs-only or internal change with nothing a person can
 see writes `story: none (<reason>)` on a line of its own where the clip goes. A change to CLI, API
-or console behavior always has a story. A PR an agent builds in CI writes
-`story: none (agent-built; the story is recorded before merge)`, and the story is recorded and
-published before the PR is proposed for merge. The `pr-body` check fails a body with neither a clip
-nor a `story: none (<reason>)` line.
+or console behavior always has a story, an agent's included: an agent records and publishes its
+own in its run (#3369), since its checkout already pushes with the run's token. The `pr-body` check
+fails a body with neither a clip nor a `story: none (<reason>)` line.
 
 **The evidence lives off main.** The files are committed to the PR's own ref,
 `refs/walkthroughs/pr-<n>`, never to the PR branch, and the clip reaches each file by that

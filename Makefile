@@ -549,7 +549,8 @@ demo: all
 # web/e2e/stories/out/<id>/, and make story-publish PR=<n> ID=<id> commits the
 # recording and its script to the PR's evidence ref and writes its clip into the
 # PR body. N=<issue> in place of PR= publishes a bug's repro video to the issue
-# instead. Nothing records in CI.
+# instead. A person records on their machine; an agent records in its own run
+# (#3369). No CI job records stories.
 story: all
 	bash web/e2e/story.sh record $(ID)
 
