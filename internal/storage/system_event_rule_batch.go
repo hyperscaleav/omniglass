@@ -123,6 +123,7 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		return err
 	}
 	seenBy := map[string]map[string]bool{}
+	ctx, tb := withTransitions(ctx)
 	for _, id := range live {
 		seen, err := p.evaluateOneOfBatch(ctx, tx, id, evaluated[id], b, now)
 		if err != nil {
@@ -130,7 +131,10 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		}
 		seenBy[id] = seen
 	}
-	if err := p.correlateSystemAlarmsMany(ctx, tx, live); err != nil {
+	if err := p.flushSystemEdges(ctx, tx, tb.sys); err != nil {
+		return err
+	}
+	if err := p.correlateSystemAlarmsMany(immediate(ctx), tx, live); err != nil {
 		return err
 	}
 	return dropStaleStreaks(ctx, tx, seenBy, writes)

@@ -81,6 +81,15 @@ The axis that decides how a piece of work is written:
   and the write is a guarded upsert with a partial unique index as the backstop: `alarm_open_identity_key`
   allows one open alarm per component and `dedup_key`.
 
+A pipeline batch decides its transitions (a rule firing or ending) in memory and writes them together, so
+the rows a transition writes cost the batch one statement a table, not a handful a transition: its firings,
+its alarms with their slots (a raise that lands on an open alarm of its key writes nothing, as before), its
+events, then health once for each owner it moved, and a notification only where an action rule watches the
+transition. The evaluator's own transitions write no audit row. On the bench's transition-heavy batches the
+statements that write transitions stay at about five a tier however many there are, and a transition costs
+four to nine statements in all (the per-owner health and the reads that decide it among them) where it cost fifteen to twenty
+([scaling](/developer/architecture/scaling/#limits-today)).
+
 Every derived sample carries its lineage on the row: `provenance` says where it came from (observed,
 calculated, intended or declared), and a calculated row names its `source_rule` and the rule's id, so its
 history outlives the rule ([metrics and properties](/concepts/telemetry/properties/)).

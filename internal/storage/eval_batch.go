@@ -567,6 +567,7 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 			ev.newestKnown = true
 			writes := &streakWrites{}
 			jctx := context.WithValue(ctx, streakWritesKey{}, writes)
+			jctx, tb := withTransitions(jctx)
 			if err := ev.prepare(jctx, tx, todo, writes); err != nil {
 				return err
 			}
@@ -594,6 +595,9 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 					}
 					settled[m] = steps > 0 && !pending
 				}
+			}
+			if err := e.p.flushComponentEdges(ctx, tx, tb.comp); err != nil {
+				return err
 			}
 			if err := writes.flushStreaks(jctx, tx); err != nil {
 				return err
@@ -1815,6 +1819,13 @@ func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 		}
 	}
 	return nil
+}
+
+// forgetFiring drops what the batch read of one series' firing.
+func (w *streakWrites) setFiring(rule, component, instance string, firing bool) {
+	if w != nil && w.firing != nil {
+		w.firing[streakWriteKey{streakComponent, rule, component, instance}] = firing
+	}
 }
 
 // forgetFiring drops what the batch read of one series' firing.
