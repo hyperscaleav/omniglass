@@ -1,0 +1,56 @@
+title: Rules are checked every second
+description: A dedicated evaluator checks rules once a second, apart from receiving data, so alarms follow a change within about a second.
+setup:
+  - post: /metric-types
+    body: { name: tcp-worst-demo, data_type: float }
+  - post: /calc-rules
+    body:
+      name: tcp-worst-demo
+      inputs: [{ alias: t, key: tcp-connect-time }]
+      reduce: { expr: max(t) }
+      output_key: tcp-worst-demo
+  - post: /calc-rules/local/tcp-worst-demo/bindings
+    body: { component: hq-mr65-2-touch-control-1 }
+  - post: /event-rules
+    body:
+      name: panel-hdmi3-demo
+      sample_key: video-input
+      fire_criteria: { expr: 'value == "hdmi3"' }
+      fire_event_type: rule-fired
+      clear_event_type: rule-cleared
+      severity: warning
+      component: hq-mr65-2-touch-control-1
+  - until: { get: /calc-rules/local/tcp-worst-demo/state, contains: inputs_captured_at, timeout: 90000 }
+  - until: { get: /components/server/metrics, contains: eval-pass-lag, timeout: 150000 }
+ready:
+  goto: /platform
+  wait: { selector: '[data-testid=platform-version]', timeout: 150000 }
+steps:
+  - goto: /components/hq-mr65-2-touch-control-1
+    caption: A touch panel in a meeting room. One rule computes its slowest connect time.
+  - wait: { selector: '[data-testid=leaf-header]' }
+    caption: Each rule's state now says when its inputs were captured and when they last changed.
+  - cli:
+      run: omniglass calc-rule state list tcp-worst-demo | node e2e/stories/pick.mjs owners owner value inputs_captured_at inputs_changed_at
+      shows: inputs_changed_at
+      lines: 6
+    caption: Here is that rule's state, with both times.
+    hold: 1500
+  - cli:
+      run: >-
+        omniglass component simulation fire hq-mr65-2-touch-control-1 --surface nvp --command "SET INPUT hdmi3" >/dev/null;
+        sleep 1;
+        omniglass component alarm list hq-mr65-2-touch-control-1 | node e2e/stories/pick.mjs alarms raised_by_rule raised_at
+      shows: panel-hdmi3-demo
+      lines: 6
+    caption: Switch the panel to HDMI 3. One second later, the alarm is open.
+    hold: 1500
+  - wait: { selector: '[data-testid=leaf-alarms]', timeout: 15000 }
+    caption: The same alarm on the panel's page.
+  - cli:
+      run: omniglass component metric list server | node e2e/stories/pick.mjs metrics --where 'metric_type_name=^eval-(pass-lag|mark-oldest-age)$' metric_type_name instance value
+      shows: eval-pass-lag
+      lines: 8
+    caption: The platform also reports how far behind evaluation is. Here, nothing is waiting.
+    poster: true
+    hold: 1500
