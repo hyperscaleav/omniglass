@@ -175,7 +175,9 @@ budget_one() {
   lab_run -v "$ROOT:/w" -w /w/web --user "$(id -u):$(id -g)" -e HOME=/tmp "$@" \
     "$LAB_PWIMG" node e2e/walkthrough.mjs budget "${out#web/}/$id.mp4" "$seconds" "$ymax"
 }
+# WALK_KIND=story (story.sh) records under a story's budget (#3360).
 WT_ENV=()
+[ "${WALK_KIND:-}" != story ] || WT_ENV=(-e OG_WALKTHROUGH_KIND=story)
 
 # Reset before the lab comes up, so a lab that never comes up leaves no
 # previous run's list behind.

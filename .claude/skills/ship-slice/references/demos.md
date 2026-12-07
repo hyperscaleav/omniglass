@@ -27,7 +27,7 @@ locally. Why the PR carries one story and CI records nothing is
 
 ## A PR's story
 
-Every PR opens with two to four plain sentences, then one video of at most 60 seconds that shows
+Every PR opens with two to four plain sentences, then one video of at most 90 seconds that shows
 what the PR does: open where a person would start, do the thing, land on the result. The PR body
 shape and its lint are in [`/ship-slice`](../SKILL.md#the-pr-title-and-body); this is how to make the
 video.

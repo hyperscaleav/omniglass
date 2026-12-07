@@ -48,7 +48,7 @@ record)
     echo "story: warning: the tree has uncommitted changes; the clip will name $(git rev-parse --short HEAD), so commit first and record again" >&2
   fi
   git rev-parse HEAD >"$DIR/.recorded-$id"
-  WALK_DIR=$DIR bash web/e2e/walkthroughs.sh record "$id"
+  WALK_DIR=$DIR WALK_KIND=story bash web/e2e/walkthroughs.sh record "$id"
   ;;
 publish)
   [ $# -eq 3 ] || usage

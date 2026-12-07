@@ -33,7 +33,13 @@ refs: [3360, 1180, 1132, 149]
      ([ADR-1602](/developer/architecture/decisions/adr-1602/)) are unchanged. Only a bug that
      reproduces on screen carries a video: `make story-publish N=<issue>` publishes a repro story
      to the issue's own evidence ref, and the prune reads PRs and issues alike.
-  5. **Kept:** the per-PR evidence ref and its 30-day prune ([ADR-0149](/developer/architecture/decisions/adr-0149/)
+  5. **Readable pace, playable where possible.** Each caption holds for its reading time (about
+     15 characters a second, at least 2.5 seconds, plus a skim of a `cli` step's output), so a
+     story's ceiling is 90 seconds (docs walkthroughs keep 60). Where `gh image` can upload (a
+     workstation signed in to GitHub in a browser), publish embeds the video GitHub plays inline
+     with pause and scrub controls; GitHub's page plays no other video inline, so elsewhere the
+     clip is the looping preview, linked to the full video.
+  6. **Kept:** the per-PR evidence ref and its 30-day prune ([ADR-0149](/developer/architecture/decisions/adr-0149/)
      still stands), SHA-pinned links, jsDelivr for scrubbable video, and the clip markers.
 - **Context:** The last ten PRs had bodies of 2K to 32K characters in three different shapes, so a
   reviewer could not tell where to look. Per-PR recording cost 5 to 72 runner-minutes: one PR tagged

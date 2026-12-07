@@ -159,6 +159,9 @@ export function readMs(caption, output = '') {
 
 // The budget the architect ruled (#884): under 60 seconds and 10 MB of mp4.
 export const MAX_SECONDS = 60;
+// A PR's story (#3360) holds each caption for its reading time, so it gets
+// more room: the architect ruled 90 seconds (OG_WALKTHROUGH_KIND=story).
+export const STORY_MAX_SECONDS = 90;
 export const MAX_BYTES = 10_000_000;
 // The animated preview's ceiling (#937): it is what a PR comment and a docs page
 // load inline, so it is held well under the mp4's.
@@ -728,7 +731,8 @@ export function readyFailure(id, ready, reason) {
 /** @param {number} b */
 const size = (b) => (b >= 10_000 ? `${(b / 1e6).toFixed(2)} MB` : `${b} bytes`);
 
-// The limits the budget gate applies: the ruled ones, which the environment
+// The limits the budget gate applies: the ruled ones (a story's longer
+// duration when OG_WALKTHROUGH_KIND is story), which the environment
 // (OG_WALKTHROUGH_MAX_SECONDS / OG_WALKTHROUGH_MAX_BYTES /
 // OG_WALKTHROUGH_MAX_PREVIEW_BYTES, for the recorder's own test) may lower but
 // never raise. A value that is not a positive number is ignored.
@@ -743,7 +747,7 @@ export function budgetLimits(env) {
     return Number.isFinite(n) && n > 0 ? Math.min(n, max) : max;
   };
   return {
-    maxSeconds: lower(env.OG_WALKTHROUGH_MAX_SECONDS, MAX_SECONDS),
+    maxSeconds: lower(env.OG_WALKTHROUGH_MAX_SECONDS, env.OG_WALKTHROUGH_KIND === 'story' ? STORY_MAX_SECONDS : MAX_SECONDS),
     maxBytes: lower(env.OG_WALKTHROUGH_MAX_BYTES, MAX_BYTES),
     maxPreviewBytes: lower(env.OG_WALKTHROUGH_MAX_PREVIEW_BYTES, MAX_PREVIEW_BYTES),
   };

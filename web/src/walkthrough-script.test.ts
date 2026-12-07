@@ -433,6 +433,12 @@ describe("walkthrough failure and budget messages", () => {
     expect(budgetProblems("demo", { seconds: 5, bytes: 1, previewBytes: 0 })).toEqual(["walkthrough demo: no preview (preview.webp) was encoded"]);
   });
 
+  it("gives a PR's story the longer ruled ceiling, and lets the environment lower only that", () => {
+    expect(budgetLimits({ OG_WALKTHROUGH_KIND: "story" }).maxSeconds).toBe(90);
+    expect(budgetLimits({ OG_WALKTHROUGH_KIND: "story", OG_WALKTHROUGH_MAX_SECONDS: "600" }).maxSeconds).toBe(90);
+    expect(budgetLimits({ OG_WALKTHROUGH_KIND: "docs" }).maxSeconds).toBe(60);
+  });
+
   it("lets the environment lower the limits, never raise them, and ignores nonsense", () => {
     const ruled = { maxSeconds: 60, maxBytes: 10_000_000, maxPreviewBytes: 5_000_000 };
     expect(budgetLimits({})).toEqual(ruled);

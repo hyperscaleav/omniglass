@@ -123,7 +123,7 @@ that commits the agents' own config. Then work through the list for what it cann
    `::screenshot{#id}` directive in the prose, not a code change. **PR bodies, comments, and
    issues embed the clean renders, never the baselines** (a masked strip teaches nothing);
    the baselines exist only for the gate.
-10. **A story video, for every PR** (#3360). One short video, at most 60 seconds, that tells a
+10. **A story video, for every PR** (#3360). One short video, at most 90 seconds (`STORY_MAX_SECONDS`; docs walkthroughs keep 60), that tells a
    reviewer what the PR does: open where a person would start, do the thing, land on the result.
    It shows the console, the CLI, or both in one recording (a `cli` step types a command into a
    terminal panel over the page and shows what it printed). It is recorded on your machine, never
