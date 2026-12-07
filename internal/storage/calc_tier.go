@@ -57,32 +57,32 @@ func checkCalcKind(kind string) error {
 	return nil
 }
 
-// keyedMarks is whether the tier's pending marks carry their owner's key in a
+// keyedMarks is whether the tier's pending marks carry their evaluation key in a
 // column (#3322): the component tier's, whose key is a primary-membership or
 // location join, so a replica's claim can search the key by index. The system
 // tier's mark is keyed by its own system id, which needs no join.
 func (t calcTier) keyedMarks() bool { return t.kind == rules.OwnerComponent }
 
 // markKey is the column and value a statement that makes a mark of owner (an
-// SQL expression of the owner's id) appends to its insert list, ", owner_key"
-// and the owner key ownerKeySQL says for it; empty for a tier whose marks
+// SQL expression of the owner's id) appends to its insert list, ", eval_key"
+// and the evaluation key evalKeySQL says for it; empty for a tier whose marks
 // carry none. Every statement that inserts a pending mark says it, so a mark
 // is never made without its key (the column is NOT NULL).
 func (t calcTier) markKey(owner string) (col, val string) {
 	if !t.keyedMarks() {
 		return "", ""
 	}
-	return ", owner_key", ", " + ownerKeySQL("'"+t.kind+"'", owner, "null::uuid", "null::uuid")
+	return ", eval_key", ", " + evalKeySQL("'"+t.kind+"'", owner, "null::uuid", "null::uuid")
 }
 
-// pendingKeySQL is the owner key of a mark of the tier's pending table,
+// pendingKeySQL is the evaluation key of a mark of the tier's pending table,
 // named by table or alias: the mark's own column where it carries one,
-// else calcOwnerKeySQL.
+// else calcEvalKeySQL.
 func pendingKeySQL(t calcTier, table string) string {
 	if t.keyedMarks() {
-		return table + ".owner_key"
+		return table + ".eval_key"
 	}
-	return calcOwnerKeySQL(t, table)
+	return calcEvalKeySQL(t, table)
 }
 
 // ownerBroadSQL is the owner row's broad point column, the one a broad

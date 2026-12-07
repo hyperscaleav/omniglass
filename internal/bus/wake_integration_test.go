@@ -24,22 +24,22 @@ import (
 // fleet key (which every component without a system or location is evaluated
 // under), node 0 holds the rest.
 
-// partitionSplit is a fake EvaluationOwner: this node holds the partitions in
+// partitionSplit is a fake EvaluationHolder: this node holds the partitions in
 // parts, or every one but them when not is set.
 type partitionSplit struct {
 	parts []int
 	not   bool
-	keys  []storage.OwnerKey
+	keys  []storage.EvalKey
 }
 
 func (o partitionSplit) holds(p int) bool { return slices.Contains(o.parts, p) != o.not }
 
-func (o partitionSplit) Owns(k storage.OwnerKey) (uint64, bool) {
+func (o partitionSplit) Holds(k storage.EvalKey) (uint64, bool) {
 	return 1, o.holds(storage.PartitionOf(k))
 }
 
-func (o partitionSplit) Held() ([]storage.OwnerKey, bool) {
-	var out []storage.OwnerKey
+func (o partitionSplit) Held() ([]storage.EvalKey, bool) {
+	var out []storage.EvalKey
 	for _, k := range o.keys {
 		if o.holds(storage.PartitionOf(k)) {
 			out = append(out, k)
@@ -83,9 +83,9 @@ func newWakeRig(t *testing.T) *wakeRig {
 		t.Fatalf("bind rule: %v", err)
 	}
 	fleet := storage.PartitionOf(storage.FleetKey())
-	keys := []storage.OwnerKey{storage.FleetKey()}
+	keys := []storage.EvalKey{storage.FleetKey()}
 	mk := func(o partitionSplit) *storage.PG {
-		gw, err := storage.NewPG(f.ctx, f.dsn, storage.WithEvaluationOwner(o))
+		gw, err := storage.NewPG(f.ctx, f.dsn, storage.WithEvaluationHolder(o))
 		if err != nil {
 			t.Fatalf("open gateway: %v", err)
 		}

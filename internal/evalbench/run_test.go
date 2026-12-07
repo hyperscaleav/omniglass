@@ -148,10 +148,10 @@ func TestWallClockRunsMatch(t *testing.T) {
 	}
 }
 
-// TestTwoReplicasSplitTheKeysAndMatch runs candidates 1, 3, the owner map,
+// TestTwoReplicasSplitTheKeysAndMatch runs candidates 1, 3, the eval-key map,
 // the wake candidate (losing a third of its wakes), the due marks and the
 // watermark as two replicas
-// holding disjoint owner keys, on the wall clock: each replica holds some
+// holding disjoint evaluation keys, on the wall clock: each replica holds some
 // keys and evaluates on its own, the wakes reach both, and every
 // candidate's digest still matches candidate 1's.
 func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
@@ -166,7 +166,7 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.DropWakes = 30
-	cfg.Candidates = []string{storage.EvaluatorNames()[0], "set-batch", "owner-map", "wake-carried", "due-marks", "watermark"}
+	cfg.Candidates = []string{storage.EvaluatorNames()[0], "set-batch", "eval-key-map", "wake-carried", "due-marks", "watermark"}
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
 	rep, err := Run(ctx, cfg)
 	if err != nil {
@@ -365,9 +365,9 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 			t.Errorf("wake-carried's owner skip passed over no component event sample")
 		}
 		switch c.Name {
-		case "owner-map", "wake-carried", "production":
-			if c.Own == nil || c.Own.OwnerMap == nil || c.Own.OwnerMap.Entries == 0 || c.Own.OwnerMap.BytesPerEntry <= 0 {
-				t.Errorf("%s: own figures %+v %+v, want an owner map with entries and their heap", c.Name, c.Own, c.Own.OwnerMap)
+		case "eval-key-map", "wake-carried", "production":
+			if c.Own == nil || c.Own.EvalKeyMap == nil || c.Own.EvalKeyMap.Entries == 0 || c.Own.EvalKeyMap.BytesPerEntry <= 0 {
+				t.Errorf("%s: own figures %+v %+v, want an eval-key map with entries and their heap", c.Name, c.Own, c.Own.EvalKeyMap)
 			}
 		}
 		switch c.Name {
@@ -394,7 +394,7 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 
 // The production candidate is the server's pipeline, built by the
 // constructor the server's calc tick uses: it is registered after the
-// experiments, starts (builds its owner map) before a run, and reports it.
+// experiments, starts (builds its eval-key map) before a run, and reports it.
 func TestProductionCandidateIsThePipeline(t *testing.T) {
 	t.Parallel()
 	names := storage.EvaluatorNames()
@@ -406,9 +406,9 @@ func TestProductionCandidateIsThePipeline(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := e.(storage.Starter); !ok {
-		t.Error("the production candidate has no Start: its owner map would build on the first tick, inside the run")
+		t.Error("the production candidate has no Start: its eval-key map would build on the first tick, inside the run")
 	}
 	if _, ok := e.(storage.StatsReporter); !ok {
-		t.Error("the production candidate reports no owner map figures")
+		t.Error("the production candidate reports no eval-key map figures")
 	}
 }

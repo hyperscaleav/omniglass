@@ -23,12 +23,12 @@ type dropWaker struct{ n atomic.Int64 }
 
 func (w *dropWaker) Wake(_ context.Context, wakes []storage.Wake) { w.n.Add(int64(len(wakes))) }
 
-// switchOwner holds every key while held is set, none otherwise: a replica
+// switchHolder holds every key while held is set, none otherwise: a replica
 // that lost its lease.
-type switchOwner struct{ held atomic.Bool }
+type switchHolder struct{ held atomic.Bool }
 
-func (o *switchOwner) Owns(storage.OwnerKey) (uint64, bool) { return 1, o.held.Load() }
-func (o *switchOwner) Held() ([]storage.OwnerKey, bool)     { return nil, o.held.Load() }
+func (o *switchHolder) Holds(storage.EvalKey) (uint64, bool) { return 1, o.held.Load() }
+func (o *switchHolder) Held() ([]storage.EvalKey, bool)      { return nil, o.held.Load() }
 
 // hotRule is a too-hot rule bound to the components, firing above 30.
 func hotRule(t *testing.T, f *healthFixture, components ...string) *storage.EventRule {
@@ -65,7 +65,7 @@ func dueMarks(t *testing.T, f *healthFixture) int {
 }
 
 // A wake that never arrives costs latency, not the evaluation: the landing's
-// due mark is what the owner's backstop judges, once it is older than a tick.
+// due mark is what the holder's backstop judges, once it is older than a tick.
 func TestALostWakeIsRecoveredFromItsDueMark(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -165,9 +165,9 @@ func TestAReplicaThatLostTheKeySpendsNoMarks(t *testing.T) {
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	hotRule(t, f, "bar-1")
-	lost := &switchOwner{}
+	lost := &switchHolder{}
 	lost.held.Store(true)
-	a, err := storage.NewPG(ctx, f.dsn, storage.WithEvaluationOwner(lost))
+	a, err := storage.NewPG(ctx, f.dsn, storage.WithEvaluationHolder(lost))
 	if err != nil {
 		t.Fatal(err)
 	}

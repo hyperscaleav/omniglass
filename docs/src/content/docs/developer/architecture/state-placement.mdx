@@ -24,8 +24,8 @@ retrofit, and it shapes every placement below:
 - **Process memory is never the only place a decision lives.** A replica may hold a cache, a ring or
   a set of marks, but anything an outcome depends on is in Postgres, where every replica reads the
   same answer.
-- **Anything per-replica names its owner and its epoch.** State one replica holds for work it owns
-  says which replica owns it and since when, so a second replica, or the same one after a restart,
+- **Anything per-replica names its holder and its epoch.** State one replica holds for work assigned to it
+  says which replica holds it and since when, so a second replica, or the same one after a restart,
   can tell its own state from a stale copy and rebuild instead of trusting it.
 - **Work that two replicas might both do is claimed, not assumed.** Postgres work rows are claimed
   with `FOR UPDATE SKIP LOCKED` ([workers](/developer/architecture/workers/)); JetStream ownership is
@@ -42,7 +42,7 @@ second replica a deployment change rather than a rewrite; see [Limits today](#li
 | JetStream | not available for hot-path state in a current install; it runs only to drain an upgraded single member's old telemetry stream. Formerly: caches, fingerprints, coalesced work marks, ownership and epochs | a key-value bucket (history 1, a TTL where entries age) or a stream with `MaxMsgsPerSubject`; [messaging](/developer/architecture/messaging/#non-durable-hot-path-state) |
 | Process memory | what one replica derives for itself, safe to lose and rebuilt on a miss | a Go structure owned by one component, keyed by an ownership epoch where ownership matters |
 
-The placement rule of ADR-3216 is superseded in part by round 4 of #3218 (coordination in Postgres, caches in the owner's memory), and the embedded members cluster as core NATS with
+The placement rule of ADR-3216 is superseded in part by round 4 of #3218 (coordination in Postgres, caches in the holder's memory), and the embedded members cluster as core NATS with
 no JetStream and no replica count ([ADR-3302.2](/developer/architecture/decisions/adr-3302-2/)): no
 bucket is replicated across servers today, and nothing uses one. A home for shared hot-path state
 across servers is a decision this page does not make; its figures below price the choices.
@@ -64,7 +64,7 @@ pg: "Postgres\nthrough the Storage Gateway" { class: key }
 js: "JetStream" { class: key }
 kv: "KV bucket\nCAS on the revision\nfor ownership and epochs" { class: node }
 st: "stream, MaxMsgsPerSubject 1\nfor coalesced marks" { class: node }
-mem: "process memory\nkeyed by owner and epoch" { class: key }
+mem: "process memory\nkeyed by holder and epoch" { class: key }
 q1 -> pg: yes
 q1 -> q2: no
 q2 -> js: yes
@@ -120,14 +120,14 @@ size and hit rate; and the subjects are server-only, out of reach of outpost and
   the commits of the server it is connected to, which the views page names as a limit.
 - **System event rule evaluation: process memory and Postgres.** A system's event rules are
   evaluated per system ([#3207](https://github.com/hyperscaleav/omniglass/issues/3207)). A sample's due
-  mark is held in memory by the server that owns the system, and written to Postgres
-  (`system_event_rule_due`) for a system another server owns; correctness is the persisted state (open
+  mark is held in memory by the server that holds the system's evaluation key, and written to Postgres
+  (`system_event_rule_due`) for a system another server holds; correctness is the persisted state (open
   alarms, streaks, durable marks), and a reconcile pass over the property lane's index, from its
-  watermark, catches an in-memory mark lost to a crash. Ownership is one `EvaluationOwner` asked per
-  owner key (a system, a location or the fleet; [ADR-3224](/developer/architecture/decisions/adr-3224/)), and an evaluation asks it again under the system's lock,
-  so a system handed off after the tick read it is left to its new owner. The calc tick asks the same
-  owner and claims only the marks of the keys it holds, resolving a component's key from a map in memory
-  that the writes moving a component keep current; it also remembers, per rule and owner, the inputs
+  watermark, catches an in-memory mark lost to a crash. Holding is one `EvaluationHolder` asked per
+  evaluation key (a system, a location or the fleet; [ADR-3224](/developer/architecture/decisions/adr-3224/)), and an evaluation asks it again under the system's lock,
+  so a system handed off after the tick read it is left to its new holder. The calc tick asks the same
+  holder and claims only the marks of the keys it holds, resolving a component's key from a map in memory
+  that the writes moving a component keep current; it also remembers, per rule and owner (the system or component it applies to), the inputs
   it last computed, for about an hour, a hint only: a restart or a lost entry costs one recompute
   ([ADR-0148](/developer/architecture/decisions/adr-0148/)). Today one server holds every key,
   with an epoch fixed at start.

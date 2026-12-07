@@ -65,7 +65,7 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 // standardKeys) costs no statement at all, and one with such a key costs one
 // read, the dispatch index probed per (component, key), the systems it
 // finds held in memory until the commit and evaluated on the next tick,
-// once however many samples land. A system another process owns (#2617) is
+// once however many samples land. A system another process holds (#2617) is
 // marked durably for its owner instead.
 func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys []string) error {
 	if len(componentIDs) == 0 {
@@ -107,7 +107,7 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	}
 	var owned, elsewhere []string
 	for _, id := range systems {
-		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); ok {
+		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
 			owned = append(owned, id)
 		} else {
 			elsewhere = append(elsewhere, id)
@@ -297,7 +297,7 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 }
 
 // sweepStandardRulesWith is SweepStandardRules with the evaluation of the
-// due systems this process owns given (sweepEventRulesWith).
+// due systems this process holds given (sweepEventRulesWith).
 func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate func(context.Context, []string, time.Time)) error {
 	owned, err := p.dueStandardSystems(ctx, now, true)
 	if err != nil {
@@ -307,7 +307,7 @@ func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate
 	return nil
 }
 
-// dueStandardSystems is the systems this process owns whose rules are to be
+// dueStandardSystems is the systems this process holds whose rules are to be
 // evaluated at now: the durable marks, the streaks whose sustain has run, and
 // the marks held in memory (drained here). housekeeping also reloads the keys
 // the rules read and reconciles the marks a lost write left (the pipeline's
@@ -340,7 +340,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 	}
 	// The durable marks are read here and spent by the evaluation that
 	// commits (evaluateSystemRules deletes its own), so a failed evaluation,
-	// or a system another process owns, keeps its mark for a later tick.
+	// or a system another process holds, keeps its mark for a later tick.
 	rows, err := p.pool.Query(ctx, `
 		select system_id::text from system_event_rule_due
 		union
@@ -363,7 +363,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 	}
 	var owned []string
 	for _, id := range ids {
-		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); ok {
+		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
 			owned = append(owned, id)
 		}
 	}
@@ -590,11 +590,11 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return false, err
 	}
-	// Ownership again, under the system's lock (#3311): a system handed off
-	// since the sweep read it is its new owner's to evaluate. It is marked
-	// due for that owner, durably (the sweep drained this process's
+	// The holder again, under the system's lock (#3311): a system handed off
+	// since the sweep read it is its new holder's to evaluate. It is marked
+	// due for that holder, durably (the sweep drained this process's
 	// in-memory mark), and nothing else is read or written.
-	owned, err := p.ownsOwner(ctx, tx, rules.OwnerSystem, systemID)
+	owned, err := p.holdsKey(ctx, tx, rules.OwnerSystem, systemID)
 	if err != nil {
 		return false, err
 	}

@@ -258,7 +258,7 @@ func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
 			if bound[conduit] == nil {
 				bound[conduit] = map[string]bool{}
 			}
-			bound[conduit][fanOwnerKey(kind, id)] = true
+			bound[conduit][fanEvalKey(kind, id)] = true
 		}
 		if err := rows.Err(); err != nil {
 			return fmt.Errorf("storage: read the conduit's bindings: %w", err)
@@ -275,7 +275,7 @@ func fanGroups(ctx context.Context, bt *batchTx, groups []landGroup) error {
 		}
 		f.Writer.fanOwners = got
 		for _, r := range f.keyed() {
-			if !got[fanOwnerKey(r.ownerKind, r.owner)] {
+			if !got[fanEvalKey(r.ownerKind, r.owner)] {
 				return fmt.Errorf("%w: %s/%s", ErrFanoutStale, r.ownerKind, r.owner)
 			}
 		}

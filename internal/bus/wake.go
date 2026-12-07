@@ -178,7 +178,7 @@ func decodeWakes(b []byte) ([]storage.Wake, error) {
 func groupByPartition(wakes []storage.Wake) (by map[int][]storage.Wake, unkeyed []storage.Wake) {
 	by = map[int][]storage.Wake{}
 	for _, w := range wakes {
-		if w.EvalKey == (storage.OwnerKey{}) {
+		if w.EvalKey == (storage.EvalKey{}) {
 			unkeyed = append(unkeyed, w)
 			continue
 		}

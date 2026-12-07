@@ -38,8 +38,8 @@ import (
 // are taken by nothing else, so they add no edge to the order. The
 // tick takes a mark first (FOR UPDATE SKIP LOCKED, deleting it), then the
 // calc rule's row FOR SHARE SKIP LOCKED, then, in its output write, the
-// order above. It takes only a mark of an owner key its replica holds
-// (#3311, EvaluationOwner): the claim reads the mark's owner key in its own
+// order above. It takes only a mark of an evaluation key its replica holds
+// (#3311, EvaluationHolder): the claim reads the mark's evaluation key in its own
 // statement, from the owner's primary membership and component row,
 // unlocked, so ownership adds no lock to this order, and the marks a pass
 // spends, its fold reads and its due-window marks are all of owners whose
@@ -86,7 +86,7 @@ import (
 //
 // A component's metric sample also records its series and value (addSeries),
 // so a rule is marked only when the value moved (#3358): series is each
-// series the write carries, forced the owner keys a landing marks whatever
+// series the write carries, forced the evaluation keys a landing marks whatever
 // the value (a property's sample, a series the batch carries at two values).
 type calcMarks struct {
 	keys    map[string]map[string]bool // component id -> lane:name
@@ -167,7 +167,7 @@ func movedSQL(first int, days string) string {
 }
 
 // seriesArgs is movedSQL's series arguments for a write's marks: each series
-// it carries, and a row to force for each owner key a sample of marks whatever
+// it carries, and a row to force for each evaluation key a sample of marks whatever
 // its value (a property's, a series carried at two values, a system's own).
 func (m *calcMarks) seriesArgs() []any {
 	var comps, lanes, keys, insts, srcs []string
@@ -323,7 +323,7 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	args := append([]any{ruleIDs, compIDs, laneKeys, always}, marks.seriesArgs()...)
 	args = append(args, CalcStaleAfter, calcMarkRecheck)
 	if _, err := tx.Exec(ctx, `with `+movedSQL(5, days)+`
-		insert into component_calc_rule_pending (rule_id, component_id, owner_key)
+		insert into component_calc_rule_pending (rule_id, component_id, eval_key)
 		select m.r, m.c`+keyVal+` from (
 			select distinct x.r, x.c from unnest($1::uuid[], $2::uuid[], $3::text[], $4::bool[]) as x(r, c, lk, always)
 			where x.always or exists (select 1 from moved d where d.component_id = x.c and d.lane || ':' || d.key = x.lk and d.moved)
@@ -357,7 +357,7 @@ const calcRetryBackoff = 30 * time.Second
 
 // CalcDrain is one drain pass: the marks it served, the marks it deferred
 // after a failure, and the depth after it of the queue it serves (the marks
-// of the owner keys its replica holds).
+// of the evaluation keys its replica holds).
 type CalcDrain struct {
 	Served   int
 	Deferred int
@@ -367,7 +367,7 @@ type CalcDrain struct {
 }
 
 // DrainCalcPending serves up to limit due marks, oldest first, each in its
-// own transaction. It serves only the marks of owner keys this replica
+// own transaction. It serves only the marks of evaluation keys this replica
 // holds (#3311), so no replica claims another's; a mark is taken FOR UPDATE
 // SKIP LOCKED, so this replica's workers draining at once never serve one
 // mark twice, and deleted in the
@@ -383,17 +383,17 @@ func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
 }
 
 // drainCalcWith is a drain pass with its serving given: up to limit due
-// marks of the owner keys owned, reporting how many it served and deferred.
+// marks of the evaluation keys held, reporting how many it served and deferred.
 // DrainCalcPending serves one mark a transaction, in order; an evaluation
 // strategy (#3340) serves its own way.
 func (p *PG) drainCalcWith(ctx context.Context, limit int, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
-	return p.drainCalcOwned(ctx, limit, p.heldNow, serve)
+	return p.drainCalcHeld(ctx, limit, p.heldNow, serve)
 }
 
-// drainCalcOwned is drainCalcWith with the pass's owned keys given: an
-// owner-map candidate's filter in Go (#3340). The depth it reports with a Go
+// drainCalcHeld is drainCalcWith with the pass's held keys given: an
+// eval-key-map candidate's filter in Go (#3340). The depth it reports with a Go
 // filter is the whole queue's, which only SQL could split by owner.
-func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
+func (p *PG) drainCalcHeld(ctx context.Context, limit int, held func() heldKeys, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
 	// The folds' marks move first, so the pass keeps the hour that just
 	// closed (#3103). A drain that times out on a long insert is not the
 	// pass's failure: the hour stays unkept, read whole, until a later tick
@@ -407,13 +407,13 @@ func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys
 	}
 	ctx, stats := withFoldStats(ctx)
 	defer func() { d.Folds = stats.cost() }()
-	// The owner keys this replica holds, read once for the pass (#3311): the
+	// The evaluation keys this replica holds, read once for the pass (#3311): the
 	// pass marks, claims and computes only theirs.
-	owned := held()
-	if err := p.markCalcWindowsDue(ctx, owned, limit); err != nil {
+	holding := held()
+	if err := p.markCalcWindowsDue(ctx, holding, limit); err != nil {
 		return d, err
 	}
-	if d.Served, d.Deferred, err = serve(ctx, owned, limit); err != nil {
+	if d.Served, d.Deferred, err = serve(ctx, holding, limit); err != nil {
 		return d, err
 	}
 	// The outputs the pass wrote are judged by the event rules like any
@@ -424,8 +424,8 @@ func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys
 	}
 	// The depth of the marks this replica may serve: those of the keys it
 	// holds (#3311), the whole queue while it holds every key.
-	depthC, depthArgs := owned.where(pendingKeySQL(componentCalc, componentCalc.pending), 1)
-	depthS, _ := owned.where(pendingKeySQL(systemCalc, systemCalc.pending), 1)
+	depthC, depthArgs := holding.where(pendingKeySQL(componentCalc, componentCalc.pending), 1)
+	depthS, _ := holding.where(pendingKeySQL(systemCalc, systemCalc.pending), 1)
 	if depthC != "" {
 		depthC, depthS = " where true"+depthC, " where true"+depthS
 	}
@@ -435,13 +435,13 @@ func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys
 	return d, nil
 }
 
-// serveMarksSerially serves up to limit due marks of owned, one transaction
+// serveMarksSerially serves up to limit due marks of holding, one transaction
 // each, oldest first (serveCalcMark), passing over the marks of a rule a
 // rule write holds.
-func (p *PG) serveMarksSerially(ctx context.Context, owned heldKeys, limit int) (served, deferred int, err error) {
+func (p *PG) serveMarksSerially(ctx context.Context, holding heldKeys, limit int) (served, deferred int, err error) {
 	held := []string{}
 	for served+deferred < limit {
-		res, err := p.serveCalcMark(ctx, owned, held)
+		res, err := p.serveCalcMark(ctx, holding, held)
 		if err != nil {
 			return served, deferred, err
 		}
@@ -473,9 +473,9 @@ func (p *PG) serveMarksSerially(ctx context.Context, owned heldKeys, limit int) 
 // the write's reset waits on the mark. A due time stays set until the
 // recompute replaces it, so a mark passed over or lost to a crash is made
 // again on the next tick.
-func (p *PG) markCalcWindowsDue(ctx context.Context, owned heldKeys, limit int) error {
+func (p *PG) markCalcWindowsDue(ctx context.Context, holding heldKeys, limit int) error {
 	for _, t := range calcTiers {
-		if err := p.markTierWindowsDue(ctx, t, owned, limit); err != nil {
+		if err := p.markTierWindowsDue(ctx, t, holding, limit); err != nil {
 			return err
 		}
 	}
@@ -483,8 +483,8 @@ func (p *PG) markCalcWindowsDue(ctx context.Context, owned heldKeys, limit int) 
 }
 
 // markTierWindowsDue is markCalcWindowsDue over one tier.
-func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys, limit int) error {
-	mine, args := owned.where(calcOwnerKeySQL(t, t.state), 2)
+func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, holding heldKeys, limit int) error {
+	mine, args := holding.where(calcEvalKeySQL(t, t.state), 2)
 	rows, err := p.pool.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.state+`
 		where window_due_at <= now() and computed_at < window_due_at and (component_id is not null or system_id is not null)`+mine+`
 		order by window_due_at, rule_id limit $1`, append([]any{limit}, args...)...)
@@ -502,7 +502,7 @@ func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys,
 			rows.Close()
 			return fmt.Errorf("storage: find due calc windows: %w", err)
 		}
-		if owned.kept(t.kind, x.owner.id) {
+		if holding.kept(t.kind, x.owner.id) {
 			found = append(found, x)
 		}
 	}
@@ -538,10 +538,10 @@ type markResult struct {
 // serveCalcMark serves the oldest due mark it can lock whose rule is not in
 // held, from the tier whose oldest due mark is older (the other when that
 // tier has none it can take).
-func (p *PG) serveCalcMark(ctx context.Context, owned heldKeys, held []string) (markResult, error) {
+func (p *PG) serveCalcMark(ctx context.Context, holding heldKeys, held []string) (markResult, error) {
 	var heads [2]*time.Time
-	mineC, args := owned.where(pendingKeySQL(componentCalc, componentCalc.pending), 2)
-	mineS, _ := owned.where(pendingKeySQL(systemCalc, systemCalc.pending), 2)
+	mineC, args := holding.where(pendingKeySQL(componentCalc, componentCalc.pending), 2)
+	mineS, _ := holding.where(pendingKeySQL(systemCalc, systemCalc.pending), 2)
 	if err := p.pool.QueryRow(ctx, `select (select min(marked_at) from component_calc_rule_pending where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mineC+`),
 		(select min(marked_at) from system_calc_rule_pending where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mineS+`)`, append([]any{held}, args...)...).
 		Scan(&heads[0], &heads[1]); err != nil {
@@ -552,7 +552,7 @@ func (p *PG) serveCalcMark(ctx context.Context, owned heldKeys, held []string) (
 		order = []calcTier{systemCalc, componentCalc}
 	}
 	for _, t := range order {
-		res, err := p.serveTierMark(ctx, t, owned, held)
+		res, err := p.serveTierMark(ctx, t, holding, held)
 		if err != nil || res.outcome != markNone {
 			return res, err
 		}
@@ -561,7 +561,7 @@ func (p *PG) serveCalcMark(ctx context.Context, owned heldKeys, held []string) (
 }
 
 // serveTierMark is serveCalcMark over one tier.
-func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held []string) (markResult, error) {
+func (p *PG) serveTierMark(ctx context.Context, t calcTier, holding heldKeys, held []string) (markResult, error) {
 	kind := EvalComponentCalc
 	if t.kind == systemCalc.kind {
 		kind = EvalSystemCalc
@@ -580,10 +580,10 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 	defer func() { _ = tx.Rollback(ctx) }()
 	var ruleID string
 	owner := calcOwner{kind: t.kind}
-	// Only a mark of an owner key this replica holds (#3311): another
+	// Only a mark of an evaluation key this replica holds (#3311): another
 	// replica's marks are never locked here, so the SKIP LOCKED below is
 	// contention among this replica's own workers alone.
-	sql, args := markClaimSQL(t, owned, held)
+	sql, args := markClaimSQL(t, holding, held)
 	err = tx.QueryRow(ctx, sql, args...).Scan(&ruleID, &owner.id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return markResult{outcome: markNone}, nil
@@ -594,13 +594,13 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 	// A mark whose carried key a move left behind is re-keyed and released
 	// (dropStaleKeyed), then the claim is made again: the mark is no longer
 	// this replica's, so it does not come back.
-	if kept, _, err := dropStaleKeyed(ctx, tx, t, owned, []calcClaim{{rule: ruleID, owner: owner.id}}); err != nil {
+	if kept, _, err := dropStaleKeyed(ctx, tx, t, holding, []calcClaim{{rule: ruleID, owner: owner.id}}); err != nil {
 		return markResult{}, err
 	} else if len(kept) == 0 {
 		if err := tx.Commit(ctx); err != nil {
 			return markResult{}, fmt.Errorf("storage: commit a re-keyed calc mark: %w", err)
 		}
-		return p.serveTierMark(ctx, t, owned, held)
+		return p.serveTierMark(ctx, t, holding, held)
 	}
 	// The rule's row FOR SHARE, SKIP LOCKED: a rule write holding it FOR
 	// UPDATE (and about to reset this rule's marks) is not waited on while
@@ -634,22 +634,22 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 }
 
 // markClaimSQL is the claim of one due mark of a tier's pending table, the
-// oldest whose rule is not in held and whose owner key this replica holds,
+// oldest whose rule is not in held and whose evaluation key this replica holds,
 // locked SKIP LOCKED, with its arguments. On the component tier the key is
 // the mark's own indexed column (#3322): a peer's marks at the head of the
 // queue are not visited.
-func markClaimSQL(t calcTier, owned heldKeys, held []string) (string, []any) {
-	mine, args := owned.where(pendingKeySQL(t, t.pending), 2)
+func markClaimSQL(t calcTier, holding heldKeys, held []string) (string, []any) {
+	mine, args := holding.where(pendingKeySQL(t, t.pending), 2)
 	return `select rule_id::text, coalesce(component_id, system_id)::text from ` + t.pending + `
 		where marked_at <= now() and not (rule_id = any($1::uuid[]))` + mine + `
 		order by marked_at, rule_id for update skip locked limit 1`, append([]any{held}, args...)
 }
 
-// calcOwnerKeySQL is the owner key (ownerKeySQL) of a row of a calc tier's
+// calcEvalKeySQL is the evaluation key (evalKeySQL) of a row of a calc tier's
 // table with the owner arc (its pending marks or its state), named by table.
 // The tier says what the owner is: its tables carry no owner kind (#3329).
-func calcOwnerKeySQL(t calcTier, table string) string {
-	return ownerKeySQL("'"+t.kind+"'", table+".component_id", table+".system_id", "null::uuid")
+func calcEvalKeySQL(t calcTier, table string) string {
+	return evalKeySQL("'"+t.kind+"'", table+".component_id", table+".system_id", "null::uuid")
 }
 
 // calcOwner is the owner a mark, a computation or a state row is about: a

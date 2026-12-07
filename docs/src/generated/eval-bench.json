@@ -1601,7 +1601,7 @@
           "not_measured": [
             {
               "what": "Two replicas",
-              "why": "every candidate runs on one node holding every owner key; the run across two replicas holding disjoint keys lands with the candidates that need it"
+              "why": "every candidate runs on one node holding every evaluation key; the run across two replicas holding disjoint keys lands with the candidates that need it"
             },
             {
               "what": "WAL per phase",
@@ -1661,7 +1661,7 @@
             "drop_wakes_percent": 0,
             "connection": "dsn with standby",
             "candidates": [
-              "owner-map",
+              "eval-key-map",
               "wake-carried",
               "due-marks",
               "watermark"
@@ -1737,7 +1737,7 @@
           },
           "candidates": [
             {
-              "name": "owner-map",
+              "name": "eval-key-map",
               "replicas": 1,
               "wall_seconds": 599.09,
               "drain_seconds": 16.27,
@@ -2008,7 +2008,7 @@
                 }
               },
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1803192,
                   "bytes_per_entry": 195.3409164770881,
@@ -2309,7 +2309,7 @@
                 }
               },
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1789752,
                   "bytes_per_entry": 193.8849528761781,
@@ -2324,7 +2324,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
               },
               "matches_first": true,
               "digest_check": {
@@ -2615,7 +2615,7 @@
                 }
               },
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1769000,
                   "bytes_per_entry": 191.63687574477305,
@@ -2630,7 +2630,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "due marks commit with the samples: a restarted owner drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
+                "crash_recovery": "due marks commit with the samples: a restarted holder drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
               },
               "matches_first": true,
               "digest_check": {
@@ -2925,7 +2925,7 @@
                 }
               },
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1768976,
                   "bytes_per_entry": 191.63427580977142,
@@ -2940,7 +2940,7 @@
                   "keys_behind": 0
                 },
                 "durable_writes_per_landing": 0,
-                "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
+                "crash_recovery": "the watermark is memory only: a restarted holder starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
               },
               "matches_first": true,
               "digest_check": {
@@ -2970,15 +2970,15 @@
           "not_measured": [
             {
               "what": "Placement",
-              "why": "two replicas (-replicas 2) split the owner keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
             },
             {
-              "what": "Owner keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and eval-key-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
-              "what": "The owner map on one replica",
-              "why": "a replica holding every key filters nothing, so owner-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no owner key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so eval-key-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
             },
             {
               "what": "The wake-up's transport",
@@ -3410,7 +3410,7 @@
                 }
               },
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1803272,
                   "bytes_per_entry": 195.34958292709348,
@@ -3425,7 +3425,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
               },
               "digest_check": {
                 "result": "baseline"
@@ -3454,15 +3454,15 @@
           "not_measured": [
             {
               "what": "Placement",
-              "why": "two replicas (-replicas 2) split the owner keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
             },
             {
-              "what": "Owner keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and eval-key-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
-              "what": "The owner map on one replica",
-              "why": "a replica holding every key filters nothing, so owner-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no owner key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so eval-key-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
             },
             {
               "what": "The wake-up's transport",
@@ -5582,7 +5582,7 @@
                 }
               ],
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1787032,
                   "bytes_per_entry": 193.59029357599394,
@@ -5597,7 +5597,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
               },
               "matches_first": true,
               "digest_check": {
@@ -6260,7 +6260,7 @@
                 }
               ],
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1805872,
                   "bytes_per_entry": 195.63124255226953,
@@ -6275,7 +6275,7 @@
                   "keys_behind": 0
                 },
                 "durable_writes_per_landing": 0,
-                "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
+                "crash_recovery": "the watermark is memory only: a restarted holder starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
               },
               "matches_first": true,
               "digest_check": {
@@ -6306,15 +6306,15 @@
           "not_measured": [
             {
               "what": "Placement",
-              "why": "two replicas (-replicas 2) split the owner keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
             },
             {
-              "what": "Owner keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and eval-key-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
-              "what": "The owner map on one replica",
-              "why": "a replica holding every key filters nothing, so owner-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no owner key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so eval-key-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
             },
             {
               "what": "The wake-up's transport",
@@ -6406,7 +6406,7 @@
               "set-batch",
               "set-batch-skip",
               "set-batch-async",
-              "owner-map",
+              "eval-key-map",
               "wake-carried",
               "due-marks",
               "watermark"
@@ -7928,7 +7928,7 @@
               }
             },
             {
-              "name": "owner-map",
+              "name": "eval-key-map",
               "replicas": 1,
               "wall_seconds": 124.15,
               "drain_seconds": 1.27,
@@ -8196,7 +8196,7 @@
                 }
               },
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1754128,
                   "bytes_per_entry": 190.02578268876613,
@@ -8496,7 +8496,7 @@
                 }
               },
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1777712,
                   "bytes_per_entry": 192.5806521503629,
@@ -8511,7 +8511,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
               },
               "matches_first": false,
               "digest_check": {
@@ -8803,7 +8803,7 @@
                 }
               },
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1791120,
                   "bytes_per_entry": 194.0331491712707,
@@ -8818,7 +8818,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "due marks commit with the samples: a restarted owner drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
+                "crash_recovery": "due marks commit with the samples: a restarted holder drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
               },
               "matches_first": false,
               "digest_check": {
@@ -9110,7 +9110,7 @@
                 }
               },
               "own": {
-                "owner_map": {
+                "eval_key_map": {
                   "entries": 9231,
                   "heap_bytes": 1774232,
                   "bytes_per_entry": 192.20366157512728,
@@ -9125,7 +9125,7 @@
                   "keys_behind": 0
                 },
                 "durable_writes_per_landing": 0,
-                "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
+                "crash_recovery": "the watermark is memory only: a restarted holder starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
               },
               "matches_first": false,
               "digest_check": {
@@ -9160,15 +9160,15 @@
             },
             {
               "what": "Placement",
-              "why": "two replicas (-replicas 2) split the owner keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
             },
             {
-              "what": "Owner keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and eval-key-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
-              "what": "The owner map on one replica",
-              "why": "a replica holding every key filters nothing, so owner-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no owner key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so eval-key-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
             },
             {
               "what": "The wake-up's transport",
@@ -9210,7 +9210,7 @@
   "notes": [
     {
       "what": "A calc outcome's p50 is one tick or none",
-      "why": "ingest lands each second's samples on the second, and every calc tick fires on the same second, so a landing's calc marks are served by the tick that fires with it only when that tick claims them after the landing commits, and otherwise by the next one: a calc outcome takes tens of milliseconds or about a second, and little between. Where the two are near even, the p50 falls between them and moves far on a small change in how long a tick works before it claims. That is why wake-carried's calc p50 was about 600 ms with no wake-up lost and about 80 ms with one in ten lost: its tick claims sooner than any other candidate's when it has no due mark to read from Postgres, before most landings commit (about 40 ms with the synchronous standby), and a lost wake-up gives it marks to read first. Local runs at 1,000 systems put about half of the calc outcomes past 500 ms for owner-map, due-marks and wake-carried alike, and delaying each landing by 20 ms put most of them there for all three. The p99, about a second for every set-based candidate, is the figure the tick sets"
+      "why": "ingest lands each second's samples on the second, and every calc tick fires on the same second, so a landing's calc marks are served by the tick that fires with it only when that tick claims them after the landing commits, and otherwise by the next one: a calc outcome takes tens of milliseconds or about a second, and little between. Where the two are near even, the p50 falls between them and moves far on a small change in how long a tick works before it claims. That is why wake-carried's calc p50 was about 600 ms with no wake-up lost and about 80 ms with one in ten lost: its tick claims sooner than any other candidate's when it has no due mark to read from Postgres, before most landings commit (about 40 ms with the synchronous standby), and a lost wake-up gives it marks to read first. Local runs at 1,000 systems put about half of the calc outcomes past 500 ms for eval-key-map, due-marks and wake-carried alike, and delaying each landing by 20 ms put most of them there for all three. The p99, about a second for every set-based candidate, is the figure the tick sets"
     },
     {
       "what": "Calc outcomes on two replicas",

@@ -41,7 +41,7 @@ func run() error {
 		drain      = flag.Duration("drain", time.Duration(d.DrainLimit)*time.Second, "most time to wait, on the run's clock, after the stream for awaited outcomes")
 		workers    = flag.Int("workers", d.Workers, "the per-mark-parallel candidate's workers")
 		evalBatch  = flag.Int("eval-batch", d.EvalBatch, "the set-based candidates' marks or owners a batch")
-		replicas   = flag.Int("replicas", 1, "evaluators holding disjoint owner keys by a static hash (2 needs the wall clock)")
+		replicas   = flag.Int("replicas", 1, "evaluators holding disjoint evaluation keys by a static hash (2 needs the wall clock)")
 		dropWakes  = flag.Float64("drop-wakes", 0, "percent of the wake candidate's wake-ups lost on purpose, to measure its fallback to the durable marks")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
@@ -72,8 +72,8 @@ func run() error {
 		fmt.Printf("%s: %.1f s wall, %d samples (%.0f/s), %.0f evaluations/s, ingest p50 %.2f ms p99 %.2f ms, digest %s\n",
 			c.Name, c.WallSeconds, c.Samples, c.SamplesPerS, c.EvalsPerS, c.Ingest.P50Ms, c.Ingest.P99Ms, c.Digest.SHA256[:12])
 		if o := c.Own; o != nil {
-			if m := o.OwnerMap; m != nil {
-				fmt.Printf("  owner map: %d entries, %.0f B each, built in %.1f ms; %d misses, %d invalidations\n",
+			if m := o.EvalKeyMap; m != nil {
+				fmt.Printf("  eval-key map: %d entries, %.0f B each, built in %.1f ms; %d misses, %d invalidations\n",
 					m.Entries, m.BytesPerEntry, m.BuildMs, m.Misses, m.Invalidations)
 			}
 			if w := o.Watermark; w != nil {

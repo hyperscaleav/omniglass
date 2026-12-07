@@ -1551,7 +1551,7 @@ type PG struct {
 	pipeline   *Pipeline
 	pipelineMu sync.Mutex
 
-	// waker carries a landing's wakes to the owner's evaluator, the in-process
+	// waker carries a landing's wakes to the holder's evaluator, the in-process
 	// one when nil (WithWaker). eventKick asks the server's tick for an event
 	// pass at once; eventsDriven says a caller asked for it, so a landing does
 	// not judge what it woke itself. dueRows counts the due mark rows landings
@@ -1606,11 +1606,11 @@ type PG struct {
 	// transaction that noted them commits (#2731).
 	changes *changeTracer
 	// The standard rule evaluator's process state (#3207): the systems this
-	// process marked due, the keys any rule reads, who owns a system's
-	// evaluation (nil: this process, soleOwner).
+	// process marked due, the keys any rule reads, who holds a system's
+	// evaluation (nil: this process, soleHolder).
 	standardDue  dueSet
 	standardKeys keySet
-	owner        EvaluationOwner
+	holder       EvaluationHolder
 	// evalWatch is the evaluators listening for the writes that move what
 	// they hold in memory (eval_moves.go, #3340).
 	evalWatch evalWatch

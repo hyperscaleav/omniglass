@@ -61,7 +61,7 @@ type Config struct {
 	// Workers is the parallel candidate's workers; EvalBatch the set-based
 	// candidates' marks or owners a batch. Zero takes storage's default.
 	Workers, EvalBatch int
-	// Replicas is how many evaluators run, holding disjoint owner keys by a
+	// Replicas is how many evaluators run, holding disjoint evaluation keys by a
 	// static hash (more than one needs the wall clock).
 	Replicas int
 	// DropWakes is the percent of wake-ups the wake candidate loses on
@@ -290,9 +290,9 @@ func holdDigest(base, c digestSide) DigestCheck {
 // notMeasured is what this run does not measure yet, and why.
 func notMeasured() []Omission {
 	return []Omission{
-		{"Placement", "two replicas (-replicas 2) split the owner keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"},
-		{"Owner keys at ingest", "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"},
-		{"The owner map on one replica", "a replica holding every key filters nothing, so owner-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no owner key and is not heard by the map; a component made since the build costs one read, counted as a miss"},
+		{"Placement", "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"},
+		{"Evaluation keys at ingest", "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and eval-key-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its evaluation key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"},
+		{"The eval-key map on one replica", "a replica holding every key filters nothing, so eval-key-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"},
 		{"The wake-up's transport", "the wake bus is in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"},
 		{"The owner skip's blind spots", "wake-carried passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"},
 		{"Crash recovery", "each durable work record's behavior after a crash is named in its candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"},

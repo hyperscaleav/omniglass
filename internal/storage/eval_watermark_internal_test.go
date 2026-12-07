@@ -15,11 +15,11 @@ func TestLanePositionHoldsAFailedKeyBehind(t *testing.T) {
 	if p.through(a) != 10 || p.floor() != 10 {
 		t.Fatalf("a fresh position: through %d, floor %d; want 10 and 10", p.through(a), p.floor())
 	}
-	p = p.advanced(20, map[OwnerKey]bool{a: true})
+	p = p.advanced(20, map[EvalKey]bool{a: true})
 	if p.through(a) != 10 || p.through(b) != 20 || p.floor() != 10 {
 		t.Fatalf("after a's failure: a through %d, b through %d, floor %d; want 10, 20, 10", p.through(a), p.through(b), p.floor())
 	}
-	p = p.advanced(30, map[OwnerKey]bool{a: true})
+	p = p.advanced(30, map[EvalKey]bool{a: true})
 	if p.through(a) != 10 {
 		t.Fatalf("a failed twice and moved to %d, want it held at 10", p.through(a))
 	}

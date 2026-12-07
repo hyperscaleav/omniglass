@@ -173,10 +173,10 @@ var evaluators = []struct {
 	{"set-batch", batched("set-batch", batchMode{})},
 	{"set-batch-skip", batched("set-batch-skip", batchMode{skip: true})},
 	{"set-batch-async", batched("set-batch-async", batchMode{async: true})},
-	{"owner-map", batched("owner-map", batchMode{skip: true, ownerMap: true})},
-	{"wake-carried", batched("wake-carried", batchMode{skip: true, ownerMap: true, durable: true, carry: true})},
-	{"due-marks", batched("due-marks", batchMode{skip: true, ownerMap: true, durable: true})},
-	{"watermark", batched("watermark", batchMode{skip: true, ownerMap: true, watermark: true})},
+	{"eval-key-map", batched("eval-key-map", batchMode{skip: true, evalKeyMap: true})},
+	{"wake-carried", batched("wake-carried", batchMode{skip: true, evalKeyMap: true, durable: true, carry: true})},
+	{"due-marks", batched("due-marks", batchMode{skip: true, evalKeyMap: true, durable: true})},
+	{"watermark", batched("watermark", batchMode{skip: true, evalKeyMap: true, watermark: true})},
 	{"production", func(p *PG, o EvaluatorOptions) Evaluator {
 		// The bench drives the pipeline as the server does: a landing wakes
 		// the evaluator and the tick judges.
@@ -221,7 +221,7 @@ const baselineCalcBatch = 500
 
 // baselineEvaluator is candidate 1, today's evaluators unchanged: a
 // component event rule judges each sample in the batch's transaction (per
-// mark, serially), the calc tick drains the owned pending marks one
+// mark, serially), the calc tick drains the held pending marks one
 // transaction each (DrainCalcPending), and the sweep acts on the due event
 // rule streaks and evaluates the systems whose standard rules are due
 // (sweepEventRulesAndSystems).

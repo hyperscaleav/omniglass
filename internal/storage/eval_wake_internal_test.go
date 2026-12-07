@@ -8,17 +8,17 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// The owner-map claim keeps the first n claims the filter keeps, in queue
+// The eval-key-map claim keeps the first n claims the filter keeps, in queue
 // order.
 func TestPickOwnedKeepsOrderAndStopsAtN(t *testing.T) {
 	t.Parallel()
 	claims := []calcClaim{{"r", "a"}, {"r", "b"}, {"r", "c"}, {"r", "d"}, {"r", "e"}}
 	mine := func(c calcClaim) bool { return c.owner != "b" && c.owner != "d" }
-	got := pickOwned(claims, mine, 2)
+	got := pickHeld(claims, mine, 2)
 	if len(got) != 2 || got[0].owner != "a" || got[1].owner != "c" {
 		t.Fatalf("picked %v, want a then c", got)
 	}
-	if got := pickOwned(claims, func(calcClaim) bool { return false }, 3); len(got) != 0 {
+	if got := pickHeld(claims, func(calcClaim) bool { return false }, 3); len(got) != 0 {
 		t.Fatalf("picked %v from a window holding none of ours", got)
 	}
 }
@@ -43,26 +43,26 @@ func TestHeldKeysFilterInGoOrInSQL(t *testing.T) {
 	}
 }
 
-// An owner key read from a row keeps the package's kinds and none of the
+// An evaluation key read from a row keeps the package's kinds and none of the
 // row's text.
 func TestInternKeyReadsEveryKind(t *testing.T) {
 	t.Parallel()
-	for in, want := range map[string]OwnerKey{"system:s1": SystemKey("s1"), "location:l1": LocationKey("l1"), "fleet": FleetKey()} {
+	for in, want := range map[string]EvalKey{"system:s1": SystemKey("s1"), "location:l1": LocationKey("l1"), "fleet": FleetKey()} {
 		got, err := internKey(in)
 		if err != nil || got != want {
 			t.Fatalf("internKey(%q) = %v, %v; want %v", in, got, err, want)
 		}
 	}
 	if _, err := internKey("component:x"); err == nil {
-		t.Fatal("a component read as an owner key")
+		t.Fatal("a component read as an evaluation key")
 	}
 }
 
-// A move drops the owner map's entries for the components it reached, and
+// A move drops the eval-key map's entries for the components it reached, and
 // only those.
-func TestOwnerMapForgetsWhatAMoveReached(t *testing.T) {
+func TestEvalKeyMapForgetsWhatAMoveReached(t *testing.T) {
 	t.Parallel()
-	m := newOwnerMap()
+	m := newEvalKeyMap()
 	m.keys["c1"], m.keys["c2"] = SystemKey("s1"), LocationKey("l1")
 	m.moved(evalMove{comps: []string{"c1", "c9"}})
 	if _, ok := m.cached("c1"); ok {
@@ -73,7 +73,7 @@ func TestOwnerMapForgetsWhatAMoveReached(t *testing.T) {
 	}
 	m.moved(evalMove{variables: true})
 	if _, ok := m.cached("c2"); !ok {
-		t.Fatal("a variable write moved an owner key")
+		t.Fatal("a variable write moved an evaluation key")
 	}
 	if r := m.report(); r.Invalidations != 1 {
 		t.Fatalf("%d invalidations, want 1", r.Invalidations)
@@ -128,11 +128,11 @@ func TestLandedSeriesAreTheRuleKeysNewest(t *testing.T) {
 
 // The bus loses about its share of wakes, the same ones for one seed, and
 // hands every other to the replica holding the component's key.
-func TestWakeBusDropsItsShareAndFindsTheOwner(t *testing.T) {
+func TestWakeBusDropsItsShareAndFindsTheHolder(t *testing.T) {
 	t.Parallel()
 	run := func() (dropped int64, wrong int, got [2]int64) {
 		var comps []string
-		var keys []OwnerKey
+		var keys []EvalKey
 		for i := range 200 {
 			c := string(rune('a'+i%26)) + string(rune('a'+i/26))
 			comps, keys = append(comps, c), append(keys, SystemKey("s"+c))
@@ -140,12 +140,12 @@ func TestWakeBusDropsItsShareAndFindsTheOwner(t *testing.T) {
 		bus := NewWakeBus(30, 7)
 		var reps [2]*batchEvaluator
 		for i := range reps {
-			p := &PG{owner: HashOwner(i, 2, keys)}
+			p := &PG{holder: HashEvalKey(i, 2, keys)}
 			reps[i] = newBatchEvaluator(p, "wake-carried", EvaluatorOptions{Wakes: bus}.withDefaults(),
-				batchMode{skip: true, ownerMap: true, durable: true, carry: true})
+				batchMode{skip: true, evalKeyMap: true, durable: true, carry: true})
 		}
 		for i, c := range comps {
-			reps[0].owners.keys[c] = keys[i]
+			reps[0].keyMap.keys[c] = keys[i]
 		}
 		var wakes []wake
 		for _, c := range comps {
@@ -157,7 +157,7 @@ func TestWakeBusDropsItsShareAndFindsTheOwner(t *testing.T) {
 		for i, r := range reps {
 			got[i] = r.carried.Load()
 			for m := range r.inbox {
-				if _, ok := r.p.evaluationOwner().Owns(reps[0].owners.keys[m.component]); !ok {
+				if _, ok := r.p.evaluationHolder().Holds(reps[0].keyMap.keys[m.component]); !ok {
 					wrong++
 				}
 			}
@@ -169,7 +169,7 @@ func TestWakeBusDropsItsShareAndFindsTheOwner(t *testing.T) {
 		t.Fatalf("dropped %d of 1000 at 30%%", d1)
 	}
 	if wrong != 0 || got[0] == 0 || got[1] == 0 || got[0]+got[1]+d1 != 1000 {
-		t.Fatalf("carried %v, dropped %d, %d at a replica not holding the key; want every wake carried to its owner or dropped", got, d1, wrong)
+		t.Fatalf("carried %v, dropped %d, %d at a replica not holding the key; want every wake carried to its holder or dropped", got, d1, wrong)
 	}
 	if d2, _, _ := run(); d2 != d1 {
 		t.Fatalf("one seed dropped %d then %d", d1, d2)

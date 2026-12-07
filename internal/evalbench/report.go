@@ -124,7 +124,7 @@ type Candidate struct {
 	// PerReplica are each replica's own figures on a run of more than one;
 	// the candidate's figures are the replicas' combined.
 	PerReplica []ReplicaFigures `json:"per_replica,omitempty"`
-	// Own is the candidate's own figures beyond its costs (the owner map,
+	// Own is the candidate's own figures beyond its costs (the eval-key map,
 	// the wake-ups, the watermark), its replicas' combined; nil when it has
 	// none.
 	Own *OwnFigures `json:"own,omitempty"`
@@ -202,7 +202,7 @@ func WriteJSON(path string, r Report) error {
 }
 
 // ReplicaFigures are one replica's costs and phases on a run of more than
-// one, with how many owner keys it held.
+// one, with how many evaluation keys it held.
 type ReplicaFigures struct {
 	Replica  int         `json:"replica"`
 	HeldKeys int         `json:"held_keys"`
@@ -211,15 +211,15 @@ type ReplicaFigures struct {
 }
 
 // OwnFigures are a candidate's own figures (storage.EvaluatorStats), its
-// replicas' combined: the owner map's are the first replica's (every replica
+// replicas' combined: the eval-key map's are the first replica's (every replica
 // builds the whole map), the wake counts are summed. DurableWritesPerLanding
 // is the due mark rows the landings wrote, per landing: the durable writes a
 // candidate adds to the hot path.
 type OwnFigures struct {
-	OwnerMap                *storage.OwnerMapStats  `json:"owner_map,omitempty"`
-	Wakes                   *storage.WakeStats      `json:"wakes,omitempty"`
-	Watermark               *storage.WatermarkStats `json:"watermark,omitempty"`
-	DurableWritesPerLanding float64                 `json:"durable_writes_per_landing"`
+	EvalKeyMap              *storage.EvalKeyMapStats `json:"eval_key_map,omitempty"`
+	Wakes                   *storage.WakeStats       `json:"wakes,omitempty"`
+	Watermark               *storage.WatermarkStats  `json:"watermark,omitempty"`
+	DurableWritesPerLanding float64                  `json:"durable_writes_per_landing"`
 	// Recovery is what the candidate's durable work record for component
 	// event rules does after a crash, when it has one of its own.
 	Recovery string `json:"crash_recovery,omitempty"`

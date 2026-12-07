@@ -8,7 +8,7 @@ import (
 )
 
 // The writes that move what an evaluator holds in memory (#3340): an
-// evaluation candidate that keeps a component's owner key (the owner map) or
+// evaluation candidate that keeps a component's evaluation key (the eval-key map) or
 // what an owner was last evaluated at (the owner skip) in memory listens for
 // them here. ownersMoved reports the components and systems a move reached
 // (a new location, parent or primary system), variableWritten that a variable

@@ -16,20 +16,20 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// Candidate 7 (#3340, #3249): wake-carried, on the owner map (candidate 6),
+// Candidate 7 (#3340, #3249): wake-carried, on the eval-key map (candidate 6),
 // #3249's carried wakes and owner skip as one candidate.
 //
 //   - A landing writes, in its own transaction, a durable due mark per series
 //     a component event rule reads (component_event_due, keyed by series,
 //     holding the newest sample time landed), and once it commits hands the
-//     owner's evaluator the samples themselves (the wake-up): in process, to
-//     whichever replica's evaluator holds the component's owner key (the
-//     landing replica's owner map resolves it), as a core NATS publish would
+//     holder's evaluator the samples themselves (the wake-up): in process, to
+//     whichever replica's evaluator holds the component's evaluation key (the
+//     landing replica's eval-key map resolves it), as a core NATS publish would
 //     across replicas.
-//   - The owner's tick judges the carried samples with no read of the
+//   - The holder's tick judges the carried samples with no read of the
 //     samples, and spends their marks in the judgment's transaction. A wake
 //     that was lost (WakeBus drops a share on purpose) leaves its mark: the
-//     owner's tick finds marks older than a tick, reads their series' newest
+//     holder's tick finds marks older than a tick, reads their series' newest
 //     samples from Postgres (the fallback), judges them and spends them.
 //   - The owner skip only makes sense on carried inputs (its point is to
 //     pass over an owner with no database read, and only a wake has the
@@ -49,7 +49,7 @@ import (
 
 // WakeStats are a wake candidate's counts: wakes the landings sent and the
 // owners received (Carried), wakes lost on purpose or unroutable (Dropped),
-// marked series the owner's tick read from Postgres because no wake came
+// marked series the holder's tick read from Postgres because no wake came
 // (Fallbacks), and the due mark rows the landings wrote (DueMarkRows, the
 // durable writes on the hot path).
 type WakeStats struct {
@@ -59,7 +59,7 @@ type WakeStats struct {
 	DueMarkRows int64 `json:"due_mark_rows"`
 }
 
-// WakeBus carries wakes from a landing replica to the owner's evaluator, in
+// WakeBus carries wakes from a landing replica to the holder's evaluator, in
 // process: the bench's stand-in for a core NATS publish. It drops dropPct
 // percent of the wakes it is handed, on a seeded draw.
 type WakeBus struct {
@@ -87,12 +87,12 @@ func (b *WakeBus) drops() bool {
 	return b.dropPct > 0 && b.rng.Float64()*100 < b.dropPct
 }
 
-// owner is the receiver holding key, nil for none.
-func (b *WakeBus) owner(k OwnerKey) *batchEvaluator {
+// holder is the receiver holding key, nil for none.
+func (b *WakeBus) holder(k EvalKey) *batchEvaluator {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, r := range b.receivers {
-		if _, ok := r.p.evaluationOwner().Owns(k); ok {
+		if _, ok := r.p.evaluationHolder().Holds(k); ok {
 			return r
 		}
 	}
@@ -105,15 +105,15 @@ type wake struct {
 	s    newestSample
 }
 
-// send hands each wake to its owner's evaluator, or loses it.
+// send hands each wake to its holder's evaluator, or loses it.
 func (b *WakeBus) send(ctx context.Context, from *batchEvaluator, wakes []wake) {
 	for _, w := range wakes {
 		if b.drops() {
 			from.dropped.Add(1)
 			continue
 		}
-		k, err := from.owners.key(ctx, from.p.pool, w.mark.component)
-		r := b.owner(k)
+		k, err := from.keyMap.key(ctx, from.p.pool, w.mark.component)
+		r := b.holder(k)
 		if err != nil || r == nil {
 			from.dropped.Add(1)
 			continue
@@ -212,14 +212,14 @@ func markColumns(marks []seriesMark, ts func(seriesMark) time.Time) (comps, lane
 
 // dueMarkInsertSQL upserts due marks ($1 components, $2 lanes, $3 keys, $4
 // instances, $5 sources, $6 the newest sample time landed), keeping the newest
-// time and the owner key the component resolves to now. A component deleted
+// time and the evaluation key the component resolves to now. A component deleted
 // since the landing resolved it has no mark.
-var dueMarkInsertSQL = `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, owner_key)
-		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + ownerKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
+var dueMarkInsertSQL = `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
+		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
 		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
 		where exists (select 1 from component x where x.id = k.c)
 		on conflict (component_id, lane, key, instance, source) do update
-			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, owner_key = excluded.owner_key`
+			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, eval_key = excluded.eval_key`
 
 // writeDueMarks upserts a due mark per landed series in the landing's
 // transaction, keeping the newest sample time, and returns the rows written.
@@ -321,10 +321,10 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 	// A wake for a component whose key this replica does not hold (it moved,
 	// or was never this replica's) is dropped, its mark left for the replica
 	// that holds it: nothing is judged or spent for a key not held.
-	owned := e.ownedKeys(ctx)
+	holding := e.heldForPass(ctx)
 	marks := make([]seriesMark, 0, len(inbox))
 	for m := range inbox {
-		if !owned.kept(rules.OwnerComponent, m.component) {
+		if !holding.kept(rules.OwnerComponent, m.component) {
 			e.dropped.Add(1)
 			delete(inbox, m)
 			continue
@@ -424,18 +424,18 @@ func (e *batchEvaluator) judgeEvents(ctx context.Context) error {
 // after an outage drains over passes, oldest first.
 const backstopBatch = 2000
 
-// judgeFallback judges the due marks this replica owns that no wake judged:
+// judgeFallback judges the due marks this replica holds that no wake judged:
 // older than a tick on the wake candidate, every one on the due-marks
 // candidate, their samples read from Postgres. The marks of the keys this
-// replica holds are an index search on the mark's owner key; a mark whose key
+// replica holds are an index search on the mark's evaluation key; a mark whose key
 // a move left behind is re-keyed to the owner that now holds it, and left.
 func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
 	age := time.Duration(0)
 	if e.mode.carry {
 		age = fallbackAge
 	}
-	owned := e.ownedKeys(ctx)
-	mine, args := owned.inSQL().where("d.owner_key", 2)
+	holding := e.heldForPass(ctx)
+	mine, args := holding.inSQL().where("d.eval_key", 2)
 	// The read is the drain's, on the component event rules' account, as the
 	// watermark's scan is.
 	rctx, done := beginEval(ctx, EvalComponentEvent)
@@ -468,7 +468,7 @@ func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
 	var mine2 []seriesMark
 	var moved []string
 	for _, m := range marks {
-		if owned.kept(rules.OwnerComponent, m.component) {
+		if holding.kept(rules.OwnerComponent, m.component) {
 			mine2 = append(mine2, m)
 		} else {
 			moved = append(moved, m.component)
@@ -487,7 +487,7 @@ func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
 	return e.judgeAll(ctx, mine2, judgeOpts{spend: spend, prints: e.mode.carry})
 }
 
-// rekeyDueMarks sets the owner key of the due marks of comps to the one their
+// rekeyDueMarks sets the evaluation key of the due marks of comps to the one their
 // components resolve to now, in the marks' primary key order (#3322's pattern
 // for a calc mark): a move changes the key, and the move's transaction re-keys
 // the marks it knows of.
@@ -495,12 +495,12 @@ func rekeyDueMarks(ctx context.Context, q txQuerier, comps []string) error {
 	if len(comps) == 0 {
 		return nil
 	}
-	key := ownerKeySQL("'component'", "p.component_id", "null::uuid", "null::uuid")
-	if _, err := q.Exec(ctx, `update component_event_due m set owner_key = k.owner_key
-		from (select p.component_id, p.lane, p.key, p.instance, p.source, `+key+` as owner_key from component_event_due p
+	key := evalKeySQL("'component'", "p.component_id", "null::uuid", "null::uuid")
+	if _, err := q.Exec(ctx, `update component_event_due m set eval_key = k.eval_key
+		from (select p.component_id, p.lane, p.key, p.instance, p.source, `+key+` as eval_key from component_event_due p
 			where p.component_id = any($1::uuid[]) order by p.component_id, p.lane, p.key, p.instance, p.source for update of p) k
 		where m.component_id = k.component_id and m.lane = k.lane and m.key = k.key and m.instance = k.instance and m.source = k.source
-			and m.owner_key is distinct from k.owner_key`, comps); err != nil {
+			and m.eval_key is distinct from k.eval_key`, comps); err != nil {
 		return fmt.Errorf("storage: rekey due marks: %w", err)
 	}
 	return nil

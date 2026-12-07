@@ -12,7 +12,7 @@ import (
 // batch of due marks (SKIP LOCKED), serves them rule by rule in one
 // transaction (set-based reads, a fingerprint skip for an owner whose inputs
 // read as they did when last evaluated, one statement per table to write the
-// outcome), and commits synchronously. A component's owner key comes from an
+// outcome), and commits synchronously. A component's evaluation key comes from an
 // in-memory map, kept current from the writes that move it. So are the
 // component event rules (#3309, #3355): a landing writes their series' due
 // marks in its own transaction and judges nothing (event_due.go), and once it
@@ -74,13 +74,13 @@ func NewPipeline(p *PG, o PipelineOptions) *Pipeline {
 
 func newPipeline(p *PG, o PipelineOptions) *Pipeline {
 	eo := EvaluatorOptions{BatchSize: o.BatchSize, Now: o.Now}.withDefaults()
-	return &Pipeline{keepEvery: standardHousekeepingEvery, e: newBatchEvaluator(p, "production", eo, batchMode{skip: true, ownerMap: true, durable: true, carry: true, waker: true})}
+	return &Pipeline{keepEvery: standardHousekeepingEvery, e: newBatchEvaluator(p, "production", eo, batchMode{skip: true, evalKeyMap: true, durable: true, carry: true, waker: true})}
 }
 
-// Start builds the owner map. CalcTick does it on its first pass when it has
+// Start builds the eval-key map. CalcTick does it on its first pass when it has
 // not been, so a caller need not; the bench calls it before the run.
 func (pl *Pipeline) Start(ctx context.Context) error {
-	if pl.e.owners.isBuilt() {
+	if pl.e.keyMap.isBuilt() {
 		return nil
 	}
 	return pl.e.Start(ctx)
@@ -138,7 +138,7 @@ func (pl *Pipeline) SystemTick(ctx context.Context) error {
 func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
 	evErr := pl.EventTick(ctx)
 	e := pl.e
-	d, err := e.p.drainCalcOwned(ctx, baselineCalcBatch, func() heldKeys { return e.ownedKeys(ctx) }, e.serveBatches)
+	d, err := e.p.drainCalcHeld(ctx, baselineCalcBatch, func() heldKeys { return e.heldForPass(ctx) }, e.serveBatches)
 	sysErr := pl.SystemTick(ctx)
 	// A pass that completed cleanly stamps the partitions it holds, whether
 	// it evaluated anything or only skipped (#3363).
@@ -149,7 +149,7 @@ func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
 	return d, errors.Join(err, evErr, sysErr, stampErr)
 }
 
-// Stats is the owner map's size and upkeep.
+// Stats is the eval-key map's size and upkeep.
 func (pl *Pipeline) Stats() EvaluatorStats { return pl.e.Stats() }
 
 // CalcTick is the server's tick: one pass of the gateway's pipeline, built on

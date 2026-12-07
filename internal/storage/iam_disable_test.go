@@ -78,7 +78,7 @@ func TestDisableUser(t *testing.T) {
 	if err := gw.SetUserActive(ctx, root.ID, root.ID, false, all); !errors.Is(err, storage.ErrLastOwner) {
 		t.Fatalf("disable last owner: want ErrLastOwner, got %v", err)
 	}
-	// After a swap (alice becomes an active owner) the old owner can be disabled.
+	// After a swap (alice becomes an active owner) the old holder can be disabled.
 	if _, err := gw.CreateGrant(ctx, root.ID, alice.ID, storage.GrantSpec{Role: "owner", ScopeKind: "all"}, all); err != nil {
 		t.Fatalf("grant alice owner: %v", err)
 	}

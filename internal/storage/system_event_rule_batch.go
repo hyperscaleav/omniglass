@@ -59,10 +59,10 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		return fmt.Errorf("storage: lock %d systems' rules: %w", len(systems), err)
 	}
 	// Ownership again, under the locks (#3311): a system handed off since the
-	// tick read it is its new owner's, marked due for that owner, durably.
+	// tick read it is its new holder's, marked due for that holder, durably.
 	var mine, elsewhere []string
 	for _, id := range systems {
-		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); ok {
+		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
 			mine = append(mine, id)
 		} else {
 			elsewhere = append(elsewhere, id)

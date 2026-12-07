@@ -11,16 +11,16 @@ import (
 )
 
 // Candidate 9 (#3340, #3309): the durable work record of component event
-// rules as a watermark rather than due marks, on the owner map (candidate
+// rules as a watermark rather than due marks, on the eval-key map (candidate
 // 6). A landing writes nothing but its samples. The evaluator keeps, per lane
 // (the metric and property rows' own ids, the sequence a landing assigns),
-// how far it has evaluated each owner key it holds: one position every key
+// how far it has evaluated each evaluation key it holds: one position every key
 // shares (base), and an earlier one for a key whose judgment failed
 // (behind), so only that key's rows are read again. Each tick reads, in one
 // statement per lane, the newest row of every series a component event rule
 // reads that landed past the lowest position (the metric rows' block range
 // index on id, the property rows' primary key), keeps in Go the series whose
-// owner key this replica holds and which landed past that key's position,
+// evaluation key this replica holds and which landed past that key's position,
 // and judges them on the rows read, with no further read of the samples.
 //
 // Ids are taken at insert and commit in another order, so a row can commit
@@ -48,11 +48,11 @@ type WatermarkStats struct {
 // every key but those behind, each through its own earlier position.
 type lanePosition struct {
 	base   int64
-	behind map[OwnerKey]int64
+	behind map[EvalKey]int64
 }
 
 // through is how far key's rows are evaluated.
-func (p lanePosition) through(k OwnerKey) int64 {
+func (p lanePosition) through(k EvalKey) int64 {
 	if at, ok := p.behind[k]; ok {
 		return at
 	}
@@ -70,8 +70,8 @@ func (p lanePosition) floor() int64 {
 
 // advanced is p once a tick has read every row through top and judged them,
 // but for the keys in failed, which stay where they were.
-func (p lanePosition) advanced(top int64, failed map[OwnerKey]bool) lanePosition {
-	next := lanePosition{base: max(p.base, top), behind: map[OwnerKey]int64{}}
+func (p lanePosition) advanced(top int64, failed map[EvalKey]bool) lanePosition {
+	next := lanePosition{base: max(p.base, top), behind: map[EvalKey]int64{}}
 	for k := range failed {
 		next.behind[k] = p.through(k)
 	}
@@ -103,7 +103,7 @@ func (w *watermark) from(lane rules.Lane) lanePosition {
 
 // advance moves a lane on: the tick before's becomes the current, and the
 // current moves through top.
-func (w *watermark) advance(lane rules.Lane, top int64, failed map[OwnerKey]bool) {
+func (w *watermark) advance(lane rules.Lane, top int64, failed map[EvalKey]bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.lag[lane] = w.cur[lane]
@@ -200,9 +200,9 @@ func (e *batchEvaluator) judgeWatermark(ctx context.Context, keys map[string]boo
 	for k := range keys {
 		names = append(names, k)
 	}
-	owned := e.ownedKeys(ctx)
+	holding := e.heldForPass(ctx)
 	carried := map[seriesMark]newestSample{}
-	keyOf := map[seriesMark]OwnerKey{}
+	keyOf := map[seriesMark]EvalKey{}
 	var marks []seriesMark
 	tops := map[rules.Lane]int64{}
 	for _, lane := range []rules.Lane{rules.LaneMetric, rules.LaneProperty} {
@@ -217,10 +217,10 @@ func (e *batchEvaluator) judgeWatermark(ctx context.Context, keys map[string]boo
 		}
 		for _, r := range rows {
 			tops[lane] = max(tops[lane], r.top)
-			if !owned.kept(rules.OwnerComponent, r.mark.component) {
+			if !holding.kept(rules.OwnerComponent, r.mark.component) {
 				continue
 			}
-			k, err := e.owners.key(ctx, e.p.pool, r.mark.component)
+			k, err := e.keyMap.key(ctx, e.p.pool, r.mark.component)
 			if err != nil {
 				return err
 			}
@@ -233,7 +233,7 @@ func (e *batchEvaluator) judgeWatermark(ctx context.Context, keys map[string]boo
 	}
 	e.wm.admitted.Add(int64(len(marks)))
 	slices.SortFunc(marks, compareMarks)
-	failed := map[rules.Lane]map[OwnerKey]bool{rules.LaneMetric: {}, rules.LaneProperty: {}}
+	failed := map[rules.Lane]map[EvalKey]bool{rules.LaneMetric: {}, rules.LaneProperty: {}}
 	err := e.judgeAll(ctx, marks, judgeOpts{carried: carried, failed: func(m seriesMark) { failed[m.lane][keyOf[m]] = true }})
 	if err != nil {
 		return err
@@ -247,7 +247,7 @@ func (e *batchEvaluator) judgeWatermark(ctx context.Context, keys map[string]boo
 // watermarkRecovery and dueMarkRecovery are what each durable work record
 // does after a crash, as the report names it.
 const (
-	dueMarkRecovery = "due marks commit with the samples: a restarted owner drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
-	wakeRecovery    = "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
-	wmRecovery      = "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
+	dueMarkRecovery = "due marks commit with the samples: a restarted holder drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
+	wakeRecovery    = "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder judges their marks from Postgres a tick later"
+	wmRecovery      = "the watermark is memory only: a restarted holder starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
 )

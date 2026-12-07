@@ -15,7 +15,7 @@ import (
 )
 
 // The health reads read the `property` series filtered by property type and a
-// set of system ids, and until #725 the only owner index on that table led with
+// set of system ids, and until #725 the only evaluation-key index on that table led with
 // `component_id`, so both of them scanned the whole series. The index they need
 // is `property_system_owner_idx`, and this holds them to REACHING it.
 //
@@ -70,8 +70,8 @@ func TestHealthReadsReachTheSystemOwnerIndex(t *testing.T) {
 	defer func() { _ = conn.Close(ctx) }()
 
 	// The location rollup reads one latest row per direct child (#1562): its
-	// systems' (alias sd) by the system owner index and its child locations'
-	// (alias ld) by the location owner index, so each scan of property is held
+	// systems' (alias sd) by the system evaluation-key index and its child locations'
+	// (alias ld) by the location evaluation-key index, so each scan of property is held
 	// to its own index.
 	for _, read := range []struct {
 		name, marker string

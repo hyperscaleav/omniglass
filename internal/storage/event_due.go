@@ -16,7 +16,7 @@ import (
 // that carries a sample a component event rule reads writes that series' due
 // mark (component_event_due) in its own transaction and judges nothing: it
 // takes no rule row, raises no alarm and takes no health lock. Once the
-// transaction commits it hands the samples themselves to the owner's evaluator
+// transaction commits it hands the samples themselves to the holder's evaluator
 // through a Waker, the wake-up. The pipeline (Pipeline.EventTick) judges what
 // the wakes carried, and a backstop reads the marks whose wake never arrived,
 // so correctness rests on the durable marks and never on the wake.
@@ -27,7 +27,7 @@ import (
 // sample and not inline in the drain.
 
 // Wake is one series' newest sample a landing committed, carried to the
-// evaluator that owns the component.
+// evaluator that holds the component's evaluation key.
 type Wake struct {
 	Lane                             rules.Lane
 	Component, Key, Instance, Source string
@@ -36,7 +36,7 @@ type Wake struct {
 	// EvalKey is the evaluation key the component's rules are evaluated
 	// under, which names the partition, and so the holder, the wake goes to.
 	// Zero when it could not be resolved: the due mark carries that wake.
-	EvalKey OwnerKey
+	EvalKey EvalKey
 	// Prior is the samples of the series before this one that the same
 	// landing carried, oldest first: the evaluator judges them in order.
 	Prior []WakeSample
@@ -48,10 +48,10 @@ type WakeSample struct {
 	Value any
 }
 
-// Waker carries a landing's samples to the evaluator that owns their
+// Waker carries a landing's samples to the evaluator that holds their
 // components, once the landing commits. A wake that is lost or never routed
 // costs latency, never an evaluation: the due marks it stands for are read by
-// the owner's backstop. Wake must return at once and never block a landing.
+// the holder's backstop. Wake must return at once and never block a landing.
 //
 // The in-process implementation is the default; the server's NATS waker
 // (internal/bus, #3249) is a Waker too, delivering a wake the node holds in
@@ -60,7 +60,7 @@ type Waker interface {
 	Wake(ctx context.Context, wakes []Wake)
 }
 
-// WithWaker sets how a landing's wakes reach the owner's evaluator, in place of
+// WithWaker sets how a landing's wakes reach the holder's evaluator, in place of
 // the in-process waker.
 func WithWaker(w Waker) Option { return func(p *PG) { p.SetWaker(w) } }
 
@@ -96,7 +96,7 @@ func (w Wake) series() (seriesMark, newestSample) {
 }
 
 // inProcessWaker files a wake in the gateway's own pipeline. It files every
-// wake: the evaluator drops, when it judges, what this replica no longer owns,
+// wake: the evaluator drops, when it judges, what this replica no longer holds,
 // leaving the mark for the replica that does.
 type inProcessWaker struct{ p *PG }
 
@@ -150,7 +150,7 @@ func (p *PG) eventPipeline() *Pipeline {
 	return p.pipeline
 }
 
-func (p *PG) wakeOwner() Waker {
+func (p *PG) wakeHolder() Waker {
 	if w := p.waker.Load(); w != nil {
 		return *w
 	}
@@ -255,7 +255,7 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 	p.afterCommit(ctx, tx, func() {
 		p.dueRows.Add(n)
 		p.resolveEvalKeys(ctx, out)
-		p.wakeOwner().Wake(ctx, out)
+		p.wakeHolder().Wake(ctx, out)
 	}, true)
 	return nil
 }
@@ -294,13 +294,13 @@ func sortedKeys(m map[string]bool) []string {
 // A key that cannot be read leaves the wake without one, and its due mark
 // carries it.
 func (p *PG) resolveEvalKeys(ctx context.Context, wakes []Wake) {
-	owners := p.eventPipeline().e.owners
-	if owners == nil {
+	keyMap := p.eventPipeline().e.keyMap
+	if keyMap == nil {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
 	for i := range wakes {
-		if k, err := owners.key(ctx, p.pool, wakes[i].Component); err == nil {
+		if k, err := keyMap.key(ctx, p.pool, wakes[i].Component); err == nil {
 			wakes[i].EvalKey = k
 		}
 	}
@@ -348,8 +348,8 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 // they are) is marked; the rest is unchanged, and judging it again would find
 // what the last judgment did. It returns the marks it wrote.
 func dueMarkOnChangeSQL(days string) string {
-	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, owner_key)
-		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + ownerKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
+	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
+		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
 		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::bool[], $8::float8[], $9::timestamptz[])
 			as k(c, l, k, i, s, t, force, v, t0)
 		left join lateral (select x.ts, x.value from metric_series ms cross join lateral (` + metricAsOfSQL("ms.id", "k.t0", days) + `) x
@@ -364,7 +364,7 @@ func dueMarkOnChangeSQL(days string) string {
 				or exists (select 1 from component_event_rule_binding b join component_event_rule r on r.id = b.rule_id
 					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts))
 		on conflict (component_id, lane, key, instance, source) do update
-			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, owner_key = excluded.owner_key
+			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, eval_key = excluded.eval_key
 		returning component_id, lane, key, instance, source`
 }
 
