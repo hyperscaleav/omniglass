@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
@@ -150,7 +151,7 @@ func (p *PG) memberValuesOf(ctx context.Context, q txQuerier, componentIDs, prop
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text
+		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
@@ -162,9 +163,11 @@ func (p *PG) memberValuesOf(ctx context.Context, q txQuerier, componentIDs, prop
 	defer rows.Close()
 	for rows.Next() {
 		var comp, key, inst, v string
-		if err := rows.Scan(&comp, &key, &inst, &v); err != nil {
+		var at time.Time
+		if err := rows.Scan(&comp, &key, &inst, &v, &at); err != nil {
 			return nil, fmt.Errorf("storage: scan member metric value: %w", err)
 		}
+		streakWritesFrom(ctx).noteMember(comp, at)
 		if out[comp] == nil {
 			out[comp] = map[string]map[string]string{}
 		}
@@ -182,7 +185,7 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}'
+		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts
 		from property p join property_type_in_effect() t on t.id = p.property_type_id
 		where p.component_id = any($1::uuid[]) and t.name = any($2::text[]) and p.provenance in ('observed', 'calculated')
 		  -- a live observer and instance only (ADR-2877): a retired endpoint's
@@ -196,9 +199,11 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 	for rows.Next() {
 		var comp, key, inst string
 		var v *string
-		if err := rows.Scan(&comp, &key, &inst, &v); err != nil {
+		var at time.Time
+		if err := rows.Scan(&comp, &key, &inst, &v, &at); err != nil {
 			return nil, fmt.Errorf("storage: scan member value: %w", err)
 		}
+		streakWritesFrom(ctx).noteMember(comp, at)
 		if v == nil {
 			continue
 		}

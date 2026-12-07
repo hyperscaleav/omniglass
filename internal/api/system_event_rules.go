@@ -179,12 +179,14 @@ type systemRuleOpenAlarmBody struct {
 }
 
 type systemRuleStreakBody struct {
-	System        string                 `json:"system" doc:"The system, by name"`
-	SystemID      string                 `json:"system_id" doc:"The system's uuid"`
-	Members       []systemRuleMemberBody `json:"members" doc:"The fill: each read slot's member"`
-	MembersHidden int                    `json:"members_hidden" doc:"How many of the fill's members the caller may not read"`
-	Pending       string                 `json:"pending" enum:"fire,clear" doc:"The action the fill's readings point at, waiting out its sustain"`
-	Since         time.Time              `json:"since" doc:"When the streak began"`
+	System           string                 `json:"system" doc:"The system, by name"`
+	SystemID         string                 `json:"system_id" doc:"The system's uuid"`
+	Members          []systemRuleMemberBody `json:"members" doc:"The fill: each read slot's member"`
+	MembersHidden    int                    `json:"members_hidden" doc:"How many of the fill's members the caller may not read"`
+	Pending          string                 `json:"pending" enum:"fire,clear" doc:"The action the fill's readings point at, waiting out its sustain"`
+	Since            time.Time              `json:"since" doc:"When the streak began"`
+	InputsCapturedAt *time.Time             `json:"inputs_captured_at,omitempty" required:"false" doc:"The time of the newest member sample the streak was last written on; absent on a streak written before it was kept"`
+	InputsChangedAt  *time.Time             `json:"inputs_changed_at,omitempty" required:"false" doc:"When an input last moved: the time of the newest member sample when it was newer than the one before it"`
 }
 
 type systemEventRuleStateOutput struct {
@@ -398,7 +400,8 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		out.Body.Pending = make([]systemRuleStreakBody, 0, len(st.Pending))
 		for _, k := range st.Pending {
 			out.Body.Pending = append(out.Body.Pending, systemRuleStreakBody{System: k.SystemName, SystemID: k.SystemID,
-				Members: toSystemRuleMembers(k.Members), MembersHidden: k.MembersHidden, Pending: k.Pending, Since: k.Since})
+				Members: toSystemRuleMembers(k.Members), MembersHidden: k.MembersHidden, Pending: k.Pending, Since: k.Since,
+				InputsCapturedAt: k.InputsCapturedAt, InputsChangedAt: k.InputsChangedAt})
 		}
 		return out, nil
 	})

@@ -2132,6 +2132,16 @@
             "description": "Why the rule could not compute (a run-time failure, a reduce that no longer compiles, a database fault it is backing off from)",
             "type": "string"
           },
+          "inputs_captured_at": {
+            "description": "The time of the newest input sample the last computation read; absent before the first computation",
+            "format": "date-time",
+            "type": "string"
+          },
+          "inputs_changed_at": {
+            "description": "When an input last moved: the time of the newest input sample when the computation found one newer than the one before it. A computation the skip passed over writes nothing, so this stays put while the inputs do",
+            "format": "date-time",
+            "type": "string"
+          },
           "missing": {
             "description": "The input keys no value was found for (nothing was written)",
             "items": {
@@ -17873,6 +17883,16 @@
             "description": "The component's uuid",
             "type": "string"
           },
+          "inputs_captured_at": {
+            "description": "The time of the newest sample the streak was last written on; absent on a streak written before it was kept",
+            "format": "date-time",
+            "type": "string"
+          },
+          "inputs_changed_at": {
+            "description": "When an input last moved: the time of the newest sample when it was newer than the one before it",
+            "format": "date-time",
+            "type": "string"
+          },
           "instance": {
             "type": "string"
           },
@@ -21706,6 +21726,16 @@
       "SystemRuleStreakBody": {
         "additionalProperties": false,
         "properties": {
+          "inputs_captured_at": {
+            "description": "The time of the newest member sample the streak was last written on; absent on a streak written before it was kept",
+            "format": "date-time",
+            "type": "string"
+          },
+          "inputs_changed_at": {
+            "description": "When an input last moved: the time of the newest member sample when it was newer than the one before it",
+            "format": "date-time",
+            "type": "string"
+          },
           "members": {
             "description": "The fill: each read slot's member",
             "items": {

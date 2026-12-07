@@ -611,8 +611,21 @@ pins a rule version is a later additive widening.
     window_end: 'The span the first fold input resolved its window to, until',
     covered_from: 'Where recorded data began covering that span',
     covered_through: 'Where the covered part ends: the span\'s end or now, the sooner',
+    inputs_captured_at: 'The time of the newest input sample the last computation read',
+    inputs_changed_at: 'When an input last moved: the newest input sample\'s time when it was newer than the one the row last saw',
   }}
 />
+
+## When the inputs were read
+
+A computation's state names two input times beside `computed_at`: `inputs_captured_at`, the time of the
+newest input sample it read, and `inputs_changed_at`, when an input last moved. Both are written in the
+statement that writes the row. The pipeline passes over an owner whose inputs read as they did, and a
+skipped computation writes no row, so these two stay put while the inputs do. That the evaluator is
+still passing over the owner is read from the partition's last pass, which the holder stamps at most
+every five seconds ([Workers](/developer/architecture/workers/)), and the oldest unspent due mark's age
+per kind is a platform metric. The calc state read returns both times as `inputs_captured_at` and
+`inputs_changed_at`; a pending streak of an event rule carries the same two.
 
 ## Limits today
 

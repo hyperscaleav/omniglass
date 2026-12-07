@@ -883,6 +883,11 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 		(next.Pending != rules.Hold && (prevDue == nil || !prevDue.Equal(due)))
 	switch {
 	case writes != nil && moved:
+		comps := make([]string, 0, len(b.members))
+		for _, m := range b.members {
+			comps = append(comps, m.componentID)
+		}
+		writes.inputAt = writes.newestOf(comps)
 		writes.putDue(streakSystem, r.ID, sys.ID, identity, next, due)
 	case moved:
 		if next.Pending == rules.Hold {

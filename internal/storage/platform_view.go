@@ -148,6 +148,11 @@ var PlatformServerGroups = []PlatformServerGroup{
 		{Name: writerclass.EvalWakePublishCount, Window: true},
 		{Name: writerclass.EvalWakeOverCapCount, Window: true},
 		{Name: writerclass.EvalWakeReceivedCount, Window: true},
+		{Name: writerclass.EvalMarkOldestAge},
+		{Name: writerclass.EvalPassLag},
+		{Name: writerclass.EvalPassCount, Window: true},
+		{Name: writerclass.EvalEvaluatedCount, Window: true},
+		{Name: writerclass.EvalSkippedCount, Window: true},
 	}},
 	{Name: "retention", Label: "Retention", Keys: []PlatformServerKey{
 		{Name: writerclass.RetentionBehind},
@@ -291,6 +296,11 @@ var PlatformRuleExemptions = map[string]string{
 	writerclass.EvalWakePublishFailureCount:  exNoRule,
 	writerclass.EvalWakeOverCapCount:         exNoRule,
 	writerclass.EvalWakeReceivedCount:        exThroughput,
+	writerclass.EvalMarkOldestAge:            exNoRule,
+	writerclass.EvalPassLag:                  exNoRule,
+	writerclass.EvalPassCount:                exThroughput,
+	writerclass.EvalEvaluatedCount:           exThroughput,
+	writerclass.EvalSkippedCount:             exThroughput,
 
 	// Retention.
 	writerclass.RetentionDeletedCount:     exThroughput,

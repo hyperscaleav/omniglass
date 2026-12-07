@@ -1662,6 +1662,10 @@ export type CalcOwnerStateBody = {
   due_at?: string;
   /** Why the rule could not compute (a run-time failure, a reduce that no longer compiles, a database fault it is backing off from) */
   error?: string;
+  /** The time of the newest input sample the last computation read; absent before the first computation */
+  inputs_captured_at?: string;
+  /** When an input last moved: the time of the newest input sample when the computation found one newer than the one before it. A computation the skip passed over writes nothing, so this stays put while the inputs do */
+  inputs_changed_at?: string;
   /**
      * The input keys no value was found for (nothing was written)
      * @nullable
@@ -5167,6 +5171,10 @@ export type RuleStreakBody = {
   component: string;
   /** The component's uuid */
   component_id: string;
+  /** The time of the newest sample the streak was last written on; absent on a streak written before it was kept */
+  inputs_captured_at?: string;
+  /** When an input last moved: the time of the newest sample when it was newer than the one before it */
+  inputs_changed_at?: string;
   instance?: string;
   /** The action the rule's samples point at, waiting out its sustain */
   pending: RuleStreakBodyPending;
@@ -10506,6 +10514,10 @@ export const SystemRuleStreakBodyPending = {
 } as const;
 
 export type SystemRuleStreakBody = {
+  /** The time of the newest member sample the streak was last written on; absent on a streak written before it was kept */
+  inputs_captured_at?: string;
+  /** When an input last moved: the time of the newest member sample when it was newer than the one before it */
+  inputs_changed_at?: string;
   /**
      * The fill: each read slot's member
      * @nullable

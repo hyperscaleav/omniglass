@@ -1296,6 +1296,38 @@
    "description": "Rule evaluation wakes this server received for the partitions it holds over the report window."
   },
   {
+   "name": "eval-mark-oldest-age",
+   "data_type": "float",
+   "unit": "s",
+   "label": "Oldest Due Mark",
+   "description": "How long the oldest unspent due mark of each kind (calc on components, calc on systems, component event rules, system event rules) has waited, at the end of the report window, by kind; zero when a kind has none. It grows when the evaluator is stopped or behind."
+  },
+  {
+   "name": "eval-pass-lag",
+   "data_type": "float",
+   "unit": "s",
+   "label": "Partition Pass Lag",
+   "description": "How long ago a holder last completed an evaluation pass over each partition, at the end of the report window, by partition. A pass that only skipped counts."
+  },
+  {
+   "name": "eval-pass-count",
+   "data_type": "int",
+   "label": "Evaluation Passes",
+   "description": "Evaluation passes this server completed over the report window."
+  },
+  {
+   "name": "eval-evaluated-count",
+   "data_type": "int",
+   "label": "Evaluations",
+   "description": "Rule evaluations the passes ran over the report window, as the pipeline evaluates a rule on an evaluation key. Per pass, divide by the pass count."
+  },
+  {
+   "name": "eval-skipped-count",
+   "data_type": "int",
+   "label": "Evaluations Skipped",
+   "description": "Rule evaluations the passes passed over over the report window because their inputs read as they did when last evaluated. Per pass, divide by the pass count."
+  },
+  {
    "name": "calc-served-count",
    "data_type": "int",
    "label": "Calcs Served",
@@ -6328,6 +6360,31 @@
   },
   {
    "key": "eval-wake-received-count",
+   "group": "Queues",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "eval-mark-oldest-age",
+   "group": "Queues",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "eval-pass-lag",
+   "group": "Queues",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "eval-pass-count",
+   "group": "Queues",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "eval-evaluated-count",
+   "group": "Queues",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "eval-skipped-count",
    "group": "Queues",
    "exemption": "a throughput count: its rate is load, not health"
   },

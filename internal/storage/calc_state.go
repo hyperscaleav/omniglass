@@ -57,6 +57,10 @@ type CalcOwnerState struct {
 	// it recorded data covered (#3168); nil when the rule reads no fold (and
 	// the covered pair when the fold found no value).
 	WindowStart, WindowEnd, CoveredFrom, CoveredThrough *time.Time
+	// InputsCapturedAt is the newest input sample's time the last computation
+	// read, and InputsChangedAt when an input last moved (#3363); nil before
+	// the first computation, or on a row written before they were kept.
+	InputsCapturedAt, InputsChangedAt *time.Time
 }
 
 // CalcRuleLive is a rule's state on the owners the caller may read, at most
@@ -127,7 +131,7 @@ func (p *PG) CalcRuleState(ctx context.Context, kind, ref string, components, sy
 		q := f.With + ` select o.id::text, o.name, s.value, s.computed_at, coalesce(s.rule_version, 0),
 				coalesce(s.missing, '[]'), coalesce(s.skipped, '[]'), coalesce(s.stale, '[]'), coalesce(s.error, ''), s.no_members_since,
 				pd.marked_at is not null, case when pd.marked_at > now() then pd.marked_at end,
-				s.window_start, s.window_end, s.covered_from, s.covered_through,
+				s.window_start, s.window_end, s.covered_from, s.covered_through, s.inputs_captured_at, s.inputs_changed_at,
 				count(*) over (), count(*) filter (where pd.marked_at is not null) over ()
 			from (select ` + col + ` as id from ` + t.state + ` where rule_id = $1::uuid and ` + col + ` is not null
 				union select ` + col + ` from ` + t.pending + ` where rule_id = $1::uuid and ` + col + ` is not null) k
@@ -146,7 +150,7 @@ func (p *PG) CalcRuleState(ctx context.Context, kind, ref string, components, sy
 			var total, pending int
 			if err := res.Scan(&x.state.OwnerID, &x.state.OwnerName, &value, &x.state.ComputedAt, &x.state.RuleVersion,
 				&missing, &skipped, &stale, &x.state.Error, &x.state.NoMembersSince, &x.state.Pending, &x.state.DueAt,
-				&x.state.WindowStart, &x.state.WindowEnd, &x.state.CoveredFrom, &x.state.CoveredThrough, &total, &pending); err != nil {
+				&x.state.WindowStart, &x.state.WindowEnd, &x.state.CoveredFrom, &x.state.CoveredThrough, &x.state.InputsCapturedAt, &x.state.InputsChangedAt, &total, &pending); err != nil {
 				res.Close()
 				return nil, fmt.Errorf("storage: calc rule %s state: %w", r.Name, err)
 			}

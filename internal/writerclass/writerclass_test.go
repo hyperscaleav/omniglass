@@ -362,6 +362,7 @@ func TestServerPipelineKeysAreTheProcesssAlone(t *testing.T) {
 		BusWorklistPullCount, BusWorklistReplyBytesMax, BusRequestCount,
 		BusRequestFailureCount, CalcPendingDepth, CalcServedCount, CalcPassDuration, CalcFoldCount, CalcFoldRows, CalcFoldDuration, OutboxQueuedDepth,
 		OutboxDueAge, SweepDuration, SweepCount, SweepFailureCount, RuleJudgmentFailureCount, RuleJudgmentMarkFailureCount,
+		EvalMarkOldestAge, EvalPassLag, EvalPassCount, EvalEvaluatedCount, EvalSkippedCount,
 		EvalWakePublishCount, EvalWakePublishFailureCount, EvalWakeOverCapCount, EvalWakeReceivedCount}
 	for _, key := range keys {
 		if c, ok := Reserved(key); !ok || c != Platform {
