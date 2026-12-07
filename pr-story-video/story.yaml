@@ -1,0 +1,14 @@
+title: A pull request that explains itself
+description: Every pull request now opens with a few plain sentences and a short video like this one. The video can show the console and the command line together.
+steps:
+  - goto: /
+    caption: This is a story video. Every pull request now opens with one, recorded in the real console.
+  - wait: { selector: 'button[data-testid="home-attention"]' }
+    caption: A story can show a screen, like Home, and the command line in the same video.
+  - cli: { run: node e2e/story.mjs lint e2e/stories/old-body.md, shows: no story video, exits: 1, lines: 8 }
+    caption: A check now reads each pull request. A long description with no video fails, and the check says why.
+    hold: 3000
+  - cli: { run: node e2e/story.mjs lint e2e/stories/new-body.md, shows: opens plain, lines: 3 }
+    caption: A short, plain description passes.
+    hold: 2000
+    poster: true
