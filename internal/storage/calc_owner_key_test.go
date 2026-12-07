@@ -148,3 +148,43 @@ func TestAMoveRekeysAComponentsPendingMarks(t *testing.T) {
 		t.Fatalf("the new owner served %d marks, want m1's one", n)
 	}
 }
+
+// A mark written during a move can carry the key from before it. The claim of
+// the old key re-keys it to the owner's current key and leaves it, unevaluated,
+// for the new owner, who drains it; the check reads the claimed rows only
+// (#3322).
+func TestAClaimReKeysAMarkWhoseKeyAMoveLeftBehind(t *testing.T) {
+	t.Parallel()
+	r := ownerKeyRig(t)
+	sys1, sys2 := storage.SystemKey(r.ids["sys-1"]), storage.SystemKey(r.ids["sys-2"])
+	r.temp("m1", "", 20)
+	// The race: m1 is sys-1's, the mark says sys-2's.
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_pending set owner_key = $1`, sys2.String()); err != nil {
+		t.Fatal(err)
+	}
+	r.gw.ExportSetEvaluationOwner(holding(sys2))
+	if n := r.drain(); n != 0 {
+		t.Fatalf("the replica of the stale key served %d marks of a component it does not own, want none", n)
+	}
+	if got := r.ownerKeyOfMark("m1"); got != sys1.String() {
+		t.Fatalf("the claim left the mark keyed %q, want it re-keyed to %q", got, sys1)
+	}
+	if n := r.pending(); n != 1 {
+		t.Fatalf("%d marks pending after the re-key, want the one left for its owner", n)
+	}
+	r.gw.ExportSetEvaluationOwner(holding(sys1))
+	if n := r.drain(); n != 1 {
+		t.Fatalf("the new owner served %d marks, want m1's one", n)
+	}
+
+	// The check probes the claimed pairs by the mark's unique key, not the queue.
+	plan, err := accesspath.Explain(r.ctx, r.conn, storage.ExportStaleKeySQL(), []string{r.ids["m1"]}, []string{r.ids["m1"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range plan.Scans("component_calc_rule_pending") {
+		if s.Node != "ModifyTable" && (s.Index == "" || s.Cond == "") {
+			t.Errorf("the claim-time key check scans the pending queue, not the claimed rows:\n\t%s", plan)
+		}
+	}
+}

@@ -473,6 +473,17 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 	if err != nil {
 		return markResult{}, fmt.Errorf("storage: take a calc mark: %w", err)
 	}
+	// A mark whose carried key a move left behind is re-keyed and released
+	// (dropStaleKeyed), then the claim is made again: the mark is no longer
+	// this replica's, so it does not come back.
+	if kept, _, err := dropStaleKeyed(ctx, tx, t, owned, []calcClaim{{rule: ruleID, owner: owner.id}}); err != nil {
+		return markResult{}, err
+	} else if len(kept) == 0 {
+		if err := tx.Commit(ctx); err != nil {
+			return markResult{}, fmt.Errorf("storage: commit a re-keyed calc mark: %w", err)
+		}
+		return p.serveTierMark(ctx, t, owned, held)
+	}
 	// The rule's row FOR SHARE, SKIP LOCKED: a rule write holding it FOR
 	// UPDATE (and about to reset this rule's marks) is not waited on while
 	// this mark is held; the rule's marks are passed over for this pass.

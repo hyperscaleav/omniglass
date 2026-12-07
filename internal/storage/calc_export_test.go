@@ -320,3 +320,7 @@ type ExportedClaim struct {
 	SQL  string
 	Args []any
 }
+
+// ExportStaleKeySQL is the component tier's claim-time owner key check, for
+// the shape test that holds it to the claimed rows (#3322).
+func ExportStaleKeySQL() string { return staleKeySQL(componentCalc) }
