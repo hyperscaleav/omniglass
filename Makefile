@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -459,14 +459,23 @@ state-bench:
 # (storage.Evaluator) driven as the server drives today's: commit-to-outcome
 # latency, tick lag, throughput, ingest latency and cost per evaluation by rule
 # kind, and a digest of what the rules left that every candidate must match,
-# written to docs/src/generated/eval-bench.json. It runs on the wall clock at the
-# real cadence (a 600 s stream takes ten minutes per candidate); -clock sim is a
-# development look whose report is marked not a measurement. With no -primary-dsn it runs on
-# a throwaway Postgres 18 container; the VM run passes its primary and standby
+# written as one run's report to bin/eval-bench-run.json (-out names another).
+# make eval-bench-merge puts runs into docs/src/generated/eval-bench.json, the
+# file the scaling page renders, and refuses runs from two host classes
+# (EVAL_BENCH_MERGE_ARGS="-host-kind VM -standby-on 'a second VM'
+# single_replica=a.json,b.json wake_drops=c.json two_replicas=d.json
+# correctness=e.json"). It runs on the wall clock at the real cadence (a 600 s
+# stream takes ten minutes per candidate); -clock sim checks correctness on a
+# simulated clock and its report is marked not a measurement. With no
+# -primary-dsn it runs on a throwaway Postgres 18 container; the VM run passes
+# its primary and standby
 # (EVAL_BENCH_ARGS="-primary-dsn postgres://... -standby-dsn postgres://...").
 # Diagnostic, never a gate (ADR-0094), and not in make test.
 eval-bench:
 	TESTCONTAINERS_RYUK_DISABLED=true go run ./cmd/evalbench $(EVAL_BENCH_ARGS)
+
+eval-bench-merge:
+	go run ./cmd/evalbench merge $(EVAL_BENCH_MERGE_ARGS)
 
 # The tests that need NET_ADMIN (impairments rewrite the firewall and tc of the
 # network they run in) run in a container of their own, never on the host:

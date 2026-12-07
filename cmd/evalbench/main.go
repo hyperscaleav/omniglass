@@ -3,7 +3,8 @@
 // stream at the 30 s production cadence through the real ingest path, runs
 // each evaluation candidate over it, and writes each candidate's latency,
 // tick lag, throughput, ingest latency, cost per evaluation by rule kind and
-// correctness digest as JSON for the scaling page. It runs on the wall
+// correctness digest as one run's JSON report; `evalbench merge` puts runs
+// into the file the scaling page renders. It runs on the wall
 // clock at the real cadence; -clock sim is a development look whose report
 // is not a measurement. With no -primary-dsn it
 // runs on a throwaway Postgres 18 container; the VM run names its primary
@@ -32,6 +33,9 @@ func main() {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "merge" {
+		return merge(os.Args[2:])
+	}
 	d := evalbench.DefaultConfig()
 	var (
 		systems    = flag.Int("systems", d.Systems, "corporate systems in the fleet")
@@ -50,7 +54,7 @@ func run() error {
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
 		standby    = flag.String("standby-dsn", "", "the primary's standby, to read its round trip")
-		out        = flag.String("out", "docs/src/generated/eval-bench.json", "the JSON report's path")
+		out        = flag.String("out", "bin/eval-bench-run.json", "the JSON report's path (evalbench merge puts runs into the page's file)")
 	)
 	flag.Parse()
 	cfg := d
@@ -101,4 +105,46 @@ func run() error {
 		}
 	}
 	return evalbench.WriteJSON(*out, rep)
+}
+
+// merge is `evalbench merge`: it puts run reports into the one file the
+// scaling page renders, a section a question:
+//
+//	evalbench merge [-out path] [-host-kind what] [-standby-on where] section=report.json[,report.json...] ...
+//
+// The sections are single_replica, wake_drops, two_replicas and
+// correctness; every run must come from one host class.
+func merge(args []string) error {
+	fs := flag.NewFlagSet("merge", flag.ContinueOnError)
+	out := fs.String("out", "docs/src/generated/eval-bench.json", "the merged report's path")
+	kind := fs.String("host-kind", "", "what the host is (VM, laptop), as the page says it")
+	standbyOn := fs.String("standby-on", "", "where the synchronous standby ran (no run can read it), as the page says it")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		return fmt.Errorf("merge: name a section and its reports, e.g. single_replica=a.json,b.json")
+	}
+	var in []evalbench.SectionInput
+	for _, a := range fs.Args() {
+		id, paths, ok := strings.Cut(a, "=")
+		if !ok || paths == "" {
+			return fmt.Errorf("merge: %q: want section=report.json[,report.json...]", a)
+		}
+		s := evalbench.SectionInput{ID: id}
+		for _, p := range strings.Split(paths, ",") {
+			r, err := evalbench.ReadReport(p)
+			if err != nil {
+				return err
+			}
+			s.Reports = append(s.Reports, r)
+		}
+		in = append(in, s)
+	}
+	m, err := evalbench.Merge(in, *kind, *standbyOn)
+	if err != nil {
+		return err
+	}
+	fmt.Println(m.HostClass.Summary)
+	return evalbench.WriteMerged(*out, m)
 }

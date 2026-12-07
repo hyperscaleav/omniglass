@@ -3,6 +3,7 @@ package evalbench
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 
 	"github.com/hyperscaleav/omniglass/internal/statebench"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -190,6 +191,9 @@ type StatStatements struct {
 func WriteJSON(path string, r Report) error {
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	return os.WriteFile(path, append(b, '\n'), 0o644)
