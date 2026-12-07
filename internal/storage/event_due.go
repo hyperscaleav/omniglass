@@ -359,7 +359,16 @@ func writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe ma
 		}
 		force[i], vals[i] = !ok, v
 	}
-	rows, err := tx.Query(ctx, dueMarkOnChangeSQL, comps, lanes, keys, insts, srcs, tss, force, vals, first)
+	// A landing none of whose series can be compared (properties, or keys a rule
+	// reads a window, an age or a variable of) needs no look at the stored
+	// samples: every series is marked.
+	var rows pgx.Rows
+	var err error
+	if slices.Contains(force, false) {
+		rows, err = tx.Query(ctx, dueMarkOnChangeSQL, comps, lanes, keys, insts, srcs, tss, force, vals, first)
+	} else {
+		rows, err = tx.Query(ctx, dueMarkInsertSQL+` returning component_id, lane, key, instance, source`, comps, lanes, keys, insts, srcs, tss)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: write due marks: %w", err)
 	}

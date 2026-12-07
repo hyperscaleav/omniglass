@@ -36,13 +36,18 @@ func TestPipelineRefreshesASteadyOutputUnderTheSkip(t *testing.T) {
 		t.Fatalf("%d calculated rows after the first evaluation, want 1", got)
 	}
 	r.metric("room-temperature", "", 20)
-	tick(1)
+	tick(0) // the landing marks nothing: the value did not change (#3358)
 	if got := len(r.calculated("avg-temp")); got != 1 {
 		t.Fatalf("%d calculated rows after the same input again, want 1 (a steady output is not rewritten inside the refresh)", got)
 	}
 	// The output is thirteen hours old, past its refresh, and the pipeline's
 	// clock two hours on, past its fingerprints' hour.
 	if _, err := r.conn.Exec(r.ctx, `update metric set ts = ts - interval '13 hours' where source_rule is not null`); err != nil {
+		t.Fatal(err)
+	}
+	// A steady owner is marked again once its rule has not computed on it for
+	// a couple of hours, which is how the refresh reaches it.
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_state set computed_at = computed_at - interval '3 hours'`); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(2 * time.Hour)

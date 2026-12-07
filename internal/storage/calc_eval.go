@@ -317,12 +317,13 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	// statement however many series the write carries (#3358).
 	_, keyVal := componentCalc.markKey("m.c")
 	args := append([]any{ruleIDs, compIDs, laneKeys, always}, marks.seriesArgs()...)
-	args = append(args, CalcStaleAfter)
+	args = append(args, CalcStaleAfter, calcMarkRecheck)
 	if _, err := tx.Exec(ctx, `with `+movedSQL(5)+`
 		insert into component_calc_rule_pending (rule_id, component_id, owner_key)
 		select m.r, m.c`+keyVal+` from (
 			select distinct x.r, x.c from unnest($1::uuid[], $2::uuid[], $3::text[], $4::bool[]) as x(r, c, lk, always)
-			where x.always or exists (select 1 from moved d where d.component_id = x.c and d.lane || ':' || d.key = x.lk and d.moved)) m
+			where x.always or exists (select 1 from moved d where d.component_id = x.c and d.lane || ':' || d.key = x.lk and d.moved)
+				or not exists (select 1 from component_calc_rule_state st where st.rule_id = x.r and st.component_id = x.c and st.computed_at > now() - $14::interval)) m
 		join component o on o.id = m.c
 		where `+componentCalc.boundSQL("m.r", "o")+` order by m.r, m.c
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at where false`,
@@ -337,6 +338,14 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 // reporting it should not hold the result), and is named in the rule's state
 // as stale.
 const CalcStaleAfter = time.Hour
+
+// calcMarkRecheck is how long a rule may go without computing on an owner
+// before a landing marks it again though the value did not change (#3358):
+// a steady owner is computed again about this often, after its remembered
+// fingerprint has expired (fingerprintTTL), so a metric output the skip would
+// leave stale is rewritten at calcOutputRefresh and a rule's state does not
+// outlive a change nothing marked.
+const calcMarkRecheck = 2 * fingerprintTTL
 
 // calcRetryBackoff is how far a mark whose computation failed (a database
 // fault) is pushed back, so one bad mark cannot hold the head of the queue.
@@ -1515,18 +1524,20 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 		return nil
 	}
 	if _, err := tx.Exec(ctx, `with `+movedSQL(2)+`,
-		own(system_id, lane, key) as (select * from unnest($11::uuid[], $12::text[], $13::text[])),
+		own(system_id, lane, key) as (select * from unnest($12::uuid[], $13::text[], $14::text[])),
 		hits as (
 			select r.id as rule_id, s.id as system_id
 			from system_calc_rule r
 			join system_calc_rule_input i on i.rule_id = r.id and i.fold is null
 			left join property_type ipt on ipt.id = i.property_type_id
 			left join metric_type imt on imt.id = i.metric_type_id
-			join moved x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name) and (x.moved or i.window_seconds is not null)
+			join moved x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name)
 			join system_slot_assignment ra on ra.component_id = x.component_id
 			join system s on s.id = ra.system_id
 			join system_slot sr on sr.id = ra.slot_id and `+slotOfSystemSQL("sr", "s")+`
 			where r.id = any($1::uuid[]) and `+systemCalc.boundSQL("r.id", "s")+`
+				and (x.moved or i.window_seconds is not null
+					or not exists (select 1 from system_calc_rule_state st where st.rule_id = r.id and st.system_id = s.id and st.computed_at > now() - $11::interval))
 			union
 			select r.id, s.id
 			from system_calc_rule r
@@ -1540,7 +1551,7 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 		insert into system_calc_rule_pending (rule_id, system_id)
 		select rule_id, system_id from hits order by rule_id, system_id
 		on conflict on constraint system_calc_rule_pending_key do update set marked_at = system_calc_rule_pending.marked_at`,
-		append(append([]any{ruleIDs}, append(marks.seriesArgs(), CalcStaleAfter)...), systems, sysLanes, sysKeys)...); err != nil {
+		append(append([]any{ruleIDs}, append(marks.seriesArgs(), CalcStaleAfter, calcMarkRecheck)...), systems, sysLanes, sysKeys)...); err != nil {
 		return fmt.Errorf("storage: mark system calc rules: %w", err)
 	}
 	return nil
