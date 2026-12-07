@@ -1,0 +1,166 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/api"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
+)
+
+type capacityWire struct {
+	Queues []struct {
+		Queue               string   `json:"queue"`
+		ActualUtilization   *float64 `json:"actual_utilization"`
+		ForecastUtilization *float64 `json:"forecast_utilization"`
+		Calibrated          bool     `json:"calibrated"`
+		ScaleAction         string   `json:"scale_action"`
+	} `json:"queues"`
+	NotMeasured               []string `json:"not_measured"`
+	NotYetCalibrated          []string `json:"not_yet_calibrated"`
+	EvaluationsPerSecondLabel string   `json:"evaluations_per_second_label"`
+	Ceiling                   struct {
+		Withheld bool   `json:"withheld"`
+		Message  string `json:"message"`
+	} `json:"ceiling"`
+}
+
+// countingGateway counts the capacity reads a request makes.
+type countingGateway struct {
+	storage.Gateway
+	reads atomic.Int64
+}
+
+func (g *countingGateway) CapacityInputs(ctx context.Context) (*storage.CapacityInputs, error) {
+	g.reads.Add(1)
+	return g.Gateway.CapacityInputs(ctx)
+}
+
+// TestCapacityRoutesRefuseWithoutAFleetWideOutpostRead: both routes are the
+// Platform health page's gate, so a holder of no outpost:read or only a
+// location-scoped one is a 403 on each.
+func TestCapacityRoutesRefuseWithoutAFleetWideOutpostRead(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newPlatformViewRig(t)
+	hq := r.location(t, "hq")
+	none := userWithGrants(t, r.ctx, r.dsn, "no-outpost-read", []grant{{role: "component-reader", scopeKind: "all"}})
+	located := userWithGrants(t, r.ctx, r.dsn, "hq-viewer", []grant{{role: "viewer", scopeKind: "location", scopeID: hq}})
+	for _, tok := range []string{none, located} {
+		r.c.do(tok, http.MethodGet, "/platform/capacity", nil, http.StatusForbidden)
+		r.c.do(tok, http.MethodPost, "/platform/capacity:size", map[string]any{}, http.StatusForbidden)
+	}
+}
+
+// TestCapacityViewServesTheQueuesAndWhatItCannotSay: the live view lists every
+// measured queue with its actual from the latest window, the unmeasured queues
+// and what the cost table does not yet price, and labels the evaluation rate
+// an upper bound.
+func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newPlatformViewRig(t)
+	gw, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := gw.RecordPlatformMetrics(r.ctx, []storage.PlatformMetric{
+		{ComponentID: r.server, Key: writerclass.QueueArrivalRate, Instance: "ingest", Value: 50, TS: now},
+		{ComponentID: r.server, Key: writerclass.QueueServiceTime, Instance: "ingest", Value: 20, TS: now},
+		{ComponentID: r.server, Key: writerclass.QueueWorkers, Instance: "ingest", Value: 4, TS: now},
+	}); err != nil {
+		t.Fatalf("record queue figures: %v", err)
+	}
+	var w capacityWire
+	if err := json.Unmarshal(r.c.do(setupAllViewer(t, r.ctx, r.dsn, "capacity-viewer"), http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, q := range w.Queues {
+		seen[q.Queue] = true
+		if q.Queue == "ingest" {
+			if q.ActualUtilization == nil || *q.ActualUtilization < 0.249 || *q.ActualUtilization > 0.251 {
+				t.Errorf("ingest actual = %v, want 0.25 (50/s x 20 ms / 4)", q.ActualUtilization)
+			}
+		}
+	}
+	for _, name := range []string{"ingest", "evaluation", "calc_tick", "outbox", "database_pool"} {
+		if !seen[name] {
+			t.Errorf("queue %s missing from %+v", name, w.Queues)
+		}
+	}
+	if len(w.NotMeasured) != 2 || w.NotMeasured[0] != "worklist_pool" || w.NotMeasured[1] != "outpost_poll" {
+		t.Errorf("not_measured = %v, want the worklist and outpost poll pools", w.NotMeasured)
+	}
+	if len(w.NotYetCalibrated) == 0 {
+		t.Error("not_yet_calibrated is empty: the table prices nothing the model needs yet")
+	}
+	if w.EvaluationsPerSecondLabel != capacity.UpperBoundLabel {
+		t.Errorf("evaluations label = %q, want %q", w.EvaluationsPerSecondLabel, capacity.UpperBoundLabel)
+	}
+	if !w.Ceiling.Withheld || w.Ceiling.Message != capacity.NotEnoughLoadLabel {
+		t.Errorf("ceiling = %+v, want withheld as %q", w.Ceiling, capacity.NotEnoughLoadLabel)
+	}
+}
+
+// TestCapacitySizeIsPure: the what-if answers from the body alone. It reads
+// nothing from the database through the capacity read, and two calls with the
+// same body answer the same.
+func TestCapacitySizeIsPure(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newPlatformViewRig(t)
+	pg, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pg.Close)
+	gw := &countingGateway{Gateway: pg}
+	srv := httptest.NewServer(api.NewHandler(gw))
+	t.Cleanup(srv.Close)
+	c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
+	body := map[string]any{
+		"systems_by_type": map[string]int{"meeting": 1000}, "standards": 3,
+		"polls":      []map[string]any{{"driver": "d", "task": "t", "samples_per_poll": 20, "polls_per_second": 100}},
+		"deployment": map[string]any{"evaluator_concurrency": 4},
+	}
+	first := c.do(r.owner, http.MethodPost, "/platform/capacity:size", body, http.StatusOK)
+	second := c.do(r.owner, http.MethodPost, "/platform/capacity:size", body, http.StatusOK)
+	var a, b capacityWire
+	if err := json.Unmarshal(first, &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(second, &b); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Queues) == 0 || len(a.Queues) != len(b.Queues) {
+		t.Fatalf("queues = %d then %d, want the same non-empty set", len(a.Queues), len(b.Queues))
+	}
+	for _, q := range a.Queues {
+		if q.ActualUtilization != nil {
+			t.Errorf("%s has an actual in a what-if", q.Queue)
+		}
+	}
+	if n := gw.reads.Load(); n != 0 {
+		t.Errorf("the what-if made %d capacity reads, want 0", n)
+	}
+	c.do(r.owner, http.MethodGet, "/platform/capacity", nil, http.StatusOK)
+	if n := gw.reads.Load(); n != 1 {
+		t.Errorf("the live view made %d capacity reads, want 1", n)
+	}
+}

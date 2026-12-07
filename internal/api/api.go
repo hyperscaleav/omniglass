@@ -20,6 +20,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 	"github.com/hyperscaleav/omniglass/internal/assistant/provider"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/clientaddr"
 	"github.com/hyperscaleav/omniglass/internal/closedloop"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
@@ -109,6 +110,9 @@ type options struct {
 	// ring is the server's closed-loop window over each outpost with a
 	// simulator (#1647). Nil reads as no outpost measured.
 	ring *closedloop.Ring
+	// capacityDeployment is the deployment the capacity model sizes (#3281).
+	// Nil reads as the stock install.
+	capacityDeployment *capacity.Deployment
 	// log is where a route logs a failure it answers without its cause.
 	// Unset is slog.Default.
 	log *slog.Logger
@@ -571,6 +575,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	watch.shutdown = o.streams
 	registerViewRunRoutes(api, a, gw, viewLog, watch)
 	registerPlatformSimulationView(api, a, gw, o.ring, viewLog)
+	registerCapacityRoutes(api, a, gw, o.capacityDeployment, viewLog)
 	registerOutpostRoutes(api, a, gw, o.natsURL, o.simHub)
 	registerSecretRoutes(api, a, gw)
 	registerVariableRoutes(api, a, gw)

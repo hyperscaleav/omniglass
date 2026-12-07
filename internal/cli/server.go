@@ -18,6 +18,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/assistant/provider"
 	"github.com/hyperscaleav/omniglass/internal/bus"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/clientaddr"
 	"github.com/hyperscaleav/omniglass/internal/clock"
 	"github.com/hyperscaleav/omniglass/internal/closedloop"
@@ -241,6 +242,14 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	// window on the Platform health page.
 	ring := closedloop.NewRing(api.NewSimLoopSource(busSrv, gw, loop.Cadence), time.Now, closedloop.RingSpan, loop.Every)
 	apiOpts := []api.Option{api.WithClosedLoopRing(ring), api.WithVersion(version), api.WithSecureCookies(c.SecureCookies), api.WithTrustedProxies(trust), api.WithNatsURL(natsURL), api.WithSettingsService(gw.Settings()), api.WithTelemetryPublisher(busSrv), api.WithSimHub(busSrv), api.WithOutpostRunner(busSrv), api.WithLab(lab), api.WithPresentation(presentation), api.WithRequestRecorder(self.rec)}
+	// The deployment the capacity model sizes (#3281): what this server runs
+	// with, so the forecast reads the pool and the workers it has.
+	capDep := capacity.DefaultDeployment()
+	capDep.IngestSlots = busSrv.IngestSlots()
+	capDep.DatabasePoolMax = gw.PoolSize()
+	capDep.EvaluatorConcurrency = storage.PipelineWorkers
+	capDep.OutboxWorkers = notifier.Workers
+	apiOpts = append(apiOpts, api.WithCapacityDeployment(capDep))
 	if lab {
 		// The lab calendar the simulators act out (#2770): the world files the
 		// lab's seed wrote into the data volume this server shares.

@@ -1855,6 +1855,203 @@ export type CalcWriterBody = {
   rule_id: string;
 };
 
+export type CapacityCeilingBody = {
+  /** The queue the ceiling is read at */
+  bottleneck: string;
+  /** Why the ceiling is withheld */
+  message?: string;
+  /** The arrival rate that saturates the bottleneck, derived from its live utilization; absent when withheld */
+  rate_per_second?: number;
+  /** Labels the reference figure as calibrated, not live */
+  reference_label?: string;
+  /** The calibrated reference rate, shown only while the live ceiling is withheld */
+  reference_per_second?: number;
+  /** True when the bottleneck runs under the 10 percent utilization floor, where a live ceiling would be noise */
+  withheld: boolean;
+};
+
+/**
+ * What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 80 percent
+ */
+export type CapacityQueueBodyScaleAction = typeof CapacityQueueBodyScaleAction[keyof typeof CapacityQueueBodyScaleAction];
+
+
+export const CapacityQueueBodyScaleAction = {
+  none: 'none',
+  scale_out: 'scale_out',
+  scale_up: 'scale_up',
+} as const;
+
+export type CapacityQueueBody = {
+  /** The latest window's utilization, arrival times service time over workers, 1 meaning every worker busy; absent when the queue reported nothing */
+  actual_utilization?: number;
+  /** True on the queue with the highest forecast utilization, the one that saturates first */
+  bottleneck: boolean;
+  /** False while the unit-cost table has no measured figure to forecast this queue from */
+  calibrated: boolean;
+  /** The live service time over the calibrated one, computed on this read and never stored; absent while the queue is under the 10 percent utilization floor or has no calibrated cost */
+  calibration_factor?: number;
+  /** The model's utilization at the deployment's current volumes; absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
+  forecast_utilization?: number;
+  /** One minus the forecast utilization, never below 0; absent with the forecast */
+  headroom?: number;
+  /** The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, outbox or database_pool */
+  queue: string;
+  /** What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 80 percent */
+  scale_action: CapacityQueueBodyScaleAction;
+};
+
+/**
+ * The role sized
+ */
+export type CapacityRoleBodyRole = typeof CapacityRoleBodyRole[keyof typeof CapacityRoleBodyRole];
+
+
+export const CapacityRoleBodyRole = {
+  server: 'server',
+  database: 'database',
+  outpost: 'outpost',
+} as const;
+
+export type CapacityRoleBody = {
+  /** Cores to run the forecast load at 70 percent utilization */
+  cores: number;
+  /** Disk in bytes: the role's base footprint plus retained samples, when both are calibrated */
+  disk_bytes: number;
+  /** Memory in bytes: the role's base footprint plus the entities held, when both are calibrated */
+  ram_bytes: number;
+  /** The role sized */
+  role: CapacityRoleBodyRole;
+};
+
+export type CapacityBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The queue that saturates first at the current volumes; absent when no queue is calibrated */
+  bottleneck?: string;
+  /** How much more load the bottleneck takes, from its live utilization */
+  ceiling: CapacityCeilingBody;
+  /** The evaluation rate at the bottleneck's saturation, 0 when there is no calibrated bottleneck */
+  evaluations_per_second: number;
+  /** Reads upper bound: the figure assumes every sample is evaluated once and no rule is skipped */
+  evaluations_per_second_label: string;
+  /**
+     * Driver tasks that have not been polled, whose samples per poll are unknown
+     * @nullable
+     */
+  not_forecast_yet: string[] | null;
+  /**
+     * Queues the platform does not measure yet: the worklist pool and the outpost poll pools
+     * @nullable
+     */
+  not_measured: string[] | null;
+  /**
+     * Figures the unit-cost table has no measurement for; each is left out of the forecast, never counted as free
+     * @nullable
+     */
+  not_yet_calibrated: string[] | null;
+  /**
+     * Every measured queue, with a per-kind evaluation row after evaluation
+     * @nullable
+     */
+  queues: CapacityQueueBody[] | null;
+  /** When the view was read */
+  read_at: string;
+  /**
+     * The cores, memory and disk each role needs at the current volumes
+     * @nullable
+     */
+  roles: CapacityRoleBody[] | null;
+};
+
+/**
+ * Cores per role (server, database, outpost)
+ */
+export type CapacityDeploymentInputCoresByRole = {[key: string]: number};
+
+/**
+ * Days kept per lane (metric, property, trend)
+ */
+export type CapacityDeploymentInputRetentionDaysByLane = {[key: string]: number};
+
+export type CapacityDeploymentInput = {
+  /**
+     * Calc rules bound to each system
+     * @minimum 0
+     */
+  calc_rules_per_system?: number;
+  /** Cores per role (server, database, outpost) */
+  cores_by_role?: CapacityDeploymentInputCoresByRole;
+  /**
+     * The most connections the database pool opens
+     * @minimum 1
+     */
+  database_pool_max?: number;
+  /**
+     * Goroutines serving the evaluation pipeline
+     * @minimum 1
+     */
+  evaluator_concurrency?: number;
+  /**
+     * Batches landed at once; default is the stock install's
+     * @minimum 1
+     */
+  ingest_slots?: number;
+  /**
+     * Rows the notification drain delivers at once
+     * @minimum 1
+     */
+  outbox_workers?: number;
+  /** Days kept per lane (metric, property, trend) */
+  retention_days_by_lane?: CapacityDeploymentInputRetentionDaysByLane;
+};
+
+export type CapacityPollInput = {
+  /** The driver the task belongs to */
+  driver: string;
+  /**
+     * Polls a second across every target of the task, 1 over the cadence times the targets
+     * @minimum 0
+     */
+  polls_per_second: number;
+  /**
+     * Samples one poll returns
+     * @minimum 0
+     */
+  samples_per_poll: number;
+  /** The driver task */
+  task: string;
+};
+
+/**
+ * Systems to size for, by system type name
+ */
+export type CapacitySizeInputBodySystemsByType = {[key: string]: number};
+
+export type CapacitySizeInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** Overrides of the deployment the model sizes; a field left out keeps the running server's */
+  deployment?: CapacityDeploymentInput;
+  /**
+     * Drivers in use
+     * @minimum 0
+     */
+  drivers?: number;
+  /**
+     * Driver tasks to size for, each with its samples per poll and polls a second
+     * @nullable
+     */
+  polls?: CapacityPollInput[] | null;
+  /**
+     * Standards bound to each system
+     * @minimum 0
+     */
+  standards?: number;
+  /** Systems to size for, by system type name */
+  systems_by_type?: CapacitySizeInputBodySystemsByType;
+};
+
 export type ChangePasswordInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -23607,6 +23804,94 @@ export const claimOutpost = async (claimOutpostInputBody: NonReadonly<ClaimOutpo
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(claimOutpostInputBody)
+  }
+);}
+
+
+
+export type getPlatformCapacityResponse200 = {
+  data: CapacityBody
+  status: 200
+}
+
+export type getPlatformCapacityResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getPlatformCapacityResponseSuccess = (getPlatformCapacityResponse200) & {
+  headers: Headers;
+};
+export type getPlatformCapacityResponseError = (getPlatformCapacityResponseDefault) & {
+  headers: Headers;
+};
+
+export type getPlatformCapacityResponse = (getPlatformCapacityResponseSuccess | getPlatformCapacityResponseError)
+
+export const getGetPlatformCapacityUrl = () => {
+
+
+
+
+  return `/platform/capacity`
+}
+
+/**
+ * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide outpost:read, as the Platform health page does. Gated by outpost:read.
+ * @summary Read how much load Omniglass has and how much it can take
+ */
+export const getPlatformCapacity = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformCapacityResponse> => {
+
+  return ogFetch<getPlatformCapacityResponse>(getGetPlatformCapacityUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type sizePlatformCapacityResponse200 = {
+  data: CapacityBody
+  status: 200
+}
+
+export type sizePlatformCapacityResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sizePlatformCapacityResponseSuccess = (sizePlatformCapacityResponse200) & {
+  headers: Headers;
+};
+export type sizePlatformCapacityResponseError = (sizePlatformCapacityResponseDefault) & {
+  headers: Headers;
+};
+
+export type sizePlatformCapacityResponse = (sizePlatformCapacityResponseSuccess | sizePlatformCapacityResponseError)
+
+export const getSizePlatformCapacityUrl = () => {
+
+
+
+
+  return `/platform/capacity:size`
+}
+
+/**
+ * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by outpost:read, fleet-wide.
+ * @summary Size a deployment for volumes you name
+ */
+export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<CapacitySizeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<sizePlatformCapacityResponse> => {
+
+  return ogFetch<sizePlatformCapacityResponse>(getSizePlatformCapacityUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(capacitySizeInputBody)
   }
 );}
 

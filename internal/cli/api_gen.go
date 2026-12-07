@@ -7440,6 +7440,80 @@ func generatedCommands() []*cobra.Command {
 	}())
 	roots = append(roots, func() *cobra.Command {
 		parent := &cobra.Command{
+			Use:   "platform",
+			Short: "Commands for the platform resource",
+		}
+		parent.AddCommand(func() *cobra.Command {
+			parent := &cobra.Command{
+				Use:   "capacity",
+				Short: "Commands for the capacity resource",
+			}
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					cmd := &cobra.Command{
+						Use:     "get",
+						Short:   "Read how much load Omniglass has and how much it can take",
+						Long:    "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide outpost:read, as the Platform health page does. Gated by outpost:read.",
+						Example: "  omniglass platform capacity get",
+						Args:    pathArgs(0),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/platform/capacity")
+							return runAPICommand(cmd, "GET", path, nil)
+						},
+					}
+					return cmd
+				}()
+				return cmd
+			}())
+			parent.AddCommand(func() *cobra.Command {
+				cmd := func() *cobra.Command {
+					var fDeployment string
+					var fDrivers int
+					var fPolls string
+					var fStandards int
+					var fSystemsByType string
+					cmd := &cobra.Command{
+						Use:     "size",
+						Short:   "Size a deployment for volumes you name",
+						Long:    "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by outpost:read, fleet-wide.",
+						Example: "  omniglass platform capacity size",
+						Args:    pathArgs(0),
+						RunE: func(cmd *cobra.Command, args []string) error {
+							path := fmt.Sprintf("/api/v1/platform/capacity:size")
+							body := map[string]any{}
+							if cmd.Flags().Changed("deployment") {
+								body["deployment"] = jsonOrString(fDeployment)
+							}
+							if cmd.Flags().Changed("drivers") {
+								body["drivers"] = fDrivers
+							}
+							if cmd.Flags().Changed("polls") {
+								body["polls"] = jsonOrString(fPolls)
+							}
+							if cmd.Flags().Changed("standards") {
+								body["standards"] = fStandards
+							}
+							if cmd.Flags().Changed("systems-by-type") {
+								body["systems_by_type"] = jsonOrString(fSystemsByType)
+							}
+							return runAPICommand(cmd, "POST", path, body)
+						},
+					}
+					cmd.Flags().StringVar(&fDeployment, "deployment", "", "Overrides of the deployment the model sizes; a field left out keeps the running server's")
+					cmd.Flags().IntVar(&fDrivers, "drivers", 0, "Drivers in use")
+					cmd.Flags().StringVar(&fPolls, "polls", "", "Driver tasks to size for, each with its samples per poll and polls a second")
+					cmd.Flags().IntVar(&fStandards, "standards", 0, "Standards bound to each system")
+					cmd.Flags().StringVar(&fSystemsByType, "systems-by-type", "", "Systems to size for, by system type name")
+					return cmd
+				}()
+				return cmd
+			}())
+			return parent
+		}())
+		return parent
+	}())
+	roots = append(roots, func() *cobra.Command {
+		parent := &cobra.Command{
 			Use:   "product",
 			Short: "Commands for the product resource",
 		}

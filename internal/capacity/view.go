@@ -1,0 +1,157 @@
+package capacity
+
+import (
+	"sort"
+	"strings"
+)
+
+// The live view (#3281): the model's forecast set beside what each queue is
+// doing now. Pure: the readings, the volumes and the costs come in, the view
+// goes out, so the route is a thin read of both.
+
+// ViewQueue is one queue of the live view. Actual is the latest window's
+// utilization (HasActual false when the queue reported nothing). Forecast,
+// Headroom, Bottleneck and Action come from the model, and only when the
+// queue is Calibrated; a per-kind evaluation row has an actual and no
+// forecast, the model prices the evaluation queue as a whole.
+type ViewQueue struct {
+	Queue      Queue
+	Actual     float64
+	HasActual  bool
+	Forecast   float64
+	Headroom   float64
+	Bottleneck bool
+	Action     ScaleAction
+	Calibrated bool
+	// Factor is the calibration read against the live service time (live
+	// over calibrated), HasFactor false while the queue is under the
+	// utilization floor or has no calibrated cost.
+	Factor    float64
+	HasFactor bool
+}
+
+// View is what GET /platform/capacity serves.
+type View struct {
+	Queues           []ViewQueue
+	NotMeasured      []Queue
+	NotYetCalibrated []string
+	NotForecastYet   []string
+	Bottleneck       Queue
+	Roles            []RoleSize
+	// EvaluationsPerSecond is the model's evaluation rate at the bottleneck's
+	// saturation, labelled EvaluationsLabel (an upper bound).
+	EvaluationsPerSecond float64
+	EvaluationsLabel     string
+	Ceiling              CeilingResult
+}
+
+// ServiceSeconds is the calibrated service time of one arrival at q, the
+// figure a live service time is compared with, or false when the table has
+// none or the live reading is not in the same unit. Only the evaluation
+// queue is: its live service is per evaluation, as the table's is.
+func ServiceSeconds(costs SizingCosts, q Queue) (float64, bool) {
+	if q != QueueEvaluation {
+		return 0, false
+	}
+	rs := rows(costs.UnitCosts, func(k string) bool { return k == "evaluation" || strings.HasPrefix(k, "evaluation:") })
+	if len(rs) == 0 {
+		return 0, false
+	}
+	s := mean(rs, func(o OperationCost) float64 { return o.Millicores }) / 1000
+	return s, positive(s)
+}
+
+// CombineEvaluation folds the per-kind evaluation readings into the one
+// reading of the evaluation queue: arrivals add, the service time is the
+// arrival-weighted mean, and the workers are the pipeline's, which serve
+// every kind.
+func CombineEvaluation(live []QueueReading) (QueueReading, bool) {
+	out := QueueReading{Queue: QueueEvaluation}
+	var busy float64
+	found := false
+	for _, r := range live {
+		if !strings.HasPrefix(string(r.Queue), string(QueueEvaluation)+":") {
+			continue
+		}
+		found = true
+		out.ArrivalPerSecond += nonNegative(r.ArrivalPerSecond)
+		busy += nonNegative(r.ArrivalPerSecond) * nonNegative(r.ServiceSeconds)
+		out.Workers = max(out.Workers, r.Workers)
+	}
+	if out.ArrivalPerSecond > 0 {
+		out.ServiceSeconds = busy / out.ArrivalPerSecond
+	}
+	return out, found
+}
+
+// BuildView assembles the live view from the queues' latest readings (every
+// reporting instance, "evaluation:<kind>" included), the deployment's volumes
+// and costs. Calibration is computed here on every call and never stored.
+func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deployment) View {
+	byQueue := map[Queue]QueueReading{}
+	var kinds []QueueReading
+	for _, r := range live {
+		if strings.HasPrefix(string(r.Queue), string(QueueEvaluation)+":") {
+			kinds = append(kinds, r)
+		}
+		byQueue[r.Queue] = r
+	}
+	if r, ok := CombineEvaluation(live); ok {
+		byQueue[QueueEvaluation] = r
+	}
+
+	factors := map[Queue]float64{}
+	for q, r := range byQueue {
+		if svc, ok := ServiceSeconds(costs, q); ok {
+			if f, ok := Calibration(r, svc); ok {
+				factors[q] = f
+			}
+		}
+	}
+	f := Model(volumes, costs, dep, factors)
+
+	v := View{
+		NotMeasured:      NotMeasured(),
+		NotYetCalibrated: f.NotYetCalibrated,
+		NotForecastYet:   f.NotForecastYet,
+		Bottleneck:       f.Bottleneck,
+		Roles:            f.Roles,
+		EvaluationsLabel: UpperBoundLabel,
+	}
+	v.EvaluationsPerSecond = f.EvaluationsPerSecondUpperBound
+	for _, mq := range f.Queues {
+		vq := ViewQueue{Queue: mq.Queue, Forecast: mq.Forecast, Headroom: mq.Headroom,
+			Bottleneck: mq.Bottleneck, Action: mq.Action, Calibrated: mq.Calibrated}
+		if r, ok := byQueue[mq.Queue]; ok {
+			vq.Actual, vq.HasActual = finite(r.Utilization()), true
+		}
+		if fa, ok := factors[mq.Queue]; ok {
+			vq.Factor, vq.HasFactor = fa, true
+		}
+		v.Queues = append(v.Queues, vq)
+		if mq.Queue != QueueEvaluation {
+			continue
+		}
+		sort.Slice(kinds, func(i, j int) bool { return kinds[i].Queue < kinds[j].Queue })
+		for _, k := range kinds {
+			v.Queues = append(v.Queues, ViewQueue{Queue: k.Queue, Actual: finite(k.Utilization()),
+				HasActual: true, Action: ScaleNone})
+		}
+	}
+
+	var bu float64
+	var rate float64
+	if r, ok := byQueue[f.Bottleneck]; ok && f.Bottleneck != "" {
+		bu, rate = r.Utilization(), r.ArrivalPerSecond
+	}
+	ref, hasRef := f.EvaluationsPerSecondUpperBound, f.EvaluationsPerSecondUpperBound > 0
+	v.Ceiling = Ceiling(rate, f.Bottleneck, bu, ref, hasRef)
+	return v
+}
+
+func finite(v float64) float64 {
+	if v != v || v > 1e18 {
+		return 0
+	}
+	return v
+}

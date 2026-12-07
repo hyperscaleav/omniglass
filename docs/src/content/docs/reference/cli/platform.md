@@ -11,6 +11,50 @@ sidebar:
 
 Read Omniglass's own health from a running server
 
+### `omniglass platform capacity`
+
+Commands for the capacity resource
+
+#### `omniglass platform capacity get`
+
+Read how much load Omniglass has and how much it can take
+
+```
+omniglass platform capacity get
+```
+
+Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide outpost:read, as the Platform health page does. Gated by outpost:read.
+
+Example:
+
+```sh
+omniglass platform capacity get
+```
+
+#### `omniglass platform capacity size`
+
+Size a deployment for volumes you name
+
+```
+omniglass platform capacity size [flags]
+```
+
+The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by outpost:read, fleet-wide.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--deployment` | string | (none) | Overrides of the deployment the model sizes; a field left out keeps the running server's |
+| `--drivers` | int | `0` | Drivers in use |
+| `--polls` | string | (none) | Driver tasks to size for, each with its samples per poll and polls a second |
+| `--standards` | int | `0` | Standards bound to each system |
+| `--systems-by-type` | string | (none) | Systems to size for, by system type name |
+
+Example:
+
+```sh
+omniglass platform capacity size
+```
+
 ### `omniglass platform health`
 
 Read whether the platform is keeping up, and exit nonzero when it is not
