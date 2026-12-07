@@ -90,7 +90,7 @@
     {
       "n": 15,
       "kind": "click",
-      "caption": "Save it. It is bound to this panel, so it judges every sample the panel reports from now on.",
+      "caption": "Save it. It is bound to this panel, so it evaluates every sample the panel reports from now on.",
       "still": "step-15.png"
     },
     {
@@ -103,8 +103,8 @@
   "poster": "step-14.png",
   "preview": "preview.webp",
   "budget": {
-    "seconds": 58.6,
-    "bytes": 982984,
-    "previewBytes": 703750
+    "seconds": 54.9,
+    "bytes": 1026064,
+    "previewBytes": 652518
   }
 }
