@@ -1263,13 +1263,13 @@
    "name": "rule-evaluation-failure-count",
    "data_type": "int",
    "label": "Rule Evaluations Failed",
-   "description": "Event rule evaluations that failed at ingest over the report window (a deadlock, a recompute fault); the sample landed and the next rule sweep evaluates the series again."
+   "description": "Event rule evaluations that failed over the report window (a deadlock, a recompute fault); the series keeps its due mark and is evaluated again on a later tick."
   },
   {
    "name": "rule-evaluation-mark-failure-count",
    "data_type": "int",
    "label": "Rule Retries Lost",
-   "description": "Failed event rule evaluations over the report window whose retry could not be recorded either; only a later sample or the reconcile pass evaluates those series again."
+   "description": "Failed event rule evaluations over the report window whose due mark could not be kept either; only a later sample or the reconcile pass evaluates those series again."
   },
   {
    "name": "eval-wake-publish-count",
