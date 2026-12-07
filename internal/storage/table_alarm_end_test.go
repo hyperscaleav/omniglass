@@ -39,7 +39,7 @@ func TestAnAlarmClearsWithItsReasonWhenItsInstanceExpires(t *testing.T) {
 	if reason, actor := r.clearAudit(t, a.ID); reason != "expired" || actor != nil {
 		t.Fatalf("the clear: want reason expired, by the platform, got %q by %v", reason, actor)
 	}
-	if lines := r.timeline(t, a); !hasLine(lines, "clear: ", "instance f2 expired") {
+	if lines := r.timeline(t, a); !hasLine(lines, "rule-cleared: ", "instance f2 expired") {
 		t.Fatalf("the cleared alarm's timeline: want the clear naming the expiry, got %q", lines)
 	}
 	if n := r.count(t, `select count(*) from event e join event_type ty on ty.id = e.event_type_id
@@ -69,7 +69,7 @@ func TestAnAlarmClearsWhenAnOperatorEndsItsInstance(t *testing.T) {
 	if reason, _ := r.clearAudit(t, a.ID); reason != "operator" {
 		t.Fatalf("the clear: want reason operator, got %q", reason)
 	}
-	if lines := r.timeline(t, a); !hasLine(lines, "clear: ", "instance f2 ended by an operator") {
+	if lines := r.timeline(t, a); !hasLine(lines, "rule-cleared: ", "instance f2 ended by an operator") {
 		t.Fatalf("the cleared alarm's timeline: %q", lines)
 	}
 }
@@ -116,7 +116,7 @@ func TestDeletingAnEndpointClearsTheAlarmsOnItsSeries(t *testing.T) {
 		if reason, _ := r.clearAudit(t, a.ID); reason != "endpoint_gone" {
 			t.Fatalf("%s's clear: want reason endpoint_gone, got %q", in, reason)
 		}
-		if lines := r.timeline(t, a); !hasLine(lines, "clear: ", "endpoint http deleted") {
+		if lines := r.timeline(t, a); !hasLine(lines, "rule-cleared: ", "endpoint http deleted") {
 			t.Fatalf("%s's timeline: want the clear naming the deleted endpoint, got %q", in, lines)
 		}
 	}
@@ -178,5 +178,38 @@ func TestAnAlarmClearsWhenItsTablesPollIsRenamed(t *testing.T) {
 	}
 	if a := r.alarm(t, "f2"); a.Active() {
 		t.Fatalf("f2's table renamed away: want its alarm cleared, got %+v", a)
+	}
+}
+
+// A rule with no clear event type writes no clear event and, since the
+// evaluator's clear writes no audit row (#3357), the alarm row itself keeps
+// why it cleared, and the timeline reads it there.
+func TestARuleWithNoClearEventKeepsItsClearReasonOnTheAlarm(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.hotClearing(t, "")
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	r.read(t, map[string]float64{"f1": 1210}, "f1")
+	now := time.Now()
+	if n := r.ends(t, now.Add(8*24*time.Hour)); n.Expired != 1 {
+		t.Fatalf("eight days on: want f2 expired, got %+v", n)
+	}
+	a := r.alarm(t, "f2")
+	if a.Active() {
+		t.Fatalf("f2 expired: want its alarm cleared, got %+v", a)
+	}
+	var reason string
+	var audits, events int
+	if err := r.conn.QueryRow(r.ctx, `select coalesce(cleared_reason, ''),
+			(select count(*) from audit_log where resource = 'alarm' and resource_id = $1 and verb in ('create', 'update')),
+			(select count(*) from event where alarm_id = $1::uuid and event_type_id = (select id from event_type where name = 'rule-cleared'))
+		from alarm where id = $1::uuid`, a.ID).Scan(&reason, &audits, &events); err != nil {
+		t.Fatal(err)
+	}
+	if reason != "expired" || audits != 0 || events != 0 {
+		t.Fatalf("cleared_reason %q, %d audit rows, %d clear events; want expired, none, none", reason, audits, events)
+	}
+	if lines := r.timeline(t, a); !hasLine(lines, "clear: ", "expired") {
+		t.Fatalf("the cleared alarm's timeline: want a clear line naming the reason, got %q", lines)
 	}
 }

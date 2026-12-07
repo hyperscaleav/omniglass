@@ -1126,7 +1126,7 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 				return fmt.Errorf("storage: promote system alarm %s: %w", c.id, err)
 			}
 			alarmID := c.id
-			if err := writeAuditRes(ctx, tx, "", "promote", "alarm", alarmID, map[string]any{"promoted_at": nil},
+			if err := writeAlarmAudit(ctx, tx, "", "promote", alarmID, map[string]any{"promoted_at": nil},
 				map[string]any{"system": sys.ID, "Message": ConsequencePromoted}); err != nil {
 				return err
 			}

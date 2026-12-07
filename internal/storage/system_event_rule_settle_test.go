@@ -133,7 +133,8 @@ func TestAnEditThatChangesTheSlotsARuleReadsEndsItsFiringsAsTheRules(t *testing.
 	if _, err := f.gw.SetSystemSlot(f.ctx, "", "standard", "classroom-std", storage.SystemSlotSpec{Name: "audio", AcceptedTypes: []string{"projector"}}); err != nil {
 		t.Fatal(err)
 	}
-	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high")})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire), ClearCriteria: sp(darkClear), Severity: sp("high"),
+		FireEventType: sp("rule-fired"), ClearEventType: sp("rule-cleared")})
 	f.bind(t, "dark", storage.SystemEventRuleBindingSpec{Standard: "classroom-std"})
 	f.report(t, f.projectorN, "signal-state", "absent")
 	f.sweep(t)

@@ -396,7 +396,7 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 		return nil, err
 	}
 	a.RootAlarmID = root
-	if err := writeAuditRes(ctx, tx, actorID, "create", "alarm", a.ID, nil, a); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "create", a.ID, nil, a); err != nil {
 		return nil, err
 	}
 	explains, port, err := explainsOthers(ctx, tx, a.ID)
@@ -472,7 +472,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	if root != "" {
 		image["root_alarm_id"] = root
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "update", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return err
 	}
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {
@@ -1028,10 +1028,10 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	var alarmID, root string
 	var cleared time.Time
 	err := tx.QueryRow(ctx, `
-		update alarm set cleared_at = now(), updated_at = now()
+		update alarm set cleared_at = now(), updated_at = now(), cleared_reason = nullif($4, '')
 		where component_id = $1::uuid and dedup_key = $2 and cleared_at is null
 		  and raised_by_rule_id is not distinct from $3::uuid
-		returning id, cleared_at, `+consequenceRootSQL, component.ID, dedupKey, ruleID).Scan(&alarmID, &cleared, &root)
+		returning id, cleared_at, `+consequenceRootSQL, component.ID, dedupKey, ruleID, cause.reason).Scan(&alarmID, &cleared, &root)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -1049,11 +1049,23 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	if root != "" {
 		image["root_alarm_id"] = root
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "update", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return "", err
 	}
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {
 		return "", err
 	}
 	return alarmID, p.queueNotificationsTx(ctx, tx, component.ID, alarmID, TransitionCleared)
+}
+
+// writeAlarmAudit records a person's change to an alarm: a raise, clear,
+// snooze end or promotion. A transition whose actor is the system (""), the
+// evaluator's or the platform's own, writes no audit row: the alarm row, its
+// cleared_reason and its fired and cleared events already record it (#3357).
+// An acknowledge is a person's by construction and keeps writeAuditRes.
+func writeAlarmAudit(ctx context.Context, tx pgx.Tx, actorID, verb, resourceID string, old, new any) error {
+	if actorID == "" {
+		return nil
+	}
+	return writeAuditRes(ctx, tx, actorID, verb, "alarm", resourceID, old, new)
 }

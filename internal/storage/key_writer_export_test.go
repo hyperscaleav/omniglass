@@ -70,7 +70,7 @@ func (p *PG) WriteRuleEvent(ctx context.Context, ruleID, eventType, componentID,
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	r := EventRule{ID: ruleID, Name: "test-rule", SampleKey: "video-input", Version: 1}
-	if err := writeRuleEvent(ctx, tx, r, eventType, &Component{ID: componentID, Name: "test"}, instance, "", edgeSample{}); err != nil {
+	if err := writeRuleEvent(ctx, tx, r, eventType, &Component{ID: componentID, Name: "test"}, instance, "", edgeSample{}, clearCause{}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

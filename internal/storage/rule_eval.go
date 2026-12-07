@@ -935,7 +935,7 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 	if err != nil {
 		return err
 	}
-	return writeRuleEvent(ctx, tx, r, r.FireEventType, comp, instance, alarmID, s)
+	return writeRuleEvent(ctx, tx, r, r.FireEventType, comp, instance, alarmID, s, clearCause{})
 }
 
 // raiseRuleAlarm opens a rule's alarm on a component and instance, audited
@@ -978,7 +978,7 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 	if tag.RowsAffected() == 0 || r.ClearEventType == "" {
 		return nil
 	}
-	err = writeRuleEvent(ctx, tx, r, r.ClearEventType, comp, instance, alarmID, s)
+	err = writeRuleEvent(ctx, tx, r, r.ClearEventType, comp, instance, alarmID, s, cause)
 	if errors.Is(err, ErrKeyWriterRefused) {
 		// A rule stored with a clear event type the writer ruling now
 		// refuses (ADR-1100) still lets its firing go: the firing
@@ -993,8 +993,11 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 // naming the rule (by id, and by name and version, which outlive it), on the
 // series' component and instance, carrying the alarm the same transaction
 // opened or resolved ("" for none), with the rule's message and the sample's
-// key and value as attributes.
-func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s edgeSample) error {
+// key and value as attributes. A clear with a cause (an instance that ended,
+// #2888) carries the cause's reason as an attribute and its sentence as the
+// message: the evaluator's clear writes no audit row (#3357), so the event is
+// where the alarm's timeline reads why it ended.
+func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s edgeSample, cause clearCause) error {
 	// An event rule's event, held to the event type's writer class
 	// (ADR-0161): a rule stored before its fire type was refused at write
 	// still cannot write an outpost's collection-failed.
@@ -1005,6 +1008,10 @@ func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType strin
 	if s.ok {
 		attrs["value"] = s.value
 	}
+	message := ruleMessage(r)
+	if cause.reason != "" {
+		attrs["reason"], message = cause.reason, cause.message
+	}
 	b, err := json.Marshal(attrs)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s event attributes: %w", r.Name, err)
@@ -1013,7 +1020,7 @@ func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType strin
 			provenance, source, source_rule, source_rule_version, derived_by_rule_id, alarm_id)
 		values ('component', $1::uuid, (select id from event_type_in_effect() event_type where name = $2), $3, 'derived', $4, $5::jsonb,
 			'observed', 'rule', $6, $7, $8::uuid, $9::uuid)`,
-		comp.ID, eventType, instance, ruleMessage(r), string(b), r.Name, r.Version, r.ID, nullIfEmpty(alarmID)); err != nil {
+		comp.ID, eventType, instance, message, string(b), r.Name, r.Version, r.ID, nullIfEmpty(alarmID)); err != nil {
 		return fmt.Errorf("storage: rule %s event %s on %s: %w", r.Name, eventType, comp.Name, err)
 	}
 	return nil

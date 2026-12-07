@@ -93,3 +93,33 @@ func (p *PG) ExportOwnerKeySQL(ctx context.Context, kind, componentID, systemID,
 	}
 	return parseOwnerKey(s)
 }
+
+// ExportRaiseSystemAlarmAs raises a system alarm as a person, the way a rule
+// edit's severity-on pass does (#3357).
+func (p *PG) ExportRaiseSystemAlarmAs(ctx context.Context, actorID, systemID string, spec SystemAlarmSpec) (*Alarm, bool, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	a, created, err := p.raiseSystemAlarmTx(ctx, tx, actorID, ownerRef{ID: systemID}, spec)
+	if err != nil {
+		return nil, false, err
+	}
+	return a, created, tx.Commit(ctx)
+}
+
+// ExportClearSystemAlarmAs clears a system alarm as a person, the way a rule
+// edit's severity-off pass does (#3357).
+func (p *PG) ExportClearSystemAlarmAs(ctx context.Context, actorID, systemID, alarmID, reason string) (bool, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	ok, err := p.clearSystemAlarmTx(ctx, tx, actorID, ownerRef{ID: systemID}, alarmID, reason, reason)
+	if err != nil {
+		return false, err
+	}
+	return ok, tx.Commit(ctx)
+}

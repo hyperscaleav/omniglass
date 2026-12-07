@@ -11,9 +11,12 @@ import (
 )
 
 // AlarmTimelineEntry is one line of an alarm's timeline (#950): an event
-// that carries the alarm (a rule's fire or clear event), an audit row about
-// it (its raise, acknowledgement or clear), or a notification about it
-// (#618), as it stands.
+// that carries the alarm (a rule's fire or clear event, which is how the
+// evaluator's own raise and clear read, #3357), an audit row about it (a
+// person's raise, acknowledgement, clear or snooze, or a platform hold or
+// resume), the clear the alarm row itself records when neither an event nor
+// an audit row did (a rule with no clear event type, reading its
+// cleared_reason), or a notification about it (#618), as it stands.
 type AlarmTimelineEntry struct {
 	At time.Time
 	// Kind is "event", "audit" or "notification".
@@ -104,6 +107,13 @@ func (p *PG) AlarmTimeline(ctx context.Context, componentID, alarmID string, vie
 				'', '', '', 0, '', '', false, '', ''
 			from audit_log l
 			where l.resource = 'alarm' and l.resource_id = $2
+			union all
+			select c.cleared_at, 'audit', 'update', '', '', '', coalesce(c.cleared_reason, ''), 1, 0,
+				'', '', '', 0, '', '', false, '', ''
+			from alarm c
+			where c.id = $1::uuid and c.cleared_at is not null
+			  and not exists (select 1 from event e where e.alarm_id = c.id and e.ts = c.cleared_at)
+			  and not exists (select 1 from audit_log u where u.resource = 'alarm' and u.resource_id = $2 and u.verb = 'update')
 			union all
 			select n.created_at, 'notification', n.status, '', n.rule_name, '', n.subject, 2, 0,
 				n.id::text, n.transition, n.target_name, n.attempts, coalesce(n.last_error, ''),

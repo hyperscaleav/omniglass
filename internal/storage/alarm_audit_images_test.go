@@ -18,9 +18,15 @@ import (
 // identity (component and dedup key) it was about.
 func TestEveryAlarmAuditRowCarriesItsBeforeAndAfter(t *testing.T) {
 	t.Parallel()
-	gw, dsn, comp, raised := ackFixture(t)
+	gw, dsn, comp, _ := ackFixture(t)
 	ctx := context.Background()
 	actor := ackActor(t, dsn, "jordan-ops")
+	// The fixture's alarm was raised by the system, which writes no audit
+	// row (#3357); this one is a person's, so its raise row exists.
+	raised, err := gw.RaiseAlarm(ctx, actor, comp, storage.AlarmSpec{Severity: "high", Message: "no signal", DedupKey: "hand-raised"})
+	if err != nil {
+		t.Fatalf("raise: %v", err)
+	}
 	// The API addresses the component by its uuid (requireComponentInScope),
 	// and the row must still name it: a uuid outlives nothing once the
 	// component is deleted.
@@ -96,13 +102,18 @@ func TestEveryAlarmAuditRowCarriesItsBeforeAndAfter(t *testing.T) {
 func TestARulesClearAuditsItsBeforeAndAfter(t *testing.T) {
 	t.Parallel()
 	r := newEdgeRig(t)
+	editor := r.editor()
 	r.rule(storage.EventRuleSpec{Name: "audited", Severity: "high", ClearEventType: "rule-cleared"})
 	r.observe("tcp", "down")
 	alarm := r.openAlarm("tcp")
 	if alarm == "" {
 		t.Fatal("the rule opened no alarm")
 	}
-	r.observe("tcp", "up")
+	// The evaluator's own clear writes no audit row (#3357); an edit that
+	// turns the severity off clears it as the editor.
+	if _, err := r.f.gw.UpdateEventRule(r.ctx, editor, r.name, storage.EventRulePatch{Severity: ptrString("")}, r.f.all); err != nil {
+		t.Fatal(err)
+	}
 	var old, new map[string]any
 	if err := r.f.conn.QueryRow(r.ctx, `select old, new from audit_log
 		where resource = 'alarm' and resource_id = $1 and verb = 'update'`, alarm).Scan(&old, &new); err != nil {
