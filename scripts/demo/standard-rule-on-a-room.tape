@@ -16,21 +16,21 @@ Wait
 Type "# A key the catalog does not hold is refused at save, naming where"
 Enter
 Wait
-Type `omniglass system-event-rule create --name typo --fire-criteria 'slot["main-display"]["signal-stat"] == "absent"' --fire-event-type rule-fired --severity high 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
+Type `omniglass system-event-rule create --name typo --fire-criteria '{"expr":"slot[\"main-display\"][\"signal-stat\"] == \"absent\""}' --fire-event-type rule-fired --severity high 2>&1 >/dev/null | sed '/^error:/,$d' | jq -r .detail || true`
 Enter
 Wait
 
 Type "# Write the rule into the catalog: it names its slot, and is bound nowhere yet"
 Enter
 Wait
-Type `omniglass system-event-rule create --name display-dark --label 'Display dark' --fire-criteria 'slot["main-display"]["signal-state"] == "absent"' --clear-criteria 'slot["main-display"]["signal-state"] == "present"' --severity high --fire-event-type rule-fired --clear-event-type rule-cleared | jq -c '{name, severity, slots}'`
+Type `omniglass system-event-rule create --name display-dark --label 'Display dark' --fire-criteria '{"expr":"slot[\"main-display\"][\"signal-state\"] == \"absent\""}' --clear-criteria '{"expr":"slot[\"main-display\"][\"signal-state\"] == \"present\""}' --severity high --fire-event-type rule-fired --clear-event-type rule-cleared | jq -c '{name, severity, slots}'`
 Enter
 Wait
 
 Type "# Preview it against the Hubble room before binding: its display has lost its signal"
 Enter
 Wait
-Type `omniglass system-event-rule preview display-dark --system hq-mr86-1 | jq -c '{bound, fills: [.fills[] | {would, display: .slots[0].component, signal: .slots[0].values["signal-state"]}]}'`
+Type `omniglass system-event-rule preview --name display-dark --system hq-mr86-1 | jq -c '.owners[0] | {bound, fills: [.fills[] | {would, display: .slots[0].component, signal: .slots[0].values["signal-state"]}]}'`
 Enter
 Wait
 

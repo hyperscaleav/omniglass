@@ -11,15 +11,20 @@ export async function typeInPicker(input: HTMLElement, text: string): Promise<st
   return within(await screen.findByRole("listbox")).getAllByRole("option").map((o) => o.textContent ?? "");
 }
 
-// Type the label and choose the option whose label is exactly it.
+// Type the label and choose the option whose label is exactly it. The option
+// is found again just before the click: the list may render its options anew
+// while the test awaits (a query landing), and a click on the option it found
+// first would land on a detached node and choose nothing (#3336).
 export async function pickInPicker(input: HTMLElement, label: string): Promise<void> {
   await typeInPicker(input, label);
-  const list = await screen.findByRole("listbox");
-  const hit = await waitFor(() => {
-    // An option's first child is its label; the detail follows it.
-    const o = within(list).getAllByRole("option").find((el) => el.firstElementChild?.textContent === label);
-    if (!o) throw new Error(`no picker option ${label}`);
-    return o;
-  });
-  fireEvent.click(hit);
+  await waitFor(() => optionLabelled(label));
+  fireEvent.click(optionLabelled(label));
+}
+
+// The open list's option whose label is exactly label. An option's first child
+// is its label; the detail follows it.
+function optionLabelled(label: string): HTMLElement {
+  const o = within(screen.getByRole("listbox")).getAllByRole("option").find((el) => el.firstElementChild?.textContent === label);
+  if (!o) throw new Error(`no picker option ${label}`);
+  return o;
 }

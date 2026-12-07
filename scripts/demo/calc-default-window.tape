@@ -59,7 +59,7 @@ Enter
 Wait
 
 Hide
-Type `we=$(omniglass calc-rule state list amp-on-default | jq -r '.owners[0].window_end')`
+Type `we=$(omniglass calc-rule state list amp-on-default | jq -r '.owners[0] | "\(.window_start) \(.window_end)"')`
 Enter
 Wait
 Show
@@ -70,7 +70,7 @@ Type `omniglass variable create --name calc-window --owner-kind component --owne
 Enter
 Wait
 Hide
-Type `demo_until 30 'omniglass calc-rule state list amp-on-default | jq -e --arg we "$we" ".owners[0].window_end != \$we"'`
+Type `demo_until 30 'omniglass calc-rule state list amp-on-default | jq -e --arg we "$we" ".owners[0] | \"\\(.window_start) \\(.window_end)\" != \$we"'`
 Enter
 Wait@40s
 Type "clear"
