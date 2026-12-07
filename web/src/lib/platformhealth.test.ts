@@ -186,7 +186,7 @@ describe("retryPlatformView", () => {
 describe("platformRefusal", () => {
   it("names the read a 403 lacks, not the server's bare forbidden", () => {
     expect(platformRefusal({ status: 403, title: "Forbidden", detail: "forbidden" })).toBe(PLATFORM_REFUSED);
-    expect(PLATFORM_REFUSED).toMatch(/fleet-wide outpost read/);
+    expect(PLATFORM_REFUSED).toMatch(/fleet-wide platform read/);
   });
 
   it("is the error's own message otherwise", () => {

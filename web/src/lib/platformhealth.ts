@@ -59,7 +59,7 @@ export async function platformView(): Promise<PlatformView> {
   return data as PlatformView;
 }
 
-// The view refuses an outpost read short of all-scope (403): the platform's rows
+// The view refuses a platform read short of all-scope (403): the platform's rows
 // are every outpost, so a read held for some locations cannot open it. That is an
 // answer the server gives again on every retry, so a 4xx is never retried and
 // the caller hears it at once; a 5xx or a dropped connection is retried like
@@ -70,7 +70,7 @@ export function retryPlatformView(failures: number, err: unknown): boolean {
   return failures < 3;
 }
 
-export const PLATFORM_REFUSED = "Platform health needs a fleet-wide outpost read; yours reaches only part of the fleet.";
+export const PLATFORM_REFUSED = "Platform health needs a fleet-wide platform read; yours reaches only part of the fleet.";
 
 // platformRefusal is the line an error reads as: a 403 names the read it lacks
 // (the server's own detail is a bare "forbidden"), anything else is the

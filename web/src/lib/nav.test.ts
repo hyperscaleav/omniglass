@@ -53,7 +53,7 @@ describe("filterNav", () => {
   // Outposts and Platform health (#1644) are administration, so both doors sit
   // under Admin (#1767) behind outpost:read: enrolling an outpost is an admin's job,
   // and the page's rows are the outpost list.
-  it("keeps Outposts and Platform health under Admin, and only for an outpost:read holder", () => {
+  it("keeps Outposts and Platform health under Admin, and Outposts for an outpost:read holder and Platform health for a platform:read holder", () => {
     expect(rail([">"])).not.toContain("Outposts");
     expect(section("Admin", ["outpost:read"])).toContain("Outposts");
     expect(section("Admin", ["component:read", "system:read"])).not.toContain("Outposts");
@@ -61,9 +61,10 @@ describe("filterNav", () => {
     expect(sectionLabel("/web/outposts")).toBe("Outposts");
     expect(rail([">"])).not.toContain("Status");
     expect(rail([">"])).not.toContain("Platform health");
-    expect(section("Admin", ["outpost:read"])).toContain("Platform health");
+    expect(section("Admin", ["platform:read"])).toContain("Platform health");
+    expect(section("Admin", ["outpost:read"])).not.toContain("Platform health");
     expect(section("Admin", ["component:read", "system:read"])).not.toContain("Platform health");
-    expect(routeTokens("/web/platform")).toEqual(["outpost", "read"]);
+    expect(routeTokens("/web/platform")).toEqual(["platform", "read"]);
   });
 
   // One name (#2446): the sidebar door, the top bar's section and the page's own
@@ -241,8 +242,9 @@ describe("nav IA rework", () => {
     expect(section("Admin", [">"])).toEqual(["Users", "Roles", "User groups", "Audit", "Outposts", "Platform health", "Settings"]);
   });
 
-  it("shows a bare *:read viewer only Outposts and Platform health under Admin: settings:read is sensitive (#2442)", () => {
-    expect(section("Admin", ["*:read"])).toEqual(["Outposts", "Platform health"]);
+  it("shows a bare *:read viewer only Outposts under Admin: settings:read is sensitive (#2442)", () => {
+    expect(section("Admin", ["*:read"])).toEqual(["Outposts"]);
+    expect(section("Admin", ["*:read", "platform:read"])).toContain("Platform health");
     expect(section("Admin", ["settings:read"])).toContain("Settings");
     expect(routeTokens("/web/settings")).toEqual(["settings", "read"]);
   });

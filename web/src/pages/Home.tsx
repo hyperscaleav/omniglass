@@ -21,19 +21,20 @@ export default function Home() {
   const locs = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
   const fleet = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
   const readsOutposts = () => can(me.data, "outpost", "read");
+  const readsPlatform = () => can(me.data, "platform", "read");
   // The Outposts tile counts the outposts list, which the outpost read opens.
   const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: listOutposts, enabled: readsOutposts() }));
   // The Platform tile (#1644): the platform system's health and how many
   // outposts are not up, the door to Platform health. Shown only where the page
-  // itself opens, an outpost read. An outpost read held for only some locations is
+  // itself opens, a platform read. A platform read held for only some locations is
   // refused by the view, and the tile says so rather than reading forever.
-  const platform = useQuery(() => ({ queryKey: PLATFORM_VIEW_KEY, queryFn: platformView, retry: retryPlatformView, enabled: readsOutposts() }));
+  const platform = useQuery(() => ({ queryKey: PLATFORM_VIEW_KEY, queryFn: platformView, retry: retryPlatformView, enabled: readsPlatform() }));
   const platformHealth = () => healthOf(platform.data?.system?.health);
   const platformUnit = () => {
     const v = platform.data;
     if (!v) {
       if (!platform.error) return "reading the platform";
-      return (platform.error as { status?: number }).status === 403 ? "needs a fleet-wide outpost read" : "could not read the platform";
+      return (platform.error as { status?: number }).status === 403 ? "needs a fleet-wide platform read" : "could not read the platform";
     }
     const down = notUpCount(v);
     return `${down} ${down === 1 ? "outpost" : "outposts"} not up`;
@@ -84,7 +85,7 @@ export default function Home() {
             />
           </Suspense>
         </Show>
-        <Show when={readsOutposts()}>
+        <Show when={readsPlatform()}>
           <Stat
             label="Platform"
             testid="home-platform"
