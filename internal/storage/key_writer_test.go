@@ -428,6 +428,14 @@ func TestWriterMismatchRefused(t *testing.T) {
 		"writeRuleEvent": {
 			{"a rule firing collection-failed", func() error { return f.gw.WriteRuleEvent(f.ctx, ruleID, "collection-failed", comp.ID, "ssh") }},
 		},
+		"writeRuleEvents": {
+			{"a batch's rule firing collection-failed", func() error { return f.gw.WriteRuleEvents(f.ctx, ruleID, "collection-failed", comp.ID, "ssh") }},
+		},
+		"writeSystemRuleEvents": {
+			{"a batch's system rule firing collection-failed", func() error {
+				return f.gw.WriteSystemRuleEvents(f.ctx, "collection-failed", "00000000-0000-7000-8000-000000000001")
+			}},
+		},
 		"writeSystemRuleEvent": {
 			{"a system rule firing collection-failed", func() error {
 				return f.gw.WriteSystemRuleEvent(f.ctx, "collection-failed", "00000000-0000-7000-8000-000000000001")

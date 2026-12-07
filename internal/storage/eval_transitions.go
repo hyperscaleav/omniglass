@@ -191,9 +191,8 @@ func (p *PG) queueBatchNotifications(ctx context.Context, tx pgx.Tx, kind string
 // alarmNotice is one alarm transition of a batch to be announced.
 type alarmNotice struct{ owner, alarm, transition string }
 
-// admitRuleEvents checks the writer ruling for the event types of a set of
-// rule events, one read. refused reports a type the ruling refuses.
-func admitRuleEvents(ctx context.Context, tx pgx.Tx, types []string) error {
+// admitEventTypes is the keyed writes of a set of event types, each once.
+func admitEventTypes(types []string) []keyedWrite {
 	var rows []keyedWrite
 	seen := map[string]bool{}
 	for _, t := range types {
@@ -202,29 +201,7 @@ func admitRuleEvents(ctx context.Context, tx pgx.Tx, types []string) error {
 			rows = append(rows, keyedWrite{key: t})
 		}
 	}
-	return admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.EventRule), rows)
-}
-
-// refusedTypes is which of types the event writer ruling refuses: none on one
-// read when none is, else each judged by itself.
-func refusedTypes(ctx context.Context, tx pgx.Tx, types []string) (map[string]bool, error) {
-	if err := admitRuleEvents(ctx, tx, types); err == nil {
-		return nil, nil
-	} else if !errors.Is(err, ErrKeyWriterRefused) {
-		return nil, err
-	}
-	refused := map[string]bool{}
-	for _, t := range types {
-		if _, done := refused[t]; done {
-			continue
-		}
-		if err := admitRuleEvents(ctx, tx, []string{t}); errors.Is(err, ErrKeyWriterRefused) {
-			refused[t] = true
-		} else if err != nil {
-			return nil, err
-		}
-	}
-	return refused, nil
+	return rows
 }
 
 func alarmSeverityErr(err error) error {
@@ -482,7 +459,7 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compEdg
 		}
 	}
 
-	if err := writeComponentEvents(ctx, tx, events); err != nil {
+	if err := writeRuleEvents(ctx, tx, events); err != nil {
 		return err
 	}
 	if len(healthComps) > 0 {
@@ -493,26 +470,41 @@ func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compEdg
 	return p.queueBatchNotifications(ctx, tx, "component", notices)
 }
 
-// writeComponentEvents writes the round's events in one statement. A fire's
+// writeRuleEvents writes the round's events in one statement. A fire's
 // type the writer ruling refuses is an error; a clear's is skipped.
-func writeComponentEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
+func writeRuleEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
 	if len(events) == 0 {
 		return nil
 	}
-	var fireTypes, clearTypes []string
+	// Every row is held to its event type's writer class in one read. A type
+	// the ruling refuses is an error for a fire; for a clear the firing and
+	// its alarm still end, writing no event, so a rule stored with a clear
+	// type the ruling now refuses can still be released or deleted.
+	var all []string
 	for _, e := range events {
-		if !e.clearing {
-			fireTypes = append(fireTypes, e.typ)
-		} else {
-			clearTypes = append(clearTypes, e.typ)
+		all = append(all, e.typ)
+	}
+	refused := map[string]bool{}
+	if err := admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.EventRule), admitEventTypes(all)); err != nil {
+		if !errors.Is(err, ErrKeyWriterRefused) {
+			return err
 		}
-	}
-	if err := admitRuleEvents(ctx, tx, fireTypes); err != nil {
-		return err
-	}
-	refused, err := refusedTypes(ctx, tx, clearTypes)
-	if err != nil {
-		return err
+		for _, t := range all {
+			if _, done := refused[t]; done {
+				continue
+			}
+			err := admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.EventRule), admitEventTypes([]string{t}))
+			if errors.Is(err, ErrKeyWriterRefused) {
+				refused[t] = true
+			} else if err != nil {
+				return err
+			}
+		}
+		for _, e := range events {
+			if refused[e.typ] && !e.clearing {
+				return ErrKeyWriterRefused
+			}
+		}
 	}
 	var types, insts, msgs, attrs, names, ids, alarms, comps []string
 	var vers []int32
@@ -539,14 +531,13 @@ func writeComponentEvents(ctx context.Context, tx pgx.Tx, events []compEvent) er
 	if len(types) == 0 {
 		return nil
 	}
-	_, err = tx.Exec(ctx, `insert into event (owner_kind, component_id, event_type_id, instance, origin, message, attributes,
+	if _, err := tx.Exec(ctx, `insert into event (owner_kind, component_id, event_type_id, instance, origin, message, attributes,
 			provenance, source, source_rule, source_rule_version, derived_by_rule_id, alarm_id)
 		select 'component', x.c::uuid, et.id, x.inst, 'derived', x.msg, x.attrs::jsonb, 'observed', 'rule', x.rname, x.ver, x.rid::uuid, nullif(x.alarm, '')::uuid
 		from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::text[], $9::text[])
 			with ordinality as x(c, etype, inst, msg, attrs, rname, ver, rid, alarm, ord)
 		left join (select id, name from event_type_in_effect() event_type) et on et.name = x.etype
-		order by x.ord`, comps, types, insts, msgs, attrs, names, vers, ids, alarms)
-	if err != nil {
+		order by x.ord`, comps, types, insts, msgs, attrs, names, vers, ids, alarms); err != nil {
 		return fmt.Errorf("storage: write %d rule events: %w", len(types), err)
 	}
 	return nil
@@ -602,15 +593,6 @@ func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) e
 	}
 	var notices []alarmNotice
 	healthSys := refSet{}
-	type sysEvent struct {
-		r        *SystemEventRule
-		typ      string
-		sys      string
-		alarmID  string
-		members  map[string]string
-		reason   string
-		clearing bool
-	}
 	var events []sysEvent
 
 	var all []sysEdge
@@ -779,70 +761,12 @@ func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) e
 			if reason == ClearReasonResolved {
 				reason = ""
 			}
-			events = append(events, sysEvent{r: e.r, typ: e.r.ClearEventType, sys: e.sys, alarmID: e.alarmID, members: e.members, reason: reason, clearing: true})
+			events = append(events, sysEvent{r: e.r, typ: e.r.ClearEventType, sys: e.sys, alarmID: e.alarmID, members: e.members, reason: reason})
 		}
 	}
 
-	if len(events) > 0 {
-		var fireTypes, clearTypes []string
-		for _, e := range events {
-			if e.clearing {
-				clearTypes = append(clearTypes, e.typ)
-			} else {
-				fireTypes = append(fireTypes, e.typ)
-			}
-		}
-		refused := map[string]bool{}
-		if len(fireTypes) > 0 {
-			// A fire's type the ruling now refuses stands without its event
-			// (admittedEvent): the firing and the alarm still move.
-			r, err := refusedTypes(ctx, tx, fireTypes)
-			if err != nil {
-				return err
-			}
-			for t := range r {
-				refused[t] = true
-			}
-		}
-		if len(clearTypes) > 0 {
-			r, err := refusedTypes(ctx, tx, clearTypes)
-			if err != nil {
-				return err
-			}
-			for t := range r {
-				refused[t] = true
-			}
-		}
-		var ss, ts, ms, as, rids, alarms []string
-		var rnames []string
-		for _, e := range events {
-			if refused[e.typ] {
-				continue
-			}
-			a := map[string]any{"rule": e.r.Name, "rule_id": e.r.ID}
-			if e.members != nil {
-				a["slots"] = e.members
-			}
-			if e.reason != "" {
-				a["reason"] = e.reason
-			}
-			raw, err := json.Marshal(a)
-			if err != nil {
-				return fmt.Errorf("storage: rule %s event attributes: %w", e.r.Name, err)
-			}
-			ss, ts, ms, as = append(ss, e.sys), append(ts, e.typ), append(ms, standardRuleMessage(*e.r)), append(as, string(raw))
-			rnames, alarms, rids = append(rnames, e.r.Name), append(alarms, e.alarmID), append(rids, e.r.ID)
-		}
-		if len(ts) > 0 {
-			if _, err := tx.Exec(ctx, `insert into event (owner_kind, system_id, event_type_id, instance, origin, message, attributes,
-					provenance, source, source_rule, alarm_id)
-				select 'system', x.s::uuid, et.id, '', 'derived', x.msg, x.attrs::jsonb, 'observed', 'rule', x.rname, nullif(x.alarm, '')::uuid
-				from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) with ordinality as x(s, etype, msg, attrs, rname, alarm, ord)
-				left join (select id, name from event_type_in_effect() event_type) et on et.name = x.etype
-				order by x.ord`, ss, ts, ms, as, rnames, alarms); err != nil {
-				return fmt.Errorf("storage: write %d rule events: %w", len(ts), err)
-			}
-		}
+	if err := writeSystemRuleEvents(ctx, tx, events); err != nil {
+		return err
 	}
 	if len(healthSys) > 0 {
 		if err := p.recomputeChain(ctx, tx, nil, healthSys.sorted(), nil); err != nil {
@@ -850,4 +774,82 @@ func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) e
 		}
 	}
 	return p.queueBatchNotifications(ctx, tx, "system", notices)
+}
+
+// sysEvent is a system rule's event to write.
+type sysEvent struct {
+	r       *SystemEventRule
+	typ     string
+	sys     string
+	alarmID string
+	members map[string]string
+	reason  string
+	// strict makes a type the writer ruling refuses an error; a batch's events
+	// are not (admittedEvent): the firing and the alarm still move.
+	strict bool
+}
+
+// writeSystemRuleEvents writes system rule events in one statement, each
+// held to its event type's writer class.
+func writeSystemRuleEvents(ctx context.Context, tx pgx.Tx, events []sysEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+	var all []string
+	for _, e := range events {
+		all = append(all, e.typ)
+	}
+	refused := map[string]bool{}
+	if err := admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.EventRule), admitEventTypes(all)); err != nil {
+		if !errors.Is(err, ErrKeyWriterRefused) {
+			return err
+		}
+		for _, t := range all {
+			if _, done := refused[t]; done {
+				continue
+			}
+			err := admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.EventRule), admitEventTypes([]string{t}))
+			if errors.Is(err, ErrKeyWriterRefused) {
+				refused[t] = true
+			} else if err != nil {
+				return err
+			}
+		}
+		for _, e := range events {
+			if refused[e.typ] && e.strict {
+				return ErrKeyWriterRefused
+			}
+		}
+	}
+	var ss, ts, ms, as, alarms, rnames []string
+	for _, e := range events {
+		if refused[e.typ] {
+			continue
+		}
+		a := map[string]any{"rule": e.r.Name, "rule_id": e.r.ID}
+		if e.members != nil {
+			a["slots"] = e.members
+		}
+		if e.reason != "" {
+			a["reason"] = e.reason
+		}
+		raw, err := json.Marshal(a)
+		if err != nil {
+			return fmt.Errorf("storage: rule %s event attributes: %w", e.r.Name, err)
+		}
+		ss, ts, ms, as = append(ss, e.sys), append(ts, e.typ), append(ms, standardRuleMessage(*e.r)), append(as, string(raw))
+		rnames, alarms = append(rnames, e.r.Name), append(alarms, e.alarmID)
+	}
+	if len(ts) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `insert into event (owner_kind, system_id, event_type_id, instance, origin, message, attributes,
+			provenance, source, source_rule, alarm_id)
+		select 'system', x.s::uuid, et.id, '', 'derived', x.msg, x.attrs::jsonb, 'observed', 'rule', x.rname, nullif(x.alarm, '')::uuid
+		from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) with ordinality as x(s, etype, msg, attrs, rname, alarm, ord)
+		left join (select id, name from event_type_in_effect() event_type) et on et.name = x.etype
+		order by x.ord`, ss, ts, ms, as, rnames, alarms); err != nil {
+		return fmt.Errorf("storage: write %d rule events: %w", len(ts), err)
+	}
+	return nil
 }
