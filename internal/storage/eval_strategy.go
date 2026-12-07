@@ -142,6 +142,8 @@ type EvaluatorOptions struct {
 	Workers   int
 	BatchSize int
 	Wakes     *WakeBus
+	// Now is the clock fingerprints age by; nil is time.Now.
+	Now func() time.Time
 }
 
 // The defaults: eight workers, two hundred marks or owners a batch.
@@ -175,6 +177,9 @@ var evaluators = []struct {
 	{"wake-carried", batched("wake-carried", batchMode{skip: true, ownerMap: true, durable: true, carry: true})},
 	{"due-marks", batched("due-marks", batchMode{skip: true, ownerMap: true, durable: true})},
 	{"watermark", batched("watermark", batchMode{skip: true, ownerMap: true, watermark: true})},
+	{"production", func(p *PG, o EvaluatorOptions) Evaluator {
+		return productionEvaluator{p, NewPipeline(p, PipelineOptions{BatchSize: o.BatchSize, Now: o.Now})}
+	}},
 }
 
 // batched makes a set-based candidate of mode.
@@ -207,8 +212,8 @@ func (p *PG) EvaluatorWith(name string, o EvaluatorOptions) (Evaluator, error) {
 	return nil, fmt.Errorf("storage: no evaluator %q (have %v)", name, EvaluatorNames())
 }
 
-// baselineCalcBatch is the most marks one calc tick serves, the server's
-// calcTickBatch.
+// baselineCalcBatch is the most marks one calc tick serves: the server's
+// pass (Pipeline.CalcTick) and the baseline's alike.
 const baselineCalcBatch = 500
 
 // baselineEvaluator is candidate 1, today's evaluators unchanged: a

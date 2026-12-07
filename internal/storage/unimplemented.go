@@ -1268,6 +1268,10 @@ func (UnimplementedGateway) RenameCalcRule(context.Context, string, string, stri
 func (UnimplementedGateway) DrainCalcPending(context.Context, int) (CalcDrain, error) {
 	return CalcDrain{}, nil
 }
+
+func (UnimplementedGateway) CalcTick(context.Context) (CalcDrain, error) {
+	return CalcDrain{}, nil
+}
 func (UnimplementedGateway) CalcRuleCounts(context.Context, scope.Set, scope.Set) (map[string]CalcCounts, error) {
 	return map[string]CalcCounts{}, nil
 }

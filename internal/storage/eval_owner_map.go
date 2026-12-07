@@ -135,6 +135,16 @@ func (m *ownerMap) build(ctx context.Context, q querier) error {
 	return nil
 }
 
+// isBuilt is whether the map was built; a nil map is not.
+func (m *ownerMap) isBuilt() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.built
+}
+
 // cached is the key the map holds for a component.
 func (m *ownerMap) cached(id string) (OwnerKey, bool) {
 	m.mu.RLock()

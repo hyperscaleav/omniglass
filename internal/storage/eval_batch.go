@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"maps"
 	"slices"
@@ -89,7 +90,8 @@ type batchEvaluator struct {
 	marks  map[seriesMark]bool
 	judged map[seriesMark]time.Time // each series' newest sample judged
 	keys   map[string]bool          // the sample keys an enabled rule reads
-	prints map[string]string        // owner fingerprints, by kind|rule|owner
+	prints map[string]remembered    // owner fingerprints, by kind|rule|owner
+	now    func() time.Time         // the clock fingerprints age by
 
 	owners  *ownerMap                   // candidate 6 on
 	wm      *watermark                  // candidate 9's
@@ -103,7 +105,10 @@ type batchEvaluator struct {
 
 func newBatchEvaluator(p *PG, name string, o EvaluatorOptions, mode batchMode) *batchEvaluator {
 	e := &batchEvaluator{p: p, name: name, opts: o, mode: mode,
-		marks: map[seriesMark]bool{}, judged: map[seriesMark]time.Time{}, prints: map[string]string{}}
+		marks: map[seriesMark]bool{}, judged: map[seriesMark]time.Time{}, prints: map[string]remembered{}, now: o.Now}
+	if e.now == nil {
+		e.now = time.Now
+	}
 	if mode.ownerMap {
 		e.owners = newOwnerMap()
 	}
@@ -706,18 +711,50 @@ func ownerPrint(raw string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// remembered is a fingerprint and when it was taken.
+type remembered struct {
+	fp string
+	at time.Time
+}
+
+// fingerprintTTL is about how long a remembered fingerprint stands: an owner
+// is evaluated at least about this often whatever its inputs do, so the
+// calc output refresh (calcOutputRefresh) still reaches an owner the skip
+// would otherwise leave alone. Each owner's is spread over +-25% of it by
+// its key, so a fleet whose fingerprints were taken together does not expire
+// together.
+const fingerprintTTL = time.Hour
+
+// printTTL is the key's span: fingerprintTTL scaled to between three
+// quarters and five quarters by a hash of the key.
+func printTTL(key string) time.Duration {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(key))
+	return fingerprintTTL*3/4 + time.Duration(h.Sum64()%uint64(fingerprintTTL/2))
+}
+
 // unchanged is whether an owner's fingerprint is the one it was last
-// evaluated at.
+// evaluated at, still within its span.
 func (e *batchEvaluator) unchanged(kind, rule, owner, fp string) bool {
+	key := kind + "|" + rule + "|" + owner
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.prints[kind+"|"+rule+"|"+owner] == fp
+	p, ok := e.prints[key]
+	if !ok || p.fp != fp {
+		return false
+	}
+	if e.now().Sub(p.at) >= printTTL(key) {
+		delete(e.prints, key)
+		return false
+	}
+	return true
 }
 
 // remember records the fingerprints owners were evaluated at, once their
 // batch committed; an empty one forgets the owner's (it was evaluated at
 // inputs no fingerprint named).
 func (e *batchEvaluator) remember(kind, rule string, prints map[string]string) {
+	at := e.now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for owner, fp := range prints {
@@ -725,7 +762,7 @@ func (e *batchEvaluator) remember(kind, rule string, prints map[string]string) {
 			delete(e.prints, kind+"|"+rule+"|"+owner)
 			continue
 		}
-		e.prints[kind+"|"+rule+"|"+owner] = fp
+		e.prints[kind+"|"+rule+"|"+owner] = remembered{fp, at}
 	}
 }
 
