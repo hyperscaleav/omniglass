@@ -7,8 +7,6 @@ steps:
     caption: A story can show a screen, like Home, and the command line in the same video.
   - cli: { run: node e2e/story.mjs lint e2e/stories/old-body.md, shows: no story video, exits: 1, lines: 8 }
     caption: A check now reads each pull request. A long description with no video fails, and the check says why.
-    hold: 3000
   - cli: { run: node e2e/story.mjs lint e2e/stories/new-body.md, shows: opens plain, lines: 3 }
     caption: A short, plain description passes.
-    hold: 2000
     poster: true
