@@ -1,0 +1,99 @@
+package evalbench
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// TestRunIsDeterministicEndToEnd runs candidate 1 over a tiny corporate fleet
+// twice, each on a Postgres container of its own, and reads the report back:
+// every rule kind has bound owners and outcomes, every kind's evaluations
+// carry a cost, and the two runs of one seed leave the same digest.
+func TestRunIsDeterministicEndToEnd(t *testing.T) {
+	// Serial: two containers and a timed loop; the figures are not asserted,
+	// but a run beside other tests is slower to no end.
+	if testing.Short() {
+		t.Skip("starts two Postgres containers")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 180, 60
+	cfg.Stream.ChangeEvery = 40
+	cfg.Now = time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	cfg.Log = testLog{t}
+	first, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "eval-bench.json")
+	if err := WriteJSON(path, first); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep Report
+	if err := json.Unmarshal(b, &rep); err != nil {
+		t.Fatalf("the report is not valid JSON: %v", err)
+	}
+	if rep.Date != "2026-12-07" || rep.Host.Postgres == "" || rep.Host.Cores < 1 || rep.Host.PostgresSettings["fsync"] != "on" || rep.Host.CommitRoundTripMs <= 0 {
+		t.Fatalf("report header: date %q, host %+v; want the date, the server and the commit round trip", rep.Date, rep.Host)
+	}
+	if rep.Fleet.Seed.Systems != 20 || rep.Fleet.Series == 0 {
+		t.Fatalf("fleet = %+v, want 20 systems and series to drive", rep.Fleet)
+	}
+	if len(rep.Candidates) != 1 || rep.Candidates[0].Name != storage.EvaluatorNames()[0] {
+		t.Fatalf("candidates = %d, want candidate 1 alone", len(rep.Candidates))
+	}
+	c := rep.Candidates[0]
+	if c.Samples == 0 || c.Refused != 0 || c.Ingest.N != c.Batches || c.SamplesPerS <= 0 || c.EvalsPerS <= 0 || c.CalcTickLag.N == 0 || c.SweepLag.N == 0 {
+		t.Fatalf("candidate %+v, want samples landed unrefused, every batch timed, both ticks timed and both rates", c)
+	}
+	costed := map[storage.EvalKind]bool{}
+	for _, k := range c.Costs {
+		if k.Kind != "" && k.Evaluations > 0 && k.Statements > 0 && k.StmtsPerEval > 0 && k.WallMsPerEval > 0 {
+			costed[k.Kind] = true
+		}
+	}
+	for _, k := range storage.EvalKinds() {
+		if rep.Fleet.BoundOwners[k] == 0 || len(rep.Fleet.Driven[k]) == 0 {
+			t.Errorf("%s: %d bound owners, driven %v; want both", k, rep.Fleet.BoundOwners[k], rep.Fleet.Driven[k])
+		}
+		if !costed[k] {
+			t.Errorf("%s: no evaluation cost in %+v", k, c.Costs)
+		}
+	}
+	for _, o := range c.Outcome {
+		if o.Latency.N == 0 || o.Unresolved != 0 {
+			t.Errorf("%s: %d outcomes timed, %d never came; want some and none", o.Kind, o.Latency.N, o.Unresolved)
+		}
+	}
+	if c.Digest.SHA256 == "" || c.Digest.Rows["alarms"] == 0 || c.Digest.Rows["system_calc"] == 0 {
+		t.Fatalf("digest = %+v, want alarms and calc outputs hashed", c.Digest)
+	}
+
+	second, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := second.Candidates[0].Digest; got.SHA256 != c.Digest.SHA256 {
+		t.Fatalf("two runs of seed %d: digests %s %v and %s %v", cfg.Stream.Seed, c.Digest.SHA256, c.Digest.Rows, got.SHA256, got.Rows)
+	}
+}
+
+// testLog sends the run's progress to the test log.
+type testLog struct{ t *testing.T }
+
+func (l testLog) Write(p []byte) (int, error) {
+	l.t.Log(strings.TrimRight(string(p), "\n"))
+	return len(p), nil
+}

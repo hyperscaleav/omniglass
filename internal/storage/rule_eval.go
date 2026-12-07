@@ -290,6 +290,8 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	if e == nil || ownerKind != "component" || len(e.byKey[key]) == 0 {
 		return nil
 	}
+	ctx, done := beginEval(ctx, EvalComponentEvent)
+	defer done()
 	sp, err := tx.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: rule savepoint: %w", err)
@@ -379,6 +381,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		if !on {
 			continue
 		}
+		evalCounted(ctx)
 		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
 		if err != nil {
 			return nil, err
@@ -837,6 +840,7 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
+	evalTransitioned(ctx)
 	alarmID, err := p.raiseRuleAlarm(ctx, tx, "", r, comp, instance)
 	if err != nil {
 		return err
@@ -877,6 +881,9 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 	alarmID, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, comp, instance, cause)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s clear on %s: %w", r.Name, comp.Name, err)
+	}
+	if tag.RowsAffected() > 0 {
+		evalTransitioned(ctx)
 	}
 	if tag.RowsAffected() == 0 || r.ClearEventType == "" {
 		return nil
@@ -1049,6 +1056,9 @@ type dueStreak struct {
 // a planned disruption holds back (#2927) is not claimed: its streak stays,
 // due, for the first sweep after the hold ends.
 func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
+	ctx, done := beginEval(ctx, EvalComponentEvent)
+	defer done()
+	evalCounted(ctx)
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin rule sweep: %w", err)

@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -452,6 +452,19 @@ compress-bench:
 # (STATE_BENCH_ARGS="-iterations 2000").
 state-bench:
 	TESTCONTAINERS_RYUK_DISABLED=true go run ./cmd/statebench $(STATE_BENCH_ARGS)
+
+# The evaluation bench (#3340, under #3249): a synthetic corporate fleet (3,000
+# systems by default) under a deterministic sample stream at the 30 s production
+# cadence, landed through the real ingest path, with each evaluation candidate
+# (storage.Evaluator) driven as the server drives today's: commit-to-outcome
+# latency, tick lag, throughput, ingest latency and cost per evaluation by rule
+# kind, and a digest of what the rules left that every candidate must match,
+# written to docs/src/generated/eval-bench.json. With no -primary-dsn it runs on
+# a throwaway Postgres 18 container; the VM run passes its primary and standby
+# (EVAL_BENCH_ARGS="-primary-dsn postgres://... -standby-dsn postgres://...").
+# Diagnostic, never a gate (ADR-0094), and not in make test.
+eval-bench:
+	TESTCONTAINERS_RYUK_DISABLED=true go run ./cmd/evalbench $(EVAL_BENCH_ARGS)
 
 # The tests that need NET_ADMIN (impairments rewrite the firewall and tc of the
 # network they run in) run in a container of their own, never on the host:

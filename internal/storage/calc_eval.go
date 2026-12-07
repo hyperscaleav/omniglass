@@ -416,6 +416,12 @@ func (p *PG) serveCalcMark(ctx context.Context, owned heldKeys, held []string) (
 
 // serveTierMark is serveCalcMark over one tier.
 func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held []string) (markResult, error) {
+	kind := EvalComponentCalc
+	if t.kind == systemCalc.kind {
+		kind = EvalSystemCalc
+	}
+	ctx, done := beginEval(ctx, kind)
+	defer done()
 	// READ COMMITTED (trendTxOptions), whatever the operator's default: a
 	// calc output is a metric insert, which takes the trend lock shared and
 	// can land in a day the block fold or a late merge is working on, and
@@ -455,6 +461,7 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 		and `+owner.col()+` = $2::uuid`, ruleID, owner.id); err != nil {
 		return markResult{}, fmt.Errorf("storage: clear a calc mark: %w", err)
 	}
+	evalCounted(ctx)
 	if err := p.computeServed(ctx, tx, r, owner); err != nil {
 		_ = tx.Rollback(ctx)
 		if derr := p.deferCalcMark(ctx, r, owner, err); derr != nil {
@@ -1122,6 +1129,9 @@ func (p *PG) writeCalcOutput(ctx context.Context, tx pgx.Tx, r CalcRule, owner c
 		if err != nil || fresh {
 			return err
 		}
+	}
+	if current == nil || current != v {
+		evalTransitioned(ctx)
 	}
 	w := calcWriter(&sampleLineage{ruleID: r.ID, ruleName: r.Name, version: r.Version})
 	ts := time.Now().UTC()

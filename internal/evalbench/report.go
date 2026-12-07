@@ -1,0 +1,151 @@
+package evalbench
+
+import (
+	"encoding/json"
+	"os"
+
+	"github.com/hyperscaleav/omniglass/internal/statebench"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// Report is the whole run as the docs page reads it
+// (docs/src/generated/eval-bench.json).
+type Report struct {
+	GeneratedBy string      `json:"generated_by"`
+	Date        string      `json:"date"`
+	Host        Host        `json:"host"`
+	Settings    Settings    `json:"settings"`
+	Fleet       FleetReport `json:"fleet"`
+	Candidates  []Candidate `json:"candidates"`
+	Accounting  Overhead    `json:"accounting_overhead"`
+	NotMeasured []Omission  `json:"not_measured"`
+}
+
+// Host is the hardware class the figures came from: a cost is exact only
+// per class.
+type Host struct {
+	statebench.Host
+	Postgres         string            `json:"postgres"`
+	PostgresSettings map[string]string `json:"postgres_settings"`
+	// CommitRoundTripMs is one single-row autocommit write's round trip
+	// (p50): with a synchronous standby, the replication round trip is in it.
+	CommitRoundTripMs float64 `json:"commit_round_trip_ms"`
+	// Standby is set when the run named a standby.
+	Standby *Standby `json:"standby,omitempty"`
+}
+
+// Standby is the standby as the run read it.
+type Standby struct {
+	RoundTripMs float64 `json:"round_trip_ms"`
+	InRecovery  bool    `json:"in_recovery"`
+}
+
+// Settings are the knobs one run used.
+type Settings struct {
+	Systems     int          `json:"systems"`
+	SimSeconds  int          `json:"sim_seconds"`
+	Speed       float64      `json:"speed"`
+	BatchRows   int          `json:"batch_rows"`
+	CalcEvery   int          `json:"calc_tick_every_s"`
+	SweepEvery  int          `json:"sweep_every_s"`
+	Stream      StreamConfig `json:"stream"`
+	Replicas    int          `json:"replicas"`
+	Connection  string       `json:"connection"`
+	Candidates  []string     `json:"candidates"`
+	DrainLimitS int          `json:"drain_limit_s"`
+}
+
+// FleetReport is the fleet the run seeded and what it drives.
+type FleetReport struct {
+	Seed        FleetSeed                     `json:"seed"`
+	Units       int                           `json:"units"`
+	Series      int                           `json:"series"`
+	BoundOwners map[storage.EvalKind]int      `json:"bound_owners"`
+	Driven      map[storage.EvalKind][]string `json:"driven_rules"`
+	Undriven    []Omission                    `json:"undriven_rules"`
+}
+
+// Candidate is one evaluator's run.
+type Candidate struct {
+	Name         string  `json:"name"`
+	Replicas     int     `json:"replicas"`
+	WallSeconds  float64 `json:"wall_seconds"`
+	BehindMaxS   float64 `json:"behind_max_s"`
+	Samples      int64   `json:"samples"`
+	Batches      int     `json:"batches"`
+	Refused      int     `json:"refused_groups"`
+	SamplesPerS  float64 `json:"samples_per_s"`
+	EvalsPerS    float64 `json:"evaluations_per_s"`
+	Ingest       Latency `json:"ingest_latency"`
+	CalcTickLag  Latency `json:"calc_tick_lag"`
+	SweepLag     Latency `json:"sweep_lag"`
+	OverBudget   int     `json:"ticks_over_budget"`
+	CalcDepthMax int     `json:"calc_pending_depth_max"`
+	// Outcome is sample commit to rule outcome, per kind.
+	Outcome []KindOutcome `json:"outcome_latency"`
+	// Costs are per phase and rule kind: what one evaluation cost.
+	Costs  []KindCost  `json:"costs"`
+	Phases []PhaseCost `json:"phases"`
+	Digest Digest      `json:"digest"`
+	// MatchesFirst is whether the digest equals the first candidate's;
+	// nil on the first.
+	MatchesFirst *bool            `json:"matches_first,omitempty"`
+	Replication  []map[string]any `json:"replication,omitempty"`
+	StatStmts    *StatStatements  `json:"pg_stat_statements,omitempty"`
+}
+
+// KindOutcome is one kind's commit-to-outcome latency and the outcomes
+// that never came (Unresolved) or were overtaken by a later change first.
+type KindOutcome struct {
+	Kind       storage.EvalKind `json:"kind"`
+	Latency    Latency          `json:"latency"`
+	Unresolved int              `json:"unresolved"`
+	Superseded int              `json:"superseded"`
+}
+
+// KindCost is one rule kind's evaluations in one phase: totals and the cost
+// of one evaluation (one rule at one owner). Kind "" is the phase's own
+// work outside any evaluation (a landing's writes, a tick's claims and
+// reads). WAL is the phase's, apportioned to its kinds by statements.
+type KindCost struct {
+	Phase         string           `json:"phase"`
+	Kind          storage.EvalKind `json:"kind"`
+	Calls         int64            `json:"calls"`
+	Evaluations   int64            `json:"evaluations"`
+	Transitions   int64            `json:"transitions"`
+	Statements    int64            `json:"statements"`
+	DBMs          float64          `json:"db_ms"`
+	WallMs        float64          `json:"wall_ms"`
+	WALBytes      float64          `json:"wal_bytes"`
+	WallMsPerEval float64          `json:"wall_ms_per_evaluation"`
+	DBMsPerEval   float64          `json:"db_ms_per_evaluation"`
+	StmtsPerEval  float64          `json:"statements_per_evaluation"`
+	WALPerEval    float64          `json:"wal_bytes_per_evaluation"`
+}
+
+// PhaseCost is one phase of the loop in total.
+type PhaseCost struct {
+	Phase      string  `json:"phase"`
+	Calls      int     `json:"calls"`
+	WallMs     float64 `json:"wall_ms"`
+	Statements int64   `json:"statements"`
+	DBMs       float64 `json:"db_ms"`
+	WALBytes   int64   `json:"wal_bytes"`
+}
+
+// StatStatements is pg_stat_statements over the candidate's database, when
+// the server has it.
+type StatStatements struct {
+	Calls    int64   `json:"calls"`
+	ExecMs   float64 `json:"exec_ms"`
+	WALBytes int64   `json:"wal_bytes"`
+}
+
+// WriteJSON writes r to path, indented, with a trailing newline.
+func WriteJSON(path string, r Report) error {
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
+}

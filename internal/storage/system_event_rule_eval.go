@@ -522,6 +522,8 @@ func standardRuleDedup(ruleID, identity string) string {
 // a deeper level, so no two of them wait on each other in a cycle (#3200
 // review, blocking finding 1).
 func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.Time) error {
+	ctx, done := beginEval(ctx, EvalSystemEvent)
+	defer done()
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin standard rule evaluation: %w", err)
@@ -618,6 +620,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 				identity := b.identity(r.evaluate.SlotsRead())
 				key := standardRuleDedup(r.ID, identity)
 				seen[key] = true
+				evalCounted(ctx)
 				action := rules.Hold
 				if b.missing == "" {
 					a, _, err := r.evaluate.Decide(b.values, vars)
@@ -831,9 +834,13 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 // the system's alarm opened when the rule (as it applies there) carries a
 // severity, and its fire event written owned by the system, naming the alarm.
 func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill) error {
-	if _, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
-		on conflict do nothing`, r.ID, sys.ID, identity); err != nil {
+	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
+		on conflict do nothing`, r.ID, sys.ID, identity)
+	if err != nil {
 		return fmt.Errorf("storage: record rule %s firing on %s: %w", r.Name, sys.ID, err)
+	}
+	if tag.RowsAffected() > 0 {
+		evalTransitioned(ctx)
 	}
 	alarmID := ""
 	if r.Severity != "" {
@@ -881,6 +888,9 @@ func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *
 			returning from_alarm`, r.ID, sys.ID, identity).Scan(&fromAlarm)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("storage: end rule %s firing on %s: %w", r.Name, sys.ID, err)
+		}
+		if err == nil {
+			evalTransitioned(ctx)
 		}
 		firing = err == nil && !fromAlarm
 	}

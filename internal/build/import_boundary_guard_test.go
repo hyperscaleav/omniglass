@@ -29,6 +29,7 @@ func TestOnlyStorageAndToolingImportPgx(t *testing.T) {
 		"internal/erd":           "schema introspection tooling used by cmd/erdgen",
 		"internal/compressbench": "compression benchmark, runs against a live Postgres",
 		"internal/statebench":    "state placement benchmark, runs against a live Postgres",
+		"internal/evalbench":     "evaluation benchmark: its outcome observer, clock and digest read a live Postgres beside the gateway it measures",
 		"cmd/erdgen":             "ERD generator: connects to Postgres to read the schema",
 	}
 
