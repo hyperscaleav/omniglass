@@ -1,6 +1,11 @@
 package storage
 
-import "github.com/hyperscaleav/omniglass/internal/rules"
+import (
+	"errors"
+	"sync"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+)
 
 // ExportRuleMarks reads a reconcile state's two marks, oldest first: how far
 // the passes have read, which nothing a pass returns reports.
@@ -68,3 +73,21 @@ const ExportRuleWindowSQL = ruleWindowSQL
 
 // ExportWindowBucketSamples is the most samples a window's bucket reads.
 const ExportWindowBucketSamples = windowBucketSamples
+
+// ExportFailJudgment makes every judgment of the given instance fail, as a
+// deadlock would, until the returned release is called. Instances are unique
+// to a test, so parallel tests do not see each other's faults.
+func ExportFailJudgment(instance string) (release func()) {
+	faults.Store(instance, true)
+	judgeFault.Store(&judgeFaultFn)
+	return func() { faults.Delete(instance) }
+}
+
+var faults sync.Map
+
+var judgeFaultFn = func(_, instance string) error {
+	if _, ok := faults.Load(instance); ok {
+		return errors.New("injected judgment failure")
+	}
+	return nil
+}

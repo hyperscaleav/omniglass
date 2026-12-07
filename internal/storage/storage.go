@@ -1542,6 +1542,10 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// judgeFailed and markFailed count event rule judgments that failed at
+	// ingest, and those whose retry mark could not be written (#3341).
+	judgeFailed, markFailed atomic.Int64
+
 	pool   *pgxpool.Pool
 	secret secret.Provider
 	blob   blob.Store

@@ -108,6 +108,8 @@ var platformHistory = func() map[string][]historySeries {
 		writerclass.DBConnectionIdleInTransactionCount: zero(),
 		writerclass.DBTransactionOldestAge:             {{base: 0.2, swing: 0.5}},
 		writerclass.CalcPendingDepth:                   zero(),
+		writerclass.RuleJudgmentFailureCount:           zero(),
+		writerclass.RuleJudgmentMarkFailureCount:       zero(),
 		writerclass.OutboxQueuedDepth:                  zero(),
 		writerclass.OutboxDueAge:                       zero(),
 		writerclass.IngestLaneBusy:                     zero(),
