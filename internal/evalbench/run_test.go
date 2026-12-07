@@ -320,11 +320,11 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		switch c.Name {
 		case "due-marks":
 			if w := c.Own.Wakes; w == nil || w.Carried != 0 || w.Fallbacks == 0 || w.DueMarkRows == 0 || c.Own.DurableWritesPerLanding <= 0 || c.Own.Recovery == "" {
-				t.Errorf("due-marks: own figures %+v, wakes %+v; want every judgment read through its written marks, and its recovery named", c.Own, w)
+				t.Errorf("due-marks: own figures %+v, wakes %+v; want every evaluation read through its written marks, and its recovery named", c.Own, w)
 			}
 		case "watermark":
 			if w := c.Own.Watermark; w == nil || w.Scans == 0 || w.SeriesAdmitted == 0 || c.Own.DurableWritesPerLanding != 0 || c.Own.Wakes != nil || c.Own.Recovery == "" {
-				t.Errorf("watermark: own figures %+v, watermark %+v; want scans that judged series, no durable write a landing, and its recovery named", c.Own, w)
+				t.Errorf("watermark: own figures %+v, watermark %+v; want scans that evaluated series, no durable write a landing, and its recovery named", c.Own, w)
 			}
 		}
 		if c.Name == "wake-carried" {

@@ -19,7 +19,7 @@ import (
 // reads, on a connection of its own, the outcomes still awaited, and an
 // outcome reached is timed from the commit of the batch that carried its
 // change to the end of the phase after which it was seen. An outcome
-// reached in the batch's own transaction (a rule judged at ingest) times as
+// reached in the batch's own transaction (a rule evaluated at ingest) times as
 // zero.
 
 // expectation is one awaited outcome.

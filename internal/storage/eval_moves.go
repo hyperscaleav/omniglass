@@ -19,7 +19,7 @@ import (
 // evalMove is one write that moved what an evaluator may hold.
 type evalMove struct {
 	comps, systems []string
-	// variables is a variable a rule reads, written: every owner may judge
+	// variables is a variable a rule reads, written: every owner may evaluate
 	// differently under it.
 	variables bool
 }

@@ -26,22 +26,22 @@ import (
 //     whichever replica's evaluator holds the component's owner key (the
 //     landing replica's owner map resolves it), as a core NATS publish would
 //     across replicas.
-//   - The owner's tick judges the carried samples with no read of the
-//     samples, and spends their marks in the judgment's transaction. A wake
+//   - The owner's tick evaluates the carried samples with no read of the
+//     samples, and spends their marks in the evaluation's transaction. A wake
 //     that was lost (WakeBus drops a share on purpose) leaves its mark: the
 //     owner's tick finds marks older than a tick, reads their series' newest
-//     samples from Postgres (the fallback), judges them and spends them.
+//     samples from Postgres (the fallback), evaluates them and spends them.
 //   - The owner skip only makes sense on carried inputs (its point is to
 //     pass over an owner with no database read, and only a wake has the
 //     inputs without one), so it is folded in here: a carried sample
-//     whose series' value is the one it was last judged at, whose last
-//     judgment left no streak pending, and whose key no rule reads as a
+//     whose series' value is the one it was last evaluated at, whose last
+//     evaluation left no streak pending, and whose key no rule reads as a
 //     window, an age or a variable, is passed over and counted a skip. Any
 //     rule or binding write (the tick reads their stamp), and any move or
 //     variable write (watchEvalMoves), forgets what it remembered.
 //
 // Candidate 8, due-marks (#3309), is this candidate with no wake-up: every
-// judgment reads its samples from Postgres through the marks.
+// evaluation reads its samples from Postgres through the marks.
 //
 // The due mark table is bench scaffolding: the candidate makes it in a schema
 // of its own (eval_candidate) when it starts, and the pipeline that keeps due
@@ -237,7 +237,7 @@ func writeDueMarks(ctx context.Context, tx pgx.Tx, wakes []wake) (int64, error) 
 }
 
 // spendDue deletes the marks of the series given whose newest sample is no
-// newer than the one judged (a mark a later landing moved stays).
+// newer than the one evaluated (a mark a later landing moved stays).
 func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) error {
 	if len(spend) == 0 {
 		return nil
@@ -257,7 +257,7 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 	return nil
 }
 
-// landDurable lands b with no rule judging it, its due marks in its
+// landDurable lands b with no rule evaluating it, its due marks in its
 // transaction, and, on the wake candidate, wakes the owners once it commits.
 func (e *batchEvaluator) landDurable(ctx context.Context, b IngestBatch) (LandResult, error) {
 	keys, err := e.ruleKeys(ctx, false)
@@ -274,7 +274,7 @@ func (e *batchEvaluator) landDurable(ctx context.Context, b IngestBatch) (LandRe
 		rows = n // an attempt a deadlock retried counts once, as it commits once
 		return err
 	}
-	ctx = context.WithValue(context.WithValue(ctx, judgedOffIngestKey{}, true), landHookKey{}, hook)
+	ctx = context.WithValue(context.WithValue(ctx, evalOffIngestKey{}, true), landHookKey{}, hook)
 	res, err := e.p.LandBatch(ctx, b)
 	if err != nil {
 		return res, err
@@ -293,22 +293,22 @@ func (e *batchEvaluator) landDurable(ctx context.Context, b IngestBatch) (LandRe
 // read twice.
 const fallbackAge = time.Second
 
-// judgeDurable is a wake or due-marks candidate's component event pass: the
-// carried wakes, then the marks no wake judged.
-func (e *batchEvaluator) judgeDurable(ctx context.Context, view ruleView) error {
+// evalDurable is a wake or due-marks candidate's component event pass: the
+// carried wakes, then the marks no wake evaluated.
+func (e *batchEvaluator) evalDurable(ctx context.Context, view ruleView) error {
 	if e.mode.carry {
-		if err := e.judgeCarried(ctx, view); err != nil {
+		if err := e.evalCarried(ctx, view); err != nil {
 			return err
 		}
 	}
-	return e.judgeFallback(ctx)
+	return e.evalFallback(ctx)
 }
 
-// judgeCarried judges the wakes received since the last tick: a property
-// value the landing's transition guard held back (the one last judged) and
-// a sample the owner skip passes over are spent unjudged, the rest judged on
+// evalCarried evaluates the wakes received since the last tick: a property
+// value the landing's transition guard held back (the one last evaluated) and
+// a sample the owner skip passes over are spent unevaluated, the rest evaluated on
 // their carried samples.
-func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error {
+func (e *batchEvaluator) evalCarried(ctx context.Context, view ruleView) error {
 	e.mu.Lock()
 	inbox := e.inbox
 	e.inbox = map[seriesMark]newestSample{}
@@ -352,13 +352,13 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 			return err
 		}
 	}
-	return e.judgeAll(ctx, todo, judgeOpts{carried: inbox, spend: spend, prints: true})
+	return e.evalAll(ctx, todo, evalOpts{carried: inbox, spend: spend, prints: true})
 }
 
-// judgeFallback judges the due marks this replica owns that no wake judged:
+// evalFallback evaluates the due marks this replica owns that no wake evaluated:
 // older than a tick on the wake candidate, every one on the due-marks
 // candidate, their samples read from Postgres.
-func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
+func (e *batchEvaluator) evalFallback(ctx context.Context) error {
 	age := time.Duration(0)
 	if e.mode.carry {
 		age = fallbackAge
@@ -403,13 +403,13 @@ func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
 	}
 	slices.SortFunc(mine, compareMarks)
 	e.fallbacks.Add(int64(len(mine)))
-	return e.judgeAll(ctx, mine, judgeOpts{spend: spend, prints: e.mode.carry})
+	return e.evalAll(ctx, mine, evalOpts{spend: spend, prints: e.mode.carry})
 }
 
 // ---- the owner skip ----
 
-// seriesPrint is what a series was last judged at: its value, and whether
-// the judgment left every rule on it with no streak pending.
+// seriesPrint is what a series was last evaluated at: its value, and whether
+// the evaluation left every rule on it with no streak pending.
 type seriesPrint struct {
 	value   string
 	settled bool
@@ -444,8 +444,8 @@ func (o *ownerPrints) last(m seriesMark) (seriesPrint, bool) {
 	return p, ok
 }
 
-// unchanged is whether a series' value is the one it was last judged at and
-// that judgment settled it.
+// unchanged is whether a series' value is the one it was last evaluated at and
+// that evaluation settled it.
 func (o *ownerPrints) unchanged(m seriesMark, value string) bool {
 	p, ok := o.last(m)
 	return ok && p.settled && p.value == value
@@ -474,7 +474,7 @@ func (o *ownerPrints) moved(mv evalMove) {
 	}
 }
 
-// stepRecorderKey carries, on a judgment's context, what each rule's step
+// stepRecorderKey carries, on a evaluation's context, what each rule's step
 // left its streak at (stepRule), for the owner skip.
 type stepRecorderKey struct{}
 

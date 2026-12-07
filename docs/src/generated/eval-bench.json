@@ -2323,7 +2323,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner evaluates their marks from Postgres a tick later"
               },
               "digest_check": {
                 "result": "match"
@@ -2628,7 +2628,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "due marks commit with the samples: a restarted owner drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
+                "crash_recovery": "due marks commit with the samples: a restarted owner drains every mark left, so a crash loses no evaluation; a lost wake-up costs a tick, then the mark is read from Postgres"
               },
               "digest_check": {
                 "result": "match"
@@ -2937,7 +2937,7 @@
                   "keys_behind": 0
                 },
                 "durable_writes_per_landing": 0,
-                "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
+                "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never evaluates a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
               },
               "digest_check": {
                 "result": "match"
@@ -2970,7 +2970,7 @@
             },
             {
               "what": "Owner keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map evaluate them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
               "what": "The owner map on one replica",
@@ -2982,7 +2982,7 @@
             },
             {
               "what": "The owner skip's blind spots",
-              "why": "wake-carried passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+              "why": "wake-carried passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
             },
             {
               "what": "Crash recovery",
@@ -3423,7 +3423,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner evaluates their marks from Postgres a tick later"
               },
               "digest_check": {
                 "result": "match"
@@ -3456,7 +3456,7 @@
             },
             {
               "what": "Owner keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map evaluate them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
               "what": "The owner map on one replica",
@@ -3468,7 +3468,7 @@
             },
             {
               "what": "The owner skip's blind spots",
-              "why": "wake-carried passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+              "why": "wake-carried passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
             },
             {
               "what": "Crash recovery",
@@ -5596,7 +5596,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner evaluates their marks from Postgres a tick later"
               },
               "digest_check": {
                 "result": "void",
@@ -6273,7 +6273,7 @@
                   "keys_behind": 0
                 },
                 "durable_writes_per_landing": 0,
-                "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
+                "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never evaluates a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
               },
               "digest_check": {
                 "result": "void",
@@ -6307,7 +6307,7 @@
             },
             {
               "what": "Owner keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map evaluate them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
               "what": "The owner map on one replica",
@@ -6319,7 +6319,7 @@
             },
             {
               "what": "The owner skip's blind spots",
-              "why": "wake-carried passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+              "why": "wake-carried passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
             },
             {
               "what": "Crash recovery",
@@ -8518,7 +8518,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner evaluates their marks from Postgres a tick later"
               },
               "digest_check": {
                 "result": "match"
@@ -8826,7 +8826,7 @@
                   "due_mark_rows": 7100
                 },
                 "durable_writes_per_landing": 11.83,
-                "crash_recovery": "due marks commit with the samples: a restarted owner drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
+                "crash_recovery": "due marks commit with the samples: a restarted owner drains every mark left, so a crash loses no evaluation; a lost wake-up costs a tick, then the mark is read from Postgres"
               },
               "digest_check": {
                 "result": "match"
@@ -9134,7 +9134,7 @@
                   "keys_behind": 0
                 },
                 "durable_writes_per_landing": 0,
-                "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
+                "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never evaluates a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
               },
               "digest_check": {
                 "result": "match"
@@ -9171,7 +9171,7 @@
             },
             {
               "what": "Owner keys at ingest",
-              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map judge them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone judges it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map evaluate them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
             },
             {
               "what": "The owner map on one replica",
@@ -9183,7 +9183,7 @@
             },
             {
               "what": "The owner skip's blind spots",
-              "why": "wake-carried passes over a sample whose value its series was last judged at when that judgment settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it judges again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+              "why": "wake-carried passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
             },
             {
               "what": "Crash recovery",

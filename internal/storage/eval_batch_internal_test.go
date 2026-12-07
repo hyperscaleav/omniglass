@@ -122,10 +122,10 @@ func TestSetReduceCoversOnlyPlainMetricRules(t *testing.T) {
 
 func TestALandingOffIngestSaysSo(t *testing.T) {
 	t.Parallel()
-	if judgedOffIngest(context.Background()) {
-		t.Fatal("a plain landing read as judged off ingest")
+	if evalOffIngest(context.Background()) {
+		t.Fatal("a plain landing read as evaluated off ingest")
 	}
-	if !judgedOffIngest(context.WithValue(context.Background(), judgedOffIngestKey{}, true)) {
+	if !evalOffIngest(context.WithValue(context.Background(), evalOffIngestKey{}, true)) {
 		t.Fatal("a landing off ingest did not say so")
 	}
 }

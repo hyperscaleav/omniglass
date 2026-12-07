@@ -77,7 +77,7 @@ func run() error {
 					m.Entries, m.BytesPerEntry, m.BuildMs, m.Misses, m.Invalidations)
 			}
 			if w := o.Watermark; w != nil {
-				fmt.Printf("  watermark: %d scans, %d series read, %d judged, %d keys behind\n", w.Scans, w.SeriesRead, w.SeriesAdmitted, w.KeysBehind)
+				fmt.Printf("  watermark: %d scans, %d series read, %d evaluated, %d keys behind\n", w.Scans, w.SeriesRead, w.SeriesAdmitted, w.KeysBehind)
 			}
 			if w := o.Wakes; w != nil {
 				fmt.Printf("  wakes: %d carried, %d dropped, %d fallbacks; %d due mark rows (%.1f per landing)\n",

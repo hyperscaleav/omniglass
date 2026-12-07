@@ -212,7 +212,7 @@ func (p *PG) EvaluatorWith(name string, o EvaluatorOptions) (Evaluator, error) {
 const baselineCalcBatch = 500
 
 // baselineEvaluator is candidate 1, today's evaluators unchanged: a
-// component event rule judges each sample in the batch's transaction (per
+// component event rule evaluates each sample in the batch's transaction (per
 // mark, serially), the calc tick drains the owned pending marks one
 // transaction each (DrainCalcPending), and the sweep acts on the due event
 // rule streaks and evaluates the systems whose standard rules are due

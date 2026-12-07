@@ -108,7 +108,7 @@ type ruleOwner struct {
 // before any lane wrote (lockGroups), so a lane judges by those rows rather
 // than reading them again (#1928).
 func (p *PG) newRuleEvaluator(ctx context.Context, tx pgx.Tx, keys []string) (*ruleEvaluator, error) {
-	if judgedOffIngest(ctx) {
+	if evalOffIngest(ctx) {
 		return nil, nil
 	}
 	byKey, held := map[string][]EventRule(nil), false
