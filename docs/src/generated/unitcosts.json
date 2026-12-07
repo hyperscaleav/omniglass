@@ -1,0 +1,998 @@
+{
+  "generated_by": "make gen (cmd/capacitygen)",
+  "classes": [
+    {
+      "host": {
+        "name": "8 cores, 16 GiB, QEMU Virtual CPU version 2.5+",
+        "cores": 8,
+        "ram_bytes": 17179869184
+      },
+      "operations": [
+        {
+          "kind": "component_event",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          }
+        },
+        {
+          "kind": "system_event",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          }
+        },
+        {
+          "kind": "component_calc",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          }
+        },
+        {
+          "kind": "system_calc",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a bench run of the production pipeline"
+          }
+        },
+        {
+          "kind": "action_rule",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "action rules are not benched yet (#3354)"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "action rules are not benched yet (#3354)"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "action rules are not benched yet (#3354)"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "action rules are not benched yet (#3354)"
+          }
+        },
+        {
+          "kind": "sample_landing/corporate-1000",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline reports server CPU for the whole fleet, not per sample"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline holds no statements per sample"
+          },
+          "wal_bytes": {
+            "value": 275.1974827212567,
+            "state": "calibrated",
+            "source": "internal/labfootprint/baseline/corporate-1000.json",
+            "run": "corporate-1000 build d62c5e687"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline holds no I/O per sample"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "not reported per sample"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "not reported per sample"
+          }
+        },
+        {
+          "kind": "sample_landing/corporate-300",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline reports server CPU for the whole fleet, not per sample"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline holds no statements per sample"
+          },
+          "wal_bytes": {
+            "value": 268.7771013341494,
+            "state": "calibrated",
+            "source": "internal/labfootprint/baseline/corporate-300.json",
+            "run": "corporate-300 build d62c5e687"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline holds no I/O per sample"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "not reported per sample"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "not reported per sample"
+          }
+        }
+      ],
+      "entities": [
+        {
+          "entity": "binding",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure a binding's memory (#3353)"
+          }
+        },
+        {
+          "entity": "evaluation_key_map_entry",
+          "ram_bytes": {
+            "value": 195.63124255226953,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "two_replicas 2026-12-07 watermark"
+          }
+        },
+        {
+          "entity": "fingerprint",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure a fingerprint's memory (#3353)"
+          }
+        }
+      ],
+      "retention": [
+        {
+          "kind": "database_growth_per_system/corporate-1000",
+          "bytes_per_day": {
+            "value": 17854745.826564793,
+            "state": "calibrated",
+            "source": "internal/labfootprint/baseline/corporate-1000.json",
+            "run": "corporate-1000 build d62c5e687"
+          }
+        },
+        {
+          "kind": "database_growth_per_system/corporate-300",
+          "bytes_per_day": {
+            "value": 18120824.950416237,
+            "state": "calibrated",
+            "source": "internal/labfootprint/baseline/corporate-300.json",
+            "run": "corporate-300 build d62c5e687"
+          }
+        },
+        {
+          "kind": "metric_sample",
+          "bytes_per_day": {
+            "value": 0,
+            "state": "missing",
+            "note": "no bench prices one metric sample's disk per day"
+          }
+        },
+        {
+          "kind": "property_sample",
+          "bytes_per_day": {
+            "value": 0,
+            "state": "missing",
+            "note": "no bench prices one property sample's disk per day"
+          }
+        }
+      ]
+    },
+    {
+      "host": {
+        "name": "8 cores, 8 GiB, QEMU Virtual CPU version 2.5+",
+        "cores": 8,
+        "ram_bytes": 8589934592
+      },
+      "operations": [
+        {
+          "kind": "driver_poll/http/1m0s",
+          "millicores": {
+            "value": 3.591217469721508,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/http/30s",
+          "millicores": {
+            "value": 3.591217469721508,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/http/5m0s",
+          "millicores": {
+            "value": 3.591217469721508,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/https/1m0s",
+          "millicores": {
+            "value": 6.027651143525384,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/https/30s",
+          "millicores": {
+            "value": 6.027651143525384,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/https/5m0s",
+          "millicores": {
+            "value": 6.027651143525384,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/snmp/1m0s",
+          "millicores": {
+            "value": 2.539698377912624,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/snmp/30s",
+          "millicores": {
+            "value": 2.539698377912624,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/snmp/5m0s",
+          "millicores": {
+            "value": 2.539698377912624,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/ssh",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/tcp/30s",
+          "millicores": {
+            "value": 1.8338836648740395,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/telnet",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/tls",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/udp",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/webhook",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/wss",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        }
+      ],
+      "entities": [
+        {
+          "entity": "driver_task/http/1m0s",
+          "ram_bytes": {
+            "value": 6127.360000000001,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/http/30s",
+          "ram_bytes": {
+            "value": 6127.360000000001,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/http/5m0s",
+          "ram_bytes": {
+            "value": 6127.360000000001,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/https/1m0s",
+          "ram_bytes": {
+            "value": 5151.360000000001,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/https/30s",
+          "ram_bytes": {
+            "value": 5151.360000000001,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/https/5m0s",
+          "ram_bytes": {
+            "value": 5151.360000000001,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/snmp/1m0s",
+          "ram_bytes": {
+            "value": 6269.12,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/snmp/30s",
+          "ram_bytes": {
+            "value": 6269.12,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/snmp/5m0s",
+          "ram_bytes": {
+            "value": 6269.12,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/ssh",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
+          }
+        },
+        {
+          "entity": "driver_task/tcp/30s",
+          "ram_bytes": {
+            "value": 132691.2,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build 86d74adec 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/telnet",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
+          }
+        },
+        {
+          "entity": "driver_task/tls",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
+          }
+        },
+        {
+          "entity": "driver_task/udp",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
+          }
+        },
+        {
+          "entity": "driver_task/webhook",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
+          }
+        },
+        {
+          "entity": "driver_task/wss",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
+          }
+        }
+      ],
+      "retention": []
+    }
+  ]
+}
