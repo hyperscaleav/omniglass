@@ -1,0 +1,99 @@
+package capacity
+
+// Lanes retention is configured per (the settings keys retention.metric_days,
+// retention.property_days, retention.trend_days).
+const (
+	LaneMetric   = "metric"
+	LaneProperty = "property"
+	LaneTrend    = "trend"
+)
+
+// Deployment is how a node is configured: the worker counts and retention the
+// queues and disk are sized against. Workers are configuration, not host
+// cores, so the same costs forecast differently under a different setting.
+// A zero field means "no setting known": the figures that need it are listed
+// as not yet calibrated rather than guessed.
+type Deployment struct {
+	// IngestSlots is how many batches the server lands at once.
+	IngestSlots int
+	// EvaluatorConcurrency is how many evaluations run at once (0 = unknown).
+	EvaluatorConcurrency int
+	// OutboxWorkers is the outbox and notification worker count (0 = unknown).
+	OutboxWorkers int
+	// DatabasePoolMax is the most connections the database pool opens.
+	DatabasePoolMax int
+	// CoresByRole is the cores each role (RoleServer, RoleDatabase,
+	// RoleOutpost) has.
+	CoresByRole map[string]int
+	// RetentionDaysByLane is how long each lane keeps its rows.
+	RetentionDaysByLane map[string]int
+	// CalcRulesPerSystem is the calc rules bound to each system; calc tick
+	// arrival is systems x this / CalcTickSeconds (0 = unknown).
+	CalcRulesPerSystem float64
+}
+
+// DefaultDeployment is today's configuration of a stock install. Each figure
+// cites where it comes from.
+//
+//   - IngestSlots 4: bus.DefaultIngestSlots, internal/bus/ingest_request.go
+//     (the database pool less one connection, capped at 4; #3302).
+//   - DatabasePoolMax 4: the floor of pgx's default pool size (the larger of 4
+//     and the CPU count) when the DSN has no pool_max_conns; see
+//     storage.PG.PoolSize in internal/storage/storage.go.
+//   - RetentionDaysByLane: the setting defaults in internal/settings/schema.go
+//     (retention.metric_days 14, property_days 90, trend_days 730).
+//   - CoresByRole 8: the host class the unit costs were measured on
+//     (host_class.cores in docs/src/generated/eval-bench.json); a deployment
+//     with other hosts overrides it.
+//   - EvaluatorConcurrency, OutboxWorkers, CalcRulesPerSystem: 0. The code has
+//     no setting for the evaluator or outbox worker count today, and calc
+//     rules per system is a property of the standards in use; callers set them
+//     (the worklist pull count, bus.DefaultWorklistWorkers = 8, is a different
+//     pool and is not borrowed).
+func DefaultDeployment() Deployment {
+	return Deployment{
+		IngestSlots:     4,
+		DatabasePoolMax: 4,
+		CoresByRole:     map[string]int{RoleServer: 8, RoleDatabase: 8, RoleOutpost: 8},
+		RetentionDaysByLane: map[string]int{
+			LaneMetric: 14, LaneProperty: 90, LaneTrend: 730,
+		},
+	}
+}
+
+// DatabaseCosts is the database time one unit of work holds: the bench's
+// db_ms per evaluation and per landed sample.
+type DatabaseCosts struct {
+	// EvaluationDBMs is database milliseconds per evaluation
+	// (db_ms_per_evaluation, role evaluation).
+	EvaluationDBMs float64
+	// LandingDBMs is database milliseconds per landed sample (role landing).
+	LandingDBMs float64
+	State       CostState
+}
+
+// RoleBase is a role's idle footprint from the labfootprint baseline.
+type RoleBase struct {
+	RAMBytes  int64
+	DiskBytes int64
+}
+
+// SizingCosts is everything the model reads: the unit-cost table, the
+// database time per operation and the measured base footprint per role. A
+// missing piece is reported as not yet calibrated, never as zero.
+type SizingCosts struct {
+	UnitCosts
+	Database DatabaseCosts
+	// Base is the idle footprint per role; a role absent here has no
+	// measured base.
+	Base map[string]RoleBase
+}
+
+// PollsAtCadence returns the polls per second of a task run on `instances`
+// targets every intervalSeconds (the ruled production basis is 30).
+func PollsAtCadence(instances int, intervalSeconds float64) float64 {
+	if instances <= 0 || !positive(intervalSeconds) {
+		return 0
+	}
+	return float64(instances) / intervalSeconds
+}
