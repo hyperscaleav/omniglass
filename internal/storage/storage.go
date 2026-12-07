@@ -1356,6 +1356,10 @@ type Gateway interface {
 	// system:read for the platform verdict, component:read for the figures,
 	// verdicts and server identity; short of all-scope, each is omitted.
 	PlatformView(ctx context.Context, outpostRead, sysRead, compRead scope.Set) (*PlatformView, error)
+	// CapacityInputs reads the deployment's volumes and the servers' latest
+	// queue and driver-task figures for the capacity view (#3281). The caller
+	// gates it on a fleet-wide read.
+	CapacityInputs(ctx context.Context) (*CapacityInputs, error)
 	// ReadViews reads view bindings (#1830, ADR-1830) inside one snapshot
 	// taken under the tail's mark: each binding's selector resolved in its
 	// Read scope (a literal ref outside it is ErrViewEntityNotFound), its

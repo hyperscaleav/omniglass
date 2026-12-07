@@ -1,0 +1,306 @@
+package api
+
+import (
+	"context"
+	"log/slog"
+	"math"
+	"net/http"
+	"sort"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/hyperscaleav/omniglass/docs/src/generated"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/notifier"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
+)
+
+// The capacity routes (#3281): the live view of the queues beside the
+// model's forecast, and the pure what-if. Both read the deployment as a whole,
+// so each takes the Platform health page's gate: outpost:read, fleet-wide.
+
+// WithCapacityDeployment sets the deployment the capacity model sizes: what
+// the running server knows (its ingest slots, its database pool). Unset is
+// capacity.DefaultDeployment with the pipeline's and the notifier's workers.
+func WithCapacityDeployment(d capacity.Deployment) Option {
+	return func(o *options) { o.capacityDeployment = &d }
+}
+
+// capacityDeployment is the deployment the model sizes: the server's own
+// when it passed one, the stock install otherwise.
+func capacityDeployment(set *capacity.Deployment) capacity.Deployment {
+	if set != nil {
+		return *set
+	}
+	d := capacity.DefaultDeployment()
+	d.EvaluatorConcurrency = storage.PipelineWorkers
+	d.OutboxWorkers = notifier.Workers
+	return d
+}
+
+// capacityCosts is the unit-cost table embedded in the binary, parsed once.
+func capacityCosts() (capacity.SizingCosts, error) {
+	f, err := capacity.ParseUnitCosts(generated.UnitCostsJSON)
+	if err != nil {
+		return capacity.SizingCosts{}, err
+	}
+	return capacity.SizingFromFile(f), nil
+}
+
+type capacityQueueBody struct {
+	Queue               string   `json:"queue" doc:"The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, outbox or database_pool" example:"ingest"`
+	ActualUtilization   *float64 `json:"actual_utilization,omitempty" doc:"The latest window's utilization, arrival times service time over workers, 1 meaning every worker busy; absent when the queue reported nothing"`
+	ForecastUtilization *float64 `json:"forecast_utilization,omitempty" doc:"The model's utilization at the deployment's current volumes; absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"`
+	Headroom            *float64 `json:"headroom,omitempty" doc:"One minus the forecast utilization, never below 0; absent with the forecast"`
+	Bottleneck          bool     `json:"bottleneck" doc:"True on the queue with the highest forecast utilization, the one that saturates first"`
+	ScaleAction         string   `json:"scale_action" enum:"none,scale_out,scale_up" doc:"What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 80 percent"`
+	Calibrated          bool     `json:"calibrated" doc:"False while the unit-cost table has no measured figure to forecast this queue from"`
+	CalibrationFactor   *float64 `json:"calibration_factor,omitempty" doc:"The live service time over the calibrated one, computed on this read and never stored; absent while the queue is under the 10 percent utilization floor or has no calibrated cost"`
+}
+
+type capacityRoleBody struct {
+	Role      string `json:"role" enum:"server,database,outpost" doc:"The role sized"`
+	Cores     int    `json:"cores" doc:"Cores to run the forecast load at 70 percent utilization"`
+	RAMBytes  int64  `json:"ram_bytes" doc:"Memory in bytes: the role's base footprint plus the entities held, when both are calibrated"`
+	DiskBytes int64  `json:"disk_bytes" doc:"Disk in bytes: the role's base footprint plus retained samples, when both are calibrated"`
+}
+
+type capacityCeilingBody struct {
+	Bottleneck         string   `json:"bottleneck" doc:"The queue the ceiling is read at"`
+	Withheld           bool     `json:"withheld" doc:"True when the bottleneck runs under the 10 percent utilization floor, where a live ceiling would be noise"`
+	Message            string   `json:"message,omitempty" doc:"Why the ceiling is withheld"`
+	RatePerSecond      *float64 `json:"rate_per_second,omitempty" doc:"The arrival rate that saturates the bottleneck, derived from its live utilization; absent when withheld"`
+	ReferencePerSecond *float64 `json:"reference_per_second,omitempty" doc:"The calibrated reference rate, shown only while the live ceiling is withheld"`
+	ReferenceLabel     string   `json:"reference_label,omitempty" doc:"Labels the reference figure as calibrated, not live"`
+}
+
+type capacityBody struct {
+	ReadAt                    time.Time           `json:"read_at" doc:"When the view was read"`
+	Queues                    []capacityQueueBody `json:"queues" doc:"Every measured queue, with a per-kind evaluation row after evaluation"`
+	NotMeasured               []string            `json:"not_measured" doc:"Queues the platform does not measure yet: the worklist pool and the outpost poll pools"`
+	NotYetCalibrated          []string            `json:"not_yet_calibrated" doc:"Figures the unit-cost table has no measurement for; each is left out of the forecast, never counted as free"`
+	NotForecastYet            []string            `json:"not_forecast_yet" doc:"Driver tasks that have not been polled, whose samples per poll are unknown"`
+	Bottleneck                string              `json:"bottleneck,omitempty" doc:"The queue that saturates first at the current volumes; absent when no queue is calibrated"`
+	Roles                     []capacityRoleBody  `json:"roles" doc:"The cores, memory and disk each role needs at the current volumes"`
+	EvaluationsPerSecond      float64             `json:"evaluations_per_second" doc:"The evaluation rate at the bottleneck's saturation, 0 when there is no calibrated bottleneck"`
+	EvaluationsPerSecondLabel string              `json:"evaluations_per_second_label" doc:"Reads upper bound: the figure assumes every sample is evaluated once and no rule is skipped"`
+	Ceiling                   capacityCeilingBody `json:"ceiling" doc:"How much more load the bottleneck takes, from its live utilization"`
+}
+
+type capacityOutput struct{ Body capacityBody }
+
+func toCapacityBody(v capacity.View, at time.Time) capacityBody {
+	b := capacityBody{
+		ReadAt: at, Queues: []capacityQueueBody{}, NotMeasured: []string{},
+		NotYetCalibrated: nonNil(v.NotYetCalibrated), NotForecastYet: nonNil(v.NotForecastYet),
+		Bottleneck: string(v.Bottleneck), Roles: []capacityRoleBody{},
+		EvaluationsPerSecond: v.EvaluationsPerSecond, EvaluationsPerSecondLabel: v.EvaluationsLabel,
+	}
+	for _, q := range v.NotMeasured {
+		b.NotMeasured = append(b.NotMeasured, string(q))
+	}
+	for _, q := range v.Queues {
+		out := capacityQueueBody{Queue: string(q.Queue), Bottleneck: q.Bottleneck, ScaleAction: string(q.Action), Calibrated: q.Calibrated}
+		if q.HasActual {
+			out.ActualUtilization = floatPtr(q.Actual)
+		}
+		if q.Calibrated {
+			out.ForecastUtilization, out.Headroom = floatPtr(q.Forecast), floatPtr(q.Headroom)
+		}
+		if q.HasFactor {
+			out.CalibrationFactor = floatPtr(q.Factor)
+		}
+		b.Queues = append(b.Queues, out)
+	}
+	for _, r := range v.Roles {
+		b.Roles = append(b.Roles, capacityRoleBody{Role: r.Role, Cores: r.Cores, RAMBytes: r.RAMBytes, DiskBytes: r.DiskBytes})
+	}
+	c := v.Ceiling
+	b.Ceiling = capacityCeilingBody{Bottleneck: string(c.Bottleneck), Withheld: c.Withheld, Message: c.Message}
+	if !c.Withheld {
+		b.Ceiling.RatePerSecond = floatPtr(c.RatePerSecond)
+	}
+	if c.HasReference {
+		b.Ceiling.ReferencePerSecond, b.Ceiling.ReferenceLabel = floatPtr(c.Reference), c.ReferenceLabel
+	}
+	return b
+}
+
+func floatPtr(v float64) *float64 { return &v }
+
+// liveReadings turns the servers' latest figures into the queues' readings
+// (service time arrives in ms) and the driver tasks' polls into volumes: a
+// task's polls a second is its window's count over the report window.
+func liveReadings(in *storage.CapacityInputs) ([]capacity.QueueReading, []capacity.PollVolume) {
+	type key struct{ k, inst string }
+	val := map[key]float64{}
+	insts := map[string]bool{}
+	for _, f := range in.Figures {
+		val[key{f.Key, f.Instance}] = f.Value
+	}
+	window := float64(in.ReportSeconds)
+	if window <= 0 {
+		window = 60
+	}
+	var readings []capacity.QueueReading
+	for _, f := range in.Figures {
+		if f.Key == writerclass.QueueArrivalRate {
+			insts[f.Instance] = true
+		}
+	}
+	names := make([]string, 0, len(insts))
+	for i := range insts {
+		names = append(names, i)
+	}
+	sort.Strings(names)
+	for _, i := range names {
+		readings = append(readings, capacity.QueueReading{
+			Queue:            capacity.Queue(i),
+			ArrivalPerSecond: val[key{writerclass.QueueArrivalRate, i}],
+			ServiceSeconds:   val[key{writerclass.QueueServiceTime, i}] / 1000,
+			Workers:          int(math.Round(val[key{writerclass.QueueWorkers, i}])),
+		})
+	}
+	var polls []capacity.PollVolume
+	for _, f := range in.Figures {
+		var driver string
+		switch f.Key {
+		case writerclass.TaskPollSamples:
+		case writerclass.TaskTailPollSamples:
+			driver = "transport"
+		default:
+			continue
+		}
+		count := writerclass.TaskPollCount
+		if driver != "" {
+			count = writerclass.TaskTailPollCount
+		}
+		n, ok := val[key{count, f.Instance}]
+		if !ok {
+			continue
+		}
+		polls = append(polls, capacity.PollVolume{Driver: driver, Task: f.Instance, SamplesPerPoll: f.Value,
+			PollsPerSecond: n / window, State: capacity.PollObserved})
+	}
+	sort.Slice(polls, func(i, j int) bool {
+		return polls[i].Driver+"/"+polls[i].Task < polls[j].Driver+"/"+polls[j].Task
+	})
+	return readings, polls
+}
+
+type capacityPollInput struct {
+	Driver         string  `json:"driver" doc:"The driver the task belongs to" example:"snmp-switch"`
+	Task           string  `json:"task" doc:"The driver task" example:"interfaces"`
+	SamplesPerPoll float64 `json:"samples_per_poll" minimum:"0" doc:"Samples one poll returns"`
+	PollsPerSecond float64 `json:"polls_per_second" minimum:"0" doc:"Polls a second across every target of the task, 1 over the cadence times the targets"`
+}
+
+type capacityDeploymentInput struct {
+	IngestSlots          *int           `json:"ingest_slots,omitempty" minimum:"1" doc:"Batches landed at once; default is the stock install's"`
+	EvaluatorConcurrency *int           `json:"evaluator_concurrency,omitempty" minimum:"1" doc:"Goroutines serving the evaluation pipeline"`
+	OutboxWorkers        *int           `json:"outbox_workers,omitempty" minimum:"1" doc:"Rows the notification drain delivers at once"`
+	DatabasePoolMax      *int           `json:"database_pool_max,omitempty" minimum:"1" doc:"The most connections the database pool opens"`
+	CoresByRole          map[string]int `json:"cores_by_role,omitempty" doc:"Cores per role (server, database, outpost)"`
+	RetentionDaysByLane  map[string]int `json:"retention_days_by_lane,omitempty" doc:"Days kept per lane (metric, property, trend)"`
+	CalcRulesPerSystem   *float64       `json:"calc_rules_per_system,omitempty" minimum:"0" doc:"Calc rules bound to each system"`
+}
+
+type capacitySizeInput struct {
+	Body struct {
+		SystemsByType map[string]int           `json:"systems_by_type,omitempty" doc:"Systems to size for, by system type name"`
+		Standards     int                      `json:"standards,omitempty" minimum:"0" doc:"Standards bound to each system"`
+		Drivers       int                      `json:"drivers,omitempty" minimum:"0" doc:"Drivers in use"`
+		Polls         []capacityPollInput      `json:"polls,omitempty" doc:"Driver tasks to size for, each with its samples per poll and polls a second"`
+		Deployment    *capacityDeploymentInput `json:"deployment,omitempty" doc:"Overrides of the deployment the model sizes; a field left out keeps the running server's"`
+	}
+}
+
+func applyDeployment(d capacity.Deployment, o *capacityDeploymentInput) capacity.Deployment {
+	if o == nil {
+		return d
+	}
+	set := func(dst *int, v *int) {
+		if v != nil {
+			*dst = *v
+		}
+	}
+	set(&d.IngestSlots, o.IngestSlots)
+	set(&d.EvaluatorConcurrency, o.EvaluatorConcurrency)
+	set(&d.OutboxWorkers, o.OutboxWorkers)
+	set(&d.DatabasePoolMax, o.DatabasePoolMax)
+	if o.CalcRulesPerSystem != nil {
+		d.CalcRulesPerSystem = *o.CalcRulesPerSystem
+	}
+	merge := func(base, over map[string]int) map[string]int {
+		out := map[string]int{}
+		for k, v := range base {
+			out[k] = v
+		}
+		for k, v := range over {
+			out[k] = v
+		}
+		return out
+	}
+	d.CoresByRole = merge(d.CoresByRole, o.CoresByRole)
+	d.RetentionDaysByLane = merge(d.RetentionDaysByLane, o.RetentionDaysByLane)
+	return d
+}
+
+// registerCapacityRoutes wires the capacity view and the what-if.
+func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, set *capacity.Deployment, log *slog.Logger) {
+	costs, costErr := capacityCosts()
+	dep := capacityDeployment(set)
+	fleetWide := func(ctx context.Context) error {
+		if !a.scopeFor(ctx, "outpost", "read").All {
+			return huma.Error403Forbidden("forbidden")
+		}
+		return nil
+	}
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "get-platform-capacity",
+		Method:      http.MethodGet,
+		Path:        "/platform/capacity",
+		Summary:     "Read how much load Omniglass has and how much it can take",
+		Description: "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide outpost:read, as the Platform health page does. Gated by outpost:read.",
+	}, "outpost", "read"), func(ctx context.Context, _ *struct{}) (*capacityOutput, error) {
+		if err := fleetWide(ctx); err != nil {
+			return nil, err
+		}
+		if costErr != nil {
+			log.ErrorContext(ctx, "read capacity unit costs", "error", costErr)
+			return nil, huma.Error500InternalServerError("read capacity")
+		}
+		in, err := gw.CapacityInputs(ctx)
+		if err != nil {
+			log.ErrorContext(ctx, "read capacity inputs", "error", err)
+			return nil, huma.Error500InternalServerError("read capacity")
+		}
+		readings, polls := liveReadings(in)
+		vol := capacity.Volume{SystemsByType: in.SystemsByType, Standards: in.Standards, Drivers: in.Drivers, Polls: polls}
+		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(readings, vol, costs, dep), time.Now().UTC())}, nil
+	})
+	huma.Register(api, a.gated(huma.Operation{
+		OperationID: "size-platform-capacity",
+		Method:      http.MethodPost,
+		Path:        "/platform/capacity:size",
+		Summary:     "Size a deployment for volumes you name",
+		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by outpost:read, fleet-wide.",
+	}, "outpost", "read"), func(ctx context.Context, in *capacitySizeInput) (*capacityOutput, error) {
+		if err := fleetWide(ctx); err != nil {
+			return nil, err
+		}
+		if costErr != nil {
+			log.ErrorContext(ctx, "read capacity unit costs", "error", costErr)
+			return nil, huma.Error500InternalServerError("size capacity")
+		}
+		vol := capacity.Volume{SystemsByType: in.Body.SystemsByType, Standards: in.Body.Standards, Drivers: in.Body.Drivers}
+		for _, p := range in.Body.Polls {
+			vol.Polls = append(vol.Polls, capacity.PollVolume{Driver: p.Driver, Task: p.Task,
+				SamplesPerPoll: p.SamplesPerPoll, PollsPerSecond: p.PollsPerSecond, State: capacity.PollObserved})
+		}
+		d := applyDeployment(dep, in.Body.Deployment)
+		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(nil, vol, costs, d), time.Now().UTC())}, nil
+	})
+}

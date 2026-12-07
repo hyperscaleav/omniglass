@@ -1124,6 +1124,10 @@ func (UnimplementedGateway) SearchFleet(context.Context, string, int, scope.Set,
 	return &FleetSearchResult{}, nil
 }
 
+func (UnimplementedGateway) CapacityInputs(context.Context) (*CapacityInputs, error) {
+	return &CapacityInputs{SystemsByType: map[string]int{}}, nil
+}
+
 func (UnimplementedGateway) PlatformView(context.Context, scope.Set, scope.Set, scope.Set) (*PlatformView, error) {
 	return nil, nil
 }

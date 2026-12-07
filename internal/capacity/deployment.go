@@ -45,11 +45,14 @@ type Deployment struct {
 //   - CoresByRole 8: the host class the unit costs were measured on
 //     (host_class.cores in docs/src/generated/eval-bench.json); a deployment
 //     with other hosts overrides it.
-//   - EvaluatorConcurrency, OutboxWorkers, CalcRulesPerSystem: 0. The code has
-//     no setting for the evaluator or outbox worker count today, and calc
-//     rules per system is a property of the standards in use; callers set them
-//     (the worklist pull count, bus.DefaultWorklistWorkers = 8, is a different
-//     pool and is not borrowed).
+//   - EvaluatorConcurrency, OutboxWorkers: 0 here, because this package
+//     cannot import storage or the notifier. The server sets them from
+//     storage.PipelineWorkers (the evaluation pipeline's goroutines) and
+//     notifier.Workers (the outbox drain's rows at once), as the queue
+//     reporter does for the same queues.
+//   - CalcRulesPerSystem: 0, a property of the standards in use; callers set
+//     it (the worklist pull count, bus.DefaultWorklistWorkers = 8, is a
+//     different pool and is not borrowed).
 func DefaultDeployment() Deployment {
 	return Deployment{
 		IngestSlots:     4,
