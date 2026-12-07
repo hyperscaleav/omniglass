@@ -23,7 +23,7 @@ import (
 // figure per key (PlatformWindowKeys) into one body, in a fixed number of statements however many
 // outposts there are.
 //
-// Scope is injected per tier, as FleetProjection does. outpost:read lets the
+// Scope is injected per tier, as FleetProjection does. platform:read lets the
 // caller see the rows at all, and only an all-scope read reaches an outpost
 // (ListOutposts). component:read is the figures, the verdicts and the server's
 // identity: the platform components are unplaced, so only an all-scope read

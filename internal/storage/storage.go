@@ -1358,7 +1358,7 @@ type Gateway interface {
 	// platform system's verdict, each server's identity, and one row per outpost
 	// with its platform component's latest figure per PlatformViewGroups key,
 	// in a fixed number of statements. The three sets answer three
-	// permissions: outpost:read for the rows (all-scope, else ErrOutpostForbidden),
+	// permissions: platform:read for the rows (all-scope, else ErrOutpostForbidden),
 	// system:read for the platform verdict, component:read for the figures,
 	// verdicts and server identity; short of all-scope, each is omitted.
 	PlatformView(ctx context.Context, outpostRead, sysRead, compRead scope.Set) (*PlatformView, error)

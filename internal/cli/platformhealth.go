@@ -495,7 +495,7 @@ func newPlatformCmd() *cobra.Command {
 			"the queues, the database and retention, and every failure figure above zero. It exits nonzero\n" +
 			"when any health is not healthy, an alarm is open, or the newest windows lost work end to end.\n\n" +
 			"It reads through the API alone with --server and --token, so it works against any deployment.\n" +
-			"The view is gated by outpost:read; a part the token cannot read prints as not visible to you,\n" +
+			"The view is gated by platform:read; a part the token cannot read prints as not visible to you,\n" +
 			"never as zero. --window reads twice and adds the database's growth\n" +
 			"and rates; --every samples on an interval and writes one JSON line a sample, to --append or\n" +
 			"stdout; --page-clients times the console's system page under concurrent clients.",

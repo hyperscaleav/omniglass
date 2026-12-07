@@ -385,11 +385,11 @@ func TestPlatformHealthCommandJSON(t *testing.T) {
 
 func TestPlatformHealthCommandRefusedRead(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, `{"detail":"missing permission outpost:read"}`, http.StatusForbidden)
+		http.Error(w, `{"detail":"missing permission platform:read"}`, http.StatusForbidden)
 	}))
 	t.Cleanup(srv.Close)
 	_, _, err := runPlatformHealth(t, srv.URL)
-	if err == nil || !strings.Contains(err.Error(), "GET /api/v1/views/platform: 403 Forbidden") || !strings.Contains(err.Error(), "outpost:read") {
+	if err == nil || !strings.Contains(err.Error(), "GET /api/v1/views/platform: 403 Forbidden") || !strings.Contains(err.Error(), "platform:read") {
 		t.Fatalf("err = %v, want the refused read and its reason", err)
 	}
 }

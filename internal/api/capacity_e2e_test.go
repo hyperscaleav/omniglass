@@ -43,18 +43,18 @@ func (g *countingGateway) CapacityInputs(ctx context.Context) (*storage.Capacity
 	return g.Gateway.CapacityInputs(ctx)
 }
 
-// TestCapacityRoutesRefuseWithoutAFleetWideOutpostRead: both routes are the
-// Platform health page's gate, so a holder of no outpost:read or only a
+// TestCapacityRoutesRefuseWithoutAFleetWidePlatformRead: both routes are the
+// Platform health page's gate, so a holder of no platform:read or only a
 // location-scoped one is a 403 on each.
-func TestCapacityRoutesRefuseWithoutAFleetWideOutpostRead(t *testing.T) {
+func TestCapacityRoutesRefuseWithoutAFleetWidePlatformRead(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
 	r := newPlatformViewRig(t)
 	hq := r.location(t, "hq")
-	none := userWithGrants(t, r.ctx, r.dsn, "no-outpost-read", []grant{{role: "component-reader", scopeKind: "all"}})
-	located := userWithGrants(t, r.ctx, r.dsn, "hq-viewer", []grant{{role: "viewer", scopeKind: "location", scopeID: hq}})
+	none := userWithGrants(t, r.ctx, r.dsn, "no-platform-read", []grant{{role: "component-reader", scopeKind: "all"}})
+	located := userWithGrants(t, r.ctx, r.dsn, "hq-viewer", []grant{{role: "outpost-reader", scopeKind: "location", scopeID: hq}})
 	for _, tok := range []string{none, located} {
 		r.c.do(tok, http.MethodGet, "/platform/capacity", nil, http.StatusForbidden)
 		r.c.do(tok, http.MethodPost, "/platform/capacity:size", map[string]any{}, http.StatusForbidden)
@@ -85,7 +85,7 @@ func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
 		t.Fatalf("record queue figures: %v", err)
 	}
 	var w capacityWire
-	if err := json.Unmarshal(r.c.do(setupAllViewer(t, r.ctx, r.dsn, "capacity-viewer"), http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
+	if err := json.Unmarshal(r.c.do(userWithGrants(t, r.ctx, r.dsn, "capacity-admin", []grant{{role: "admin", scopeKind: "all"}}), http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
