@@ -133,7 +133,13 @@ func (p *PG) sampleWriteOnce(ctx context.Context, what string, write func(contex
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	hooks := &commitHooks{}
-	if err := write(context.WithValue(ctx, commitHooksKey{}, hooks), tx); err != nil {
+	wctx, finishDue := p.collectDue(context.WithValue(ctx, commitHooksKey{}, hooks), tx)
+	if err := write(wctx, tx); err != nil {
+		return err
+	}
+	// The due marks of the component event rules the write's samples feed, in
+	// the write's own transaction (#3309).
+	if err := finishDue(); err != nil {
 		return err
 	}
 	if err := p.tail.Commit(func() error { return tx.Commit(ctx) }, hooks.landed); err != nil {
@@ -253,13 +259,23 @@ func (p *PG) writeMetricSamples(ctx context.Context, tx pgx.Tx, w KeyWriter, evs
 // output (a calc rule's writer, its lineage set). Every set's rows are held to
 // their keys' writer class under that set's writer (ADR-0161); the sets share
 // one row identity (writeIdentity), so all of them land as one batch: a tick
-// of many task groups costs the statements of one (#1582). The event rules
-// reading the batch's keys judge every sample, in the batch's order (#919),
-// after it lands: a series the batch carries once lands with the others in
+// of many task groups costs the statements of one (#1582). A landing
+// judges no event rule (#3309): it marks the series a rule reads due, in this
+// transaction (noteDue), for the pipeline to judge, except the bench's
+// reference that judges each sample in the batch's order after it lands
+// (#919). A series the batch carries once lands with the others in
 // one statement, a series it carries more than once one row at a time
 // (ADR-1274). The calc rules reading the keys are marked pending on each
 // owner (#996), never the rule that produced the batch.
-func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) error {
+func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) (err error) {
+	// A write outside a sampleWrite (a calc drain's output) writes the due
+	// marks of the series it landed itself, once its lanes have landed.
+	ctx, finishDue := p.collectDue(ctx, tx)
+	defer func() {
+		if err == nil {
+			err = finishDue()
+		}
+	}()
 	w, err := sharedWriter(writeMetric, sets, func(s metricSet) KeyWriter { return s.w })
 	if err != nil {
 		return err
@@ -294,7 +310,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) e
 		evs = append(evs, setEvs...)
 	}
 	keys := sampleKeys(bareWrites(evs), func(e MetricSampleWrite) string { return e.Key })
-	eval, err := p.newRuleEvaluator(ctx, tx, keys)
+	eval, err := p.ingestRuleEvaluator(ctx, tx, keys)
 	if err != nil {
 		return err
 	}
@@ -514,6 +530,7 @@ func (p *PG) writeMetricSets(ctx context.Context, tx pgx.Tx, sets []metricSet) e
 		// A qualified row is one no rule addresses: each reads the key by its
 		// bare name, which reaches another row (#1433).
 		if ev.judgedBare() {
+			noteDue(ctx, rules.LaneMetric, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, ts, ev.Value)
 			if err := eval.observe(ctx, tx, rules.LaneMetric, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, ts, ev.Value); err != nil {
 				return err
 			}

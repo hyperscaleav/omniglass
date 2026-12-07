@@ -19,11 +19,11 @@ type parallelEvaluator struct {
 func (e parallelEvaluator) Name() string { return "per-mark-parallel" }
 
 func (e parallelEvaluator) Land(ctx context.Context, b IngestBatch) (LandResult, error) {
-	return e.p.LandBatch(ctx, b)
+	return e.p.LandBatch(withIngestEvents(ctx, eventsJudged), b)
 }
 
 func (e parallelEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
-	return e.p.drainCalcWith(ctx, baselineCalcBatch, e.serveMarks)
+	return e.p.drainCalcWith(withIngestEvents(ctx, eventsJudged), baselineCalcBatch, e.serveMarks)
 }
 
 func (e parallelEvaluator) Sweep(ctx context.Context, now time.Time) error {

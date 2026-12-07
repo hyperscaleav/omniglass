@@ -26,8 +26,9 @@ const (
 	// maxSteadyBatchStatements is a tick whose properties are unchanged.
 	maxSteadyBatchStatements = 16
 	// maxJudgedBatchStatements is a tick whose endpoint-reachable flips on
-	// every group, so the seeded rules reading it judge eight properties.
-	maxJudgedBatchStatements = 81
+	// every group: the seeded rules reading it are not judged in the landing
+	// (#3309), which writes their due marks, one statement for the lot.
+	maxJudgedBatchStatements = 17
 )
 
 func TestLandBatchTakesEachLockAndRuleReadOnce(t *testing.T) {
@@ -54,6 +55,7 @@ func TestLandBatchTakesEachLockAndRuleReadOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
+	gw.EventKicks() // the server drives the event pass: a landing judges nothing itself (#3309)
 	tick := func(id, reach string, ts time.Time) storage.IngestBatch {
 		b := storage.IngestBatch{BatchID: id, Writer: storage.OutpostWriter("", "")}
 		for i := range groups {

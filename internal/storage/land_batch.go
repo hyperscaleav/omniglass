@@ -564,9 +564,11 @@ func (p *PG) landGroups(ctx context.Context, tx pgx.Tx, groups []landGroup) (coa
 	return coalesced, nil
 }
 
-// lockGroups takes the live groups' rule rows, calc marks and property
-// transition locks before any lane writes: the event rule rows reading any
-// of their sample keys FOR SHARE (newRuleEvaluator's lock), then every sample
+// lockGroups takes the live groups' calc marks and property transition locks
+// before any lane writes, and, for the bench's reference landing that judges
+// at ingest, the event rule rows reading any of their sample keys FOR SHARE
+// (newRuleEvaluator's lock; a landing that leaves its rules to the pipeline
+// takes none, #3309), then every sample
 // lane's marks (markCalcPending), the order rule_eval.go and calc_eval.go
 // state for a sample write, then every property series' transition lock in
 // one sorted order, own rows and fanned ones together, so two batches whose
@@ -635,14 +637,18 @@ func (p *PG) lockGroups(ctx context.Context, tx *batchTx, live []landGroup) erro
 	if len(keys) == 0 {
 		return nil
 	}
-	sorted := slices.Sorted(maps.Keys(keys))
-	byKey, err := loadEventRules(ctx, tx, sorted)
-	if err != nil {
-		return fmt.Errorf("storage: land batch: lock event rules: %w", err)
-	}
-	for _, k := range sorted {
-		tx.ruleKeys[k] = true
-		tx.rules[k] = byKey[k]
+	// A landing judges no event rule and so takes no rule row (#3309): only
+	// the reference that judges at ingest locks them, once, for every lane.
+	if ingestEventsOf(ctx) == eventsJudged {
+		sorted := slices.Sorted(maps.Keys(keys))
+		byKey, err := loadEventRules(ctx, tx, sorted)
+		if err != nil {
+			return fmt.Errorf("storage: land batch: lock event rules: %w", err)
+		}
+		for _, k := range sorted {
+			tx.ruleKeys[k] = true
+			tx.rules[k] = byKey[k]
+		}
 	}
 	for _, rule := range slices.Sorted(maps.Keys(marks)) {
 		if err := p.markCalcPending(ctx, tx, marks[rule], rule); err != nil {

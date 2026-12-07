@@ -8,9 +8,10 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// A judgment that fails at ingest (a deadlock, a recompute fault) is retried,
-// not dropped (#3341): the sample lands, nothing further changes the series,
-// and the next sweep still fires, then still clears, the rule.
+// A judgment that fails (a deadlock, a recompute fault) is retried, not
+// dropped (#3341): the sample lands, nothing further changes the series, its
+// due mark stays, and the next pass over the marks still fires, then still
+// clears, the rule.
 func TestFailedJudgmentIsRetriedBySweep(t *testing.T) {
 	t.Parallel()
 	r := newStreakRig(t, "retry-3341", 0)
@@ -30,7 +31,7 @@ func TestFailedJudgmentIsRetriedBySweep(t *testing.T) {
 		t.Fatalf("the sample must land when its judgment fails: %d rows", n)
 	}
 	release()
-	r.sweep(t, time.Now().UTC())
+	retry(t, r)
 	if n := r.open(t); n != 1 {
 		t.Fatalf("the failed down judgment was never retried: %d alarms open after the sweep, want 1", n)
 	}
@@ -45,9 +46,19 @@ func TestFailedJudgmentIsRetriedBySweep(t *testing.T) {
 		t.Fatalf("the clearing sample must land when its judgment fails: %d rows", n)
 	}
 	release()
-	r.sweep(t, time.Now().UTC())
+	retry(t, r)
 	if n := r.open(t); n != 0 {
 		t.Fatalf("the failed up judgment was never retried: %d alarms open after the sweep, want 0", n)
+	}
+}
+
+// retry is the backstop's pass: the marks a failed judgment left are read
+// once they are older than a tick.
+func retry(t *testing.T, r *streakRig) {
+	t.Helper()
+	time.Sleep(1100 * time.Millisecond)
+	if err := r.f.gw.EventTick(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
 

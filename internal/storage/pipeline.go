@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"time"
 )
 
@@ -11,17 +13,23 @@ import (
 // transaction (set-based reads, a fingerprint skip for an owner whose inputs
 // read as they did when last evaluated, one statement per table to write the
 // outcome), and commits synchronously. A component's owner key comes from an
-// in-memory map, kept current from the writes that move it. It is the bench's
-// owner-map candidate's calc path, the same code (batchEvaluator.serveBatches
-// and ownerMap), not a copy of it; the event rule paths are still ingest's
-// and the sweep's, and move onto it in later slices.
+// in-memory map, kept current from the writes that move it. So are the
+// component event rules (#3309, #3355): a landing writes their series' due
+// marks in its own transaction and judges nothing (event_due.go), and once it
+// commits hands the samples to the owner's evaluator, which the tick judges
+// in batches: a series whose carried value is the one it was last judged at,
+// with no streak pending and no rule on its key reading a window, an age or a
+// variable, is passed over, and the rest are read, judged and their marks
+// spent in one transaction a batch. A backstop reads the marks a lost wake
+// left. The system event rules' paths are still the sweep's, and move onto the
+// pipeline in a later slice.
 //
 // What it keeps from the evaluators it replaces: a failed evaluation leaves
-// its mark, so it is retried (deferCalcMark's backoff); a batch that fails is
-// rolled back whole and served again by today's per-mark path; and a
-// remembered fingerprint expires (fingerprintTTL), so a steady owner is
-// evaluated at least about hourly and a metric output the skip would leave
-// stale is rewritten at calcOutputRefresh.
+// its mark, so it is retried (deferCalcMark's backoff, a due mark's own); a
+// batch that fails is rolled back whole and served again by today's per-mark
+// path; and a remembered fingerprint expires (fingerprintTTL), so a steady
+// owner is evaluated at least about hourly and a metric output the skip would
+// leave stale is rewritten at calcOutputRefresh.
 
 // PipelineOptions are the pipeline's knobs; zero takes the default.
 type PipelineOptions struct {
@@ -32,14 +40,27 @@ type PipelineOptions struct {
 }
 
 // Pipeline evaluates rules in set-based batches per rule per tick.
-type Pipeline struct{ e *batchEvaluator }
+type Pipeline struct {
+	e *batchEvaluator
+	// evMu serializes event passes: a landing's inline settle, the server's
+	// kicked pass and its tick never judge one inbox at once.
+	evMu sync.Mutex
+}
 
-// NewPipeline builds the pipeline on p. It is the one constructor: the
-// server's calc tick (PG.CalcTick) and the bench's production candidate both
+// NewPipeline builds the pipeline on p and makes it the one p's landings wake:
+// the server's tick (PG.CalcTick) and the bench's production candidate both
 // come through it.
 func NewPipeline(p *PG, o PipelineOptions) *Pipeline {
+	pl := newPipeline(p, o)
+	p.pipelineMu.Lock()
+	p.pipeline = pl
+	p.pipelineMu.Unlock()
+	return pl
+}
+
+func newPipeline(p *PG, o PipelineOptions) *Pipeline {
 	eo := EvaluatorOptions{BatchSize: o.BatchSize, Now: o.Now}.withDefaults()
-	return &Pipeline{e: newBatchEvaluator(p, "production", eo, batchMode{skip: true, ownerMap: true})}
+	return &Pipeline{e: newBatchEvaluator(p, "production", eo, batchMode{skip: true, ownerMap: true, durable: true, carry: true, waker: true})}
 }
 
 // Start builds the owner map. CalcTick does it on its first pass when it has
@@ -51,31 +72,44 @@ func (pl *Pipeline) Start(ctx context.Context) error {
 	return pl.e.Start(ctx)
 }
 
-// CalcTick is one pass of the calc tick: the folds' marks move, the windows
-// that came due are marked, and up to baselineCalcBatch due marks of the keys
-// this replica holds are served in batches, the component tier's then the
-// system tier's. It reports what it served, deferred and left pending.
-func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
+// EventTick is one pass of the component event rules: the wakes the landings
+// handed the evaluator, then the due marks no wake served, judged in batches
+// (judgeEvents). A pass that fails leaves its marks, which the next one reads.
+func (pl *Pipeline) EventTick(ctx context.Context) error {
+	pl.evMu.Lock()
+	defer pl.evMu.Unlock()
 	if err := pl.Start(ctx); err != nil {
-		return CalcDrain{}, err
+		return err
 	}
+	return pl.e.judgeEvents(ctx)
+}
+
+// CalcTick is one pass of the server's tick: the component event rules, then
+// the folds' marks move, the windows that came due are marked, and up to
+// baselineCalcBatch due calc marks of the keys this replica holds are served
+// in batches, the component tier's then the system tier's. It reports what it
+// served, deferred and left pending. A failed event pass does not hold the calc
+// drain back, and is reported after it.
+func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
+	evErr := pl.EventTick(ctx)
 	e := pl.e
-	return e.p.drainCalcOwned(ctx, baselineCalcBatch, func() heldKeys { return e.ownedKeys(ctx) }, e.serveBatches)
+	d, err := e.p.drainCalcOwned(ctx, baselineCalcBatch, func() heldKeys { return e.ownedKeys(ctx) }, e.serveBatches)
+	return d, errors.Join(err, evErr)
 }
 
 // Stats is the owner map's size and upkeep.
 func (pl *Pipeline) Stats() EvaluatorStats { return pl.e.Stats() }
 
-// CalcTick is the server's calc tick: one pass of the gateway's pipeline,
-// built on first use.
+// CalcTick is the server's tick: one pass of the gateway's pipeline, built on
+// first use.
 func (p *PG) CalcTick(ctx context.Context) (CalcDrain, error) {
-	p.pipelineOnce.Do(func() { p.pipeline = NewPipeline(p, PipelineOptions{}) })
-	return p.pipeline.CalcTick(ctx)
+	return p.eventPipeline().CalcTick(ctx)
 }
 
-// productionEvaluator is the pipeline as the bench drives it: calc on the
-// pipeline, a component event rule judged in the landing's transaction and
-// the sweep as today's, since those move onto the pipeline in later slices.
+// productionEvaluator is the pipeline as the bench drives it: a landing that
+// writes the due marks and judges nothing, the component event rules and calc
+// on the pipeline, and the sweep as today's, since the system event rules move
+// onto the pipeline in a later slice.
 type productionEvaluator struct {
 	p  *PG
 	pl *Pipeline

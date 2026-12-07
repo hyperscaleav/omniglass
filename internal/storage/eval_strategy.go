@@ -178,6 +178,9 @@ var evaluators = []struct {
 	{"due-marks", batched("due-marks", batchMode{skip: true, ownerMap: true, durable: true})},
 	{"watermark", batched("watermark", batchMode{skip: true, ownerMap: true, watermark: true})},
 	{"production", func(p *PG, o EvaluatorOptions) Evaluator {
+		// The bench drives the pipeline as the server does: a landing wakes
+		// the evaluator and the tick judges.
+		p.eventsDriven.Store(true)
 		return productionEvaluator{p, NewPipeline(p, PipelineOptions{BatchSize: o.BatchSize, Now: o.Now})}
 	}},
 }
@@ -227,11 +230,11 @@ type baselineEvaluator struct{ p *PG }
 func (b baselineEvaluator) Name() string { return "per-mark-serial" }
 
 func (b baselineEvaluator) Land(ctx context.Context, batch IngestBatch) (LandResult, error) {
-	return b.p.LandBatch(ctx, batch)
+	return b.p.LandBatch(withIngestEvents(ctx, eventsJudged), batch)
 }
 
 func (b baselineEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
-	return b.p.DrainCalcPending(ctx, baselineCalcBatch)
+	return b.p.DrainCalcPending(withIngestEvents(ctx, eventsJudged), baselineCalcBatch)
 }
 
 func (b baselineEvaluator) Sweep(ctx context.Context, now time.Time) error {

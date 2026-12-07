@@ -259,9 +259,16 @@ Disabling, deleting or narrowing a rule ends its firings through the same clear 
 
 ### Judged as samples land
 
-The evaluator judges each sample **in the ingest transaction**, through the same guarded write, audit
-row and health recompute a hand-raised alarm uses, acting as the system actor. A repeated or redelivered
-sample changes nothing.
+A landing judges nothing. It writes a durable **due mark** for each series a component event rule reads (in
+its own transaction, so a sample and its mark commit together or not at all), and once it commits it
+hands the samples to the evaluator of the component's owner. That evaluator is the evaluation pipeline: on
+the owner's server it judges what landed since its last pass, in batches, within about a second of the
+commit, through the same guarded write, audit row and health recompute a hand-raised alarm uses, acting as
+the system actor. A wake-up that is lost costs only time: a backstop on the owner reads the marks that are
+more than a second old and judges them, and a judgment that fails leaves its mark, so the next pass
+judges it again. Samples of one series that a single landing carried are judged in order, each against the
+streak the one before left, so a port down then up in one batch writes its fire and its clear. A repeated or
+redelivered sample changes nothing, and a sample older than its series' newest is history and decides nothing.
 
 **Sustains** hold an edge until it has lasted: `fire_sustain` before firing, `clear_sustain` before
 clearing, both defaulting to `0s` and set independently. A sample pointing at an action starts or continues a
@@ -269,7 +276,7 @@ clearing, both defaulting to `0s` and set independently. A sample pointing at an
 sample pointing nowhere, at an action already taken, or that the rule cannot evaluate breaks it. Once a
 streak has held for its sustain, the action takes effect on a later sample or on the server's **sweep**
 (every 5 s), which is what lets a sustain work on an input that reports only on change. The sweep
-re-judges the series' newest sample first. Sustains are timed by the **server's receipt** of each
+re-judges the series' newest sample first. Sustains are timed by the **server's clock** when it judges a
 sample, never the sample's own timestamp, so an outpost whose clock lags neither skips nor stretches one.
 
 **A planned disruption holds a reachability fire.** A disruptive command (a reboot, an outlet cut)
