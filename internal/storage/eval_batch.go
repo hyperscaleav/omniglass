@@ -512,6 +512,26 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 		maps.Copy(newest, got)
 	}
 	todo := e.due(marks, newest)
+	// A carried sample is checked against its series' newest in the database,
+	// the batch's one statement a lane in place of one per sample: one a later
+	// landing has passed is history and decides nothing (its own mark judges
+	// the newer).
+	var carriedTodo []seriesMark
+	for _, m := range todo {
+		if _, ok := o.carried[m]; ok {
+			carriedTodo = append(carriedTodo, m)
+		}
+	}
+	if len(carriedTodo) > 0 {
+		got, err := e.newestOf(ctx, tx, carriedTodo)
+		if err != nil {
+			return err
+		}
+		todo = slices.DeleteFunc(todo, func(m seriesMark) bool {
+			g, ok := got[m]
+			return ok && g.ts.After(newest[m].ts)
+		})
+	}
 	settled := map[seriesMark]bool{}
 	if len(todo) > 0 {
 		ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
@@ -519,8 +539,12 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 			return err
 		}
 		if ev != nil {
+			ev.newestKnown = true
 			writes := &streakWrites{}
 			jctx := context.WithValue(ctx, streakWritesKey{}, writes)
+			if err := ev.prepare(jctx, tx, todo, writes); err != nil {
+				return err
+			}
 			for _, m := range todo {
 				n := newest[m]
 				mctx := jctx
@@ -1546,9 +1570,18 @@ type streakWriteKey struct {
 // upsert and one delete per table: a batch judges each streak once, and a
 // read of one it wrote reads the held write (read), so holding them changes
 // nothing a later statement of the batch reads.
+//
+// The tick's batch also reads its series' streaks, firings and locks once,
+// before it judges (prepare, #3355): scanned is the streaks it read (an absent
+// one reads as none), firing the firing state it read, and locked the series
+// locks it holds, so judging each series asks the database for none of them.
 type streakWrites struct {
 	rows  map[streakWriteKey]rules.Streak
 	order []streakWriteKey
+
+	scanned map[streakWriteKey]rules.Streak
+	firing  map[streakWriteKey]bool
+	locked  map[string]bool
 }
 
 func streakWritesFrom(ctx context.Context) *streakWrites {
@@ -1573,9 +1606,13 @@ func (w *streakWrites) read(t streakTable, rule, owner, key string) (rules.Strea
 	if w == nil {
 		return rules.Streak{}, false
 	}
-	s, ok := w.rows[streakWriteKey{t, rule, owner, key}]
+	k := streakWriteKey{t, rule, owner, key}
+	s, ok := w.rows[k]
 	if ok && s.Pending == rules.Hold {
 		return rules.Streak{}, true
+	}
+	if !ok {
+		s, ok = w.scanned[k]
 	}
 	return s, ok
 }
@@ -1619,4 +1656,11 @@ func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 		}
 	}
 	return nil
+}
+
+// forgetFiring drops what the batch read of one series' firing.
+func (w *streakWrites) forgetFiring(rule, component, instance string) {
+	if w != nil {
+		delete(w.firing, streakWriteKey{streakComponent, rule, component, instance})
+	}
 }

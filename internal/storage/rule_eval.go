@@ -37,6 +37,9 @@ type ruleEvaluator struct {
 	// days is the metric lane's days (metricLane), read once a batch, on
 	// the first metric sample it judges.
 	days string
+	// newestKnown is set by a batch that has checked each sample it judges
+	// against its series' newest already (the tick's, one statement a lane).
+	newestKnown bool
 }
 
 // ruleLive is a rule's coalesced last-judged stamp (#929). A batch judges only
@@ -433,31 +436,35 @@ func (e *ruleEvaluator) stampJudged(ctx context.Context, tx pgx.Tx) error {
 //
 // It returns the ids of the rules that judged the sample.
 func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) ([]string, error) {
-	newer := `select exists (select 1 from property s join property_type_in_effect() t on t.id = s.property_type_id
+	// The tick's batch has checked every sample it judges against the newest
+	// in one statement (newestKnown), so it asks no more per sample.
+	if !e.newestKnown {
+		newer := `select exists (select 1 from property s join property_type_in_effect() t on t.id = s.property_type_id
 		where s.component_id = $1::uuid and t.name = $2 and s.instance = $3 and s.source = $5 and s.ts > $4)`
-	if lane == rules.LaneMetric {
-		// The metric lane's samples are its hot tier: a command's intended
-		// row (the declared tier) is not an observation and judges nothing
-		// (#1275).
-		// Newest is the series read's current value (ADR-1530), so a
-		// series whose newest day is folded still knows its newest sample.
-		if e.days == "" {
-			days, err := e.p.metricLane(ctx, tx)
-			if err != nil {
-				return nil, err
+		if lane == rules.LaneMetric {
+			// The metric lane's samples are its hot tier: a command's intended
+			// row (the declared tier) is not an observation and judges nothing
+			// (#1275).
+			// Newest is the series read's current value (ADR-1530), so a
+			// series whose newest day is folded still knows its newest sample.
+			if e.days == "" {
+				days, err := e.p.metricLane(ctx, tx)
+				if err != nil {
+					return nil, err
+				}
+				e.days = days
 			}
-			e.days = days
-		}
-		newer = `select exists (select 1 from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
+			newer = `select exists (select 1 from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", e.days) + `) n
 			where s.owner_id = $1::uuid and s.owner_kind = 'component' and t.name = $2 and s.instance = $3 and s.source = $5 and n.ts > $4)`
-	}
-	var stale bool
-	if err := tx.QueryRow(ctx, newer, ownerID, key, instance, ts, source).Scan(&stale); err != nil {
-		return nil, fmt.Errorf("storage: rule newest check: %w", err)
-	}
-	if stale {
-		return nil, nil
+		}
+		var stale bool
+		if err := tx.QueryRow(ctx, newer, ownerID, key, instance, ts, source).Scan(&stale); err != nil {
+			return nil, fmt.Errorf("storage: rule newest check: %w", err)
+		}
+		if stale {
+			return nil, nil
+		}
 	}
 	o, err := e.ownerFacts(ctx, tx, ownerID)
 	if err != nil {
@@ -525,10 +532,13 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 // (or holds), and the worse of the two acts. Nil when action already
 // reduces every observer (decideObservers).
 func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s edgeSample, others func() (rules.Action, error)) error {
-	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, comp.ID, instance)); err != nil {
-		return err
+	lock := ruleSeriesLockKey(r.ID, comp.ID, instance)
+	if w := streakWritesFrom(ctx); w == nil || !w.locked[lock] {
+		if err := lockAdvisory(ctx, tx, lock); err != nil {
+			return err
+		}
 	}
-	inForce, err := firingInForce(ctx, tx, r, comp.ID, instance)
+	inForce, err := firingRead(ctx, tx, r, comp.ID, instance)
 	if err != nil {
 		return err
 	}
@@ -564,7 +574,23 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 			return err
 		}
 	}
+	if effect != rules.Hold {
+		// The firing moves with the effect: what the batch read of it is
+		// read again, should another source of the instance judge after.
+		streakWritesFrom(ctx).forgetFiring(r.ID, comp.ID, instance)
+	}
 	return p.applyRule(ctx, tx, r, comp, instance, effect, s)
+}
+
+// firingRead is firingInForce, from what the tick's batch read of it when it
+// has read it.
+func firingRead(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) (bool, error) {
+	if w := streakWritesFrom(ctx); w != nil {
+		if v, ok := w.firing[streakWriteKey{streakComponent, r.ID, componentID, instance}]; ok {
+			return v, nil
+		}
+	}
+	return firingInForce(ctx, tx, r, componentID, instance)
 }
 
 // ruleSeriesLockKey is the advisory-lock key one rule's series on one
