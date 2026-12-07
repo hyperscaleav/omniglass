@@ -256,6 +256,12 @@ func gatedFamilies() []gatedFamily {
 		{Family: "samples_per_batch", Class: ClassHostIndependent, Tolerance: 0.05, TwoSided: true, Unit: "samples",
 			About: "samples a landed batch carries",
 			Read:  func(r ScaleReport) map[string]float64 { return positive("samples_per_batch", r.SamplesPerBatch) }},
+		unitCostFamily("unit_cost_statements_per_evaluation", ClassHostIndependent, 0.10, "statements",
+			"database statements one evaluation of a rule kind issues, claim overhead included (the capacity model's unit costs, #3281)"),
+		unitCostFamily("unit_cost_wal_bytes_per_evaluation", ClassHostIndependent, 0.10, "bytes",
+			"WAL one evaluation of a rule kind writes, claim overhead included; moves with checkpoint timing, so its tolerance is wider than a count's"),
+		unitCostFamily("unit_cost_db_ms_per_evaluation", ClassHostDependent, 0.20, "ms",
+			"database time one evaluation of a rule kind takes, claim overhead included"),
 		{Family: "endpoint_latency_p95_ms", Class: ClassHostDependent, Tolerance: 0.20, Unit: "ms",
 			About: "the simulated endpoints' p95 service time, per protocol",
 			Read: func(r ScaleReport) map[string]float64 {
@@ -303,6 +309,23 @@ func gatedFamilies() []gatedFamily {
 				return one("fleet_view_p95_ms", r.FleetView.P95)
 			}},
 	}
+}
+
+// unitCostFamily is a unit-cost figure family: the run's UnitCosts under the
+// family's name, one figure per rule kind. A figure the run did not read is
+// absent, and one the baseline does not hold reads reported until a lab run
+// fills the baseline.
+func unitCostFamily(family string, class PerfClass, tol float64, unit, about string) gatedFamily {
+	return gatedFamily{Family: family, Class: class, Tolerance: tol, Unit: unit, About: about,
+		Read: func(r ScaleReport) map[string]float64 {
+			out := map[string]float64{}
+			for name, v := range r.UnitCosts {
+				if strings.HasPrefix(name, family+"/") && v > 0 {
+					out[name] = v
+				}
+			}
+			return out
+		}}
 }
 
 // exactFamilies is the figures that must read 0, in the order the verdict

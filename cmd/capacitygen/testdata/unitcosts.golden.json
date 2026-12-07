@@ -1,0 +1,371 @@
+{
+  "generated_by": "make gen (cmd/capacitygen)",
+  "classes": [
+    {
+      "host": {
+        "name": "8 cores, 16 GiB, Test CPU",
+        "cores": 8,
+        "ram_bytes": 17179869184
+      },
+      "operations": [
+        {
+          "kind": "component_event",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reports wall and database time per evaluation, not CPU"
+          },
+          "statements": {
+            "value": 10,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 per-mark-serial"
+          },
+          "wal_bytes": {
+            "value": 1000,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 per-mark-serial"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not report database I/O per evaluation"
+          },
+          "db_ms": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 per-mark-serial"
+          },
+          "wall_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 per-mark-serial"
+          }
+        },
+        {
+          "kind": "system_event",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reports wall and database time per evaluation, not CPU"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not report database I/O per evaluation"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          }
+        },
+        {
+          "kind": "component_calc",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reports wall and database time per evaluation, not CPU"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not report database I/O per evaluation"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          }
+        },
+        {
+          "kind": "system_calc",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reports wall and database time per evaluation, not CPU"
+          },
+          "statements": {
+            "value": 11,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 per-mark-serial"
+          },
+          "wal_bytes": {
+            "value": 1100,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 per-mark-serial"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not report database I/O per evaluation"
+          },
+          "db_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 per-mark-serial"
+          },
+          "wall_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 per-mark-serial"
+          }
+        },
+        {
+          "kind": "action_rule",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reports wall and database time per evaluation, not CPU"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "action rules are not benched yet (#3354)"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "action rules are not benched yet (#3354)"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not report database I/O per evaluation"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "action rules are not benched yet (#3354)"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "action rules are not benched yet (#3354)"
+          }
+        },
+        {
+          "kind": "sample_landing/corporate-300",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline reports server CPU for the whole fleet, not per sample"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline holds no statements per sample"
+          },
+          "wal_bytes": {
+            "value": 250,
+            "state": "calibrated",
+            "source": "internal/labfootprint/baseline/corporate-300.json",
+            "run": "corporate-300 build b1"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline holds no I/O per sample"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "not reported per sample"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "not reported per sample"
+          }
+        }
+      ],
+      "entities": [
+        {
+          "entity": "binding",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure a binding's memory (#3353)"
+          }
+        },
+        {
+          "entity": "evaluation_key_map_entry",
+          "ram_bytes": {
+            "value": 195,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "two_replicas 2026-12-07 owner-map"
+          }
+        },
+        {
+          "entity": "fingerprint",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench does not measure a fingerprint's memory (#3353)"
+          }
+        }
+      ],
+      "retention": [
+        {
+          "kind": "database_growth_per_system/corporate-300",
+          "bytes_per_day": {
+            "value": 1000,
+            "state": "calibrated",
+            "source": "internal/labfootprint/baseline/corporate-300.json",
+            "run": "corporate-300 build b1"
+          }
+        },
+        {
+          "kind": "metric_sample",
+          "bytes_per_day": {
+            "value": 0,
+            "state": "missing",
+            "note": "no bench prices one metric sample's disk per day"
+          }
+        },
+        {
+          "kind": "property_sample",
+          "bytes_per_day": {
+            "value": 0,
+            "state": "missing",
+            "note": "no bench prices one property sample's disk per day"
+          }
+        }
+      ]
+    },
+    {
+      "host": {
+        "name": "8 cores, 8 GiB, Test CPU",
+        "cores": 8,
+        "ram_bytes": 8589934592
+      },
+      "operations": [
+        {
+          "kind": "driver_poll/http/30s",
+          "millicores": {
+            "value": 3.5,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build abc 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/ssh",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        }
+      ],
+      "entities": [
+        {
+          "entity": "driver_task/http/30s",
+          "ram_bytes": {
+            "value": 6144,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build abc 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/ssh",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
+          }
+        }
+      ],
+      "retention": null
+    }
+  ]
+}

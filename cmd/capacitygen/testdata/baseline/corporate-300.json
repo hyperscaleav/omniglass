@@ -1,0 +1,2 @@
+{"inputs":{"size":"300","scenario":"corporate","systems":300},"host":{"cpu":"Test CPU","cores":8,"memory_gib":16,"go":"go1","build":"b1"},"runs":3,
+ "figures":[{"name":"database_bytes_per_day_per_system","median":1000,"spread":1,"values":[1000]},{"name":"wal_bytes_per_sample","median":250,"spread":1,"values":[250]}]}
