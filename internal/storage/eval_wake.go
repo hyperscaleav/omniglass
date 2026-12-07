@@ -158,6 +158,15 @@ func landedSeries(b IngestBatch, keys map[string]bool) []wake {
 	for _, p := range b.Properties {
 		add(rules.LaneProperty, p.OwnerKind, p.OwnerID, p.Namespace, p.BareInEffect, p.Key, p.Instance, p.Source, p.TS, p.Value)
 	}
+	// An outpost's tick and the process's own measures land as groups (#1582).
+	for _, g := range b.Groups {
+		for _, m := range g.Metrics {
+			add(rules.LaneMetric, m.OwnerKind, m.OwnerID, m.Namespace, m.BareInEffect, m.Key, m.Instance, m.Source, m.TS, m.Value)
+		}
+		for _, p := range g.Properties {
+			add(rules.LaneProperty, p.OwnerKind, p.OwnerID, p.Namespace, p.BareInEffect, p.Key, p.Instance, p.Source, p.TS, p.Value)
+		}
+	}
 	out := make([]wake, 0, len(newest))
 	for m, s := range newest {
 		out = append(out, wake{m, s})

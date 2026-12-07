@@ -120,6 +120,12 @@ func OutpostWriter(component, endpoint string) KeyWriter {
 // PushWriter is the telemetry push lane's writer.
 func PushWriter() KeyWriter { return KeyWriter{Kind: writerclass.Push} }
 
+// ProcessWriter is the Omniglass process's own writer: the platform class's
+// one writer, which lands the platform keys (the health rollup, the server's
+// own measures). Exported so the evaluation bench lands the platform keys
+// through the writer class that owns them.
+func ProcessWriter() KeyWriter { return gatewayWriter(writerclass.Process) }
+
 // gatewayWriter is one of the gateway's own writers.
 func gatewayWriter(kind writerclass.Writer) KeyWriter { return KeyWriter{Kind: kind} }
 
