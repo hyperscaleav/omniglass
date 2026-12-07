@@ -128,6 +128,28 @@ attempts, so a loss reads as a ratio where 0 is healthy.
   and `eval-skipped-count` are the window's passes, the rule evaluations they ran and those the
   fingerprint skip passed over, so evaluations per pass is the second over the first. The capacity
   model reads them.
+- **Queues** (#3281): each measured queue is one registration with the queue reporter
+  (`internal/platformmetric`), which writes four figures a window at the queue's name as the instance:
+  `queue-arrival-rate` (items a second), `queue-service-time` (the mean ms one worker spent on one item,
+  not written for a window with no arrival), `queue-workers` and `queue-utilization`, arrival times
+  service over workers (1 is every worker busy, above 1 the queue grows). Five queues are measured.
+  *Ingest* is the landing pool: a landed batch is an arrival, the time it held a landing slot its
+  service, the slots its workers. *Evaluation* is read once per rule kind (`evaluation:component_event`,
+  `evaluation:system_event`, `evaluation:component_calc`, `evaluation:system_calc`) from the pipeline's
+  cost reports: evaluations are the arrivals, the time of every unit of the kind the service, one worker,
+  because the pipeline serves on one goroutine. The *calc tick* (`calc_tick`) counts a pass as an arrival
+  and its duration as the service, on one worker. The *outbox* counts a notification delivered as an
+  arrival and its take, send and record as the service, on the one drain worker. The *database pool*
+  (`database_pool`) counts a connection use as an arrival and the time it was held as the service,
+  against the pool's size. The worklist and the outpost poll pools are not measured.
+- **Live cost** (#3281): `eval-rule-duration` and `eval-rule-evaluated-count` are the mean ms one
+  evaluation of a rule took and its evaluations, by rule id, for the 200 rules that cost the most in the
+  window; a unit's time is shared among the rules it evaluated by their evaluations. The rules below
+  that cut roll up per rule kind in `eval-tail-duration` and `eval-tail-evaluated-count`.
+  `task-poll-samples` and `task-poll-count` are the mean samples one poll returned and the polls that
+  landed, by driver task id, for the 200 tasks that returned the most, the rest rolled up by transport in
+  `task-tail-poll-samples` and `task-tail-poll-count`. `series-bytes` is the stored bytes one metric
+  series costs, from the series table, the hot partitions and the rollups over the series held.
 
 These read the server's clock against its own database, so unlike ingest lag no outpost clock is in
 them ([ADR-1628](/developer/architecture/decisions/adr-1628/)).

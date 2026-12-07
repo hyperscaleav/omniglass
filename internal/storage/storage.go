@@ -1565,6 +1565,9 @@ type PG struct {
 	// ingest, and those whose retry mark could not be written (#3341).
 	judgeFailed, markFailed atomic.Int64
 
+	// held is the gateway pool's connection hold time (#3281).
+	held heldTally
+
 	pool   *pgxpool.Pool
 	secret secret.Provider
 	blob   blob.Store
@@ -1722,6 +1725,7 @@ func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
 	if p.tracer != nil {
 		cfg.ConnConfig.Tracer = multitracer.New(p.tracer, p.changes)
 	}
+	p.held.install(cfg)
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("storage: open pool: %w", err)
@@ -1762,6 +1766,12 @@ type PoolStat struct {
 	AcquireCount      int64
 	EmptyAcquireCount int64
 	EmptyAcquireWait  time.Duration
+	// Releases and Held are the connections handed back and the time they
+	// were held, a running total: what the pool as a queue (#3281) reads
+	// its service time from. pgx counts acquires and the time they waited,
+	// not how long a connection was kept.
+	Releases int64
+	Held     time.Duration
 }
 
 // PoolStat reads the gateway pool now.
@@ -1775,6 +1785,8 @@ func (p *PG) PoolStat() PoolStat {
 		AcquireCount:      s.AcquireCount(),
 		EmptyAcquireCount: s.EmptyAcquireCount(),
 		EmptyAcquireWait:  s.EmptyAcquireWaitTime(),
+		Releases:          p.held.releases.Load(),
+		Held:              time.Duration(p.held.nanos.Load()),
 	}
 }
 

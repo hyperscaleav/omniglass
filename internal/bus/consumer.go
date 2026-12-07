@@ -460,6 +460,7 @@ func (s *Server) landOutpost(ctx context.Context, id, outpost string, ev *ogv1.T
 		for i, r := range resolved {
 			if !refused[i] {
 				l.lanes(r.view)
+				s.polls.Add(r.owner.Transport, r.view.GetTaskId(), 1, float64(sampleCount(r.view)))
 			}
 		}
 		s.committed(l)

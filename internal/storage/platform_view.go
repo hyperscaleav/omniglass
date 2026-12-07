@@ -154,6 +154,25 @@ var PlatformServerGroups = []PlatformServerGroup{
 		{Name: writerclass.EvalEvaluatedCount, Window: true},
 		{Name: writerclass.EvalSkippedCount, Window: true},
 	}},
+	// The capacity model's live figures (#3281): each measured queue's load,
+	// what the costliest rules and driver tasks of the window cost (the ten
+	// highest by name, the long tail rolled up by kind or transport), and the
+	// stored bytes a series costs.
+	{Name: "capacity", Label: "Capacity", Keys: []PlatformServerKey{
+		{Name: writerclass.QueueUtilization},
+		{Name: writerclass.QueueArrivalRate},
+		{Name: writerclass.QueueServiceTime},
+		{Name: writerclass.QueueWorkers},
+		{Name: writerclass.EvalRuleDuration, Rank: platformRouteRank, Window: true},
+		{Name: writerclass.EvalRuleEvaluatedCount, Rank: platformRouteRank, Window: true},
+		{Name: writerclass.EvalTailDuration, Window: true},
+		{Name: writerclass.EvalTailEvaluatedCount, Window: true},
+		{Name: writerclass.TaskPollSamples, Rank: platformRouteRank, Window: true},
+		{Name: writerclass.TaskPollCount, Rank: platformRouteRank, Window: true},
+		{Name: writerclass.TaskTailPollSamples, Window: true},
+		{Name: writerclass.TaskTailPollCount, Window: true},
+		{Name: writerclass.SeriesBytes},
+	}},
 	{Name: "retention", Label: "Retention", Keys: []PlatformServerKey{
 		{Name: writerclass.RetentionBehind},
 		{Name: writerclass.RetentionDeletedCount},
@@ -301,6 +320,21 @@ var PlatformRuleExemptions = map[string]string{
 	writerclass.EvalPassCount:                exThroughput,
 	writerclass.EvalEvaluatedCount:           exThroughput,
 	writerclass.EvalSkippedCount:             exThroughput,
+
+	// Capacity (#3281).
+	writerclass.QueueUtilization:       "read by the capacity forecast alarm, #3281",
+	writerclass.QueueArrivalRate:       exThroughput,
+	writerclass.QueueServiceTime:       exNoRule,
+	writerclass.QueueWorkers:           "a size, not a health figure",
+	writerclass.EvalRuleDuration:       exNoRule,
+	writerclass.EvalRuleEvaluatedCount: exThroughput,
+	writerclass.EvalTailDuration:       exNoRule,
+	writerclass.EvalTailEvaluatedCount: exThroughput,
+	writerclass.TaskPollSamples:        exNoRule,
+	writerclass.TaskPollCount:          exThroughput,
+	writerclass.TaskTailPollSamples:    exNoRule,
+	writerclass.TaskTailPollCount:      exThroughput,
+	writerclass.SeriesBytes:            exNoRule,
 
 	// Retention.
 	writerclass.RetentionDeletedCount:     exThroughput,

@@ -2,6 +2,7 @@ package bus
 
 import (
 	"context"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"log/slog"
 	"strconv"
 	"sync"
@@ -327,6 +328,7 @@ func (s *Server) Sampler() platformmetric.Sampler {
 	worklist := worklistSampler(s.WorklistCounts)
 	busy := busySampler(s.IngestBusy)
 	wake := wakeSampler(s.WakeCounts)
+	evals := s.evals.Sampler()
 	prevPool, prevAt := s.landBusy.read(), time.Now()
 	return func(ctx context.Context, r *platformmetric.Recorder) {
 		m := pipelineMetrics{r}
@@ -345,7 +347,27 @@ func (s *Server) Sampler() platformmetric.Sampler {
 		for _, rd := range s.flow.Take().Readings() {
 			m.gauge(rd.Key, rd.Instance, rd.Value)
 		}
+		evals(ctx, r)
+		s.polls.Take().Write(r, platformmetric.TaskCostKeys, 1)
 	}
+}
+
+// RegisterQueues adds the server's measured queues to q (#3281): the ingest
+// pool (a batch landed is an arrival, the time it held a landing slot its
+// service, the slots its workers), the evaluation queue of each rule kind
+// (from the pipeline's cost reports; the pipeline serves on one goroutine)
+// and the calc tick (a pass is an arrival, its duration the service, one
+// worker).
+func (s *Server) RegisterQueues(q *platformmetric.Queues) {
+	q.Register(capacity.QueueIngest, func() platformmetric.QueueTally {
+		t := s.landBusy.read()
+		return platformmetric.QueueTally{Arrivals: t.Batches, Service: t.Busy, Workers: s.IngestSlots()}
+	})
+	s.evals.Register(q, storage.PipelineWorkers)
+	q.Register(capacity.QueueCalcTick, func() platformmetric.QueueTally {
+		t := s.calcBusy.read()
+		return platformmetric.QueueTally{Arrivals: t.Batches, Service: t.Busy, Workers: 1}
+	})
 }
 
 // passAccount sums what one pass of the evaluation pipeline evaluated and
@@ -354,9 +376,15 @@ func (s *Server) Sampler() platformmetric.Sampler {
 type passAccount struct {
 	mu                 sync.Mutex
 	evaluated, skipped int
+	// fwd also receives each cost: the server's ledger of the pipeline's
+	// work (#3281).
+	fwd storage.EvalAccount
 }
 
 func (a *passAccount) Evaluated(c storage.EvalCost) {
+	if a.fwd != nil {
+		a.fwd.Evaluated(c)
+	}
 	a.mu.Lock()
 	a.evaluated += c.Evaluations
 	a.skipped += c.Skips

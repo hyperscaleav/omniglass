@@ -1328,6 +1328,90 @@
    "description": "Rule evaluations the passes passed over over the report window because their inputs read as they did when last evaluated. Per pass, divide by the pass count."
   },
   {
+   "name": "queue-arrival-rate",
+   "data_type": "float",
+   "unit": "/s",
+   "label": "Queue Arrivals",
+   "description": "Items arriving at each measured queue a second over the report window, by queue (ingest batches landed, evaluations, calc passes, notifications delivered, database connection uses)."
+  },
+  {
+   "name": "queue-service-time",
+   "data_type": "float",
+   "unit": "ms",
+   "label": "Queue Service Time",
+   "description": "Mean time one worker spent on one item of each measured queue over the report window, by queue, queueing time excluded. Not written for a queue with no arrival."
+  },
+  {
+   "name": "queue-workers",
+   "data_type": "int",
+   "label": "Queue Workers",
+   "description": "Workers serving each measured queue at the end of the report window, by queue."
+  },
+  {
+   "name": "queue-utilization",
+   "data_type": "float",
+   "unit": "ratio",
+   "label": "Queue Utilization",
+   "description": "Arrival rate times service time over workers for each measured queue over the report window, by queue; 1 is every worker busy all the time and above 1 the queue grows."
+  },
+  {
+   "name": "eval-rule-duration",
+   "data_type": "float",
+   "unit": "ms",
+   "label": "Rule Evaluation Time",
+   "description": "Mean time one evaluation of a rule took over the report window, by rule id, for the 200 costliest rules of the window. A unit's time is shared among the rules it evaluated by their evaluations."
+  },
+  {
+   "name": "eval-rule-evaluated-count",
+   "data_type": "int",
+   "label": "Rule Evaluations",
+   "description": "Evaluations of a rule over the report window, by rule id, for the 200 costliest rules of the window."
+  },
+  {
+   "name": "eval-tail-duration",
+   "data_type": "float",
+   "unit": "ms",
+   "label": "Other Rules Evaluation Time",
+   "description": "Mean time one evaluation took over the report window for the rules below the 200 costliest, by rule kind."
+  },
+  {
+   "name": "eval-tail-evaluated-count",
+   "data_type": "int",
+   "label": "Other Rules Evaluations",
+   "description": "Evaluations over the report window by the rules below the 200 costliest, by rule kind."
+  },
+  {
+   "name": "task-poll-samples",
+   "data_type": "float",
+   "label": "Samples per Poll",
+   "description": "Mean samples one poll of a driver task returned over the report window, by task id, for the 200 tasks that returned the most."
+  },
+  {
+   "name": "task-poll-count",
+   "data_type": "int",
+   "label": "Task Polls",
+   "description": "Polls of a driver task that landed over the report window, by task id, for the 200 tasks that returned the most samples."
+  },
+  {
+   "name": "task-tail-poll-samples",
+   "data_type": "float",
+   "label": "Other Tasks Samples per Poll",
+   "description": "Mean samples one poll returned over the report window for the tasks below the 200 that returned the most, by transport."
+  },
+  {
+   "name": "task-tail-poll-count",
+   "data_type": "int",
+   "label": "Other Tasks Polls",
+   "description": "Polls that landed over the report window for the tasks below the 200 that returned the most samples, by transport."
+  },
+  {
+   "name": "series-bytes",
+   "data_type": "float",
+   "unit": "bytes",
+   "label": "Bytes per Series",
+   "description": "Stored bytes one metric series costs, sampled each report window, from the series table, the hot partitions and the rollups, indexes included, over the series held."
+  },
+  {
    "name": "calc-served-count",
    "data_type": "int",
    "label": "Calcs Served",
@@ -6387,6 +6471,71 @@
    "key": "eval-skipped-count",
    "group": "Queues",
    "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "queue-utilization",
+   "group": "Capacity",
+   "exemption": "read by the capacity forecast alarm, #3281"
+  },
+  {
+   "key": "queue-arrival-rate",
+   "group": "Capacity",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "queue-service-time",
+   "group": "Capacity",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "queue-workers",
+   "group": "Capacity",
+   "exemption": "a size, not a health figure"
+  },
+  {
+   "key": "eval-rule-duration",
+   "group": "Capacity",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "eval-rule-evaluated-count",
+   "group": "Capacity",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "eval-tail-duration",
+   "group": "Capacity",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "eval-tail-evaluated-count",
+   "group": "Capacity",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "task-poll-samples",
+   "group": "Capacity",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "task-poll-count",
+   "group": "Capacity",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "task-tail-poll-samples",
+   "group": "Capacity",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "task-tail-poll-count",
+   "group": "Capacity",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "series-bytes",
+   "group": "Capacity",
+   "exemption": "no rule yet, #1982"
   },
   {
    "key": "retention-behind",

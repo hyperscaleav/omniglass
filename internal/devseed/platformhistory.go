@@ -122,10 +122,27 @@ var platformHistory = func() map[string][]historySeries {
 		writerclass.OutboxQueuedDepth:                  zero(),
 		writerclass.OutboxDueAge:                       zero(),
 		writerclass.IngestLaneBusy:                     zero(),
+		writerclass.SeriesBytes:                        one(1150, 0.02),
 		// The sweep ticks every 5 s, so a healthy lab's age runs 0 to 5.
 		writerclass.RuleSweepAge:              one(2.5, 0.4),
 		writerclass.RetentionPassFailureCount: zero(),
 		writerclass.RetentionWindowDays:       {{instance: "metric", base: 14, whole: true}},
+	}
+	// A lightly loaded lab's queues (#3281): each is busy a few percent of
+	// its workers.
+	for _, q := range []struct {
+		name            string
+		rate, serviceMS float64
+		workers         float64
+	}{
+		{"ingest", 0.2, 40, 4}, {"calc_tick", 1, 12, 1}, {"outbox", 0.01, 80, 1}, {"database_pool", 30, 3, 10},
+		{"evaluation:component_event", 6, 2, 1}, {"evaluation:system_event", 1, 3, 1},
+		{"evaluation:component_calc", 4, 4, 1}, {"evaluation:system_calc", 0.5, 5, 1},
+	} {
+		h[writerclass.QueueArrivalRate] = append(h[writerclass.QueueArrivalRate], historySeries{instance: q.name, base: q.rate, swing: 0.2})
+		h[writerclass.QueueServiceTime] = append(h[writerclass.QueueServiceTime], historySeries{instance: q.name, base: q.serviceMS, swing: 0.15})
+		h[writerclass.QueueWorkers] = append(h[writerclass.QueueWorkers], historySeries{instance: q.name, base: q.workers, whole: true})
+		h[writerclass.QueueUtilization] = append(h[writerclass.QueueUtilization], historySeries{instance: q.name, base: q.rate * q.serviceMS / 1000 / q.workers, swing: 0.2})
 	}
 	for _, r := range consoleRoutes {
 		h[writerclass.HTTPRequestDurationMax] = append(h[writerclass.HTTPRequestDurationMax], historySeries{instance: r.route, base: r.ms, swing: 0.3})
@@ -181,7 +198,21 @@ var platformHistoryExempt = map[string]string{
 	writerclass.BusRequestCount:             windowUnwritten,
 	writerclass.BusRequestFailureCount:      windowUnwritten,
 	writerclass.BusTelemetryAckFailureCount: windowUnwritten,
+	// The per-rule and per-task figures are named by an id only the lab's
+	// own estate has (#3281), so no seeded hour can name one.
+	writerclass.EvalRuleDuration:       namedByEstate,
+	writerclass.EvalRuleEvaluatedCount: namedByEstate,
+	writerclass.EvalTailDuration:       namedByEstate,
+	writerclass.EvalTailEvaluatedCount: namedByEstate,
+	writerclass.TaskPollSamples:        namedByEstate,
+	writerclass.TaskPollCount:          namedByEstate,
+	writerclass.TaskTailPollSamples:    namedByEstate,
+	writerclass.TaskTailPollCount:      namedByEstate,
 }
+
+// namedByEstate is why a per-rule or per-task key is left out of the seeded
+// hour: its instance is an id minted when the lab's estate is built.
+const namedByEstate = "named by a rule or task id the lab's estate mints, so a seeded hour cannot name one"
 
 // measuredHistory is the hour of the sizes and the oldest partition's age,
 // anchored on status, ending at end. A size climbs a tenth into the figure

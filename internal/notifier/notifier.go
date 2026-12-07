@@ -50,6 +50,21 @@ type Notifier struct {
 	// lastPass is when the tick last finished a pass, in unix nanoseconds;
 	// zero before the first.
 	lastPass atomic.Int64
+	// sent and busy are the running totals of rows delivered and the time
+	// their delivery took (#3281): what the outbox reads as a queue.
+	sent, busy atomic.Int64
+}
+
+// Workers is how many rows the drain delivers at once: one, a row at a time
+// (Pass).
+const Workers = 1
+
+// Tally is the drain's running total since the process started: the rows it
+// delivered, sent or failed, and the time delivering them took, the take,
+// the send and the record of each included. A pass that found nothing due
+// counts nothing.
+func (n *Notifier) Tally() (rows int64, busy time.Duration) {
+	return n.sent.Load(), time.Duration(n.busy.Load())
 }
 
 // LastPass is when the tick last finished a pass, failed or not, zero before
@@ -111,6 +126,7 @@ func (n *Notifier) Pass(ctx context.Context, max int) (int, error) {
 		// receiver had the message, and the next pass would send it again.
 		// The pass stops taking rows instead (admits).
 		row, done := context.WithTimeout(context.WithoutCancel(ctx), RowBound)
+		began := time.Now()
 		ok, err := n.store.DeliverNext(row, send)
 		done()
 		if err != nil {
@@ -119,6 +135,8 @@ func (n *Notifier) Pass(ctx context.Context, max int) (int, error) {
 		if !ok {
 			break
 		}
+		n.sent.Add(1)
+		n.busy.Add(int64(time.Since(began)))
 		taken++
 	}
 	return taken, nil
