@@ -1,0 +1,59 @@
+package storage_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// A judgment that fails at ingest (a deadlock, a recompute fault) is retried,
+// not dropped (#3341): the sample lands, nothing further changes the series,
+// and the next sweep still fires, then still clears, the rule.
+func TestFailedJudgmentIsRetriedBySweep(t *testing.T) {
+	t.Parallel()
+	r := newStreakRig(t, "retry-3341", 0)
+	const inst = "fault-3341"
+	now := time.Now().UTC().Add(-time.Minute)
+
+	release := storage.ExportFailJudgment(inst)
+	defer release()
+	r.observe(t, inst, "down", now)
+	if n := r.open(t); n != 0 {
+		t.Fatalf("setup: the judgment was meant to fail, yet %d alarms are open", n)
+	}
+	if n := samplesOf(t, r.f, inst); n != 1 {
+		t.Fatalf("the sample must land when its judgment fails: %d rows", n)
+	}
+	release()
+	r.sweep(t, time.Now().UTC())
+	if n := r.open(t); n != 1 {
+		t.Fatalf("the failed down judgment was never retried: %d alarms open after the sweep, want 1", n)
+	}
+
+	release = storage.ExportFailJudgment(inst)
+	defer release()
+	r.observe(t, inst, "up", now.Add(time.Second))
+	if n := r.open(t); n != 1 {
+		t.Fatalf("setup: the clear judgment was meant to fail, yet %d alarms are open", n)
+	}
+	if n := samplesOf(t, r.f, inst); n != 2 {
+		t.Fatalf("the clearing sample must land when its judgment fails: %d rows", n)
+	}
+	release()
+	r.sweep(t, time.Now().UTC())
+	if n := r.open(t); n != 0 {
+		t.Fatalf("the failed up judgment was never retried: %d alarms open after the sweep, want 0", n)
+	}
+}
+
+func samplesOf(t *testing.T, f *healthFixture, instance string) int {
+	t.Helper()
+	var n int
+	if err := f.conn.QueryRow(context.Background(), `select count(*) from property p join property_type t on t.id = p.property_type_id
+		where t.name = 'endpoint-reachable' and p.instance = $1`, instance).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}

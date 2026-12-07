@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -299,11 +300,14 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	if err != nil {
 		return fmt.Errorf("storage: rule savepoint: %w", err)
 	}
-	judged, err := e.judge(ctx, sp, lane, ownerID, key, instance, source, ts, value)
+	judged, err := e.judgeOrFault(ctx, sp, lane, ownerID, key, instance, source, ts, value)
 	if err != nil {
 		_ = sp.Rollback(ctx)
-		slog.Warn("event rule evaluation failed; the sample landed, the rule did not act", "facility", "rules",
+		slog.Warn("event rule evaluation failed; the sample landed, the rule will be judged again by the next sweep", "facility", "rules",
 			"component", ownerID, "key", key, "instance", instance, "error", err.Error())
+		// The mark is written here, on tx, after the rollback: inside the
+		// savepoint it would be rolled back with the judgment it stands for.
+		e.markForRejudge(ctx, tx, lane, ownerID, key, instance, source, ts, value)
 		return nil
 	}
 	if err := sp.Commit(ctx); err != nil {
@@ -311,6 +315,88 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	}
 	for _, id := range judged {
 		e.judged[id] = true
+	}
+	return nil
+}
+
+// judgeFault, when set, is asked before each judgment and fails it with the
+// error it returns: a test's way to make a judgment fail the way a deadlock
+// would. Nil in production.
+var judgeFault atomic.Pointer[func(key, instance string) error]
+
+func (e *ruleEvaluator) judgeOrFault(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) ([]string, error) {
+	if f := judgeFault.Load(); f != nil {
+		if err := (*f)(key, instance); err != nil {
+			return nil, err
+		}
+	}
+	return e.judge(ctx, tx, lane, ownerID, key, instance, source, ts, value)
+}
+
+// markForRejudge leaves, for each rule the failed judgment would have
+// stepped, a pending streak on the series holding the action the sample
+// decides, so the sweep (dueStreaks) acts on it once due and
+// streakStillHolds confirms it against the series' newest sample: a failed
+// judgment is retried, not dropped, even when no later sample arrives. It is
+// the reconcile path's drift read made durable per series; it adds no table.
+//
+// It runs on the batch's transaction, not the judgment's savepoint, because a
+// failed savepoint is rolled back whole and a mark written inside it would go
+// with it. It runs under a savepoint of its own so a failure here (the same
+// deadlock again) costs the mark and never the batch; the sample has landed
+// either way and the loss is logged. No platform metric counts the failure:
+// the recorder lives in a package that imports storage, and storage has no
+// counter seam for the rules facility.
+func (e *ruleEvaluator) markForRejudge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) {
+	lost := func(err error) {
+		slog.Error("event rule judgment failed and could not be marked for a retry", "facility", "rules", "component", ownerID, "key", key, "instance", instance, "error", err.Error())
+	}
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		lost(err)
+		return
+	}
+	if err := e.mark(ctx, sp, ownerID, key, instance, source, ts, value); err != nil {
+		_ = sp.Rollback(ctx)
+		lost(err)
+		return
+	}
+	if err := sp.Commit(ctx); err != nil {
+		lost(err)
+	}
+}
+
+func (e *ruleEvaluator) mark(ctx context.Context, tx pgx.Tx, ownerID, key, instance, source string, ts time.Time, value any) error {
+	o, err := e.ownerFacts(ctx, tx, ownerID)
+	if err != nil {
+		return err
+	}
+	for _, rule := range e.byKey[key] {
+		r, on := e.bound(rule, o, instance)
+		if !on {
+			continue
+		}
+		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
+		if err != nil {
+			return err
+		}
+		action, ok := e.p.decide(r, o, instance, source, value, history)
+		if !ok || action == rules.Hold {
+			continue
+		}
+		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, ownerID, instance)); err != nil {
+			return err
+		}
+		prev, err := loadStreak(ctx, tx, r.ID, ownerID, instance)
+		if err != nil {
+			return err
+		}
+		if prev.Pending == action {
+			continue
+		}
+		if err := saveStreak(ctx, tx, r.ID, ownerID, instance, rules.Streak{Pending: action, Since: ts}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
