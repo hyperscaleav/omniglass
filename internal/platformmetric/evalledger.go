@@ -48,6 +48,9 @@ func kindIndex(k storage.EvalKind) int {
 // whatever it evaluated (a claim that found nothing still held the worker),
 // and is shared among the rules it evaluated by their evaluations.
 func (l *EvalLedger) Evaluated(c storage.EvalCost) {
+	if l == nil {
+		return
+	}
 	if i := kindIndex(c.Kind); i >= 0 {
 		l.kinds[i].evaluations.Add(int64(c.Evaluations))
 		l.kinds[i].nanos.Add(int64(c.Took))
@@ -65,7 +68,7 @@ func (l *EvalLedger) Evaluated(c storage.EvalCost) {
 func (l *EvalLedger) Source(kind storage.EvalKind, workers int) QueueSource {
 	i := kindIndex(kind)
 	return func() QueueTally {
-		if i < 0 {
+		if l == nil || i < 0 {
 			return QueueTally{Workers: workers}
 		}
 		return QueueTally{Arrivals: l.kinds[i].evaluations.Load(), Service: time.Duration(l.kinds[i].nanos.Load()), Workers: workers}
@@ -89,6 +92,9 @@ var RuleCostKeys = CostKeys{
 // the rest per rule kind, the mean in ms per evaluation.
 func (l *EvalLedger) Sampler() Sampler {
 	return func(_ context.Context, rec *Recorder) {
+		if l == nil {
+			return
+		}
 		l.rules.Take().Write(rec, RuleCostKeys, 1000)
 	}
 }

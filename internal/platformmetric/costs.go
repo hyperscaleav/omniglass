@@ -42,8 +42,10 @@ func NewCosts(limit int) *Costs {
 }
 
 // Add books n uses of the row id, in group, that took amount between them.
+// A nil aggregator takes nothing, so a server built without one (a fixture)
+// instruments as a no-op.
 func (c *Costs) Add(group, id string, n int64, amount float64) {
-	if n <= 0 {
+	if c == nil || n <= 0 {
 		return
 	}
 	c.mu.Lock()
@@ -81,6 +83,9 @@ type CostFigures struct {
 
 // Take closes the window and starts the next empty.
 func (c *Costs) Take() CostFigures {
+	if c == nil {
+		return CostFigures{}
+	}
 	c.mu.Lock()
 	rows := c.rows
 	c.rows = make(map[string]*costRow, len(rows))
