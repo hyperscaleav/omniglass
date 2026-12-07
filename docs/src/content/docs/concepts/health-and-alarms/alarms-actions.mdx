@@ -263,7 +263,7 @@ A landing evaluates nothing. It writes a durable **due mark** for each series a 
 value changed (in its own transaction, so a sample and its mark commit together or not at all), and once it commits it
 hands the samples to the evaluator of the component's owner. That evaluator is the evaluation pipeline: on
 the owner's server it evaluates what landed since its last pass, in batches, within about a second of the
-commit, through the same guarded write, audit row and health recompute a hand-raised alarm uses, acting as
+commit, through the same guarded write and health recompute a hand-raised alarm uses (with no audit row: ADR-3357), acting as
 the system actor. A wake-up that is lost costs only time: a backstop on the owner reads the marks that are
 more than a second old and evaluates them, and an evaluation that fails leaves its mark, so the next pass
 evaluates it again. Samples of one series that a single landing carried are evaluated in order, each against the
