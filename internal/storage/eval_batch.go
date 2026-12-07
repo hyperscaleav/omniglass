@@ -513,7 +513,7 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 				}
 				settled[m] = steps > 0 && !pending
 			}
-			if err := writes.flush(jctx, tx); err != nil {
+			if err := writes.flushStreaks(jctx, tx); err != nil {
 				return err
 			}
 			if err := ev.stampJudged(jctx, tx); err != nil {
@@ -662,7 +662,7 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 		// was last evaluated at is no longer known, so none is kept.
 		evaluated[id] = fp
 	}
-	if err := writes.flush(ctx, tx); err != nil {
+	if err := writes.flushStreaks(ctx, tx); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -1414,8 +1414,8 @@ func (w *streakWrites) read(t streakTable, rule, owner, key string) (rules.Strea
 	return s, ok
 }
 
-// flush writes the held streaks: per table, one upsert and one delete.
-func (w *streakWrites) flush(ctx context.Context, tx pgx.Tx) error {
+// flushStreaks writes the held streaks: per table, one upsert and one delete.
+func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 	type cols struct {
 		rules, owners, keys, pending []string
 		since                        []time.Time

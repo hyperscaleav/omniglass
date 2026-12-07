@@ -16,7 +16,10 @@ import (
 // The evaluators also report what each evaluation cost, through an
 // EvalAccount a caller puts on the context: aggregated in the caller's
 // memory, never written per evaluation. With no account on the context the
-// accounting is one context lookup per evaluation and nothing else.
+// accounting costs several ctx.Value lookups per sample evaluated (beginEval's,
+// then evalCounted's for each rule evaluated, evalSkipped's for each passed
+// over and evalTransitioned's for each transition), each a walk up the
+// context chain that finds nothing: no allocation and no statement.
 
 // EvalKind is one of the four rule kinds, by tier.
 type EvalKind string
