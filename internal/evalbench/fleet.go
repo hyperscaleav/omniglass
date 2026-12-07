@@ -73,6 +73,9 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 		return FleetSeed{}, err
 	}
 	if have >= systems {
+		if err := seedProbeLane(ctx, gw, dsn); err != nil {
+			return FleetSeed{}, err
+		}
 		return FleetSeed{Systems: have, Reused: true, Seconds: time.Since(start).Seconds()}, nil
 	}
 	res, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{})
@@ -82,7 +85,74 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 	if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
 		return FleetSeed{}, err
 	}
+	if err := seedProbeLane(ctx, gw, dsn); err != nil {
+		return FleetSeed{}, err
+	}
 	return FleetSeed{Systems: res.Systems, Locations: res.Locations, Components: res.Components, Seconds: round2(time.Since(start).Seconds())}, nil
+}
+
+// probeTransport is the transport of the endpoint a fleet component gets:
+// the one a device's own reachability probe runs over, so the official
+// reachability rule (bound on each transport whose probe lands its key)
+// reaches it, as it does an install's.
+const probeTransport = "icmp"
+
+// probeEvery is how many of the fleet's components share one probed endpoint
+// (one in probeEvery has it): a probe's faults land on the health locks of
+// the system and the location above every device at once, and a fleet where
+// every device faulted together would measure that contention, not the rule.
+const probeEvery = 8
+
+// platformIdentity and platformOutpost name the server and the outpost whose
+// platform components the bench lands the platform keys on.
+const (
+	platformIdentity = "evalbench-server"
+	platformOutpost  = "evalbench-outpost"
+)
+
+// seedProbeLane gives the fleet what the outpost-probe and platform keys land
+// on, both idempotent: an endpoint on one fleet component in probeEvery (an outpost's
+// probe writes under its endpoint), and the platform components of a server
+// and an outpost (the platform's own keys land on them).
+func seedProbeLane(ctx context.Context, gw *storage.PG, dsn string) error {
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	var outposts int
+	if err := conn.QueryRow(ctx, `select count(*) from outpost where name = $1`, platformOutpost).Scan(&outposts); err != nil {
+		return err
+	}
+	all := scope.Set{All: true}
+	if outposts == 0 {
+		if _, err := gw.CreateOutpost(ctx, "", storage.OutpostSpec{Name: platformOutpost}, all, all); err != nil {
+			return fmt.Errorf("evalbench: create the platform outpost: %w", err)
+		}
+	}
+	if _, err := gw.EnsureServerComponent(ctx, platformIdentity); err != nil {
+		return fmt.Errorf("evalbench: create the server's platform component: %w", err)
+	}
+	rows, err := conn.Query(ctx, `select id from (
+			select c.id::text as id, row_number() over (order by c.name) as n,
+				exists (select 1 from endpoint e where e.component = c.id and e.transport = $1) as has
+			from component c join product p on p.id = c.product_id where p.name not in ($2, $3)) x
+		where n % $4 = 1 and not has order by n`, probeTransport, storage.ServerProductName, storage.OutpostProductName, probeEvery)
+	if err != nil {
+		return fmt.Errorf("evalbench: read the fleet's components: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for i, id := range ids {
+		n := i + 1
+		params := fmt.Sprintf(`{"target": "10.%d.%d.%d"}`, n>>16&255, n>>8&255, n&255)
+		if _, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Transport: probeTransport, Component: &id, Params: []byte(params)}, all); err != nil {
+			return fmt.Errorf("evalbench: give component %s a %s endpoint: %w", id, probeTransport, err)
+		}
+	}
+	return nil
 }
 
 // benchCalcPrefix names the component calc rules the bench adds.

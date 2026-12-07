@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -410,5 +412,68 @@ func TestProductionCandidateIsThePipeline(t *testing.T) {
 	}
 	if _, ok := e.(storage.StatsReporter); !ok {
 		t.Error("the production candidate reports no owner map figures")
+	}
+}
+
+// TestProbeAndPlatformRulesFireAndClear runs candidate 1 over a tiny fleet
+// with the sustains capped: the reachability rule (bound on a transport, its
+// key an outpost-probe key landed under an endpoint through an outpost's
+// group) and the platform rules (landed under the process's writer) are
+// driven, and each fires and clears on the database. No batch is refused,
+// and what is left undriven is named with a reason.
+func TestProbeAndPlatformRulesFireAndClear(t *testing.T) {
+	// Serial: a container and a timed loop.
+	if testing.Short() {
+		t.Skip("starts a Postgres container")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	db, err := startContainer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.stop()
+	cfg := DefaultConfig()
+	cfg.Clock = ClockSim
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.PrimaryDSN = 20, 90, 30, db.dsn
+	cfg.SweepEvery, cfg.sustainCap = 1, 2*time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = storage.EvaluatorNames()[:1]
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := rep.Candidates[0]; c.Refused != 0 {
+		t.Fatalf("%d samples refused; want every key landed by its writer class", c.Refused)
+	}
+	driven := map[string]bool{}
+	for _, n := range rep.Fleet.Driven[storage.EvalComponentEvent] {
+		driven[n] = true
+	}
+	// The undriven are the rules no constant script fires, named with why.
+	for _, u := range rep.Fleet.Undriven {
+		if u.Why == "" {
+			t.Errorf("%s is undriven with no reason", u.What)
+		}
+	}
+	conn, err := pgx.Connect(ctx, strings.Replace(db.dsn, "/evalbench?", "/evalbench_run?", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	for _, rule := range []string{"reachability-lost", "outpost-silent", "worklist-stale", "disk-nearly-full"} {
+		if !driven[rule] {
+			t.Errorf("%s is not driven; driven %v, undriven %+v", rule, rep.Fleet.Driven[storage.EvalComponentEvent], rep.Fleet.Undriven)
+			continue
+		}
+		var fired, cleared int
+		if err := conn.QueryRow(ctx, `select count(*) filter (where t.name = 'rule-fired'), count(*) filter (where t.name = 'rule-cleared')
+			from event e join event_type t on t.id = e.event_type_id where e.source_rule = $1`, rule).Scan(&fired, &cleared); err != nil {
+			t.Fatal(err)
+		}
+		if fired == 0 || cleared == 0 {
+			t.Errorf("%s: %d fire and %d clear events; want it fired and cleared", rule, fired, cleared)
+		}
 	}
 }

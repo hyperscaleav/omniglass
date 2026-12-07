@@ -1,6 +1,7 @@
 package evalbench
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 // The fleet as the stream drives it: every series a rule reads on an owner
@@ -79,13 +81,30 @@ type calcExpect struct {
 	Series int // the series whose value the output should hold
 }
 
+// Writer is the writer class a series lands through: the push lane for a
+// collected key, an outpost's probe lane for an outpost-probe key (under the
+// endpoint the series' instance names), the process's own writer for a
+// platform key.
+type Writer int
+
+const (
+	WriterPush Writer = iota
+	WriterProbe
+	WriterPlatform
+)
+
 // Series is one owner's key, on its lane, and its value at each level.
 type Series struct {
 	Owner string // component id
 	Lane  rules.Lane
 	Key   string
-	Num   []float64 // metric lane, by level
-	Text  []string  // property lane, by level
+	// Instance is the series' instance: the endpoint a probe key lands under
+	// (an outpost writes a probe key only under the endpoint of its task);
+	// empty for the rest.
+	Instance string
+	Writer   Writer
+	Num      []float64 // metric lane, by level
+	Text     []string  // property lane, by level
 }
 
 // Omission names something the run did not do, and why.
@@ -145,15 +164,24 @@ type componentRule struct {
 	id, name, lane, key, dataType string
 	fire, clear                   []byte
 	comp, compName                string
+	instance                      string // the endpoint a transport binding reaches the component by
 }
 
 func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error {
+	// A rule is bound at a component, a product, or a transport (every
+	// endpoint on it, #3258): a transport binding reaches each endpoint's
+	// component, and the endpoint's name is the instance a probe sample lands
+	// under.
 	rows, err := conn.Query(ctx, `select distinct r.id::text, r.name, r.sample_lane, r.sample_key,
 			coalesce((select t.data_type from property_type t where t.name = r.sample_key order by t.official desc limit 1), ''),
-			r.fire_criteria, coalesce(r.clear_criteria, 'null'::jsonb), c.id::text, c.name
+			r.fire_criteria, coalesce(r.clear_criteria, 'null'::jsonb), c.id::text, c.name, inst
 		from component_event_rule r
 		join component_event_rule_binding b on b.rule_id = r.id and coalesce(b.enabled, true)
-		join component c on c.id = b.component_id or c.product_id = b.product_id
+		join lateral (
+			select c.id, c.name, ''::text as inst from component c where c.id = b.component_id or c.product_id = b.product_id
+			union all
+			select c.id, c.name, ep.name from endpoint ep join component c on c.id = ep.component where ep.transport = b.transport
+		) c on true
 		where r.enabled order by c.name, r.sample_key, r.name`)
 	if err != nil {
 		return fmt.Errorf("evalbench: read the component event rules: %w", err)
@@ -161,7 +189,7 @@ func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error 
 	var bound []componentRule
 	for rows.Next() {
 		var r componentRule
-		if err := rows.Scan(&r.id, &r.name, &r.lane, &r.key, &r.dataType, &r.fire, &r.clear, &r.comp, &r.compName); err != nil {
+		if err := rows.Scan(&r.id, &r.name, &r.lane, &r.key, &r.dataType, &r.fire, &r.clear, &r.comp, &r.compName, &r.instance); err != nil {
 			rows.Close()
 			return err
 		}
@@ -177,23 +205,24 @@ func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error 
 	}
 	owners := map[string]bool{}
 	calcOwners := map[string]bool{}
-	type ck struct{ comp, key string }
+	type ck struct{ comp, key, instance string }
 	units := map[ck]int{}
 	for _, r := range bound {
 		owners[r.comp] = true
-		if !collected(r.key) {
-			f.Undriven = append(f.Undriven, Omission{r.name, "its key is reserved to another writer (an outpost's probe or the platform), so the push lane cannot land it"})
-			continue
-		}
-		vals, want, why := ruleValues(r)
+		via, why := writerOf(r)
 		if why != "" {
 			f.Undriven = append(f.Undriven, Omission{r.name, why})
 			continue
 		}
-		k := ck{r.comp, r.key}
+		vals, want, steady, why := ruleValues(r)
+		if why != "" {
+			f.Undriven = append(f.Undriven, Omission{r.name, why})
+			continue
+		}
+		k := ck{r.comp, r.key, r.instance}
 		ui, ok := units[k]
 		if !ok {
-			s := Series{Owner: r.comp, Lane: rules.Lane(r.lane), Key: r.key}
+			s := Series{Owner: r.comp, Lane: rules.Lane(r.lane), Key: r.key, Instance: r.instance, Writer: via}
 			levels := 2
 			if want == nil {
 				levels = 1
@@ -217,7 +246,7 @@ func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error 
 		}
 		u := &f.Units[ui]
 		if want == nil || u.Levels < 2 {
-			f.Undriven = append(f.Undriven, Omission{r.name, "no value in the palette fires it"})
+			f.Undriven = append(f.Undriven, Omission{r.name, cmp.Or(steady, "no value in the palette fires it")})
 			continue
 		}
 		// The unit's values are the first rule's; a second rule on the key
@@ -276,13 +305,13 @@ func benchCalcBindings(ctx context.Context, conn *pgx.Conn) (map[string]benchCal
 // ruleValues finds a rule's normal (clearing) value and its fault (firing)
 // value in the palette. want is nil when nothing fires it; why is set when
 // the rule cannot be landed for at all.
-func ruleValues(r componentRule) (vals []any, want []int, why string) {
+func ruleValues(r componentRule) (vals []any, want []int, steady, why string) {
 	j, err := compileRule(r)
 	if err != nil {
-		return nil, nil, "its criteria do not compile: " + err.Error()
+		return nil, nil, "", "its criteria do not compile: " + err.Error()
 	}
-	if j.ReadsWindow() || j.ReadsAge() || j.ReadsVariables() {
-		return nil, nil, "it reads a series window, an age or a variable, which a constant stream does not move"
+	if j.ReadsVariables() {
+		return nil, nil, "", "it reads a variable, which a constant stream does not move"
 	}
 	var palette []any
 	if rules.Lane(r.lane) == rules.LaneMetric {
@@ -293,6 +322,11 @@ func ruleValues(r componentRule) (vals []any, want []int, why string) {
 		for _, v := range textPalette {
 			palette = append(palette, v)
 		}
+	}
+	if j.ReadsWindow() || j.ReadsAge() {
+		// The key is landed steadily, so the rule is evaluated and costed on
+		// every sample, but no run is long enough to fire it.
+		return []any{palette[0]}, nil, "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed", ""
 	}
 	var clear, fire any
 	for _, v := range palette {
@@ -308,12 +342,31 @@ func ruleValues(r componentRule) (vals []any, want []int, why string) {
 		}
 	}
 	if clear == nil {
-		return nil, nil, "no value in the palette clears it"
+		return nil, nil, "", "no value in the palette clears it"
 	}
 	if fire == nil {
-		return []any{clear}, nil, ""
+		return []any{clear}, nil, "", ""
 	}
-	return []any{clear, fire}, []int{0, 1}, ""
+	return []any{clear, fire}, []int{0, 1}, "", ""
+}
+
+// writerOf is the writer class that lands r's key: the push lane for a
+// collected key, an outpost's probe lane for an outpost-probe key (under the
+// endpoint a transport binding names), the process for a platform key. why
+// is set when no writer the bench has lands it.
+func writerOf(r componentRule) (Writer, string) {
+	class, reserved := writerclass.Reserved(r.key)
+	switch {
+	case !reserved:
+		return WriterPush, ""
+	case class == writerclass.OutpostProbe && r.instance == "":
+		return 0, "its probe key lands only under an endpoint, and the rule is bound where no endpoint names one"
+	case class == writerclass.OutpostProbe:
+		return WriterProbe, ""
+	case class == writerclass.Platform:
+		return WriterPlatform, ""
+	}
+	return 0, "its key is a command's lifecycle event, which no sample lane lands"
 }
 
 // decideWant is what r should read after v: 1 firing, 0 not, -1 held.

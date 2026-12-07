@@ -146,18 +146,47 @@ func batches(samples []Sample, rows int) [][]Sample {
 // evalbenchSource is the source every sample lands under.
 const evalbenchSource = "evalbench"
 
-// ingestBatch is samples as the push lane lands them, at now.
+// ingestBatch is samples as the writer class of each key lands them, at now:
+// a collected key through the push lane, an outpost-probe key as an outpost's
+// task group (its writer holding the component and the endpoint the sample
+// names), a platform key as a group the process writes.
 func (l *loop) ingestBatch(id string, now time.Time, samples []Sample) storage.IngestBatch {
 	b := storage.IngestBatch{BatchID: id, Writer: storage.PushWriter()}
+	groups := map[string]int{} // a group's writer, by the endpoint it speaks for, to its place in b.Groups
+	groupOf := func(ser Series) *storage.IngestGroup {
+		var key string
+		var w storage.KeyWriter
+		switch ser.Writer {
+		case WriterProbe:
+			key, w = "probe\x00"+ser.Owner+"\x00"+ser.Instance, storage.OutpostWriter(ser.Owner, ser.Instance)
+		default:
+			key, w = "platform", storage.ProcessWriter()
+		}
+		i, ok := groups[key]
+		if !ok {
+			b.Groups = append(b.Groups, storage.IngestGroup{TaskID: key, Writer: w})
+			i = len(b.Groups) - 1
+			groups[key] = i
+		}
+		return &b.Groups[i]
+	}
 	for _, s := range samples {
 		ser := l.fleet.Series[s.Series]
+		var metrics *[]storage.MetricSampleWrite
+		var props *[]storage.PropertySampleWrite
+		if ser.Writer == WriterPush {
+			metrics, props = &b.Metrics, &b.Properties
+		} else {
+			g := groupOf(ser)
+			metrics, props = &g.Metrics, &g.Properties
+		}
 		if ser.Lane == rules.LaneMetric {
-			b.Metrics = append(b.Metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: ser.Owner, Key: ser.Key,
-				Value: ser.Num[s.Level], Source: evalbenchSource, TS: now})
+			*metrics = append(*metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: ser.Owner, Key: ser.Key,
+				Instance: ser.Instance, Value: ser.Num[s.Level], Source: evalbenchSource, TS: now})
 			continue
 		}
-		b.Properties = append(b.Properties, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: ser.Owner, Key: ser.Key,
-			Value: ser.Text[s.Level], Source: evalbenchSource, TS: now})
+		*props = append(*props, storage.PropertySampleWrite{OwnerKind: "component", OwnerID: ser.Owner, Key: ser.Key,
+			Instance: ser.Instance, Value: ser.Text[s.Level], Source: evalbenchSource, TS: now})
 	}
 	return b
 }
