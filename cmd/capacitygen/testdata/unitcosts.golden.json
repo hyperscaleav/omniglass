@@ -365,7 +365,7 @@
           }
         }
       ],
-      "retention": null
+      "retention": []
     }
   ]
 }

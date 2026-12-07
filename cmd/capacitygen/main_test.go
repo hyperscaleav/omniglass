@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
@@ -162,5 +163,15 @@ func TestEmptyKindIsMissing(t *testing.T) {
 		if o.Kind == "driver_poll/ssh" && o.Millicores.State != capacity.Missing {
 			t.Errorf("ssh = %+v", o.Millicores)
 		}
+	}
+}
+
+func TestEmptyListsAreArraysNotNull(t *testing.T) {
+	b, err := Generate(fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "null") {
+		t.Error("the file holds a null list; a docs table maps it")
 	}
 }

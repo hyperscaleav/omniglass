@@ -113,7 +113,9 @@ func (c *classes) of(cpu string, cores int, gib float64) *capacity.ClassCosts {
 	if cc, ok := c.by[name]; ok {
 		return cc
 	}
-	cc := &capacity.ClassCosts{Host: capacity.HostRecord{Name: name, Cores: cores, RAMBytes: int64(g) << 30}}
+	// empty slices, not nil, so the file holds [] and a docs table maps it
+	cc := &capacity.ClassCosts{Host: capacity.HostRecord{Name: name, Cores: cores, RAMBytes: int64(g) << 30},
+		Operations: []capacity.OperationRow{}, Entities: []capacity.EntityRow{}, Retention: []capacity.RetentionRow{}}
 	c.by[name] = cc
 	return cc
 }
