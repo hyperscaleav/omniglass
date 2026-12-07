@@ -342,7 +342,7 @@ func TestCalcDefaultWindowDeleteRefused(t *testing.T) {
 		!strings.Contains(err.Error(), "deleting the platform's calc-window leaves the default window at the built-in last_30d, which calc rule avail-week reads and cannot") {
 		t.Fatalf("delete: %v, want a delete refusal naming the fallback and the rule", err)
 	}
-	if list, err := r.gw.ListVariables(r.ctx, r.all); err != nil || len(list) != 1 {
+	if list, err := r.gw.ListVariables(r.ctx, r.all); err != nil || len(list) != 1+seededVariables {
 		t.Fatalf("variables %v, %v; want the platform calc-window kept", list, err)
 	}
 }
