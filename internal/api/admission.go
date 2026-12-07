@@ -31,6 +31,7 @@ type capacityWarningBody struct {
 	Queue             string  `json:"queue" doc:"The queue the write loads: ingest, evaluation, calc_tick, outbox or database_pool" example:"calc_tick"`
 	UtilizationBefore float64 `json:"utilization_before" doc:"The queue's forecast utilization before this write, 1 meaning every worker busy"`
 	UtilizationAfter  float64 `json:"utilization_after" doc:"The queue's forecast utilization with this write, at or past 0.8"`
+	LowerBound        bool    `json:"lower_bound,omitempty" doc:"True when part of the write's load is counted at what a driver's spec declares because no poll of that driver has run yet to show how many rows its table returns: the utilization is at least this"`
 }
 
 // planLimitProblemType is the RFC 9457 type a plan-limit refusal carries.
@@ -108,12 +109,29 @@ func capacityCostsOf(set *capacity.SizingCosts) (capacity.SizingCosts, error) {
 // threshold come back as warnings, and a configured plan limit it exceeds as
 // a PlanLimitRefusal. A delta that adds nothing is not read for.
 func (m *admission) check(ctx context.Context, delta capacity.Volume) ([]capacityWarningBody, error) {
-	if m == nil || m.costErr != nil || (len(delta.SystemsByType) == 0 && len(delta.Polls) == 0 && delta.CalcRules == 0) {
+	if empty(delta) {
+		return nil, nil
+	}
+	return m.checkWith(ctx, func(*storage.CapacityInputs) capacity.Volume { return delta })
+}
+
+func empty(v capacity.Volume) bool {
+	return len(v.SystemsByType) == 0 && len(v.Polls) == 0 && v.CalcRules == 0
+}
+
+// checkWith is check for a delta that needs the install's own figures (what
+// a driver's tasks have been seen to return) to be worked out.
+func (m *admission) checkWith(ctx context.Context, build func(*storage.CapacityInputs) capacity.Volume) ([]capacityWarningBody, error) {
+	if m == nil || m.costErr != nil {
 		return nil, nil
 	}
 	in, err := m.gw.CapacityInputs(ctx)
 	if err != nil {
 		m.log.WarnContext(ctx, "admission skipped: read capacity inputs", "error", err)
+		return nil, nil
+	}
+	delta := build(in)
+	if empty(delta) {
 		return nil, nil
 	}
 	var limit capacity.PlanLimit
@@ -124,15 +142,24 @@ func (m *admission) check(ctx context.Context, delta capacity.Volume) ([]capacit
 	}
 	readings, polls := liveReadings(in)
 	vol := capacity.Volume{SystemsByType: in.SystemsByType, Standards: in.Standards, Drivers: in.Drivers, Polls: polls}
-	adm := capacity.Admit(vol, delta, m.costs, m.dep, capacity.Calibrations(readings, m.costs), limit)
+	adm := capacity.Admit(vol, delta, m.costs, deploymentFor(m.dep, in), capacity.Calibrations(readings, m.costs), limit)
 	if adm.Refusal != nil {
 		return nil, planLimitRefusal(*adm.Refusal)
 	}
 	var out []capacityWarningBody
 	for _, w := range adm.Warnings {
-		out = append(out, capacityWarningBody{Queue: string(w.Queue), UtilizationBefore: w.Before, UtilizationAfter: w.After})
+		out = append(out, capacityWarningBody{Queue: string(w.Queue), UtilizationBefore: w.Before, UtilizationAfter: w.After, LowerBound: adm.LowerBound})
 	}
 	return out, nil
+}
+
+// deploymentFor is the deployment with the calc rules per system the server
+// computes from the rules actually bound, unless one was configured.
+func deploymentFor(dep capacity.Deployment, in *storage.CapacityInputs) capacity.Deployment {
+	if dep.CalcRulesPerSystem <= 0 {
+		dep.CalcRulesPerSystem = in.CalcRulesPerSystem
+	}
+	return dep
 }
 
 func planLimitOf(p settings.PlanLimit) capacity.PlanLimit {
@@ -183,13 +210,41 @@ func (m *admission) computingRules(ctx context.Context, standard string) (int, e
 	return n, nil
 }
 
-// driverAttachDelta is the load of attaching a driver to one component: its
-// poll tasks' samples at their cadence. An unreadable or unparseable driver
-// adds nothing here; the attach itself refuses it.
-func (m *admission) driverAttachDelta(ctx context.Context, ref string) capacity.Volume {
+// checkDriverAttach admits attaching a driver to one component.
+func (m *admission) checkDriverAttach(ctx context.Context, ref string) ([]capacityWarningBody, error) {
 	if m == nil || ref == "" {
-		return capacity.Volume{}
+		return nil, nil
 	}
+	return m.checkWith(ctx, func(in *storage.CapacityInputs) capacity.Volume { return m.driverVolume(ctx, ref, in) })
+}
+
+// checkProductDriver admits setting a driver on a product: every component of
+// the product gains the driver's polls, so the delta is its component count
+// times one attach. A product already on that driver adds nothing.
+func (m *admission) checkProductDriver(ctx context.Context, product, driverRef string) ([]capacityWarningBody, error) {
+	if m == nil || driverRef == "" {
+		return nil, nil
+	}
+	return m.checkWith(ctx, func(in *storage.CapacityInputs) capacity.Volume {
+		d, err := m.gw.GetDriver(ctx, driverRef)
+		if err != nil {
+			return capacity.Volume{}
+		}
+		if cur, err := m.gw.GetProduct(ctx, product); err == nil && cur.DriverID != nil && *cur.DriverID == d.ID {
+			return capacity.Volume{}
+		}
+		n, err := m.gw.CountProductComponents(ctx, product)
+		if err != nil {
+			return capacity.Volume{}
+		}
+		return capacity.ScaleDelta(m.driverVolume(ctx, driverRef, in), n)
+	})
+}
+
+// driverVolume is the load of one attach of a driver: its poll tasks' samples
+// at their cadence. An unreadable or unparseable driver adds nothing here;
+// the attach itself refuses it.
+func (m *admission) driverVolume(ctx context.Context, ref string, in *storage.CapacityInputs) capacity.Volume {
 	d, err := m.gw.GetDriver(ctx, ref)
 	if err != nil || len(d.Spec) == 0 {
 		return capacity.Volume{}
@@ -198,16 +253,27 @@ func (m *admission) driverAttachDelta(ctx context.Context, ref string) capacity.
 	if err != nil {
 		return capacity.Volume{}
 	}
-	return capacity.DriverDelta(d.Name, driverTasks(spec))
+	return capacity.DriverDelta(d.Name, driverTasks(d.Name, spec, in.ObservedSamples))
 }
 
 // driverTasks is a spec's poll tasks as the model reads them: the emits a poll
-// declares (one sample each) at its schedule. A poll reading a table emits
-// once per row, which the spec does not say, so it is counted once.
-func driverTasks(spec *driver.Spec) []capacity.TaskCadence {
+// declares, one sample each, at its schedule. A poll reading a table returns a
+// row's worth of each emit, which the spec does not say: the samples a poll of
+// the same driver was seen to return (observed, keyed "driver/poll") stand in
+// for it when there is one, else the declared emits are counted and marked a
+// lower bound.
+func driverTasks(name string, spec *driver.Spec, observed map[string]float64) []capacity.TaskCadence {
 	tasks := make([]capacity.TaskCadence, 0, len(spec.Polls))
 	for _, p := range spec.Polls {
-		tasks = append(tasks, capacity.TaskCadence{Task: p.Name, Samples: len(p.Emits), EverySeconds: p.Schedule.Interval().Seconds()})
+		t := capacity.TaskCadence{Task: p.Name, Samples: float64(len(p.Emits)), EverySeconds: p.Schedule.Interval().Seconds()}
+		if p.ReadsTable() || p.ReadsIdentifiedTable() {
+			if seen, ok := observed[name+"/"+p.Name]; ok && seen > 0 {
+				t.Samples = seen
+			} else {
+				t.LowerBound = true
+			}
+		}
+		tasks = append(tasks, t)
 	}
 	sort.Slice(tasks, func(i, j int) bool { return tasks[i].Task < tasks[j].Task })
 	return tasks

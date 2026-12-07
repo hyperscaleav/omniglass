@@ -240,7 +240,7 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		var warnings []capacityWarningBody
 		if in.Body.Driver != nil {
 			var err error
-			if warnings, err = adm.check(ctx, adm.driverAttachDelta(ctx, *in.Body.Driver)); err != nil {
+			if warnings, err = adm.checkDriverAttach(ctx, *in.Body.Driver); err != nil {
 				return nil, err
 			}
 		}

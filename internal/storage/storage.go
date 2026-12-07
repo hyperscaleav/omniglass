@@ -1369,6 +1369,9 @@ type Gateway interface {
 	// queue and driver-task figures for the capacity view (#3281). The caller
 	// gates it on a fleet-wide read.
 	CapacityInputs(ctx context.Context) (*CapacityInputs, error)
+	// CountProductComponents is how many components are of a product, by name
+	// or uuid (#3281, the admission of a driver set on a product).
+	CountProductComponents(ctx context.Context, product string) (int, error)
 	// ReadViews reads view bindings (#1830, ADR-1830) inside one snapshot
 	// taken under the tail's mark: each binding's selector resolved in its
 	// Read scope (a literal ref outside it is ErrViewEntityNotFound), its

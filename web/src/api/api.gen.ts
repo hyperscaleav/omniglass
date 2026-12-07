@@ -289,6 +289,17 @@ export type AddSimSystemInputBody = {
   system_type: string;
 };
 
+export type CapacityWarningBody = {
+  /** True when part of the write's load is counted at what a driver's spec declares because no poll of that driver has run yet to show how many rows its table returns: the utilization is at least this */
+  lower_bound?: boolean;
+  /** The queue the write loads: ingest, evaluation, calc_tick, outbox or database_pool */
+  queue: string;
+  /** The queue's forecast utilization with this write, at or past 0.8 */
+  utilization_after: number;
+  /** The queue's forecast utilization before this write, 1 meaning every worker busy */
+  utilization_before: number;
+};
+
 export type SimSlotFillBody = {
   /** The choice alternate the slot belongs to, choice/alternate; empty when unconditional. */
   alternate?: string;
@@ -306,6 +317,11 @@ export type SimSlotFillBody = {
 export type AddSimSystemOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * The queues the new system takes to 80 percent of their forecast utilization or past it, each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * @nullable
+     */
+  capacity_warnings?: CapacityWarningBody[] | null;
   /** @nullable */
   components: AddSimSystemComponentBody[] | null;
   outpost: string;
@@ -1377,15 +1393,6 @@ export type BatchCreateSystemsInputBody = {
   validate_only?: boolean;
 };
 
-export type CapacityWarningBody = {
-  /** The queue the write loads: ingest, evaluation, calc_tick, outbox or database_pool */
-  queue: string;
-  /** The queue's forecast utilization with this write, at or past 0.8 */
-  utilization_after: number;
-  /** The queue's forecast utilization before this write, 1 meaning every worker busy */
-  utilization_before: number;
-};
-
 export type CreatedComponentBody = {
   /** Whether its endpoint attached from the inputs given; false lists it as still to attach */
   attached: boolean;
@@ -1473,6 +1480,11 @@ export type BatchCreateSystemsOutputBody = {
   readonly $schema?: string;
   /** The batch id every audit row of this call carries as from_batch; omitted on a dry run */
   batch_id?: string;
+  /**
+     * The queues this batch's systems together take to 80 percent of their forecast utilization or past it, each with its utilization before and after and whether the figure is a lower bound; absent when none does. Refused whole (409) only under a configured plan limit (capacity.plan_limit)
+     * @nullable
+     */
+  capacity_warnings?: CapacityWarningBody[] | null;
   /**
      * The systems created, each as POST /systems answers it (with the components of its slots when given slots), in request order
      * @nullable
@@ -6979,6 +6991,11 @@ export const ProductBodyKind = {
 export type ProductBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * On an update that sets a driver: the queues the driver's polls on every component of the product take to 80 percent of their forecast utilization or past it, each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * @nullable
+     */
+  capacity_warnings?: CapacityWarningBody[] | null;
   /** The component_type this product is classified under (mic, camera, ...); the taxonomy above product */
   component_type: string;
   /** The component_type's uuid; the stable form of component_type */
@@ -23799,15 +23816,20 @@ export type addOutpostSimulationSystemResponse201 = {
   status: 201
 }
 
+export type addOutpostSimulationSystemResponse409 = {
+  data: PlanLimitRefusal
+  status: 409
+}
+
 export type addOutpostSimulationSystemResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
+  status: Exclude<HTTPStatusCodes, 201 | 409>
 }
 
 export type addOutpostSimulationSystemResponseSuccess = (addOutpostSimulationSystemResponse201) & {
   headers: Headers;
 };
-export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponseDefault) & {
+export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponse409 | addOutpostSimulationSystemResponseDefault) & {
   headers: Headers;
 };
 
@@ -23822,7 +23844,7 @@ export const getAddOutpostSimulationSystemUrl = (outpost: string,) => {
 }
 
 /**
- * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
+ * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system takes to 80 percent of forecast, and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).
  * @summary Add a simulated system
  */
 export const addOutpostSimulationSystem = async (outpost: string,
@@ -24173,15 +24195,20 @@ export type updateProductResponse200 = {
   status: 200
 }
 
+export type updateProductResponse409 = {
+  data: PlanLimitRefusal
+  status: 409
+}
+
 export type updateProductResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
+  status: Exclude<HTTPStatusCodes, 200 | 409>
 }
 
 export type updateProductResponseSuccess = (updateProductResponse200) & {
   headers: Headers;
 };
-export type updateProductResponseError = (updateProductResponseDefault) & {
+export type updateProductResponseError = (updateProductResponse409 | updateProductResponseDefault) & {
   headers: Headers;
 };
 
@@ -24197,7 +24224,7 @@ export const getUpdateProductUrl = (namespace: string,
 }
 
 /**
- * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Gated by product:update.
+ * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to 80 percent of its forecast, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update.
  * @summary Update a product
  */
 export const updateProduct = async (namespace: string,
@@ -29860,15 +29887,20 @@ export type batchCreateSystemsResponse201 = {
   status: 201
 }
 
+export type batchCreateSystemsResponse409 = {
+  data: PlanLimitRefusal
+  status: 409
+}
+
 export type batchCreateSystemsResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200 | 201>
+  status: Exclude<HTTPStatusCodes, 200 | 201 | 409>
 }
 
 export type batchCreateSystemsResponseSuccess = (batchCreateSystemsResponse200 | batchCreateSystemsResponse201) & {
   headers: Headers;
 };
-export type batchCreateSystemsResponseError = (batchCreateSystemsResponseDefault) & {
+export type batchCreateSystemsResponseError = (batchCreateSystemsResponse409 | batchCreateSystemsResponseDefault) & {
   headers: Headers;
 };
 
@@ -29883,7 +29915,7 @@ export const getBatchCreateSystemsUrl = () => {
 }
 
 /**
- * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names).
+ * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems are checked together, so capacity_warnings names the queues they take to 80 percent of forecast, and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.
  * @summary Create many systems in one write
  */
 export const batchCreateSystems = async (batchCreateSystemsInputBody: NonReadonly<BatchCreateSystemsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<batchCreateSystemsResponse> => {

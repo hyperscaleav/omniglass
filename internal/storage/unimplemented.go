@@ -1136,6 +1136,10 @@ func (UnimplementedGateway) SearchFleet(context.Context, string, int, scope.Set,
 	return &FleetSearchResult{}, nil
 }
 
+func (UnimplementedGateway) CountProductComponents(context.Context, string) (int, error) {
+	return 0, nil
+}
+
 func (UnimplementedGateway) CapacityInputs(context.Context) (*CapacityInputs, error) {
 	return &CapacityInputs{SystemsByType: map[string]int{}}, nil
 }

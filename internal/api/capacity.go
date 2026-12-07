@@ -277,7 +277,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		}
 		readings, polls := liveReadings(in)
 		vol := capacity.Volume{SystemsByType: in.SystemsByType, Standards: in.Standards, Drivers: in.Drivers, Polls: polls}
-		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(readings, vol, costs, dep), time.Now().UTC())}, nil
+		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(readings, vol, costs, deploymentFor(dep, in)), time.Now().UTC())}, nil
 	})
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "size-platform-capacity",

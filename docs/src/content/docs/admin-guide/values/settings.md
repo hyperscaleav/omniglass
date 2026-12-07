@@ -136,22 +136,22 @@ omniglass setting update capacity --body '{"plan_limit": null}'    # back to no 
 
 A write over the limit is a `409` problem of type `plan-limit-exceeded` that names the limit, the queue
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
-is never held against it, however loaded it already is. The setting is empty by default. It is a platform setting, changed with `settings:update` and
+is never held against it, however loaded it already is.
+
+Every write that adds load is checked the same way: creating a system (one, a batch, or a simulated
+one), binding a standard to a system, attaching a driver to a component, and setting a driver on a
+product, which gives every component of the product its polls. The calc tick is forecast from the calc
+rules actually bound, the server counting each enabled system and component rule once per owner it
+reaches. A driver whose poll reads a table of rows is counted at the samples a poll of the same driver
+was last seen to return; until one has run it is counted at the emits its spec declares, and the
+warning carries `lower_bound: true`, meaning the real load is at least what it says. The setting is empty by default. It is a platform setting, changed with `settings:update` and
 `platform:update`.
 
 ## Limits today
 
 - **The plan limit judges only the queues the unit-cost table prices.** A queue with no calibrated
   figure has no forecast, so it neither warns nor counts against `max_utilization`; the capacity page
-  lists it as not yet calibrated, and the shipped table prices few queues until the bench's evaluation
-  and ingest costs land ([#3353](https://github.com/hyperscaleav/omniglass/issues/3353)). `max_systems`
-  needs no calibration. The calc tick is forecast from the calc rules per system the server is
-  configured with, which a stock install leaves unknown, so binding a standard to a system warns nothing
-  there until it is set ([#3281](https://github.com/hyperscaleav/omniglass/issues/3281)).
-- **Only three writes are admitted.** Creating a system (`POST /systems`), binding a standard to one
-  (`PATCH /systems/{name}`) and attaching a driver (`POST /endpoints`). The batch, template and plan
-  creates, and a product's driver, are not checked yet ([#3281](https://github.com/hyperscaleav/omniglass/issues/3281)).
-  A driver attach counts a poll's declared emits once per run, so a poll that reads a table of rows is
-  under-counted.
-
-- **Events, closed alarms and the audit log are never pruned.** Each is kept indefinitely; there is no window for events, closed alarms or the audit log. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).
+  lists it as not yet calibrated, and the shipped table prices few queues until the bench run that
+  calibrates the evaluation and ingest costs lands
+  ([#3353](https://github.com/hyperscaleav/omniglass/issues/3353)). `max_systems` needs no
+  calibration.

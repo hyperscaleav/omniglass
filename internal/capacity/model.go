@@ -243,6 +243,7 @@ func AddVolumes(a, b Volume) Volume {
 		Standards:     a.Standards + b.Standards,
 		Drivers:       a.Drivers + b.Drivers,
 		CalcRules:     a.CalcRules + b.CalcRules,
+		LowerBound:    a.LowerBound || b.LowerBound,
 	}
 	for k, n := range a.SystemsByType {
 		out.SystemsByType[k] += n

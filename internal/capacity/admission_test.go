@@ -151,3 +151,37 @@ func TestBindDeltaLoadsTheCalcTick(t *testing.T) {
 		t.Errorf("a negative bind moved %+v", got.Impacts)
 	}
 }
+
+func TestSystemsDeltaCountsEachType(t *testing.T) {
+	d := SystemsDelta("class", "class", "board", "")
+	if d.SystemsByType["class"] != 2 || d.SystemsByType["board"] != 1 || d.SystemsByType[""] != 1 {
+		t.Errorf("delta = %+v", d.SystemsByType)
+	}
+}
+
+func TestDriverDeltaCarriesALowerBound(t *testing.T) {
+	d := DriverDelta("sw", []TaskCadence{{Task: "ports", Samples: 1, EverySeconds: 30, LowerBound: true}, {Task: "up", Samples: 2, EverySeconds: 30}})
+	if !d.LowerBound {
+		t.Error("a table poll counted at its declared emits is not marked a lower bound")
+	}
+	if DriverDelta("sw", []TaskCadence{{Task: "up", Samples: 2, EverySeconds: 30}}).LowerBound {
+		t.Error("a scalar poll is marked a lower bound")
+	}
+	a := Admit(vol(230, 10, 12), AddVolumes(d, load(6000)), fullCosts(), deployment(), nil, PlanLimit{})
+	if !a.LowerBound {
+		t.Error("the verdict does not carry the delta's lower bound")
+	}
+	if Admit(vol(230, 10, 12), load(6000), fullCosts(), deployment(), nil, PlanLimit{}).LowerBound {
+		t.Error("an exact delta is read as a lower bound")
+	}
+}
+
+func TestScaleDeltaMultipliesPolls(t *testing.T) {
+	d := ScaleDelta(DriverDelta("sw", []TaskCadence{{Task: "up", Samples: 2, EverySeconds: 30}}), 5)
+	if got, _ := d.Polls[0].SamplesPerSecond(); !near(got, 5*2/30.0) {
+		t.Errorf("scaled samples a second = %v", got)
+	}
+	if len(ScaleDelta(DriverDelta("sw", []TaskCadence{{Task: "up", Samples: 2, EverySeconds: 30}}), 0).Polls) != 0 {
+		t.Error("zero components still add polls")
+	}
+}

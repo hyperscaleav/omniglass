@@ -216,12 +216,14 @@ body, the same shape back, nothing read from the database and nothing written. B
 `platform:read` at the fleet-wide scope, as Platform health is, since the figures describe the whole
 deployment.
 
-The writes that add load check the same model before they run: `POST /systems`, `PATCH /systems/{name}`
-when it binds a standard whose calc rules the system does not already run, and `POST /endpoints` when it
-attaches a driver. The check is a read after the route's permission gate and before the write, never a
+The writes that add load check the same model before they run: `POST /systems`, `POST /systems:batchCreate`
+and `POST /outposts/{outpost}/simulation/systems` (each system added), `PATCH /systems/{name}` when it
+binds a standard whose calc rules the system does not already run, `POST /endpoints` when it attaches a
+driver, and `PATCH /products/{namespace}/{id}` when it sets a driver (every component of the product
+gains the polls). The check is a read after the route's permission gate and before the write, never a
 reason for the write to fail on its own: if a queue the write loads reaches 80 percent of its forecast
 utilization, the write lands and its response carries `capacity_warnings`, each entry a `queue` with its
-`utilization_before` and `utilization_after`. Only the instance setting `capacity.plan_limit` refuses, with
+`utilization_before` and `utilization_after`, with `lower_bound` when a table poll's rows are not yet known. Only the instance setting `capacity.plan_limit` refuses, with
 a `409` problem of type `.../problems/plan-limit-exceeded` whose body adds `limit` (`max_utilization` or
 `max_systems`), the `queue`, the `ceiling` and what the write would have brought it to (`projected`); the
 setting is empty by default, so a stock install never refuses. A queue the unit-cost table does not price

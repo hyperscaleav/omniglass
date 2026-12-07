@@ -15,6 +15,9 @@ type Volume struct {
 	// system: what a write that binds a standard to an existing system adds
 	// to the calc tick. Zero for the install's own volumes.
 	CalcRules int
+	// LowerBound is set on a delta some of whose polls are counted at what
+	// their spec declares, a table's rows unknown: the load is at least this.
+	LowerBound bool
 	// Polls is the measured sampling of each poll task.
 	Polls []PollVolume
 }

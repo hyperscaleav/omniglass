@@ -60,6 +60,10 @@ type Admission struct {
 	// Warnings are the impacts that rise to or past ScaleThreshold: the
 	// write adds load to a queue the forecast alarm would raise on.
 	Warnings []QueueImpact
+	// LowerBound is set when part of the write's load is counted at its
+	// declared figure, a table poll's rows unknown: the impacts are at least
+	// what they say.
+	LowerBound bool
 	// Refusal is set only when a configured plan limit is exceeded.
 	Refusal *Refusal
 }
@@ -73,7 +77,7 @@ type Admission struct {
 func Admit(volumes, delta Volume, costs SizingCosts, dep Deployment, calibration map[Queue]float64, limit PlanLimit) Admission {
 	before := Model(volumes, costs, dep, calibration)
 	after := WhatIf(volumes, delta, costs, dep, calibration)
-	var a Admission
+	a := Admission{LowerBound: delta.LowerBound}
 	prior := map[Queue]QueueResult{}
 	for _, r := range before.Queues {
 		prior[r.Queue] = r

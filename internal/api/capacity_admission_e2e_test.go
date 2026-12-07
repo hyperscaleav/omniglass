@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
@@ -239,3 +240,7 @@ func TestAdmissionStandardBind(t *testing.T) {
 		t.Errorf("binding a standard with a calc rule warnings = %+v, want calc_tick up", bound.Warnings)
 	}
 }
+
+func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
+
+func nowUTC() time.Time { return time.Now().UTC().Truncate(time.Second) }
