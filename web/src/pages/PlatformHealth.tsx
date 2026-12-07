@@ -98,7 +98,15 @@ export default function PlatformHealth() {
   const setOpen = (id: string, open: boolean) => setParams({ [OPEN_PARAM]: setSectionOpen(openRaw(), id, open) }, { replace: true });
 
   return (
-    <Page title={PLATFORM_HEALTH_NAME}>
+    <Page
+      title={PLATFORM_HEALTH_NAME}
+      actions={
+        <A href="/platform/capacity" class="btn btn-quiet btn-sm gap-1.5">
+          Capacity
+          <ArrowUpRight size={14} />
+        </A>
+      }
+    >
       <Show when={view.error}>
         <div
           role="alert"

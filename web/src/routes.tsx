@@ -11,6 +11,7 @@ import Subscriptions from "./pages/Subscriptions";
 import Inbox from "./pages/Inbox";
 import Outposts from "./pages/Outposts";
 import PlatformHealth from "./pages/PlatformHealth";
+import PlatformCapacity from "./pages/PlatformCapacity";
 import Simulation from "./pages/Simulation";
 import Users from "./pages/Users";
 import Roles from "./pages/Roles";
@@ -64,6 +65,7 @@ export const PAGES: Record<string, Component> = {
   Inbox,
   Outposts,
   PlatformHealth,
+  PlatformCapacity,
   Simulation,
   Users,
   Roles,

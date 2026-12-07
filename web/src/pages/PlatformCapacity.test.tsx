@@ -1,0 +1,175 @@
+import "@testing-library/jest-dom/vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { Router, Route } from "@solidjs/router";
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import PlatformCapacity from "./PlatformCapacity";
+import { CAPACITY_KEY, type Capacity } from "../lib/capacity";
+import { SYSTEM_TYPES_KEY, type SystemType } from "../lib/system_types";
+import { ME_KEY, type Me } from "../lib/auth";
+import { uuidFor } from "../lib/testids";
+import { tipOf } from "../test-tip";
+
+// The Capacity page (#3281): each measured queue as actual beside forecast
+// utilization, the bottleneck, the ceiling or its floor, the lists that are
+// only there when something is on them, and the what-if. The read is seeded into
+// the query cache; the what-if and the refusal run through a stubbed fetch.
+const viewer: Me = { user: { id: "v", kind: "person" }, permissions: ["*:read"], grants: [] };
+
+const live: Capacity = {
+  read_at: "2026-12-07T12:00:00Z",
+  bottleneck: "ingest",
+  ceiling: { bottleneck: "ingest", withheld: false, rate_per_second: 1234 },
+  evaluations_per_second: 5600,
+  evaluations_per_second_label: "Upper bound: every sample is evaluated once.",
+  not_forecast_yet: null,
+  not_measured: null,
+  not_yet_calibrated: null,
+  queues: [
+    { queue: "ingest", bottleneck: true, calibrated: true, actual_utilization: 0.42, forecast_utilization: 0.85, headroom: 0.15, scale_action: "scale_out" },
+    { queue: "evaluation", bottleneck: false, calibrated: true, actual_utilization: 0.1, forecast_utilization: 0.3, headroom: 0.7, scale_action: "none" },
+    { queue: "evaluation:calc", bottleneck: false, calibrated: true, actual_utilization: 0.05, scale_action: "none" },
+    { queue: "outbox", bottleneck: false, calibrated: false, actual_utilization: 0.01, scale_action: "none" },
+  ],
+  roles: null,
+};
+
+const types: SystemType[] = [
+  { id: uuidFor("st-meeting"), name: "meeting", label: "Meeting", namespace: "builtin", official: true },
+] as SystemType[];
+
+function mount(body: Capacity | null) {
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  if (body) qc.setQueryData([...CAPACITY_KEY], body);
+  qc.setQueryData([...ME_KEY], viewer);
+  qc.setQueryData([...SYSTEM_TYPES_KEY], types);
+  window.history.pushState({}, "", "/web/platform/capacity");
+  return render(() => (
+    <QueryClientProvider client={qc}>
+      <Router base="/web">
+        <Route path="*" component={PlatformCapacity} />
+      </Router>
+    </QueryClientProvider>
+  ));
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const row = (q: string) => document.querySelector(`[data-testid="queue"][data-queue="${q}"]`) as HTMLElement;
+
+describe("PlatformCapacity page", () => {
+  it("renders each queue with actual and forecast side by side, and marks the bottleneck", () => {
+    mount(live);
+    expect(screen.getAllByTestId("queue")).toHaveLength(4);
+    const ingest = row("ingest");
+    expect(within(ingest).getByTestId("actual-value")).toHaveTextContent("42%");
+    expect(within(ingest).getByTestId("forecast-value")).toHaveTextContent("85%");
+    expect(within(ingest).getByTestId("headroom")).toHaveTextContent("15%");
+    expect(within(ingest).getByTestId("bottleneck")).toBeInTheDocument();
+    expect(within(ingest).getByTestId("scale-action")).toHaveTextContent("Add workers or replicas");
+    // Only the bottleneck is marked; a queue that needs nothing names no action.
+    expect(screen.getAllByTestId("bottleneck")).toHaveLength(1);
+    expect(within(row("evaluation")).queryByTestId("scale-action")).toBeNull();
+    // A queue with no calibrated cost says so where its forecast would be.
+    expect(within(row("outbox")).getByTestId("forecast-none")).toHaveTextContent("Not yet calibrated");
+    // The live ceiling.
+    expect(screen.getByTestId("ceiling-rate")).toHaveTextContent("1,234");
+  });
+
+  it("explains each queue on its (i): what it counts and what bounds it", async () => {
+    mount(live);
+    const tip = within(row("ingest")).getByRole("button", { name: /More about Ingest/i });
+    const text = await tipOf(tip);
+    expect(text).toMatch(/counts samples/i);
+    expect(text).toMatch(/bounded by/i);
+  });
+
+  it("labels the evaluations figure an upper bound", () => {
+    mount(live);
+    const card = screen.getByTestId("evaluations");
+    expect(within(card).getByTestId("evaluations-sub")).toHaveTextContent("upper bound");
+    expect(card).toHaveTextContent("5,600");
+  });
+
+  it("below the utilization floor says there is not enough load, with the labelled reference", () => {
+    mount({
+      ...live,
+      ceiling: { bottleneck: "ingest", withheld: true, message: "Ingest runs under 10% utilization.", reference_per_second: 900, reference_label: "calibrated reference" },
+    });
+    const c = screen.getByTestId("ceiling");
+    expect(c).toHaveTextContent(/not enough load to estimate/i);
+    expect(within(c).queryByTestId("ceiling-rate")).toBeNull();
+    expect(within(c).getByTestId("ceiling-reference")).toHaveTextContent("900 per second, calibrated reference");
+  });
+
+  it("takes no space for a list with nothing on it, and lists each one that has", () => {
+    mount(live);
+    for (const id of ["not-measured", "not-forecast", "not-calibrated", "roles"]) expect(screen.queryByTestId(id)).toBeNull();
+    cleanup();
+    mount({
+      ...live,
+      not_measured: ["worklist pool", "outpost poll pools"],
+      not_forecast_yet: ["snmp.poll"],
+      not_yet_calibrated: ["window class cost"],
+    });
+    expect(within(screen.getByTestId("not-measured")).getByText("worklist pool")).toBeInTheDocument();
+    expect(screen.getByTestId("not-measured")).toHaveTextContent("Not measured yet");
+    expect(screen.getByTestId("not-forecast")).toHaveTextContent("Not forecast yet");
+    expect(screen.getByTestId("not-calibrated")).toHaveTextContent("Not yet calibrated");
+  });
+
+  it("submits the what-if body and renders the result in the same queue layout", async () => {
+    const result: Capacity = {
+      ...live,
+      queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out" }],
+      roles: [{ role: "server", cores: 4, ram_bytes: 2 * 1024 ** 3, disk_bytes: 10 * 1024 ** 3 }],
+    };
+    const fetchSpy = vi.fn((req: Request) => {
+      void req;
+      return Promise.resolve(new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } }));
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    mount(live);
+    fireEvent.click(screen.getByRole("button", { name: "What if" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("System type"), { target: { value: "meeting" } });
+    fireEvent.input(within(dialog).getByLabelText("Count"), { target: { value: "230" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
+    const out = await within(dialog).findByTestId("whatif-result");
+    expect(within(out).getByTestId("forecast-value")).toHaveTextContent("90%");
+    expect(within(out).getByTestId("role")).toHaveTextContent("2.0 GiB");
+    const req = fetchSpy.mock.calls.map(([r]) => r).find((r) => new URL(r.url).pathname.endsWith("/platform/capacity:size"))!;
+    expect(req.method).toBe("POST");
+    expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 230 } });
+    // No actual in a what-if: the queue draws one bar.
+    expect(within(out).queryByTestId("actual")).toBeNull();
+  });
+
+  it("names the missing field and sends nothing when the what-if is incomplete", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    mount(live);
+    fireEvent.click(screen.getByRole("button", { name: "What if" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
+    await waitFor(() => expect(dialog).toHaveTextContent(/at least one system type/i));
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("on a refusal says the page needs a fleet-wide platform read, as a warning", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(
+      JSON.stringify({ title: "Forbidden", status: 403, detail: "forbidden" }),
+      { status: 403, headers: { "content-type": "application/problem+json" } },
+    ))));
+    mount(null);
+    const refusal = await screen.findByRole("alert");
+    expect(refusal).toHaveTextContent(/fleet-wide platform read/);
+    expect(refusal.className).toContain("alert-warning");
+    expect(screen.queryByText(/Loading capacity/)).toBeNull();
+    expect(screen.queryByTestId("capacity")).toBeNull();
+  });
+});
