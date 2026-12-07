@@ -1,0 +1,110 @@
+---
+title: Capacity
+description: "How Omniglass measures how busy its queues are, forecasts them from the fleet's volumes, and warns before one saturates."
+sidebar:
+  order: 801
+---
+
+import UnitCosts from '../../../../components/UnitCosts.astro';
+
+**Capacity** is how much work Omniglass carries against how much it can carry. It is measured on the
+platform's own queues, forecast from the size of the fleet, and checked when you add to it. To read it
+in the console, see [Capacity](/user-guide/platform/capacity/).
+
+## A queue
+
+A **queue** is a pool of workers that work arrives at. Three figures describe it:
+
+- **arrival**: items entering it a second;
+- **service time**: how long one worker spends on one item, waiting excluded;
+- **workers**: how many items it serves at once.
+
+**Utilization** is arrival times service time over workers. At 0 the queue is idle, at 1 every worker is
+busy all the time, and above 1 work arrives faster than it is served and the queue grows without bound.
+
+Five queues are measured: ingest, evaluation (one row per rule kind), the calculation tick, the outbox
+and the database connection pool. Each server reports them as platform metrics, `queue-arrival-rate`,
+`queue-service-time`, `queue-workers` and `queue-utilization`, with the queue as the instance
+(`evaluation:threshold` for a rule kind). The worklist pool and the outposts' poll pools are not
+measured yet.
+
+Beside the queues, each server reports what its evaluations cost by rule: the time per evaluation of the
+200 costliest rules of a window, and the rest rolled up by rule kind. The rolled-up figures
+(`eval-tail-duration`) are by kind, not by rule.
+
+## Forecast and actual
+
+The **actual** utilization is the latest window's reading. The **forecast** is what the model says the
+queue runs at under the volumes the fleet is configured for: its systems, their standards, and the
+driver tasks at their configured cadence. The forecast is the figure that warns first, because a poll
+task that has just been added shows in it before it shows in a window. A task that has never been
+polled has no observed samples per poll, so it is left out of the forecast and named, never guessed.
+
+The forecast prices each unit of work from a table of unit costs. It is generated from the evaluation
+bench, the driver costs and the lab's baselines, so no figure in it is typed by hand. A figure the
+sources do not hold reads *not yet calibrated*, with its reason; the queue it prices has no forecast
+until it is, and is never counted as free.
+
+<UnitCosts part="operations" />
+
+## Calibration on read
+
+A unit cost is measured on one host. To make the forecast fit this install, the model scales a queue's
+calibrated service time by a **calibration factor**: the live service time over the calibrated one. The
+factor is computed each time the page is read and is never stored. Below 10 percent utilization the live
+service time is mostly idle gaps, so no factor is computed and the queue is forecast from the table
+as it is.
+
+## The ceiling and the floor
+
+The **ceiling** is the arrival rate at which the busiest queue, the **bottleneck**, would saturate: its
+actual arrival rate divided by its utilization. It is derived live, so it reflects this install. The
+**floor** is the 10 percent utilization under which a live figure is noise. Below it the ceiling is
+withheld and reads *not enough load to estimate*, with the calibrated reference beside it, labelled as
+the reference.
+
+**Evaluations per second** is the rate at the bottleneck's saturation, and it is an **upper bound**: it
+treats every forecast sample as an evaluation, where a rule whose inputs have not changed is skipped.
+
+## The forecast alarm
+
+Each server writes `queue-forecast-utilization` and `queue-saturation-days` for every queue, and two
+seeded platform rules read them, raising one alarm per queue:
+
+- `queue-forecast-high` fires when the forecast reaches the `capacity-forecast-threshold` variable (80
+  percent by default) and clears 5 points under it.
+- `queue-saturating` fires when the straight line through the queue's daily utilization over the last 14
+  days reaches 100 percent within `capacity-saturation-horizon-days` (7 by default), and clears a day
+  past it. The line is fitted once 3 days of data exist; before that the figure is not written.
+
+Both are platform variables, so changing one moves the alarm. See [Set the forecast
+thresholds](/user-guide/platform/capacity/#set-the-forecast-thresholds).
+
+## Admission and the plan limit
+
+A write that adds load (creating a system, binding a standard to one, attaching a driver, setting a
+product's driver) is forecast before it runs. If it takes a queue to 80 percent or past it, the write
+still lands and its response carries `capacity_warnings`: each queue with its utilization before and
+after. A figure counted at what a driver declares, because no poll of it has run, is marked as a lower
+bound.
+
+The **plan limit** is the instance setting `capacity.plan_limit`, empty by default. Set, a write that
+would push a queue past its `max_utilization`, or the install past `max_systems`, is refused with a 409
+`PlanLimitRefusal` naming the limit, the queue and what the write would have brought it to; nothing is
+written. A queue with no forecast neither warns nor refuses. See
+[the plan limit](/admin-guide/values/settings/#the-plan-limit).
+
+## Sizing
+
+From the forecast the model gives each role (server, database, outpost) the cores, memory and disk to
+run the load at 70 percent utilization. The same model answers a what-if over volumes you name,
+without changing anything.
+
+The memory a binding, an evaluation key and a fingerprint hold, and the retention cost, come from the
+same generated tables:
+
+<UnitCosts part="entities" />
+
+All of it is read through `GET /platform/capacity` and `POST /platform/capacity:size`, gated by
+`platform:read`, or `omniglass platform capacity get` and `size`. What the model does not yet cover is
+listed under [Limits today](/developer/architecture/scaling/#limits-today) in scaling.

@@ -16,6 +16,8 @@ sensitive resource a `*:read` never reaches).
 
 ::screenshot{#platform-health}
 
+How busy each queue is, and how much more load the platform takes, is on the [Capacity](/user-guide/platform/capacity/) page.
+
 ## The sections
 
 Under the header the page is four sections, each folded to one line: its name, a reading and the one
