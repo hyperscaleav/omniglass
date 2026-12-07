@@ -1,0 +1,855 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
+)
+
+// Writing a batch's transitions set-based (#3351, ADR-3359). A set-based
+// evaluation batch decides every transition in Go, from what it read once, and
+// holds them (transitionBuffer) until the batch writes them: one statement per
+// table however many there are (firings, alarms with their slots, events), the
+// health of every owner they moved recomputed once, and each queued
+// notification only where an action rule watches the transition. What a
+// per-transition path wrote one at a time (a firing, then its alarm, health,
+// notifications and event) is the same rows here; only the number of
+// statements differs.
+//
+// What is kept: a transition's alarm dedups as it did (a raise landing on an
+// open alarm of its key writes nothing and the event names the open one);
+// the clear event is written only when a firing row was deleted; an event of
+// a type the writer ruling now refuses is skipped for a clear and an error
+// for a fire; the evaluator's transitions write no audit row (#3357); and
+// the locks are the batch's: the series' or system's evaluating locks taken
+// before it judged, then the alarm rows, then the health locks in recompute
+// order (recomputeChain), the order a transition's own writes took them in.
+//
+// Where a transition could be correlated (a fire whose component has a
+// dependency edge, a system fire of a rule some other rule explains), the
+// batch writes it through the per-transition path, in order, so a root is
+// named before the notifications it suppresses, exactly as before.
+// A series judged more than once in a batch (a landing that carried several
+// samples) writes its transitions in rounds, one of each series a round.
+
+type transitionsKey struct{}
+
+// transitionBuffer holds a batch's transitions until it writes them.
+type transitionBuffer struct {
+	comp []compEdge
+	sys  []sysEdge
+}
+
+// transitionsFrom is the batch's buffer, nil when a transition writes at once.
+func transitionsFrom(ctx context.Context) *transitionBuffer {
+	b, _ := ctx.Value(transitionsKey{}).(*transitionBuffer)
+	return b
+}
+
+// withTransitions puts a buffer on ctx, and returns the ctx a flush replays a
+// round through the per-transition path on (the buffer unset).
+func withTransitions(ctx context.Context) (context.Context, *transitionBuffer) {
+	b := &transitionBuffer{}
+	return context.WithValue(ctx, transitionsKey{}, b), b
+}
+
+func immediate(ctx context.Context) context.Context {
+	return context.WithValue(ctx, transitionsKey{}, (*transitionBuffer)(nil))
+}
+
+// compEdge is a component rule's edge on one series.
+type compEdge struct {
+	fire         bool
+	r            EventRule
+	compID, name string
+	instance     string
+	s            edgeSample
+	cause        clearCause
+}
+
+// sysEdge is a system rule's edge on one fill.
+type sysEdge struct {
+	fire     bool
+	r        *SystemEventRule
+	sys      string
+	identity string
+	// fire
+	slots []AlarmSlot
+	// end
+	alarmID string
+	firing  bool
+	reason  string
+	why     string
+	// members is the fill's member names by slot, nil for a release.
+	members map[string]string
+}
+
+func (e compEdge) series() string {
+	return e.r.ID + "/" + e.compID + "/" + e.instance
+}
+
+// rounds splits edges so a series appears at most once in a round, in order.
+func compRounds(edges []compEdge) [][]compEdge {
+	var out [][]compEdge
+	seen := map[string]int{}
+	for _, e := range edges {
+		k := e.series()
+		n := seen[k]
+		seen[k] = n + 1
+		for len(out) <= n {
+			out = append(out, nil)
+		}
+		out[n] = append(out[n], e)
+	}
+	return out
+}
+
+// notifiable is which of owners (a component's or a system's, by kind) an
+// action rule on transition could write a notification for: the rules read
+// once for the batch, and none when none is enabled for the transition, or
+// when every one is on the platform alone and the owner is not of it. An owner
+// outside it queues nothing, which the per-alarm path (queueNotifications)
+// would find out with its own reads; one inside it queues through that path
+// whole, with its facts, snooze, suppression and recipients.
+func notifiable(ctx context.Context, tx pgx.Tx, kind, transition string, owners []string) (map[string]bool, error) {
+	if len(owners) == 0 {
+		return nil, nil
+	}
+	rs, err := rulesOn(ctx, tx, transition)
+	if err != nil || len(rs) == 0 {
+		return nil, err
+	}
+	out := make(map[string]bool, len(owners))
+	for _, r := range rs {
+		if !platformOnly(r.when) {
+			for _, o := range owners {
+				out[o] = true
+			}
+			return out, nil
+		}
+	}
+	q := `select o::text from unnest($1::uuid[]) as t(o) where ` + platformComponentExists("t.o")
+	if kind == "system" {
+		q = `select s.id::text from system s join system_type st on st.id = s.system_type_id
+			where s.id = any($1::uuid[]) and st.namespace = 'builtin' and st.name = '` + platformTypeName + `'`
+	}
+	rows, err := tx.Query(ctx, q, owners)
+	if err != nil {
+		return nil, fmt.Errorf("storage: platform owners of %d alarms: %w", len(owners), err)
+	}
+	ids, err := scanNames(rows, "platform owners")
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
+}
+
+// queueBatchNotifications queues the notifications of a batch's alarm
+// transitions, each alarm through the per-alarm path, for the owners an action
+// rule could reach.
+func (p *PG) queueBatchNotifications(ctx context.Context, tx pgx.Tx, kind string, ns []alarmNotice) error {
+	for _, transition := range []string{TransitionRaised, TransitionCleared} {
+		var owners []string
+		for _, n := range ns {
+			if n.transition == transition {
+				owners = append(owners, n.owner)
+			}
+		}
+		slices.Sort(owners)
+		owners = slices.Compact(owners)
+		ok, err := notifiable(ctx, tx, kind, transition, owners)
+		if err != nil {
+			return err
+		}
+		for _, n := range ns {
+			if n.transition != transition || !ok[n.owner] {
+				continue
+			}
+			if kind == "system" {
+				err = p.queueSystemNotificationsTx(ctx, tx, n.owner, n.alarm, n.transition)
+			} else {
+				err = p.queueNotificationsTx(ctx, tx, n.owner, n.alarm, n.transition)
+			}
+			if err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// alarmNotice is one alarm transition of a batch to be announced.
+type alarmNotice struct{ owner, alarm, transition string }
+
+// admitRuleEvents checks the writer ruling for the event types of a set of
+// rule events, one read. refused reports a type the ruling refuses.
+func admitRuleEvents(ctx context.Context, tx pgx.Tx, types []string) error {
+	var rows []keyedWrite
+	seen := map[string]bool{}
+	for _, t := range types {
+		if !seen[t] {
+			seen[t] = true
+			rows = append(rows, keyedWrite{key: t})
+		}
+	}
+	return admitWrites(ctx, tx, writeEvent, gatewayWriter(writerclass.EventRule), rows)
+}
+
+// refusedTypes is which of types the event writer ruling refuses: none on one
+// read when none is, else each judged by itself.
+func refusedTypes(ctx context.Context, tx pgx.Tx, types []string) (map[string]bool, error) {
+	if err := admitRuleEvents(ctx, tx, types); err == nil {
+		return nil, nil
+	} else if !errors.Is(err, ErrKeyWriterRefused) {
+		return nil, err
+	}
+	refused := map[string]bool{}
+	for _, t := range types {
+		if _, done := refused[t]; done {
+			continue
+		}
+		if err := admitRuleEvents(ctx, tx, []string{t}); errors.Is(err, ErrKeyWriterRefused) {
+			refused[t] = true
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return refused, nil
+}
+
+func alarmSeverityErr(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "alarm_severity_fkey" {
+		return ErrAlarmSeverity
+	}
+	return err
+}
+
+// ---- the component tier ----
+
+// flushComponentEdges writes the batch's component transitions.
+func (p *PG) flushComponentEdges(ctx context.Context, tx pgx.Tx, edges []compEdge) error {
+	if len(edges) == 0 {
+		return nil
+	}
+	for _, round := range compRounds(edges) {
+		if err := p.writeComponentRound(ctx, tx, round); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *PG) replayComponentRound(ctx context.Context, tx pgx.Tx, round []compEdge) error {
+	ictx := immediate(ctx)
+	for _, e := range round {
+		comp := &Component{ID: e.compID, Name: e.name}
+		var err error
+		if e.fire {
+			err = p.startFiring(ictx, tx, e.r, comp, e.instance, e.s)
+		} else {
+			err = p.endFiring(ictx, tx, "", e.r, comp, e.instance, e.s, e.cause)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type compEvent struct {
+	r        EventRule
+	typ      string
+	compID   string
+	instance string
+	alarmID  string
+	s        edgeSample
+	cause    clearCause
+	clearing bool
+}
+
+func (p *PG) writeComponentRound(ctx context.Context, tx pgx.Tx, round []compEdge) error {
+	var fires, ends []compEdge
+	for _, e := range round {
+		if e.fire {
+			fires = append(fires, e)
+		} else {
+			ends = append(ends, e)
+		}
+	}
+	if len(fires) > 0 {
+		comps := make([]string, 0, len(fires))
+		for _, e := range fires {
+			comps = append(comps, e.compID)
+		}
+		var edge bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from component_dependency d where d.component_id = any($1::uuid[]) or d.upstream_id = any($1::uuid[]))`, comps).Scan(&edge); err != nil {
+			return fmt.Errorf("storage: dependency edges of the batch's components: %w", err)
+		}
+		if edge {
+			return p.replayComponentRound(ctx, tx, round)
+		}
+	}
+	var events []compEvent
+	healthComps := refSet{}
+	var notices []alarmNotice
+
+	// Fires: the firings, then the alarms they raise.
+	if len(fires) > 0 {
+		rs, cs, is := make([]string, len(fires)), make([]string, len(fires)), make([]string, len(fires))
+		for i, e := range fires {
+			rs[i], cs[i], is[i] = e.r.ID, e.compID, e.instance
+		}
+		rows, err := tx.Query(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
+			select t.r, t.c, t.i, now() from unnest($1::uuid[], $2::uuid[], $3::text[]) as t(r, c, i)
+			on conflict (rule_id, component_id, instance) do nothing
+			returning rule_id::text, component_id::text, instance`, rs, cs, is)
+		if err != nil {
+			return fmt.Errorf("storage: record %d rule firings: %w", len(fires), err)
+		}
+		inserted := map[string]bool{}
+		for rows.Next() {
+			var r, c, i string
+			if err := rows.Scan(&r, &c, &i); err != nil {
+				rows.Close()
+				return err
+			}
+			inserted[r+"/"+c+"/"+i] = true
+			evalTransitioned(ctx)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		var raising []compEdge
+		for _, e := range fires {
+			if inserted[e.series()] {
+				raising = append(raising, e)
+			}
+		}
+		alarms := map[string]string{} // component/dedup key -> alarm id
+		var newAlarms []string        // "component/dedup" of those this round opened
+		var rc, rsev, rmsg, rkey, rrule []string
+		for _, e := range raising {
+			if e.r.Severity == "" {
+				continue
+			}
+			rc, rsev, rmsg = append(rc, e.compID), append(rsev, e.r.Severity), append(rmsg, ruleMessage(e.r))
+			rkey, rrule = append(rkey, ruleDedupKey(e.r.ID, e.instance)), append(rrule, e.r.ID)
+		}
+		if len(rc) > 0 {
+			rows, err := tx.Query(ctx, `insert into alarm (component_id, severity, message, dedup_key, raised_by_rule_id)
+				select t.c, t.sev, t.msg, t.k, t.r from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[]) as t(c, sev, msg, k, r)
+				on conflict (component_id, dedup_key) where cleared_at is null do nothing
+				returning id::text, component_id::text, dedup_key`, rc, rsev, rmsg, rkey, rrule)
+			if err != nil {
+				return alarmSeverityErr(fmt.Errorf("storage: raise %d rule alarms: %w", len(rc), err))
+			}
+			for rows.Next() {
+				var id, c, k string
+				if err := rows.Scan(&id, &c, &k); err != nil {
+					rows.Close()
+					return err
+				}
+				alarms[c+"/"+k] = id
+				newAlarms = append(newAlarms, c+"/"+k)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return alarmSeverityErr(err)
+			}
+			if len(alarms) < len(rc) {
+				// A raise that landed on an open alarm of its key: that one is the event's.
+				rows, err := tx.Query(ctx, `select a.id::text, a.component_id::text, a.dedup_key from alarm a
+					join unnest($1::uuid[], $2::text[]) as t(c, k) on a.component_id = t.c and a.dedup_key = t.k where a.cleared_at is null`, rc, rkey)
+				if err != nil {
+					return fmt.Errorf("storage: read the open alarms of %d raises: %w", len(rc), err)
+				}
+				for rows.Next() {
+					var id, c, k string
+					if err := rows.Scan(&id, &c, &k); err != nil {
+						rows.Close()
+						return err
+					}
+					if _, ok := alarms[c+"/"+k]; !ok {
+						alarms[c+"/"+k] = id
+					}
+				}
+				rows.Close()
+				if err := rows.Err(); err != nil {
+					return err
+				}
+			}
+		}
+		for _, k := range newAlarms {
+			comp := k[:36]
+			healthComps.add(ownerRef{ID: comp})
+			notices = append(notices, alarmNotice{comp, alarms[k], TransitionRaised})
+		}
+		for _, e := range raising {
+			alarmID := ""
+			if e.r.Severity != "" {
+				alarmID = alarms[e.compID+"/"+ruleDedupKey(e.r.ID, e.instance)]
+			}
+			events = append(events, compEvent{r: e.r, typ: e.r.FireEventType, compID: e.compID, instance: e.instance, alarmID: alarmID, s: e.s})
+		}
+	}
+
+	// Ends: the firings deleted, the alarms the rules hold on them cleared.
+	if len(ends) > 0 {
+		rs, cs, is, why := make([]string, len(ends)), make([]string, len(ends)), make([]string, len(ends)), make([]string, len(ends))
+		for i, e := range ends {
+			rs[i], cs[i], is[i], why[i] = e.r.ID, e.compID, e.instance, e.cause.reason
+		}
+		rows, err := tx.Query(ctx, `delete from component_event_rule_firing f using unnest($1::uuid[], $2::uuid[], $3::text[]) as t(r, c, i)
+			where f.rule_id = t.r and f.component_id = t.c and f.instance = t.i
+			returning t.r::text, t.c::text, t.i`, rs, cs, is)
+		if err != nil {
+			return fmt.Errorf("storage: end %d rule firings: %w", len(ends), err)
+		}
+		deleted := map[string]bool{}
+		for rows.Next() {
+			var r, c, i string
+			if err := rows.Scan(&r, &c, &i); err != nil {
+				rows.Close()
+				return err
+			}
+			deleted[r+"/"+c+"/"+i] = true
+			evalTransitioned(ctx)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		type cleared struct {
+			id, key string
+			raised  string
+		}
+		clearedBy := map[string][]cleared{}
+		rows, err = tx.Query(ctx, `update alarm a set cleared_at = now(), updated_at = now(), cleared_reason = nullif(t.reason, '')
+			from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[]) as t(r, c, i, reason)
+			where a.component_id = t.c and a.cleared_at is null and `+ruleAlarmOn("t.r", "t.i")+`
+			returning a.id::text, a.dedup_key, t.r::text, t.c::text, t.i, a.raised_at::text`, rs, cs, is, why)
+		if err != nil {
+			return fmt.Errorf("storage: clear the alarms of %d rule series: %w", len(ends), err)
+		}
+		for rows.Next() {
+			var c cleared
+			var r, comp, i string
+			if err := rows.Scan(&c.id, &c.key, &r, &comp, &i, &c.raised); err != nil {
+				rows.Close()
+				return err
+			}
+			k := r + "/" + comp + "/" + i
+			clearedBy[k] = append(clearedBy[k], c)
+			healthComps.add(ownerRef{ID: comp})
+			notices = append(notices, alarmNotice{comp, c.id, TransitionCleared})
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, e := range ends {
+			cs := clearedBy[e.series()]
+			// The alarm the clear event names: the uuid key's, else the earliest.
+			slices.SortStableFunc(cs, func(a, b cleared) int {
+				ak, bk := a.key == ruleDedupKey(e.r.ID, e.instance), b.key == ruleDedupKey(e.r.ID, e.instance)
+				switch {
+				case ak && !bk:
+					return -1
+				case bk && !ak:
+					return 1
+				}
+				return compareStrings(a.raised, b.raised)
+			})
+			alarmID := ""
+			if len(cs) > 0 {
+				alarmID = cs[0].id
+			}
+			if deleted[e.series()] && e.r.ClearEventType != "" {
+				events = append(events, compEvent{r: e.r, typ: e.r.ClearEventType, compID: e.compID, instance: e.instance, alarmID: alarmID, s: e.s, cause: e.cause, clearing: true})
+			}
+		}
+	}
+
+	if err := writeComponentEvents(ctx, tx, events); err != nil {
+		return err
+	}
+	if len(healthComps) > 0 {
+		if err := p.recomputeChain(ctx, tx, healthComps.sorted(), nil, nil); err != nil {
+			return err
+		}
+	}
+	return p.queueBatchNotifications(ctx, tx, "component", notices)
+}
+
+
+// writeComponentEvents writes the round's events in one statement. A fire's
+// type the writer ruling refuses is an error; a clear's is skipped.
+func writeComponentEvents(ctx context.Context, tx pgx.Tx, events []compEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+	var fireTypes, clearTypes []string
+	for _, e := range events {
+		if !e.clearing {
+			fireTypes = append(fireTypes, e.typ)
+		} else {
+			clearTypes = append(clearTypes, e.typ)
+		}
+	}
+	if err := admitRuleEvents(ctx, tx, fireTypes); err != nil {
+		return err
+	}
+	refused, err := refusedTypes(ctx, tx, clearTypes)
+	if err != nil {
+		return err
+	}
+	var types, insts, msgs, attrs, names, ids, alarms, comps []string
+	var vers []int32
+	for _, e := range events {
+		if e.clearing && refused[e.typ] {
+			continue
+		}
+		a := map[string]any{"rule": e.r.Name, "key": e.r.SampleKey}
+		if e.s.ok {
+			a["value"] = e.s.value
+		}
+		msg := ruleMessage(e.r)
+		if e.cause.reason != "" {
+			a["reason"], msg = e.cause.reason, e.cause.message
+		}
+		raw, err := json.Marshal(a)
+		if err != nil {
+			return fmt.Errorf("storage: rule %s event attributes: %w", e.r.Name, err)
+		}
+		comps, types, insts, msgs = append(comps, e.compID), append(types, e.typ), append(insts, e.instance), append(msgs, msg)
+		attrs, names, ids, alarms = append(attrs, string(raw)), append(names, e.r.Name), append(ids, e.r.ID), append(alarms, e.alarmID)
+		vers = append(vers, int32(e.r.Version))
+	}
+	if len(types) == 0 {
+		return nil
+	}
+	_, err = tx.Exec(ctx, `insert into event (owner_kind, component_id, event_type_id, instance, origin, message, attributes,
+			provenance, source, source_rule, source_rule_version, derived_by_rule_id, alarm_id)
+		select 'component', x.c::uuid, et.id, x.inst, 'derived', x.msg, x.attrs::jsonb, 'observed', 'rule', x.rname, x.ver, x.rid::uuid, nullif(x.alarm, '')::uuid
+		from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::int[], $8::text[], $9::text[])
+			with ordinality as x(c, etype, inst, msg, attrs, rname, ver, rid, alarm, ord)
+		left join (select id, name from event_type_in_effect() event_type) et on et.name = x.etype
+		order by x.ord`, comps, types, insts, msgs, attrs, names, vers, ids, alarms)
+	if err != nil {
+		return fmt.Errorf("storage: write %d rule events: %w", len(types), err)
+	}
+	return nil
+}
+
+// ---- the system tier ----
+
+// flushSystemEdges writes the batch's system transitions: one round, as a fill
+// is stepped once a batch.
+func (p *PG) flushSystemEdges(ctx context.Context, tx pgx.Tx, edges []sysEdge) error {
+	if len(edges) == 0 {
+		return nil
+	}
+	var fires []sysEdge
+	var names []string
+	for _, e := range edges {
+		if e.fire && e.r.Severity != "" {
+			fires = append(fires, e)
+			names = append(names, e.r.Name)
+		}
+	}
+	if len(names) > 0 {
+		var explained bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from system_event_rule where explains && $1::text[])`, names).Scan(&explained); err != nil {
+			return fmt.Errorf("storage: rules explaining the batch's rules: %w", err)
+		}
+		if explained {
+			ictx := immediate(ctx)
+			for _, e := range edges {
+				var err error
+				if e.fire {
+					b := slotFill{members: map[string]ruleMember{}}
+					for s, n := range e.members {
+						b.members[s] = ruleMember{name: n}
+					}
+					err = p.fireSystemRule(ictx, tx, ownerRef{ID: e.sys}, e.r, e.identity, e.slots, b)
+				} else {
+					var b *slotFill
+					if e.members != nil {
+						b = &slotFill{members: map[string]ruleMember{}}
+						for s, n := range e.members {
+							b.members[s] = ruleMember{name: n}
+						}
+					}
+					err = p.endSystemFiring(ictx, tx, "", e.r, ownerRef{ID: e.sys}, e.identity, e.alarmID, e.firing, b, e.reason, e.why)
+				}
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+	}
+	var notices []alarmNotice
+	healthSys := refSet{}
+	type sysEvent struct {
+		r        *SystemEventRule
+		typ      string
+		sys      string
+		alarmID  string
+		members  map[string]string
+		reason   string
+		clearing bool
+	}
+	var events []sysEvent
+
+	var all []sysEdge
+	for _, e := range edges {
+		if e.fire {
+			all = append(all, e)
+		}
+	}
+	if len(all) > 0 {
+		rs, ss, is := make([]string, len(all)), make([]string, len(all)), make([]string, len(all))
+		for i, e := range all {
+			rs[i], ss[i], is[i] = e.r.ID, e.sys, e.identity
+		}
+		tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity)
+			select * from unnest($1::uuid[], $2::uuid[], $3::text[]) on conflict do nothing`, rs, ss, is)
+		if err != nil {
+			return fmt.Errorf("storage: record %d rule firings: %w", len(all), err)
+		}
+		for range tag.RowsAffected() {
+			evalTransitioned(ctx)
+		}
+		alarms := map[string]string{} // system/dedup -> alarm id
+		var sc, ssev, smsg, skey, srule []string
+		slotOf := map[string][]AlarmSlot{}
+		for _, e := range fires {
+			key := standardRuleDedup(e.r.ID, e.identity)
+			sc, ssev, smsg, skey, srule = append(sc, e.sys), append(ssev, e.r.Severity), append(smsg, standardRuleMessage(*e.r)), append(skey, key), append(srule, e.r.ID)
+			slotOf[e.sys+"/"+key] = e.slots
+		}
+		if len(sc) > 0 {
+			rows, err := tx.Query(ctx, `insert into alarm (owner_kind, system_id, severity, message, dedup_key, system_event_rule_id)
+				select 'system', t.s, t.sev, t.msg, t.k, t.r from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::uuid[]) as t(s, sev, msg, k, r)
+				on conflict (system_id, dedup_key) where cleared_at is null and system_id is not null do nothing
+				returning id::text, system_id::text, dedup_key`, sc, ssev, smsg, skey, srule)
+			if err != nil {
+				return alarmSeverityErr(fmt.Errorf("storage: raise %d system alarms: %w", len(sc), err))
+			}
+			var sa, sn, sco []string
+			for rows.Next() {
+				var id, s, k string
+				if err := rows.Scan(&id, &s, &k); err != nil {
+					rows.Close()
+					return err
+				}
+				alarms[s+"/"+k] = id
+				for _, sl := range slotOf[s+"/"+k] {
+					sa, sn, sco = append(sa, id), append(sn, sl.Slot), append(sco, sl.ComponentID)
+				}
+				healthSys.add(ownerRef{ID: s})
+				notices = append(notices, alarmNotice{s, id, TransitionRaised})
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return alarmSeverityErr(err)
+			}
+			if len(alarms) < len(sc) {
+				rows, err := tx.Query(ctx, `select a.id::text, a.system_id::text, a.dedup_key from alarm a
+					join unnest($1::uuid[], $2::text[]) as t(s, k) on a.system_id = t.s and a.dedup_key = t.k where a.cleared_at is null`, sc, skey)
+				if err != nil {
+					return fmt.Errorf("storage: read the open alarms of %d raises: %w", len(sc), err)
+				}
+				for rows.Next() {
+					var id, s, k string
+					if err := rows.Scan(&id, &s, &k); err != nil {
+						rows.Close()
+						return err
+					}
+					if _, ok := alarms[s+"/"+k]; !ok {
+						alarms[s+"/"+k] = id
+					}
+				}
+				rows.Close()
+				if err := rows.Err(); err != nil {
+					return err
+				}
+			}
+			if len(sa) > 0 {
+				if _, err := tx.Exec(ctx, `insert into alarm_slot (alarm_id, slot_name, component_id)
+					select t.a::uuid, t.s, nullif(t.c, '')::uuid from unnest($1::text[], $2::text[], $3::text[]) as t(a, s, c)`, sa, sn, sco); err != nil {
+					return fmt.Errorf("storage: name the slots of %d alarms: %w", len(sa), err)
+				}
+			}
+		}
+		for _, e := range all {
+			alarmID := ""
+			if e.r.Severity != "" {
+				alarmID = alarms[e.sys+"/"+standardRuleDedup(e.r.ID, e.identity)]
+			}
+			events = append(events, sysEvent{r: e.r, typ: e.r.FireEventType, sys: e.sys, alarmID: alarmID, members: e.members})
+		}
+	}
+
+	var ends []sysEdge
+	for _, e := range edges {
+		if !e.fire {
+			ends = append(ends, e)
+		}
+	}
+	if len(ends) > 0 {
+		var dr, ds, di []string
+		for _, e := range ends {
+			if e.firing {
+				dr, ds, di = append(dr, e.r.ID), append(ds, e.sys), append(di, e.identity)
+			}
+		}
+		fromAlarm := map[string]bool{}
+		deleted := map[string]bool{}
+		if len(dr) > 0 {
+			rows, err := tx.Query(ctx, `delete from system_event_rule_firing f using unnest($1::uuid[], $2::uuid[], $3::text[]) as t(r, s, i)
+				where f.rule_id = t.r and f.system_id = t.s and f.identity = t.i
+				returning t.r::text, t.s::text, t.i, f.from_alarm`, dr, ds, di)
+			if err != nil {
+				return fmt.Errorf("storage: end %d rule firings: %w", len(dr), err)
+			}
+			for rows.Next() {
+				var r, s, i string
+				var from bool
+				if err := rows.Scan(&r, &s, &i, &from); err != nil {
+					rows.Close()
+					return err
+				}
+				deleted[r+"/"+s+"/"+i], fromAlarm[r+"/"+s+"/"+i] = true, from
+				evalTransitioned(ctx)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+		}
+		var ca, creason []string
+		sysOf := map[string]string{}
+		for _, e := range ends {
+			if e.alarmID != "" {
+				ca, creason = append(ca, e.alarmID), append(creason, e.reason)
+				sysOf[e.alarmID] = e.sys
+			}
+		}
+		if len(ca) > 0 {
+			rows, err := tx.Query(ctx, `update alarm a set cleared_at = now(), updated_at = now(), cleared_reason = nullif(t.reason, '')
+				from unnest($1::uuid[], $2::text[]) as t(id, reason)
+				where a.id = t.id and a.cleared_at is null
+				returning a.id::text, a.system_id::text`, ca, creason)
+			if err != nil {
+				return fmt.Errorf("storage: clear %d system alarms: %w", len(ca), err)
+			}
+			for rows.Next() {
+				var id, s string
+				if err := rows.Scan(&id, &s); err != nil {
+					rows.Close()
+					return err
+				}
+				healthSys.add(ownerRef{ID: s})
+				notices = append(notices, alarmNotice{s, id, TransitionCleared})
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+		}
+		for _, e := range ends {
+			k := e.r.ID + "/" + e.sys + "/" + e.identity
+			if !e.firing || !deleted[k] || fromAlarm[k] || e.r.ClearEventType == "" {
+				continue
+			}
+			reason := e.reason
+			if reason == ClearReasonResolved {
+				reason = ""
+			}
+			events = append(events, sysEvent{r: e.r, typ: e.r.ClearEventType, sys: e.sys, alarmID: e.alarmID, members: e.members, reason: reason, clearing: true})
+		}
+	}
+
+	if len(events) > 0 {
+		var fireTypes, clearTypes []string
+		for _, e := range events {
+			if e.clearing {
+				clearTypes = append(clearTypes, e.typ)
+			} else {
+				fireTypes = append(fireTypes, e.typ)
+			}
+		}
+		refused := map[string]bool{}
+		if len(fireTypes) > 0 {
+			// A fire's type the ruling now refuses stands without its event
+			// (admittedEvent): the firing and the alarm still move.
+			r, err := refusedTypes(ctx, tx, fireTypes)
+			if err != nil {
+				return err
+			}
+			for t := range r {
+				refused[t] = true
+			}
+		}
+		if len(clearTypes) > 0 {
+			r, err := refusedTypes(ctx, tx, clearTypes)
+			if err != nil {
+				return err
+			}
+			for t := range r {
+				refused[t] = true
+			}
+		}
+		var ss, ts, ms, as, rids, alarms []string
+		var rnames []string
+		for _, e := range events {
+			if refused[e.typ] {
+				continue
+			}
+			a := map[string]any{"rule": e.r.Name, "rule_id": e.r.ID}
+			if e.members != nil {
+				a["slots"] = e.members
+			}
+			if e.reason != "" {
+				a["reason"] = e.reason
+			}
+			raw, err := json.Marshal(a)
+			if err != nil {
+				return fmt.Errorf("storage: rule %s event attributes: %w", e.r.Name, err)
+			}
+			ss, ts, ms, as = append(ss, e.sys), append(ts, e.typ), append(ms, standardRuleMessage(*e.r)), append(as, string(raw))
+			rnames, alarms, rids = append(rnames, e.r.Name), append(alarms, e.alarmID), append(rids, e.r.ID)
+		}
+		if len(ts) > 0 {
+			if _, err := tx.Exec(ctx, `insert into event (owner_kind, system_id, event_type_id, instance, origin, message, attributes,
+					provenance, source, source_rule, alarm_id)
+				select 'system', x.s::uuid, et.id, '', 'derived', x.msg, x.attrs::jsonb, 'observed', 'rule', x.rname, nullif(x.alarm, '')::uuid
+				from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[]) with ordinality as x(s, etype, msg, attrs, rname, alarm, ord)
+				left join (select id, name from event_type_in_effect() event_type) et on et.name = x.etype
+				order by x.ord`, ss, ts, ms, as, rnames, alarms); err != nil {
+				return fmt.Errorf("storage: write %d rule events: %w", len(ts), err)
+			}
+		}
+	}
+	if len(healthSys) > 0 {
+		if err := p.recomputeChain(ctx, tx, nil, healthSys.sorted(), nil); err != nil {
+			return err
+		}
+	}
+	return p.queueBatchNotifications(ctx, tx, "system", notices)
+}
+

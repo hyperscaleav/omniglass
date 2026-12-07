@@ -577,7 +577,13 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 	if effect != rules.Hold {
 		// The firing moves with the effect: what the batch read of it is
 		// read again, should another source of the instance judge after.
-		streakWritesFrom(ctx).forgetFiring(r.ID, comp.ID, instance)
+		if transitionsFrom(ctx) != nil {
+			// A buffered transition is not in the database yet: the batch's
+			// own view of the series' firing moves with it.
+			streakWritesFrom(ctx).setFiring(r.ID, comp.ID, instance, effect == rules.Fire)
+		} else {
+			streakWritesFrom(ctx).forgetFiring(r.ID, comp.ID, instance)
+		}
 	}
 	return p.applyRule(ctx, tx, r, comp, instance, effect, s)
 }
@@ -947,6 +953,10 @@ func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compon
 // firing already there writes nothing, so an edge writes its event
 // once whatever path reaches it.
 func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, s edgeSample) error {
+	if tb := transitionsFrom(ctx); tb != nil {
+		tb.comp = append(tb.comp, compEdge{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
+		return nil
+	}
 	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
 		values ($1::uuid, $2::uuid, $3, now()) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance)
 	if err != nil {
@@ -988,6 +998,10 @@ func (p *PG) raiseRuleAlarm(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 // no fire event either; firingInForce counts it as in force) is resolved
 // with no event, so its episode never has an end without a start.
 func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s edgeSample, cause clearCause) error {
+	if tb := transitionsFrom(ctx); tb != nil && actorID == "" {
+		tb.comp = append(tb.comp, compEdge{r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s, cause: cause})
+		return nil
+	}
 	tag, err := tx.Exec(ctx, `delete from component_event_rule_firing where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 		r.ID, comp.ID, instance)
 	if err != nil {
