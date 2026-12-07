@@ -279,6 +279,12 @@ func fillNames(identity, componentID string) bool {
 // pending streak's sustain has run by now, each in a transaction of its own.
 // A system that fails to evaluate is logged and evaluated again when next marked.
 func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
+	return p.sweepStandardRulesWith(ctx, now, p.evaluateSystemsSerially)
+}
+
+// sweepStandardRulesWith is SweepStandardRules with the evaluation of the
+// due systems this process owns given (sweepEventRulesWith).
+func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate func(context.Context, []string, time.Time)) error {
 	// The key set first: a key a rule gained elsewhere marks the systems
 	// whose rules read it.
 	gained, err := p.refreshStandardKeys(ctx, p.pool)
@@ -330,18 +336,32 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 			ids = append(ids, id)
 		}
 	}
+	var owned []string
 	for _, id := range ids {
-		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); !ok {
-			continue
-		}
-		if err := p.evaluateSystemRules(ctx, id, now); err != nil {
-			// Its durable mark, if any, was not spent; an in-memory one
-			// was drained above, so it is marked again for the next tick.
-			p.standardDue.add(id)
-			slog.Warn("standard rule evaluation failed; evaluated again on the next tick", "facility", "rules", "system", id, "error", err.Error())
+		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); ok {
+			owned = append(owned, id)
 		}
 	}
+	evaluate(ctx, owned, now)
 	return nil
+}
+
+// evaluateSystemsSerially evaluates each system in a transaction of its own,
+// in order (evaluateSystemRules).
+func (p *PG) evaluateSystemsSerially(ctx context.Context, ids []string, now time.Time) {
+	for _, id := range ids {
+		if err := p.evaluateSystemRules(ctx, id, now); err != nil {
+			p.systemEvaluationFailed(id, err)
+		}
+	}
+}
+
+// systemEvaluationFailed marks a system whose evaluation failed due again,
+// in memory (its durable mark, if any, was not spent; an in-memory one was
+// drained by the sweep), for the next tick.
+func (p *PG) systemEvaluationFailed(id string, err error) {
+	p.standardDue.add(id)
+	slog.Warn("standard rule evaluation failed; evaluated again on the next tick", "facility", "rules", "system", id, "error", err.Error())
 }
 
 // standardEvaluators caches a rule's compiled evaluator by its version, the
@@ -529,8 +549,22 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 		return fmt.Errorf("storage: begin standard rule evaluation: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
+	commit, err := p.evaluateSystemRulesIn(ctx, tx, systemID, now)
+	if err != nil || !commit {
 		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("storage: commit standard rule evaluation: %w", err)
+	}
+	return nil
+}
+
+// evaluateSystemRulesIn is evaluateSystemRules's work in the caller's
+// transaction, and whether the caller should commit it: false for a system
+// gone since it was marked, whose mark is then left as it was.
+func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID string, now time.Time) (bool, error) {
+	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
+		return false, err
 	}
 	// Ownership again, under the system's lock (#3311): a system handed off
 	// since the sweep read it is its new owner's to evaluate. It is marked
@@ -538,54 +572,51 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	// in-memory mark), and nothing else is read or written.
 	owned, err := p.ownsOwner(ctx, tx, rules.OwnerSystem, systemID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !owned {
-		if err := p.markStandardRulesDue(ctx, tx, systemID); err != nil {
-			return err
-		}
-		return tx.Commit(ctx)
+		return true, p.markStandardRulesDue(ctx, tx, systemID)
 	}
 	locked, err := p.lockSystemRulesShared(ctx, tx, systemID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if p.evaluationHook != nil {
 		if err := p.evaluationHook(systemID); err != nil {
-			return err
+			return false, err
 		}
 	}
 	// This evaluation spends the system's durable mark; it commits with it,
 	// so a failure leaves the mark for the next tick.
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = $1::uuid`, systemID); err != nil {
-		return fmt.Errorf("storage: spend the standard rule mark of %s: %w", systemID, err)
+		return false, fmt.Errorf("storage: spend the standard rule mark of %s: %w", systemID, err)
 	}
 	standardRuleEvaluations.Add(1)
 	sys := ownerRef{ID: systemID}
 	var stdID *string
 	if err := tx.QueryRow(ctx, `select standard_id::text from system where id = $1::uuid`, systemID).Scan(&stdID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+			return false, nil
 		}
-		return fmt.Errorf("storage: standard of %s: %w", systemID, err)
+		return false, fmt.Errorf("storage: standard of %s: %w", systemID, err)
 	}
 	var evaluated []evaluatedRule
 	if stdID != nil {
 		var unlocked bool
 		if evaluated, unlocked, err = p.boundEvaluators(ctx, tx, systemID, *stdID, locked); err != nil {
-			return err
+			return false, err
 		}
 		// A rule a binding added after the locks were taken is not
 		// evaluated here; the system stays due, so the next tick does.
 		if unlocked {
 			if _, err := tx.Exec(ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, systemID); err != nil {
-				return fmt.Errorf("storage: keep %s due: %w", systemID, err)
+				return false, fmt.Errorf("storage: keep %s due: %w", systemID, err)
 			}
 		}
 	}
 	held, err := heldOn(ctx, tx, systemID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// A rule that explains others is evaluated first, so its alarm is open
 	// when the alarms it explains raise.
@@ -595,7 +626,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 	if len(evaluated) > 0 {
 		slots, err := p.systemRuleSlots(ctx, tx, systemID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		// The system's number variables, resolved once for every rule that
 		// reads any (#3255).
@@ -603,7 +634,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 		for _, r := range evaluated {
 			if vars == nil && len(r.evaluate.Variables()) > 0 {
 				if vars, err = ownerVariables(ctx, tx, "", systemID); err != nil {
-					return err
+					return false, err
 				}
 			}
 		}
@@ -611,7 +642,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 			evaluating[r.ID] = true
 			values, err := p.memberValues(ctx, tx, componentIDsOf(r.evaluate, slots), r.evaluate)
 			if err != nil {
-				return err
+				return false, err
 			}
 			for _, b := range fillsOf(r.evaluate, slots, values) {
 				if len(b.members) < len(r.evaluate.SlotsRead()) {
@@ -631,7 +662,7 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 					}
 				}
 				if err := p.stepStandardRule(ctx, tx, sys, r, b, identity, held[key], action, now); err != nil {
-					return err
+					return false, err
 				}
 			}
 		}
@@ -646,23 +677,20 @@ func (p *PG) evaluateSystemRules(ctx context.Context, systemID string, now time.
 		}
 		r, err := ruleForRelease(ctx, tx, h.ruleID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := p.endSystemFiring(ctx, tx, "", r, sys, h.identity, h.alarmID, h.firing, nil, reason, why); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if err := p.correlateSystemAlarms(ctx, tx, sys); err != nil {
-		return err
+		return false, err
 	}
 	if _, err := tx.Exec(ctx, `delete from system_event_rule_state where system_id = $1::uuid
 		and not ('standard-rule:' || rule_id::text || ':' || identity = any($2::text[]))`, systemID, keysOfSet(seen)); err != nil {
-		return fmt.Errorf("storage: drop stale standard rule streaks: %w", err)
+		return false, fmt.Errorf("storage: drop stale standard rule streaks: %w", err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("storage: commit standard rule evaluation: %w", err)
-	}
-	return nil
+	return true, nil
 }
 
 func keysOfSet(m map[string]bool) []string {

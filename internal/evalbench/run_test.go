@@ -28,6 +28,7 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Clock = ClockSim
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 180, 60
+	cfg.Candidates = storage.EvaluatorNames()[:1]
 	cfg.Stream.ChangeEvery = 40
 	cfg.Now = time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
 	cfg.Log = testLog{t}
@@ -153,4 +154,53 @@ type testLog struct{ t *testing.T }
 func (l testLog) Write(p []byte) (int, error) {
 	l.t.Log(strings.TrimRight(string(p), "\n"))
 	return len(p), nil
+}
+
+// TestEveryCandidateMatchesTheBaseline runs every candidate over one tiny
+// fleet and one seed and holds each to candidate 1's digest: a candidate
+// that drops or changes an outcome fails here, whatever it costs. The
+// simulated clock keeps it short; the hold derived from the capped sustains
+// makes the outcomes the stream sets independent of when each candidate
+// evaluates.
+func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
+	// Serial: one container running five candidates in turn.
+	if testing.Short() {
+		t.Skip("starts a Postgres container")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Clock = ClockSim
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 60, 60
+	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Workers, cfg.EvalBatch = 4, 7
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Candidates) != len(storage.EvaluatorNames()) {
+		t.Fatalf("%d candidates ran, want every one (%v)", len(rep.Candidates), storage.EvaluatorNames())
+	}
+	first := rep.Candidates[0]
+	for _, c := range rep.Candidates {
+		for _, o := range c.Outcome {
+			if o.Unresolved != 0 {
+				t.Errorf("%s: %d %s outcomes never came", c.Name, o.Unresolved, o.Kind)
+			}
+		}
+		if c.Name == "set-batch-skip" {
+			var skips int64
+			for _, k := range c.Costs {
+				skips += k.Skips
+			}
+			if skips == 0 {
+				t.Errorf("set-batch-skip skipped nothing over a stream of unchanged readings")
+			}
+		}
+		if c.MatchesFirst != nil && !*c.MatchesFirst {
+			t.Errorf("%s: digest %s %v, candidate 1's %s %v", c.Name, c.Digest.SHA256, c.Digest.Rows, first.Digest.SHA256, first.Digest.Rows)
+		}
+	}
 }

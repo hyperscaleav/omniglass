@@ -56,6 +56,7 @@ var dynamicTableWriters = map[string]string{
 	"markTierWindowsDue":      "the window_due_at column of a calc tier's state table (component_calc_rule_state, system_calc_rule_state, #3256), never a sample table",
 	"deferCalcMark":           "the marked_at column of a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
 	"recordCalcState":         "a calc tier's state table (component_calc_rule_state, system_calc_rule_state, #3256), never a sample table",
+	"recordCalcStates":        "a calc tier's state table (component_calc_rule_state, system_calc_rule_state), the set-based batch's (#3340), never a sample table",
 	"markCalcRuleOwners":      "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
 	"settleCalcOwnersOf":      "a calc tier's pending table (component_calc_rule_pending, system_calc_rule_pending, #3256), never a sample table",
 	"foldFillSQL":             "a calc tier's fold hour table (component_calc_rule_fold_hour, system_calc_rule_fold_hour, #3256), never a sample table",

@@ -37,12 +37,15 @@ func EvalKinds() []EvalKind {
 // EvalCost is one unit of evaluation work as an evaluator reports it: the
 // rules it evaluated at one owner (Evaluations, zero for a claim that found
 // nothing to evaluate), how many of them moved a firing or a calc output
-// (Transitions), and the wall time it took. The statements it issued carry
+// (Transitions), how many it passed over because their inputs read as they
+// did when last evaluated (Skips, the fingerprint skip), and the wall time
+// it took. The statements it issued carry
 // its kind on their context (EvalKindOf), for a query tracer to count.
 type EvalCost struct {
 	Kind        EvalKind
 	Evaluations int
 	Transitions int
+	Skips       int
 	Took        time.Duration
 }
 
@@ -59,8 +62,8 @@ type evalRecordKey struct{}
 
 // evalRecord is one evaluation in progress, carried on its context.
 type evalRecord struct {
-	kind                     EvalKind
-	evaluations, transitions int
+	kind                            EvalKind
+	evaluations, transitions, skips int
 }
 
 // WithEvalAccount puts an account on ctx: every evaluation run under it
@@ -90,7 +93,7 @@ func beginEval(ctx context.Context, kind EvalKind) (context.Context, func()) {
 	rec := &evalRecord{kind: kind}
 	start := time.Now()
 	return context.WithValue(ctx, evalRecordKey{}, rec), func() {
-		a.Evaluated(EvalCost{Kind: kind, Evaluations: rec.evaluations, Transitions: rec.transitions, Took: time.Since(start)})
+		a.Evaluated(EvalCost{Kind: kind, Evaluations: rec.evaluations, Transitions: rec.transitions, Skips: rec.skips, Took: time.Since(start)})
 	}
 }
 
@@ -98,6 +101,13 @@ func beginEval(ctx context.Context, kind EvalKind) (context.Context, func()) {
 func evalCounted(ctx context.Context) {
 	if r, ok := ctx.Value(evalRecordKey{}).(*evalRecord); ok {
 		r.evaluations++
+	}
+}
+
+// evalSkipped counts one evaluation the fingerprint skip passed over.
+func evalSkipped(ctx context.Context) {
+	if r, ok := ctx.Value(evalRecordKey{}).(*evalRecord); ok {
+		r.skips++
 	}
 }
 
@@ -121,12 +131,44 @@ type Evaluator interface {
 	Sweep(ctx context.Context, now time.Time) error
 }
 
-// evaluators are the candidates by name, in the order the bench runs them.
+// EvaluatorOptions are a candidate's knobs: Workers for the parallel one,
+// BatchSize for the set-based ones. Zero takes the default.
+type EvaluatorOptions struct {
+	Workers   int
+	BatchSize int
+}
+
+// The defaults: eight workers, two hundred marks or owners a batch.
+const (
+	defaultWorkers   = 8
+	defaultBatchSize = 200
+)
+
+func (o EvaluatorOptions) withDefaults() EvaluatorOptions {
+	if o.Workers < 1 {
+		o.Workers = defaultWorkers
+	}
+	if o.BatchSize < 1 {
+		o.BatchSize = defaultBatchSize
+	}
+	return o
+}
+
+// evaluators are the candidates by name, in the order the bench runs them
+// (the #3249 numbering).
 var evaluators = []struct {
 	name string
-	make func(*PG) Evaluator
+	make func(*PG, EvaluatorOptions) Evaluator
 }{
-	{"per-mark-serial", func(p *PG) Evaluator { return baselineEvaluator{p} }},
+	{"per-mark-serial", func(p *PG, _ EvaluatorOptions) Evaluator { return baselineEvaluator{p} }},
+	{"per-mark-parallel", func(p *PG, o EvaluatorOptions) Evaluator { return parallelEvaluator{p, o.Workers} }},
+	{"set-batch", func(p *PG, o EvaluatorOptions) Evaluator { return newBatchEvaluator(p, "set-batch", o, false, false) }},
+	{"set-batch-skip", func(p *PG, o EvaluatorOptions) Evaluator {
+		return newBatchEvaluator(p, "set-batch-skip", o, true, false)
+	}},
+	{"set-batch-async", func(p *PG, o EvaluatorOptions) Evaluator {
+		return newBatchEvaluator(p, "set-batch-async", o, false, true)
+	}},
 }
 
 // EvaluatorNames are the candidates' names, in the bench's order.
@@ -138,11 +180,17 @@ func EvaluatorNames() []string {
 	return out
 }
 
-// Evaluator is the candidate named name on this gateway.
+// Evaluator is the candidate named name on this gateway, at its defaults.
 func (p *PG) Evaluator(name string) (Evaluator, error) {
+	return p.EvaluatorWith(name, EvaluatorOptions{})
+}
+
+// EvaluatorWith is the candidate named name on this gateway, with o.
+func (p *PG) EvaluatorWith(name string, o EvaluatorOptions) (Evaluator, error) {
+	o = o.withDefaults()
 	for _, e := range evaluators {
 		if e.name == name {
-			return e.make(p), nil
+			return e.make(p, o), nil
 		}
 	}
 	return nil, fmt.Errorf("storage: no evaluator %q (have %v)", name, EvaluatorNames())

@@ -58,8 +58,11 @@ type Config struct {
 	// CalcEvery and SweepEvery are the evaluators' tick cadences in
 	// seconds, the server's by default.
 	CalcEvery, SweepEvery int
-	BatchRows             int
-	Stream                StreamConfig
+	// Workers is the parallel candidate's workers; EvalBatch the set-based
+	// candidates' marks or owners a batch. Zero takes storage's default.
+	Workers, EvalBatch int
+	BatchRows          int
+	Stream             StreamConfig
 	// Candidates are storage.EvaluatorNames to run; empty runs them all.
 	Candidates []string
 	// PrimaryDSN names the server to run on (the VM run); empty starts a
@@ -80,7 +83,7 @@ type Config struct {
 // production cadence.
 func DefaultConfig() Config {
 	return Config{Systems: 3000, Clock: ClockWall, SimSeconds: 600, BatchRows: 500, DrainLimit: 300,
-		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery,
+		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery, Workers: 8, EvalBatch: 200,
 		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600}}
 }
 
@@ -128,7 +131,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Host:        Host{Host: statebench.ReadHost()},
 		Measurement: cfg.Clock == ClockWall,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
-			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: 1, Connection: conn, Candidates: names,
+			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: 1, Workers: cfg.Workers, EvalBatch: cfg.EvalBatch, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),

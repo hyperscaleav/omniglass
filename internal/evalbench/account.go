@@ -52,6 +52,7 @@ type queryStart struct{}
 type bucket struct {
 	statements, dbNanos             atomic.Int64
 	calls, evaluations, transitions atomic.Int64
+	skips                           atomic.Int64
 	evalNanos                       atomic.Int64
 }
 
@@ -105,6 +106,7 @@ func (a phaseAccount) Evaluated(c storage.EvalCost) {
 	b.calls.Add(1)
 	b.evaluations.Add(int64(c.Evaluations))
 	b.transitions.Add(int64(c.Transitions))
+	b.skips.Add(int64(c.Skips))
 	b.evalNanos.Add(int64(c.Took))
 }
 

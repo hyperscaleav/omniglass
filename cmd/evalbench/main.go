@@ -43,6 +43,8 @@ func run() error {
 		cadence    = flag.Duration("cadence", time.Duration(d.Stream.Cadence)*time.Second, "how often each series is sampled")
 		every      = flag.Duration("change-every", time.Duration(d.Stream.ChangeEvery)*time.Second, "a unit's mean time between scripted changes")
 		drain      = flag.Duration("drain", time.Duration(d.DrainLimit)*time.Second, "most simulated time to wait, after the stream, for awaited outcomes")
+		workers    = flag.Int("workers", d.Workers, "the per-mark-parallel candidate's workers")
+		evalBatch  = flag.Int("eval-batch", d.EvalBatch, "the set-based candidates' marks or owners a batch")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
 		standby    = flag.String("standby-dsn", "", "the primary's standby, to read its round trip")
@@ -51,6 +53,7 @@ func run() error {
 	flag.Parse()
 	cfg := d
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
+	cfg.Workers, cfg.EvalBatch = *workers, *evalBatch
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds())}
 	cfg.PrimaryDSN, cfg.StandbyDSN, cfg.DrainLimit, cfg.Now, cfg.Log = *primary, *standby, int(drain.Seconds()), time.Now(), os.Stderr
 	if *candidates != "" {

@@ -62,7 +62,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	defer gw.Close()
-	ev, err := gw.Evaluator(name)
+	ev, err := gw.EvaluatorWith(name, storage.EvaluatorOptions{Workers: cfg.Workers, BatchSize: cfg.EvalBatch})
 	if err != nil {
 		return Candidate{}, 0, err
 	}
@@ -405,7 +405,7 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	c.OverBudget, c.SweepOverBudget, c.CalcDepthMax = l.calcOver, l.sweepOver, l.calcDepthMax
 	c.SamplesPerS = rate(c.Samples, wall)
 	for p := range nPhases {
-		if b := l.behind[p]; b > 0 {
+		if b := l.behind[p]; round2(b.Seconds()) > 0 {
 			if c.BehindPhases == nil {
 				c.BehindPhases = map[string]float64{}
 			}
@@ -490,7 +490,7 @@ func costs(b *[nPhases][nKinds]bucket, wal int64) []KindCost {
 				continue
 			}
 			kc := KindCost{Phase: p.String(), Kind: storage.EvalKinds()[k-1], Role: RoleEvaluation, Calls: bk.calls.Load(),
-				Evaluations: bk.evaluations.Load(), Transitions: bk.transitions.Load(), Statements: bk.statements.Load(),
+				Evaluations: bk.evaluations.Load(), Transitions: bk.transitions.Load(), Skips: bk.skips.Load(), Statements: bk.statements.Load(),
 				DBMs: millis(time.Duration(bk.dbNanos.Load())), WallMs: millis(time.Duration(bk.evalNanos.Load()))}
 			kc.WALBytes = walOf(float64(kc.Statements))
 			kc.perEvaluation()

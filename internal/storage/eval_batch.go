@@ -1,0 +1,1112 @@
+package storage
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/rules"
+)
+
+// Candidates 3 to 5 (#3340, #3249): set-based batches per tick.
+//
+//   - Component event rules move off the ingest transaction to the calc
+//     tick: a landing judges nothing (judgedOffIngest) and leaves an
+//     in-memory mark per series a rule reads; the tick reads every marked
+//     series' newest sample in one statement per lane, and judges them, by
+//     the same per-sample decision and step as ingest (ruleEvaluator.judge),
+//     in one transaction per batch.
+//   - Calc rules (both tiers): the tick claims a batch of marks (SKIP
+//     LOCKED), and per rule reads every marked owner's members and inputs,
+//     and its output's current value, in one statement each (calcPrefetch),
+//     reduces each owner in Go by the pure rules package (reduceWith over
+//     the prefetched rows), and writes the batch's state rows in one
+//     statement per table, its outputs in one call per rule, and spends its
+//     marks in one statement, one commit a batch. A rule the set path does
+//     not cover (a fold, a windowed input, a property output) computes each
+//     owner by today's path inside the same batch.
+//   - The sweep acts on a batch of due streaks, and evaluates a batch of
+//     due systems, in one transaction each batch (sweepStreakIn,
+//     evaluateSystemRulesIn).
+//
+// A batch that fails is rolled back whole and its work done again by
+// today's per-mark path, so one bad mark costs a batch its batching, never
+// its outcome. Candidate 4 adds the fingerprint skip: an owner (a calc
+// rule's, or a system whose rules hold no streak) whose inputs hash as they
+// did when it was last evaluated is not evaluated again, and is counted.
+// Candidate 5 runs the evaluation transactions with synchronous_commit off
+// (ingest keeps the server's setting).
+//
+// Limits a pipeline would lift: the series marks are in memory, so a crash
+// between a landing's commit and the next tick loses those judgments (#3309's
+// watermark is the durable form); a landing's grouped rows (an outpost's
+// tick) are marked like its top-level rows; owner ids are as landed.
+
+type judgedOffIngestKey struct{}
+
+// judgedOffIngest is whether ctx's landing leaves its samples unjudged for
+// the tick.
+func judgedOffIngest(ctx context.Context) bool {
+	v, _ := ctx.Value(judgedOffIngestKey{}).(bool)
+	return v
+}
+
+// seriesMark is one series a component event rule reads, marked by a
+// landing for the tick to judge.
+type seriesMark struct {
+	lane                             rules.Lane
+	component, key, instance, source string
+}
+
+type batchEvaluator struct {
+	p     *PG
+	name  string
+	opts  EvaluatorOptions
+	skip  bool
+	async bool
+
+	mu     sync.Mutex
+	marks  map[seriesMark]bool
+	judged map[seriesMark]time.Time // each series' newest sample judged
+	keys   map[string]bool          // the sample keys an enabled rule reads
+	prints map[string]string        // owner fingerprints, by kind|rule|owner
+}
+
+func newBatchEvaluator(p *PG, name string, o EvaluatorOptions, skip, async bool) *batchEvaluator {
+	return &batchEvaluator{p: p, name: name, opts: o, skip: skip, async: async,
+		marks: map[seriesMark]bool{}, judged: map[seriesMark]time.Time{}, prints: map[string]string{}}
+}
+
+func (e *batchEvaluator) Name() string { return e.name }
+
+// Land lands the batch with no rule judging it, and marks each series an
+// enabled component event rule reads for the tick.
+func (e *batchEvaluator) Land(ctx context.Context, b IngestBatch) (LandResult, error) {
+	keys, err := e.ruleKeys(ctx, false)
+	if err != nil {
+		return LandResult{}, err
+	}
+	res, err := e.p.LandBatch(context.WithValue(ctx, judgedOffIngestKey{}, true), b)
+	if err != nil {
+		return res, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	mark := func(lane rules.Lane, kind, owner, ns string, bare bool, key, instance, source string) {
+		if kind == "component" && (ns == "" || bare) && keys[key] {
+			e.marks[seriesMark{lane, owner, key, instance, source}] = true
+		}
+	}
+	for _, m := range b.Metrics {
+		mark(rules.LaneMetric, m.OwnerKind, m.OwnerID, m.Namespace, m.BareInEffect, m.Key, m.Instance, m.Source)
+	}
+	for _, pr := range b.Properties {
+		mark(rules.LaneProperty, pr.OwnerKind, pr.OwnerID, pr.Namespace, pr.BareInEffect, pr.Key, pr.Instance, pr.Source)
+	}
+	return res, nil
+}
+
+// ruleKeys are the sample keys an enabled component event rule reads, read
+// again when fresh is set (every tick) or never read.
+func (e *batchEvaluator) ruleKeys(ctx context.Context, fresh bool) (map[string]bool, error) {
+	e.mu.Lock()
+	have := e.keys
+	e.mu.Unlock()
+	if have != nil && !fresh {
+		return have, nil
+	}
+	rows, err := e.p.pool.Query(ctx, `select distinct sample_key from component_event_rule where enabled`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: event rule keys: %w", err)
+	}
+	keys, err := scanNames(rows, "event rule keys")
+	if err != nil {
+		return nil, err
+	}
+	set := map[string]bool{}
+	for _, k := range keys {
+		set[k] = true
+	}
+	e.mu.Lock()
+	e.keys = set
+	e.mu.Unlock()
+	return set, nil
+}
+
+// CalcTick judges the marked series, then drains the calc marks in batches.
+func (e *batchEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
+	if _, err := e.ruleKeys(ctx, true); err != nil {
+		return CalcDrain{}, err
+	}
+	if err := e.judgeMarked(ctx); err != nil {
+		return CalcDrain{}, err
+	}
+	return e.p.drainCalcWith(ctx, baselineCalcBatch, e.serveBatches)
+}
+
+// Sweep acts on the due streaks and evaluates the due systems in batches.
+func (e *batchEvaluator) Sweep(ctx context.Context, now time.Time) error {
+	return e.p.sweepEventRulesWith(ctx, now, e.sweepStreaks, e.evaluateSystems)
+}
+
+// begin opens a batch's transaction, with synchronous_commit off on the
+// async candidate.
+func (e *batchEvaluator) begin(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, error) {
+	tx, err := e.p.pool.BeginTx(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	if e.async {
+		if _, err := tx.Exec(ctx, `set local synchronous_commit = off`); err != nil {
+			_ = tx.Rollback(ctx)
+			return nil, err
+		}
+	}
+	return tx, nil
+}
+
+// chunks splits items into batches of n.
+func chunks[T any](items []T, n int) [][]T {
+	var out [][]T
+	for len(items) > 0 {
+		k := min(n, len(items))
+		out = append(out, items[:k])
+		items = items[k:]
+	}
+	return out
+}
+
+// ---- component event rules, at the tick ----
+
+// newestSample is a marked series' newest stored sample.
+type newestSample struct {
+	ts    time.Time
+	value any
+}
+
+// judgeMarked judges every marked series whose newest sample is newer than
+// the one it last judged, a batch a transaction.
+func (e *batchEvaluator) judgeMarked(ctx context.Context) error {
+	e.mu.Lock()
+	marks := make([]seriesMark, 0, len(e.marks))
+	for m := range e.marks {
+		marks = append(marks, m)
+	}
+	e.marks = map[seriesMark]bool{}
+	e.mu.Unlock()
+	sort.Slice(marks, func(i, j int) bool {
+		a, b := marks[i], marks[j]
+		return a.component+a.key+a.instance+a.source+string(a.lane) < b.component+b.key+b.instance+b.source+string(b.lane)
+	})
+	for _, batch := range chunks(marks, e.opts.BatchSize) {
+		if err := e.judgeBatch(ctx, batch); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			slog.Warn("a batch of event rule judgments failed; judged one series a transaction", "facility", "rules", "error", err.Error())
+			for _, m := range batch {
+				if err := e.judgeOne(ctx, m); err != nil {
+					slog.Warn("event rule evaluation failed; the series is judged at its next sample", "facility", "rules",
+						"component", m.component, "key", m.key, "error", err.Error())
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// newestOf reads the newest stored sample of every series in marks: one
+// statement per lane.
+func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []seriesMark) (map[seriesMark]newestSample, error) {
+	out := map[seriesMark]newestSample{}
+	for _, lane := range []rules.Lane{rules.LaneMetric, rules.LaneProperty} {
+		var comps, keys, insts, srcs []string
+		for _, m := range marks {
+			if m.lane == lane {
+				comps, keys, insts, srcs = append(comps, m.component), append(keys, m.key), append(insts, m.instance), append(srcs, m.source)
+			}
+		}
+		if len(comps) == 0 {
+			continue
+		}
+		var sql string
+		if lane == rules.LaneMetric {
+			days, err := e.p.metricLane(ctx, tx)
+			if err != nil {
+				return nil, err
+			}
+			sql = `select distinct on (s.owner_id, t.name, s.instance, s.source) s.owner_id::text, t.name, s.instance, s.source, n.ts, n.value::text
+				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
+				join metric_type_in_effect() t on t.name = k.key
+				join metric_series s on s.owner_id = k.c and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = k.inst and s.source = k.src
+				cross join lateral (` + metricNewestSQL("s.id", days) + `) n
+				order by s.owner_id, t.name, s.instance, s.source, n.ts desc`
+		} else {
+			sql = `select distinct on (s.component_id, t.name, s.instance, s.source) s.component_id::text, t.name, s.instance, s.source, s.ts, s.value #>> '{}'
+				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
+				join property_type_in_effect() t on t.name = k.key
+				join property s on s.component_id = k.c and s.property_type_id = t.id and s.instance = k.inst and s.source = k.src
+				order by s.component_id, t.name, s.instance, s.source, s.ts desc, s.id desc`
+		}
+		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
+		if err != nil {
+			return nil, fmt.Errorf("storage: newest marked samples: %w", err)
+		}
+		for rows.Next() {
+			var m seriesMark
+			var n newestSample
+			var raw string
+			if err := rows.Scan(&m.component, &m.key, &m.instance, &m.source, &n.ts, &raw); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			m.lane = lane
+			n.value = raw
+			if lane == rules.LaneMetric {
+				var f float64
+				if _, err := fmt.Sscan(raw, &f); err != nil {
+					rows.Close()
+					return nil, fmt.Errorf("storage: newest marked sample %s: %w", m.key, err)
+				}
+				n.value = f
+			}
+			out[m] = n
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// due is the marks whose newest sample is newer than the last one judged.
+func (e *batchEvaluator) due(marks []seriesMark, newest map[seriesMark]newestSample) []seriesMark {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []seriesMark
+	for _, m := range marks {
+		n, ok := newest[m]
+		if ok && n.ts.After(e.judged[m]) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func (e *batchEvaluator) noteJudged(m seriesMark, ts time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if ts.After(e.judged[m]) {
+		e.judged[m] = ts
+	}
+}
+
+func markKeys(marks []seriesMark) []string {
+	var keys []string
+	for _, m := range marks {
+		keys = append(keys, m.key)
+	}
+	slices.Sort(keys)
+	return slices.Compact(keys)
+}
+
+// judgeBatch judges a batch of marked series in one transaction.
+func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark) error {
+	ctx, done := beginEval(ctx, EvalComponentEvent)
+	defer done()
+	tx, err := e.begin(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	newest, err := e.newestOf(ctx, tx, marks)
+	if err != nil {
+		return err
+	}
+	todo := e.due(marks, newest)
+	if len(todo) == 0 {
+		return tx.Commit(ctx)
+	}
+	ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
+	if err != nil || ev == nil {
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
+		return err
+	}
+	for _, m := range todo {
+		n := newest[m]
+		judged, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
+		if err != nil {
+			return err
+		}
+		for _, id := range judged {
+			ev.judged[id] = true
+		}
+	}
+	if err := ev.stampJudged(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	for _, m := range todo {
+		e.noteJudged(m, newest[m].ts)
+	}
+	return nil
+}
+
+// judgeOne judges one marked series in a transaction of its own, the
+// sample's failure its own (ruleEvaluator.observe): the fallback of a
+// failed batch.
+func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark) error {
+	tx, err := e.begin(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	newest, err := e.newestOf(ctx, tx, []seriesMark{m})
+	if err != nil {
+		return err
+	}
+	if len(e.due([]seriesMark{m}, newest)) == 0 {
+		return nil
+	}
+	ev, err := e.p.newRuleEvaluator(ctx, tx, []string{m.key})
+	if err != nil || ev == nil {
+		return err
+	}
+	n := newest[m]
+	if err := ev.observe(ctx, tx, m.lane, "component", m.component, m.key, m.instance, m.source, n.ts, n.value); err != nil {
+		return err
+	}
+	if err := ev.stampJudged(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	e.noteJudged(m, n.ts)
+	return nil
+}
+
+// ---- the sweep ----
+
+// sweepStreaks acts on the due streaks a batch a transaction.
+func (e *batchEvaluator) sweepStreaks(ctx context.Context, dues []dueStreak) {
+	for _, batch := range chunks(dues, e.opts.BatchSize) {
+		if err := e.sweepStreakBatch(ctx, batch); err != nil {
+			e.p.sweepStreaksSerially(ctx, batch)
+		}
+	}
+}
+
+func (e *batchEvaluator) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
+	ctx, done := beginEval(ctx, EvalComponentEvent)
+	defer done()
+	tx, err := e.begin(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, d := range dues {
+		evalCounted(ctx)
+		if err := e.p.sweepStreakIn(ctx, tx, d); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// evaluateSystems evaluates the due systems a batch a transaction, in id
+// order, so two batches take the systems' locks in one order.
+func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now time.Time) {
+	ids = slices.Clone(ids)
+	slices.Sort(ids)
+	for _, batch := range chunks(ids, e.opts.BatchSize) {
+		if err := e.evaluateSystemBatch(ctx, batch, now); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			e.p.evaluateSystemsSerially(ctx, batch, now)
+		}
+	}
+}
+
+func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, now time.Time) error {
+	ctx, done := beginEval(ctx, EvalSystemEvent)
+	defer done()
+	tx, err := e.begin(ctx, pgx.TxOptions{})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var prints map[string]string
+	if e.skip {
+		if prints, err = systemPrints(ctx, tx, ids); err != nil {
+			return err
+		}
+	}
+	evaluated := map[string]string{}
+	for _, id := range ids {
+		fp, printed := prints[id]
+		if printed && e.unchanged("system", "", id, fp) {
+			evalSkipped(ctx)
+			continue
+		}
+		if _, err := e.p.evaluateSystemRulesIn(ctx, tx, id, now); err != nil {
+			return err
+		}
+		// Evaluated with no fingerprint (a streak, a firing, a mark): what it
+		// was last evaluated at is no longer known, so none is kept.
+		evaluated[id] = fp
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if e.skip {
+		e.remember("system", "", evaluated)
+	}
+	return nil
+}
+
+// systemPrints fingerprints each system the skip may pass over: what its
+// rules read (each slot member's newest value of every key a system event
+// rule reads, by member, key and instance), its standard, and the rules'
+// versions. A system holding a streak, a firing or a durable mark is not
+// fingerprinted: its evaluation turns on time or on a write the skip
+// cannot see.
+func systemPrints(ctx context.Context, tx pgx.Tx, ids []string) (map[string]string, error) {
+	rows, err := tx.Query(ctx, `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
+			(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
+			(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
+				where b.system_id = s.id or b.standard_id = s.standard_id) || '|' ||
+			coalesce((select string_agg(a.slot_id::text || '=' || x.component_id::text || '/' || x.key || '/' || x.instance || '=' || coalesce(x.v, ''), ','
+					order by a.slot_id, x.component_id, x.key, x.instance)
+				from system_slot_assignment a cross join lateral (
+					select distinct on (t.name, p.instance) p.component_id, t.name as key, p.instance, p.value #>> '{}' as v
+					from property p join property_type_in_effect() t on t.id = p.property_type_id
+					where p.component_id = a.component_id and t.name in (select key from system_event_rule_read)
+					order by t.name, p.instance, p.ts desc, p.id desc) x
+				where a.system_id = s.id), '')
+		from system s
+		where s.id = any($1::uuid[])
+		  and not exists (select 1 from system_event_rule_state st where st.system_id = s.id)
+		  and not exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
+		  and not exists (select 1 from system_event_rule_due d where d.system_id = s.id)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("storage: system fingerprints: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		out[id] = ownerPrint(raw)
+	}
+	return out, rows.Err()
+}
+
+func ownerPrint(raw string) string {
+	h := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(h[:])
+}
+
+// unchanged is whether an owner's fingerprint is the one it was last
+// evaluated at.
+func (e *batchEvaluator) unchanged(kind, rule, owner, fp string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.prints[kind+"|"+rule+"|"+owner] == fp
+}
+
+// remember records the fingerprints owners were evaluated at, once their
+// batch committed; an empty one forgets the owner's (it was evaluated at
+// inputs no fingerprint named).
+func (e *batchEvaluator) remember(kind, rule string, prints map[string]string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for owner, fp := range prints {
+		if fp == "" {
+			delete(e.prints, kind+"|"+rule+"|"+owner)
+			continue
+		}
+		e.prints[kind+"|"+rule+"|"+owner] = fp
+	}
+}
+
+// ---- calc rules ----
+
+// serveBatches serves up to limit due marks of owned, a batch a
+// transaction, the component tier's then the system tier's, until neither
+// has one due.
+func (e *batchEvaluator) serveBatches(ctx context.Context, owned heldKeys, limit int) (served, deferred int, err error) {
+	held := map[calcTier][]string{}
+	for served+deferred < limit {
+		moved := false
+		for _, t := range []calcTier{componentCalc, systemCalc} {
+			n := min(e.opts.BatchSize, limit-served-deferred)
+			if n <= 0 {
+				break
+			}
+			s, d, h, err := e.serveTierBatch(ctx, t, owned, held[t], n)
+			if err != nil {
+				return served, deferred, err
+			}
+			held[t] = append(held[t], h...)
+			served, deferred = served+s, deferred+d
+			moved = moved || s+d > 0 || len(h) > 0
+		}
+		if !moved {
+			break
+		}
+	}
+	return served, deferred, nil
+}
+
+type calcClaim struct{ rule, owner string }
+
+// serveTierBatch claims up to n due marks of one tier and serves them in one
+// transaction, rule by rule. It returns what it served and deferred, and the
+// rules a rule write holds (their marks are passed over for the pass).
+func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, owned heldKeys, held []string, n int) (served, deferred int, heldNow []string, err error) {
+	kind := EvalComponentCalc
+	if t.kind == systemCalc.kind {
+		kind = EvalSystemCalc
+	}
+	ctx, done := beginEval(ctx, kind)
+	defer done()
+	tx, err := e.begin(ctx, trendTxOptions)
+	if err != nil {
+		return 0, 0, nil, fmt.Errorf("storage: begin calc batch: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if held == nil {
+		held = []string{} // an empty array: a nil one is NULL, which passes over every mark
+	}
+	mine, args := owned.where(calcOwnerKeySQL(t, t.pending), 3)
+	rows, err := tx.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.pending+`
+		where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mine+`
+		order by marked_at, rule_id for update skip locked limit $2`, append([]any{held, n}, args...)...)
+	if err != nil {
+		return 0, 0, nil, fmt.Errorf("storage: claim calc marks: %w", err)
+	}
+	var claims []calcClaim
+	for rows.Next() {
+		var c calcClaim
+		if err := rows.Scan(&c.rule, &c.owner); err != nil {
+			rows.Close()
+			return 0, 0, nil, err
+		}
+		claims = append(claims, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, 0, nil, err
+	}
+	if len(claims) == 0 {
+		return 0, 0, nil, nil
+	}
+	var order []string
+	byRule := map[string][]string{}
+	for _, c := range claims {
+		if byRule[c.rule] == nil {
+			order = append(order, c.rule)
+		}
+		byRule[c.rule] = append(byRule[c.rule], c.owner)
+	}
+	var spentRules, spentOwners []string
+	failed := map[calcClaim]error{}
+	var prints []func()
+	for _, ruleID := range order {
+		r, err := readCalcRuleSQL(ctx, tx, calcRuleSelect(t)+` where c.id::text = $1 for share of c skip locked`, ruleID)
+		if errors.Is(err, ErrCalcRuleNotFound) {
+			heldNow = append(heldNow, ruleID)
+			continue
+		}
+		if err != nil {
+			return e.fallback(ctx, owned, len(claims), err)
+		}
+		done, fails, remember, err := e.computeRule(ctx, tx, t, r, byRule[ruleID])
+		if err != nil {
+			return e.fallback(ctx, owned, len(claims), err)
+		}
+		for _, o := range done {
+			spentRules, spentOwners = append(spentRules, ruleID), append(spentOwners, o)
+		}
+		for o, ferr := range fails {
+			failed[calcClaim{ruleID, o}] = ferr
+		}
+		if remember != nil {
+			prints = append(prints, remember)
+		}
+	}
+	if len(spentRules) > 0 {
+		if _, err := tx.Exec(ctx, `delete from `+t.pending+` p using unnest($1::uuid[], $2::uuid[]) as k(r, o)
+			where p.rule_id = k.r and p.`+t.ownerCol+` = k.o`, spentRules, spentOwners); err != nil {
+			return e.fallback(ctx, owned, len(claims), fmt.Errorf("storage: spend calc marks: %w", err))
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return e.fallback(ctx, owned, len(claims), err)
+	}
+	for _, remember := range prints {
+		remember()
+	}
+	// A mark whose computation failed is pushed back, as today's are.
+	for c, ferr := range failed {
+		r, err := e.p.GetCalcRule(ctx, t.kind, c.rule)
+		if err != nil {
+			return len(spentRules), len(failed), heldNow, err
+		}
+		if err := e.p.deferCalcMark(ctx, *r, calcOwner{kind: t.kind, id: c.owner}, ferr); err != nil {
+			return len(spentRules), len(failed), heldNow, err
+		}
+	}
+	return len(spentRules), len(failed), heldNow, nil
+}
+
+// fallback serves a failed batch's claims by today's per-mark path.
+func (e *batchEvaluator) fallback(ctx context.Context, owned heldKeys, n int, cause error) (int, int, []string, error) {
+	if ctx.Err() != nil {
+		return 0, 0, nil, cause
+	}
+	slog.Warn("a calc batch failed; served one mark a transaction", "facility", "rules", "error", cause.Error())
+	s, d, err := e.p.serveMarksSerially(ctx, owned, n)
+	return s, d, nil, err
+}
+
+// setReduce is a reduce the set path's prefetch covers: no fold, no
+// windowed input, a metric output.
+func setReduce(r CalcRule, typed []rules.TypedInput) bool {
+	if r.OutputLane != rules.LaneMetric {
+		return false
+	}
+	for _, in := range typed {
+		if in.Folded() || in.Window > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// calcState is one owner's outcome, for the batch's state statement.
+type calcState struct {
+	owner string
+	e     CalcRule
+	out   calcOutcome
+}
+
+// computeRule computes one rule on the owners of its claimed marks, in the
+// batch's transaction. It returns the owners done (their marks to spend),
+// those whose computation failed (their marks to push back), and, on the
+// skip candidate, what records the fingerprints once the batch commits.
+func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, owners []string) (done []string, failed map[string]error, remember func(), err error) {
+	failed = map[string]error{}
+	if !r.Enabled || r.OwnerKind != t.kind {
+		for range owners {
+			evalCounted(ctx)
+		}
+		return owners, failed, nil, nil
+	}
+	plan, fault, err := e.p.calcPlan(ctx, tx, r)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	plan.keep = true
+	effective := map[string]CalcRule{}
+	var live []string
+	for _, o := range owners {
+		evalCounted(ctx)
+		levels, err := calcLevelsOn(ctx, tx, r, o)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		er, on := effectiveCalc(r, levels)
+		if !on {
+			if err := dropCalcWorkOn(ctx, tx, r.OwnerKind, o, r.ID); err != nil {
+				return nil, nil, nil, err
+			}
+			done = append(done, o)
+			continue
+		}
+		effective[o] = er
+		live = append(live, o)
+	}
+	if fault != "" || !setReduce(r, plan.typed) {
+		// Not the set path's: today's computation, owner by owner, in the
+		// batch's transaction.
+		forget := map[string]string{}
+		for _, o := range live {
+			if err := e.p.computeCalc(ctx, tx, effective[o], calcOwner{kind: t.kind, id: o}); err != nil {
+				return nil, nil, nil, err
+			}
+			done = append(done, o)
+			forget[o] = ""
+		}
+		if e.skip {
+			remember = func() { e.remember("calc", r.ID, forget) }
+		}
+		return done, failed, remember, nil
+	}
+	pf, err := e.p.prefetchCalc(ctx, tx, t, live, plan, r)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	pctx := context.WithValue(ctx, calcPrefetchKey{}, pf)
+	var states []calcState
+	prints := map[string]string{}
+	for _, o := range live {
+		er := effective[o]
+		p := plan
+		if er.Reduce.Expr != r.Reduce.Expr {
+			var f string
+			if p, f, err = e.p.calcPlan(ctx, tx, er); err != nil {
+				return nil, nil, nil, err
+			}
+			p.keep = true
+			if f != "" {
+				states = append(states, calcState{owner: o, e: er, out: calcOutcome{err: f}})
+				done = append(done, o)
+				continue
+			}
+		}
+		if e.skip {
+			prints[o] = "" // computed with no fingerprint unless one is taken below
+		}
+		if e.skip && !p.prog.ReadsVariables() {
+			fp := pf.print(t, o, er)
+			if e.unchanged("calc", r.ID, o, fp) {
+				evalSkipped(ctx)
+				done = append(done, o)
+				delete(prints, o)
+				continue
+			}
+			prints[o] = fp
+		}
+		out, err := e.p.reduceWith(pctx, tx, er, calcOwner{kind: t.kind, id: o}, p)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if out.value != nil && out.err == "" && len(out.missing) == 0 {
+			if _, ok := out.value.(float64); !ok {
+				failed[o] = fmt.Errorf("storage: calc rule %s produced %T for metric output %s", er.Name, out.value, er.OutputKey)
+				prints[o] = ""
+				continue
+			}
+		}
+		states = append(states, calcState{owner: o, e: er, out: out})
+		done = append(done, o)
+	}
+	reached, err := recordCalcStates(ctx, tx, t, r, states)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := e.p.writeCalcOutputs(pctx, tx, t, states, reached, plan.days); err != nil {
+		return nil, nil, nil, err
+	}
+	if len(prints) > 0 {
+		remember = func() { e.remember("calc", r.ID, prints) }
+	}
+	return done, failed, remember, nil
+}
+
+// recordCalcStates is recordCalcState for a rule's batch of owners, in one
+// statement: each owner's state upserted where a binding of the rule still
+// reaches it, and the owners it wrote.
+func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, states []calcState) (map[string]bool, error) {
+	if len(states) == 0 {
+		return nil, nil
+	}
+	jsonList := func(v any, n int) string {
+		if n == 0 {
+			return "[]"
+		}
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	n := len(states)
+	owners, versions, errs := make([]string, n), make([]int, n), make([]string, n)
+	values := make([]*string, n)
+	missing, stale, skipped := make([]string, n), make([]string, n), make([]string, n)
+	noMembers := make([]bool, n)
+	windowDue, start, end, from, through := make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n)
+	for i, s := range states {
+		out := s.out
+		owners[i], versions[i], errs[i], noMembers[i], windowDue[i] = s.owner, s.e.Version, out.err, out.noMembers, out.windowDue
+		if out.value != nil {
+			b, _ := json.Marshal(out.value)
+			v := string(b)
+			values[i] = &v
+		}
+		missing[i], stale[i], skipped[i] = jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)), jsonList(out.skipped, len(out.skipped))
+		if sp := out.span; sp != nil {
+			start[i], end[i] = &sp.Window.Start, &sp.Window.End
+			if !sp.CoveredFrom.IsZero() {
+				from[i], through[i] = &sp.CoveredFrom, &sp.CoveredThrough
+			}
+		}
+	}
+	rows, err := tx.Query(ctx, `insert into `+t.state+` (rule_id, `+t.ownerCol+`, computed_at, rule_version, value, missing, stale, skipped, error,
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through)
+		select $1::uuid, k.o, now(), k.ver, k.v::jsonb, k.m::jsonb, k.st::jsonb, k.sk::jsonb, k.e, case when k.nm then now() end, k.wd,
+			k.ws, k.we, k.cf, k.ct
+		from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[],
+			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[])
+			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct)
+		join `+string(t.ownerTable)+` o on o.id = k.o
+		where `+t.boundSQL("$1::uuid", "o")+`
+		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
+			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
+			no_members_since = case when excluded.no_members_since is not null then coalesce(`+t.state+`.no_members_since, excluded.no_members_since) end,
+			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
+			covered_from = excluded.covered_from, covered_through = excluded.covered_through
+		returning `+t.ownerCol+`::text`,
+		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through)
+	if err != nil {
+		return nil, fmt.Errorf("storage: record calc states: %w", err)
+	}
+	ids, err := scanNames(rows, "calc states")
+	if err != nil {
+		return nil, err
+	}
+	reached := map[string]bool{}
+	for _, id := range ids {
+		reached[id] = true
+	}
+	return reached, nil
+}
+
+// writeCalcOutputs is writeCalcOutput for a rule's batch: each reached
+// owner's value written unless it equals the current output (and that is
+// fresh), in one metric write per rule version.
+func (p *PG) writeCalcOutputs(ctx context.Context, tx pgx.Tx, t calcTier, states []calcState, reached map[string]bool, days string) error {
+	type lineage struct {
+		id, name string
+		version  int
+	}
+	writes := map[lineage][]MetricSampleWrite{}
+	var order []lineage
+	for _, s := range states {
+		out := s.out
+		if !reached[s.owner] || out.value == nil || out.err != "" || len(out.missing) > 0 {
+			continue
+		}
+		owner := calcOwner{kind: t.kind, id: s.owner}
+		current, err := currentOutput(ctx, tx, s.e, owner, days)
+		if err != nil {
+			return err
+		}
+		if current != nil && current == out.value {
+			fresh, err := metricOutputFresh(ctx, tx, s.e, owner, days)
+			if err != nil {
+				return err
+			}
+			if fresh {
+				continue
+			}
+		} else {
+			evalTransitioned(ctx)
+		}
+		l := lineage{s.e.ID, s.e.Name, s.e.Version}
+		if writes[l] == nil {
+			order = append(order, l)
+		}
+		writes[l] = append(writes[l], MetricSampleWrite{OwnerKind: owner.kind, OwnerID: owner.id, Key: s.e.OutputKey,
+			Value: out.value.(float64), Source: calcSource, TS: time.Now().UTC()})
+	}
+	for _, l := range order {
+		w := calcWriter(&sampleLineage{ruleID: l.id, ruleName: l.name, version: l.version})
+		if err := p.writeMetricSamples(ctx, tx, w, writes[l]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ---- the calc prefetch ----
+
+type calcPrefetchKey struct{}
+
+// calcInputRow is one instance's newest sample of a calc input, as
+// readCalcInput reads it.
+type calcInputRow struct {
+	instance, raw string
+	ts            time.Time
+}
+
+// calcInputKey names one readCalcInput read: an owner's key, all its
+// instances or one.
+type calcInputKey struct {
+	owner, keyID, instance string
+	one                    bool
+}
+
+// calcPrefetch is a batch's set-based reads: each system's members and
+// each owner's input rows, which systemMembers and readCalcInput answer
+// from rather than reading again.
+type calcPrefetch struct {
+	members map[string][]calcMember
+	inputs  map[calcInputKey][]calcInputRow
+}
+
+func calcPrefetchFrom(ctx context.Context) *calcPrefetch {
+	pf, _ := ctx.Value(calcPrefetchKey{}).(*calcPrefetch)
+	return pf
+}
+
+func (pf *calcPrefetch) input(k calcInputKey) ([]calcInputRow, bool) {
+	if pf == nil {
+		return nil, false
+	}
+	rows, ok := pf.inputs[k]
+	return rows, ok
+}
+
+func (pf *calcPrefetch) systemMembers(id string) ([]calcMember, bool) {
+	if pf == nil {
+		return nil, false
+	}
+	ms, ok := pf.members[id]
+	return ms, ok
+}
+
+// print is an owner's fingerprint under e: the rule's version and reduce,
+// its members, and each input's rows (instance, value, and whether stale).
+func (pf *calcPrefetch) print(t calcTier, owner string, e CalcRule) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s|%d|%s|", e.ID, e.Version, e.Reduce.Expr)
+	comps := []string{owner}
+	if t.kind == rules.OwnerSystem {
+		comps = nil
+		for _, m := range pf.members[owner] {
+			comps = append(comps, m.id)
+			fmt.Fprintf(&b, "m:%s;", m.id)
+		}
+	}
+	cutoff := time.Now().Add(-CalcStaleAfter)
+	for _, in := range typedInputs(e) {
+		for _, c := range comps {
+			for _, row := range pf.inputs[calcInputKey{owner: c, keyID: in.KeyID, instance: in.Instance, one: in.Instance != ""}] {
+				fmt.Fprintf(&b, "%s/%s/%s=%s:%v;", c, in.KeyID, row.instance, row.raw, row.ts.Before(cutoff))
+			}
+		}
+	}
+	return ownerPrint(b.String())
+}
+
+// prefetchCalc reads, for a rule's owners, in one statement each: the
+// systems' members, each input's rows on every owner or member, and the
+// output's current value on every owner.
+func (p *PG) prefetchCalc(ctx context.Context, tx pgx.Tx, t calcTier, owners []string, plan calcPlan, r CalcRule) (*calcPrefetch, error) {
+	pf := &calcPrefetch{members: map[string][]calcMember{}, inputs: map[calcInputKey][]calcInputRow{}}
+	comps := owners
+	if t.kind == rules.OwnerSystem {
+		rows, err := tx.Query(ctx, `select distinct s.id::text, c.id::text, c.name from system s
+			join system_slot_assignment ra on ra.system_id = s.id
+			join system_slot r on r.id = ra.slot_id and `+slotOfSystemSQL("r", "s")+`
+			join component c on c.id = ra.component_id
+			where s.id = any($1::uuid[]) order by 1, 2`, owners)
+		if err != nil {
+			return nil, fmt.Errorf("storage: prefetch members: %w", err)
+		}
+		seen := map[string]bool{}
+		comps = nil
+		for _, o := range owners {
+			pf.members[o] = nil
+		}
+		for rows.Next() {
+			var sys string
+			var m calcMember
+			if err := rows.Scan(&sys, &m.id, &m.name); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			pf.members[sys] = append(pf.members[sys], m)
+			if !seen[m.id] {
+				seen[m.id] = true
+				comps = append(comps, m.id)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	for _, in := range plan.typed {
+		if err := prefetchInput(ctx, tx, pf, componentCalc, comps, in.Lane, in.KeyID, in.Instance, in.Instance != "", plan.days); err != nil {
+			return nil, err
+		}
+	}
+	// The output's current value on each owner (currentOutput's read).
+	if err := prefetchInput(ctx, tx, pf, t, owners, r.OutputLane, r.outputID, "", true, plan.days); err != nil {
+		return nil, err
+	}
+	return pf, nil
+}
+
+// prefetchInput reads the newest sample of each instance (or of the one
+// instance) of a key on every owner in one statement, as readCalcInput
+// reads it on one, and files each owner's rows, none included.
+func prefetchInput(ctx context.Context, tx pgx.Tx, pf *calcPrefetch, t calcTier, owners []string, lane rules.Lane, keyID, instance string, one bool, days string) error {
+	if len(owners) == 0 {
+		return nil
+	}
+	args := []any{owners, keyID}
+	only := ""
+	if one {
+		args = append(args, instance)
+	}
+	var sql string
+	if lane == rules.LaneMetric {
+		if one {
+			only = `and s.instance = $3`
+		}
+		sql = `select x.owner, x.instance, x.v, x.ts from (
+				select distinct on (s.owner_id, s.instance) s.owner_id::text as owner, s.instance, n.value::text as v, n.ts
+				from metric_series s cross join lateral (` + metricNewestSQL("s.id", days) + `) n
+				where s.owner_id = any($1::uuid[]) and s.metric_type_id = $2::uuid and s.provenance in ('observed', 'calculated') ` + only + `
+				order by s.owner_id, s.instance, n.ts desc, n.id desc) x
+			order by x.owner, x.instance`
+	} else {
+		col := t.ownerCol
+		if one {
+			only = `and p.instance = $3`
+		}
+		sql = `select distinct on (p.` + col + `, p.instance) p.` + col + `::text, p.instance, p.value #>> '{}', p.ts from property p
+			where p.` + col + ` = any($1::uuid[]) and p.property_type_id = $2::uuid and p.provenance in ('observed', 'calculated') ` + only + `
+			order by p.` + col + `, p.instance, p.ts desc, p.id desc`
+	}
+	for _, o := range owners {
+		pf.inputs[calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}] = nil
+	}
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return fmt.Errorf("storage: prefetch calc input: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var o string
+		var x calcInputRow
+		if err := rows.Scan(&o, &x.instance, &x.raw, &x.ts); err != nil {
+			return err
+		}
+		k := calcInputKey{owner: o, keyID: keyID, instance: instance, one: one}
+		pf.inputs[k] = append(pf.inputs[k], x)
+	}
+	return rows.Err()
+}

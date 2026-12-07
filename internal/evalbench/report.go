@@ -60,6 +60,8 @@ type Settings struct {
 	SweepEvery      int          `json:"sweep_every_s"`
 	Stream          StreamConfig `json:"stream"`
 	Replicas        int          `json:"replicas"`
+	Workers         int          `json:"workers"`
+	EvalBatch       int          `json:"eval_batch"`
 	Connection      string       `json:"connection"`
 	Candidates      []string     `json:"candidates"`
 	DrainLimitS     int          `json:"drain_limit_s"`
@@ -136,10 +138,13 @@ type KindCost struct {
 	// Role is RoleEvaluation, RoleClaimOverhead (Evaluations is then the
 	// kind's evaluations in the phase, the denominator of the per-evaluation
 	// figures) or RoleLanding (no kind: the samples' own writes).
-	Role          string  `json:"role"`
-	Calls         int64   `json:"calls"`
-	Evaluations   int64   `json:"evaluations"`
-	Transitions   int64   `json:"transitions"`
+	Role        string `json:"role"`
+	Calls       int64  `json:"calls"`
+	Evaluations int64  `json:"evaluations"`
+	Transitions int64  `json:"transitions"`
+	// Skips are the evaluations the fingerprint skip passed over (not in
+	// Evaluations).
+	Skips         int64   `json:"skips"`
 	Statements    int64   `json:"statements"`
 	DBMs          float64 `json:"db_ms"`
 	WallMs        float64 `json:"wall_ms"`

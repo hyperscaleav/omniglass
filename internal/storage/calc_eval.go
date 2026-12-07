@@ -265,7 +265,15 @@ type CalcDrain struct {
 //
 // Whatever ends the pass (its deadline included), it reports what its folds
 // cost so far: a pass cut short is when the figure matters most.
-func (p *PG) DrainCalcPending(ctx context.Context, limit int) (d CalcDrain, err error) {
+func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error) {
+	return p.drainCalcWith(ctx, limit, p.serveMarksSerially)
+}
+
+// drainCalcWith is a drain pass with its serving given: up to limit due
+// marks of the owner keys owned, reporting how many it served and deferred.
+// DrainCalcPending serves one mark a transaction, in order; an evaluation
+// strategy (#3340) serves its own way.
+func (p *PG) drainCalcWith(ctx context.Context, limit int, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
 	// The folds' marks move first, so the pass keeps the hour that just
 	// closed (#3103). A drain that times out on a long insert is not the
 	// pass's failure: the hour stays unkept, read whole, until a later tick
@@ -285,23 +293,8 @@ func (p *PG) DrainCalcPending(ctx context.Context, limit int) (d CalcDrain, err 
 	if err := p.markCalcWindowsDue(ctx, owned, limit); err != nil {
 		return d, err
 	}
-	held := []string{}
-pass:
-	for d.Served+d.Deferred < limit {
-		res, err := p.serveCalcMark(ctx, owned, held)
-		if err != nil {
-			return d, err
-		}
-		switch res.outcome {
-		case markNone:
-			break pass
-		case markHeld:
-			held = append(held, res.ruleID)
-		case markServed:
-			d.Served++
-		case markDeferred:
-			d.Deferred++
-		}
+	if d.Served, d.Deferred, err = serve(ctx, owned, limit); err != nil {
+		return d, err
 	}
 	// The depth of the marks this replica may serve: those of the keys it
 	// holds (#3311), the whole queue while it holds every key.
@@ -314,6 +307,30 @@ pass:
 		return d, fmt.Errorf("storage: calc pending depth: %w", err)
 	}
 	return d, nil
+}
+
+// serveMarksSerially serves up to limit due marks of owned, one transaction
+// each, oldest first (serveCalcMark), passing over the marks of a rule a
+// rule write holds.
+func (p *PG) serveMarksSerially(ctx context.Context, owned heldKeys, limit int) (served, deferred int, err error) {
+	held := []string{}
+	for served+deferred < limit {
+		res, err := p.serveCalcMark(ctx, owned, held)
+		if err != nil {
+			return served, deferred, err
+		}
+		switch res.outcome {
+		case markNone:
+			return served, deferred, nil
+		case markHeld:
+			held = append(held, res.ruleID)
+		case markServed:
+			served++
+		case markDeferred:
+			deferred++
+		}
+	}
+	return served, deferred, nil
 }
 
 // markCalcWindowsDue marks, for the pass, up to limit owners whose windowed
@@ -849,6 +866,9 @@ func slotOfSystemSQL(r, s string) string {
 // systemMembers is a system's slot-bound members: the components assigned
 // to one of its slots, the set the health rollup resolves, by id order.
 func systemMembers(ctx context.Context, tx pgx.Tx, systemID string) ([]calcMember, error) {
+	if ms, ok := calcPrefetchFrom(ctx).systemMembers(systemID); ok {
+		return ms, nil
+	}
 	rows, err := tx.Query(ctx, `select distinct c.id::text, c.name from system s
 		join system_slot_assignment ra on ra.system_id = s.id
 		join system_slot r on r.id = ra.slot_id and `+slotOfSystemSQL("r", "s")+`
@@ -1029,26 +1049,24 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 				order by s.instance, n.ts desc, n.id desc) x
 			order by x.instance`
 	}
-	rows, err := tx.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)
-	}
-	type row struct {
-		instance, raw string
-		ts            time.Time
-	}
-	var got []row
-	for rows.Next() {
-		var x row
-		if err := rows.Scan(&x.instance, &x.raw, &x.ts); err != nil {
-			rows.Close()
+	got, cached := calcPrefetchFrom(ctx).input(calcInputKey{owner: owner.id, keyID: in.KeyID, instance: in.Instance, one: one != ""})
+	if !cached {
+		rows, err := tx.Query(ctx, sql, args...)
+		if err != nil {
 			return nil, nil, nil, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)
 		}
-		got = append(got, x)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, nil, nil, err
+		for rows.Next() {
+			var x calcInputRow
+			if err := rows.Scan(&x.instance, &x.raw, &x.ts); err != nil {
+				rows.Close()
+				return nil, nil, nil, fmt.Errorf("storage: read calc input %s: %w", in.Key, err)
+			}
+			got = append(got, x)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, nil, nil, err
+		}
 	}
 	read := func(raw string) (any, error) {
 		v, err := rules.CalcValue(in.ValueType, raw)
@@ -1057,7 +1075,7 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		}
 		return v, nil
 	}
-	var named []row
+	var named []calcInputRow
 	for _, x := range got {
 		if x.instance == in.Instance {
 			if own, err = read(x.raw); err != nil {
