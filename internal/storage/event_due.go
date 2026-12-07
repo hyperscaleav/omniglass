@@ -216,7 +216,7 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 		}
 	}
 	slices.SortFunc(wakes, func(a, b wake) int { return compareMarks(a.mark, b.mark) })
-	wakes, err = writeDueMarksOnChange(ctx, tx, wakes, safe)
+	wakes, err = p.writeDueMarksOnChange(ctx, tx, wakes, safe)
 	if err != nil {
 		return err
 	}
@@ -308,13 +308,14 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 // its earlier sample landed (so no judgment of it stood under the rules as
 // they are) is marked; the rest is unchanged, and judging it again would find
 // what the last judgment did. It returns the marks it wrote.
-var dueMarkOnChangeSQL = `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, owner_key)
+func dueMarkOnChangeSQL(days string) string {
+	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, owner_key)
 		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + ownerKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
 		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::bool[], $8::float8[], $9::timestamptz[])
 			as k(c, l, k, i, s, t, force, v, t0)
-		left join lateral (select x.ts, x.value from metric_series ms join metric x on x.series_id = ms.id
+		left join lateral (select x.ts, x.value from metric_series ms cross join lateral (` + metricAsOfSQL("ms.id", "k.t0", days) + `) x
 			where k.l = 'metric' and ms.owner_id = k.c and ms.instance = k.i and ms.source = k.s
-				and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = k.k) and x.ts < k.t0
+				and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = k.k)
 			order by x.ts desc limit 1) p on true
 		where exists (select 1 from component cx where cx.id = k.c)
 			and (k.force or p.ts is null or p.value is distinct from k.v
@@ -326,12 +327,13 @@ var dueMarkOnChangeSQL = `insert into component_event_due (component_id, lane, k
 		on conflict (component_id, lane, key, instance, source) do update
 			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, owner_key = excluded.owner_key
 		returning component_id, lane, key, instance, source`
+}
 
 // writeDueMarksOnChange upserts a due mark for each wake whose series needs
 // judging again (dueMarkOnChangeSQL), and returns those wakes. safe is the
 // keys a rule reads, with whether an unchanged sample of the key moves
 // nothing (eventKeysRead).
-func writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe map[string]bool) ([]wake, error) {
+func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe map[string]bool) ([]wake, error) {
 	if len(wakes) == 0 {
 		return nil, nil
 	}
@@ -365,7 +367,11 @@ func writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe ma
 	var rows pgx.Rows
 	var err error
 	if slices.Contains(force, false) {
-		rows, err = tx.Query(ctx, dueMarkOnChangeSQL, comps, lanes, keys, insts, srcs, tss, force, vals, first)
+		var days string
+		if days, err = p.metricLaneOf(ctx, tx); err != nil {
+			return nil, err
+		}
+		rows, err = tx.Query(ctx, dueMarkOnChangeSQL(days), comps, lanes, keys, insts, srcs, tss, force, vals, first)
 	} else {
 		rows, err = tx.Query(ctx, dueMarkInsertSQL+` returning component_id, lane, key, instance, source`, comps, lanes, keys, insts, srcs, tss)
 	}

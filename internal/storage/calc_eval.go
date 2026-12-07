@@ -154,13 +154,13 @@ func (m *calcMarks) add(ownerKind, ownerID string, lane rules.Lane, key string) 
 // the write forces. Its arguments, from first: the series' component, lane,
 // key, instance, source, value, first time and force flag, then the
 // staleness bound.
-func movedSQL(first int) string {
+func movedSQL(first int, days string) string {
 	n := func(i int) string { return "$" + strconv.Itoa(first+i) }
 	return `moved(component_id, lane, key, moved) as (
 			select s.c, s.l, s.k, s.force or p.ts is null or p.value is distinct from s.v or p.ts < s.t - ` + n(8) + `::interval
 			from unnest(` + n(0) + `::uuid[], ` + n(1) + `::text[], ` + n(2) + `::text[], ` + n(3) + `::text[], ` + n(4) + `::text[], ` + n(5) + `::float8[], ` + n(6) + `::timestamptz[], ` + n(7) + `::bool[])
 				as s(c, l, k, i, src, v, t, force)
-			left join lateral (select x.ts, x.value from metric_series ms join metric x on x.series_id = ms.id
+			left join lateral (select x.ts, x.value from metric_series ms cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
 				where s.l = 'metric' and ms.owner_id = s.c and ms.instance = s.i and ms.source = s.src
 					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)
 				order by x.ts desc limit 1) p on true)`
@@ -286,7 +286,7 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 		return err
 	}
 	if len(systemRules) > 0 {
-		if err := markSystemRulesBySamples(ctx, tx, systemRules, marks); err != nil {
+		if err := p.markSystemRulesBySamples(ctx, tx, systemRules, marks); err != nil {
 			return err
 		}
 	}
@@ -315,10 +315,14 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	// A rule is marked on an owner when a sample of one of its inputs moved
 	// (movedSQL), or when the input reads time as well as the value. One
 	// statement however many series the write carries (#3358).
+	days, err := p.metricLaneOf(ctx, tx)
+	if err != nil {
+		return err
+	}
 	_, keyVal := componentCalc.markKey("m.c")
 	args := append([]any{ruleIDs, compIDs, laneKeys, always}, marks.seriesArgs()...)
 	args = append(args, CalcStaleAfter, calcMarkRecheck)
-	if _, err := tx.Exec(ctx, `with `+movedSQL(5)+`
+	if _, err := tx.Exec(ctx, `with `+movedSQL(5, days)+`
 		insert into component_calc_rule_pending (rule_id, component_id, owner_key)
 		select m.r, m.c`+keyVal+` from (
 			select distinct x.r, x.c from unnest($1::uuid[], $2::uuid[], $3::text[], $4::bool[]) as x(r, c, lk, always)
@@ -1512,7 +1516,7 @@ var calcProbeSQL = func() string {
 // in (rule, system) order across them, as markCalcPending's component insert
 // does. health is not written through here (the rollup records it under its
 // own lock), so a fold of a system's health is moved by its due time.
-func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, marks *calcMarks) error {
+func (p *PG) markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, marks *calcMarks) error {
 	var systems, sysLanes, sysKeys []string
 	for sys, ks := range marks.systems {
 		for k := range ks {
@@ -1523,7 +1527,11 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 	if len(marks.keys) == 0 && len(systems) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `with `+movedSQL(2)+`,
+	days, err := p.metricLaneOf(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `with `+movedSQL(2, days)+`,
 		own(system_id, lane, key) as (select * from unnest($12::uuid[], $13::text[], $14::text[])),
 		hits as (
 			select r.id as rule_id, s.id as system_id

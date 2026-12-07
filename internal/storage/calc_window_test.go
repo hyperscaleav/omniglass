@@ -222,6 +222,12 @@ func TestASteadyMetricOutputStaysWithinRetention(t *testing.T) {
 		where series_id in (select id from metric_series where provenance = 'calculated')`); err != nil {
 		t.Fatal(err)
 	}
+	// A landing of the same value marks nothing on an owner the rule computed
+	// on recently (#3358); a steady owner is marked again once it has not
+	// computed for a couple of hours.
+	if _, err := r.conn.Exec(r.ctx, `update component_calc_rule_state set computed_at = computed_at - interval '13 hours'`); err != nil {
+		t.Fatal(err)
+	}
 	r.metricAt("room-temperature", 20, now.Add(time.Second))
 	r.drain()
 	if got := r.calculated("avg-temp"); len(got) != 2 || got[0] != got[1] {
