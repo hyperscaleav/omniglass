@@ -40,8 +40,12 @@ type StatsReporter interface {
 // EvaluatorStats is a candidate's own figures; a section it has none of is
 // nil.
 type EvaluatorStats struct {
-	OwnerMap *OwnerMapStats `json:"owner_map,omitempty"`
-	Wakes    *WakeStats     `json:"wakes,omitempty"`
+	OwnerMap  *OwnerMapStats  `json:"owner_map,omitempty"`
+	Wakes     *WakeStats      `json:"wakes,omitempty"`
+	Watermark *WatermarkStats `json:"watermark,omitempty"`
+	// Recovery is what the candidate's durable work record for component
+	// event rules does after a crash.
+	Recovery string `json:"crash_recovery,omitempty"`
 }
 
 // OwnerMapStats is an owner map's size and upkeep: its entries, the heap

@@ -171,6 +171,8 @@ var evaluators = []struct {
 	{"set-batch-async", batched("set-batch-async", batchMode{async: true})},
 	{"owner-map", batched("owner-map", batchMode{skip: true, ownerMap: true})},
 	{"wake-carried", batched("wake-carried", batchMode{skip: true, ownerMap: true, durable: true, carry: true})},
+	{"due-marks", batched("due-marks", batchMode{skip: true, ownerMap: true, durable: true})},
+	{"watermark", batched("watermark", batchMode{skip: true, ownerMap: true, watermark: true})},
 }
 
 // batched makes a set-based candidate of mode.

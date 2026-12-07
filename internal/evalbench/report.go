@@ -206,7 +206,11 @@ type ReplicaFigures struct {
 // is the due mark rows the landings wrote, per landing: the durable writes a
 // candidate adds to the hot path.
 type OwnFigures struct {
-	OwnerMap                *storage.OwnerMapStats `json:"owner_map,omitempty"`
-	Wakes                   *storage.WakeStats     `json:"wakes,omitempty"`
-	DurableWritesPerLanding float64                `json:"durable_writes_per_landing"`
+	OwnerMap                *storage.OwnerMapStats  `json:"owner_map,omitempty"`
+	Wakes                   *storage.WakeStats      `json:"wakes,omitempty"`
+	Watermark               *storage.WatermarkStats `json:"watermark,omitempty"`
+	DurableWritesPerLanding float64                 `json:"durable_writes_per_landing"`
+	// Recovery is what the candidate's durable work record for component
+	// event rules does after a crash, when it has one of its own.
+	Recovery string `json:"crash_recovery,omitempty"`
 }

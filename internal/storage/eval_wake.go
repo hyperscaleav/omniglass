@@ -363,9 +363,13 @@ func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
 	if e.mode.carry {
 		age = fallbackAge
 	}
-	rows, err := e.p.pool.Query(ctx, `select component_id::text, lane, key, instance, source, ts from eval_candidate.component_event_due
+	// The read is the drain's, on the component event rules' account, as the
+	// watermark's scan is.
+	rctx, done := beginEval(ctx, EvalComponentEvent)
+	rows, err := e.p.pool.Query(rctx, `select component_id::text, lane, key, instance, source, ts from eval_candidate.component_event_due
 		where marked_at <= now() - $1::interval`, age)
 	if err != nil {
+		done()
 		return fmt.Errorf("storage: read due marks: %w", err)
 	}
 	owned := e.ownedKeys(ctx)
@@ -377,12 +381,14 @@ func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
 		var ts time.Time
 		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source, &ts); err != nil {
 			rows.Close()
+			done()
 			return err
 		}
 		m.lane = rules.Lane(lane)
 		marks, spend[m] = append(marks, m), ts
 	}
 	rows.Close()
+	done()
 	if err := rows.Err(); err != nil {
 		return err
 	}

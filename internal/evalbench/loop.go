@@ -723,6 +723,23 @@ func ownFigures(now, base []storage.EvaluatorStats, landings int) *OwnFigures {
 			}
 			o.OwnerMap, has = &mm, true
 		}
+		if i == 0 && s.Recovery != "" {
+			o.Recovery, has = s.Recovery, true
+		}
+		if w := s.Watermark; w != nil {
+			b := base[i].Watermark
+			if b == nil {
+				b = &storage.WatermarkStats{}
+			}
+			if o.Watermark == nil {
+				o.Watermark = &storage.WatermarkStats{}
+			}
+			o.Watermark.Scans += w.Scans - b.Scans
+			o.Watermark.SeriesRead += w.SeriesRead - b.SeriesRead
+			o.Watermark.SeriesAdmitted += w.SeriesAdmitted - b.SeriesAdmitted
+			o.Watermark.KeysBehind += w.KeysBehind
+			has = true
+		}
 		if w := s.Wakes; w != nil {
 			b := base[i].Wakes
 			if b == nil {

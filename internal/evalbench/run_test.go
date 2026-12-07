@@ -148,8 +148,9 @@ func TestWallClockRunsMatch(t *testing.T) {
 	}
 }
 
-// TestTwoReplicasSplitTheKeysAndMatch runs candidates 1, 3, the owner map
-// and the wake candidate (losing a third of its wakes) as two replicas
+// TestTwoReplicasSplitTheKeysAndMatch runs candidates 1, 3, the owner map,
+// the wake candidate (losing a third of its wakes), the due marks and the
+// watermark as two replicas
 // holding disjoint owner keys, on the wall clock: each replica holds some
 // keys and evaluates on its own, the wakes reach both, and every
 // candidate's digest still matches candidate 1's.
@@ -158,14 +159,14 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts a Postgres container and runs on the wall clock")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	cfg := DefaultConfig()
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.Replicas = 20, 20, 30, 2
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.DropWakes = 30
-	cfg.Candidates = []string{storage.EvaluatorNames()[0], "set-batch", "owner-map", "wake-carried"}
+	cfg.Candidates = []string{storage.EvaluatorNames()[0], "set-batch", "owner-map", "wake-carried", "due-marks", "watermark"}
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
 	rep, err := Run(ctx, cfg)
 	if err != nil {
@@ -260,6 +261,16 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		case "owner-map", "wake-carried":
 			if c.Own == nil || c.Own.OwnerMap == nil || c.Own.OwnerMap.Entries == 0 || c.Own.OwnerMap.BytesPerEntry <= 0 {
 				t.Errorf("%s: own figures %+v, want an owner map with entries and their heap", c.Name, c.Own)
+			}
+		}
+		switch c.Name {
+		case "due-marks":
+			if w := c.Own.Wakes; w == nil || w.Carried != 0 || w.Fallbacks == 0 || w.DueMarkRows == 0 || c.Own.DurableWritesPerLanding <= 0 || c.Own.Recovery == "" {
+				t.Errorf("due-marks: own figures %+v, wakes %+v; want every judgment read through its written marks, and its recovery named", c.Own, w)
+			}
+		case "watermark":
+			if w := c.Own.Watermark; w == nil || w.Scans == 0 || w.SeriesAdmitted == 0 || c.Own.DurableWritesPerLanding != 0 || c.Own.Wakes != nil || c.Own.Recovery == "" {
+				t.Errorf("watermark: own figures %+v, watermark %+v; want scans that judged series, no durable write a landing, and its recovery named", c.Own, w)
 			}
 		}
 		if c.Name == "wake-carried" {

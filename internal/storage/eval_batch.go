@@ -93,6 +93,7 @@ type batchEvaluator struct {
 	prints map[string]string        // owner fingerprints, by kind|rule|owner
 
 	owners  *ownerMap                   // candidate 6 on
+	wm      *watermark                  // candidate 9's
 	bus     *WakeBus                    // the wake candidate's
 	inbox   map[seriesMark]newestSample // wakes received, for the next tick
 	oprint  *ownerPrints                // the owner skip's memory
@@ -139,6 +140,9 @@ func (e *batchEvaluator) Start(ctx context.Context) error {
 	if e.mode.durable {
 		return e.ensureDue(ctx)
 	}
+	if e.mode.watermark {
+		return e.startWatermark(ctx)
+	}
 	return nil
 }
 
@@ -148,8 +152,13 @@ func (e *batchEvaluator) Stats() EvaluatorStats {
 	if e.owners != nil {
 		s.OwnerMap = e.owners.report()
 	}
-	if e.mode.durable {
-		s.Wakes = e.wakeCounters.report()
+	switch {
+	case e.mode.carry:
+		s.Wakes, s.Recovery = e.wakeCounters.report(), wakeRecovery
+	case e.mode.durable:
+		s.Wakes, s.Recovery = e.wakeCounters.report(), dueMarkRecovery
+	case e.mode.watermark && e.wm != nil:
+		s.Watermark, s.Recovery = e.wm.report(), wmRecovery
 	}
 	return s
 }
@@ -161,6 +170,10 @@ func (e *batchEvaluator) Name() string { return e.name }
 func (e *batchEvaluator) Land(ctx context.Context, b IngestBatch) (LandResult, error) {
 	if e.mode.durable {
 		return e.landDurable(ctx, b)
+	}
+	if e.mode.watermark {
+		// The landing writes nothing for the rules: the watermark finds it.
+		return e.p.LandBatch(context.WithValue(ctx, judgedOffIngestKey{}, true), b)
 	}
 	keys, err := e.ruleKeys(ctx, false)
 	if err != nil {
@@ -216,11 +229,12 @@ func (e *batchEvaluator) ruleKeys(ctx context.Context, fresh bool) (map[string]b
 // CalcTick judges the marked series, then drains the calc marks in batches.
 func (e *batchEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
 	var view ruleView
+	var keys map[string]bool
 	var err error
 	if e.mode.carry {
 		view, err = e.loadRuleView(ctx)
 	} else {
-		_, err = e.ruleKeys(ctx, true)
+		keys, err = e.ruleKeys(ctx, true)
 	}
 	if err != nil {
 		return CalcDrain{}, err
@@ -228,6 +242,12 @@ func (e *batchEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
 	switch {
 	case e.mode.durable:
 		err = e.judgeDurable(ctx, view)
+	case e.mode.watermark:
+		if e.wm == nil {
+			err = errors.New("storage: the watermark candidate was not started")
+			break
+		}
+		err = e.judgeWatermark(ctx, keys)
 	default:
 		err = e.judgeMarked(ctx)
 	}
@@ -313,6 +333,9 @@ func (e *batchEvaluator) judgeAll(ctx context.Context, marks []seriesMark, o jud
 			slog.Warn("a batch of event rule judgments failed; judged one series a transaction", "facility", "rules", "error", err.Error())
 			for _, m := range batch {
 				if err := e.judgeOne(ctx, m); err != nil {
+					if o.failed != nil {
+						o.failed(m)
+					}
 					slog.Warn("event rule evaluation failed; the series is judged at its next sample", "facility", "rules",
 						"component", m.component, "key", m.key, "error", err.Error())
 				}
@@ -420,12 +443,14 @@ func markKeys(marks []seriesMark) []string {
 
 // judgeOpts are what a batch's judgment is given beyond its marks: the
 // newest samples it need not read (carried: a wake's or a watermark scan's),
-// the durable marks it spends in its transaction, and whether it records
-// what each series was judged at for the owner skip.
+// the durable marks it spends in its transaction, whether it records what
+// each series was judged at for the owner skip, and what to tell of a
+// series whose judgment failed (failed, the watermark's).
 type judgeOpts struct {
 	carried map[seriesMark]newestSample
 	spend   map[seriesMark]time.Time
 	prints  bool
+	failed  func(seriesMark)
 }
 
 // judgeBatch judges a batch of marked series in one transaction.
