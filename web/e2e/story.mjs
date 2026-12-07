@@ -6,7 +6,8 @@
 //       line, and folds the rest; prints each problem and exits 1 on any
 //   node web/e2e/story.mjs clip <walkthrough.json>
 //       the clip a story writes into the PR body, from its manifest and env
-//       REPO, SHA (the evidence commit) and HEAD_SHA (the commit recorded)
+//       REPO, SHA (the evidence commit), HEAD_SHA (the commit recorded) and,
+//       when the video was uploaded to GitHub, VIDEO (its URL, played inline)
 //   node web/e2e/story.mjs splice <body-file> <clip-file>
 //       the body with the clip between its markers, on stdout
 import { readFileSync } from 'node:fs';
@@ -24,9 +25,9 @@ try {
     console.log('The PR body opens plain, carries its story, and folds the rest.');
   } else if (mode === 'clip' && args.length === 1) {
     const m = JSON.parse(readFileSync(args[0], 'utf8'));
-    const { REPO, SHA, HEAD_SHA } = process.env;
+    const { REPO, SHA, HEAD_SHA, VIDEO } = process.env;
     if (!REPO || !/^[0-9a-f]{40}$/.test(SHA ?? '') || !/^[0-9a-f]{40}$/.test(HEAD_SHA ?? '')) throw new Error('set REPO, SHA and HEAD_SHA (full commit SHAs)');
-    process.stdout.write(storyClip({ repo: REPO, sha: /** @type {string} */ (SHA), headSha: /** @type {string} */ (HEAD_SHA), m }));
+    process.stdout.write(storyClip({ repo: REPO, sha: /** @type {string} */ (SHA), headSha: /** @type {string} */ (HEAD_SHA), m, video: VIDEO || undefined }));
   } else if (mode === 'splice' && args.length === 2) {
     process.stdout.write(spliceClip(readFileSync(args[0], 'utf8'), readFileSync(args[1], 'utf8')));
   } else {

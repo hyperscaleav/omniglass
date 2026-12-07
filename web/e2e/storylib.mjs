@@ -153,20 +153,33 @@ export function checkBody(body) {
   return problems;
 }
 
+// A video uploaded to GitHub (gh image): the one kind of video GitHub's page
+// plays inline, with its own pause and scrub controls (its content security
+// policy admits no other host for media).
+const GITHUB_VIDEO = /^https:\/\/github\.com\/user-attachments\/assets\/[0-9a-f-]{36}$/;
+
 // The clip a story writes into the PR body: its title linking the full video,
-// then the animated preview that plays inline (else the poster), every URL
-// pinned to the evidence commit `sha`. No HTML and no fence, so it can never
-// close its own block.
-/** @param {{ repo: string, sha: string, headSha: string, m: Manifest }} args @returns {string} */
-export function storyClip({ repo, sha, headSha, m }) {
+// then what plays inline, every repository URL pinned to the evidence commit
+// `sha`. With `video` (a GitHub upload) that is the video itself, on a line of
+// its own so GitHub renders its player; without, the animated preview (else
+// the poster), which loops with no controls. No HTML and no fence, so it can
+// never close its own block.
+/** @param {{ repo: string, sha: string, headSha: string, m: Manifest, video?: string }} args @returns {string} */
+export function storyClip({ repo, sha, headSha, m, video }) {
   evidenceFiles(m); // validates the id, stills and preview before any reaches a URL
+  if (video !== undefined && !GITHUB_VIDEO.test(video)) {
+    throw new Error(`video "${video}" is not a GitHub upload (https://github.com/user-attachments/assets/<id>)`);
+  }
   const title = esc(m.title);
+  const inline = video
+    ? video
+    : m.preview !== undefined
+      ? `![${title}: animated preview](${rawUrl(repo, sha, `${m.id}/${PREVIEW}`)})`
+      : `![${title}: poster](${rawUrl(repo, sha, `${m.id}/poster.png`)})`;
   const lines = [
     `**${title}** (${plural(m.steps.length, 'step')}, recorded from \`${String(headSha).slice(0, 7)}\`): [Watch the full video](${cdnUrl(repo, sha, `${m.id}/${videoName(m.id)}`)})`,
     '',
-    m.preview !== undefined
-      ? `![${title}: animated preview](${rawUrl(repo, sha, `${m.id}/${PREVIEW}`)})`
-      : `![${title}: poster](${rawUrl(repo, sha, `${m.id}/poster.png`)})`,
+    inline,
   ];
   return lines.join('\n') + '\n';
 }

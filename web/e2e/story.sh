@@ -18,7 +18,9 @@
 # script travels with its video on the evidence ref.
 #
 # Prereqs: docker and `make` (make story runs it) to record; git push access
-# and an authenticated gh to publish.
+# and an authenticated gh to publish. With the gh image extension and a
+# browser signed in to GitHub (gh image check-token), publish also uploads the
+# video so the body plays it inline with controls.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -92,8 +94,19 @@ publish)
   g push -q "$url" "$sha:$ref"
   echo "story: committed $sha to $ref"
 
+  # GitHub's page plays inline only a video uploaded to GitHub, with pause and
+  # scrub controls; gh image uploads it with the browser's GitHub session,
+  # which a workstation has and a headless machine does not. Without it the
+  # clip falls back to the animated preview, which loops with no controls.
+  video=""
+  if gh image --version >/dev/null 2>&1 && gh image check-token >/dev/null 2>&1; then
+    video=$(gh image --repo "$repo" "$OUT/$id/$id.mp4" | grep -o 'https://github.com/user-attachments/assets/[0-9a-f-]*' | head -n 1) || video=""
+    [ -n "$video" ] && echo "story: uploaded the video to GitHub; the body plays it inline with controls"
+  fi
+  [ -n "$video" ] || echo "story: note: no GitHub browser session here (gh image check-token), so the body shows the looping preview; publish from a workstation to embed the playable video" >&2
+
   # The clip into the body, between its markers.
-  REPO=$repo SHA=$sha HEAD_SHA=$recorded node web/e2e/story.mjs clip "$manifest" >"$tmp/clip.md"
+  REPO=$repo SHA=$sha HEAD_SHA=$recorded VIDEO=$video node web/e2e/story.mjs clip "$manifest" >"$tmp/clip.md"
   gh "$kind" view "$pr" --json body --jq .body >"$tmp/body.md"
   node web/e2e/story.mjs splice "$tmp/body.md" "$tmp/clip.md" >"$tmp/new.md"
   if cmp -s "$tmp/body.md" "$tmp/new.md"; then

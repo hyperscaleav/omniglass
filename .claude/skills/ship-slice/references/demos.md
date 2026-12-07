@@ -60,6 +60,11 @@ the lab's server and owner token set and the repo's `bin/` on the path, and show
 non-zero) and print `shows`.
 So a story shows the console, the CLI, or both in one recording, and can end on a command's answer.
 
+Each caption stays on screen long enough to read: about 15 characters a second plus a beat to
+find it, at least 2.5 seconds, plus a skim of whatever a `cli` step printed (capped at 8
+seconds); the title card holds for its title and description the same way. The rule is `readMs`
+in `walkthroughlib.mjs`, and a step's `hold` adds to it.
+
 Captions are the narration: short, plain, in the order a person would think. End on the payoff, a
 `wait` or a `cli` whose `shows` is the result, never on an action.
 
@@ -81,8 +86,11 @@ make story-publish PR=<n> ID=<id>
 ```
 
 This commits the recording and its script to the PR's evidence ref, `refs/walkthroughs/pr-<n>`
-(never the branch), and writes the clip (an animated preview linked to the full video) into the
-PR body between the `<!-- omniglass-demo-clip -->` markers. A re-publish replaces only that block;
+(never the branch), and writes the clip into the PR body between the `<!-- omniglass-demo-clip -->`
+markers. GitHub's page plays inline only a video uploaded to GitHub, so where `gh image
+check-token` passes (a workstation with a browser signed in to GitHub) publish uploads the mp4
+and the body plays it with pause and scrub controls. Elsewhere (a headless worker, CI) the clip is
+the animated preview, which loops with no controls, linked to the full video. A re-publish replaces only that block;
 edit the body around it freely. Re-record and re-publish when a later push changes what the story
 shows.
 

@@ -134,15 +134,19 @@ that commits the agents' own config. Then work through the list for what it cann
      `cli: { run, shows }`, a plain caption on each. Captions are the story's narration: short,
      plain, in the order a person would think it ("Open the rule", "Bind it to one more product",
      "The new product now raises the alarm"). End on the payoff, a `wait` or a `cli` whose
-     `shows` is the result.
+     `shows` is the result. Each caption stays up long enough to read (about 15 characters a
+     second, at least 2.5 seconds, more for what a `cli` step printed; `readMs` in
+     `walkthroughlib.mjs`), so a longer caption means a longer video: keep them short.
    - **Record it:** `make story ID=<id>` (Docker only) records it on a throwaway lab to
      `web/e2e/stories/out/<id>/`. A story is a test: a step whose result never shows, a command
      that fails, or a recording over the budget fails it. Read its stills with `/assess-ui`
      before publishing; the agent cannot watch video.
    - **Publish it** once the PR is open: `make story-publish PR=<n> ID=<id>` commits the
      recording and its script to the PR's evidence ref (`refs/walkthroughs/pr-<n>`, never the
-     branch) and writes the clip (an animated preview, linked to the full video) into the body
-     between the clip markers. Edit the body around the markers freely; a re-publish replaces only
+     branch) and writes the clip into the body between the clip markers. Where `gh image
+     check-token` passes (a workstation signed in to GitHub in a browser), it also uploads the
+     video, and the body plays it inline with pause and scrub controls; elsewhere the body shows
+     the looping animated preview, linked to the full video. GitHub plays no other video inline. Edit the body around the markers freely; a re-publish replaces only
      the block. Re-record and re-publish when a later push changes what the story shows.
    - **None, only with a reason:** a test-only, docs-only or internal change with nothing a person
      can see writes `story: none (<reason>)` on a line of its own where the clip goes. A change to

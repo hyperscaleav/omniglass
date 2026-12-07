@@ -24,6 +24,9 @@ import {
   stepFailure,
   stillName,
   validateWalkthrough,
+  readMs,
+  READ_MIN_MS,
+  READ_OUTPUT_MAX_MS,
   countCopyIn,
 } from "../e2e/walkthroughlib.mjs";
 import { attentionPhrase } from "./lib/attention";
@@ -153,6 +156,23 @@ describe("walkthrough script validation", () => {
 // A walkthrough's setup (#1197): what the scene needs that the walkthrough
 // does not teach, made through the API off camera before the title card
 // (set-up-monitoring's display in Bay 2, which nothing collects from yet).
+describe("reading time", () => {
+  it("holds a caption long enough to read, longer for a longer caption", () => {
+    expect(readMs("Open it.")).toBeGreaterThanOrEqual(READ_MIN_MS);
+    const short = readMs("Open the rule.");
+    const long = readMs("A check now reads each pull request. A long description with no video fails, and the check says why.");
+    expect(long).toBeGreaterThan(short);
+    // about 15 characters a second, plus a beat to find the caption
+    expect(long).toBeGreaterThanOrEqual(7000);
+  });
+
+  it("adds time to read what a command printed, up to a cap", () => {
+    const caption = "It can show the command line.";
+    expect(readMs(caption, "ok")).toBeGreaterThan(readMs(caption));
+    expect(readMs(caption, "x".repeat(10_000)) - readMs(caption)).toBe(READ_OUTPUT_MAX_MS);
+  });
+});
+
 describe("walkthrough cli step", () => {
   it("normalizes a cli step and lets a script end on one, since it proves itself", () => {
     const w = ok([

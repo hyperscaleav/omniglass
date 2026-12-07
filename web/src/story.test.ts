@@ -132,6 +132,18 @@ describe("storyClip", () => {
     expect(CLIP).not.toMatch(/</);
   });
 
+  it("embeds an uploaded GitHub video on its own line, which GitHub plays with controls", () => {
+    const video = "https://github.com/user-attachments/assets/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b";
+    const c = storyClip({ repo: "o/r", sha: SHA, headSha: HEAD, m: manifest(), video });
+    expect(c.split("\n")).toContain(video);
+    expect(c).not.toContain("preview.webp");
+    expect(c).toContain(`https://cdn.jsdelivr.net/gh/o/r@${SHA}/pr-3360/pr-3360.mp4`);
+  });
+
+  it("refuses a video URL that is not a GitHub upload", () => {
+    expect(() => storyClip({ repo: "o/r", sha: SHA, headSha: HEAD, m: manifest(), video: "https://example.com/x.mp4" })).toThrow("user-attachments");
+  });
+
   it("falls back to the poster with no preview", () => {
     const c = storyClip({ repo: "o/r", sha: SHA, headSha: HEAD, m: manifest({ preview: undefined }) });
     expect(c).toContain("/pr-3360/poster.png");

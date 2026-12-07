@@ -53,6 +53,7 @@ import {
   idProblem,
   locate,
   parseWalkthrough,
+  readMs,
   paintSeconds,
   parseLumas,
   previewOpeningProblem,
@@ -215,7 +216,8 @@ async function record(file, out) {
     // Two animation frames after the faces load, the card is on screen.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const painted = paintSeconds(videoStart, Date.now());
-    await page.waitForTimeout(PACE.title);
+    // The card holds long enough to read its title and description (#3360).
+    await page.waitForTimeout(Math.max(PACE.title, readMs(`${w.title} ${w.description ?? ''}`)));
 
     let failure = null;
     const stills = [];
@@ -224,13 +226,17 @@ async function record(file, out) {
       // what was being waited on and that wait's own timeout.
       const phase = { name: 'act', timeoutMs: ACT_TIMEOUT };
       try {
-        await play(page, base, step, w.steps.length, cursor, phase);
+        // The caption goes up as play() starts; it stays until a person has
+        // had time to read it (readMs, #3360), and what a cli step printed.
+        const shownAt = Date.now();
+        const printed = await play(page, base, step, w.steps.length, cursor, phase);
         Object.assign(phase, { name: 'still', timeoutMs: null });
         await page.waitForTimeout(PACE.after);
         const name = stillName(step.n);
         await page.screenshot({ path: join(out, name) });
         stills.push(name);
-        await page.waitForTimeout(step.hold);
+        const left = readMs(step.caption, printed ?? '') - (Date.now() - shownAt);
+        await page.waitForTimeout(Math.max(0, left) + step.hold);
       } catch (e) {
         failure = stepFailure(id, step, phase, e?.message ?? e);
         await page.screenshot({ path: join(out, stillName(step.n).replace('.png', '-failed.png')) }).catch(() => {});
@@ -330,7 +336,7 @@ async function play(page, base, step, total, cursor, phase) {
       await overlay(page, 'cursor', { ...cursor, ms: 0, hide: true });
       await overlay(page, 'term', { cmd: step.run, out: shown, typeMs });
       await page.waitForTimeout(typeMs + PACE.load);
-      return;
+      return shown.join('\n');
     }
     case 'goto':
       at('load', ACT_TIMEOUT);

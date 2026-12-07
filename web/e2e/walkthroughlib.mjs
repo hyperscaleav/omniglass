@@ -138,6 +138,25 @@ const ACTIONS = ['click', 'hover', 'type', 'select', 'press'];
 /** @type {string[]} */
 const KIND_NAMES = KINDS;
 
+// Reading time (#3360): how long a step's caption stays on screen at the least,
+// so a person can read it before the next one replaces it. A beat to find the
+// caption, then about 15 characters a second (a relaxed reading pace), never
+// under READ_MIN_MS; a cli step adds time to read what the command printed, at
+// a skim, capped so a long listing does not eat the budget. A step's `hold`
+// adds to this.
+export const READ_MIN_MS = 2_500;
+const READ_BASE_MS = 1_200;
+const READ_MS_PER_CHAR = 67;
+const READ_OUTPUT_MS_PER_CHAR = 25;
+export const READ_OUTPUT_MAX_MS = 8_000;
+
+/** @param {string} caption @param {string} [output] @returns {number} */
+export function readMs(caption, output = '') {
+  const text = Math.max(READ_MIN_MS, READ_BASE_MS + READ_MS_PER_CHAR * String(caption).trim().length);
+  const out = output ? Math.min(READ_OUTPUT_MAX_MS, READ_OUTPUT_MS_PER_CHAR * String(output).trim().length) : 0;
+  return Math.round(text + out);
+}
+
 // The budget the architect ruled (#884): under 60 seconds and 10 MB of mp4.
 export const MAX_SECONDS = 60;
 export const MAX_BYTES = 10_000_000;
