@@ -8,7 +8,7 @@ require (
 	github.com/antchfx/xmlquery v1.5.2
 	github.com/antchfx/xpath v1.3.9
 	github.com/containerd/errdefs v1.0.0
-	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/expr-lang/expr v1.18.1
 	github.com/go-chi/chi/v5 v5.5.0
