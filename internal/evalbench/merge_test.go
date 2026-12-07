@@ -67,9 +67,6 @@ func TestMergeRecomputesTheDigestCheck(t *testing.T) {
 			t.Errorf("%s: check %+v, want %s", name, got, want)
 		}
 	}
-	if c := checkOf(t, m, SectionSingle, "owner-map"); c.MatchesFirst == nil || *c.MatchesFirst {
-		t.Errorf("owner-map: matches_first %v, want false", c.MatchesFirst)
-	}
 	if in[0].Reports[0].Candidates[2].DigestCheck.Result != DigestMatch {
 		t.Error("the merge wrote its check into the caller's report")
 	}
@@ -154,7 +151,7 @@ func TestMergeRefusesToCompareDigestVersions(t *testing.T) {
 		}
 	}
 	if _, err := Merge([]SectionInput{{SectionSingle, []Report{old(mergeRun("per-mark-serial", true, 2.3, "set-batch"))}}}, "", ""); err != nil {
-		t.Errorf("one section all of version 1: %v, want merged", err)
+		t.Errorf("one section all of an older version: %v, want merged", err)
 	}
 }
 

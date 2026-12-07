@@ -128,12 +128,9 @@ type Candidate struct {
 	// the wake-ups, the watermark), its replicas' combined; nil when it has
 	// none.
 	Own *OwnFigures `json:"own,omitempty"`
-	// MatchesFirst is whether the digest equals the baseline's: the run's
-	// first candidate in a run's report, per-mark-serial in a merged file
-	// (holdBaselines); nil on the baseline.
-	MatchesFirst *bool `json:"matches_first,omitempty"`
-	// DigestCheck is the digest held to the same baseline (digestCheck in a
-	// run, holdBaselines in a merge, which recomputes it).
+	// DigestCheck is the digest held to the baseline's: the run's first
+	// candidate in a run's report (digestCheck), per-mark-serial in a merged
+	// file (holdBaselines, which recomputes it).
 	DigestCheck DigestCheck      `json:"digest_check"`
 	Replication []map[string]any `json:"replication,omitempty"`
 	StatStmts   *StatStatements  `json:"pg_stat_statements,omitempty"`

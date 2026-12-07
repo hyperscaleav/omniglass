@@ -160,12 +160,11 @@ expected cost
 
 ## What rule evaluation costs
 
-How the server evaluates rules decides how soon an alarm follows a fault and what each system costs
-the database. The evaluation bench measures nine ways of doing it under one load: 3,000 synthetic
-systems sampled every 30 s through the real ingest path, a calc tick every second and a rule sweep
-every five. For each candidate it reports the time from a sample's commit to the rule outcome it
-causes, the cost of one rule evaluated at one owner, and a digest of the alarms, events, calc
-state and calc outputs left behind, which every candidate must match.
+The evaluation bench measures nine ways of evaluating rules under one load: 3,000 synthetic systems
+sampled every 30 s through the real ingest path, a calc tick every second and a rule sweep every
+five. For each candidate it reports the time from a sample's commit to the rule outcome it causes,
+the cost of one rule evaluated at one owner, and a digest of the alarms, events, calc state and
+calc outputs left behind, which every candidate must match.
 
 Run it with `make eval-bench`, then `make eval-bench-merge` to put runs into the file this page
 renders. `EVAL_BENCH_ARGS` takes:

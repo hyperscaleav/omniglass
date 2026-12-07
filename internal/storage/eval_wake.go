@@ -16,8 +16,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// Candidates 7 and 8 (#3340, #3249), one candidate: wake-carried, on the
-// owner map (candidate 6).
+// Candidate 7 (#3340, #3249): wake-carried, on the owner map (candidate 6),
+// #3249's carried wakes and owner skip as one candidate.
 //
 //   - A landing writes, in its own transaction, a durable due mark per series
 //     a component event rule reads (component_event_due, keyed by series,
@@ -31,16 +31,16 @@ import (
 //     that was lost (WakeBus drops a share on purpose) leaves its mark: the
 //     owner's tick finds marks older than a tick, reads their series' newest
 //     samples from Postgres (the fallback), judges them and spends them.
-//   - Candidate 7, the owner skip, only makes sense on carried inputs (its
-//     point is to pass over an owner with no database read, and only a wake
-//     has the inputs without one), so it is folded in here: a carried sample
+//   - The owner skip only makes sense on carried inputs (its point is to
+//     pass over an owner with no database read, and only a wake has the
+//     inputs without one), so it is folded in here: a carried sample
 //     whose series' value is the one it was last judged at, whose last
 //     judgment left no streak pending, and whose key no rule reads as a
 //     window, an age or a variable, is passed over and counted a skip. Any
 //     rule or binding write (the tick reads their stamp), and any move or
 //     variable write (watchEvalMoves), forgets what it remembered.
 //
-// The due-marks candidate (#3309) is this candidate with no wake-up: every
+// Candidate 8, due-marks (#3309), is this candidate with no wake-up: every
 // judgment reads its samples from Postgres through the marks.
 //
 // The due mark table is bench scaffolding: the candidate makes it in a schema

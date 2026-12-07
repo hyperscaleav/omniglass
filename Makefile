@@ -453,24 +453,17 @@ compress-bench:
 state-bench:
 	TESTCONTAINERS_RYUK_DISABLED=true go run ./cmd/statebench $(STATE_BENCH_ARGS)
 
-# The evaluation bench (#3340, under #3249): a synthetic corporate fleet (3,000
-# systems by default) under a deterministic sample stream at the 30 s production
-# cadence, landed through the real ingest path, with each evaluation candidate
-# (storage.Evaluator) driven as the server drives today's: commit-to-outcome
-# latency, tick lag, throughput, ingest latency and cost per evaluation by rule
-# kind, and a digest of what the rules left that every candidate must match,
-# written as one run's report to bin/eval-bench-run.json (-out names another).
-# make eval-bench-merge puts runs into docs/src/generated/eval-bench.json, the
-# file the scaling page renders, and refuses runs from two host classes
-# (EVAL_BENCH_MERGE_ARGS="-host-kind VM -standby-on 'a second VM'
+# The evaluation bench (#3340, under #3249): each evaluation candidate
+# (storage.Evaluator) on a synthetic 3,000-system fleet at the 30 s cadence,
+# through the real ingest path, on the wall clock (a 600 s stream takes ten
+# minutes per candidate; -clock sim is a correctness check, not a measurement).
+# Writes one run's report to bin/eval-bench-run.json (-out names another), on a
+# throwaway Postgres 18 container unless EVAL_BENCH_ARGS names
+# "-primary-dsn postgres://... -standby-dsn postgres://...". eval-bench-merge
+# puts runs into docs/src/generated/eval-bench.json and refuses two host
+# classes: EVAL_BENCH_MERGE_ARGS="-host-kind VM -standby-on 'a second VM'
 # single_replica=a.json,b.json wake_drops=c.json two_replicas=d.json
-# correctness=e.json"). It runs on the wall clock at the real cadence (a 600 s
-# stream takes ten minutes per candidate); -clock sim checks correctness on a
-# simulated clock and its report is marked not a measurement. With no
-# -primary-dsn it runs on a throwaway Postgres 18 container; the VM run passes
-# its primary and standby
-# (EVAL_BENCH_ARGS="-primary-dsn postgres://... -standby-dsn postgres://...").
-# Diagnostic, never a gate (ADR-0094), and not in make test.
+# correctness=e.json". Diagnostic, never a gate (ADR-0094), not in make test.
 eval-bench:
 	TESTCONTAINERS_RYUK_DISABLED=true go run ./cmd/evalbench $(EVAL_BENCH_ARGS)
 

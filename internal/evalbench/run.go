@@ -74,8 +74,8 @@ type Config struct {
 	// PrimaryDSN names the server to run on (the VM run); empty starts a
 	// throwaway Postgres 18 container. StandbyDSN, optional, is its standby.
 	PrimaryDSN, StandbyDSN string
-	// DrainLimit is the most simulated seconds of ticks, with no new
-	// samples, the run waits after the stream for the awaited outcomes.
+	// DrainLimit is the most seconds, on the run's clock, of ticks with no
+	// new samples the run waits after the stream for the awaited outcomes.
 	DrainLimit int
 	Now        time.Time
 	Log        io.Writer
@@ -126,7 +126,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		names = storage.EvaluatorNames()
 	}
 	conn := "container"
-	db := &database{dsn: cfg.PrimaryDSN, standbyDSN: cfg.StandbyDSN}
+	db := &database{dsn: cfg.PrimaryDSN}
 	if cfg.PrimaryDSN == "" {
 		cfg.logf("postgres: starting %s", PostgresImage)
 		var err error
@@ -219,8 +219,6 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			rep.Host.CommitRoundTripMs = rtt
 			c.DigestCheck = DigestCheck{Result: DigestBaseline}
 		} else {
-			same := c.Digest.SHA256 == rep.Candidates[0].Digest.SHA256
-			c.MatchesFirst = &same
 			c.DigestCheck = digestCheck(rep.Candidates[0], c, cfg.Clock, holdMargin(cfg.CalcEvery, cfg.SweepEvery))
 		}
 		cfg.logf("candidate %s: %.1f s wall, %d samples, digest %s", name, c.WallSeconds, c.Samples, c.Digest.SHA256[:12])

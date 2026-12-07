@@ -50,8 +50,8 @@ import (
 // (ingest keeps the server's setting).
 //
 // Limits a pipeline would lift: the series marks are in memory, so a crash
-// between a landing's commit and the next tick loses those judgments (#3309's
-// watermark is the durable form); a landing's grouped rows (an outpost's
+// between a landing's commit and the next tick loses those judgments
+// (due-marks is the durable form); a landing's grouped rows (an outpost's
 // tick) are marked like its top-level rows; owner ids are as landed.
 
 type judgedOffIngestKey struct{}
@@ -73,7 +73,7 @@ type seriesMark struct {
 // batchMode is what a set-based candidate adds to set-batch: the
 // fingerprint skip (4), synchronous_commit off (5), the owner map (6), durable
 // due marks per series at landing (the due-marks candidate, and the wake
-// candidate's fallback), carried wakes with the owner skip (7 and 8), the
+// candidate's fallback), carried wakes with the owner skip (7), the
 // watermark (9).
 type batchMode struct {
 	skip, async, ownerMap, durable, carry, watermark bool
@@ -84,7 +84,6 @@ type batchEvaluator struct {
 	name string
 	opts EvaluatorOptions
 	mode batchMode
-	skip bool
 
 	mu     sync.Mutex
 	marks  map[seriesMark]bool
@@ -103,7 +102,7 @@ type batchEvaluator struct {
 }
 
 func newBatchEvaluator(p *PG, name string, o EvaluatorOptions, mode batchMode) *batchEvaluator {
-	e := &batchEvaluator{p: p, name: name, opts: o, mode: mode, skip: mode.skip,
+	e := &batchEvaluator{p: p, name: name, opts: o, mode: mode,
 		marks: map[seriesMark]bool{}, judged: map[seriesMark]time.Time{}, prints: map[string]string{}}
 	if mode.ownerMap {
 		e.owners = newOwnerMap()
@@ -112,7 +111,7 @@ func newBatchEvaluator(p *PG, name string, o EvaluatorOptions, mode batchMode) *
 		e.inbox, e.oprint = map[seriesMark]newestSample{}, newOwnerPrints()
 		e.bus = o.Wakes
 		if e.bus == nil {
-			e.bus = NewWakeBus(o.DropWakes, 1)
+			e.bus = NewWakeBus(0, 1)
 		}
 		e.bus.join(e)
 	}
@@ -286,17 +285,6 @@ func (e *batchEvaluator) begin(ctx context.Context, opts pgx.TxOptions) (pgx.Tx,
 	return tx, nil
 }
 
-// chunks splits items into batches of n.
-func chunks[T any](items []T, n int) [][]T {
-	var out [][]T
-	for len(items) > 0 {
-		k := min(n, len(items))
-		out = append(out, items[:k])
-		items = items[k:]
-	}
-	return out
-}
-
 // ---- component event rules, at the tick ----
 
 // newestSample is a marked series' newest stored sample.
@@ -331,7 +319,7 @@ func (e *batchEvaluator) judgeMarked(ctx context.Context) error {
 // judgeAll judges marks a batch a transaction (judgeBatch); a batch that
 // fails is judged again one series a transaction, its marks left unspent.
 func (e *batchEvaluator) judgeAll(ctx context.Context, marks []seriesMark, o judgeOpts) error {
-	for _, batch := range chunks(marks, e.opts.BatchSize) {
+	for batch := range slices.Chunk(marks, e.opts.BatchSize) {
 		if err := e.judgeBatch(ctx, batch, o); err != nil {
 			if ctx.Err() != nil {
 				return err
@@ -593,7 +581,7 @@ func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark) error {
 
 // sweepStreaks acts on the due streaks a batch a transaction.
 func (e *batchEvaluator) sweepStreaks(ctx context.Context, dues []dueStreak) {
-	for _, batch := range chunks(dues, e.opts.BatchSize) {
+	for batch := range slices.Chunk(dues, e.opts.BatchSize) {
 		if err := e.sweepStreakBatch(ctx, batch); err != nil {
 			e.p.sweepStreaksSerially(ctx, batch)
 		}
@@ -622,7 +610,7 @@ func (e *batchEvaluator) sweepStreakBatch(ctx context.Context, dues []dueStreak)
 func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now time.Time) {
 	ids = slices.Clone(ids)
 	slices.Sort(ids)
-	for _, batch := range chunks(ids, e.opts.BatchSize) {
+	for batch := range slices.Chunk(ids, e.opts.BatchSize) {
 		if err := e.evaluateSystemBatch(ctx, batch, now); err != nil {
 			if ctx.Err() != nil {
 				return
@@ -641,7 +629,7 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var prints map[string]string
-	if e.skip {
+	if e.mode.skip {
 		if prints, err = systemPrints(ctx, tx, ids); err != nil {
 			return err
 		}
@@ -668,7 +656,7 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	if e.skip {
+	if e.mode.skip {
 		e.remember("system", "", evaluated)
 	}
 	return nil
@@ -1006,7 +994,7 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 			done = append(done, o)
 			forget[o] = ""
 		}
-		if e.skip {
+		if e.mode.skip {
 			remember = func() { e.remember("calc", r.ID, forget) }
 		}
 		return done, failed, remember, nil
@@ -1033,10 +1021,10 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 				continue
 			}
 		}
-		if e.skip {
+		if e.mode.skip {
 			prints[o] = "" // computed with no fingerprint unless one is taken below
 		}
-		if e.skip && !p.prog.ReadsVariables() {
+		if e.mode.skip && !p.prog.ReadsVariables() {
 			fp := pf.print(t, o, er)
 			if e.unchanged("calc", r.ID, o, fp) {
 				evalSkipped(ctx)

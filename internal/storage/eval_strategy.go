@@ -136,12 +136,11 @@ type Evaluator interface {
 
 // EvaluatorOptions are a candidate's knobs: Workers for the parallel one,
 // BatchSize for the set-based ones, and for the wake candidate the bus its
-// replicas share (Wakes; nil makes one of its own) and the percent of wakes
-// a bus it makes drops (DropWakes). Zero takes the default.
+// replicas share (Wakes; nil makes one of its own that drops nothing). Zero
+// takes the default.
 type EvaluatorOptions struct {
 	Workers   int
 	BatchSize int
-	DropWakes float64
 	Wakes     *WakeBus
 }
 

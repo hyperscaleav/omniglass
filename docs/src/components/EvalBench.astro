@@ -1,18 +1,7 @@
 ---
-// The evaluation bench's tables, rendered from its runs (docs/src/generated/
-// eval-bench.json, written by `go run ./cmd/evalbench merge` from the reports
-// of make eval-bench, internal/evalbench). Every run in the file came from one
-// host class, which the merge checks. A section whose runs are not a
-// measurement (the simulated clock) is refused, except the correctness
-// section, which renders its digests only.
-//
-// Usage: <EvalBench part="host" /> for the host class and each run's settings,
-// <EvalBench part="latency" /> for sample commit to rule outcome by rule kind,
-// <EvalBench part="cost" /> for the cost of one evaluation by rule kind,
-// <EvalBench part="drops" /> for the wake candidate with wake-ups lost,
-// <EvalBench part="replicas" /> for two replicas holding disjoint keys,
-// <EvalBench part="correctness" /> for each candidate's digest,
-// <EvalBench part="notes" /> for the causes behind figures worth asking about.
+// The evaluation bench's tables, rendered from docs/src/generated/eval-bench.json
+// (make eval-bench-merge). A section that is not a measurement (the simulated
+// clock) is refused, except correctness, which renders digests only.
 import facts from '../generated/eval-bench.json';
 
 interface Props {
@@ -74,13 +63,7 @@ const perEval = (c: Cand, k: string) => {
   };
 };
 const digestOf = (c: Cand) => c.digest.sha256.slice(0, 12);
-// The per-mark-serial digest a section is held to, as the merge names it.
-const baselineOf = (s: Section) => (s as { digest_baseline?: string }).digest_baseline ?? '';
-const check = (c: Cand) => {
-  const d = c.digest_check;
-  if (!d || !d.result) return '';
-  return d.reason ? `${d.result} (${d.reason})` : d.result;
-};
+const check = ({ digest_check: d }: Cand) => (d.reason ? `${d.result} (${d.reason})` : d.result);
 // An outcome reached inside the landing's own transaction times as zero:
 // the rule was evaluated in the landing, not after it.
 const inLanding = (o?: Cand['outcome_latency'][number]) => !!o && o.latency.n > 0 && o.latency.max_ms === 0;
@@ -88,9 +71,7 @@ const p50p99 = (o?: Cand['outcome_latency'][number]) =>
   !o || !o.latency.n ? '' : inLanding(o) ? 'in the landing' : `${ms(o.latency.p50_ms)} / ${ms(o.latency.p99_ms)}`;
 const p50 = (o?: Cand['outcome_latency'][number]) =>
   !o || !o.latency.n ? '' : inLanding(o) ? 'in the landing' : ms(o.latency.p50_ms);
-const dropsOf = (r: Run) => (r.settings as { drop_wakes_percent?: number }).drop_wakes_percent ?? 0;
-// A run in one line: how big, how long, on which clock, how many replicas,
-// the wake-ups dropped and the commit round trip.
+const dropsOf = (r: Run) => r.settings.drop_wakes_percent;
 const runLine = (r: Run) =>
   [
     `${count(r.settings.systems)} systems for ${r.settings.stream_seconds} s on the ${r.settings.clock} clock`,
@@ -297,7 +278,7 @@ const runLine = (r: Run) =>
             ))}
           </tbody>
         </table>
-        {baselineOf(section) && <p>Held to {baselineOf(section)}.</p>}
+        {section.digest_baseline && <p>Held to {section.digest_baseline}.</p>}
       </div>
     )
   }

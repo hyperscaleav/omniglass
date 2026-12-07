@@ -30,13 +30,12 @@ type loop struct {
 	fleet *Fleet
 	ev    storage.Evaluator
 	obs   *pgx.Conn
-	led   *ledger
 	out   *outcomes
 	name  string
 	c     Candidate
 
-	// reps are the replicas: one, or two holding disjoint owner keys. ev
-	// and led are the first's, the one prime and the serial loop drive.
+	// reps are the replicas: one, or two holding disjoint owner keys. ev is
+	// the first's, the one prime drives.
 	reps []replica
 	// mu guards what the replicas' goroutines share: the timings, counts
 	// and lags below.
@@ -87,13 +86,12 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 			}
 		}
 	}
-	ev, led := reps[0].ev, reps[0].led
 	rtt, err := commitRoundTrip(ctx, obs)
 	if err != nil {
 		return Candidate{}, 0, err
 	}
 	stat := statStatementsOn(ctx, obs)
-	l := &loop{cfg: cfg, fleet: fleet, ev: ev, obs: obs, led: led, out: newOutcomes(), name: name, c: Candidate{Name: name, Replicas: len(reps)},
+	l := &loop{cfg: cfg, fleet: fleet, ev: reps[0].ev, obs: obs, out: newOutcomes(), name: name, c: Candidate{Name: name, Replicas: len(reps)},
 		reps: reps, repCalls: make([][nPhases]int, len(reps)), repWall: make([][nPhases]time.Duration, len(reps))}
 	stream := NewStream(cfg.Stream, fleet.Units, len(fleet.Series))
 
@@ -447,8 +445,8 @@ func (l *loop) budget(every int) time.Duration {
 	return b
 }
 
-// phase runs fn under phase p's accounting and returns when it started and
-// ended.
+// phaseOn runs fn on replica r under phase p's accounting and returns when
+// it started and ended.
 func (l *loop) phaseOn(ctx context.Context, r int, p Phase, fn func(context.Context) error) (time.Time, time.Time, error) {
 	start := time.Now()
 	if err := fn(l.reps[r].led.on(ctx, p)); err != nil {
@@ -695,7 +693,7 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica,
 			closeAll()
 			return nil, nil, err
 		}
-		ev, err := gw.EvaluatorWith(name, storage.EvaluatorOptions{Workers: cfg.Workers, BatchSize: cfg.EvalBatch, DropWakes: cfg.DropWakes, Wakes: bus})
+		ev, err := gw.EvaluatorWith(name, storage.EvaluatorOptions{Workers: cfg.Workers, BatchSize: cfg.EvalBatch, Wakes: bus})
 		if err != nil {
 			gw.Close()
 			closeAll()

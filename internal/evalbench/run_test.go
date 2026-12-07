@@ -143,7 +143,7 @@ func TestWallClockRunsMatch(t *testing.T) {
 			t.Errorf("no system event rule fired or cleared in %+v", c.Outcome)
 		}
 	}
-	if b.MatchesFirst == nil || !*b.MatchesFirst {
+	if a.Digest.SHA256 != b.Digest.SHA256 {
 		t.Fatalf("two wall-clock runs of seed %d: digests %s %v and %s %v", cfg.Stream.Seed, a.Digest.SHA256, a.Digest.Rows, b.Digest.SHA256, b.Digest.Rows)
 	}
 }
@@ -334,10 +334,7 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 			}
 		}
 		if c.Name != first.Name && c.DigestCheck.Result != DigestMatch {
-			t.Errorf("%s: digest check %+v", c.Name, c.DigestCheck)
-		}
-		if c.MatchesFirst != nil && !*c.MatchesFirst {
-			t.Errorf("%s: digest %s %v, candidate 1's %s %v", c.Name, c.Digest.SHA256, c.Digest.Rows, first.Digest.SHA256, first.Digest.Rows)
+			t.Errorf("%s: digest check %+v, digest %s %v, candidate 1's %s %v", c.Name, c.DigestCheck, c.Digest.SHA256, c.Digest.Rows, first.Digest.SHA256, first.Digest.Rows)
 		}
 	}
 }

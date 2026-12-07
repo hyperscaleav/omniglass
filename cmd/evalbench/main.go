@@ -1,15 +1,7 @@
-// Command evalbench is `make eval-bench` (#3340): it seeds a synthetic
-// corporate fleet (3,000 systems by default), drives a deterministic sample
-// stream at the 30 s production cadence through the real ingest path, runs
-// each evaluation candidate over it, and writes each candidate's latency,
-// tick lag, throughput, ingest latency, cost per evaluation by rule kind and
-// correctness digest as one run's JSON report; `evalbench merge` puts runs
-// into the file the scaling page renders. It runs on the wall
-// clock at the real cadence; -clock sim is a development look whose report
-// is not a measurement. With no -primary-dsn it
-// runs on a throwaway Postgres 18 container; the VM run names its primary
-// (and its synchronous standby) by DSN. A diagnostic, never a gate
-// (ADR-0094).
+// Command evalbench is `make eval-bench` (#3340): it runs each evaluation
+// candidate over a synthetic fleet (internal/evalbench) and writes one run's
+// JSON report; `evalbench merge` puts runs into the file the scaling page
+// renders. A diagnostic, never a gate (ADR-0094).
 package main
 
 import (
@@ -46,7 +38,7 @@ func run() error {
 		seed       = flag.Uint64("seed", d.Stream.Seed, "the stream's seed; one seed is one input")
 		cadence    = flag.Duration("cadence", time.Duration(d.Stream.Cadence)*time.Second, "how often each series is sampled")
 		every      = flag.Duration("change-every", time.Duration(d.Stream.ChangeEvery)*time.Second, "a unit's mean time between scripted changes")
-		drain      = flag.Duration("drain", time.Duration(d.DrainLimit)*time.Second, "most simulated time to wait, after the stream, for awaited outcomes")
+		drain      = flag.Duration("drain", time.Duration(d.DrainLimit)*time.Second, "most time to wait, on the run's clock, after the stream for awaited outcomes")
 		workers    = flag.Int("workers", d.Workers, "the per-mark-parallel candidate's workers")
 		evalBatch  = flag.Int("eval-batch", d.EvalBatch, "the set-based candidates' marks or owners a batch")
 		replicas   = flag.Int("replicas", 1, "evaluators holding disjoint owner keys by a static hash (2 needs the wall clock)")

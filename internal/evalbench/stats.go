@@ -4,6 +4,8 @@ import (
 	"math"
 	"slices"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/statebench"
 )
 
 // Latency is a distribution of durations, in milliseconds.
@@ -24,18 +26,10 @@ func Summarize(samples []time.Duration) Latency {
 	slices.Sort(s)
 	return Latency{
 		N:     len(s),
-		P50Ms: millis(Percentile(s, 0.50)),
-		P99Ms: millis(Percentile(s, 0.99)),
+		P50Ms: millis(statebench.Percentile(s, 0.50)),
+		P99Ms: millis(statebench.Percentile(s, 0.99)),
 		MaxMs: millis(s[len(s)-1]),
 	}
-}
-
-// Percentile is the nearest-rank percentile of sorted, which must be sorted
-// ascending and non-empty.
-func Percentile(sorted []time.Duration, p float64) time.Duration {
-	rank := int(math.Ceil(p*float64(len(sorted)))) - 1
-	rank = max(0, min(rank, len(sorted)-1))
-	return sorted[rank]
 }
 
 // rate is n per second over d, zero over no time.

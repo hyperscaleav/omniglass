@@ -9,17 +9,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-func TestChunksSplitInOrderAndKeepEveryItem(t *testing.T) {
-	t.Parallel()
-	got := chunks([]int{1, 2, 3, 4, 5, 6, 7}, 3)
-	if len(got) != 3 || len(got[0]) != 3 || len(got[2]) != 1 || got[2][0] != 7 {
-		t.Fatalf("chunks = %v, want [1 2 3] [4 5 6] [7]", got)
-	}
-	if chunks([]int(nil), 3) != nil {
-		t.Fatal("no items should make no batch")
-	}
-}
-
 func TestEachOnRunsEveryItemOnce(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex

@@ -151,26 +151,6 @@ func copyReports(rs []Report) []Report {
 	return out
 }
 
-// digestVersionOf is a run's digest version; a run from before the field
-// is version 1.
-func digestVersionOf(r Report) int {
-	if r.DigestVersion == 0 {
-		return 1
-	}
-	return r.DigestVersion
-}
-
-// runClock is the clock a run ran on.
-func runClock(r Report) string {
-	if r.Settings.Clock != "" {
-		return r.Settings.Clock
-	}
-	if r.Measurement {
-		return ClockWall
-	}
-	return ClockSim
-}
-
 // sideOf is candidate ci of run r as one side of a digest comparison, named
 // with the section it came from when that is not the one compared in.
 func sideOf(r Report, ci int, where string) digestSide {
@@ -179,7 +159,7 @@ func sideOf(r Report, ci int, where string) digestSide {
 	if where != "" {
 		name += " (" + where + ")"
 	}
-	return digestSide{c: c, name: name, clock: runClock(r), margin: holdMargin(r.Settings.CalcEvery, r.Settings.SweepEvery)}
+	return digestSide{c: c, name: name, clock: r.Settings.Clock, margin: holdMargin(r.Settings.CalcEvery, r.Settings.SweepEvery)}
 }
 
 // baselineRef is where a section's per-mark-serial digest is.
@@ -189,7 +169,7 @@ type baselineRef struct{ sec, run, cand int }
 // wallOnly, only in a wall-clock run.
 func findBaseline(secs []Section, si int, wallOnly bool) (baselineRef, bool) {
 	for ri, r := range secs[si].Runs {
-		if wallOnly && runClock(r) != ClockWall {
+		if wallOnly && r.Settings.Clock != ClockWall {
 			continue
 		}
 		for ci, c := range r.Candidates {
@@ -201,8 +181,7 @@ func findBaseline(secs []Section, si int, wallOnly bool) (baselineRef, bool) {
 	return baselineRef{}, false
 }
 
-// holdBaselines recomputes every candidate's digest check (and whether it
-// matches) against per-mark-serial's digest of the same digest version: the
+// holdBaselines recomputes every candidate's digest check against per-mark-serial's digest of the same digest version: the
 // section's own when one of its runs ran it, else the first wall-clock
 // section's that did, named in the section's DigestBaseline. A section
 // whose runs carry two digest versions, or with no per-mark-serial digest of
@@ -210,9 +189,9 @@ func findBaseline(secs []Section, si int, wallOnly bool) (baselineRef, bool) {
 func holdBaselines(secs []Section) error {
 	for si := range secs {
 		sec := &secs[si]
-		version := digestVersionOf(sec.Runs[0])
+		version := sec.Runs[0].DigestVersion
 		for _, r := range sec.Runs[1:] {
-			if v := digestVersionOf(r); v != version {
+			if v := r.DigestVersion; v != version {
 				return fmt.Errorf("evalbench merge: section %s holds digest versions %d and %d: digests of two versions are never compared", sec.ID, version, v)
 			}
 		}
@@ -223,7 +202,7 @@ func holdBaselines(secs []Section) error {
 				if sj == si {
 					continue
 				}
-				if b, ok := findBaseline(secs, sj, true); ok && digestVersionOf(secs[sj].Runs[b.run]) == version {
+				if b, ok := findBaseline(secs, sj, true); ok && secs[sj].Runs[b.run].DigestVersion == version {
 					base, found = b, true
 					break
 				}
@@ -246,11 +225,9 @@ func holdBaselines(secs []Section) error {
 			for ci := range r.Candidates {
 				c := &r.Candidates[ci]
 				if own && ri == base.run && ci == base.cand {
-					c.MatchesFirst, c.DigestCheck = nil, DigestCheck{Result: DigestBaseline}
+					c.DigestCheck = DigestCheck{Result: DigestBaseline}
 					continue
 				}
-				same := c.Digest.SHA256 == bside.c.Digest.SHA256
-				c.MatchesFirst = &same
 				c.DigestCheck = holdDigest(bside, sideOf(*r, ci, ""))
 			}
 		}
@@ -315,6 +292,5 @@ func mergeNotes() []Omission {
 		{"A calc outcome's p50 is one tick or none", "ingest lands each second's samples on the second, and every calc tick fires on the same second, so a landing's calc marks are served by the tick that fires with it only when that tick claims them after the landing commits, and otherwise by the next one: a calc outcome takes tens of milliseconds or about a second, and little between. Where the two are near even, the p50 falls between them and moves far on a small change in how long a tick works before it claims. That is why wake-carried's calc p50 was about 600 ms with no wake-up lost and about 80 ms with one in ten lost: its tick claims sooner than any other candidate's when it has no due mark to read from Postgres, before most landings commit (about 40 ms with the synchronous standby), and a lost wake-up gives it marks to read first. Local runs at 1,000 systems put about half of the calc outcomes past 500 ms for owner-map, due-marks and wake-carried alike, and delaying each landing by 20 ms put most of them there for all three. The p99, about a second for every set-based candidate, is the figure the tick sets"},
 		{"Calc outcomes on two replicas", "the same split: each replica's tick holds half the keys and often has nothing to serve, so it claims sooner (a local tick's p50 fell from 21 ms on one replica to 4 ms on two) and more landings commit after it; past half, the p50 moves to the next tick. No claim waited on the other replica (each claims with skip locked and the runs fell no more than about a second behind), and which replica lands a batch does not decide which serves its marks"},
 		{"Component event outcomes near a second", "the set-based candidates evaluate component event rules on the calc tick, which reads the marks before the landing that fires with it commits, so the outcome comes on the next tick; per-mark-serial evaluates them in the landing's own transaction, which times as zero"},
-		{"The correctness run's first candidate", "the simulated-clock run ran before the clock waited for each second's work: per-mark-serial fell minutes behind, its clock jumped to the wall to catch up, and it left system event outcomes unresolved and a digest of its own, so every other candidate's comparison reads void; the other eight digests equal the wall-clock runs', which per-mark-serial also leaves on the wall clock"},
 	}
 }

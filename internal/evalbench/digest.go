@@ -49,7 +49,7 @@ import (
 
 // DigestVersion is what the digest covers, bumped whenever a section is
 // added or a section's rows change: digests of two versions are never
-// compared. A report without the field is version 1.
+// compared.
 const DigestVersion = 2
 
 // calcValueSQL is a calc state's value, rounded to its output metric's

@@ -19,11 +19,10 @@ import (
 const PostgresImage = "postgres:18"
 
 // database is the Postgres a run measures: a throwaway container, or the
-// primary (and its standby) the VM run names by DSN.
+// primary the VM run names by DSN.
 type database struct {
-	dsn        string
-	standbyDSN string
-	container  *tcpostgres.PostgresContainer
+	dsn       string
+	container *tcpostgres.PostgresContainer
 }
 
 // startContainer runs a throwaway Postgres 18 on a random port, fsync on (a

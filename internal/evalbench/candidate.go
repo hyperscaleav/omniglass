@@ -24,11 +24,10 @@ import (
 // runs on simulated time whatever the pace. Column defaults resolved when
 // their table was made (a mark's now()) would still read the real clock, so
 // they are pointed at the simulated one too (simDefaults): a mark stamped by
-// one comes due on simulated time, and the clock never has to be held ahead
-// of the wall. A second ends only when its ingest, calc tick and sweep have
+// one comes due on simulated time. A second ends only when its ingest, calc tick and sweep have
 // finished, however long they take, so on this clock no work is lost to
-// lag. It changes what it measures (every now() a table read, a now() that can move
-// inside a transaction), which is why its report is not a measurement. The
+// lag. It changes what it measures (every now() a table read, a now() that
+// can move inside a transaction), so its report is not a measurement. The
 // wall clock (ClockWall, the default) touches nothing.
 const benchSchema = "og_evalbench"
 
