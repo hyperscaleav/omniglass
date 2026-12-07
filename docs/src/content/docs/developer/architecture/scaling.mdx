@@ -7,6 +7,7 @@ sidebar:
 
 import DriverCost from '../../../../components/DriverCost.astro';
 import DriverCostSource from '../../../../components/DriverCostSource.astro';
+import EvalBench from '../../../../components/EvalBench.astro';
 import KindCost from '../../../../components/KindCost.astro';
 
 Omniglass is **one Go binary**, a packaging decision rather than a ceiling. The same artifact runs a
@@ -157,6 +158,83 @@ well before it. Within a site, the server spreads unpinned components across its
 expected cost
 ([load distribution](/concepts/collection/outposts/#load-distribution-across-a-sites-outposts)).
 
+## What rule evaluation costs
+
+Every sample that lands can change a rule's outcome, so rule evaluation grows with the fleet, and
+how the server evaluates rules decides both how soon an alarm follows a fault and what each
+system costs the database. To choose that from numbers rather than guesses, `make eval-bench`
+measures several ways of evaluating the four rule kinds (component and system event rules,
+component and system calc rules) under one load.
+
+The bench seeds a synthetic fleet of 3,000 corporate systems and lands a deterministic sample
+stream at the 30 s production cadence through the real ingest path. It drives each candidate as
+the server drives today's evaluators: a calc tick every second and a rule sweep every five. The
+stream scripts faults that fire and clear rules, so the bench knows which outcome each change
+should produce. For every candidate it reports:
+
+- **Outcome latency:** from the commit of the sample that carries a change to the rule outcome
+  it causes, per rule kind.
+- **Cost per evaluation:** one rule at one owner, per rule kind: wall time, database time,
+  statements and WAL bytes. The table below adds the statements a tick spends claiming work for
+  a kind to that kind's evaluations. The run's WAL is measured whole and shared out by statements,
+  because ingest and the ticks run at once.
+- **A digest** of what the rules left behind: alarms, events, firings and calc outputs. Every
+  candidate must match the first; a candidate that drops work does not.
+
+Run it with `make eval-bench`. `EVAL_BENCH_ARGS` names the primary and its standby
+(`-primary-dsn`, `-standby-dsn`) and picks `-candidates`, `-replicas 2` or `-drop-wakes`; with no
+primary it starts a throwaway Postgres container. Each run writes its own report, and
+`make eval-bench-merge` puts the runs into the file this page renders, refusing runs from two host
+classes. On the wall clock, the default, every figure is a measurement. `-clock sim`
+moves a simulated clock one second a step and waits for each step's work, so a slow candidate
+loses no outcome to lag: it checks correctness, and its figures are not measurements.
+
+The nine candidates:
+
+1. `per-mark-serial`: today's evaluators. Component event rules are evaluated in the landing's
+   transaction, and calc marks are served one per transaction.
+2. `per-mark-parallel`: the same marks, served by eight workers.
+3. `set-batch`: event rules evaluated on the tick instead of at landing, and each rule's marks or
+   owners served in batches of up to 200 per transaction.
+4. `set-batch-skip`: `set-batch`, passing over a rule whose inputs read as they did when it was
+   last evaluated.
+5. `set-batch-async`: `set-batch` with `synchronous_commit` off on its batches.
+6. `owner-map`: `set-batch-skip` with each component's owner key held in memory rather than read
+   from Postgres.
+7. `wake-carried`: `owner-map`, with each landed series carried to its owner in a wake-up and a
+   due mark written at landing, which is read from Postgres when its wake-up is lost.
+8. `due-marks`: the due marks alone, read from Postgres on every tick.
+9. `watermark`: nothing written at landing; each tick reads the rows landed since its last
+   position.
+
+<EvalBench part="host" />
+
+On one replica, sample commit to outcome:
+
+<EvalBench part="latency" />
+
+The cost of one evaluation, by rule kind:
+
+<EvalBench part="cost" />
+
+`wake-carried` with some of its wake-ups lost on purpose, beside its run with none lost. A lost
+wake-up is read from its due mark a tick later:
+
+<EvalBench part="drops" />
+
+Two replicas, each holding the owner keys a static hash gives it:
+
+<EvalBench part="replicas" />
+
+Correctness, on the simulated clock with 30% of wake-ups lost: each candidate's digest, held to the
+first candidate's.
+
+<EvalBench part="correctness" />
+
+What lies behind some of the figures:
+
+<EvalBench part="notes" />
+
 ## Platform configuration
 
 Configuration comes in two tiers:
@@ -197,3 +275,7 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 
 - **Embedded Postgres.** The server does not bring Postgres up itself: every install points at an external Postgres, and the lab runs one as a container. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
 - **One server in the chart.** The server tier can run as several replicas against one bus and one database, but rule evaluation is not yet owned per system, so two replicas would each evaluate the samples they land, and the Helm chart runs one replica until it deploys several. Tracked in [#3218](https://github.com/hyperscaleav/omniglass/issues/3218) and [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).
+- **The evaluation bench's two replicas.** The bench splits owner keys between two replicas by a static hash, because the placement leader that hands keys out and moves them is not built, so no key moves during a run. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
+- **Set-based event and alarm writes.** The set-based candidates batch their streak writes but still start and end firings, write events and raise and clear alarms one mark at a time, so the bench does not measure those writes batched. Tracked in [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).
+- **The bench's wake-ups.** The wake-up bus is in process, standing in for a NATS publish between replicas, so no network hop or encoding is in `wake-carried`'s figures. Tracked in [#3304](https://github.com/hyperscaleav/omniglass/issues/3304).
+- **Keys the bench does not drive.** Rules on outpost-probe keys (reachability) and on the platform's own keys are bound in the fleet but never sampled, so their cost is not measured. Tracked in [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).
