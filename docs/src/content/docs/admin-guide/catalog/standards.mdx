@@ -501,9 +501,3 @@ and `omniglass system slot assignment delete <name> <slot> <component>`.
 Once the slots are declared and staffed, the whole loop (raise an alarm, watch the room go degraded, find
 the cause, clear it, read the history) is on
 [Work with an entity](/user-guide/daily-work/alarms/#health-on-a-system-or-location).
-
-## Limits today
-
-- **System event rules are evaluated by a sweep of their own.** They follow the component tier's rule
-  model (a catalog, bindings, overrides), but run apart from it; one evaluation pipeline for every rule
-  kind is [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).

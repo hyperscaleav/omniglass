@@ -125,7 +125,7 @@ size and hit rate; and the subjects are server-only, out of reach of outpost and
   alarms, streaks, durable marks), and a reconcile pass over the property lane's index, from its
   watermark, catches an in-memory mark lost to a crash. Ownership is one `EvaluationOwner` asked per
   owner key (a system, a location or the fleet; [ADR-3224](/developer/architecture/decisions/adr-3224/)), and an evaluation asks it again under the system's lock,
-  so a system handed off after the sweep read it is left to its new owner. The calc tick asks the same
+  so a system handed off after the tick read it is left to its new owner. The calc tick asks the same
   owner and claims only the marks of the keys it holds, resolving a component's key from a map in memory
   that the writes moving a component keep current; it also remembers, per rule and owner, the inputs
   it last computed, for about an hour, a hint only: a restart or a lost entry costs one recompute
