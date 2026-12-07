@@ -27,9 +27,10 @@ type Inputs struct {
 // bench row yet (#3354) and reads missing until it does.
 var evalKinds = []string{"component_event", "system_event", "component_calc", "system_calc", "action_rule"}
 
-// baselineCandidate is the candidate whose costs are the table's: the loop the
-// server runs today, which every other candidate's digest is held against.
-const baselineCandidate = "per-mark-serial"
+// productionCandidate is the candidate whose costs are the table's: the
+// pipeline the server runs. per-mark-serial is the old evaluator, kept only as
+// the bench's correctness reference, and is never a fallback.
+const productionCandidate = "production"
 
 type evalBench struct {
 	HostClass struct {
@@ -205,7 +206,7 @@ func addEval(cs *classes, src NamedBytes) error {
 				continue
 			}
 			for _, c := range r.Candidates {
-				if c.Name != baselineCandidate {
+				if c.Name != productionCandidate {
 					continue
 				}
 				best, run = r.Date, s.ID+" "+r.Date+" "+c.Name
@@ -234,12 +235,17 @@ func addEval(cs *classes, src NamedBytes) error {
 			}
 		}
 	}
-	const noCPU = "the bench reports wall and database time per evaluation, not CPU"
+	// CPU (millicores) and I/O per evaluation are not measured by the bench yet;
+	// a later bench run adds them (#3353).
+	const noCPU = "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
 	for _, kind := range evalKinds {
-		row := capacity.OperationRow{Kind: kind, Millicores: missing(noCPU), IOBytes: missing("the bench does not report database I/O per evaluation")}
+		row := capacity.OperationRow{Kind: kind, Millicores: missing(noCPU), IOBytes: missing("the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)")}
 		x := sums[kind]
 		if x == nil || x.evals == 0 {
 			why := "no evaluation row for this kind in the bench report"
+			if run == "" {
+				why = "needs a bench run of the production pipeline"
+			}
 			if kind == "action_rule" {
 				why = "action rules are not benched yet (#3354)"
 			}

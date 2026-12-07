@@ -13,36 +13,36 @@
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench reports wall and database time per evaluation, not CPU"
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
           },
           "statements": {
             "value": 10,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "single_replica 2026-12-07 per-mark-serial"
+            "run": "single_replica 2026-12-07 production"
           },
           "wal_bytes": {
             "value": 1000,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "single_replica 2026-12-07 per-mark-serial"
+            "run": "single_replica 2026-12-07 production"
           },
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not report database I/O per evaluation"
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
           },
           "db_ms": {
             "value": 2,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "single_replica 2026-12-07 per-mark-serial"
+            "run": "single_replica 2026-12-07 production"
           },
           "wall_ms": {
             "value": 2.1,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "single_replica 2026-12-07 per-mark-serial"
+            "run": "single_replica 2026-12-07 production"
           }
         },
         {
@@ -50,7 +50,7 @@
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench reports wall and database time per evaluation, not CPU"
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
           },
           "statements": {
             "value": 0,
@@ -65,7 +65,7 @@
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not report database I/O per evaluation"
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
           },
           "db_ms": {
             "value": 0,
@@ -83,7 +83,7 @@
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench reports wall and database time per evaluation, not CPU"
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
           },
           "statements": {
             "value": 0,
@@ -98,7 +98,7 @@
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not report database I/O per evaluation"
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
           },
           "db_ms": {
             "value": 0,
@@ -116,36 +116,36 @@
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench reports wall and database time per evaluation, not CPU"
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
           },
           "statements": {
             "value": 11,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "single_replica 2026-12-07 per-mark-serial"
+            "run": "single_replica 2026-12-07 production"
           },
           "wal_bytes": {
             "value": 1100,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "single_replica 2026-12-07 per-mark-serial"
+            "run": "single_replica 2026-12-07 production"
           },
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not report database I/O per evaluation"
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
           },
           "db_ms": {
             "value": 2.1,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "single_replica 2026-12-07 per-mark-serial"
+            "run": "single_replica 2026-12-07 production"
           },
           "wall_ms": {
             "value": 2.1,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "single_replica 2026-12-07 per-mark-serial"
+            "run": "single_replica 2026-12-07 production"
           }
         },
         {
@@ -153,7 +153,7 @@
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench reports wall and database time per evaluation, not CPU"
+            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
           },
           "statements": {
             "value": 0,
@@ -168,7 +168,7 @@
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not report database I/O per evaluation"
+            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
           },
           "db_ms": {
             "value": 0,

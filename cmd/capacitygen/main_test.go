@@ -175,3 +175,25 @@ func TestEmptyListsAreArraysNotNull(t *testing.T) {
 		t.Error("the file holds a null list; a docs table maps it")
 	}
 }
+
+// Without a production candidate every evaluation row is missing with the
+// reason; the old evaluator's rows are never a fallback.
+func TestNoProductionCandidateIsMissingNotAFallback(t *testing.T) {
+	in := fixture(t)
+	in.EvalBench.Data = []byte(strings.Replace(string(in.EvalBench.Data), `"name":"production"`, `"name":"renamed"`, 1))
+	c := class(t, build(t, in), 8, 16)
+	for _, kind := range []string{"component_event", "system_event", "component_calc", "system_calc"} {
+		o, _ := op(c, kind)
+		if o.Statements.State != capacity.Missing || o.Statements.Note != "needs a bench run of the production pipeline" {
+			t.Errorf("%s statements = %+v", kind, o.Statements)
+		}
+	}
+}
+
+func TestProductionRowsIgnoreTheOldEvaluator(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	o, _ := op(c, "system_event")
+	if o.Statements.State != capacity.Missing {
+		t.Errorf("system_event came from another candidate: %+v", o.Statements)
+	}
+}
