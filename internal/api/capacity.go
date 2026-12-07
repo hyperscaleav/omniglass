@@ -192,7 +192,7 @@ func liveReadings(in *storage.CapacityInputs) ([]capacity.QueueReading, []capaci
 
 type capacityPollInput struct {
 	Driver         string  `json:"driver" doc:"The driver the task belongs to" example:"snmp-switch"`
-	Task           string  `json:"task" doc:"The driver task" example:"interfaces"`
+	Task           string  `json:"task" doc:"The driver task" example:"status"`
 	SamplesPerPoll float64 `json:"samples_per_poll" minimum:"0" doc:"Samples one poll returns"`
 	PollsPerSecond float64 `json:"polls_per_second" minimum:"0" doc:"Polls a second across every target of the task, 1 over the cadence times the targets"`
 }

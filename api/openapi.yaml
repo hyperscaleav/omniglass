@@ -2181,7 +2181,7 @@ components:
         task:
           description: The driver task
           examples:
-            - interfaces
+            - status
           type: string
       required:
         - driver
