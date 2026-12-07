@@ -195,16 +195,23 @@ A rule runs where samples are written, on a durable pending set and a server tic
   a rule, marks every owner it reaches that already holds one of its inputs, so a rule over stable values
   computes at once. A product edit or reclassification that moves a component's type marks the rules it
   came into and drops the state of those it left.
-- **The tick.** Every server drains due marks once a second, oldest first, up to 500 a pass under a 10 s
-  deadline, each mark in its own transaction taken `FOR UPDATE SKIP LOCKED`. A server takes only the
+- **The tick.** Every server serves due marks once a second, oldest first, up to 500 a pass under a 10 s
+  deadline, in set-based batches: it claims a batch of marks `FOR UPDATE SKIP LOCKED`, and per rule reads
+  every claimed owner's inputs together, computes each owner in memory, and writes the batch's state and
+  outputs in a statement each, in one transaction committed before the pass moves on. A batch that fails
+  is rolled back whole and its marks served one at a time. An owner whose inputs read as they did when
+  its rule last ran on it is passed over, its mark spent with nothing computed or written; a server
+  remembers that for about an hour (a little more or less for each owner, so owners do not come due
+  together), after which the owner is computed again, and forgets it on a restart. A server takes only the
   marks of the owner keys it holds: a system rule's mark belongs to its system's key, and a component
   rule's to the component's primary system's key, else its location's, else the fleet's. A component
   rule's mark carries that key in an indexed column, written with the mark and changed in the same
   transaction as the move (a primary system, a location) that changes it, so a server's claim searches
   its own keys' marks by index and does not walk past another server's. A claim also checks the
   claimed marks' keys against their owners' current ones, so a mark written while a move was in flight
-  is re-keyed and left for its new owner, not computed by the old one. Today one server holds every
-  key. No mark is computed twice, and a mark is deleted only by the transaction that
+  is re-keyed and left for its new owner, not computed by the old one. A server holds each component's
+  owner key in memory, built when it starts and kept current by the writes that move a component, so
+  it filters a claim without a lookup per mark. Today one server holds every key. No mark is computed twice, and a mark is deleted only by the transaction that
   computes it, so a restart loses nothing. A mark whose computation fails is recorded and pushed back
   30 s. Latency is up to one tick.
 - **Reducing.** The rule reads each input's current values on the owner, never intended values (a rule
@@ -216,7 +223,8 @@ A rule runs where samples are written, on a durable pending set and a server tic
   **calculated** sample naming the rule and its version (`source_rule`, `source_rule_version`), so event
   rules judge it and downstream calc rules are marked in turn. An unchanged result writes no row, except
   that a metric output whose newest row is over 12 hours old is written again, so a steady value always
-  has a row inside the metric lane's retention.
+  has a row inside the metric lane's retention: the hour an owner's inputs may go unevaluated ends well
+  before that, so the rewrite is reached however steady the inputs.
 - **The value check.** A property output passes the same check ingest applies to the key (its data type,
   enum, pattern or JSON schema). A result it cannot hold is not retried: nothing is written, and the
   rule's state names the key, the value and the reason. The metric lane needs no check.

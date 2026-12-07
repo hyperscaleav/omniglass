@@ -44,7 +44,7 @@ server running it, so it runs on every server by design.
 
 | Tick | Every | Kind | What it does |
 | --- | --- | --- | --- |
-| calc | 1 s | queue tick | drains up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/developer/architecture/decisions/adr-0148/)) |
+| calc | 1 s | queue tick | serves up to 500 pending calc marks a pass in set-based batches, one transaction a batch, oldest first, passing over an owner whose inputs have not changed ([ADR-0148](/developer/architecture/decisions/adr-0148/), [ADR-3359](/developer/architecture/decisions/adr-3359/)) |
 | notification | 2 s | queue tick | sends the queued `notification` rows an alarm transition wrote, and ends the snoozes past their deadline ([ADR-0618](/developer/architecture/decisions/adr-0618/)) |
 | table row expiry | 1 min | queue tick | ends the missing table rows past their table's expiry |
 | settlement | 5 s | per-server loop | settles commands past their settle window, then acts on event rule streaks held for their sustain ([ADR-0144](/developer/architecture/decisions/adr-0144/)); its stamp is the server's own ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself)) |
