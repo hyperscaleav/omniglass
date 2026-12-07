@@ -229,6 +229,14 @@ const (
 	EvalWakePublishFailureCount  = "eval-wake-publish-failure-count"
 	EvalWakeOverCapCount         = "eval-wake-over-cap-count"
 	EvalWakeReceivedCount        = "eval-wake-received-count"
+	// The evaluation pipeline's lag (#3363): the oldest unspent due mark by
+	// kind, the pass lag by partition, and what each pass evaluated and
+	// skipped.
+	EvalMarkOldestAge  = "eval-mark-oldest-age"
+	EvalPassLag        = "eval-pass-lag"
+	EvalPassCount      = "eval-pass-count"
+	EvalEvaluatedCount = "eval-evaluated-count"
+	EvalSkippedCount   = "eval-skipped-count"
 	// The push lane's one publisher (#1746): every caller that waited for
 	// the publish turn, those whose wait ran out (answered 503, minting
 	// nothing), and the wait itself, its p99 and its largest.
@@ -413,6 +421,11 @@ var platform = map[string]string{
 	EvalWakePublishFailureCount:  serverPipelineWriter,
 	EvalWakeOverCapCount:         serverPipelineWriter,
 	EvalWakeReceivedCount:        serverPipelineWriter,
+	EvalMarkOldestAge:            serverPipelineWriter,
+	EvalPassLag:                  serverPipelineWriter,
+	EvalPassCount:                serverPipelineWriter,
+	EvalEvaluatedCount:           serverPipelineWriter,
+	EvalSkippedCount:             serverPipelineWriter,
 	PushLanePublishCount:         serverPipelineWriter,
 	PushLaneRefusalCount:         serverPipelineWriter,
 	PushLaneTurnWaitP99:          serverPipelineWriter,

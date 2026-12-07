@@ -224,6 +224,12 @@
       "labelled": false
     },
     {
+      "table": "evaluation_partition_pass",
+      "shape": "id only",
+      "reason": "when a holder last passed a partition, keyed by the partition number; nothing addresses it by name",
+      "labelled": false
+    },
+    {
       "table": "event",
       "shape": "id only",
       "labelled": false

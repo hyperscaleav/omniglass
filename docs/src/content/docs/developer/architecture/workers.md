@@ -119,6 +119,15 @@ attempts, so a loss reads as a ratio where 0 is healthy.
   `eval-wake-received-count` the wakes this server received for the partitions it holds. A refused or
   over-cap wake costs latency, never an evaluation. Failures and over-cap stay 0 when healthy
   ([the wake](/developer/architecture/messaging/#the-evaluation-wake)).
+- **Evaluation lag** (#3363): `eval-mark-oldest-age` is how long the oldest unspent due mark of each
+  kind (`calc-component`, `calc-system`, `component-event`, `system-event`) has waited, by kind, 0 when
+  a kind has none; it grows when the evaluator is stopped or behind. `eval-pass-lag` is how long ago a
+  holder last completed a pass over each partition, by partition: the holder stamps its last pass per
+  partition it holds at most once every five seconds, and a pass that only skipped stamps too, so
+  freshness is shown without a write per skipped evaluation. `eval-pass-count`, `eval-evaluated-count`
+  and `eval-skipped-count` are the window's passes, the rule evaluations they ran and those the
+  fingerprint skip passed over, so evaluations per pass is the second over the first. The capacity
+  model reads them.
 
 These read the server's clock against its own database, so unlike ingest lag no outpost clock is in
 them ([ADR-1628](/developer/architecture/decisions/adr-1628/)).

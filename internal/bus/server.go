@@ -1107,7 +1107,8 @@ func (s *Server) calcPass(ctx context.Context) {
 	pass, done := context.WithTimeout(ctx, calcTickTimeout)
 	defer done()
 	start := time.Now()
-	d, err := s.store.CalcTick(pass)
+	acct := &passAccount{}
+	d, err := s.store.CalcTick(storage.WithEvalAccount(pass, acct))
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("calc tick failed", "facility", "rules", "error", err.Error())
 	}
@@ -1115,6 +1116,7 @@ func (s *Server) calcPass(ctx context.Context) {
 		s.metrics.max(writerclass.CalcPendingDepth, "", float64(d.Depth))
 		s.metrics.count(writerclass.CalcServedCount, "", float64(d.Served))
 		s.metrics.mean(writerclass.CalcPassDuration, "", float64(time.Since(start))/float64(time.Millisecond))
+		acct.record(s.metrics)
 	}
 	// What the pass's folds cost (#3103), even when it ended on its deadline,
 	// which is when the drain is saturated: rows over folds is one fold's

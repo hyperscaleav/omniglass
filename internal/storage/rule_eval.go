@@ -1542,6 +1542,10 @@ type RuleStreak struct {
 	Instance      string
 	Pending       string // fire, clear
 	Since         time.Time
+	// InputsCapturedAt is the time of the newest sample the streak was written
+	// on, and InputsChangedAt when an input last moved (#3363); nil on a
+	// streak written before they were kept or by the per-sample path.
+	InputsCapturedAt, InputsChangedAt *time.Time
 }
 
 // RuleFiring is one place a rule is firing: one component and
@@ -1617,7 +1621,7 @@ func (p *PG) EventRuleState(ctx context.Context, name string, visible scope.Set)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = p.pool.Query(ctx, f.With+`select s.component_id::text, c.name, s.instance, s.pending, s.since
+	rows, err = p.pool.Query(ctx, f.With+`select s.component_id::text, c.name, s.instance, s.pending, s.since, s.inputs_captured_at, s.inputs_changed_at
 		from component_event_rule_state s join component c on c.id = s.component_id
 		where s.rule_id = $1 and `+f.Pred("s.component_id")+` order by s.since`, args...)
 	if err != nil {
@@ -1626,7 +1630,7 @@ func (p *PG) EventRuleState(ctx context.Context, name string, visible scope.Set)
 	defer rows.Close()
 	for rows.Next() {
 		var s RuleStreak
-		if err := rows.Scan(&s.ComponentID, &s.ComponentName, &s.Instance, &s.Pending, &s.Since); err != nil {
+		if err := rows.Scan(&s.ComponentID, &s.ComponentName, &s.Instance, &s.Pending, &s.Since, &s.InputsCapturedAt, &s.InputsChangedAt); err != nil {
 			return nil, err
 		}
 		out.Pending = append(out.Pending, s)

@@ -383,11 +383,13 @@ type ruleOpenAlarmBody struct {
 }
 
 type ruleStreakBody struct {
-	Component   string    `json:"component" doc:"The component, by name"`
-	ComponentID string    `json:"component_id" doc:"The component's uuid"`
-	Instance    string    `json:"instance,omitempty"`
-	Pending     string    `json:"pending" enum:"fire,clear" doc:"The action the rule's samples point at, waiting out its sustain"`
-	Since       time.Time `json:"since" doc:"When the streak began"`
+	Component        string     `json:"component" doc:"The component, by name"`
+	ComponentID      string     `json:"component_id" doc:"The component's uuid"`
+	Instance         string     `json:"instance,omitempty"`
+	Pending          string     `json:"pending" enum:"fire,clear" doc:"The action the rule's samples point at, waiting out its sustain"`
+	Since            time.Time  `json:"since" doc:"When the streak began"`
+	InputsCapturedAt *time.Time `json:"inputs_captured_at,omitempty" required:"false" doc:"The time of the newest sample the streak was last written on; absent on a streak written before it was kept"`
+	InputsChangedAt  *time.Time `json:"inputs_changed_at,omitempty" required:"false" doc:"When an input last moved: the time of the newest sample when it was newer than the one before it"`
 }
 
 type ruleFiringBody struct {
@@ -438,7 +440,8 @@ func registerEventRuleStateRoute(api huma.API, a *authenticator, gw storage.Gate
 		out.Body.Pending = make([]ruleStreakBody, 0, len(st.Pending))
 		for _, s := range st.Pending {
 			out.Body.Pending = append(out.Body.Pending, ruleStreakBody{Component: s.ComponentName, ComponentID: s.ComponentID,
-				Instance: s.Instance, Pending: s.Pending, Since: s.Since})
+				Instance: s.Instance, Pending: s.Pending, Since: s.Since,
+				InputsCapturedAt: s.InputsCapturedAt, InputsChangedAt: s.InputsChangedAt})
 		}
 		return out, nil
 	})

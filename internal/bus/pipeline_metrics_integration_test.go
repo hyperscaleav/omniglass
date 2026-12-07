@@ -445,3 +445,35 @@ func TestRuleJudgmentFailuresReportAsPlatformMetrics(t *testing.T) {
 		t.Fatalf("rule-judgment-mark-failure-count = %v, want 1", got)
 	}
 }
+
+// evalLagFixed is a store whose evaluation lag is fixed.
+type evalLagFixed struct{ *storage.PG }
+
+func (evalLagFixed) OldestDueMarkAges(context.Context) (map[string]time.Duration, error) {
+	return map[string]time.Duration{storage.MarkKindCalcComponent: 42 * time.Second, storage.MarkKindSystemEvent: 7 * time.Second}, nil
+}
+
+func (evalLagFixed) PartitionPassLags(context.Context) (map[int]time.Duration, error) {
+	return map[int]time.Duration{3: 2 * time.Second, 9: 11 * time.Second}, nil
+}
+
+// TestEvaluationLagReportsAsPlatformMetrics: the oldest due mark of each kind
+// and each partition's pass lag land as the window's gauges by their instance,
+// and a pass counts toward the window's passes (#3363).
+func TestEvaluationLagReportsAsPlatformMetrics(t *testing.T) {
+	r := newPipelineRig(t)
+	srv := r.start(t, evalLagFixed{r.gw})
+	srv.CalcPassNow(r.ctx)
+	r.report(t, srv)
+	for kind, want := range map[string]float64{storage.MarkKindCalcComponent: 42, storage.MarkKindSystemEvent: 7, storage.MarkKindCalcSystem: 0} {
+		if got := r.latest(t, writerclass.EvalMarkOldestAge, kind); got != want {
+			t.Errorf("eval-mark-oldest-age %s = %v, want %v", kind, got, want)
+		}
+	}
+	if got := r.latest(t, writerclass.EvalPassLag, "9"); got != 11 {
+		t.Errorf("eval-pass-lag 9 = %v, want 11", got)
+	}
+	if got := r.latest(t, writerclass.EvalPassCount, ""); got != 1 {
+		t.Errorf("eval-pass-count = %v, want the 1 pass", got)
+	}
+}

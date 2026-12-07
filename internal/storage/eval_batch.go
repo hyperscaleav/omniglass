@@ -584,6 +584,7 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 							pending = pending || next.Pending != rules.Hold
 						})
 					}
+					writes.inputAt = smp.ts
 					judged, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, smp.ts, smp.value)
 					if err != nil {
 						return err
@@ -1357,8 +1358,10 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 	missing, stale, skipped := make([]string, n), make([]string, n), make([]string, n)
 	noMembers := make([]bool, n)
 	windowDue, start, end, from, through := make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n)
+	captured := make([]*time.Time, n)
 	for i, s := range states {
 		out := s.out
+		captured[i] = zeroNil(out.capturedAt)
 		owners[i], versions[i], errs[i], noMembers[i], windowDue[i] = s.owner, s.e.Version, out.err, out.noMembers, out.windowDue
 		if out.value != nil {
 			b, _ := json.Marshal(out.value)
@@ -1374,21 +1377,23 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 		}
 	}
 	rows, err := tx.Query(ctx, `insert into `+t.state+` (rule_id, `+t.ownerCol+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at)
 		select $1::uuid, k.o, now(), k.ver, k.v::jsonb, k.m::jsonb, k.st::jsonb, k.sk::jsonb, k.e, case when k.nm then now() end, k.wd,
-			k.ws, k.we, k.cf, k.ct
+			k.ws, k.we, k.cf, k.ct, k.ic, k.ic
 		from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[],
-			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[])
-			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct)
+			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[])
+			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic)
 		join `+string(t.ownerTable)+` o on o.id = k.o
 		where `+t.boundSQL("$1::uuid", "o")+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
 			no_members_since = case when excluded.no_members_since is not null then coalesce(`+t.state+`.no_members_since, excluded.no_members_since) end,
 			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
-			covered_from = excluded.covered_from, covered_through = excluded.covered_through
+			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
+			inputs_captured_at = excluded.inputs_captured_at,
+			inputs_changed_at = `+inputsChangedSQL(t.state)+`
 		returning `+t.ownerCol+`::text`,
-		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through)
+		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured)
 	if err != nil {
 		return nil, fmt.Errorf("storage: record calc states: %w", err)
 	}
@@ -1661,6 +1666,39 @@ type streakWrites struct {
 	// complete is the systems whose streaks were all read (readSystemStreaks):
 	// one of theirs not in scanned has none.
 	complete map[string]bool
+
+	// inputAt is the time of the input the streak being stepped was judged on
+	// (a component rule's sample, a system rule's newest member sample), and
+	// captured holds it by streak for the flush (#3363). memberAt is each
+	// member component's newest read sample time, filled as the batch reads
+	// its values.
+	inputAt  time.Time
+	captured map[streakWriteKey]time.Time
+	memberAt map[string]time.Time
+}
+
+// noteMember records a read value's sample time on its component.
+func (w *streakWrites) noteMember(component string, ts time.Time) {
+	if w == nil {
+		return
+	}
+	if w.memberAt == nil {
+		w.memberAt = map[string]time.Time{}
+	}
+	if ts.After(w.memberAt[component]) {
+		w.memberAt[component] = ts
+	}
+}
+
+// newestOf is the newest read sample time of the components.
+func (w *streakWrites) newestOf(components []string) time.Time {
+	var t time.Time
+	for _, c := range components {
+		if at := w.memberAt[c]; at.After(t) {
+			t = at
+		}
+	}
+	return t
 }
 
 func streakWritesFrom(ctx context.Context) *streakWrites {
@@ -1678,6 +1716,12 @@ func (w *streakWrites) put(t streakTable, rule, owner, key string, s rules.Strea
 		w.order = append(w.order, k)
 	}
 	w.rows[k] = s
+	if !w.inputAt.IsZero() {
+		if w.captured == nil {
+			w.captured = map[streakWriteKey]time.Time{}
+		}
+		w.captured[k] = w.inputAt
+	}
 }
 
 // putDue holds a system streak's write with the time its sustain runs out.
@@ -1722,6 +1766,7 @@ func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 	type cols struct {
 		rules, owners, keys, pending []string
 		since, due                   []time.Time
+		captured                     []*time.Time
 	}
 	var up, del [2]cols
 	for _, k := range w.order {
@@ -1735,6 +1780,7 @@ func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 		c.rules, c.owners, c.keys = append(c.rules, k.rule), append(c.owners, k.owner), append(c.keys, k.key)
 		c.pending, c.since = append(c.pending, pendingWord(s.Pending)), append(c.since, s.Since)
 		c.due = append(c.due, w.dues[k])
+		c.captured = append(c.captured, zeroNil(w.captured[k]))
 	}
 	tables := [2]struct{ name, owner, key string }{
 		{"component_event_rule_state", "component_id", "instance"},
@@ -1749,17 +1795,21 @@ func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 		}
 		if u := up[i]; len(u.rules) > 0 && streakTable(i) == streakSystem {
 			// A system streak is written with the time its sustain runs out.
-			if _, err := tx.Exec(ctx, `insert into `+t.name+` (rule_id, `+t.owner+`, `+t.key+`, pending, since, due_at)
-				select * from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::timestamptz[])
-				on conflict (rule_id, `+t.owner+`, `+t.key+`) do update set pending = excluded.pending, since = excluded.since, due_at = excluded.due_at`,
-				u.rules, u.owners, u.keys, u.pending, u.since, u.due); err != nil {
+			if _, err := tx.Exec(ctx, `insert into `+t.name+` (rule_id, `+t.owner+`, `+t.key+`, pending, since, due_at, inputs_captured_at, inputs_changed_at)
+				select k.r, k.o, k.i, k.p, k.s, k.d, k.c, k.c from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::timestamptz[], $7::timestamptz[]) as k(r, o, i, p, s, d, c)
+				on conflict (rule_id, `+t.owner+`, `+t.key+`) do update set pending = excluded.pending, since = excluded.since, due_at = excluded.due_at,
+					inputs_captured_at = excluded.inputs_captured_at,
+					inputs_changed_at = `+inputsChangedSQL(t.name)+``,
+				u.rules, u.owners, u.keys, u.pending, u.since, u.due, u.captured); err != nil {
 				return fmt.Errorf("storage: save streaks: %w", err)
 			}
 		} else if u := up[i]; len(u.rules) > 0 {
-			if _, err := tx.Exec(ctx, `insert into `+t.name+` (rule_id, `+t.owner+`, `+t.key+`, pending, since)
-				select * from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[])
-				on conflict (rule_id, `+t.owner+`, `+t.key+`) do update set pending = excluded.pending, since = excluded.since`,
-				u.rules, u.owners, u.keys, u.pending, u.since); err != nil {
+			if _, err := tx.Exec(ctx, `insert into `+t.name+` (rule_id, `+t.owner+`, `+t.key+`, pending, since, inputs_captured_at, inputs_changed_at)
+				select k.r, k.o, k.i, k.p, k.s, k.c, k.c from unnest($1::uuid[], $2::uuid[], $3::text[], $4::text[], $5::timestamptz[], $6::timestamptz[]) as k(r, o, i, p, s, c)
+				on conflict (rule_id, `+t.owner+`, `+t.key+`) do update set pending = excluded.pending, since = excluded.since,
+					inputs_captured_at = excluded.inputs_captured_at,
+					inputs_changed_at = `+inputsChangedSQL(t.name)+``,
+				u.rules, u.owners, u.keys, u.pending, u.since, u.captured); err != nil {
 				return fmt.Errorf("storage: save streaks: %w", err)
 			}
 		}

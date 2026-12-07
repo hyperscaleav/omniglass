@@ -140,7 +140,13 @@ func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
 	e := pl.e
 	d, err := e.p.drainCalcOwned(ctx, baselineCalcBatch, func() heldKeys { return e.ownedKeys(ctx) }, e.serveBatches)
 	sysErr := pl.SystemTick(ctx)
-	return d, errors.Join(err, evErr, sysErr)
+	// A pass that completed cleanly stamps the partitions it holds, whether
+	// it evaluated anything or only skipped (#3363).
+	var stampErr error
+	if err == nil && evErr == nil && sysErr == nil {
+		stampErr = e.p.StampPass(ctx)
+	}
+	return d, errors.Join(err, evErr, sysErr, stampErr)
 }
 
 // Stats is the owner map's size and upkeep.

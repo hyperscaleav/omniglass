@@ -753,6 +753,28 @@ type calcOutcome struct {
 	// resolved span and the part recorded data covers; nil when the rule
 	// reads no fold.
 	span *calcFoldSpan
+	// capturedAt is the newest input sample's time the reduce read (#3363);
+	// zero when it read none.
+	capturedAt time.Time
+}
+
+// inputTimes collects the newest input sample time a reduce reads (#3363): the
+// readers observe each row they take, and the reduce records it on its outcome
+// as the state row's inputs_captured_at.
+type inputTimes struct{ newest time.Time }
+
+type inputTimesKey struct{}
+
+func (t *inputTimes) observe(ts time.Time) {
+	if t != nil && ts.After(t.newest) {
+		t.newest = ts
+	}
+}
+
+func observeInput(ctx context.Context, ts time.Time) {
+	if t, ok := ctx.Value(inputTimesKey{}).(*inputTimes); ok {
+		t.observe(ts)
+	}
 }
 
 // staleInstance is an instance an input's list left out as stale: the component
@@ -862,6 +884,13 @@ func (p *PG) reduceCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 
 // reduceWith reads a rule's inputs on one owner and reduces them by a plan.
 func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, plan calcPlan) (calcOutcome, error) {
+	seen := &inputTimes{}
+	out, err := p.reduceRead(context.WithValue(ctx, inputTimesKey{}, seen), tx, r, owner, plan)
+	out.capturedAt = seen.newest
+	return out, err
+}
+
+func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, plan calcPlan) (calcOutcome, error) {
 	typed, prog := plan.typed, plan.prog
 	var err error
 	members := []calcMember{{id: owner.id}}
@@ -914,6 +943,7 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			if out.span == nil {
 				out.span = &fold.span
 			}
+			observeInput(ctx, fold.span.CoveredThrough)
 			if fold.due != nil && (out.windowDue == nil || fold.due.Before(*out.windowDue)) {
 				out.windowDue = fold.due
 			}
@@ -1133,6 +1163,7 @@ func readCalcWindow(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Ty
 			d := x.ts.Add(time.Duration(in.Window) * time.Second)
 			due = &d
 		}
+		observeInput(ctx, x.ts)
 		samples = append(samples, rules.CalcSample{Value: v, At: x.ts, Instance: x.instance})
 	}
 	return samples, due, nil
@@ -1217,6 +1248,11 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, nil, nil, err
+		}
+	}
+	if !aggregateOnly {
+		for _, x := range got {
+			observeInput(ctx, x.ts)
 		}
 	}
 	read := func(raw string) (any, error) {
@@ -1405,17 +1441,20 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 	}
 	t := calcTierOf(r.OwnerKind)
 	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at)
 		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, $10::timestamptz,
-			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz
+			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz
 		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
 			no_members_since = case when $9::bool then coalesce(`+t.state+`.no_members_since, excluded.no_members_since) end,
 			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
-			covered_from = excluded.covered_from, covered_through = excluded.covered_through`,
+			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
+			inputs_captured_at = excluded.inputs_captured_at,
+			inputs_changed_at = `+inputsChangedSQL(t.state)+`
+		`,
 		r.ID, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
-		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough)
+		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt))
 	if err != nil {
 		return false, fmt.Errorf("storage: record calc state: %w", err)
 	}
@@ -1639,4 +1678,22 @@ func calcInputHeldSQL(rule, component string) string {
 	return `exists (select 1 from component_calc_rule_input i where i.rule_id = ` + rule + ` and (
 			` + metricHeldSQL(component, "i.metric_type_id") + `
 			or exists (select 1 from property x where x.component_id = ` + component + ` and x.property_type_id = i.property_type_id)))`
+}
+
+// inputsChangedSQL is the upsert's value for inputs_changed_at (#3363): the
+// time of the newest input sample when it is newer than the one the row last
+// saw (an input moved), else what the row held. An evaluation that read no
+// input leaves it alone.
+func inputsChangedSQL(table string) string {
+	return `case when excluded.inputs_captured_at is not null and (` + table + `.inputs_captured_at is null
+				or excluded.inputs_captured_at > ` + table + `.inputs_captured_at) then excluded.inputs_captured_at
+			else ` + table + `.inputs_changed_at end`
+}
+
+// zeroNil is nil for the zero time, so a column reads null rather than year 1.
+func zeroNil(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }

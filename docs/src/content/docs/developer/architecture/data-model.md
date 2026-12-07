@@ -414,6 +414,10 @@ telemetry: {
     binding_id: uuid {constraint: foreign_key}
     rule_id: uuid {constraint: foreign_key}
   }
+  evaluation_partition_pass: {
+    shape: sql_table
+    partition: integer {constraint: primary_key}
+  }
   event: {
     shape: sql_table
     id: bigint {constraint: primary_key}
