@@ -13,6 +13,7 @@ import { SYSTEMS_KEY } from "../lib/systems";
 import { ME_KEY, type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { expressionText, typeExpression, warmExpressionEditor } from "../components/ExpressionField.testing";
+import { answerConfirms } from "../lib/confirm.testkit";
 
 // The Calc rules page (#999, #1018): a FlatList over /calc-rules, each row
 // reading its owner kind, inputs, reduce (an expression, as code), output and
@@ -79,7 +80,7 @@ function json(body: unknown, status = 200) {
 function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: PropertyRow[] = properties) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...CALC_RULES_KEY], rules);
-  qc.setQueryData([...calcStateKey({ namespace: "local", name: "room-mean" }, 12)], state);
+  qc.setQueryData([...calcStateKey({ namespace: "local", name: "room-mean" }, 12, "system")], state);
   qc.setQueryData([...calcStateKey({ namespace: "local", name: "busy" }, 12)], { owners: [], total: 0, pending_depth: 0 });
   qc.setQueryData([...PROPERTIES_KEY], props);
   qc.setQueryData([...METRICS_KEY], metrics);
@@ -98,7 +99,7 @@ function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: Property
 // Answers the write, validate and preview routes, recording every request.
 // validate binds each input it is sent, and answers a name no input binds
 // with its position and the name.
-function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false }) {
+function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false }, lists: { component: CalcRule[]; system: CalcRule[] } = { component: [busy], system: [mean] }) {
   const reqs: { method: string; url: string; body: unknown }[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const req = input as Request;
@@ -129,8 +130,8 @@ function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total:
     // Each catalog lists its own tier: the route says the tier, the wire
     // names none (the console's rows carry it once read).
     const wire = ({ owner_kind: _tier, ...r }: CalcRule) => r;
-    if (new URL(req.url).pathname.endsWith("/system-calc-rules")) return json({ calc_rules: [wire(mean)] });
-    return json({ calc_rules: [wire(busy)] });
+    if (new URL(req.url).pathname.endsWith("/system-calc-rules")) return json({ calc_rules: lists.system.map(wire) });
+    return json({ calc_rules: lists.component.map(wire) });
   });
   return reqs;
 }
@@ -251,7 +252,7 @@ describe("Calc rules page", () => {
     typeExpression(editor, "max(room_temperature)");
     const typed = () => reqs.find((r) => r.url.endsWith("/expressions:validate") && (r.body as { source?: string }).source === "max(room_temperature)");
     await waitFor(() => expect(typed()).toBeTruthy(), { timeout: 2000 });
-    expect(typed()!.body).toMatchObject({ site: "calc", key: "avg-temp", owner_kind: "component", inputs: [{ alias: "room_temperature", key: "room-temperature" }] });
+    expect(typed()!.body).toMatchObject({ site: "calc", key: "avg-temp", tier: "component", inputs: [{ alias: "room_temperature", key: "room-temperature" }] });
     const submit = screen.getByText("Create rule").closest("button") as HTMLButtonElement;
     await waitFor(() => expect(submit.disabled).toBe(false));
     fireEvent.click(submit);
@@ -312,7 +313,7 @@ describe("Calc rules page", () => {
     typeExpression(await screen.findByRole("textbox", { name: "Reduce" }), "any(call)");
     const typed = () => reqs.find((r) => r.url.endsWith("/expressions:validate") && (r.body as { source?: string }).source === "any(call)");
     await waitFor(() => expect(typed()).toBeTruthy(), { timeout: 2000 });
-    expect(typed()!.body).toMatchObject({ site: "calc", key: "busy-flag", owner_kind: "component", inputs: [{ alias: "call", key: "in-call" }] });
+    expect(typed()!.body).toMatchObject({ site: "calc", key: "busy-flag", tier: "component", inputs: [{ alias: "call", key: "in-call" }] });
     const run = screen.getByRole("button", { name: "Preview" });
     await waitFor(() => expect((run as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(run);
@@ -421,5 +422,65 @@ describe("Calc rules page", () => {
     const writes = reqs.filter((r) => r.method !== "GET" && !r.url.endsWith("/expressions:validate"));
     expect(writes[0]).toMatchObject({ method: "PATCH", body: { label: "Room average" } });
     expect(writes[1]).toMatchObject({ method: "POST", body: { name: "room-avg" } });
+  });
+  // The expression check names the calc tier the way the routes do (#3333):
+  // tier, never the deprecated owner_kind.
+  it("checks a system rule's reduce at the system tier", async () => {
+    const reqs = routes();
+    mount();
+    fireEvent.click(screen.getByText("New rule"));
+    await waitFor(() => screen.getByLabelText("Name"));
+    fireEvent.change(screen.getByLabelText("Derives on"), { target: { value: "system" } });
+    fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "room-temperature" } });
+    fireEvent.change(screen.getByLabelText("Writes"), { target: { value: "avg-temp" } });
+    typeExpression(await screen.findByRole("textbox", { name: "Reduce" }), "avg(room_temperature)");
+    const typed = () => reqs.find((r) => r.url.endsWith("/expressions:validate") && (r.body as { source?: string }).source === "avg(room_temperature)");
+    await waitFor(() => expect(typed()).toBeTruthy(), { timeout: 2000 });
+    expect(typed()!.body).toMatchObject({ tier: "system" });
+    expect(typed()!.body).not.toHaveProperty("owner_kind");
+  });
+
+  // A component calc rule and a system calc rule may share a name (two
+  // catalogs, #3329): each row, blade and edit reaches its own tier (#3333).
+  it("keeps a component rule and a system rule of one name apart", async () => {
+    const compMean: CalcRule = { ...busy, id: uuidFor("calc-comp-room-mean"), name: "room-mean", label: "Room mean (component)", calc_error: undefined, enabled: true };
+    const sysMean: CalcRule = { ...mean, label: "Room mean (system)" };
+    const reqs = routes(undefined, { component: [compMean], system: [sysMean] });
+    mount(admin, [compMean, sysMean]);
+    for (const [label, tier, route] of [["Room mean (system)", "system", "/system-calc-rules/local/room-mean"], ["Room mean (component)", "component", "/calc-rules/local/room-mean"]] as const) {
+      fireEvent.click(screen.getByText(label, { selector: "a, span, div" }));
+      const b = await blade();
+      await waitFor(() => expect(within(b).getByTestId("calc-binding").textContent).toContain(`on each ${tier}`));
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await waitFor(() => expect((screen.getByLabelText("Derives on") as HTMLSelectElement).value).toBe(tier));
+      fireEvent.input(screen.getByLabelText("Label"), { target: { value: `${label} edited` } });
+      const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
+      await waitFor(() => expect(submit.disabled).toBe(false));
+      const before = reqs.filter((r) => r.method === "PATCH").length;
+      fireEvent.click(submit);
+      await waitFor(() => expect(reqs.filter((r) => r.method === "PATCH").length).toBe(before + 1));
+      expect(new URL(reqs.filter((r) => r.method === "PATCH").at(-1)!.url).pathname).toMatch(new RegExp(`${route.replace(/[/]/g, "\\/")}$`));
+      // Saving lands back on the same rule's blade.
+      const back = await blade();
+      await waitFor(() => expect(within(back).getByTestId("calc-binding").textContent).toContain(`on each ${tier}`));
+      fireEvent.keyDown(document.body, { key: "Escape" });
+      await waitFor(() => expect(asides()).toHaveLength(0));
+    }
+  });
+
+  // One blade action layout for every rule kind (#2463): Delete in the rail's
+  // destructive slot, the Disable / Enable toggle under More actions.
+  it("deletes from the destructive slot, the toggle under More actions", async () => {
+    const reqs = routes();
+    answerConfirms(true);
+    mount();
+    fireEvent.click(screen.getByText("Room mean"));
+    const b = await blade();
+    const del = within(b).getByRole("button", { name: "Delete" });
+    expect(del.closest(".dropdown-content")).toBeNull();
+    expect(within(b).getByText(/^(Disable|Enable)$/).closest(".dropdown-content")).not.toBeNull();
+    fireEvent.click(del);
+    await waitFor(() => expect(reqs.some((r) => r.method === "DELETE")).toBe(true));
+    expect(reqs.find((r) => r.method === "DELETE")!.url).toMatch(/\/system-calc-rules\/local\/room-mean$/);
   });
 });

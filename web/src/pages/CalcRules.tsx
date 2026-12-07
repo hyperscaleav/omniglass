@@ -14,7 +14,7 @@ import ExpressionField from "../components/ExpressionField";
 import ExpressionNotes from "../components/ExpressionNotes";
 import Button from "../components/Button";
 import { identityColumn } from "../components/IdentityCell";
-import { Pencil, Plus, Save, Trash, X } from "../components/icons";
+import { Ban, Pencil, Plus, RotateCcw, Save, X } from "../components/icons";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -52,11 +52,13 @@ import {
   validateCalcDraft,
   withInputKey,
   calcOwnerHref,
+  calcRowId,
+  findCalcRow,
 } from "../lib/calc_rules";
 import { confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 import Truncate from "../components/ui/Truncate";
-import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
+import { catalogAddress } from "../lib/catalog_key";
 import CatalogKey from "../components/CatalogKey";
 import RuleBindings from "../components/RuleBindings";
 import TierFilter from "../components/TierFilter";
@@ -67,8 +69,8 @@ import { fromCalcPreview } from "../lib/rule_preview";
 // Calc rules (Catalog > Actions > Calc rules, #999, #1018; epic #525): the
 // calc rule catalog, a sibling of Rules and Severity in the catalog's Actions
 // group, as each catalog there is its own page. A calc rule derives one
-// output key on each owner it selects (a component, or a system from its
-// slot-bound members) by an expression over its inputs, each bound by an
+// output key on each owner where it is bound (a component, or a system from
+// its slot-bound members) by an expression over its inputs, each bound by an
 // alias as the list of its current values; the server's tick computes it and
 // writes the result as a calculated sample. Each row reads its reduce (the
 // expression, as code) and its live counts (owners computed, pending, without
@@ -198,10 +200,12 @@ export default function CalcRules(): JSX.Element {
   const [editing, setEditing] = createSignal<string | null>(null);
   // The filter's chips, which the tier control reads and sets too.
   const [chips, setChips] = createSignal<Chip[]>([]);
-  const editRow = () => findCatalogRow(rules.data, editing() ?? "");
-  const backToBlade = (name: string) => {
+  // Every address here is a row address (calcRowId): a component rule and a
+  // system rule may share a name, and each opens and edits its own tier.
+  const editRow = () => findCalcRow(rules.data, editing() ?? "");
+  const backToBlade = (id: string) => {
     setEditing(null);
-    blades.push({ kind: "calc-rule", id: name });
+    blades.push({ kind: "calc-rule", id });
   };
   // A link names a calc rule through the list's drawer address (/calc-rules?open=<name
   // or uuid>, drawerHref): a calculated value on a component or a system points at the
@@ -219,7 +223,7 @@ export default function CalcRules(): JSX.Element {
   ];
 
   return (
-    <CalcUiContext.Provider value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
+    <CalcUiContext.Provider value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
       <div class="flex min-h-full flex-col gap-4">
         <FlatList<CalcRule>
           config={{
@@ -240,8 +244,8 @@ export default function CalcRules(): JSX.Element {
             onChips: setChips,
             columns,
             empty: "No calc rules yet. A calc rule derives a value from others: whether a component is busy from its call state and occupancy, a system's average temperature from its members.",
-            rowId: (r) => catalogAddress(r),
-            rowFind: findCatalogRow,
+            rowId: calcRowId,
+            rowFind: findCalcRow,
             rowAlt: (r) => r.id,
             legacyParam: "rule",
             blades: { registry: { "calc-rule": calcRuleBlade }, rootKind: "calc-rule", controller: blades },
@@ -252,7 +256,7 @@ export default function CalcRules(): JSX.Element {
                   What a calc rule does
                   <InfoTip
                     label="calc rules"
-                    text="A calc rule derives a value from others: it reads named inputs on each component it selects, or on each system's slot-bound members, folds them into one value, and writes it as a calculated sample of its output key, which event rules then judge like any other. It recomputes within about a second of an input changing. Live counts refresh every few seconds."
+                    text="A calc rule derives a value from others: it reads named inputs on each component where it is bound, or on the slot-bound members of each system where it is bound, folds them into one value, and writes it as a calculated sample of its output key, which event rules then evaluate like any other. It recomputes within about a second of an input changing. Live counts refresh every few seconds."
                   />
                 </span>
               </>
@@ -265,13 +269,13 @@ export default function CalcRules(): JSX.Element {
       </div>
       <Show when={editing() ? editRow() : undefined}>
         {(r) => (
-          <Drawer open={true} onClose={() => backToBlade(r().name)} title={<span>Edit {entityLabel(r())}</span>}>
+          <Drawer open={true} onClose={() => backToBlade(calcRowId(r()))} title={<span>Edit {entityLabel(r())}</span>}>
             <CalcRuleForm
               mode="edit"
               rule={r()}
               onSaved={async (saved) => {
                 await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
-                backToBlade(saved.name);
+                backToBlade(calcRowId(saved));
               }}
             />
           </Drawer>
@@ -281,11 +285,12 @@ export default function CalcRules(): JSX.Element {
   );
 }
 
-// useCalcLookup reads one rule from the list by name or uuid, and whether the
-// list has loaded, so a blade says "not found" only once it knows.
+// useCalcLookup reads one rule from the list by its row address (a system
+// rule's carries system:) or a uuid, and whether the list has loaded, so a
+// blade says "not found" only once it knows.
 function useCalcLookup(ref: string): { row: () => CalcRule | undefined; loaded: () => boolean } {
   const rules = useQuery(() => ({ queryKey: CALC_RULES_KEY, queryFn: listCalcRules }));
-  return { row: () => findCatalogRow(rules.data, ref), loaded: () => rules.isSuccess };
+  return { row: () => findCalcRow(rules.data, ref), loaded: () => rules.isSuccess };
 }
 
 // The title reads the row once (see Rules' RuleBladeTitle on why it is not
@@ -396,11 +401,11 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   const lookup = useCalcLookup(p.name);
   const row = lookup.row;
   const [err, setErr] = createSignal<string | null>(null);
-  const ruleName = () => row()?.name ?? p.name;
+  const ruleName = () => row()?.name ?? p.name.replace(/^system:/, "");
   const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const [stateLimit, setStateLimit] = createSignal(STATE_ROWS);
   const state = useQuery(() => ({
-    queryKey: calcStateKey(stateRef(), stateLimit()),
+    queryKey: calcStateKey(stateRef(), stateLimit(), row()?.owner_kind),
     queryFn: () => getCalcState(stateRef(), stateLimit(), row()?.owner_kind),
     refetchInterval: DETAIL_POLL_MS,
     enabled: !!row(),
@@ -432,22 +437,27 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     }
   }
 
+  // Every rule kind's blade lays its actions out one way (#2463): Edit, then
+  // Delete in the rail's destructive slot, the Disable / Enable toggle under
+  // More actions, each on its own permission.
   edit.bind({
     primary: () => {
       const r = row();
-      return r && !r.official && canUpdate() && ui ? { label: "Edit", icon: <Pencil size={15} />, onClick: () => ui.openEdit(r.name) } : undefined;
+      return r && !r.official && canUpdate() && ui ? { label: "Edit", icon: <Pencil size={15} />, onClick: () => ui.openEdit(calcRowId(r)) } : undefined;
     },
     destructive: () => {
       const r = row();
-      if (!r || r.official || !canUpdate()) return undefined;
-      return r.enabled
-        ? { label: "Disable", tone: "warn", onClick: () => void toggleEnabled(r) }
-        : { label: "Enable", tone: "ok", onClick: () => void toggleEnabled(r) };
+      if (!r || r.official || !canDelete()) return undefined;
+      return { label: "Delete", tone: "danger", onClick: () => void remove(r) };
     },
     secondary: () => {
       const r = row();
-      if (!r || r.official || !canDelete()) return [];
-      return [{ label: "Delete", icon: <Trash size={15} />, tone: "danger", onClick: () => void remove(r) }];
+      if (!r || r.official || !canUpdate()) return [];
+      return [
+        r.enabled
+          ? { label: "Disable", icon: <Ban size={15} />, onClick: () => void toggleEnabled(r) }
+          : { label: "Enable", icon: <RotateCcw size={15} />, onClick: () => void toggleEnabled(r) },
+      ];
     },
     locked: () => {
       const r = row();
@@ -561,7 +571,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
           <RulePreview
             tier={r().owner_kind}
             hint={CALC_HINTS.previewSaved}
-            resetOn={() => catalogAddress(r())}
+            resetOn={() => calcRowId(r())}
             placeholder={`Where it is bound, or pick ${r().owner_kind === "system" ? "a standard or system" : "a product or component"}…`}
             run={async (at) => fromCalcPreview(await previewCalcRule({ name: r().name, ...pointBody(at) }, r().owner_kind), r().owner_kind, !at)}
           />
@@ -903,7 +913,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
           site="calc"
           sampleKey={d.outputKey}
           inputs={boundInputs(d.inputs)}
-          ownerKind={d.ownerKind}
+          tier={d.ownerKind}
           needsKey="Choose what the rule writes to check this expression."
           label="Reduce"
           placeholder={sys() ? "avg(t), or count(members, .has.t && .value.t > 30) * 1.0" : "max(t), or any(call) || max(people) > 0"}

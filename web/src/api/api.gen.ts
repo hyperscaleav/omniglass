@@ -1741,7 +1741,7 @@ export type CalcPreviewOutputBody = {
   /** The most owners one preview evaluates */
   owner_cap: number;
   /**
-     * What the rule would do on each owner it selects that the caller may read, holders of a value first, then by name
+     * What the rule would do on each owner it reaches that the caller may read, holders of a value first, then by name
      * @nullable
      */
   owners: CalcPreviewOwnerBody[] | null;

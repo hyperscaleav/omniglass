@@ -1,7 +1,7 @@
 import { api } from "../api/client";
-import type { CatalogNameRef } from "./catalog_key";
+import { catalogAddress, findCatalogRow, type CatalogNameRef } from "./catalog_key";
 import type { CalcInputBody, CalcInputReadBody, CalcOwnerStateBody, ComponentCalcPreviewInputBody, SystemCalcPreviewInputBody, CalcPreviewOutputBody, CalcPreviewOwnerBody, CalcReduceBody, CalcRuleBody, CreateCalcRuleInputBody, UpdateCalcRuleInputBody } from "../api/api.gen";
-import { drawerHref } from "./drawer_address";
+import { DRAWER_ADDRESS_PREFIX, drawerHref } from "./drawer_address";
 import { entityNameError } from "./names";
 import { CALC_ALIAS_MAX, CALC_RESERVED_NAMES } from "./calc_names.gen";
 
@@ -40,12 +40,30 @@ export type CreateCalcRule = CreateCalcRuleInputBody;
 export type UpdateCalcRule = UpdateCalcRuleInputBody;
 
 export const CALC_RULES_KEY = ["calc_rules"] as const;
-// Keyed by the rule's namespace and name (ADR-0318), so builtin/x and local/x keep apart.
-export const calcStateKey = (ref: CatalogNameRef, limit?: number) => ["calc_rules", ref.namespace, ref.name, "state", limit ?? 0] as const;
+// Keyed by the rule's tier, namespace and name (ADR-0318), so builtin/x and
+// local/x keep apart, and so do a component rule and a system rule of one name.
+export const calcStateKey = (ref: CatalogNameRef, limit?: number, kind: OwnerKind = "component") => ["calc_rules", kind, ref.namespace, ref.name, "state", limit ?? 0] as const;
 
 // calcRuleHref is where a calc rule opens: the Calc rules page, its blade open.
 // The ref is the rule's name or its uuid; the page resolves either.
 export const calcRuleHref = (ref: string) => drawerHref("calc_rule", ref);
+
+const SYSTEM_PREFIX = DRAWER_ADDRESS_PREFIX.system_calc_rule!;
+
+// calcRowId is a rule's row address on the Calc rules page: a system rule's
+// carries the tier's prefix (system:<namespace>/<name>), so a component rule
+// of the same name, in the other catalog, never answers it (#3333).
+export const calcRowId = (r: CalcRule) => (r.owner_kind === "system" ? SYSTEM_PREFIX : "") + catalogAddress(r);
+
+// findCalcRow reads a row address: system:<address> names the system tier;
+// any other names a component rule, else (a uuid, which a link written by
+// either tier carries) a rule of either.
+export function findCalcRow(rows: readonly CalcRule[] | undefined, id: string): CalcRule | undefined {
+  if (!rows || !id) return undefined;
+  const sys = rows.filter((r) => r.owner_kind === "system");
+  if (id.startsWith(SYSTEM_PREFIX)) return findCatalogRow(sys, id.slice(SYSTEM_PREFIX.length));
+  return findCatalogRow(rows.filter((r) => r.owner_kind === "component"), id) ?? sys.find((r) => r.id === id);
+}
 
 // listCalcRules lists both catalogs, component rules then system rules; each
 // row is tagged with the tier its catalog computes on.

@@ -60,10 +60,12 @@ export const DRAWER_PAGES = {
 export type DrawerKind = keyof typeof DRAWER_PAGES;
 
 // A page serving two catalogs whose names may meet tells their rows apart by a
-// prefix on the address: the Event rules page lists both tiers (#3329), and a
-// system event rule's row is system:<namespace>/<name> (or system:<uuid>).
+// prefix on the address: the Event rules and Calc rules pages each list both
+// tiers (#3329), and a system rule's row is system:<namespace>/<name> (or
+// system:<uuid>), so a component rule of the same name never answers it.
 export const DRAWER_ADDRESS_PREFIX: Partial<Record<DrawerKind, string>> = {
   system_event_rule: "system:",
+  system_calc_rule: "system:",
 };
 
 export const DRAWER_PARAM = "open";

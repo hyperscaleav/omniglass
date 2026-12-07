@@ -29,7 +29,10 @@ import { NOTIFICATION_TARGETS_KEY, listNotificationTargets } from "../lib/notifi
 //
 // A kind the registry does not list (a user, a role, a secret: lists an operator may
 // not read) links by its handle alone.
-type Catalog = { key: readonly unknown[]; list: () => Promise<Labelled[]> };
+// match narrows a catalog two kinds share to the kind's own rows: the calc
+// rule list carries both tiers, and a name may be held in each.
+type Catalog = { key: readonly unknown[]; list: () => Promise<Labelled[]>; match?: (r: Labelled) => boolean };
+const tierOf = (tier: string) => (r: Labelled) => (r as Labelled & { owner_kind?: string }).owner_kind === tier;
 
 const CATALOGS: Partial<Record<DrawerKind, Catalog>> = {
   vendor: { key: VENDORS_KEY, list: listVendors },
@@ -42,8 +45,8 @@ const CATALOGS: Partial<Record<DrawerKind, Catalog>> = {
   severity_level: { key: severityLevelsKey, list: listSeverityLevels },
   notification_type: { key: NOTIFICATION_TYPES_KEY, list: listNotificationTypes },
   event_rule: { key: EVENT_RULES_KEY, list: listEventRules },
-  calc_rule: { key: CALC_RULES_KEY, list: listCalcRules },
-  system_calc_rule: { key: CALC_RULES_KEY, list: listCalcRules },
+  calc_rule: { key: CALC_RULES_KEY, list: listCalcRules, match: tierOf("component") },
+  system_calc_rule: { key: CALC_RULES_KEY, list: listCalcRules, match: tierOf("system") },
   action_rule: { key: ACTION_RULES_KEY, list: listActionRules },
   metric: { key: METRICS_KEY, list: listMetricTypes },
   property: { key: PROPERTIES_KEY, list: listProperties },
@@ -55,7 +58,7 @@ const CATALOGS: Partial<Record<DrawerKind, Catalog>> = {
 export default function CatalogRef(props: { kind: DrawerKind; name: string | undefined | null }): JSX.Element {
   const catalog = CATALOGS[props.kind];
   const rows = useQuery(() => ({ queryKey: catalog?.key ?? ["catalog-ref", props.kind], queryFn: catalog?.list ?? (async () => []), enabled: !!catalog }));
-  const row = () => (rows.data ?? []).find((r) => r.name === props.name);
+  const row = () => (rows.data ?? []).find((r) => r.name === props.name && (catalog?.match?.(r) ?? true));
   return (
     <Show when={props.name}>
       <Show when={row()} fallback={<EntityLink kind={props.kind} address={props.name!} />}>

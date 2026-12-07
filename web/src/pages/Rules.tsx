@@ -109,7 +109,7 @@ import type { Chip } from "../lib/predicate";
 // whose row shows its slots where a component rule's shows its key, and whose
 // blade shares the bindings panel, the preview and the edit drawer. A
 // component rule reads
-// one sample key across the components it selects and raises an alarm at its
+// one sample key on each component where it is bound and raises an alarm at its
 // severity when the value meets its fire criteria for the fire sustain; it
 // clears on its clear criteria (or the opposite) held for the clear sustain.
 // Each row shows what it reads, its criteria in words, and its live state (open

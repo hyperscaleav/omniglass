@@ -319,7 +319,7 @@ type CalcPreviewOwner struct {
 	Error         string
 }
 
-// CalcPreview is a candidate rule computed on the owners it selects in
+// CalcPreview is a candidate rule computed on the owners it reaches in
 // scope, at most OwnerCap of OwnersTotal (Truncated past it, or past the
 // work cap).
 type CalcPreview struct {
