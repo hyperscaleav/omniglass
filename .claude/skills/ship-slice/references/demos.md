@@ -62,7 +62,9 @@ So a story shows the console, the CLI, or both in one recording, and can end on 
 
 Each caption stays on screen long enough to read: about 15 characters a second plus a beat to
 find it, at least 2.5 seconds, plus a skim of whatever a `cli` step printed (capped at 8
-seconds); the title card holds for its title and description the same way. The rule is `readMs`
+seconds); the title card holds for a quicker read of its title and description (`titleMs`). A
+bar along the bottom has one segment for the title card and one per step; the current segment
+fills over its wait, so a viewer sees how far along the video is and how long each part holds. The rule is `readMs`
 in `walkthroughlib.mjs`, and a step's `hold` adds to it.
 
 Captions are the narration: short, plain, in the order a person would think. End on the payoff, a
