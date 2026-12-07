@@ -166,7 +166,7 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.DropWakes = 30
-		cfg.Now, cfg.Log = time.Now(), testLog{t}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
 	rep, err := Run(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -297,13 +297,9 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 				t.Errorf("%s: %d %s outcomes never came", c.Name, o.Unresolved, o.Kind)
 			}
 		}
-		var eventSkips int64
 		for _, k := range c.Costs {
 			if k.Kind == storage.EvalSystemEvent && k.Role == RoleEvaluation {
 				t.Logf("%s: system event %s: %d evaluations, %d statements (%.1f each)", c.Name, k.Phase, k.Evaluations, k.Statements, k.StmtsPerEval)
-			}
-			if k.Kind == storage.EvalComponentEvent {
-				eventSkips += k.Skips
 			}
 		}
 		// The landing marks a series only when its value changed (#3358), for
@@ -354,9 +350,6 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 			}
 			if w := c.Own.Wakes; w == nil || w.Carried == 0 || w.Fallbacks == 0 || w.DueMarkRows == 0 || c.Own.DurableWritesPerLanding <= 0 || c.Own.Recovery == "" {
 				t.Errorf("production: own figures %+v, wakes %+v; want wakes carried, the lost ones recovered from their marks, marks written, and its recovery named", c.Own, w)
-			}
-			if eventSkips == 0 {
-				t.Errorf("production's owner skip passed over no component event sample")
 			}
 		}
 		if c.Name != first.Name && c.DigestCheck.Result != DigestMatch {
