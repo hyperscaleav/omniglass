@@ -359,7 +359,7 @@ describe("Catalog single entry", () => {
       "/systems": ["system", "read"],
       "/locations": ["location", "read"],
       // Capacity (#3281), reached from Platform health: off the rail, gated as it is.
-      "/platform/capacity": ["outpost", "read"],
+      "/platform/capacity": ["platform", "read"],
     };
     for (const [path, need] of Object.entries(expected)) {
       expect(routeTokens(`/web${path}`), path).toEqual(need);
