@@ -306,9 +306,13 @@ func (p *PG) PreviewEventRule(ctx context.Context, spec RulePreviewSpec, visible
 			if err != nil {
 				return nil, err
 			}
-			e, on := effectiveRule(EventRule{ID: spec.RuleID, FireCriteria: spec.Fire, ClearCriteria: spec.Clear, Enabled: true},
-				levelsFor(bound, EventRule{ID: spec.RuleID}, k.instance))
-			if !on && slices.ContainsFunc(levelsFor(bound, EventRule{ID: spec.RuleID}, k.instance), func(b *bindingRow) bool { return b != nil }) {
+			levels := levelsFor(bound, EventRule{ID: spec.RuleID}, k.instance)
+			e, on := effectiveRule(EventRule{ID: spec.RuleID, FireCriteria: spec.Fire, ClearCriteria: spec.Clear, Enabled: true}, levels)
+			reached := slices.ContainsFunc(levels, func(b *bindingRow) bool { return b != nil })
+			// Switched off by its bindings, or, with no point, reached by
+			// none (a transport binding reaches its endpoints' series, not
+			// the component's others): not evaluated, as ingest never does.
+			if (!on && reached) || (!reached && !previewHasPoint(spec)) {
 				continue
 			}
 			fire, clear := e.FireCriteria, e.ClearCriteria
@@ -510,6 +514,11 @@ func countSet(vs ...string) int {
 		}
 	}
 	return n
+}
+
+// previewHasPoint reports whether a preview names a point to evaluate at.
+func previewHasPoint(spec RulePreviewSpec) bool {
+	return spec.Product != "" || spec.Component != "" || spec.Transport != ""
 }
 
 // previewEventReach resolves a preview's point within the caller's read

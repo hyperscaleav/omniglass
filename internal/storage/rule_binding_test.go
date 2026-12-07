@@ -622,3 +622,34 @@ func TestAnOperatorRuleBindsToATransport(t *testing.T) {
 	}
 	r.expectAlarms("b-1", "local-reach")
 }
+
+// A saved rule previewed with no point evaluates only the series its
+// bindings reach, as ingest does (#3333 review): bound at transport tcp, a
+// component's telnet series of the key is not evaluated, though the
+// component is reached through its tcp endpoint.
+func TestAPreviewOfASavedRuleEvaluatesOnlyTheSeriesItsBindingsReach(t *testing.T) {
+	t.Parallel()
+	r := newEventBindRig(t)
+	mustExec(t, r.f.conn, `insert into endpoint (name, transport, component, params) select n, n, id, '{}'::jsonb
+		from component, unnest(array['tcp', 'telnet']) n where name = 'b-1'`)
+	r.rule("local-reach", 0)
+	r.bind("local-reach", storage.EventRuleBindingSpec{Transport: "tcp"})
+	r.observe("b-1", "tcp", "down")
+	r.observe("b-1", "telnet", "down")
+	rule, err := r.f.gw.GetEventRule(r.ctx, "local-reach", r.f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := r.f.gw.PreviewEventRule(r.ctx, storage.RulePreviewSpec{RuleID: rule.ID, SampleKey: "endpoint-reachable",
+		Fire: criteria("eq", "down"), Clear: ptrCriteria(criteria("eq", "up"))}, r.f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range p.InForce {
+		got = append(got, s.ComponentName+"/"+s.Instance)
+	}
+	if strings.Join(got, ",") != "b-1/tcp" {
+		t.Fatalf("in force %v, want only b-1/tcp, the series the binding reaches", got)
+	}
+}
