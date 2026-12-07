@@ -9,10 +9,10 @@ import (
 )
 
 // TestAlarmTimeline proves an alarm's timeline merges its events and its
-// audit rows by time (#950): a rule alarm reads its fire event, the raise,
-// the acknowledgement, its clear event and the clear, in that order (an
-// event before the audit row it caused at the same instant), each naming
-// the rule, or the person who acted. An alarm on another component, or an
+// audit rows by time (#950): a rule alarm reads its fire event, the
+// acknowledgement and its clear event, in that order (the evaluator's own
+// raise and clear write no audit row, #3357), each naming the rule, or the
+// person who acted. An alarm on another component, or an
 // id that names no alarm, is not found.
 func TestAlarmTimeline(t *testing.T) {
 	t.Parallel()
@@ -34,10 +34,8 @@ func TestAlarmTimeline(t *testing.T) {
 	type step struct{ kind, what, actor, rule string }
 	want := []step{
 		{"event", "rule-fired", "", "timed"},
-		{"audit", "raise", "", "timed"},
 		{"audit", "acknowledge", "root", ""},
 		{"event", "rule-cleared", "", "timed"},
-		{"audit", "clear", "", "timed"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("timeline = %+v, want %d entries", got, len(want))
@@ -51,8 +49,8 @@ func TestAlarmTimeline(t *testing.T) {
 			t.Errorf("entry %d at %s is before entry %d at %s", i, g.At, i-1, got[i-1].At)
 		}
 	}
-	if got[0].Message != "bar unreachable" || got[0].Instance != "tcp" || got[1].Message != "bar unreachable" {
-		t.Errorf("the fire event and the raise read %+v and %+v, want the rule's message on tcp", got[0], got[1])
+	if got[0].Message != "bar unreachable" || got[0].Instance != "tcp" {
+		t.Errorf("the fire event reads %+v, want the rule's message on tcp", got[0])
 	}
 
 	// Any form of the id reads the same timeline: Postgres takes an uppercase

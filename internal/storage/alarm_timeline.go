@@ -12,7 +12,7 @@ import (
 
 // AlarmTimelineEntry is one line of an alarm's timeline (#950): an event
 // that carries the alarm (a rule's fire or clear event), an audit row about
-// it (its raise, acknowledgement or clear), or a notification about it
+// it (a person's raise, acknowledgement or clear), or a notification about it
 // (#618), as it stands.
 type AlarmTimelineEntry struct {
 	At time.Time

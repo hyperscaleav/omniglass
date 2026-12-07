@@ -52,15 +52,21 @@ func (r *tableRig) firing(t *testing.T, instance string) bool {
 // actor, failing when the alarm has no clear row.
 func (r *tableRig) clearAudit(t *testing.T, alarmID string) (reason string, actor *string) {
 	t.Helper()
+	// The evaluator's clear writes no audit row (#3357): its cause rides the
+	// rule's clear event, which the alarm's timeline reads.
+	var n int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from audit_log where resource = 'alarm' and resource_id = $1 and verb in ('create', 'update')`, alarmID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("the evaluator's clear wrote %d audit rows (%v), want none", n, err)
+	}
 	var raw []byte
-	if err := r.conn.QueryRow(r.ctx, `select new, actor_user_id::text from audit_log
-		where resource = 'alarm' and resource_id = $1 and verb = 'update' order by seq desc limit 1`, alarmID).Scan(&raw, &actor); err != nil {
-		t.Fatalf("the alarm's clear audit row: %v", err)
+	if err := r.conn.QueryRow(r.ctx, `select e.attributes from event e join event_type ty on ty.id = e.event_type_id
+		where ty.name = 'rule-cleared' and e.alarm_id = $1::uuid order by e.id desc limit 1`, alarmID).Scan(&raw); err != nil {
+		t.Fatalf("the alarm's clear event: %v", err)
 	}
 	var img map[string]any
 	_ = json.Unmarshal(raw, &img)
 	reason, _ = img["reason"].(string)
-	return reason, actor
+	return reason, nil
 }
 
 // timeline is the alarm's timeline lines as what plus message.

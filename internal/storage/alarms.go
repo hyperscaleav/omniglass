@@ -396,7 +396,7 @@ func (p *PG) raiseAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, compon
 		return nil, err
 	}
 	a.RootAlarmID = root
-	if err := writeAuditRes(ctx, tx, actorID, "create", "alarm", a.ID, nil, a); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "create", a.ID, nil, a); err != nil {
 		return nil, err
 	}
 	explains, port, err := explainsOthers(ctx, tx, a.ID)
@@ -472,7 +472,7 @@ func (p *PG) ClearAlarm(ctx context.Context, actorID, componentName, alarmID str
 	if root != "" {
 		image["root_alarm_id"] = root
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "update", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return err
 	}
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {
@@ -1049,11 +1049,23 @@ func (p *PG) clearAlarmByDedupTx(ctx context.Context, tx pgx.Tx, actorID string,
 	if root != "" {
 		image["root_alarm_id"] = root
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "update", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return "", err
 	}
 	if err := p.RecomputeHealth(ctx, tx, component.ID); err != nil {
 		return "", err
 	}
 	return alarmID, p.queueNotificationsTx(ctx, tx, component.ID, alarmID, TransitionCleared)
+}
+
+// writeAlarmAudit records a person's raise or clear of an alarm. An
+// open or clear whose actor is the system (""), the rule evaluator's own
+// transition, writes no audit row: the alarm row and its fired and cleared
+// events already record it (#3357). An acknowledge is a person's by
+// construction and keeps writeAuditRes.
+func writeAlarmAudit(ctx context.Context, tx pgx.Tx, actorID, verb, resourceID string, old, new any) error {
+	if actorID == "" {
+		return nil
+	}
+	return writeAuditRes(ctx, tx, actorID, verb, "alarm", resourceID, old, new)
 }

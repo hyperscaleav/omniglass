@@ -98,7 +98,7 @@ func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 		return nil, false, fmt.Errorf("storage: read raised system alarm %s: %w", id, err)
 	}
 	a.Slots = append([]AlarmSlot(nil), spec.Slots...)
-	if err := writeAuditRes(ctx, tx, actorID, "create", "alarm", a.ID, nil, a); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "create", a.ID, nil, a); err != nil {
 		return nil, false, err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil); err != nil {
@@ -134,7 +134,7 @@ func (p *PG) clearSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 	if root != "" {
 		image["root_alarm_id"] = root
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "update", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return false, err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil); err != nil {

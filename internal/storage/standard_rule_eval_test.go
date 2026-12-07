@@ -55,8 +55,11 @@ func clearReason(t *testing.T, ctx context.Context, dsn, alarmID string) string 
 	}
 	defer conn.Close(ctx)
 	var reason string
-	if err := conn.QueryRow(ctx, `select coalesce(new->>'reason', '') from audit_log where resource = 'alarm' and resource_id = $1
-		and old ? 'cleared_at' order by ts desc limit 1`, alarmID).Scan(&reason); err != nil {
+	// The evaluator's clear writes no audit row (#3357); the rule's clear
+	// event carries the reason, and none means the condition resolved.
+	if err := conn.QueryRow(ctx, `select coalesce(nullif(e.attributes->>'reason', ''), 'resolved') from event e
+		join event_type ty on ty.id = e.event_type_id
+		where e.alarm_id = $1::uuid and e.system_id is not null and ty.name = 'rule-cleared'`, alarmID).Scan(&reason); err != nil {
 		t.Fatal(err)
 	}
 	return reason

@@ -39,7 +39,7 @@ func TestAnAlarmClearsWithItsReasonWhenItsInstanceExpires(t *testing.T) {
 	if reason, actor := r.clearAudit(t, a.ID); reason != "expired" || actor != nil {
 		t.Fatalf("the clear: want reason expired, by the platform, got %q by %v", reason, actor)
 	}
-	if lines := r.timeline(t, a); !hasLine(lines, "clear: ", "instance f2 expired") {
+	if lines := r.timeline(t, a); !hasLine(lines, "rule-cleared: ", "instance f2 expired") {
 		t.Fatalf("the cleared alarm's timeline: want the clear naming the expiry, got %q", lines)
 	}
 	if n := r.count(t, `select count(*) from event e join event_type ty on ty.id = e.event_type_id
@@ -69,7 +69,7 @@ func TestAnAlarmClearsWhenAnOperatorEndsItsInstance(t *testing.T) {
 	if reason, _ := r.clearAudit(t, a.ID); reason != "operator" {
 		t.Fatalf("the clear: want reason operator, got %q", reason)
 	}
-	if lines := r.timeline(t, a); !hasLine(lines, "clear: ", "instance f2 ended by an operator") {
+	if lines := r.timeline(t, a); !hasLine(lines, "rule-cleared: ", "instance f2 ended by an operator") {
 		t.Fatalf("the cleared alarm's timeline: %q", lines)
 	}
 }
@@ -116,7 +116,7 @@ func TestDeletingAnEndpointClearsTheAlarmsOnItsSeries(t *testing.T) {
 		if reason, _ := r.clearAudit(t, a.ID); reason != "endpoint_gone" {
 			t.Fatalf("%s's clear: want reason endpoint_gone, got %q", in, reason)
 		}
-		if lines := r.timeline(t, a); !hasLine(lines, "clear: ", "endpoint http deleted") {
+		if lines := r.timeline(t, a); !hasLine(lines, "rule-cleared: ", "endpoint http deleted") {
 			t.Fatalf("%s's timeline: want the clear naming the deleted endpoint, got %q", in, lines)
 		}
 	}
