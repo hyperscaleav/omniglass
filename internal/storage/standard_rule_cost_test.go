@@ -134,6 +134,7 @@ func noPictureBinding() map[string]rules.SlotMember {
 type ruleBench struct {
 	gw         *storage.PG
 	ctx        context.Context
+	dsn        string
 	projectors []string
 }
 
@@ -142,8 +143,16 @@ type ruleBench struct {
 // rule loaded.
 func newRuleBench(tb testing.TB, systems int) *ruleBench {
 	tb.Helper()
+	return newRuleBenchHeld(tb, systems, 0)
+}
+
+// newRuleBenchHeld is newRuleBench with the rule's fire sustain, the time its
+// criteria must hold before it fires (none for 0).
+func newRuleBenchHeld(tb testing.TB, systems int, hold time.Duration) *ruleBench {
+	tb.Helper()
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, storagetest.NewDSN(tb))
+	dsn := storagetest.NewDSN(tb)
+	gw, err := storage.NewPG(ctx, dsn)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -162,7 +171,7 @@ func newRuleBench(tb testing.TB, systems int) *ruleBench {
 	}
 	prod := storagetest.MintProduct(tb, ctx, gw, "projector").Name
 	std := "bench-std"
-	bf := &ruleBench{gw: gw, ctx: ctx}
+	bf := &ruleBench{gw: gw, ctx: ctx, dsn: dsn}
 	var evs []storage.PropertySampleWrite
 	ts := time.Now().UTC().Add(-time.Minute)
 	for s := range systems {
@@ -189,7 +198,7 @@ func newRuleBench(tb testing.TB, systems int) *ruleBench {
 		tb.Fatal(err)
 	}
 	fire, clear, sev := noPictureFire, noPictureClear, "high"
-	if _, err := createBoundRule(ctx, gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev}); err != nil {
+	if _, err := createBoundRule(ctx, gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "no-picture", FireCriteria: &fire, ClearCriteria: &clear, Severity: &sev, FireSustain: &hold}); err != nil {
 		tb.Fatal(err)
 	}
 	if err := gw.SweepStandardRules(ctx, time.Now()); err != nil {

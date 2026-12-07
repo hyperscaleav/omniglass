@@ -15,9 +15,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
+// sweep is one tick of the pipeline's system event pass (#3356), the way the
+// server evaluates the rules.
 func (f *sysAlarmFixture) sweep(t *testing.T) {
 	t.Helper()
-	if err := f.gw.SweepStandardRules(f.ctx, time.Now()); err != nil {
+	if _, err := f.gw.CalcTick(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 }

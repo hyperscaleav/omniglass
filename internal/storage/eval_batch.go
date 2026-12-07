@@ -713,25 +713,30 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 	defer func() { _ = tx.Rollback(ctx) }()
 	var prints map[string]string
 	if e.mode.skip {
-		if prints, err = systemPrints(ctx, tx, ids); err != nil {
+		if prints, err = systemPrints(ctx, tx, ids, now); err != nil {
 			return err
 		}
 	}
 	writes := &streakWrites{}
 	ctx = context.WithValue(ctx, streakWritesKey{}, writes)
 	evaluated := map[string]string{}
+	var todo []string
 	for _, id := range ids {
 		fp, printed := prints[id]
 		if printed && e.unchanged("system", "", id, fp) {
 			evalSkipped(ctx)
 			continue
 		}
-		if _, err := e.p.evaluateSystemRulesIn(ctx, tx, id, now); err != nil {
-			return err
-		}
-		// Evaluated with no fingerprint (a streak, a firing, a mark): what it
-		// was last evaluated at is no longer known, so none is kept.
+		todo = append(todo, id)
+		// Evaluated with no fingerprint (a firing, a mark, a streak that has
+		// come due): what it was last evaluated at is no longer known, so
+		// none is kept.
 		evaluated[id] = fp
+	}
+	// The batch's systems are read, evaluated and written as one: a read of
+	// each kind once, not once a system (evaluateSystemRulesBatchIn).
+	if err := e.p.evaluateSystemRulesBatchIn(ctx, tx, todo, now); err != nil {
+		return err
 	}
 	if err := writes.flushStreaks(ctx, tx); err != nil {
 		return err
@@ -748,10 +753,12 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 // systemPrints fingerprints each system the skip may pass over: what its
 // rules read (each slot member's newest value of every key a system event
 // rule reads, by member, key and instance), its standard, and the rules'
-// versions. A system holding a streak, a firing or a durable mark is not
-// fingerprinted: its evaluation turns on time or on a write the skip
-// cannot see.
-func systemPrints(ctx context.Context, tx pgx.Tx, ids []string) (map[string]string, error) {
+// versions. A system holding a firing, a durable mark or a streak that has
+// come due (or has no due time yet) is not fingerprinted: its evaluation
+// turns on time or on a write the skip cannot see. A pending streak that has
+// not come due is: with what its rules read unchanged, evaluating it again
+// would only hold the streak, so it is passed over until its due time (#3356).
+func systemPrints(ctx context.Context, tx pgx.Tx, ids []string, now time.Time) (map[string]string, error) {
 	rows, err := tx.Query(ctx, `select s.id::text, coalesce(s.standard_id::text, '') || '|' ||
 			(select coalesce(string_agg(r.id::text || ':' || r.version || ':' || r.updated_at::text, ',' order by r.id), '') from system_event_rule r) || '|' ||
 			(select coalesce(string_agg(b.id::text || ':' || b.updated_at::text, ',' order by b.id), '') from system_event_rule_binding b
@@ -766,9 +773,9 @@ func systemPrints(ctx context.Context, tx pgx.Tx, ids []string) (map[string]stri
 				where a.system_id = s.id), '')
 		from system s
 		where s.id = any($1::uuid[])
-		  and not exists (select 1 from system_event_rule_state st where st.system_id = s.id)
+		  and not exists (select 1 from system_event_rule_state st where st.system_id = s.id and (st.due_at is null or st.due_at <= $2))
 		  and not exists (select 1 from system_event_rule_firing f where f.system_id = s.id)
-		  and not exists (select 1 from system_event_rule_due d where d.system_id = s.id)`, ids)
+		  and not exists (select 1 from system_event_rule_due d where d.system_id = s.id)`, ids, now)
 	if err != nil {
 		return nil, fmt.Errorf("storage: system fingerprints: %w", err)
 	}
@@ -1584,6 +1591,9 @@ type streakWrites struct {
 	// dues is when each system streak read or held comes due (system_event_rule_state.due_at).
 	dues   map[streakWriteKey]time.Time
 	locked map[string]bool
+	// complete is the systems whose streaks were all read (readSystemStreaks):
+	// one of theirs not in scanned has none.
+	complete map[string]bool
 }
 
 func streakWritesFrom(ctx context.Context) *streakWrites {
@@ -1633,6 +1643,9 @@ func (w *streakWrites) read(t streakTable, rule, owner, key string) (rules.Strea
 	}
 	if !ok {
 		s, ok = w.scanned[k]
+	}
+	if !ok && t == streakSystem && w.complete[owner] {
+		return rules.Streak{}, true
 	}
 	return s, ok
 }

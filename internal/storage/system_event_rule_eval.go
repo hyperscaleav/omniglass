@@ -64,7 +64,7 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 // batch with no key any standard rule reads (the process's key set,
 // standardKeys) costs no statement at all, and one with such a key costs one
 // read, the dispatch index probed per (component, key), the systems it
-// finds held in memory until the commit and evaluated on the next sweep tick,
+// finds held in memory until the commit and evaluated on the next tick,
 // once however many samples land. A system another process owns (#2617) is
 // marked durably for its owner instead.
 func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys []string) error {
@@ -788,6 +788,15 @@ func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardI
 	if err != nil {
 		return nil, false, err
 	}
+	out, err := compileBound(ctx, tx, systemID, standardID, by, rs)
+	return out, unlocked, err
+}
+
+// compileBound merges each rule with the bindings reaching the system (by,
+// boundOn decides whether it evaluates there) and compiles it against the
+// system's standard, once per rule, binding and standard version; rs is in
+// the order the rules evaluate.
+func compileBound(ctx context.Context, tx pgx.Tx, systemID, standardID string, by map[string][]systemBindingRow, rs []SystemEventRule) ([]evaluatedRule, error) {
 	var spec *rules.StandardEnvSpec
 	var out []evaluatedRule
 	for _, r := range rs {
@@ -803,7 +812,7 @@ func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardI
 		if spec == nil {
 			s, err := standardEnvSpec(ctx, tx, standardID)
 			if err != nil {
-				return nil, false, err
+				return nil, err
 			}
 			spec = &s
 		}
@@ -816,7 +825,7 @@ func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardI
 		standardEvaluators.Store(cacheKey, j)
 		out = append(out, evaluatedRule{e, j})
 	}
-	return out, unlocked, nil
+	return out, nil
 }
 
 // stepStandardRule advances one fill's streak by a decision and applies
@@ -1103,28 +1112,36 @@ func explainingRoot(ctx context.Context, q querier, systemID, rule string, slots
 // root of its own, audited and announced as raised. Health is recomputed when
 // a cause moved.
 func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef) error {
-	rows, err := tx.Query(ctx, `select a.id::text, sr.name, coalesce(r.cleared_at is not null, false), a.root_alarm_id is not null,
+	return p.correlateSystemAlarmsMany(ctx, tx, []string{sys.ID})
+}
+
+// correlateSystemAlarmsMany is correlateSystemAlarms for a batch of systems:
+// the alarms to correlate are read in one statement, the chains lifted in one
+// per round, and the health of every system a cause moved recomputed in one
+// call.
+func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems []string) error {
+	rows, err := tx.Query(ctx, `select a.system_id::text, a.id::text, sr.name, coalesce(r.cleared_at is not null, false), a.root_alarm_id is not null,
 			coalesce(array_agg(x.slot_name) filter (where x.slot_name is not null), '{}'),
 			coalesce(array_agg(coalesce(x.component_id::text, '')) filter (where x.slot_name is not null), '{}')
 		from alarm a join system_event_rule sr on sr.id = a.system_event_rule_id
 		left join alarm r on r.id = a.root_alarm_id
 		left join alarm_slot x on x.alarm_id = a.id
-		where a.system_id = $1::uuid and a.cleared_at is null and a.promoted_at is null
-		group by a.id, sr.name, r.cleared_at
-		order by a.raised_at, a.id`, sys.ID)
+		where a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null
+		group by a.system_id, a.id, sr.name, r.cleared_at
+		order by a.system_id, a.raised_at, a.id`, systems)
 	if err != nil {
 		return fmt.Errorf("storage: system alarms to correlate: %w", err)
 	}
 	type cand struct {
-		id, rule     string
-		rootCleared  bool
-		rooted       bool
-		slots, comps []string
+		system, id, rule string
+		rootCleared      bool
+		rooted           bool
+		slots, comps     []string
 	}
 	var cs []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.id, &c.rule, &c.rootCleared, &c.rooted, &c.slots, &c.comps); err != nil {
+		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.rootCleared, &c.rooted, &c.slots, &c.comps); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1134,7 +1151,7 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	moved := false
+	moved := map[string]bool{}
 	for _, c := range cs {
 		if c.rooted && !c.rootCleared {
 			continue
@@ -1143,7 +1160,7 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 		for i := range c.slots {
 			slots[i] = AlarmSlot{Slot: c.slots[i], ComponentID: c.comps[i]}
 		}
-		root, err := explainingRoot(ctx, tx, sys.ID, c.rule, slots)
+		root, err := explainingRoot(ctx, tx, c.system, c.rule, slots)
 		if err != nil {
 			return err
 		}
@@ -1155,7 +1172,7 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 			if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now() where id = $1::uuid`, c.id, root); err != nil {
 				return fmt.Errorf("storage: root system alarm %s: %w", c.id, err)
 			}
-			moved = true
+			moved[c.system] = true
 		case c.rooted:
 			// Its root cleared and nothing else explains it: a root of its own.
 			if _, err := tx.Exec(ctx, `update alarm set promoted_at = now(), updated_at = now() where id = $1::uuid`, c.id); err != nil {
@@ -1163,13 +1180,13 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 			}
 			alarmID := c.id
 			if err := writeAuditRes(ctx, tx, "", "promote", "alarm", alarmID, map[string]any{"promoted_at": nil},
-				map[string]any{"system": sys.ID, "Message": ConsequencePromoted}); err != nil {
+				map[string]any{"system": c.system, "Message": ConsequencePromoted}); err != nil {
 				return err
 			}
-			if err := p.queueSystemNotificationsTx(ctx, tx, sys.ID, c.id, TransitionRaised); err != nil {
+			if err := p.queueSystemNotificationsTx(ctx, tx, c.system, c.id, TransitionRaised); err != nil {
 				return err
 			}
-			moved = true
+			moved[c.system] = true
 		}
 	}
 	// A mid rule evaluated before its own explainer raised unrooted and its
@@ -1177,20 +1194,31 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 	// levels deep. Lift each onto its root's root until none is (a root is
 	// never itself rooted, so a chain lifts in as many passes as it is long).
 	for range 8 {
-		tag, err := tx.Exec(ctx, `update alarm c set root_alarm_id = r.root_alarm_id, updated_at = now()
+		rows, err := tx.Query(ctx, `update alarm c set root_alarm_id = r.root_alarm_id, updated_at = now()
 			from alarm r join alarm rr on rr.id = r.root_alarm_id and rr.cleared_at is null
 			where c.root_alarm_id = r.id and r.promoted_at is null
-			and c.system_id = $1::uuid and c.cleared_at is null and c.promoted_at is null and r.root_alarm_id <> c.id`, sys.ID)
+			and c.system_id = any($1::uuid[]) and c.cleared_at is null and c.promoted_at is null and r.root_alarm_id <> c.id
+			returning c.system_id::text`, systems)
 		if err != nil {
 			return fmt.Errorf("storage: lift chained system alarms: %w", err)
 		}
-		if tag.RowsAffected() == 0 {
+		lifted, err := scanNames(rows, "lifted system alarms")
+		if err != nil {
+			return err
+		}
+		if len(lifted) == 0 {
 			break
 		}
-		moved = true
+		for _, id := range lifted {
+			moved[id] = true
+		}
 	}
-	if moved {
-		return p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil)
+	if len(moved) == 0 {
+		return nil
 	}
-	return nil
+	refs := make([]ownerRef, 0, len(moved))
+	for _, id := range sortedKeys(moved) {
+		refs = append(refs, ownerRef{ID: id})
+	}
+	return p.recomputeChain(ctx, tx, nil, refs, nil)
 }
