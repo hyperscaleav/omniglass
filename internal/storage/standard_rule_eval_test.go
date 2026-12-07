@@ -272,6 +272,7 @@ func intp(n int) *int { return &n }
 func TestALostMarkIsCaughtByTheReconcile(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
+	f.gw.ExportSetHousekeepingEvery(0)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
 	f.sweep(t)
 	f.gw.ExportDropStandardMarks(true)
@@ -499,9 +500,11 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 func TestAFailedEvaluationIsEvaluatedAgainOnTheNextTick(t *testing.T) {
 	t.Parallel()
 	failOnce := func(f *sysAlarmFixture) {
-		var failed atomic.Bool
+		// The batch fails, and so does the per-system retry it falls back to:
+		// the system is left for the next tick.
+		var calls atomic.Int32
 		f.gw.ExportSetEvaluationHook(func(string) error {
-			if failed.CompareAndSwap(false, true) {
+			if calls.Add(1) <= 2 {
 				return errors.New("injected evaluation failure")
 			}
 			return nil

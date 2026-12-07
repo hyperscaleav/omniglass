@@ -52,6 +52,8 @@ type Pipeline struct {
 	// lastKeep is when the last pass reloaded the keys the system rules read
 	// and reconciled the marks a lost write left.
 	lastKeep time.Time
+	// keepEvery is how often that is, standardHousekeepingEvery unless a test sets it.
+	keepEvery time.Duration
 }
 
 // standardHousekeepingEvery is how often the system event pass reloads the
@@ -72,7 +74,7 @@ func NewPipeline(p *PG, o PipelineOptions) *Pipeline {
 
 func newPipeline(p *PG, o PipelineOptions) *Pipeline {
 	eo := EvaluatorOptions{BatchSize: o.BatchSize, Now: o.Now}.withDefaults()
-	return &Pipeline{e: newBatchEvaluator(p, "production", eo, batchMode{skip: true, ownerMap: true, durable: true, carry: true, waker: true})}
+	return &Pipeline{keepEvery: standardHousekeepingEvery, e: newBatchEvaluator(p, "production", eo, batchMode{skip: true, ownerMap: true, durable: true, carry: true, waker: true})}
 }
 
 // Start builds the owner map. CalcTick does it on its first pass when it has
@@ -114,7 +116,7 @@ func (pl *Pipeline) SystemTick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	keep := pl.lastKeep.IsZero() || now.Sub(pl.lastKeep) >= standardHousekeepingEvery
+	keep := pl.lastKeep.IsZero() || now.Sub(pl.lastKeep) >= pl.keepEvery
 	ids, err := p.dueStandardSystems(ctx, now, keep)
 	if err != nil {
 		return err
