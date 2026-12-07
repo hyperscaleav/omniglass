@@ -9,6 +9,7 @@ import (
 
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/seed"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -69,8 +70,8 @@ func TestVariableAPI(t *testing.T) {
 		} `json:"variables"`
 	}
 	json.Unmarshal(c.do(ownerTok, http.MethodGet, "/variables", nil, http.StatusOK), &listed)
-	if len(listed.Variables) != 3 {
-		t.Fatalf("owner list = %d, want 3", len(listed.Variables))
+	if want := 3 + seed.SeededPlatformVariableCount(); len(listed.Variables) != want {
+		t.Fatalf("owner list = %d, want %d (the three set here and the seeded platform variables)", len(listed.Variables), want)
 	}
 	var compPollID string
 	for _, v := range listed.Variables {

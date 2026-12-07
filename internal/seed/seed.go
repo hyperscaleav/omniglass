@@ -385,21 +385,41 @@ func seedMetricTypes(ctx context.Context, gw storage.Gateway) error {
 	return nil
 }
 
-// seedPlatformVariables creates the platform-tier variables the official rules
-// read (#3281), insert only: an operator's value stands across boots.
-func seedPlatformVariables(ctx context.Context, gw storage.Gateway) error {
-	var doc struct {
-		Variables []struct {
-			Name      string  `yaml:"name"`
-			Label     string  `yaml:"label"`
-			ValueType string  `yaml:"value_type"`
-			Value     float64 `yaml:"value"`
-		} `yaml:"variables"`
-	}
+type platformVariablesDoc struct {
+	Variables []struct {
+		Name      string  `yaml:"name"`
+		Label     string  `yaml:"label"`
+		ValueType string  `yaml:"value_type"`
+		Value     float64 `yaml:"value"`
+	} `yaml:"variables"`
+}
+
+func parsePlatformVariables() (platformVariablesDoc, error) {
+	var doc platformVariablesDoc
 	dec := yaml.NewDecoder(bytes.NewReader(platformVariablesYAML))
 	dec.KnownFields(true)
 	if err := dec.Decode(&doc); err != nil {
-		return fmt.Errorf("seed: parse platform_variables: %w", err)
+		return doc, fmt.Errorf("seed: parse platform_variables: %w", err)
+	}
+	return doc, nil
+}
+
+// SeededPlatformVariableCount is how many platform-tier variables the seed
+// creates, so a test that lists variables derives its expectation from it.
+func SeededPlatformVariableCount() int {
+	doc, err := parsePlatformVariables()
+	if err != nil {
+		panic(err)
+	}
+	return len(doc.Variables)
+}
+
+// seedPlatformVariables creates the platform-tier variables the official rules
+// read (#3281), insert only: an operator's value stands across boots.
+func seedPlatformVariables(ctx context.Context, gw storage.Gateway) error {
+	doc, err := parsePlatformVariables()
+	if err != nil {
+		return err
 	}
 	for _, v := range doc.Variables {
 		val, err := json.Marshal(v.Value)
