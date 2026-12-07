@@ -312,8 +312,8 @@ func TestUpdateComponentRetypeMarksBeforeItJudges(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ingest.Rollback(ctx) }()
-	if _, err := ingest.Exec(ctx, `insert into component_calc_rule_pending (rule_id, component_id)
-		select r.id, $1::uuid from component_calc_rule r where r.name = 'bar-mean'
+	if _, err := ingest.Exec(ctx, `insert into component_calc_rule_pending (rule_id, component_id, owner_key)
+		select r.id, $1::uuid, 'fleet' from component_calc_rule r where r.name = 'bar-mean'
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at`, compID); err != nil {
 		t.Fatal(err)
 	}

@@ -198,8 +198,13 @@ A rule runs where samples are written, on a durable pending set and a server tic
 - **The tick.** Every server drains due marks once a second, oldest first, up to 500 a pass under a 10 s
   deadline, each mark in its own transaction taken `FOR UPDATE SKIP LOCKED`. A server takes only the
   marks of the owner keys it holds: a system rule's mark belongs to its system's key, and a component
-  rule's to the component's primary system's key, else its location's, else the fleet's. Today one
-  server holds every key. No mark is computed twice, and a mark is deleted only by the transaction that
+  rule's to the component's primary system's key, else its location's, else the fleet's. A component
+  rule's mark carries that key in an indexed column, written with the mark and changed in the same
+  transaction as the move (a primary system, a location) that changes it, so a server's claim searches
+  its own keys' marks by index and does not walk past another server's. A claim also checks the
+  claimed marks' keys against their owners' current ones, so a mark written while a move was in flight
+  is re-keyed and left for its new owner, not computed by the old one. Today one server holds every
+  key. No mark is computed twice, and a mark is deleted only by the transaction that
   computes it, so a restart loses nothing. A mark whose computation fails is recorded and pushed back
   30 s. Latency is up to one tick.
 - **Reducing.** The rule reads each input's current values on the owner, never intended values (a rule

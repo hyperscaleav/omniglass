@@ -296,3 +296,31 @@ func (p *PG) collectStrings(ctx context.Context, sql string) ([]string, error) {
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
+
+// ExportComponentClaims is the component tier's three claims of a replica
+// holding keys (the batch claim, the per-mark claim and the owner-map
+// claim's window), by name, each with its arguments, for the shape test that
+// holds them to the owner index (#3322). A nil keys is a replica holding
+// every key.
+func ExportComponentClaims(keys []string, n int) map[string]ExportedClaim {
+	owned := heldKeys{all: keys == nil, keys: keys}
+	held := []string{}
+	out := map[string]ExportedClaim{}
+	sql, args := batchClaimSQL(componentCalc, owned, held, n)
+	out["batch"] = ExportedClaim{SQL: sql, Args: args}
+	sql, args = markClaimSQL(componentCalc, owned, held)
+	out["mark"] = ExportedClaim{SQL: sql, Args: args}
+	sql, args = ownedWindowSQL(componentCalc, owned, held, n*ownedWindow)
+	out["window"] = ExportedClaim{SQL: sql, Args: args}
+	return out
+}
+
+// ExportedClaim is a claim statement and the arguments it binds.
+type ExportedClaim struct {
+	SQL  string
+	Args []any
+}
+
+// ExportStaleKeySQL is the component tier's claim-time owner key check, for
+// the shape test that holds it to the claimed rows (#3322).
+func ExportStaleKeySQL() string { return staleKeySQL(componentCalc) }
