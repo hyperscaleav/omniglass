@@ -409,7 +409,10 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const [busy, setBusy] = createSignal(false);
   const nameErr = () => (name().trim() !== p.rule?.name ? entityNameError(name().trim()) : undefined);
   // The rules this one may explain: every other system event rule.
-  const explainable = createMemo(() => (others.data ?? []).filter((r) => r.name !== p.rule?.name).sort((a, b) => entityLabel(a).localeCompare(entityLabel(b))));
+  // The ones it explains lead, so what is chosen shows without a scroll.
+  const chosenAtOpen = new Set(p.rule?.explains ?? []);
+  const explainable = createMemo(() => (others.data ?? []).filter((r) => r.name !== p.rule?.name)
+    .sort((a, b) => Number(chosenAtOpen.has(b.name)) - Number(chosenAtOpen.has(a.name)) || entityLabel(a).localeCompare(entityLabel(b))));
   const toggleExplains = (n: string, on: boolean) => setExplains(on ? [...explains().filter((x) => x !== n), n] : explains().filter((x) => x !== n));
 
   useFormActions().bind({
@@ -505,7 +508,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
           <div class="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-box border border-base-300 px-3 py-2">
             <For each={explainable()}>
               {(o) => (
-                <label class="flex cursor-pointer items-center gap-2 text-sm">
+                <label class="flex min-w-0 cursor-pointer items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     class="checkbox checkbox-xs"
@@ -513,8 +516,8 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
                     checked={explains().includes(o.name)}
                     onChange={(e) => toggleExplains(o.name, e.currentTarget.checked)}
                   />
-                  <span>{entityLabel(o)}</span>
-                  <span class="font-data text-[11px] text-faint">{o.name}</span>
+                  <span class="min-w-0 flex-1 truncate" title={entityLabel(o)}>{entityLabel(o)}</span>
+                  <span class="max-w-[45%] flex-none truncate font-data text-[11px] text-faint" title={o.name}>{o.name}</span>
                 </label>
               )}
             </For>
