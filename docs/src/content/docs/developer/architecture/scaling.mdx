@@ -164,8 +164,8 @@ How the server evaluates rules decides how soon an alarm follows a fault and wha
 the database. The evaluation bench measures nine ways of doing it under one load: 3,000 synthetic
 systems sampled every 30 s through the real ingest path, a calc tick every second and a rule sweep
 every five. For each candidate it reports the time from a sample's commit to the rule outcome it
-causes, the cost of one rule evaluated at one owner, and a digest of the alarms, events and calc
-outputs left behind, which every candidate must match.
+causes, the cost of one rule evaluated at one owner, and a digest of the alarms, events, calc
+state and calc outputs left behind, which every candidate must match.
 
 Run it with `make eval-bench`, then `make eval-bench-merge` to put runs into the file this page
 renders. `EVAL_BENCH_ARGS` takes:
@@ -204,7 +204,7 @@ Two replicas, p50 in ms:
 
 <EvalBench part="replicas" />
 
-Correctness, each candidate's digest against the first:
+Correctness, each candidate's digest against `per-mark-serial`'s:
 
 <EvalBench part="correctness" />
 

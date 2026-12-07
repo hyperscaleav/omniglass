@@ -74,6 +74,8 @@ const perEval = (c: Cand, k: string) => {
   };
 };
 const digestOf = (c: Cand) => c.digest.sha256.slice(0, 12);
+// The per-mark-serial digest a section is held to, as the merge names it.
+const baselineOf = (s: Section) => (s as { digest_baseline?: string }).digest_baseline ?? '';
 const check = (c: Cand) => {
   const d = c.digest_check;
   if (!d || !d.result) return '';
@@ -278,7 +280,7 @@ const runLine = (r: Run) =>
             <tr>
               <th>Candidate</th>
               <th>Digest</th>
-              <th>Against the first</th>
+              <th>Against per-mark-serial</th>
             </tr>
           </thead>
           <tbody>
@@ -295,6 +297,7 @@ const runLine = (r: Run) =>
             ))}
           </tbody>
         </table>
+        {baselineOf(section) && <p>Held to {baselineOf(section)}.</p>}
       </div>
     )
   }

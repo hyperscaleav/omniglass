@@ -69,8 +69,12 @@ type Section struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	// Measurement is true when every run in it ran on the wall clock.
-	Measurement bool     `json:"measurement"`
-	Runs        []Report `json:"runs"`
+	Measurement bool `json:"measurement"`
+	// DigestBaseline names the per-mark-serial digest the section's
+	// candidates are held to: the section's own, or another wall-clock
+	// section's when it ran none.
+	DigestBaseline string   `json:"digest_baseline"`
+	Runs           []Report `json:"runs"`
 }
 
 // SectionInput is a section's runs, as Merge reads them.
@@ -82,7 +86,8 @@ type SectionInput struct {
 // Merge puts the sections' runs into one file. Every run must come from
 // one host class (the CPU, cores, memory and Postgres version), else it
 // refuses. kind says what the host is and standbyOn where the standby ran,
-// which no run can read.
+// which no run can read. Every candidate's digest check is computed afresh
+// against per-mark-serial (holdBaselines), never copied from its run.
 func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 	m := Merged{GeneratedBy: "evalbench merge (cmd/evalbench)", Notes: mergeNotes()}
 	var first *Report
@@ -96,9 +101,9 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 		if len(s.Reports) == 0 {
 			return Merged{}, fmt.Errorf("evalbench merge: section %s has no run", s.ID)
 		}
-		sec := Section{ID: s.ID, Title: title, Measurement: true, Runs: s.Reports}
-		for i := range s.Reports {
-			r := &s.Reports[i]
+		sec := Section{ID: s.ID, Title: title, Measurement: true, Runs: copyReports(s.Reports)}
+		for i := range sec.Runs {
+			r := &sec.Runs[i]
 			if first == nil {
 				first = r
 			} else if a, b := first.Host, r.Host; a.CPU != b.CPU || a.Cores != b.Cores || math.Round(a.MemGiB) != math.Round(b.MemGiB) || a.Postgres != b.Postgres {
@@ -115,6 +120,9 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 	if first == nil {
 		return Merged{}, fmt.Errorf("evalbench merge: no section")
 	}
+	if err := holdBaselines(m.Sections); err != nil {
+		return Merged{}, err
+	}
 	var sum float64
 	for _, v := range rtt {
 		sum += v
@@ -127,6 +135,127 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 	}
 	m.HostClass.Summary = hostSummary(m.HostClass)
 	return m, nil
+}
+
+// baselineName is the candidate every digest is held to.
+const baselineName = "per-mark-serial"
+
+// copyReports copies rs and each run's candidates, so the checks Merge
+// writes never reach its caller's reports.
+func copyReports(rs []Report) []Report {
+	out := make([]Report, len(rs))
+	for i, r := range rs {
+		r.Candidates = append([]Candidate(nil), r.Candidates...)
+		out[i] = r
+	}
+	return out
+}
+
+// digestVersionOf is a run's digest version; a run from before the field
+// is version 1.
+func digestVersionOf(r Report) int {
+	if r.DigestVersion == 0 {
+		return 1
+	}
+	return r.DigestVersion
+}
+
+// runClock is the clock a run ran on.
+func runClock(r Report) string {
+	if r.Settings.Clock != "" {
+		return r.Settings.Clock
+	}
+	if r.Measurement {
+		return ClockWall
+	}
+	return ClockSim
+}
+
+// sideOf is candidate ci of run r as one side of a digest comparison, named
+// with the section it came from when that is not the one compared in.
+func sideOf(r Report, ci int, where string) digestSide {
+	c := r.Candidates[ci]
+	name := c.Name
+	if where != "" {
+		name += " (" + where + ")"
+	}
+	return digestSide{c: c, name: name, clock: runClock(r), margin: holdMargin(r.Settings.CalcEvery, r.Settings.SweepEvery)}
+}
+
+// baselineRef is where a section's per-mark-serial digest is.
+type baselineRef struct{ sec, run, cand int }
+
+// findBaseline is the first per-mark-serial among section si's runs; with
+// wallOnly, only in a wall-clock run.
+func findBaseline(secs []Section, si int, wallOnly bool) (baselineRef, bool) {
+	for ri, r := range secs[si].Runs {
+		if wallOnly && runClock(r) != ClockWall {
+			continue
+		}
+		for ci, c := range r.Candidates {
+			if c.Name == baselineName {
+				return baselineRef{si, ri, ci}, true
+			}
+		}
+	}
+	return baselineRef{}, false
+}
+
+// holdBaselines recomputes every candidate's digest check (and whether it
+// matches) against per-mark-serial's digest of the same digest version: the
+// section's own when one of its runs ran it, else the first wall-clock
+// section's that did, named in the section's DigestBaseline. A section
+// whose runs carry two digest versions, or with no per-mark-serial digest of
+// its version to be held to, is refused.
+func holdBaselines(secs []Section) error {
+	for si := range secs {
+		sec := &secs[si]
+		version := digestVersionOf(sec.Runs[0])
+		for _, r := range sec.Runs[1:] {
+			if v := digestVersionOf(r); v != version {
+				return fmt.Errorf("evalbench merge: section %s holds digest versions %d and %d: digests of two versions are never compared", sec.ID, version, v)
+			}
+		}
+		base, own := findBaseline(secs, si, false)
+		if !own {
+			found := false
+			for sj := range secs {
+				if sj == si {
+					continue
+				}
+				if b, ok := findBaseline(secs, sj, true); ok && digestVersionOf(secs[sj].Runs[b.run]) == version {
+					base, found = b, true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("evalbench merge: section %s ran no %s and no wall-clock section holds a %s digest of version %d to hold it to", sec.ID, baselineName, baselineName, version)
+			}
+		}
+		baseRun := secs[base.sec].Runs[base.run]
+		where := ""
+		if own {
+			sec.DigestBaseline = fmt.Sprintf("%s in this section (digest version %d)", baselineName, version)
+		} else {
+			where = secs[base.sec].Title
+			sec.DigestBaseline = fmt.Sprintf("%s of the %s section, on the same host class (digest version %d): this section ran no %s", baselineName, where, version, baselineName)
+		}
+		bside := sideOf(baseRun, base.cand, where)
+		for ri := range sec.Runs {
+			r := &sec.Runs[ri]
+			for ci := range r.Candidates {
+				c := &r.Candidates[ci]
+				if own && ri == base.run && ci == base.cand {
+					c.MatchesFirst, c.DigestCheck = nil, DigestCheck{Result: DigestBaseline}
+					continue
+				}
+				same := c.Digest.SHA256 == bside.c.Digest.SHA256
+				c.MatchesFirst = &same
+				c.DigestCheck = holdDigest(bside, sideOf(*r, ci, ""))
+			}
+		}
+	}
+	return nil
 }
 
 // hostSummary is the class in one line.
@@ -187,6 +316,5 @@ func mergeNotes() []Omission {
 		{"Calc outcomes on two replicas", "the same split: each replica's tick holds half the keys and often has nothing to serve, so it claims sooner (a local tick's p50 fell from 21 ms on one replica to 4 ms on two) and more landings commit after it; past half, the p50 moves to the next tick. No claim waited on the other replica (each claims with skip locked and the runs fell no more than about a second behind), and which replica lands a batch does not decide which serves its marks"},
 		{"Component event outcomes near a second", "the set-based candidates evaluate component event rules on the calc tick, which reads the marks before the landing that fires with it commits, so the outcome comes on the next tick; per-mark-serial evaluates them in the landing's own transaction, which times as zero"},
 		{"The correctness run's first candidate", "the simulated-clock run ran before the clock waited for each second's work: per-mark-serial fell minutes behind, its clock jumped to the wall to catch up, and it left system event outcomes unresolved and a digest of its own, so every other candidate's comparison reads void; the other eight digests equal the wall-clock runs', which per-mark-serial also leaves on the wall clock"},
-		{"Candidates 1 to 5 on one replica", "they ran before a run reported its digest check against the first candidate and the candidates' own figures, so their rows carry neither; their digests equal the other runs'"},
 	}
 }

@@ -141,10 +141,11 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 	}
 	rep := Report{
-		GeneratedBy: "make eval-bench (internal/evalbench)",
-		Date:        cfg.Now.UTC().Format("2006-01-02"),
-		Host:        Host{Host: statebench.ReadHost()},
-		Measurement: cfg.Clock == ClockWall,
+		GeneratedBy:   "make eval-bench (internal/evalbench)",
+		Date:          cfg.Now.UTC().Format("2006-01-02"),
+		Host:          Host{Host: statebench.ReadHost()},
+		Measurement:   cfg.Clock == ClockWall,
+		DigestVersion: DigestVersion,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
 			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, Workers: cfg.Workers, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit},
@@ -250,22 +251,39 @@ func holdMargin(calcEvery, sweepEvery int) time.Duration {
 	return time.Duration(2*max(calcEvery, sweepEvery)) * time.Second
 }
 
-// digestCheck holds c's digest to first's. On the wall clock the
-// comparison is void (lagged), not a mismatch, when either run fell behind
-// its schedule by more than the hold's margin: its outcomes then turn on
-// timing the hold does not cover. On the simulated clock lag is no
-// condition (a second waits for its work), so the comparison always holds:
-// that is the correctness check every candidate runs.
+// digestCheck holds c's digest to first's, both from one run on clock. On
+// the wall clock the comparison is void (lagged), not a mismatch, when
+// either run fell behind its schedule by more than the hold's margin: its
+// outcomes then turn on timing the hold does not cover. On the simulated
+// clock lag is no condition (a second waits for its work), so the
+// comparison always holds: that is the correctness check every candidate
+// runs.
 func digestCheck(first, c Candidate, clock string, margin time.Duration) DigestCheck {
-	for _, r := range []Candidate{first, c} {
-		if clock == ClockSim {
-			break
+	return holdDigest(digestSide{first, first.Name, clock, margin}, digestSide{c, c.Name, clock, margin})
+}
+
+// digestSide is one candidate of a digest comparison, with the clock and
+// hold margin of the run it came from, and the name a void reason gives it.
+type digestSide struct {
+	c      Candidate
+	name   string
+	clock  string
+	margin time.Duration
+}
+
+// holdDigest holds c's digest to base's, each side held to its own run:
+// a side from a wall-clock run that fell behind past its run's hold margin
+// voids the comparison; a side from a simulated-clock run never does.
+func holdDigest(base, c digestSide) DigestCheck {
+	for _, r := range []digestSide{base, c} {
+		if r.clock == ClockSim {
+			continue
 		}
-		if lag := time.Duration(r.BehindMaxS * float64(time.Second)); lag > margin {
-			return DigestCheck{Result: DigestVoid, Reason: fmt.Sprintf("lagged: %s fell %.2f s behind its schedule, past the hold's %s margin", r.Name, r.BehindMaxS, margin)}
+		if lag := time.Duration(r.c.BehindMaxS * float64(time.Second)); lag > r.margin {
+			return DigestCheck{Result: DigestVoid, Reason: fmt.Sprintf("lagged: %s fell %.2f s behind its schedule, past the hold's %s margin", r.name, r.c.BehindMaxS, r.margin)}
 		}
 	}
-	if c.Digest.SHA256 == first.Digest.SHA256 {
+	if c.c.Digest.SHA256 == base.c.Digest.SHA256 {
 		return DigestCheck{Result: DigestMatch}
 	}
 	return DigestCheck{Result: DigestMismatch}
@@ -283,6 +301,7 @@ func notMeasured() []Omission {
 		{"The watermark's reach", "the watermark reads from the tick before's position, so a landing that commits more than a tick after a later row was read is missed until its series lands again; on two replicas each scans every row landed past its position for the rule keys and keeps its own in Go; its position is not persisted"},
 		{"What a wake carries", "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate, and the wake candidate's due mark table is made by the candidate when it starts (the pipeline would add it by migration, #3304)"},
 		{"Set-based event writes beyond the streaks", "the set-based candidates batch each batch's event rule streak writes (one upsert and one delete per table) and read each rule's calc bindings for the batch in one statement, but start and end firings, write their events and raise and clear their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"},
+		{"Outcomes the digest leaves out", "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"},
 		{"WAL per phase", "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},
 	}

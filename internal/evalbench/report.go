@@ -17,13 +17,16 @@ type Report struct {
 	// Measurement is true only for a run on the wall clock: a report from
 	// the simulated clock is a development look, and the docs page refuses
 	// to render it.
-	Measurement bool        `json:"measurement"`
-	Host        Host        `json:"host"`
-	Settings    Settings    `json:"settings"`
-	Fleet       FleetReport `json:"fleet"`
-	Candidates  []Candidate `json:"candidates"`
-	Accounting  Overhead    `json:"accounting_overhead"`
-	NotMeasured []Omission  `json:"not_measured"`
+	Measurement bool `json:"measurement"`
+	// DigestVersion is what the candidates' digests cover (DigestVersion);
+	// digests of two versions are never compared.
+	DigestVersion int         `json:"digest_version"`
+	Host          Host        `json:"host"`
+	Settings      Settings    `json:"settings"`
+	Fleet         FleetReport `json:"fleet"`
+	Candidates    []Candidate `json:"candidates"`
+	Accounting    Overhead    `json:"accounting_overhead"`
+	NotMeasured   []Omission  `json:"not_measured"`
 }
 
 // Host is the hardware class the figures came from: a cost is exact only
@@ -125,10 +128,12 @@ type Candidate struct {
 	// the wake-ups, the watermark), its replicas' combined; nil when it has
 	// none.
 	Own *OwnFigures `json:"own,omitempty"`
-	// MatchesFirst is whether the digest equals the first candidate's;
-	// nil on the first.
+	// MatchesFirst is whether the digest equals the baseline's: the run's
+	// first candidate in a run's report, per-mark-serial in a merged file
+	// (holdBaselines); nil on the baseline.
 	MatchesFirst *bool `json:"matches_first,omitempty"`
-	// DigestCheck is the digest held to candidate 1's (digestCheck).
+	// DigestCheck is the digest held to the same baseline (digestCheck in a
+	// run, holdBaselines in a merge, which recomputes it).
 	DigestCheck DigestCheck      `json:"digest_check"`
 	Replication []map[string]any `json:"replication,omitempty"`
 	StatStmts   *StatStatements  `json:"pg_stat_statements,omitempty"`

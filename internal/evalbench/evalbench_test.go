@@ -312,3 +312,48 @@ func TestDigestCheckVoidsALaggedComparison(t *testing.T) {
 		t.Fatalf("a lagged simulated run with the same digest: %+v, want match", got)
 	}
 }
+
+// digestOf hashes rows into the digest's own sections by name; a section
+// not named is empty.
+func digestOf(t *testing.T, rows map[string][]string) Digest {
+	t.Helper()
+	names := make([]string, len(digestSections))
+	sections := make([][]string, len(digestSections))
+	seen := 0
+	for i, sec := range digestSections {
+		names[i] = sec.name
+		if r, ok := rows[sec.name]; ok {
+			sections[i] = r
+			seen++
+		}
+	}
+	if seen != len(rows) {
+		t.Fatalf("rows name a section the digest does not hash: %v", rows)
+	}
+	return hashSections(names, sections)
+}
+
+// A candidate that records a calc rule's state but skips writing its output
+// sample differs from one that writes it, and so does one that leaves a
+// stale output: the output series is in the digest, not only the state.
+func TestDigestHoldsTheCalcOutputNotOnlyItsState(t *testing.T) {
+	t.Parallel()
+	for _, tier := range []string{"component", "system"} {
+		state := map[string][]string{tier + "_calc": {"rollup\towner-1\t42.50\t"}}
+		wrote := map[string][]string{tier + "_calc": state[tier+"_calc"], tier + "_calc_output": {"rollup\towner-1\t42.50"}}
+		skipped, written := digestOf(t, state), digestOf(t, wrote)
+		if skipped.SHA256 == written.SHA256 {
+			t.Fatalf("%s: a candidate that skipped the output write hashed as one that wrote it: %s", tier, skipped.SHA256)
+		}
+		if written.Rows[tier+"_calc_output"] != 1 || skipped.Rows[tier+"_calc_output"] != 0 {
+			t.Fatalf("%s: output rows %v and %v, want 1 and 0", tier, written.Rows, skipped.Rows)
+		}
+		stale := map[string][]string{tier + "_calc": state[tier+"_calc"], tier + "_calc_output": {"rollup\towner-1\t40.00"}}
+		if digestOf(t, stale).SHA256 == written.SHA256 {
+			t.Fatalf("%s: a stale output hashed as the current one", tier)
+		}
+	}
+	if DigestVersion < 2 {
+		t.Fatalf("digest version %d: the calc output sections are version 2", DigestVersion)
+	}
+}

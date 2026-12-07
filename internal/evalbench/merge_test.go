@@ -10,12 +10,152 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/statebench"
 )
 
-// mergeRun is a run report on the VM class, with the commit round trip rtt.
-func mergeRun(name string, wall bool, rtt float64) Report {
-	return Report{GeneratedBy: "make eval-bench (internal/evalbench)", Date: "2026-12-07", Measurement: wall,
+// mergeRun is a run report on the VM class, with the commit round trip rtt,
+// one candidate per name, every digest the same.
+func mergeRun(name string, wall bool, rtt float64, more ...string) Report {
+	clock := ClockSim
+	if wall {
+		clock = ClockWall
+	}
+	r := Report{GeneratedBy: "make eval-bench (internal/evalbench)", Date: "2026-12-07", Measurement: wall, DigestVersion: DigestVersion,
 		Host: Host{Host: statebench.Host{CPU: "QEMU Virtual CPU version 2.5+", Cores: 8, MemGiB: 15.62}, Postgres: "18.7 (Debian 18.7-1.pgdg13+5)",
 			PostgresSettings: map[string]string{"synchronous_commit": "on", "synchronous_standby_names": "FIRST 1 (standby1)"}, CommitRoundTripMs: rtt},
-		Candidates: []Candidate{{Name: name, Digest: Digest{SHA256: "a1c8c76d796a"}}}}
+		Settings: Settings{Clock: clock, CalcEvery: 1, SweepEvery: 5}}
+	for _, n := range append([]string{name}, more...) {
+		r.Candidates = append(r.Candidates, Candidate{Name: n, Digest: Digest{SHA256: "a1c8c76d796a"}})
+	}
+	return r
+}
+
+// checkOf is the merged digest check of candidate name in section id.
+func checkOf(t *testing.T, m Merged, id, name string) Candidate {
+	t.Helper()
+	for _, s := range m.Sections {
+		if s.ID != id {
+			continue
+		}
+		for _, r := range s.Runs {
+			for _, c := range r.Candidates {
+				if c.Name == name {
+					return c
+				}
+			}
+		}
+	}
+	t.Fatalf("no %s in section %s", name, id)
+	return Candidate{}
+}
+
+// The merge recomputes every digest check against per-mark-serial and
+// never trusts the one a run stored: a stored match on a digest that
+// differs reads mismatch, a stored void on one that matches reads match.
+func TestMergeRecomputesTheDigestCheck(t *testing.T) {
+	t.Parallel()
+	run := mergeRun("set-batch", true, 2.3, "per-mark-serial", "owner-map", "due-marks")
+	run.Candidates[0].DigestCheck = DigestCheck{Result: DigestBaseline}
+	run.Candidates[1].DigestCheck = DigestCheck{Result: DigestMatch}
+	run.Candidates[2].Digest.SHA256 = "different"
+	run.Candidates[2].DigestCheck = DigestCheck{Result: DigestMatch}
+	run.Candidates[3].DigestCheck = DigestCheck{Result: DigestVoid, Reason: "stored"}
+	in := []SectionInput{{SectionSingle, []Report{run}}}
+	m, err := Merge(in, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"per-mark-serial": DigestBaseline, "set-batch": DigestMatch, "owner-map": DigestMismatch, "due-marks": DigestMatch} {
+		if got := checkOf(t, m, SectionSingle, name).DigestCheck; got.Result != want || got.Reason != "" {
+			t.Errorf("%s: check %+v, want %s", name, got, want)
+		}
+	}
+	if c := checkOf(t, m, SectionSingle, "owner-map"); c.MatchesFirst == nil || *c.MatchesFirst {
+		t.Errorf("owner-map: matches_first %v, want false", c.MatchesFirst)
+	}
+	if in[0].Reports[0].Candidates[2].DigestCheck.Result != DigestMatch {
+		t.Error("the merge wrote its check into the caller's report")
+	}
+	if got := m.Sections[0].DigestBaseline; !strings.Contains(got, "per-mark-serial in this section") {
+		t.Errorf("digest baseline %q, want this section's per-mark-serial named", got)
+	}
+}
+
+// Lag voids a comparison only on the wall clock, and only past the run's
+// hold margin, whichever side lagged.
+func TestMergeVoidsOnlyAWallRunLaggingPastTheMargin(t *testing.T) {
+	t.Parallel()
+	wall := mergeRun("per-mark-serial", true, 2.3, "set-batch", "owner-map")
+	wall.Candidates[0].BehindMaxS = 9.5 // inside the 10 s margin
+	wall.Candidates[2].BehindMaxS = 16.8
+	sim := mergeRun("per-mark-serial", false, 2.1, "set-batch")
+	sim.Candidates[0].BehindMaxS = 563
+	m, err := Merge([]SectionInput{{SectionSingle, []Report{wall}}, {SectionCorrectness, []Report{sim}}}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := checkOf(t, m, SectionSingle, "set-batch").DigestCheck; got.Result != DigestMatch {
+		t.Errorf("a baseline 9.5 s behind with a 10 s margin: %+v, want match", got)
+	}
+	if got := checkOf(t, m, SectionSingle, "owner-map").DigestCheck; got.Result != DigestVoid || !strings.Contains(got.Reason, "owner-map fell 16.80 s") {
+		t.Errorf("a candidate 16.8 s behind on the wall clock: %+v, want void naming it", got)
+	}
+	if got := checkOf(t, m, SectionCorrectness, "set-batch").DigestCheck; got.Result != DigestMatch {
+		t.Errorf("a simulated-clock baseline 563 s behind: %+v, want match (lag is no condition there)", got)
+	}
+}
+
+// A section that ran no per-mark-serial is held to another wall-clock
+// section's, named in its baseline note; a simulated-clock section's is
+// never borrowed, and with none to borrow the merge refuses.
+func TestMergeBorrowsAWallBaselineForASectionWithout(t *testing.T) {
+	t.Parallel()
+	later := mergeRun("owner-map", true, 2.4, "wake-carried")
+	later.Candidates[1].Digest.SHA256 = "different"
+	in := []SectionInput{
+		{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.3, "set-batch"), later}},
+		{SectionDrops, []Report{mergeRun("wake-carried", true, 2.3)}},
+		{SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}},
+	}
+	m, err := Merge(in, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := checkOf(t, m, SectionSingle, "owner-map").DigestCheck; got.Result != DigestMatch {
+		t.Errorf("owner-map, a second run of the section: %+v, want match against the section's per-mark-serial", got)
+	}
+	if got := checkOf(t, m, SectionSingle, "wake-carried").DigestCheck; got.Result != DigestMismatch {
+		t.Errorf("wake-carried with a digest of its own: %+v, want mismatch", got)
+	}
+	if got := checkOf(t, m, SectionDrops, "wake-carried").DigestCheck; got.Result != DigestMatch {
+		t.Errorf("the wake-drops run: %+v, want match against the one-replica per-mark-serial", got)
+	}
+	if got := m.Sections[1].DigestBaseline; !strings.Contains(got, "per-mark-serial of the One replica section") {
+		t.Errorf("wake-drops baseline %q, want the One replica section named", got)
+	}
+	_, err = Merge([]SectionInput{{SectionDrops, []Report{mergeRun("wake-carried", true, 2.3)}}, {SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}}}, "", "")
+	if err == nil || !strings.Contains(err.Error(), "ran no per-mark-serial") {
+		t.Fatalf("a section with only a simulated-clock per-mark-serial to borrow: %v, want refused", err)
+	}
+}
+
+// Digests of two versions are never compared: a section mixing them, and
+// a section with only a baseline of another version to borrow, are refused.
+func TestMergeRefusesToCompareDigestVersions(t *testing.T) {
+	t.Parallel()
+	old := func(r Report) Report { r.DigestVersion = 0; return r }
+	cases := map[string][]SectionInput{
+		"mixed in a section": {{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.3), old(mergeRun("set-batch", true, 2.3))}}},
+		"borrowed of another version": {
+			{SectionSingle, []Report{old(mergeRun("per-mark-serial", true, 2.3))}},
+			{SectionDrops, []Report{mergeRun("wake-carried", true, 2.3)}},
+		},
+	}
+	for name, in := range cases {
+		if _, err := Merge(in, "", ""); err == nil || !strings.Contains(err.Error(), "version") {
+			t.Errorf("%s: %v, want refused for the digest version", name, err)
+		}
+	}
+	if _, err := Merge([]SectionInput{{SectionSingle, []Report{old(mergeRun("per-mark-serial", true, 2.3, "set-batch"))}}}, "", ""); err != nil {
+		t.Errorf("one section all of version 1: %v, want merged", err)
+	}
 }
 
 // Merging the same runs twice writes the same bytes: the merge is the
