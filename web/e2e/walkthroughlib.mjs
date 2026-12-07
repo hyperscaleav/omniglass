@@ -157,6 +157,15 @@ export function readMs(caption, output = '') {
   return Math.round(text + out);
 }
 
+// How long the title card holds (#3360): long enough to read its title and
+// description once, at a quicker pace than a caption (it is read at the start,
+// with nothing else moving), never under TITLE_HOLD_MS.
+const TITLE_MS_PER_CHAR = 45;
+/** @param {string} text @returns {number} */
+export function titleMs(text) {
+  return Math.round(Math.max(TITLE_HOLD_MS, 600 + TITLE_MS_PER_CHAR * String(text).trim().length));
+}
+
 // The budget the architect ruled (#884): under 60 seconds and 10 MB of mp4.
 export const MAX_SECONDS = 60;
 // A PR's story (#3360) holds each caption for its reading time, so it gets

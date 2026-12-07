@@ -54,6 +54,7 @@ import {
   locate,
   parseWalkthrough,
   readMs,
+  titleMs,
   paintSeconds,
   parseLumas,
   previewOpeningProblem,
@@ -216,8 +217,21 @@ async function record(file, out) {
     // Two animation frames after the faces load, the card is on screen.
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const painted = paintSeconds(videoStart, Date.now());
+    // A bar along the bottom (#3360): one segment for the title card and one
+    // per step, the current one filling over its wait, so a viewer sees how
+    // far along the video is and how long this part holds. The overlay is
+    // installed again in every document, so the bar is redrawn from here.
+    const bar = { index: 0, total: w.steps.length + 1, start: Date.now(), ms: 0 };
+    const redraw = async () => {
+      const gone = Date.now() - bar.start;
+      await overlay(page, 'progress', { index: bar.index, total: bar.total, frac: bar.ms ? Math.min(1, gone / bar.ms) : 1, ms: Math.max(0, bar.ms - gone) });
+    };
     // The card holds long enough to read its title and description (#3360).
-    await page.waitForTimeout(Math.max(PACE.title, readMs(`${w.title} ${w.description ?? ''}`)));
+    const cardMs = Math.max(PACE.title, titleMs(`${w.title} ${w.description ?? ''}`));
+    await page.evaluate(OVERLAY);
+    Object.assign(bar, { start: Date.now(), ms: cardMs });
+    await redraw();
+    await page.waitForTimeout(cardMs);
 
     let failure = null;
     const stills = [];
@@ -229,14 +243,18 @@ async function record(file, out) {
         // The caption goes up as play() starts; it stays until a person has
         // had time to read it (readMs, #3360), and what a cli step printed.
         const shownAt = Date.now();
-        const printed = await play(page, base, step, w.steps.length, cursor, phase);
+        Object.assign(bar, { index: step.n, start: shownAt, ms: readMs(step.caption) + step.hold });
+        await redraw();
+        const printed = await play(page, base, step, w.steps.length, cursor, phase, redraw);
         Object.assign(phase, { name: 'still', timeoutMs: null });
         await page.waitForTimeout(PACE.after);
         const name = stillName(step.n);
         await page.screenshot({ path: join(out, name) });
         stills.push(name);
-        const left = readMs(step.caption, printed ?? '') - (Date.now() - shownAt);
-        await page.waitForTimeout(Math.max(0, left) + step.hold);
+        const left = Math.max(0, readMs(step.caption, printed ?? '') - (Date.now() - shownAt)) + step.hold;
+        bar.ms = Date.now() - shownAt + left;
+        await redraw();
+        await page.waitForTimeout(left);
       } catch (e) {
         failure = stepFailure(id, step, phase, e?.message ?? e);
         await page.screenshot({ path: join(out, stillName(step.n).replace('.png', '-failed.png')) }).catch(() => {});
@@ -315,7 +333,7 @@ async function awaitReady(browser, base, storageState, ready) {
 
 // One step: the caption first, then the action with the cursor drawn to it.
 // Each phase is recorded in `phase` (its name and timeout) before it starts.
-async function play(page, base, step, total, cursor, phase) {
+async function play(page, base, step, total, cursor, phase, redraw = async () => {}) {
   const at = (name, timeoutMs) => Object.assign(phase, { name, timeoutMs });
   await overlay(page, 'ring', null);
   if (step.kind !== 'cli') await overlay(page, 'term', null);
@@ -342,6 +360,7 @@ async function play(page, base, step, total, cursor, phase) {
       at('load', ACT_TIMEOUT);
       await page.goto(`${base}/web${step.path}`, { waitUntil: 'load', timeout: ACT_TIMEOUT });
       await overlay(page, 'caption', { text: step.caption, n: step.n, total });
+      await redraw();
       await overlay(page, 'cursor', { ...cursor, ms: 0 });
       await page.waitForTimeout(PACE.load);
       return;
@@ -495,9 +514,12 @@ const OVERLAY = () => {
         background:rgba(8,12,22,.96);border:1px solid rgba(33,202,185,.45);box-shadow:0 12px 40px rgba(0,0,0,.6);
         color:#d8e1ee;font:400 16px/1.5 "JetBrains Mono",ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;
         opacity:0;transition:opacity .25s}
+.bar{position:fixed;left:0;right:0;bottom:0;height:6px;display:flex;gap:3px;padding:0 3px;opacity:.95}
+      .bar .seg{flex:1;height:100%;background:rgba(255,255,255,.14);border-radius:3px;overflow:hidden}
+      .bar .fill{height:100%;width:0;background:#21cab9}
       .term .p{color:#21cab9}
       .term .o{color:#aab6c8}
-    </style><div class="ring"></div><div class="term"><span class="p">$ </span><span class="c"></span><div class="o"></div></div><div class="cap"><span class="n"></span><span class="t"></span></div><div class="cur"></div>`;
+    </style><div class="ring"></div><div class="term"><span class="p">$ </span><span class="c"></span><div class="o"></div></div><div class="cap"><span class="n"></span><span class="t"></span></div><div class="bar"></div><div class="cur"></div>`;
     document.documentElement.appendChild(host);
     const cur = root.querySelector('.cur');
     cur.style.transform = `translate(${innerWidth / 2}px,${innerHeight / 2}px)`;
@@ -508,6 +530,26 @@ const OVERLAY = () => {
         cur.style.transitionDuration = `${ms}ms`;
         cur.style.transform = `translate(${x}px,${y}px)`;
         cur.style.opacity = hide ? '0' : '1';
+      },
+      progress({ index, total, frac, ms }) {
+        const bar = root.querySelector('.bar');
+        while (bar.children.length < total) {
+          const seg = document.createElement('div');
+          seg.className = 'seg';
+          seg.appendChild(document.createElement('div')).className = 'fill';
+          bar.appendChild(seg);
+        }
+        [...bar.children].forEach((seg, i) => {
+          const fill = seg.firstChild;
+          fill.style.transition = 'none';
+          fill.style.width = i < index ? '100%' : i > index ? '0%' : `${frac * 100}%`;
+        });
+        const cur = bar.children[index]?.firstChild;
+        if (cur && ms > 0) {
+          void cur.offsetWidth; // apply the start width before the transition
+          cur.style.transition = `width ${ms}ms linear`;
+          cur.style.width = '100%';
+        }
       },
       term(t) {
         const term = root.querySelector('.term');

@@ -25,6 +25,7 @@ import {
   stillName,
   validateWalkthrough,
   readMs,
+  titleMs,
   READ_MIN_MS,
   READ_OUTPUT_MAX_MS,
   countCopyIn,
@@ -164,6 +165,13 @@ describe("reading time", () => {
     expect(long).toBeGreaterThan(short);
     // about 15 characters a second, plus a beat to find the caption
     expect(long).toBeGreaterThanOrEqual(7000);
+  });
+
+  it("holds the title card shorter than a caption of the same length: it is read once, at the start", () => {
+    const card = "A pull request that explains itself Every pull request now opens with a few plain sentences and a short video like this one. The video can show the console and the command line together.";
+    expect(titleMs(card)).toBeLessThan(readMs(card) - 3000);
+    expect(titleMs(card)).toBeGreaterThanOrEqual(7000);
+    expect(titleMs("Short")).toBe(TITLE_HOLD_MS);
   });
 
   it("adds time to read what a command printed, up to a cap", () => {
