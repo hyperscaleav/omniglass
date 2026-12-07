@@ -315,9 +315,22 @@ describe("writing criteria as an expression", () => {
   it("previews the draft at its point, or the saved rule where it is bound, as every kind's preview asks (#3329)", () => {
     const d = { ...draftFromRule(hot), fireExpr: "value > 41", previewAt: { kind: "product" as const, id: "p-1" } };
     expect(previewBody(d)).toEqual({ product: "p-1", sample_key: "temperature-c", fire_criteria: { expr: "value > 41" }, clear_criteria: undefined });
-    expect(previewBody({ ...d, previewAt: null }, undefined, "too-hot")).toEqual({
-      name: "too-hot", sample_key: "temperature-c", fire_criteria: { expr: "value > 41" }, clear_criteria: undefined,
+    expect(previewBody({ ...d, previewAt: null }, undefined, hot)).toEqual({
+      name: hot.name, sample_key: "temperature-c", fire_criteria: { expr: "value > 41" },
     });
+  });
+
+  it("previews an edit with only the criteria it changed, so each owner evaluates as its bindings make it (#3333)", () => {
+    // An untouched edit form sends no criteria: a binding's override stays in
+    // force where it binds, as the docs say a preview does.
+    const body = previewBody(draftFromRule(hot), undefined, hot);
+    expect(body).toEqual({ name: hot.name, sample_key: hot.sample_key });
+    expect(body).not.toHaveProperty("fire_criteria");
+    expect(body).not.toHaveProperty("clear_criteria");
+    // A changed side stands in for every owner's; the other is left to them.
+    const fire = previewBody({ ...draftFromRule(reach), fireValue: "degraded" }, undefined, reach);
+    expect(fire.fire_criteria).toEqual({ op: "eq", value: "degraded" });
+    expect(fire).not.toHaveProperty("clear_criteria");
   });
 });
 

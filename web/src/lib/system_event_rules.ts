@@ -95,15 +95,26 @@ export async function deleteSystemEventRule(ref: CatalogNameRef): Promise<void> 
 // to it) or one system, by uuid or name.
 export type SystemPreviewPoint = { kind: "standard" | "system"; ref: string };
 
+// systemPreviewBody is a preview's request: the saved rule, the point, and
+// the draft's criteria. An edit sends only a side the draft changed (#3333):
+// one it leaves alone is read on each system as its bindings make it there,
+// overrides included.
+export function systemPreviewBody(rule: SystemEventRule | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }) {
+  const fire = draft && (!rule || draft.fire !== rule.fire_criteria.expr);
+  const clear = draft && draft.clear.trim() !== "" && (!rule || draft.clear !== (rule.clear_criteria?.expr ?? ""));
+  return {
+    ...(rule ? { name: rule.name } : {}),
+    ...(at ? { [at.kind]: at.ref } : {}),
+    ...(fire ? { fire_criteria: { expr: draft.fire } } : {}),
+    ...(clear ? { clear_criteria: { expr: draft.clear } } : {}),
+  };
+}
+
 // previewSystemEventRule evaluates a saved rule at the point given, else where
 // its bindings reach (#3329), writing nothing: one row per system. A draft's
 // criteria stand in for the rule's own; with no rule they are a new one's.
-export async function previewSystemEventRule(rule: string | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }): Promise<SystemEventPreview> {
-  const body = {
-    ...(rule ? { name: rule } : {}),
-    ...(at ? { [at.kind]: at.ref } : {}),
-    ...(draft ? { fire_criteria: { expr: draft.fire }, ...(draft.clear.trim() ? { clear_criteria: { expr: draft.clear } } : {}) } : {}),
-  };
+export async function previewSystemEventRule(rule: SystemEventRule | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }): Promise<SystemEventPreview> {
+  const body = systemPreviewBody(rule, at, draft);
   const { data, error } = await api.POST("/system-event-rules:preview", { body });
   if (error) throw error;
   const d = data as PreviewSystemEventRuleOutputBody;

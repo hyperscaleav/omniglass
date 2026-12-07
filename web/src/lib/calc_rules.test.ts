@@ -123,10 +123,14 @@ describe("calc rules", () => {
       inputs: [{ alias: "temp", key: "room-temperature" }], reduce: { expr: "avg(temp)" },
     });
     expect(updateCalcBody({ ...d, enabled: false }, rule)).toEqual({ enabled: false });
-    expect(previewCalcBody(d, "room-mean")).toMatchObject({ name: "room-mean", output_key: "avg-temp", reduce: { expr: "avg(t)" } });
+    expect(previewCalcBody(d)).toMatchObject({ output_key: "avg-temp", reduce: { expr: "avg(t)" } });
     expect(previewCalcBody(d).name).toBeUndefined();
-    expect(previewCalcBody(d, "room-mean")).not.toHaveProperty("owner_kind");
-    expect(previewCalcBody(d, "room-mean")).not.toHaveProperty("selector");
+    expect(previewCalcBody(d, rule)).not.toHaveProperty("owner_kind");
+    expect(previewCalcBody(d, rule)).not.toHaveProperty("selector");
+    // An edit sends only what it changed (#3333): an untouched form leaves
+    // each owner computing by the reduce its bindings put in force.
+    expect(previewCalcBody(d, rule)).toEqual({ name: rule.name });
+    expect(previewCalcBody({ ...d, expr: "max(t)" }, rule)).toEqual({ name: rule.name, reduce: { expr: "max(t)" } });
     expect(createCalcBody(d)).not.toHaveProperty("owner_kind");
   });
 

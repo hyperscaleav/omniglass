@@ -584,14 +584,19 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 // previewBody is the draft as a candidate rule for POST /event-rules:preview,
 // the request every rule kind's preview takes (#3329): the saved rule it
 // edits (evaluated where it is bound when no point is picked), the point, and
-// what it reads and its criteria, as a save would send them.
-export function previewBody(d: RuleDraft, dataType?: string, saved?: string): PreviewEventRule {
+// what it reads and its criteria, as a save would send them. An edit sends
+// only the criteria the draft changed (#3333): a side it leaves alone is read
+// on each owner as that owner's bindings make it, overrides included.
+export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule): PreviewEventRule {
+  const fire = fireOut(d, dataType);
+  const clear = d.clearMode === "custom" ? clearOut(d, dataType) : undefined;
+  const changed = saved ? updateBody(d, saved, dataType) : undefined;
   return {
-    ...(saved ? { name: saved } : {}),
+    ...(saved ? { name: saved.name } : {}),
     ...(d.previewAt ? { [d.previewAt.kind]: d.previewAt.id } : {}),
     sample_key: d.sampleKey,
-    fire_criteria: fireOut(d, dataType),
-    clear_criteria: d.clearMode === "custom" ? clearOut(d, dataType) : undefined,
+    ...(!changed || "fire_criteria" in changed ? { fire_criteria: fire } : {}),
+    ...(!changed || "clear_criteria" in changed ? { clear_criteria: clear } : {}),
   };
 }
 

@@ -1342,11 +1342,11 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         hint={RULE_HINTS.preview}
         pointHint={RULE_HINTS.previewAt}
         ready={!!d.sampleKey && !errors().fireValue && !errors().fireExpr && !errors().clearValue && !errors().clearExpr && !exprBad()}
-        resetOn={() => JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule?.name))}
+        resetOn={() => JSON.stringify(previewBody({ ...d, previewAt: null }, dataType(), p.rule))}
         point={pointValue()}
         onPoint={setPoint}
         placeholder={p.rule ? "Where it is bound, or pick a product or component…" : "Every component, or pick a product or component…"}
-        run={async () => fromEventPreview(await previewEventRule(previewBody(d, dataType(), p.rule?.name)), {
+        run={async () => fromEventPreview(await previewEventRule(previewBody(d, dataType(), p.rule)), {
           reads: readsLabel(), fireSustain: d.fireSustain, clearSustain: d.clearSustain,
           where: (id) => { const c = componentById().get(id); return c ? placeOf(c) : ""; },
         })}

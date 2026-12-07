@@ -343,16 +343,19 @@ export function updateCalcBody(d: CalcDraft, was: CalcRule): UpdateCalcRule {
 
 // previewCalcBody: the candidate a preview computes. An edit names the saved
 // rule, so its own stored version is not a second writer of its output and the
-// preview reaches where its bindings reach; a new rule previews on every owner
-// of its tier.
-export function previewCalcBody(d: CalcDraft, editing?: string): CalcPreviewInput {
-  const body: CalcPreviewInput = {
-    inputs: inputsOut(d),
-    reduce: { expr: d.expr },
-    output_key: d.outputKey,
+// preview reaches where its bindings reach, and sends only what it changed
+// (#3333): a reduce it leaves alone is read on each owner as that owner's
+// bindings make it, overrides included. A new rule previews on every owner of
+// its tier.
+export function previewCalcBody(d: CalcDraft, was?: CalcRule): CalcPreviewInput {
+  if (!was) return { inputs: inputsOut(d), reduce: { expr: d.expr }, output_key: d.outputKey };
+  const changed = updateCalcBody(d, was);
+  return {
+    name: was.name,
+    ...(changed.inputs ? { inputs: changed.inputs } : {}),
+    ...(changed.reduce ? { reduce: changed.reduce } : {}),
+    ...(changed.output_key !== undefined ? { output_key: changed.output_key } : {}),
   };
-  if (editing) body.name = editing;
-  return body;
 }
 
 // ---- starters ---------------------------------------------------------------

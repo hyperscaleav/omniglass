@@ -327,7 +327,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             hint={SYSTEM_RULE_HINTS.preview}
             resetOn={() => catalogAddress(r())}
             placeholder="Where it is bound, or pick a standard or system…"
-            run={async (at) => fromSystemEventPreview(await previewSystemEventRule(r().name, asSystemPoint(at)), { atPoint: !!at })}
+            run={async (at) => fromSystemEventPreview(await previewSystemEventRule(r(), asSystemPoint(at)), { atPoint: !!at })}
           />
         </div>
       )}
@@ -537,7 +537,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
         resetOn={() => `${draft().fire}\u0000${draft().clear}`}
         placeholder={p.rule ? "Where it is bound, or pick a standard or system…" : "Pick a standard or system…"}
         run={async (at) => fromSystemEventPreview(
-          await previewSystemEventRule(p.rule?.name, asSystemPoint(at), { fire: draft().fire, clear: draft().clear }),
+          await previewSystemEventRule(p.rule, asSystemPoint(at), { fire: draft().fire, clear: draft().clear }),
           { atPoint: !!at },
         )}
       />
