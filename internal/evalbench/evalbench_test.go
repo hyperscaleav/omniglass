@@ -357,3 +357,13 @@ func TestDigestHoldsTheCalcOutputNotOnlyItsState(t *testing.T) {
 		t.Fatalf("digest version %d: the calc output sections are version 2", DigestVersion)
 	}
 }
+
+// The report holds one replica or two (its two_replicas section), so a run of
+// three is refused before it seeds anything.
+func TestRunRefusesMoreThanTwoReplicas(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Replicas = 3
+	if _, err := Run(t.Context(), cfg); err == nil {
+		t.Fatal("a run of 3 replicas was accepted, want refused")
+	}
+}
