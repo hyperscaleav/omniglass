@@ -14,7 +14,7 @@
 #                            failed, and each recorder lists its failed ids in
 #                            its out/failed.txt
 #
-# This is what make demo and the run:demo workflow's record step run.
+# This is what make demo runs.
 #
 # Prereqs: docker, and `make` run first (make demo and the workflow do): the
 # lab is the binary and the image it builds.

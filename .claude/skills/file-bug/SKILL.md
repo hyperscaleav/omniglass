@@ -24,7 +24,9 @@ to the slice. It costs two minutes; losing the finding costs the rediscovery.
   files; `mid` a slice with tests and docs; `sr` cross-cutting, a migration, an invariant);
   risk is `high` for authz, scope, secrets, the edge, a migration or a delete.
 - Titles are conventional-commit phrased with a lowercase subject, matching the PR that
-  will eventually close them.
+  will eventually close them, and in plain words a newcomer reads at a glance: what goes wrong
+  for a person (`fix: a lost database freezes outpost check-ins`), not how the code fails
+  (`fix: NATS callbacks do not bound their database calls`). No code names, no wordplay.
 
 **The carve-out:** a security-sensitive finding (an authz bypass, a secret leak, an
 injection path) is NOT detailed in a public issue. Report it to the architect directly
@@ -51,13 +53,31 @@ issue ("harden input handling on X") if tracking is needed.
 4. **Return to the slice.** The finding is captured; fixing it is a different day's
    scope decision.
 
+## Readable first (#3360)
+
+The same rule as a PR body: a reader gets the point from the top in under a minute.
+
+- **Goal opens with two or three plain sentences**, at a 6th-grade reading level and with no
+  code names or backticks: what goes wrong for the person, what should happen instead, why it
+  matters. The detail an agent needs comes after, in Spec.
+- **Fold the bulk.** Long output, logs, stack traces and link lists go inside
+  `<details><summary>...</summary>` within their section. The five `### ` headings stay as they
+  are, outside any fold: the dispatcher's lint matches them.
+- **A repro video, only for a bug you can show.** When the bug reproduces on screen (the console
+  or the CLI) and words would take longer than watching, record the repro as a story: write the
+  steps as `web/e2e/stories/<id>.yaml` (the walkthrough format; a `cli` step shows a command and
+  its output, and `exits` lets it show a failure), `make story ID=<id>`, then
+  `make story-publish N=<issue> ID=<id>` once the issue exists. The clip lands after the Goal's
+  sentences. Feature, chore, docs and spike tickets carry no video, and neither does a bug
+  that only a test or a log shows.
+
 ## The shape
 
 ```markdown
 ### Goal
 
-<the symptom in one user-observable sentence, then what should happen instead and
-why it matters>
+<two or three plain sentences: what goes wrong for the person, what should happen
+instead, and why it matters; no code names>
 
 ### Spec
 
@@ -65,7 +85,14 @@ why it matters>
 or a named test>
 
 <the evidence: the failing output, the code permalink (file and line at a commit SHA),
-or a committed screenshot; enough that the fixer starts from proof, not from trust>
+or a committed screenshot; enough that the fixer starts from proof, not from trust.
+Long output goes in a fold:>
+
+<details><summary>Failing output</summary>
+
+...
+
+</details>
 
 <the suspected cause and the fix, if known>
 

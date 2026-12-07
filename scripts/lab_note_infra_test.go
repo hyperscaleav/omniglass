@@ -9,8 +9,8 @@ import (
 )
 
 // lab_note_infra (web/e2e/lib/lab.sh) leaves a mark when the lab did not come up
-// because its registry refused an image pull for its rate limit (#2020), so the
-// run:demo comment reports an infrastructure failure and not a broken demo. It
+// because its registry refused an image pull for its rate limit (#2020), so a
+// recording's out/ says the failure was the registry's, not the demo's. It
 // writes nothing for any other reason the lab did not come up.
 func labNoteInfra(t *testing.T, logText string) (mark string, wrote bool) {
 	t.Helper()

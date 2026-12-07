@@ -1,7 +1,7 @@
 name: demo-prune
 
-# Deletes the demo evidence refs (refs/walkthroughs/pr-<n>, written by
-# demo.yml, #939, ADR-0149, #1132) of PRs closed more than 30 days ago. The
+# Deletes the story evidence refs (refs/walkthroughs/pr-<n>, written by
+# make story-publish, #939, ADR-0149, #3360) of PRs closed more than 30 days ago. The
 # evidence matters while a PR is under review; after that it only costs
 # repository size on GitHub and in every mirror that fetches all refs. Not on
 # close: a merged or closed PR is still read for a while, and its comment's
@@ -29,6 +29,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
+      issues: read
     env:
       REPO: ${{ github.repository }}
       RETENTION_DAYS: "30"
@@ -51,8 +52,10 @@ jobs:
           while read -r ref; do
             n=${ref#refs/walkthroughs/pr-}
             [[ "$n" =~ ^[0-9]+$ ]] || continue
-            gh api "repos/${REPO}/pulls/${n}" --jq '{number, state, closed_at}' >>"$RUNNER_TEMP/prs.jsonl" \
-              || echo "::warning::no PR #${n} for ${ref}; kept"
+            # The issues endpoint answers for a PR and an issue alike (a bug's
+            # repro video lives on its issue's ref, #3360).
+            gh api "repos/${REPO}/issues/${n}" --jq '{number, state, closed_at}' >>"$RUNNER_TEMP/prs.jsonl" \
+              || echo "::warning::no PR or issue #${n} for ${ref}; kept"
           done <"$RUNNER_TEMP/refs.txt"
           jq -n --rawfile refs "$RUNNER_TEMP/refs.txt" --slurpfile prs "$RUNNER_TEMP/prs.jsonl" \
             '{refs: ($refs | split("\n") | map(select(length > 0))), prs: $prs}' \

@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos story story-publish probe probe-replay
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -541,6 +541,20 @@ test-marketing-shots: all
 # (tapelib.mjs) fails the run. test-demos is the terminal recorder's own test.
 demo: all
 	bash web/e2e/demo.sh record $(ID)
+
+# A PR's story (#3360): one short video at the top of the PR body that shows a
+# reviewer what the PR does, in the console, the CLI (a walkthrough's cli step)
+# or both. Write web/e2e/stories/<id>.yaml (the walkthrough format; gitignored),
+# then make story ID=<id> records it on a throwaway lab to
+# web/e2e/stories/out/<id>/, and make story-publish PR=<n> ID=<id> commits the
+# recording and its script to the PR's evidence ref and writes its clip into the
+# PR body. N=<issue> in place of PR= publishes a bug's repro video to the issue
+# instead. Nothing records in CI.
+story: all
+	bash web/e2e/story.sh record $(ID)
+
+story-publish:
+	bash web/e2e/story.sh publish $(or $(N),$(PR)) $(ID)
 
 test-demos: all
 	bash web/e2e/tapes.sh selftest

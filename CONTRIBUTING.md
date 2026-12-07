@@ -91,7 +91,7 @@ The workflows behind these gates, and which of them are automated today, are in
 | **Docs touched** | A feature PR changes `docs/` (docs-with-everything); held in review by the ship-review's Docs line, not by a workflow. |
 | **Conventions** | gofmt, lint, naming, no em-dashes in written artifacts, API-drift + route coverage (once the API exists). |
 | **PR title** | Conventional-commit format. |
-| **Review** | Not required during solo bootstrap (the `main` ruleset enforces zero approvals); the target is at least one approving review as the project grows. The image build runs on every PR; only the preview environment (`run:preview`) and the demo recordings (`run:demo`) are label-gated. |
+| **Review** | Not required during solo bootstrap (the `main` ruleset enforces zero approvals); the target is at least one approving review as the project grows. The image build runs on every PR; only the preview environment (`run:preview`) is label-gated. |
 
 ## House style
 

@@ -200,9 +200,14 @@ jobs:
             git push -f "$url" "HEAD:refs/heads/$branch"
           fi
           open=$(gh pr list --repo "$REPO" --head "$branch" --state open --json number --jq '.[0].number // empty')
-          body=$(printf '%s\n\n%s\n' \
-            "Main recaptures the docs screenshots after a merge (#2561). This is the recapture of \`$BASE\` at ${SHA:0:7}: the shots whose masked baseline under docs/screenshots/baseline/ changed, with their clean twins under docs/public/screenshots/. Approve it like any PR; a later merge updates this branch in place." \
-            "demo: none (docs shots only)")
+          body=$(printf '%s\n\n%s\n\n%s\n%s\n\n%s\n\n%s\n\n%s\n' \
+            "The docs screenshots were taken again after a merge, so the pictures in the docs match the console. Only the pictures that changed are here." \
+            "story: none (docs screenshots only)" \
+            "**Needs you:** a look at the changed pictures, then approve like any PR." \
+            "**Risk:** none; docs images only, and a later merge updates this branch in place." \
+            "<details><summary>Details for reviewers</summary>" \
+            "Main recaptures the docs screenshots after a merge (#2561). This is the recapture of \`$BASE\` at ${SHA:0:7}: the shots whose masked baseline under docs/screenshots/baseline/ changed, with their clean twins under docs/public/screenshots/." \
+            "</details>")
           if [ -n "$open" ]; then
             gh pr edit "$open" --repo "$REPO" --body "$body"
             echo "Updated PR #$open."

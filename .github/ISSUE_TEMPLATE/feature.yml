@@ -9,6 +9,9 @@ body:
         The five sections below are the ticket contract the dispatcher launches on
         (.claude/skills/contribute/references/labels.md#the-ticket-contract). Write for a fresh session that
         has only this body.
+        TITLE: plain words a newcomer reads at a glance, saying what someone will be able to do or what
+        is wrong ("fix: a lost database freezes outpost check-ins"), with no code names or wordplay.
+        GOAL: open with two or three plain sentences, at a 6th-grade reading level, before any detail.
   - type: input
     id: epic
     attributes:
@@ -20,7 +23,9 @@ body:
     id: goal
     attributes:
       label: Goal
-      description: What the slice does and how it is observed (an assertion, not a vibe), and why it is worth a PR.
+      description: >-
+        Two or three plain sentences first: what someone will be able to do, and why it matters, with no
+        code names. Then how it is observed (an assertion, not a vibe).
     validations:
       required: true
   - type: textarea
@@ -31,7 +36,7 @@ body:
         The behavior in detail. Every entry point it touches: the API route(s), the generated CLI
         command(s), the UI view (live where the entity exists, an honest stub where its backend does
         not yet). The "<resource>:<action>" permission checked and the ABAC scope injected, if any.
-        The thin cut (the deliberate simplifications) and what is deferred to which follow-up issue.
+        The thin cut (the deliberate simplifications) and what is deferred to which follow-up issue. Put long output, logs, traces and link lists inside a <details> fold so the ticket stays short to read.
     validations:
       required: true
   - type: textarea
