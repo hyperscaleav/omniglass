@@ -1,7 +1,7 @@
 {
   "generated_by": "evalbench merge (cmd/evalbench)",
   "host_class": {
-    "summary": "8 cores, 16 GiB VM, Postgres 18.7, a synchronous standby on a second VM, commit round trip 2.3 ms",
+    "summary": "8 cores, 16 GiB VM, Postgres 18.7, a synchronous standby on a second VM, commit round trip 2.4 ms",
     "cpu": "QEMU Virtual CPU version 2.5+",
     "cores": 8,
     "memory_gib": 15.62,
@@ -9,18 +9,20 @@
     "kind": "VM",
     "synchronous_standby": true,
     "standby_on": "a second VM",
-    "commit_round_trip_ms": 2.3
+    "commit_round_trip_ms": 2.4
   },
   "sections": [
     {
       "id": "single_replica",
       "title": "One replica",
       "measurement": true,
+      "digest_baseline": "per-mark-serial in this section (digest version 0)",
       "runs": [
         {
           "generated_by": "make eval-bench (internal/evalbench)",
           "date": "2026-12-07",
           "measurement": true,
+          "digest_version": 0,
           "host": {
             "cpu": "QEMU Virtual CPU version 2.5+",
             "cores": 8,
@@ -413,7 +415,7 @@
                 }
               },
               "digest_check": {
-                "result": ""
+                "result": "baseline"
               },
               "replication": [
                 {
@@ -699,9 +701,8 @@
                   "system_event_firings": 245
                 }
               },
-              "matches_first": true,
               "digest_check": {
-                "result": ""
+                "result": "match"
               },
               "replication": [
                 {
@@ -990,9 +991,8 @@
                   "system_event_firings": 245
                 }
               },
-              "matches_first": true,
               "digest_check": {
-                "result": ""
+                "result": "match"
               },
               "replication": [
                 {
@@ -1281,9 +1281,8 @@
                   "system_event_firings": 245
                 }
               },
-              "matches_first": true,
               "digest_check": {
-                "result": ""
+                "result": "match"
               },
               "replication": [
                 {
@@ -1573,9 +1572,8 @@
                   "system_event_firings": 245
                 }
               },
-              "matches_first": true,
               "digest_check": {
-                "result": ""
+                "result": "match"
               },
               "replication": [
                 {
@@ -1617,6 +1615,7 @@
           "generated_by": "make eval-bench (internal/evalbench)",
           "date": "2026-12-07",
           "measurement": true,
+          "digest_version": 0,
           "host": {
             "cpu": "QEMU Virtual CPU version 2.5+",
             "cores": 8,
@@ -2019,7 +2018,7 @@
                 "durable_writes_per_landing": 0
               },
               "digest_check": {
-                "result": "baseline"
+                "result": "match"
               },
               "replication": [
                 {
@@ -2326,7 +2325,6 @@
                 "durable_writes_per_landing": 11.83,
                 "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
               },
-              "matches_first": true,
               "digest_check": {
                 "result": "match"
               },
@@ -2632,7 +2630,6 @@
                 "durable_writes_per_landing": 11.83,
                 "crash_recovery": "due marks commit with the samples: a restarted owner drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
               },
-              "matches_first": true,
               "digest_check": {
                 "result": "match"
               },
@@ -2942,7 +2939,6 @@
                 "durable_writes_per_landing": 0,
                 "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
               },
-              "matches_first": true,
               "digest_check": {
                 "result": "match"
               },
@@ -3020,11 +3016,13 @@
       "id": "wake_drops",
       "title": "Wake-ups dropped",
       "measurement": true,
+      "digest_baseline": "per-mark-serial of the One replica section, on the same host class (digest version 0): this section ran no per-mark-serial",
       "runs": [
         {
           "generated_by": "make eval-bench (internal/evalbench)",
           "date": "2026-12-07",
           "measurement": true,
+          "digest_version": 0,
           "host": {
             "cpu": "QEMU Virtual CPU version 2.5+",
             "cores": 8,
@@ -3428,7 +3426,7 @@
                 "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
               },
               "digest_check": {
-                "result": "baseline"
+                "result": "match"
               },
               "replication": [
                 {
@@ -3504,11 +3502,13 @@
       "id": "two_replicas",
       "title": "Two replicas",
       "measurement": true,
+      "digest_baseline": "per-mark-serial in this section (digest version 0)",
       "runs": [
         {
           "generated_by": "make eval-bench (internal/evalbench)",
           "date": "2026-12-07",
           "measurement": true,
+          "digest_version": 0,
           "host": {
             "cpu": "QEMU Virtual CPU version 2.5+",
             "cores": 8,
@@ -4922,7 +4922,6 @@
                   ]
                 }
               ],
-              "matches_first": true,
               "digest_check": {
                 "result": "void",
                 "reason": "lagged: per-mark-serial fell 16.81 s behind its schedule, past the hold's 10s margin"
@@ -5599,7 +5598,6 @@
                 "durable_writes_per_landing": 11.83,
                 "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
               },
-              "matches_first": true,
               "digest_check": {
                 "result": "void",
                 "reason": "lagged: per-mark-serial fell 16.81 s behind its schedule, past the hold's 10s margin"
@@ -6277,7 +6275,6 @@
                 "durable_writes_per_landing": 0,
                 "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
               },
-              "matches_first": true,
               "digest_check": {
                 "result": "void",
                 "reason": "lagged: per-mark-serial fell 16.81 s behind its schedule, past the hold's 10s margin"
@@ -6356,11 +6353,13 @@
       "id": "correctness",
       "title": "Correctness",
       "measurement": false,
+      "digest_baseline": "per-mark-serial in this section (digest version 2)",
       "runs": [
         {
           "generated_by": "make eval-bench (internal/evalbench)",
           "date": "2026-12-07",
           "measurement": false,
+          "digest_version": 2,
           "host": {
             "cpu": "QEMU Virtual CPU version 2.5+",
             "cores": 8,
@@ -6378,7 +6377,7 @@
               "synchronous_standby_names": "FIRST 1 (standby1)",
               "wal_sync_method": "fdatasync"
             },
-            "commit_round_trip_ms": 2.1
+            "commit_round_trip_ms": 2.25
           },
           "settings": {
             "systems": 3000,
@@ -6418,7 +6417,7 @@
               "systems": 3001,
               "locations": 0,
               "components": 0,
-              "seconds": 1.1506312,
+              "seconds": 1.094487758,
               "reused": true
             },
             "units": 6129,
@@ -6484,325 +6483,36 @@
             {
               "name": "per-mark-serial",
               "replicas": 1,
-              "wall_seconds": 1162.02,
-              "drain_seconds": 5.72,
-              "behind_max_s": 563.22,
-              "behind_phases_s": {
-                "ingest": 563.22
-              },
-              "samples": 296540,
-              "batches": 600,
-              "refused_groups": 0,
-              "samples_per_s": 255.19,
-              "evaluations_per_s": 119.43,
-              "ingest_latency": {
-                "n": 600,
-                "p50_ms": 56.29,
-                "p99_ms": 101.8,
-                "max_ms": 148.78
-              },
-              "calc_tick_lag": {
-                "n": 900,
-                "p50_ms": 1290.25,
-                "p99_ms": 3774.09,
-                "max_ms": 6405.55
-              },
-              "sweep_lag": {
-                "n": 180,
-                "p50_ms": 708.59,
-                "p99_ms": 1731.26,
-                "max_ms": 1971.94
-              },
-              "ticks_over_budget": 599,
-              "sweeps_over_budget": 0,
-              "wal_bytes": 207406152,
-              "calc_pending_depth_max": 212,
-              "outcome_latency": [
-                {
-                  "kind": "component_event",
-                  "latency": {
-                    "n": 483,
-                    "p50_ms": 0,
-                    "p99_ms": 0,
-                    "max_ms": 0
-                  },
-                  "unresolved": 0,
-                  "superseded": 0
-                },
-                {
-                  "kind": "system_event",
-                  "latency": {
-                    "n": 4580,
-                    "p50_ms": 20419.2,
-                    "p99_ms": 37190.23,
-                    "max_ms": 46832.3
-                  },
-                  "unresolved": 17,
-                  "superseded": 0
-                },
-                {
-                  "kind": "component_calc",
-                  "latency": {
-                    "n": 451,
-                    "p50_ms": 3686.82,
-                    "p99_ms": 8305.23,
-                    "max_ms": 11679.86
-                  },
-                  "unresolved": 0,
-                  "superseded": 0
-                },
-                {
-                  "kind": "system_calc",
-                  "latency": {
-                    "n": 5534,
-                    "p50_ms": 3600.58,
-                    "p99_ms": 8311.52,
-                    "max_ms": 11679.86
-                  },
-                  "unresolved": 0,
-                  "superseded": 0
-                }
-              ],
-              "costs": [
-                {
-                  "phase": "ingest",
-                  "kind": "component_event",
-                  "role": "evaluation",
-                  "calls": 5632,
-                  "evaluations": 5632,
-                  "transitions": 483,
-                  "skips": 0,
-                  "statements": 61325,
-                  "db_ms": 9288.96,
-                  "wall_ms": 9742.19,
-                  "wal_bytes": 5231236.88,
-                  "wall_ms_per_evaluation": 1.73,
-                  "db_ms_per_evaluation": 1.65,
-                  "statements_per_evaluation": 10.89,
-                  "wal_bytes_per_evaluation": 928.84
-                },
-                {
-                  "phase": "ingest",
-                  "kind": "",
-                  "role": "landing",
-                  "calls": 0,
-                  "evaluations": 0,
-                  "transitions": 0,
-                  "skips": 0,
-                  "statements": 11429,
-                  "db_ms": 22606.68,
-                  "wall_ms": 0,
-                  "wal_bytes": 974933.65,
-                  "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0,
-                  "statements_per_evaluation": 0,
-                  "wal_bytes_per_evaluation": 0
-                },
-                {
-                  "phase": "calc_tick",
-                  "kind": "component_calc",
-                  "role": "evaluation",
-                  "calls": 6768,
-                  "evaluations": 5868,
-                  "transitions": 731,
-                  "skips": 0,
-                  "statements": 76040,
-                  "db_ms": 37224.66,
-                  "wall_ms": 38874.93,
-                  "wal_bytes": 6486477.82,
-                  "wall_ms_per_evaluation": 6.62,
-                  "db_ms_per_evaluation": 6.34,
-                  "statements_per_evaluation": 12.96,
-                  "wal_bytes_per_evaluation": 1105.4
-                },
-                {
-                  "phase": "calc_tick",
-                  "kind": "system_calc",
-                  "role": "evaluation",
-                  "calls": 120900,
-                  "evaluations": 120000,
-                  "transitions": 5534,
-                  "skips": 0,
-                  "statements": 1833916,
-                  "db_ms": 875901.55,
-                  "wall_ms": 912919.61,
-                  "wal_bytes": 156439445.84,
-                  "wall_ms_per_evaluation": 7.61,
-                  "db_ms_per_evaluation": 7.3,
-                  "statements_per_evaluation": 15.28,
-                  "wal_bytes_per_evaluation": 1303.66
-                },
-                {
-                  "phase": "calc_tick",
-                  "kind": "component_calc",
-                  "role": "claim_overhead",
-                  "calls": 0,
-                  "evaluations": 5868,
-                  "transitions": 0,
-                  "skips": 0,
-                  "statements": 6078,
-                  "db_ms": 3160.13,
-                  "wall_ms": 0,
-                  "wal_bytes": 518456.84,
-                  "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0.54,
-                  "statements_per_evaluation": 1.04,
-                  "wal_bytes_per_evaluation": 88.35
-                },
-                {
-                  "phase": "calc_tick",
-                  "kind": "system_calc",
-                  "role": "claim_overhead",
-                  "calls": 0,
-                  "evaluations": 120000,
-                  "transitions": 0,
-                  "skips": 0,
-                  "statements": 124290,
-                  "db_ms": 64624.37,
-                  "wall_ms": 0,
-                  "wal_bytes": 10602389.31,
-                  "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0.54,
-                  "statements_per_evaluation": 1.04,
-                  "wal_bytes_per_evaluation": 88.35
-                },
-                {
-                  "phase": "sweep",
-                  "kind": "system_event",
-                  "role": "evaluation",
-                  "calls": 6931,
-                  "evaluations": 7284,
-                  "transitions": 4626,
-                  "skips": 0,
-                  "statements": 317233,
-                  "db_ms": 102556.22,
-                  "wall_ms": 104072.36,
-                  "wal_bytes": 27061083.89,
-                  "wall_ms_per_evaluation": 14.29,
-                  "db_ms_per_evaluation": 14.08,
-                  "statements_per_evaluation": 43.55,
-                  "wal_bytes_per_evaluation": 3715.14
-                },
-                {
-                  "phase": "sweep",
-                  "kind": "component_event",
-                  "role": "claim_overhead",
-                  "calls": 0,
-                  "evaluations": 0,
-                  "transitions": 0,
-                  "skips": 0,
-                  "statements": 0,
-                  "db_ms": 0,
-                  "wall_ms": 0,
-                  "wal_bytes": 0,
-                  "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0,
-                  "statements_per_evaluation": 0,
-                  "wal_bytes_per_evaluation": 0
-                },
-                {
-                  "phase": "sweep",
-                  "kind": "system_event",
-                  "role": "claim_overhead",
-                  "calls": 0,
-                  "evaluations": 7284,
-                  "transitions": 0,
-                  "skips": 0,
-                  "statements": 1080,
-                  "db_ms": 757.55,
-                  "wall_ms": 0,
-                  "wal_bytes": 92127.78,
-                  "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0.1,
-                  "statements_per_evaluation": 0.15,
-                  "wal_bytes_per_evaluation": 12.65
-                }
-              ],
-              "phases": [
-                {
-                  "phase": "ingest",
-                  "calls": 600,
-                  "wall_ms": 34608.94,
-                  "statements": 72754,
-                  "db_ms": 31895.64
-                },
-                {
-                  "phase": "calc_tick",
-                  "calls": 900,
-                  "wall_ms": 1021017.16,
-                  "statements": 2040324,
-                  "db_ms": 980910.71
-                },
-                {
-                  "phase": "sweep",
-                  "calls": 180,
-                  "wall_ms": 104851.1,
-                  "statements": 318313,
-                  "db_ms": 103313.77
-                }
-              ],
-              "digest": {
-                "sha256": "9e58c2e10fbe1d3adb72c216ca7ac67d9ee8241e6589b4ba8daba2bb846e661f",
-                "rows": {
-                  "alarms": 1941,
-                  "component_calc": 280,
-                  "component_event_firings": 33,
-                  "rule_events": 3762,
-                  "system_calc": 6000,
-                  "system_event_firings": 228
-                }
-              },
-              "digest_check": {
-                "result": "baseline"
-              },
-              "replication": [
-                {
-                  "application_name": "standby1",
-                  "flush_lag_ms": 3.2,
-                  "replay_lag_ms": 3.27,
-                  "state": "streaming",
-                  "sync_state": "sync",
-                  "write_lag_ms": 0.44
-                }
-              ],
-              "pg_stat_statements": {
-                "calls": 10352602,
-                "exec_ms": 183498.29,
-                "wal_bytes": 199625492
-              }
-            },
-            {
-              "name": "per-mark-parallel",
-              "replicas": 1,
-              "wall_seconds": 255.21,
-              "drain_seconds": 0.47,
+              "wall_seconds": 1308.19,
+              "drain_seconds": 2.2,
+              "simulated_seconds": 616,
               "behind_max_s": 0,
               "samples": 296540,
               "batches": 600,
               "refused_groups": 0,
-              "samples_per_s": 1161.97,
-              "evaluations_per_s": 543.88,
+              "samples_per_s": 226.68,
+              "evaluations_per_s": 105.9,
               "ingest_latency": {
                 "n": 600,
-                "p50_ms": 128.81,
-                "p99_ms": 191.68,
-                "max_ms": 225.92
+                "p50_ms": 59.12,
+                "p99_ms": 112.81,
+                "max_ms": 138.36
               },
               "calc_tick_lag": {
                 "n": 616,
-                "p50_ms": 259.41,
-                "p99_ms": 389.52,
-                "max_ms": 755.73
+                "p50_ms": 1879.04,
+                "p99_ms": 4748.54,
+                "max_ms": 8249.55
               },
               "sweep_lag": {
                 "n": 124,
-                "p50_ms": 152.83,
-                "p99_ms": 234.56,
-                "max_ms": 236.4
+                "p50_ms": 914.21,
+                "p99_ms": 1851.92,
+                "max_ms": 2584.36
               },
-              "ticks_over_budget": 0,
+              "ticks_over_budget": 600,
               "sweeps_over_budget": 0,
-              "wal_bytes": 190452336,
+              "wal_bytes": 207574000,
               "calc_pending_depth_max": 0,
               "outcome_latency": [
                 {
@@ -6820,9 +6530,9 @@
                   "kind": "system_event",
                   "latency": {
                     "n": 4597,
-                    "p50_ms": 5970.26,
-                    "p99_ms": 9745.01,
-                    "max_ms": 10114.19
+                    "p50_ms": 27666.03,
+                    "p99_ms": 54780.85,
+                    "max_ms": 56808.22
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -6831,9 +6541,9 @@
                   "kind": "component_calc",
                   "latency": {
                     "n": 451,
-                    "p50_ms": 258.69,
-                    "p99_ms": 365.34,
-                    "max_ms": 431.37
+                    "p50_ms": 1911.85,
+                    "p99_ms": 6215.18,
+                    "max_ms": 8251.66
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -6842,9 +6552,9 @@
                   "kind": "system_calc",
                   "latency": {
                     "n": 5534,
-                    "p50_ms": 262.34,
-                    "p99_ms": 416.14,
-                    "max_ms": 757.91
+                    "p50_ms": 1894.44,
+                    "p99_ms": 5041.11,
+                    "max_ms": 8251.66
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -6860,13 +6570,13 @@
                   "transitions": 483,
                   "skips": 0,
                   "statements": 61325,
-                  "db_ms": 9109.39,
-                  "wall_ms": 9558.08,
-                  "wal_bytes": 4731800.71,
-                  "wall_ms_per_evaluation": 1.7,
-                  "db_ms_per_evaluation": 1.62,
+                  "db_ms": 9356.94,
+                  "wall_ms": 9820.02,
+                  "wal_bytes": 5250714.65,
+                  "wall_ms_per_evaluation": 1.74,
+                  "db_ms_per_evaluation": 1.66,
                   "statements_per_evaluation": 10.89,
-                  "wal_bytes_per_evaluation": 840.16
+                  "wal_bytes_per_evaluation": 932.3
                 },
                 {
                   "phase": "ingest",
@@ -6877,9 +6587,9 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 11429,
-                  "db_ms": 61031.99,
+                  "db_ms": 24479.18,
                   "wall_ms": 0,
-                  "wal_bytes": 881854.88,
+                  "wal_bytes": 978563.68,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0,
@@ -6889,52 +6599,52 @@
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "evaluation",
-                  "calls": 13855,
-                  "evaluations": 5868,
-                  "transitions": 731,
+                  "calls": 6216,
+                  "evaluations": 5600,
+                  "transitions": 451,
                   "skips": 0,
-                  "statements": 97301,
-                  "db_ms": 47136.05,
-                  "wall_ms": 48662.98,
-                  "wal_bytes": 7507687.59,
-                  "wall_ms_per_evaluation": 8.29,
-                  "db_ms_per_evaluation": 8.03,
-                  "statements_per_evaluation": 16.58,
-                  "wal_bytes_per_evaluation": 1279.43
+                  "statements": 70852,
+                  "db_ms": 41164.82,
+                  "wall_ms": 42828.36,
+                  "wal_bytes": 6066426.98,
+                  "wall_ms_per_evaluation": 7.65,
+                  "db_ms_per_evaluation": 7.35,
+                  "statements_per_evaluation": 12.65,
+                  "wal_bytes_per_evaluation": 1083.29
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "system_calc",
                   "role": "evaluation",
-                  "calls": 124928,
+                  "calls": 120616,
                   "evaluations": 120000,
                   "transitions": 5534,
                   "skips": 0,
-                  "statements": 1846000,
-                  "db_ms": 1080289.56,
-                  "wall_ms": 1116297.21,
-                  "wal_bytes": 142436267.7,
-                  "wall_ms_per_evaluation": 9.3,
-                  "db_ms_per_evaluation": 9,
-                  "statements_per_evaluation": 15.38,
-                  "wal_bytes_per_evaluation": 1186.97
+                  "statements": 1833064,
+                  "db_ms": 1000566.44,
+                  "wall_ms": 1038871.33,
+                  "wal_bytes": 156948976.76,
+                  "wall_ms_per_evaluation": 8.66,
+                  "db_ms_per_evaluation": 8.34,
+                  "statements_per_evaluation": 15.28,
+                  "wal_bytes_per_evaluation": 1307.91
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "claim_overhead",
                   "calls": 0,
-                  "evaluations": 5868,
+                  "evaluations": 5600,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 6213,
-                  "db_ms": 4081.99,
+                  "statements": 5737,
+                  "db_ms": 3244.75,
                   "wall_ms": 0,
-                  "wal_bytes": 479361.85,
+                  "wal_bytes": 491236.13,
                   "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0.7,
-                  "statements_per_evaluation": 1.06,
-                  "wal_bytes_per_evaluation": 81.69
+                  "db_ms_per_evaluation": 0.58,
+                  "statements_per_evaluation": 1.02,
+                  "wal_bytes_per_evaluation": 87.72
                 },
                 {
                   "phase": "calc_tick",
@@ -6944,14 +6654,14 @@
                   "evaluations": 120000,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 127047,
-                  "db_ms": 83476.35,
+                  "statements": 122943,
+                  "db_ms": 69530.39,
                   "wall_ms": 0,
-                  "wal_bytes": 9802900.89,
+                  "wal_bytes": 10526488.47,
                   "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0.7,
-                  "statements_per_evaluation": 1.06,
-                  "wal_bytes_per_evaluation": 81.69
+                  "db_ms_per_evaluation": 0.58,
+                  "statements_per_evaluation": 1.02,
+                  "wal_bytes_per_evaluation": 87.72
                 },
                 {
                   "phase": "sweep",
@@ -6962,13 +6672,13 @@
                   "transitions": 4643,
                   "skips": 0,
                   "statements": 318238,
-                  "db_ms": 136099.32,
-                  "wall_ms": 137633.52,
-                  "wal_bytes": 24555055.77,
-                  "wall_ms_per_evaluation": 18.85,
-                  "db_ms_per_evaluation": 18.64,
+                  "db_ms": 109585.9,
+                  "wall_ms": 111148.58,
+                  "wal_bytes": 27247891.22,
+                  "wall_ms_per_evaluation": 15.22,
+                  "db_ms_per_evaluation": 15.01,
                   "statements_per_evaluation": 43.59,
-                  "wal_bytes_per_evaluation": 3363.25
+                  "wal_bytes_per_evaluation": 3732.08
                 },
                 {
                   "phase": "sweep",
@@ -6996,111 +6706,112 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 744,
-                  "db_ms": 738.88,
+                  "db_ms": 596.85,
                   "wall_ms": 0,
-                  "wal_bytes": 57406.6,
+                  "wal_bytes": 63702.11,
                   "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0.1,
+                  "db_ms_per_evaluation": 0.08,
                   "statements_per_evaluation": 0.1,
-                  "wal_bytes_per_evaluation": 7.86
+                  "wal_bytes_per_evaluation": 8.73
                 }
               ],
               "phases": [
                 {
                   "phase": "ingest",
                   "calls": 600,
-                  "wall_ms": 72668.24,
+                  "wall_ms": 36643.06,
                   "statements": 72754,
-                  "db_ms": 70141.38
+                  "db_ms": 33836.12
                 },
                 {
                   "phase": "calc_tick",
                   "calls": 616,
-                  "wall_ms": 159389.82,
-                  "statements": 2076561,
-                  "db_ms": 1214983.95
+                  "wall_ms": 1156003.75,
+                  "statements": 2032596,
+                  "db_ms": 1114506.4
                 },
                 {
                   "phase": "sweep",
                   "calls": 124,
-                  "wall_ms": 19039.7,
+                  "wall_ms": 111767.38,
                   "statements": 318982,
-                  "db_ms": 136838.2
+                  "db_ms": 110182.75
                 }
               ],
               "digest": {
-                "sha256": "a1c8c76d796aab3550ea10ed24a5227b5c5edeacd54bf1d94ed3dc261d827e39",
+                "sha256": "874603d8429403743f778cfde89f849b7f7d614c6858b2ab7ab73ec2c5654959",
                 "rows": {
-                  "alarms": 1948,
+                  "alarms": 1966,
                   "component_calc": 280,
+                  "component_calc_output": 280,
                   "component_event_firings": 33,
                   "rule_events": 3769,
                   "system_calc": 6000,
+                  "system_calc_output": 6000,
                   "system_event_firings": 245
                 }
               },
-              "matches_first": false,
               "digest_check": {
-                "result": "void",
-                "reason": "lagged: per-mark-serial fell 563.22 s behind its schedule, past the hold's 10s margin"
+                "result": "baseline"
               },
               "replication": [
                 {
                   "application_name": "standby1",
-                  "flush_lag_ms": 0.97,
-                  "replay_lag_ms": 1.05,
+                  "flush_lag_ms": 2.47,
+                  "replay_lag_ms": 2.53,
                   "state": "streaming",
                   "sync_state": "sync",
-                  "write_lag_ms": 0.1
+                  "write_lag_ms": 0.38
                 }
               ],
               "pg_stat_statements": {
-                "calls": 14854550,
-                "exec_ms": 366409.86,
-                "wal_bytes": 185149247
+                "calls": 15547266,
+                "exec_ms": 247634.1,
+                "wal_bytes": 199995902
               }
             },
             {
-              "name": "set-batch",
+              "name": "per-mark-parallel",
               "replicas": 1,
-              "wall_seconds": 146.22,
-              "drain_seconds": 1.32,
+              "wall_seconds": 236.12,
+              "drain_seconds": 0.48,
+              "simulated_seconds": 616,
               "behind_max_s": 0,
               "samples": 296540,
               "batches": 600,
               "refused_groups": 0,
-              "samples_per_s": 2028.02,
-              "evaluations_per_s": 949.25,
+              "samples_per_s": 1255.89,
+              "evaluations_per_s": 586.71,
               "ingest_latency": {
                 "n": 600,
-                "p50_ms": 34.93,
-                "p99_ms": 63.8,
-                "max_ms": 74.62
+                "p50_ms": 127.4,
+                "p99_ms": 184.86,
+                "max_ms": 202.21
               },
               "calc_tick_lag": {
                 "n": 616,
-                "p50_ms": 92.96,
-                "p99_ms": 145.65,
-                "max_ms": 193.7
+                "p50_ms": 219.81,
+                "p99_ms": 393.66,
+                "max_ms": 510.46
               },
               "sweep_lag": {
                 "n": 124,
-                "p50_ms": 535.15,
-                "p99_ms": 799.95,
-                "max_ms": 801.98
+                "p50_ms": 148.38,
+                "p99_ms": 251.03,
+                "max_ms": 252.51
               },
               "ticks_over_budget": 0,
               "sweeps_over_budget": 0,
-              "wal_bytes": 164474200,
+              "wal_bytes": 189894376,
               "calc_pending_depth_max": 0,
               "outcome_latency": [
                 {
                   "kind": "component_event",
                   "latency": {
                     "n": 483,
-                    "p50_ms": 105.43,
-                    "p99_ms": 151.91,
-                    "max_ms": 174.18
+                    "p50_ms": 0,
+                    "p99_ms": 0,
+                    "max_ms": 0
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7109,9 +6820,9 @@
                   "kind": "system_event",
                   "latency": {
                     "n": 4597,
-                    "p50_ms": 3593.02,
-                    "p99_ms": 5408.11,
-                    "max_ms": 5820
+                    "p50_ms": 5660.29,
+                    "p99_ms": 9816.87,
+                    "max_ms": 10043.26
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7120,9 +6831,9 @@
                   "kind": "component_calc",
                   "latency": {
                     "n": 451,
-                    "p50_ms": 105.2,
-                    "p99_ms": 151.91,
-                    "max_ms": 174.18
+                    "p50_ms": 220.46,
+                    "p99_ms": 415.38,
+                    "max_ms": 512.29
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7131,9 +6842,299 @@
                   "kind": "system_calc",
                   "latency": {
                     "n": 5534,
-                    "p50_ms": 95.1,
-                    "p99_ms": 149.1,
-                    "max_ms": 197.35
+                    "p50_ms": 223.34,
+                    "p99_ms": 397.09,
+                    "max_ms": 512.29
+                  },
+                  "unresolved": 0,
+                  "superseded": 0
+                }
+              ],
+              "costs": [
+                {
+                  "phase": "ingest",
+                  "kind": "component_event",
+                  "role": "evaluation",
+                  "calls": 5632,
+                  "evaluations": 5632,
+                  "transitions": 483,
+                  "skips": 0,
+                  "statements": 61325,
+                  "db_ms": 9112.24,
+                  "wall_ms": 9534.52,
+                  "wal_bytes": 4726282.84,
+                  "wall_ms_per_evaluation": 1.69,
+                  "db_ms_per_evaluation": 1.62,
+                  "statements_per_evaluation": 10.89,
+                  "wal_bytes_per_evaluation": 839.18
+                },
+                {
+                  "phase": "ingest",
+                  "kind": "",
+                  "role": "landing",
+                  "calls": 0,
+                  "evaluations": 0,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 11429,
+                  "db_ms": 60524.15,
+                  "wall_ms": 0,
+                  "wal_bytes": 880826.52,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0,
+                  "statements_per_evaluation": 0,
+                  "wal_bytes_per_evaluation": 0
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "component_calc",
+                  "role": "evaluation",
+                  "calls": 13669,
+                  "evaluations": 5600,
+                  "transitions": 451,
+                  "skips": 0,
+                  "statements": 93211,
+                  "db_ms": 42919.26,
+                  "wall_ms": 44418.43,
+                  "wal_bytes": 7183718.7,
+                  "wall_ms_per_evaluation": 7.93,
+                  "db_ms_per_evaluation": 7.66,
+                  "statements_per_evaluation": 16.64,
+                  "wal_bytes_per_evaluation": 1282.81
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "system_calc",
+                  "role": "evaluation",
+                  "calls": 124928,
+                  "evaluations": 120000,
+                  "transitions": 5534,
+                  "skips": 0,
+                  "statements": 1846000,
+                  "db_ms": 956725.38,
+                  "wall_ms": 992207.32,
+                  "wal_bytes": 142270169.07,
+                  "wall_ms_per_evaluation": 8.27,
+                  "db_ms_per_evaluation": 7.97,
+                  "statements_per_evaluation": 15.38,
+                  "wal_bytes_per_evaluation": 1185.58
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "component_calc",
+                  "role": "claim_overhead",
+                  "calls": 0,
+                  "evaluations": 5600,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 5930,
+                  "db_ms": 3203.41,
+                  "wall_ms": 0,
+                  "wal_bytes": 456989.33,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0.57,
+                  "statements_per_evaluation": 1.06,
+                  "wal_bytes_per_evaluation": 81.61
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "system_calc",
+                  "role": "claim_overhead",
+                  "calls": 0,
+                  "evaluations": 120000,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 127062,
+                  "db_ms": 68644.53,
+                  "wall_ms": 0,
+                  "wal_bytes": 9792628.4,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0.57,
+                  "statements_per_evaluation": 1.06,
+                  "wal_bytes_per_evaluation": 81.61
+                },
+                {
+                  "phase": "sweep",
+                  "kind": "system_event",
+                  "role": "evaluation",
+                  "calls": 6948,
+                  "evaluations": 7301,
+                  "transitions": 4643,
+                  "skips": 0,
+                  "statements": 318238,
+                  "db_ms": 134724.28,
+                  "wall_ms": 136246.39,
+                  "wal_bytes": 24526421.49,
+                  "wall_ms_per_evaluation": 18.66,
+                  "db_ms_per_evaluation": 18.45,
+                  "statements_per_evaluation": 43.59,
+                  "wal_bytes_per_evaluation": 3359.32
+                },
+                {
+                  "phase": "sweep",
+                  "kind": "component_event",
+                  "role": "claim_overhead",
+                  "calls": 0,
+                  "evaluations": 0,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 0,
+                  "db_ms": 0,
+                  "wall_ms": 0,
+                  "wal_bytes": 0,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0,
+                  "statements_per_evaluation": 0,
+                  "wal_bytes_per_evaluation": 0
+                },
+                {
+                  "phase": "sweep",
+                  "kind": "system_event",
+                  "role": "claim_overhead",
+                  "calls": 0,
+                  "evaluations": 7301,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 744,
+                  "db_ms": 681.66,
+                  "wall_ms": 0,
+                  "wal_bytes": 57339.66,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0.09,
+                  "statements_per_evaluation": 0.1,
+                  "wal_bytes_per_evaluation": 7.85
+                }
+              ],
+              "phases": [
+                {
+                  "phase": "ingest",
+                  "calls": 600,
+                  "wall_ms": 72081.25,
+                  "statements": 72754,
+                  "db_ms": 69636.39
+                },
+                {
+                  "phase": "calc_tick",
+                  "calls": 616,
+                  "wall_ms": 141178.09,
+                  "statements": 2072203,
+                  "db_ms": 1071492.58
+                },
+                {
+                  "phase": "sweep",
+                  "calls": 124,
+                  "wall_ms": 18833.05,
+                  "statements": 318982,
+                  "db_ms": 135405.94
+                }
+              ],
+              "digest": {
+                "sha256": "874603d8429403743f778cfde89f849b7f7d614c6858b2ab7ab73ec2c5654959",
+                "rows": {
+                  "alarms": 1966,
+                  "component_calc": 280,
+                  "component_calc_output": 280,
+                  "component_event_firings": 33,
+                  "rule_events": 3769,
+                  "system_calc": 6000,
+                  "system_calc_output": 6000,
+                  "system_event_firings": 245
+                }
+              },
+              "digest_check": {
+                "result": "match"
+              },
+              "replication": [
+                {
+                  "application_name": "standby1",
+                  "flush_lag_ms": 1.67,
+                  "replay_lag_ms": 1.76,
+                  "state": "streaming",
+                  "sync_state": "sync",
+                  "write_lag_ms": 0.3
+                }
+              ],
+              "pg_stat_statements": {
+                "calls": 8840212,
+                "exec_ms": 258399.39,
+                "wal_bytes": 184580107
+              }
+            },
+            {
+              "name": "set-batch",
+              "replicas": 1,
+              "wall_seconds": 148.99,
+              "drain_seconds": 1.19,
+              "simulated_seconds": 616,
+              "behind_max_s": 0,
+              "samples": 296540,
+              "batches": 600,
+              "refused_groups": 0,
+              "samples_per_s": 1990.28,
+              "evaluations_per_s": 929.79,
+              "ingest_latency": {
+                "n": 600,
+                "p50_ms": 36.84,
+                "p99_ms": 65,
+                "max_ms": 77.95
+              },
+              "calc_tick_lag": {
+                "n": 616,
+                "p50_ms": 92.57,
+                "p99_ms": 152.99,
+                "max_ms": 181.07
+              },
+              "sweep_lag": {
+                "n": 124,
+                "p50_ms": 531.52,
+                "p99_ms": 720.42,
+                "max_ms": 738.03
+              },
+              "ticks_over_budget": 0,
+              "sweeps_over_budget": 0,
+              "wal_bytes": 164249904,
+              "calc_pending_depth_max": 0,
+              "outcome_latency": [
+                {
+                  "kind": "component_event",
+                  "latency": {
+                    "n": 483,
+                    "p50_ms": 105.4,
+                    "p99_ms": 179.75,
+                    "max_ms": 183.51
+                  },
+                  "unresolved": 0,
+                  "superseded": 0
+                },
+                {
+                  "kind": "system_event",
+                  "latency": {
+                    "n": 4597,
+                    "p50_ms": 3672.51,
+                    "p99_ms": 5519.55,
+                    "max_ms": 5862.96
+                  },
+                  "unresolved": 0,
+                  "superseded": 0
+                },
+                {
+                  "kind": "component_calc",
+                  "latency": {
+                    "n": 451,
+                    "p50_ms": 105.4,
+                    "p99_ms": 179.75,
+                    "max_ms": 183.51
+                  },
+                  "unresolved": 0,
+                  "superseded": 0
+                },
+                {
+                  "kind": "system_calc",
+                  "latency": {
+                    "n": 5534,
+                    "p50_ms": 95.4,
+                    "p99_ms": 156.03,
+                    "max_ms": 183.51
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7149,9 +7150,9 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 10800,
-                  "db_ms": 20063.25,
+                  "db_ms": 21362.01,
                   "wall_ms": 0,
-                  "wal_bytes": 3391531.41,
+                  "wal_bytes": 3388828,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0,
@@ -7166,60 +7167,60 @@
                   "transitions": 483,
                   "skips": 0,
                   "statements": 54621,
-                  "db_ms": 11296.02,
-                  "wall_ms": 11789.62,
-                  "wal_bytes": 17152670.12,
-                  "wall_ms_per_evaluation": 2.09,
-                  "db_ms_per_evaluation": 2.01,
+                  "db_ms": 11554.95,
+                  "wall_ms": 12044.85,
+                  "wal_bytes": 17138997.63,
+                  "wall_ms_per_evaluation": 2.14,
+                  "db_ms_per_evaluation": 2.05,
                   "statements_per_evaluation": 9.7,
-                  "wal_bytes_per_evaluation": 3045.57
+                  "wal_bytes_per_evaluation": 3043.15
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "evaluation",
-                  "calls": 1217,
-                  "evaluations": 5868,
-                  "transitions": 731,
+                  "calls": 1216,
+                  "evaluations": 5600,
+                  "transitions": 451,
                   "skips": 0,
-                  "statements": 17138,
-                  "db_ms": 5255.17,
-                  "wall_ms": 5522.16,
-                  "wal_bytes": 5381857.9,
-                  "wall_ms_per_evaluation": 0.94,
-                  "db_ms_per_evaluation": 0.9,
-                  "statements_per_evaluation": 2.92,
-                  "wal_bytes_per_evaluation": 917.15
+                  "statements": 16844,
+                  "db_ms": 5255.93,
+                  "wall_ms": 5525.12,
+                  "wal_bytes": 5285316.57,
+                  "wall_ms_per_evaluation": 0.99,
+                  "db_ms_per_evaluation": 0.94,
+                  "statements_per_evaluation": 3.01,
+                  "wal_bytes_per_evaluation": 943.81
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "system_calc",
                   "role": "evaluation",
-                  "calls": 1217,
+                  "calls": 1216,
                   "evaluations": 120000,
                   "transitions": 5534,
                   "skips": 0,
-                  "statements": 137427,
-                  "db_ms": 36228.45,
-                  "wall_ms": 39392.24,
-                  "wal_bytes": 43156295.12,
+                  "statements": 137424,
+                  "db_ms": 36402.36,
+                  "wall_ms": 39570.93,
+                  "wal_bytes": 43120953.68,
                   "wall_ms_per_evaluation": 0.33,
                   "db_ms_per_evaluation": 0.3,
                   "statements_per_evaluation": 1.15,
-                  "wal_bytes_per_evaluation": 359.64
+                  "wal_bytes_per_evaluation": 359.34
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "claim_overhead",
                   "calls": 0,
-                  "evaluations": 5868,
+                  "evaluations": 5600,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 137,
-                  "db_ms": 24.6,
+                  "statements": 131,
+                  "db_ms": 23.27,
                   "wall_ms": 0,
-                  "wal_bytes": 43160.57,
+                  "wal_bytes": 41240.58,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
@@ -7233,10 +7234,10 @@
                   "evaluations": 120000,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 2811,
-                  "db_ms": 503.01,
+                  "statements": 2816,
+                  "db_ms": 498.61,
                   "wall_ms": 0,
-                  "wal_bytes": 882629.21,
+                  "wal_bytes": 883726.72,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
@@ -7251,13 +7252,13 @@
                   "transitions": 4643,
                   "skips": 0,
                   "statements": 299942,
-                  "db_ms": 61746.58,
-                  "wall_ms": 63061.16,
-                  "wal_bytes": 94190992.1,
-                  "wall_ms_per_evaluation": 8.64,
-                  "db_ms_per_evaluation": 8.46,
+                  "db_ms": 62535.55,
+                  "wall_ms": 63846.4,
+                  "wal_bytes": 94115911.98,
+                  "wall_ms_per_evaluation": 8.74,
+                  "db_ms_per_evaluation": 8.57,
                   "statements_per_evaluation": 41.08,
-                  "wal_bytes_per_evaluation": 12901.11
+                  "wal_bytes_per_evaluation": 12890.82
                 },
                 {
                   "phase": "sweep",
@@ -7285,111 +7286,112 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 744,
-                  "db_ms": 551.41,
+                  "db_ms": 561.79,
                   "wall_ms": 0,
-                  "wal_bytes": 233638.83,
+                  "wal_bytes": 233452.6,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0.08,
                   "statements_per_evaluation": 0.1,
-                  "wal_bytes_per_evaluation": 32
+                  "wal_bytes_per_evaluation": 31.98
                 }
               ],
               "phases": [
                 {
                   "phase": "ingest",
                   "calls": 600,
-                  "wall_ms": 22154.34,
+                  "wall_ms": 23520.62,
                   "statements": 10800,
-                  "db_ms": 20063.25
+                  "db_ms": 21362.01
                 },
                 {
                   "phase": "calc_tick",
                   "calls": 616,
-                  "wall_ms": 57297.83,
-                  "statements": 212266,
-                  "db_ms": 53330.86
+                  "wall_ms": 57728.95,
+                  "statements": 211969,
+                  "db_ms": 53758.52
                 },
                 {
                   "phase": "sweep",
                   "calls": 124,
-                  "wall_ms": 63619.39,
+                  "wall_ms": 64415.26,
                   "statements": 300686,
-                  "db_ms": 62297.99
+                  "db_ms": 63097.34
                 }
               ],
               "digest": {
-                "sha256": "a1c8c76d796aab3550ea10ed24a5227b5c5edeacd54bf1d94ed3dc261d827e39",
+                "sha256": "874603d8429403743f778cfde89f849b7f7d614c6858b2ab7ab73ec2c5654959",
                 "rows": {
-                  "alarms": 1948,
+                  "alarms": 1966,
                   "component_calc": 280,
+                  "component_calc_output": 280,
                   "component_event_firings": 33,
                   "rule_events": 3769,
                   "system_calc": 6000,
+                  "system_calc_output": 6000,
                   "system_event_firings": 245
                 }
               },
-              "matches_first": false,
               "digest_check": {
-                "result": "void",
-                "reason": "lagged: per-mark-serial fell 563.22 s behind its schedule, past the hold's 10s margin"
+                "result": "match"
               },
               "replication": [
                 {
                   "application_name": "standby1",
-                  "flush_lag_ms": 1.41,
-                  "replay_lag_ms": 1.73,
+                  "flush_lag_ms": 1.71,
+                  "replay_lag_ms": 1.81,
                   "state": "streaming",
                   "sync_state": "sync",
-                  "write_lag_ms": 0.35
+                  "write_lag_ms": 0.33
                 }
               ],
               "pg_stat_statements": {
-                "calls": 1227389,
-                "exec_ms": 50142.53,
-                "wal_bytes": 163992053
+                "calls": 1371210,
+                "exec_ms": 54614.61,
+                "wal_bytes": 163687875
               }
             },
             {
               "name": "set-batch-skip",
               "replicas": 1,
-              "wall_seconds": 122.77,
-              "drain_seconds": 1.6,
+              "wall_seconds": 126.02,
+              "drain_seconds": 1.35,
+              "simulated_seconds": 616,
               "behind_max_s": 0,
               "samples": 296540,
               "batches": 600,
               "refused_groups": 0,
-              "samples_per_s": 2415.35,
-              "evaluations_per_s": 1130.55,
+              "samples_per_s": 2353.18,
+              "evaluations_per_s": 1099.32,
               "ingest_latency": {
                 "n": 600,
-                "p50_ms": 33.9,
-                "p99_ms": 61.54,
-                "max_ms": 82.76
+                "p50_ms": 36.07,
+                "p99_ms": 62.12,
+                "max_ms": 76.72
               },
               "calc_tick_lag": {
                 "n": 616,
-                "p50_ms": 54.09,
-                "p99_ms": 101.47,
-                "max_ms": 205.04
+                "p50_ms": 54.3,
+                "p99_ms": 97.19,
+                "max_ms": 125.14
               },
               "sweep_lag": {
                 "n": 124,
-                "p50_ms": 529.89,
-                "p99_ms": 742.59,
-                "max_ms": 767.56
+                "p50_ms": 539.57,
+                "p99_ms": 747.44,
+                "max_ms": 787.59
               },
               "ticks_over_budget": 0,
               "sweeps_over_budget": 0,
-              "wal_bytes": 140370920,
+              "wal_bytes": 139963880,
               "calc_pending_depth_max": 0,
               "outcome_latency": [
                 {
                   "kind": "component_event",
                   "latency": {
                     "n": 483,
-                    "p50_ms": 67.33,
-                    "p99_ms": 110.72,
-                    "max_ms": 111.54
+                    "p50_ms": 67.45,
+                    "p99_ms": 126.36,
+                    "max_ms": 126.49
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7398,9 +7400,9 @@
                   "kind": "system_event",
                   "latency": {
                     "n": 4597,
-                    "p50_ms": 3038.59,
-                    "p99_ms": 4424.23,
-                    "max_ms": 4572.77
+                    "p50_ms": 3175.07,
+                    "p99_ms": 4571.75,
+                    "max_ms": 4884.01
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7409,9 +7411,9 @@
                   "kind": "component_calc",
                   "latency": {
                     "n": 451,
-                    "p50_ms": 67.33,
-                    "p99_ms": 110.72,
-                    "max_ms": 111.54
+                    "p50_ms": 67.45,
+                    "p99_ms": 126.36,
+                    "max_ms": 126.49
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7420,9 +7422,9 @@
                   "kind": "system_calc",
                   "latency": {
                     "n": 5534,
-                    "p50_ms": 56.19,
-                    "p99_ms": 102.41,
-                    "max_ms": 208.39
+                    "p50_ms": 57.11,
+                    "p99_ms": 99.09,
+                    "max_ms": 126.49
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7438,9 +7440,9 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 10800,
-                  "db_ms": 19729.45,
+                  "db_ms": 20965.86,
                   "wall_ms": 0,
-                  "wal_bytes": 3755101.78,
+                  "wal_bytes": 3747108.76,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0,
@@ -7455,60 +7457,60 @@
                   "transitions": 483,
                   "skips": 0,
                   "statements": 54621,
-                  "db_ms": 11558.48,
-                  "wall_ms": 12054.67,
-                  "wal_bytes": 18991427.26,
-                  "wall_ms_per_evaluation": 2.14,
-                  "db_ms_per_evaluation": 2.05,
+                  "db_ms": 11486.08,
+                  "wall_ms": 11976.18,
+                  "wal_bytes": 18951002.56,
+                  "wall_ms_per_evaluation": 2.13,
+                  "db_ms_per_evaluation": 2.04,
                   "statements_per_evaluation": 9.7,
-                  "wal_bytes_per_evaluation": 3372.06
+                  "wal_bytes_per_evaluation": 3364.88
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "evaluation",
-                  "calls": 1217,
-                  "evaluations": 5868,
-                  "transitions": 731,
-                  "skips": 5137,
-                  "statements": 11453,
-                  "db_ms": 4311.47,
-                  "wall_ms": 4529.45,
-                  "wal_bytes": 3982146.36,
-                  "wall_ms_per_evaluation": 0.77,
-                  "db_ms_per_evaluation": 0.73,
-                  "statements_per_evaluation": 1.95,
-                  "wal_bytes_per_evaluation": 678.62
+                  "calls": 1216,
+                  "evaluations": 5600,
+                  "transitions": 451,
+                  "skips": 5149,
+                  "statements": 11144,
+                  "db_ms": 4185.13,
+                  "wall_ms": 4387.24,
+                  "wal_bytes": 3866461.11,
+                  "wall_ms_per_evaluation": 0.78,
+                  "db_ms_per_evaluation": 0.75,
+                  "statements_per_evaluation": 1.99,
+                  "wal_bytes_per_evaluation": 690.44
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "system_calc",
                   "role": "evaluation",
-                  "calls": 1217,
+                  "calls": 1216,
                   "evaluations": 120000,
                   "transitions": 5534,
                   "skips": 114466,
-                  "statements": 22955,
-                  "db_ms": 15998.2,
-                  "wall_ms": 17159.24,
-                  "wal_bytes": 7981329.76,
+                  "statements": 22952,
+                  "db_ms": 16188.28,
+                  "wall_ms": 17329.22,
+                  "wal_bytes": 7963300.03,
                   "wall_ms_per_evaluation": 0.14,
                   "db_ms_per_evaluation": 0.13,
                   "statements_per_evaluation": 0.19,
-                  "wal_bytes_per_evaluation": 66.51
+                  "wal_bytes_per_evaluation": 66.36
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "claim_overhead",
                   "calls": 0,
-                  "evaluations": 5868,
+                  "evaluations": 5600,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 137,
-                  "db_ms": 24.81,
+                  "statements": 131,
+                  "db_ms": 22.75,
                   "wall_ms": 0,
-                  "wal_bytes": 47787.36,
+                  "wal_bytes": 45600.7,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
@@ -7522,10 +7524,10 @@
                   "evaluations": 120000,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 2811,
-                  "db_ms": 507.34,
+                  "statements": 2816,
+                  "db_ms": 487.44,
                   "wall_ms": 0,
-                  "wal_bytes": 977246.6,
+                  "wal_bytes": 977157.92,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
@@ -7540,13 +7542,13 @@
                   "transitions": 4643,
                   "skips": 0,
                   "statements": 300066,
-                  "db_ms": 61990.81,
-                  "wall_ms": 63324.35,
-                  "wal_bytes": 104331330.66,
-                  "wall_ms_per_evaluation": 8.67,
-                  "db_ms_per_evaluation": 8.49,
+                  "db_ms": 63869.22,
+                  "wall_ms": 65218.81,
+                  "wal_bytes": 104109253.47,
+                  "wall_ms_per_evaluation": 8.93,
+                  "db_ms_per_evaluation": 8.75,
                   "statements_per_evaluation": 41.1,
-                  "wal_bytes_per_evaluation": 14290.01
+                  "wal_bytes_per_evaluation": 14259.59
                 },
                 {
                   "phase": "sweep",
@@ -7574,111 +7576,112 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 744,
-                  "db_ms": 571.48,
+                  "db_ms": 613.62,
                   "wall_ms": 0,
-                  "wal_bytes": 258684.79,
+                  "wal_bytes": 258134.16,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0.08,
                   "statements_per_evaluation": 0.1,
-                  "wal_bytes_per_evaluation": 35.43
+                  "wal_bytes_per_evaluation": 35.36
                 }
               ],
               "phases": [
                 {
                   "phase": "ingest",
                   "calls": 600,
-                  "wall_ms": 21837.94,
+                  "wall_ms": 23058.87,
                   "statements": 10800,
-                  "db_ms": 19729.45
+                  "db_ms": 20965.86
                 },
                 {
                   "phase": "calc_tick",
                   "calls": 616,
-                  "wall_ms": 34341.56,
-                  "statements": 92109,
-                  "db_ms": 32424.11
+                  "wall_ms": 34267.07,
+                  "statements": 91797,
+                  "db_ms": 32392.55
                 },
                 {
                   "phase": "sweep",
                   "calls": 124,
-                  "wall_ms": 63902.9,
+                  "wall_ms": 65840.12,
                   "statements": 300810,
-                  "db_ms": 62562.29
+                  "db_ms": 64482.84
                 }
               ],
               "digest": {
-                "sha256": "a1c8c76d796aab3550ea10ed24a5227b5c5edeacd54bf1d94ed3dc261d827e39",
+                "sha256": "874603d8429403743f778cfde89f849b7f7d614c6858b2ab7ab73ec2c5654959",
                 "rows": {
-                  "alarms": 1948,
+                  "alarms": 1966,
                   "component_calc": 280,
+                  "component_calc_output": 280,
                   "component_event_firings": 33,
                   "rule_events": 3769,
                   "system_calc": 6000,
+                  "system_calc_output": 6000,
                   "system_event_firings": 245
                 }
               },
-              "matches_first": false,
               "digest_check": {
-                "result": "void",
-                "reason": "lagged: per-mark-serial fell 563.22 s behind its schedule, past the hold's 10s margin"
+                "result": "match"
               },
               "replication": [
                 {
                   "application_name": "standby1",
-                  "flush_lag_ms": 8.23,
-                  "replay_lag_ms": 8.77,
+                  "flush_lag_ms": 1.57,
+                  "replay_lag_ms": 1.65,
                   "state": "streaming",
                   "sync_state": "sync",
-                  "write_lag_ms": 4.37
+                  "write_lag_ms": 0.41
                 }
               ],
               "pg_stat_statements": {
-                "calls": 886556,
-                "exec_ms": 42795.23,
-                "wal_bytes": 141065870
+                "calls": 1035709,
+                "exec_ms": 47616.65,
+                "wal_bytes": 140691721
               }
             },
             {
               "name": "set-batch-async",
               "replicas": 1,
-              "wall_seconds": 142.58,
+              "wall_seconds": 151.43,
               "drain_seconds": 1.27,
+              "simulated_seconds": 616,
               "behind_max_s": 0,
               "samples": 296540,
               "batches": 600,
               "refused_groups": 0,
-              "samples_per_s": 2079.88,
-              "evaluations_per_s": 973.53,
+              "samples_per_s": 1958.32,
+              "evaluations_per_s": 914.86,
               "ingest_latency": {
                 "n": 600,
-                "p50_ms": 35.17,
-                "p99_ms": 63.89,
-                "max_ms": 71.05
+                "p50_ms": 40.3,
+                "p99_ms": 148.2,
+                "max_ms": 167.41
               },
               "calc_tick_lag": {
                 "n": 616,
-                "p50_ms": 82.2,
-                "p99_ms": 145.49,
-                "max_ms": 182.43
+                "p50_ms": 82.51,
+                "p99_ms": 139.11,
+                "max_ms": 174.19
               },
               "sweep_lag": {
                 "n": 124,
-                "p50_ms": 539.79,
-                "p99_ms": 771.24,
-                "max_ms": 794.98
+                "p50_ms": 527.2,
+                "p99_ms": 755.64,
+                "max_ms": 792.35
               },
               "ticks_over_budget": 0,
               "sweeps_over_budget": 0,
-              "wal_bytes": 164479280,
+              "wal_bytes": 163608680,
               "calc_pending_depth_max": 0,
               "outcome_latency": [
                 {
                   "kind": "component_event",
                   "latency": {
                     "n": 483,
-                    "p50_ms": 94.54,
-                    "p99_ms": 174.66,
-                    "max_ms": 175.29
+                    "p50_ms": 94.57,
+                    "p99_ms": 154.41,
+                    "max_ms": 177.06
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7687,9 +7690,9 @@
                   "kind": "system_event",
                   "latency": {
                     "n": 4597,
-                    "p50_ms": 3551.01,
-                    "p99_ms": 5559.77,
-                    "max_ms": 6068.07
+                    "p50_ms": 3860.14,
+                    "p99_ms": 6730.98,
+                    "max_ms": 7096.84
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7699,8 +7702,8 @@
                   "latency": {
                     "n": 451,
                     "p50_ms": 94.54,
-                    "p99_ms": 174.66,
-                    "max_ms": 175.29
+                    "p99_ms": 154.41,
+                    "max_ms": 177.06
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7709,9 +7712,9 @@
                   "kind": "system_calc",
                   "latency": {
                     "n": 5534,
-                    "p50_ms": 85.32,
-                    "p99_ms": 147.3,
-                    "max_ms": 185.84
+                    "p50_ms": 84.5,
+                    "p99_ms": 141.59,
+                    "max_ms": 177.06
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7727,9 +7730,9 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 10800,
-                  "db_ms": 20296.95,
+                  "db_ms": 31830.36,
                   "wall_ms": 0,
-                  "wal_bytes": 3371308.62,
+                  "wal_bytes": 3355368.09,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0,
@@ -7744,64 +7747,64 @@
                   "transitions": 483,
                   "skips": 0,
                   "statements": 55221,
-                  "db_ms": 10141.85,
-                  "wall_ms": 10646.99,
-                  "wal_bytes": 17237688.26,
-                  "wall_ms_per_evaluation": 1.89,
-                  "db_ms_per_evaluation": 1.8,
+                  "db_ms": 8975.71,
+                  "wall_ms": 9440.85,
+                  "wal_bytes": 17156183.44,
+                  "wall_ms_per_evaluation": 1.68,
+                  "db_ms_per_evaluation": 1.59,
                   "statements_per_evaluation": 9.8,
-                  "wal_bytes_per_evaluation": 3060.67
+                  "wal_bytes_per_evaluation": 3046.2
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "evaluation",
-                  "calls": 1217,
-                  "evaluations": 5868,
-                  "transitions": 731,
+                  "calls": 1216,
+                  "evaluations": 5600,
+                  "transitions": 451,
                   "skips": 0,
-                  "statements": 18355,
-                  "db_ms": 3550.49,
-                  "wall_ms": 3810.45,
-                  "wal_bytes": 5729663.86,
-                  "wall_ms_per_evaluation": 0.65,
-                  "db_ms_per_evaluation": 0.61,
-                  "statements_per_evaluation": 3.13,
-                  "wal_bytes_per_evaluation": 976.43
+                  "statements": 18060,
+                  "db_ms": 3877.34,
+                  "wall_ms": 4129.74,
+                  "wal_bytes": 5610921.08,
+                  "wall_ms_per_evaluation": 0.74,
+                  "db_ms_per_evaluation": 0.69,
+                  "statements_per_evaluation": 3.23,
+                  "wal_bytes_per_evaluation": 1001.95
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "system_calc",
                   "role": "evaluation",
-                  "calls": 1217,
+                  "calls": 1216,
                   "evaluations": 120000,
                   "transitions": 5534,
                   "skips": 0,
-                  "statements": 138644,
-                  "db_ms": 33261.35,
-                  "wall_ms": 36305.27,
-                  "wal_bytes": 43278862.23,
-                  "wall_ms_per_evaluation": 0.3,
-                  "db_ms_per_evaluation": 0.28,
+                  "statements": 138640,
+                  "db_ms": 34400.7,
+                  "wall_ms": 37489.04,
+                  "wal_bytes": 43072984.41,
+                  "wall_ms_per_evaluation": 0.31,
+                  "db_ms_per_evaluation": 0.29,
                   "statements_per_evaluation": 1.16,
-                  "wal_bytes_per_evaluation": 360.66
+                  "wal_bytes_per_evaluation": 358.94
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "claim_overhead",
                   "calls": 0,
-                  "evaluations": 5868,
+                  "evaluations": 5600,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 137,
-                  "db_ms": 20.19,
+                  "statements": 131,
+                  "db_ms": 18.82,
                   "wall_ms": 0,
-                  "wal_bytes": 42903.21,
+                  "wal_bytes": 40833.39,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
-                  "wal_bytes_per_evaluation": 7.31
+                  "wal_bytes_per_evaluation": 7.29
                 },
                 {
                   "phase": "calc_tick",
@@ -7811,14 +7814,14 @@
                   "evaluations": 120000,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 2811,
-                  "db_ms": 412.89,
+                  "statements": 2816,
+                  "db_ms": 403.39,
                   "wall_ms": 0,
-                  "wal_bytes": 877366.33,
+                  "wal_bytes": 875001.16,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
-                  "wal_bytes_per_evaluation": 7.31
+                  "wal_bytes_per_evaluation": 7.29
                 },
                 {
                   "phase": "sweep",
@@ -7829,13 +7832,13 @@
                   "transitions": 4643,
                   "skips": 0,
                   "statements": 300066,
-                  "db_ms": 63172.44,
-                  "wall_ms": 64528.77,
-                  "wal_bytes": 93668064.06,
-                  "wall_ms_per_evaluation": 8.84,
-                  "db_ms_per_evaluation": 8.65,
+                  "db_ms": 60602.08,
+                  "wall_ms": 61898.45,
+                  "wal_bytes": 93225174.13,
+                  "wall_ms_per_evaluation": 8.48,
+                  "db_ms_per_evaluation": 8.3,
                   "statements_per_evaluation": 41.1,
-                  "wal_bytes_per_evaluation": 12829.48
+                  "wal_bytes_per_evaluation": 12768.82
                 },
                 {
                   "phase": "sweep",
@@ -7863,111 +7866,112 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 744,
-                  "db_ms": 501.68,
+                  "db_ms": 488.4,
                   "wall_ms": 0,
-                  "wal_bytes": 232245.7,
+                  "wal_bytes": 231147.58,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0.07,
                   "statements_per_evaluation": 0.1,
-                  "wal_bytes_per_evaluation": 31.81
+                  "wal_bytes_per_evaluation": 31.66
                 }
               ],
               "phases": [
                 {
                   "phase": "ingest",
                   "calls": 600,
-                  "wall_ms": 22451.81,
+                  "wall_ms": 33923.51,
                   "statements": 10800,
-                  "db_ms": 20296.95
+                  "db_ms": 31830.36
                 },
                 {
                   "phase": "calc_tick",
                   "calls": 616,
-                  "wall_ms": 51253.87,
-                  "statements": 215300,
-                  "db_ms": 47406.15
+                  "wall_ms": 51538.46,
+                  "statements": 215001,
+                  "db_ms": 47694.9
                 },
                 {
                   "phase": "sweep",
                   "calls": 124,
-                  "wall_ms": 65037.07,
+                  "wall_ms": 62393.18,
                   "statements": 300810,
-                  "db_ms": 63674.12
+                  "db_ms": 61090.48
                 }
               ],
               "digest": {
-                "sha256": "a1c8c76d796aab3550ea10ed24a5227b5c5edeacd54bf1d94ed3dc261d827e39",
+                "sha256": "874603d8429403743f778cfde89f849b7f7d614c6858b2ab7ab73ec2c5654959",
                 "rows": {
-                  "alarms": 1948,
+                  "alarms": 1966,
                   "component_calc": 280,
+                  "component_calc_output": 280,
                   "component_event_firings": 33,
                   "rule_events": 3769,
                   "system_calc": 6000,
+                  "system_calc_output": 6000,
                   "system_event_firings": 245
                 }
               },
-              "matches_first": false,
               "digest_check": {
-                "result": "void",
-                "reason": "lagged: per-mark-serial fell 563.22 s behind its schedule, past the hold's 10s margin"
+                "result": "match"
               },
               "replication": [
                 {
                   "application_name": "standby1",
-                  "flush_lag_ms": 1.46,
-                  "replay_lag_ms": 2.02,
+                  "flush_lag_ms": 1.48,
+                  "replay_lag_ms": 1.59,
                   "state": "streaming",
                   "sync_state": "sync",
-                  "write_lag_ms": 0.31
+                  "write_lag_ms": 0.36
                 }
               ],
               "pg_stat_statements": {
-                "calls": 1257605,
-                "exec_ms": 50438.87,
-                "wal_bytes": 164003869
+                "calls": 1409980,
+                "exec_ms": 65389.24,
+                "wal_bytes": 163159569
               }
             },
             {
               "name": "owner-map",
               "replicas": 1,
-              "wall_seconds": 124.15,
-              "drain_seconds": 1.27,
+              "wall_seconds": 128.06,
+              "drain_seconds": 1.37,
+              "simulated_seconds": 616,
               "behind_max_s": 0,
               "samples": 296540,
               "batches": 600,
               "refused_groups": 0,
-              "samples_per_s": 2388.56,
-              "evaluations_per_s": 1118.01,
+              "samples_per_s": 2315.68,
+              "evaluations_per_s": 1081.8,
               "ingest_latency": {
                 "n": 600,
-                "p50_ms": 34.45,
-                "p99_ms": 66.43,
-                "max_ms": 80.49
+                "p50_ms": 36.96,
+                "p99_ms": 68.62,
+                "max_ms": 77.73
               },
               "calc_tick_lag": {
                 "n": 616,
-                "p50_ms": 56.75,
-                "p99_ms": 107.38,
-                "max_ms": 168.98
+                "p50_ms": 55.55,
+                "p99_ms": 103.6,
+                "max_ms": 149.02
               },
               "sweep_lag": {
                 "n": 124,
-                "p50_ms": 533.38,
-                "p99_ms": 771.31,
-                "max_ms": 794.64
+                "p50_ms": 550.03,
+                "p99_ms": 830.09,
+                "max_ms": 840.94
               },
               "ticks_over_budget": 0,
               "sweeps_over_budget": 0,
-              "wal_bytes": 140318472,
+              "wal_bytes": 139856800,
               "calc_pending_depth_max": 0,
               "outcome_latency": [
                 {
                   "kind": "component_event",
                   "latency": {
                     "n": 483,
-                    "p50_ms": 67.44,
-                    "p99_ms": 121.78,
-                    "max_ms": 125.2
+                    "p50_ms": 71.09,
+                    "p99_ms": 118.58,
+                    "max_ms": 155.56
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7976,9 +7980,9 @@
                   "kind": "system_event",
                   "latency": {
                     "n": 4597,
-                    "p50_ms": 2881.81,
-                    "p99_ms": 4745.47,
-                    "max_ms": 4893.14
+                    "p50_ms": 2996.16,
+                    "p99_ms": 4788.05,
+                    "max_ms": 4932.48
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7987,9 +7991,9 @@
                   "kind": "component_calc",
                   "latency": {
                     "n": 451,
-                    "p50_ms": 67.44,
-                    "p99_ms": 121.78,
-                    "max_ms": 125.2
+                    "p50_ms": 71.09,
+                    "p99_ms": 118.58,
+                    "max_ms": 155.56
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -7998,9 +8002,9 @@
                   "kind": "system_calc",
                   "latency": {
                     "n": 5534,
-                    "p50_ms": 58.69,
-                    "p99_ms": 108.32,
-                    "max_ms": 171.98
+                    "p50_ms": 58.84,
+                    "p99_ms": 106.86,
+                    "max_ms": 155.56
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8016,9 +8020,9 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 10800,
-                  "db_ms": 19844.72,
+                  "db_ms": 21398.29,
                   "wall_ms": 0,
-                  "wal_bytes": 3753698.73,
+                  "wal_bytes": 3744242.02,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0,
@@ -8033,60 +8037,60 @@
                   "transitions": 483,
                   "skips": 0,
                   "statements": 54621,
-                  "db_ms": 10975.87,
-                  "wall_ms": 11452.33,
-                  "wal_bytes": 18984331.33,
-                  "wall_ms_per_evaluation": 2.03,
-                  "db_ms_per_evaluation": 1.95,
+                  "db_ms": 11791.93,
+                  "wall_ms": 12291.71,
+                  "wal_bytes": 18936504.01,
+                  "wall_ms_per_evaluation": 2.18,
+                  "db_ms_per_evaluation": 2.09,
                   "statements_per_evaluation": 9.7,
-                  "wal_bytes_per_evaluation": 3370.8
+                  "wal_bytes_per_evaluation": 3362.31
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "evaluation",
-                  "calls": 1217,
-                  "evaluations": 5868,
-                  "transitions": 731,
-                  "skips": 5137,
-                  "statements": 11453,
-                  "db_ms": 4559.8,
-                  "wall_ms": 4766.68,
-                  "wal_bytes": 3980658.48,
-                  "wall_ms_per_evaluation": 0.81,
-                  "db_ms_per_evaluation": 0.78,
-                  "statements_per_evaluation": 1.95,
-                  "wal_bytes_per_evaluation": 678.37
+                  "calls": 1216,
+                  "evaluations": 5600,
+                  "transitions": 451,
+                  "skips": 5149,
+                  "statements": 11144,
+                  "db_ms": 4405.15,
+                  "wall_ms": 4620.34,
+                  "wal_bytes": 3863503.06,
+                  "wall_ms_per_evaluation": 0.83,
+                  "db_ms_per_evaluation": 0.79,
+                  "statements_per_evaluation": 1.99,
+                  "wal_bytes_per_evaluation": 689.91
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "system_calc",
                   "role": "evaluation",
-                  "calls": 1217,
+                  "calls": 1216,
                   "evaluations": 120000,
                   "transitions": 5534,
                   "skips": 114466,
-                  "statements": 22955,
-                  "db_ms": 17484.44,
-                  "wall_ms": 18671.13,
-                  "wal_bytes": 7978347.62,
-                  "wall_ms_per_evaluation": 0.16,
-                  "db_ms_per_evaluation": 0.15,
+                  "statements": 22952,
+                  "db_ms": 16359.1,
+                  "wall_ms": 17550.7,
+                  "wal_bytes": 7957207.67,
+                  "wall_ms_per_evaluation": 0.15,
+                  "db_ms_per_evaluation": 0.14,
                   "statements_per_evaluation": 0.19,
-                  "wal_bytes_per_evaluation": 66.49
+                  "wal_bytes_per_evaluation": 66.31
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "claim_overhead",
                   "calls": 0,
-                  "evaluations": 5868,
+                  "evaluations": 5600,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 137,
-                  "db_ms": 25.54,
+                  "statements": 131,
+                  "db_ms": 21.94,
                   "wall_ms": 0,
-                  "wal_bytes": 47769.5,
+                  "wal_bytes": 45565.82,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
@@ -8100,10 +8104,10 @@
                   "evaluations": 120000,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 2811,
-                  "db_ms": 522.22,
+                  "statements": 2816,
+                  "db_ms": 470.19,
                   "wall_ms": 0,
-                  "wal_bytes": 976881.46,
+                  "wal_bytes": 976410.35,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
@@ -8118,13 +8122,13 @@
                   "transitions": 4643,
                   "skips": 0,
                   "statements": 300066,
-                  "db_ms": 62103.88,
-                  "wall_ms": 63415.35,
-                  "wal_bytes": 104292348.44,
-                  "wall_ms_per_evaluation": 8.69,
-                  "db_ms_per_evaluation": 8.51,
+                  "db_ms": 64633.4,
+                  "wall_ms": 66013.73,
+                  "wal_bytes": 104029604.22,
+                  "wall_ms_per_evaluation": 9.04,
+                  "db_ms_per_evaluation": 8.85,
                   "statements_per_evaluation": 41.1,
-                  "wal_bytes_per_evaluation": 14284.67
+                  "wal_bytes_per_evaluation": 14248.68
                 },
                 {
                   "phase": "sweep",
@@ -8152,122 +8156,123 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 744,
-                  "db_ms": 531.57,
+                  "db_ms": 602,
                   "wall_ms": 0,
-                  "wal_bytes": 258588.13,
+                  "wal_bytes": 257936.67,
                   "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0.07,
+                  "db_ms_per_evaluation": 0.08,
                   "statements_per_evaluation": 0.1,
-                  "wal_bytes_per_evaluation": 35.42
+                  "wal_bytes_per_evaluation": 35.33
                 }
               ],
               "phases": [
                 {
                   "phase": "ingest",
                   "calls": 600,
-                  "wall_ms": 21939.34,
+                  "wall_ms": 23515.49,
                   "statements": 10800,
-                  "db_ms": 19844.72
+                  "db_ms": 21398.29
                 },
                 {
                   "phase": "calc_tick",
                   "calls": 616,
-                  "wall_ms": 35504.66,
-                  "statements": 92109,
-                  "db_ms": 33592.38
+                  "wall_ms": 35020.77,
+                  "statements": 91797,
+                  "db_ms": 33070.38
                 },
                 {
                   "phase": "sweep",
                   "calls": 124,
-                  "wall_ms": 63953.98,
+                  "wall_ms": 66623.3,
                   "statements": 300810,
-                  "db_ms": 62635.45
+                  "db_ms": 65235.4
                 }
               ],
               "digest": {
-                "sha256": "a1c8c76d796aab3550ea10ed24a5227b5c5edeacd54bf1d94ed3dc261d827e39",
+                "sha256": "874603d8429403743f778cfde89f849b7f7d614c6858b2ab7ab73ec2c5654959",
                 "rows": {
-                  "alarms": 1948,
+                  "alarms": 1966,
                   "component_calc": 280,
+                  "component_calc_output": 280,
                   "component_event_firings": 33,
                   "rule_events": 3769,
                   "system_calc": 6000,
+                  "system_calc_output": 6000,
                   "system_event_firings": 245
                 }
               },
               "own": {
                 "owner_map": {
                   "entries": 9231,
-                  "heap_bytes": 1754128,
-                  "bytes_per_entry": 190.02578268876613,
-                  "build_ms": 50.112,
+                  "heap_bytes": 1807432,
+                  "bytes_per_entry": 195.80023832737515,
+                  "build_ms": 57.669,
                   "misses": 0,
                   "invalidations": 0
                 },
                 "durable_writes_per_landing": 0
               },
-              "matches_first": false,
               "digest_check": {
-                "result": "void",
-                "reason": "lagged: per-mark-serial fell 563.22 s behind its schedule, past the hold's 10s margin"
+                "result": "match"
               },
               "replication": [
                 {
                   "application_name": "standby1",
-                  "flush_lag_ms": 2.33,
-                  "replay_lag_ms": 2.79,
+                  "flush_lag_ms": 2.62,
+                  "replay_lag_ms": 2.71,
                   "state": "streaming",
                   "sync_state": "sync",
-                  "write_lag_ms": 0.82
+                  "write_lag_ms": 0.41
                 }
               ],
               "pg_stat_statements": {
-                "calls": 877793,
-                "exec_ms": 43006.76,
-                "wal_bytes": 140944816
+                "calls": 987141,
+                "exec_ms": 47930.8,
+                "wal_bytes": 140393575
               }
             },
             {
               "name": "wake-carried",
               "replicas": 1,
-              "wall_seconds": 125.37,
-              "drain_seconds": 1.37,
+              "wall_seconds": 126.58,
+              "drain_seconds": 1.36,
+              "simulated_seconds": 616,
               "behind_max_s": 0,
               "samples": 296540,
               "batches": 600,
               "refused_groups": 0,
-              "samples_per_s": 2365.37,
-              "evaluations_per_s": 1079.67,
+              "samples_per_s": 2342.77,
+              "evaluations_per_s": 1067.24,
               "ingest_latency": {
                 "n": 600,
-                "p50_ms": 35.62,
-                "p99_ms": 62.87,
-                "max_ms": 77.14
+                "p50_ms": 35.6,
+                "p99_ms": 65.16,
+                "max_ms": 73.81
               },
               "calc_tick_lag": {
                 "n": 616,
-                "p50_ms": 57.34,
-                "p99_ms": 111.51,
-                "max_ms": 260.54
+                "p50_ms": 56.72,
+                "p99_ms": 99.82,
+                "max_ms": 136.52
               },
               "sweep_lag": {
                 "n": 124,
-                "p50_ms": 534.75,
-                "p99_ms": 742.11,
-                "max_ms": 743.29
+                "p50_ms": 520.43,
+                "p99_ms": 738.43,
+                "max_ms": 826.46
               },
               "ticks_over_budget": 0,
               "sweeps_over_budget": 0,
-              "wal_bytes": 142742080,
+              "wal_bytes": 142525000,
               "calc_pending_depth_max": 0,
               "outcome_latency": [
                 {
                   "kind": "component_event",
                   "latency": {
                     "n": 483,
-                    "p50_ms": 87.25,
-                    "p99_ms": 806.34,
-                    "max_ms": 872
+                    "p50_ms": 85.77,
+                    "p99_ms": 829.21,
+                    "max_ms": 1021.41
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8276,9 +8281,9 @@
                   "kind": "system_event",
                   "latency": {
                     "n": 4597,
-                    "p50_ms": 3135.69,
-                    "p99_ms": 4535.55,
-                    "max_ms": 4724.89
+                    "p50_ms": 3084.63,
+                    "p99_ms": 4620.29,
+                    "max_ms": 4807.09
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8287,9 +8292,9 @@
                   "kind": "component_calc",
                   "latency": {
                     "n": 451,
-                    "p50_ms": 69.47,
-                    "p99_ms": 139.39,
-                    "max_ms": 155.71
+                    "p50_ms": 71.78,
+                    "p99_ms": 115.66,
+                    "max_ms": 138.79
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8298,9 +8303,9 @@
                   "kind": "system_calc",
                   "latency": {
                     "n": 5534,
-                    "p50_ms": 60.33,
-                    "p99_ms": 113.72,
-                    "max_ms": 262.45
+                    "p50_ms": 60.71,
+                    "p99_ms": 102.35,
+                    "max_ms": 141.16
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8316,9 +8321,9 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 11400,
-                  "db_ms": 20432.56,
+                  "db_ms": 21002.28,
                   "wall_ms": 0,
-                  "wal_bytes": 4168004.24,
+                  "wal_bytes": 4164994.04,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0,
@@ -8333,64 +8338,64 @@
                   "transitions": 483,
                   "skips": 3561,
                   "statements": 40719,
-                  "db_ms": 12652.24,
-                  "wall_ms": 13061.05,
-                  "wal_bytes": 14887453.05,
-                  "wall_ms_per_evaluation": 5.97,
-                  "db_ms_per_evaluation": 5.79,
+                  "db_ms": 12747.88,
+                  "wall_ms": 13162.29,
+                  "wal_bytes": 14876701.08,
+                  "wall_ms_per_evaluation": 6.02,
+                  "db_ms_per_evaluation": 5.83,
                   "statements_per_evaluation": 18.62,
-                  "wal_bytes_per_evaluation": 6807.25
+                  "wal_bytes_per_evaluation": 6802.33
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "evaluation",
-                  "calls": 1217,
-                  "evaluations": 5868,
-                  "transitions": 731,
-                  "skips": 5137,
-                  "statements": 11453,
-                  "db_ms": 4417.23,
-                  "wall_ms": 4627.96,
-                  "wal_bytes": 4187381.81,
-                  "wall_ms_per_evaluation": 0.79,
-                  "db_ms_per_evaluation": 0.75,
-                  "statements_per_evaluation": 1.95,
-                  "wal_bytes_per_evaluation": 713.6
+                  "calls": 1216,
+                  "evaluations": 5600,
+                  "transitions": 451,
+                  "skips": 5149,
+                  "statements": 11144,
+                  "db_ms": 4271.13,
+                  "wall_ms": 4481.17,
+                  "wal_bytes": 4071464.35,
+                  "wall_ms_per_evaluation": 0.8,
+                  "db_ms_per_evaluation": 0.76,
+                  "statements_per_evaluation": 1.99,
+                  "wal_bytes_per_evaluation": 727.05
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "system_calc",
                   "role": "evaluation",
-                  "calls": 1217,
+                  "calls": 1216,
                   "evaluations": 120000,
                   "transitions": 5534,
                   "skips": 114466,
-                  "statements": 22955,
-                  "db_ms": 16582.09,
-                  "wall_ms": 17792.53,
-                  "wal_bytes": 8392678.72,
+                  "statements": 22952,
+                  "db_ms": 16431.89,
+                  "wall_ms": 17612.09,
+                  "wal_bytes": 8385521.33,
                   "wall_ms_per_evaluation": 0.15,
                   "db_ms_per_evaluation": 0.14,
                   "statements_per_evaluation": 0.19,
-                  "wal_bytes_per_evaluation": 69.94
+                  "wal_bytes_per_evaluation": 69.88
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "claim_overhead",
                   "calls": 0,
-                  "evaluations": 5868,
+                  "evaluations": 5600,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 141,
-                  "db_ms": 37.68,
+                  "statements": 135,
+                  "db_ms": 39.76,
                   "wall_ms": 0,
-                  "wal_bytes": 51602.12,
+                  "wal_bytes": 49313.02,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0.01,
                   "statements_per_evaluation": 0.02,
-                  "wal_bytes_per_evaluation": 8.79
+                  "wal_bytes_per_evaluation": 8.81
                 },
                 {
                   "phase": "calc_tick",
@@ -8400,14 +8405,14 @@
                   "evaluations": 120000,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 2886,
-                  "db_ms": 770.49,
+                  "statements": 2892,
+                  "db_ms": 851.9,
                   "wall_ms": 0,
-                  "wal_bytes": 1055258.17,
+                  "wal_bytes": 1056707.58,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0.01,
                   "statements_per_evaluation": 0.02,
-                  "wal_bytes_per_evaluation": 8.79
+                  "wal_bytes_per_evaluation": 8.81
                 },
                 {
                   "phase": "sweep",
@@ -8418,13 +8423,13 @@
                   "transitions": 4643,
                   "skips": 0,
                   "statements": 300066,
-                  "db_ms": 61976.1,
-                  "wall_ms": 63288.66,
-                  "wal_bytes": 109708452.7,
-                  "wall_ms_per_evaluation": 8.67,
-                  "db_ms_per_evaluation": 8.49,
+                  "db_ms": 62355.84,
+                  "wall_ms": 63701.98,
+                  "wal_bytes": 109629219.44,
+                  "wall_ms_per_evaluation": 8.73,
+                  "db_ms_per_evaluation": 8.54,
                   "statements_per_evaluation": 41.1,
-                  "wal_bytes_per_evaluation": 15026.5
+                  "wal_bytes_per_evaluation": 15015.64
                 },
                 {
                   "phase": "sweep",
@@ -8452,55 +8457,57 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 744,
-                  "db_ms": 536.27,
+                  "db_ms": 559.2,
                   "wall_ms": 0,
-                  "wal_bytes": 272017.12,
+                  "wal_bytes": 271820.66,
                   "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0.07,
+                  "db_ms_per_evaluation": 0.08,
                   "statements_per_evaluation": 0.1,
-                  "wal_bytes_per_evaluation": 37.26
+                  "wal_bytes_per_evaluation": 37.23
                 }
               ],
               "phases": [
                 {
                   "phase": "ingest",
                   "calls": 600,
-                  "wall_ms": 22554.85,
+                  "wall_ms": 23116.78,
                   "statements": 11400,
-                  "db_ms": 20432.56
+                  "db_ms": 21002.28
                 },
                 {
                   "phase": "calc_tick",
                   "calls": 616,
-                  "wall_ms": 36352.64,
-                  "statements": 78207,
-                  "db_ms": 34473.77
+                  "wall_ms": 36214.55,
+                  "statements": 77895,
+                  "db_ms": 34358.08
                 },
                 {
                   "phase": "sweep",
                   "calls": 124,
-                  "wall_ms": 63831.61,
+                  "wall_ms": 64268.42,
                   "statements": 300810,
-                  "db_ms": 62512.37
+                  "db_ms": 62915.04
                 }
               ],
               "digest": {
-                "sha256": "a1c8c76d796aab3550ea10ed24a5227b5c5edeacd54bf1d94ed3dc261d827e39",
+                "sha256": "874603d8429403743f778cfde89f849b7f7d614c6858b2ab7ab73ec2c5654959",
                 "rows": {
-                  "alarms": 1948,
+                  "alarms": 1966,
                   "component_calc": 280,
+                  "component_calc_output": 280,
                   "component_event_firings": 33,
                   "rule_events": 3769,
                   "system_calc": 6000,
+                  "system_calc_output": 6000,
                   "system_event_firings": 245
                 }
               },
               "own": {
                 "owner_map": {
                   "entries": 9231,
-                  "heap_bytes": 1777712,
-                  "bytes_per_entry": 192.5806521503629,
-                  "build_ms": 68.421,
+                  "heap_bytes": 1807432,
+                  "bytes_per_entry": 195.80023832737515,
+                  "build_ms": 34.578,
                   "misses": 0,
                   "invalidations": 0
                 },
@@ -8513,68 +8520,67 @@
                 "durable_writes_per_landing": 11.83,
                 "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted owner judges their marks from Postgres a tick later"
               },
-              "matches_first": false,
               "digest_check": {
-                "result": "void",
-                "reason": "lagged: per-mark-serial fell 563.22 s behind its schedule, past the hold's 10s margin"
+                "result": "match"
               },
               "replication": [
                 {
                   "application_name": "standby1",
-                  "flush_lag_ms": 1.55,
-                  "replay_lag_ms": 1.8,
+                  "flush_lag_ms": 2.47,
+                  "replay_lag_ms": 2.65,
                   "state": "streaming",
                   "sync_state": "sync",
-                  "write_lag_ms": 0.32
+                  "write_lag_ms": 0.57
                 }
               ],
               "pg_stat_statements": {
-                "calls": 836085,
-                "exec_ms": 42381.33,
-                "wal_bytes": 143230283
+                "calls": 1031675,
+                "exec_ms": 46780.81,
+                "wal_bytes": 143141144
               }
             },
             {
               "name": "due-marks",
               "replicas": 1,
-              "wall_seconds": 125.81,
-              "drain_seconds": 1.31,
+              "wall_seconds": 125.55,
+              "drain_seconds": 1.26,
+              "simulated_seconds": 616,
               "behind_max_s": 0,
               "samples": 296540,
               "batches": 600,
               "refused_groups": 0,
-              "samples_per_s": 2357.09,
-              "evaluations_per_s": 1103.28,
+              "samples_per_s": 2361.93,
+              "evaluations_per_s": 1103.41,
               "ingest_latency": {
                 "n": 600,
-                "p50_ms": 34.74,
-                "p99_ms": 63.77,
-                "max_ms": 68.01
+                "p50_ms": 36.76,
+                "p99_ms": 63.66,
+                "max_ms": 78.88
               },
               "calc_tick_lag": {
                 "n": 616,
-                "p50_ms": 56.06,
-                "p99_ms": 103.84,
-                "max_ms": 145.1
+                "p50_ms": 53.37,
+                "p99_ms": 102.6,
+                "max_ms": 121.03
               },
               "sweep_lag": {
                 "n": 124,
-                "p50_ms": 541.09,
-                "p99_ms": 728.99,
-                "max_ms": 760.44
+                "p50_ms": 538.98,
+                "p99_ms": 778.44,
+                "max_ms": 778.99
               },
               "ticks_over_budget": 0,
               "sweeps_over_budget": 0,
-              "wal_bytes": 142563264,
+              "wal_bytes": 142387008,
               "calc_pending_depth_max": 0,
               "outcome_latency": [
                 {
                   "kind": "component_event",
                   "latency": {
                     "n": 483,
-                    "p50_ms": 70.09,
-                    "p99_ms": 110.51,
-                    "max_ms": 134.33
+                    "p50_ms": 65.71,
+                    "p99_ms": 114.03,
+                    "max_ms": 125.37
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8583,9 +8589,9 @@
                   "kind": "system_event",
                   "latency": {
                     "n": 4597,
-                    "p50_ms": 3137.92,
-                    "p99_ms": 4511.06,
-                    "max_ms": 4693.39
+                    "p50_ms": 3057.68,
+                    "p99_ms": 4762.04,
+                    "max_ms": 5016.21
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8594,9 +8600,9 @@
                   "kind": "component_calc",
                   "latency": {
                     "n": 451,
-                    "p50_ms": 70.04,
-                    "p99_ms": 110.51,
-                    "max_ms": 134.33
+                    "p50_ms": 65.98,
+                    "p99_ms": 114.03,
+                    "max_ms": 125.37
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8605,9 +8611,9 @@
                   "kind": "system_calc",
                   "latency": {
                     "n": 5534,
-                    "p50_ms": 59.15,
-                    "p99_ms": 106.14,
-                    "max_ms": 147.3
+                    "p50_ms": 56.47,
+                    "p99_ms": 104.74,
+                    "max_ms": 125.37
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8623,9 +8629,9 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 11400,
-                  "db_ms": 20298.55,
+                  "db_ms": 21318.03,
                   "wall_ms": 0,
-                  "wal_bytes": 4007597.89,
+                  "wal_bytes": 4005724.97,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0,
@@ -8640,64 +8646,64 @@
                   "transitions": 483,
                   "skips": 0,
                   "statements": 55837,
-                  "db_ms": 11724.79,
-                  "wall_ms": 12225.6,
-                  "wal_bytes": 19629144.15,
-                  "wall_ms_per_evaluation": 2.17,
-                  "db_ms_per_evaluation": 2.08,
+                  "db_ms": 11575.82,
+                  "wall_ms": 12078.12,
+                  "wal_bytes": 19619970.65,
+                  "wall_ms_per_evaluation": 2.14,
+                  "db_ms_per_evaluation": 2.06,
                   "statements_per_evaluation": 9.91,
-                  "wal_bytes_per_evaluation": 3485.29
+                  "wal_bytes_per_evaluation": 3483.66
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "evaluation",
-                  "calls": 1217,
-                  "evaluations": 5868,
-                  "transitions": 731,
-                  "skips": 5137,
-                  "statements": 11453,
-                  "db_ms": 4558.48,
-                  "wall_ms": 4775.22,
-                  "wal_bytes": 4026229.7,
-                  "wall_ms_per_evaluation": 0.81,
-                  "db_ms_per_evaluation": 0.78,
-                  "statements_per_evaluation": 1.95,
-                  "wal_bytes_per_evaluation": 686.13
+                  "calls": 1216,
+                  "evaluations": 5600,
+                  "transitions": 451,
+                  "skips": 5149,
+                  "statements": 11144,
+                  "db_ms": 4231.56,
+                  "wall_ms": 4438.77,
+                  "wal_bytes": 3915771.85,
+                  "wall_ms_per_evaluation": 0.79,
+                  "db_ms_per_evaluation": 0.76,
+                  "statements_per_evaluation": 1.99,
+                  "wal_bytes_per_evaluation": 699.24
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "system_calc",
                   "role": "evaluation",
-                  "calls": 1217,
+                  "calls": 1216,
                   "evaluations": 120000,
                   "transitions": 5534,
                   "skips": 114466,
-                  "statements": 22955,
-                  "db_ms": 16935.66,
-                  "wall_ms": 18112.63,
-                  "wal_bytes": 8069685.05,
-                  "wall_ms_per_evaluation": 0.15,
-                  "db_ms_per_evaluation": 0.14,
+                  "statements": 22952,
+                  "db_ms": 15807.19,
+                  "wall_ms": 16977.68,
+                  "wal_bytes": 8064859.61,
+                  "wall_ms_per_evaluation": 0.14,
+                  "db_ms_per_evaluation": 0.13,
                   "statements_per_evaluation": 0.19,
-                  "wal_bytes_per_evaluation": 67.25
+                  "wal_bytes_per_evaluation": 67.21
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "claim_overhead",
                   "calls": 0,
-                  "evaluations": 5868,
+                  "evaluations": 5600,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 137,
-                  "db_ms": 25.32,
+                  "statements": 131,
+                  "db_ms": 21.05,
                   "wall_ms": 0,
-                  "wal_bytes": 48316.38,
+                  "wal_bytes": 46182.27,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
-                  "wal_bytes_per_evaluation": 8.23
+                  "wal_bytes_per_evaluation": 8.25
                 },
                 {
                   "phase": "calc_tick",
@@ -8707,14 +8713,14 @@
                   "evaluations": 120000,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 2811,
-                  "db_ms": 517.79,
+                  "statements": 2816,
+                  "db_ms": 450.99,
                   "wall_ms": 0,
-                  "wal_bytes": 988064.96,
+                  "wal_bytes": 989620.06,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
-                  "wal_bytes_per_evaluation": 8.23
+                  "wal_bytes_per_evaluation": 8.25
                 },
                 {
                   "phase": "sweep",
@@ -8725,13 +8731,13 @@
                   "transitions": 4643,
                   "skips": 0,
                   "statements": 300066,
-                  "db_ms": 63312.87,
-                  "wall_ms": 64660.44,
-                  "wal_bytes": 105486304.2,
-                  "wall_ms_per_evaluation": 8.86,
-                  "db_ms_per_evaluation": 8.67,
+                  "db_ms": 63126.77,
+                  "wall_ms": 64473.41,
+                  "wal_bytes": 105437006.15,
+                  "wall_ms_per_evaluation": 8.83,
+                  "db_ms_per_evaluation": 8.65,
                   "statements_per_evaluation": 41.1,
-                  "wal_bytes_per_evaluation": 14448.2
+                  "wal_bytes_per_evaluation": 14441.45
                 },
                 {
                   "phase": "sweep",
@@ -8759,55 +8765,57 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 744,
-                  "db_ms": 625.64,
+                  "db_ms": 581.51,
                   "wall_ms": 0,
-                  "wal_bytes": 261548.49,
+                  "wal_bytes": 261426.26,
                   "wall_ms_per_evaluation": 0,
-                  "db_ms_per_evaluation": 0.09,
+                  "db_ms_per_evaluation": 0.08,
                   "statements_per_evaluation": 0.1,
-                  "wal_bytes_per_evaluation": 35.82
+                  "wal_bytes_per_evaluation": 35.81
                 }
               ],
               "phases": [
                 {
                   "phase": "ingest",
                   "calls": 600,
-                  "wall_ms": 22437.63,
+                  "wall_ms": 23422.49,
                   "statements": 11400,
-                  "db_ms": 20298.55
+                  "db_ms": 21318.03
                 },
                 {
                   "phase": "calc_tick",
                   "calls": 616,
-                  "wall_ms": 35717.94,
-                  "statements": 93325,
-                  "db_ms": 33786.34
+                  "wall_ms": 34024.73,
+                  "statements": 93013,
+                  "db_ms": 32107.77
                 },
                 {
                   "phase": "sweep",
                   "calls": 124,
-                  "wall_ms": 65293.84,
+                  "wall_ms": 65062.39,
                   "statements": 300810,
-                  "db_ms": 63938.51
+                  "db_ms": 63708.28
                 }
               ],
               "digest": {
-                "sha256": "a1c8c76d796aab3550ea10ed24a5227b5c5edeacd54bf1d94ed3dc261d827e39",
+                "sha256": "874603d8429403743f778cfde89f849b7f7d614c6858b2ab7ab73ec2c5654959",
                 "rows": {
-                  "alarms": 1948,
+                  "alarms": 1966,
                   "component_calc": 280,
+                  "component_calc_output": 280,
                   "component_event_firings": 33,
                   "rule_events": 3769,
                   "system_calc": 6000,
+                  "system_calc_output": 6000,
                   "system_event_firings": 245
                 }
               },
               "own": {
                 "owner_map": {
                   "entries": 9231,
-                  "heap_bytes": 1791120,
-                  "bytes_per_entry": 194.0331491712707,
-                  "build_ms": 53.756,
+                  "heap_bytes": 1807432,
+                  "bytes_per_entry": 195.80023832737515,
+                  "build_ms": 31.403,
                   "misses": 0,
                   "invalidations": 0
                 },
@@ -8820,68 +8828,67 @@
                 "durable_writes_per_landing": 11.83,
                 "crash_recovery": "due marks commit with the samples: a restarted owner drains every mark left, so a crash loses no judgment; a lost wake-up costs a tick, then the mark is read from Postgres"
               },
-              "matches_first": false,
               "digest_check": {
-                "result": "void",
-                "reason": "lagged: per-mark-serial fell 563.22 s behind its schedule, past the hold's 10s margin"
+                "result": "match"
               },
               "replication": [
                 {
                   "application_name": "standby1",
-                  "flush_lag_ms": 1.31,
-                  "replay_lag_ms": 1.47,
+                  "flush_lag_ms": 1.53,
+                  "replay_lag_ms": 1.72,
                   "state": "streaming",
                   "sync_state": "sync",
-                  "write_lag_ms": 0.28
+                  "write_lag_ms": 0.32
                 }
               ],
               "pg_stat_statements": {
-                "calls": 853172,
-                "exec_ms": 42925.57,
-                "wal_bytes": 143091941
+                "calls": 984172,
+                "exec_ms": 46958.12,
+                "wal_bytes": 142893659
               }
             },
             {
               "name": "watermark",
               "replicas": 1,
-              "wall_seconds": 124.23,
-              "drain_seconds": 1.27,
+              "wall_seconds": 137.12,
+              "drain_seconds": 1.32,
+              "simulated_seconds": 616,
               "behind_max_s": 0,
               "samples": 296540,
               "batches": 600,
               "refused_groups": 0,
-              "samples_per_s": 2386.98,
-              "evaluations_per_s": 1117.27,
+              "samples_per_s": 2162.7,
+              "evaluations_per_s": 1010.34,
               "ingest_latency": {
                 "n": 600,
-                "p50_ms": 34.94,
-                "p99_ms": 64.77,
-                "max_ms": 72.34
+                "p50_ms": 40.37,
+                "p99_ms": 149.61,
+                "max_ms": 159.87
               },
               "calc_tick_lag": {
                 "n": 616,
-                "p50_ms": 56.4,
-                "p99_ms": 109.2,
-                "max_ms": 151.32
+                "p50_ms": 59.91,
+                "p99_ms": 106.36,
+                "max_ms": 122.02
               },
               "sweep_lag": {
                 "n": 124,
-                "p50_ms": 523.24,
-                "p99_ms": 834.04,
-                "max_ms": 860.35
+                "p50_ms": 524.43,
+                "p99_ms": 721.58,
+                "max_ms": 796.09
               },
               "ticks_over_budget": 0,
               "sweeps_over_budget": 0,
-              "wal_bytes": 140295552,
+              "wal_bytes": 139861696,
               "calc_pending_depth_max": 0,
               "outcome_latency": [
                 {
                   "kind": "component_event",
                   "latency": {
                     "n": 483,
-                    "p50_ms": 70.33,
-                    "p99_ms": 123.24,
-                    "max_ms": 134.29
+                    "p50_ms": 69.21,
+                    "p99_ms": 115.39,
+                    "max_ms": 123.27
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8890,9 +8897,9 @@
                   "kind": "system_event",
                   "latency": {
                     "n": 4597,
-                    "p50_ms": 2882.31,
-                    "p99_ms": 4608.8,
-                    "max_ms": 4845.74
+                    "p50_ms": 3488.99,
+                    "p99_ms": 6071.53,
+                    "max_ms": 6295.47
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8901,9 +8908,9 @@
                   "kind": "component_calc",
                   "latency": {
                     "n": 451,
-                    "p50_ms": 70.45,
-                    "p99_ms": 123.24,
-                    "max_ms": 134.29
+                    "p50_ms": 69.3,
+                    "p99_ms": 115.39,
+                    "max_ms": 123.27
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8912,9 +8919,9 @@
                   "kind": "system_calc",
                   "latency": {
                     "n": 5534,
-                    "p50_ms": 60.07,
-                    "p99_ms": 117.51,
-                    "max_ms": 154.78
+                    "p50_ms": 63.07,
+                    "p99_ms": 106.2,
+                    "max_ms": 123.27
                   },
                   "unresolved": 0,
                   "superseded": 0
@@ -8930,9 +8937,9 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 10800,
-                  "db_ms": 20156.52,
+                  "db_ms": 32657.49,
                   "wall_ms": 0,
-                  "wal_bytes": 3756118.63,
+                  "wal_bytes": 3747401.43,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0,
@@ -8947,64 +8954,64 @@
                   "transitions": 483,
                   "skips": 0,
                   "statements": 54295,
-                  "db_ms": 12713.02,
-                  "wall_ms": 13142.07,
-                  "wal_bytes": 18883190.82,
-                  "wall_ms_per_evaluation": 2.33,
-                  "db_ms_per_evaluation": 2.26,
+                  "db_ms": 12835.13,
+                  "wall_ms": 13259.49,
+                  "wal_bytes": 18839366.74,
+                  "wall_ms_per_evaluation": 2.35,
+                  "db_ms_per_evaluation": 2.28,
                   "statements_per_evaluation": 9.64,
-                  "wal_bytes_per_evaluation": 3352.84
+                  "wal_bytes_per_evaluation": 3345.06
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "evaluation",
-                  "calls": 1217,
-                  "evaluations": 5868,
-                  "transitions": 731,
-                  "skips": 5137,
-                  "statements": 11453,
-                  "db_ms": 4139.2,
-                  "wall_ms": 4342.54,
-                  "wal_bytes": 3983224.69,
-                  "wall_ms_per_evaluation": 0.74,
-                  "db_ms_per_evaluation": 0.71,
-                  "statements_per_evaluation": 1.95,
-                  "wal_bytes_per_evaluation": 678.8
+                  "calls": 1216,
+                  "evaluations": 5600,
+                  "transitions": 451,
+                  "skips": 5149,
+                  "statements": 11144,
+                  "db_ms": 4554.13,
+                  "wall_ms": 4759.94,
+                  "wal_bytes": 3866763.11,
+                  "wall_ms_per_evaluation": 0.85,
+                  "db_ms_per_evaluation": 0.81,
+                  "statements_per_evaluation": 1.99,
+                  "wal_bytes_per_evaluation": 690.49
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "system_calc",
                   "role": "evaluation",
-                  "calls": 1217,
+                  "calls": 1216,
                   "evaluations": 120000,
                   "transitions": 5534,
                   "skips": 114466,
-                  "statements": 22955,
-                  "db_ms": 16540.69,
-                  "wall_ms": 17766.72,
-                  "wal_bytes": 7983491.03,
+                  "statements": 22952,
+                  "db_ms": 17302.93,
+                  "wall_ms": 18468.37,
+                  "wal_bytes": 7963922.01,
                   "wall_ms_per_evaluation": 0.15,
                   "db_ms_per_evaluation": 0.14,
                   "statements_per_evaluation": 0.19,
-                  "wal_bytes_per_evaluation": 66.53
+                  "wal_bytes_per_evaluation": 66.37
                 },
                 {
                   "phase": "calc_tick",
                   "kind": "component_calc",
                   "role": "claim_overhead",
                   "calls": 0,
-                  "evaluations": 5868,
+                  "evaluations": 5600,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 137,
-                  "db_ms": 22.42,
+                  "statements": 131,
+                  "db_ms": 24.26,
                   "wall_ms": 0,
-                  "wal_bytes": 47800.3,
+                  "wal_bytes": 45604.26,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
-                  "wal_bytes_per_evaluation": 8.15
+                  "wal_bytes_per_evaluation": 8.14
                 },
                 {
                   "phase": "calc_tick",
@@ -9014,14 +9021,14 @@
                   "evaluations": 120000,
                   "transitions": 0,
                   "skips": 0,
-                  "statements": 2811,
-                  "db_ms": 458.39,
+                  "statements": 2816,
+                  "db_ms": 519.78,
                   "wall_ms": 0,
-                  "wal_bytes": 977511.23,
+                  "wal_bytes": 977234.25,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0,
                   "statements_per_evaluation": 0.02,
-                  "wal_bytes_per_evaluation": 8.15
+                  "wal_bytes_per_evaluation": 8.14
                 },
                 {
                   "phase": "sweep",
@@ -9032,13 +9039,13 @@
                   "transitions": 4643,
                   "skips": 0,
                   "statements": 300066,
-                  "db_ms": 61524.63,
-                  "wall_ms": 62840.82,
-                  "wal_bytes": 104359582.61,
-                  "wall_ms_per_evaluation": 8.61,
-                  "db_ms_per_evaluation": 8.43,
+                  "db_ms": 60666.39,
+                  "wall_ms": 61936.03,
+                  "wal_bytes": 104117385.02,
+                  "wall_ms_per_evaluation": 8.48,
+                  "db_ms_per_evaluation": 8.31,
                   "statements_per_evaluation": 41.1,
-                  "wal_bytes_per_evaluation": 14293.88
+                  "wal_bytes_per_evaluation": 14260.7
                 },
                 {
                   "phase": "sweep",
@@ -9066,55 +9073,57 @@
                   "transitions": 0,
                   "skips": 0,
                   "statements": 744,
-                  "db_ms": 568.79,
+                  "db_ms": 573.83,
                   "wall_ms": 0,
-                  "wal_bytes": 258754.84,
+                  "wal_bytes": 258154.32,
                   "wall_ms_per_evaluation": 0,
                   "db_ms_per_evaluation": 0.08,
                   "statements_per_evaluation": 0.1,
-                  "wal_bytes_per_evaluation": 35.44
+                  "wal_bytes_per_evaluation": 35.36
                 }
               ],
               "phases": [
                 {
                   "phase": "ingest",
                   "calls": 600,
-                  "wall_ms": 22235.13,
+                  "wall_ms": 34706.19,
                   "statements": 10800,
-                  "db_ms": 20156.52
+                  "db_ms": 32657.49
                 },
                 {
                   "phase": "calc_tick",
                   "calls": 616,
-                  "wall_ms": 35810.53,
-                  "statements": 91783,
-                  "db_ms": 33895.23
+                  "wall_ms": 37111.78,
+                  "statements": 91471,
+                  "db_ms": 35260.62
                 },
                 {
                   "phase": "sweep",
                   "calls": 124,
-                  "wall_ms": 63416.78,
+                  "wall_ms": 62517.84,
                   "statements": 300810,
-                  "db_ms": 62093.42
+                  "db_ms": 61240.22
                 }
               ],
               "digest": {
-                "sha256": "a1c8c76d796aab3550ea10ed24a5227b5c5edeacd54bf1d94ed3dc261d827e39",
+                "sha256": "874603d8429403743f778cfde89f849b7f7d614c6858b2ab7ab73ec2c5654959",
                 "rows": {
-                  "alarms": 1948,
+                  "alarms": 1966,
                   "component_calc": 280,
+                  "component_calc_output": 280,
                   "component_event_firings": 33,
                   "rule_events": 3769,
                   "system_calc": 6000,
+                  "system_calc_output": 6000,
                   "system_event_firings": 245
                 }
               },
               "own": {
                 "owner_map": {
                   "entries": 9231,
-                  "heap_bytes": 1774232,
-                  "bytes_per_entry": 192.20366157512728,
-                  "build_ms": 38.952,
+                  "heap_bytes": 1807432,
+                  "bytes_per_entry": 195.80023832737515,
+                  "build_ms": 59.354,
                   "misses": 0,
                   "invalidations": 0
                 },
@@ -9127,31 +9136,29 @@
                 "durable_writes_per_landing": 0,
                 "crash_recovery": "the watermark is memory only: a restarted owner starts from the newest rows and never judges a sample that landed before it started and was not yet evaluated, until its series lands again; a pipeline would persist each key's position on every drain (a write per drain, not per landing) or rescan a margin as the standard rules' reconcile does"
               },
-              "matches_first": false,
               "digest_check": {
-                "result": "void",
-                "reason": "lagged: per-mark-serial fell 563.22 s behind its schedule, past the hold's 10s margin"
+                "result": "match"
               },
               "replication": [
                 {
                   "application_name": "standby1",
-                  "flush_lag_ms": 1.69,
-                  "replay_lag_ms": 2.09,
+                  "flush_lag_ms": 1.55,
+                  "replay_lag_ms": 1.82,
                   "state": "streaming",
                   "sync_state": "sync",
-                  "write_lag_ms": 0.42
+                  "write_lag_ms": 0.38
                 }
               ],
               "pg_stat_statements": {
-                "calls": 874758,
-                "exec_ms": 43681.86,
-                "wal_bytes": 140939438
+                "calls": 1010731,
+                "exec_ms": 60550.48,
+                "wal_bytes": 140590092
               }
             }
           ],
           "accounting_overhead": {
-            "ns_per_evaluation": 26.05,
-            "ns_per_statement": 181.47
+            "ns_per_evaluation": 25.37,
+            "ns_per_statement": 163.05
           },
           "not_measured": [
             {
@@ -9195,6 +9202,10 @@
               "why": "the set-based candidates batch each batch's event rule streak writes (one upsert and one delete per table) and read each rule's calc bindings for the batch in one statement, but start and end firings, write their events and raise and clear their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"
             },
             {
+              "what": "Outcomes the digest leaves out",
+              "why": "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"
+            },
+            {
               "what": "WAL per phase",
               "why": "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"
             },
@@ -9219,14 +9230,6 @@
     {
       "what": "Component event outcomes near a second",
       "why": "the set-based candidates evaluate component event rules on the calc tick, which reads the marks before the landing that fires with it commits, so the outcome comes on the next tick; per-mark-serial evaluates them in the landing's own transaction, which times as zero"
-    },
-    {
-      "what": "The correctness run's first candidate",
-      "why": "the simulated-clock run ran before the clock waited for each second's work: per-mark-serial fell minutes behind, its clock jumped to the wall to catch up, and it left system event outcomes unresolved and a digest of its own, so every other candidate's comparison reads void; the other eight digests equal the wall-clock runs', which per-mark-serial also leaves on the wall clock"
-    },
-    {
-      "what": "Candidates 1 to 5 on one replica",
-      "why": "they ran before a run reported its digest check against the first candidate and the candidates' own figures, so their rows carry neither; their digests equal the other runs'"
     }
   ]
 }
