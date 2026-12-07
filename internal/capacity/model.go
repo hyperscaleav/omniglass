@@ -6,25 +6,20 @@ import (
 	"strings"
 )
 
-// Sizing assumptions. They are the model's own arithmetic, not measured
-// costs; each is a named constant so the answer is reproducible.
+// Policy and cadence constants. These are not measured costs; each is a named
+// ruling so the answer is reproducible.
 const (
-	// TargetUtilization is the utilization a role is sized to run at.
+	// TargetUtilization is a sizing policy, not a measurement: the
+	// utilization a role is sized to run at, leaving 30 percent headroom.
 	TargetUtilization = 0.7
-	// ScaleThreshold is the forecast utilization at which a bottleneck gets a
-	// scale action.
+	// ScaleThreshold is the ruled forecast threshold (epic #3281, 2026-12-05:
+	// alarm at 80 percent) at which a queue gets a scale action.
 	ScaleThreshold = 0.8
-	// CalcTickSeconds is the calculation tick cadence (30 s production basis).
+	// CalcTickSeconds is the calculation tick cadence, the ruled 30 s
+	// production basis.
 	CalcTickSeconds = 30.0
-	// RetentionDays is the retention window disk is sized for.
-	RetentionDays = 30.0
-	// OutboxPerEvaluation is outbox rows per evaluation: 1, an upper bound.
-	OutboxPerEvaluation = 1.0
-
-	baseServerRAM   = int64(512 << 20)
-	baseDatabaseRAM = int64(1 << 30)
-	baseOutpostRAM  = int64(256 << 20)
-	baseDiskBytes   = int64(10 << 30)
+	// ProductionPollSeconds is the ruled production poll interval.
+	ProductionPollSeconds = 30.0
 )
 
 // Roles the model sizes.
@@ -51,23 +46,25 @@ type Forecast struct {
 	Bottleneck Queue
 }
 
-// queueSpec ties a queue to its unit-cost kind and arrival.
-type kindMatch func(kind string) bool
-
-func exact(k string) kindMatch { return func(s string) bool { return s == k } }
+func exact(k string) func(string) bool { return func(s string) bool { return s == k } }
 
 // Model forecasts utilization, sizing and the bottleneck for a Volume from
-// unit costs. It is pure: the same inputs give an identical Forecast.
+// unit costs under a Deployment. It is pure: the same inputs give an
+// identical Forecast.
 //
 // calibration scales each queue's calibrated service time to the live one
-// (see Calibration); a queue absent from it is used as calibrated. Workers per
-// queue are the cores of the host class the costs were measured on.
-func Model(volumes Volume, costs UnitCosts, calibration map[Queue]float64) Forecast {
+// (see Calibration); a queue absent from it is used as calibrated. Arrival
+// follows the poll cadence in the Volume (PollsPerSecond). Evaluations per
+// second is the upper bound: every sample is treated as a change.
+func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Queue]float64) Forecast {
 	var f Forecast
 	f.EvaluationsLabel = UpperBoundLabel
+	missing := func(name string) { f.NotYetCalibrated = append(f.NotYetCalibrated, name) }
 
 	samples := 0.0
+	pollsPerSecond := 0.0
 	for _, p := range volumes.Polls {
+		pollsPerSecond += nonNegative(p.PollsPerSecond)
 		if s, ok := p.SamplesPerSecond(); ok {
 			samples += nonNegative(s)
 		} else {
@@ -75,10 +72,6 @@ func Model(volumes Volume, costs UnitCosts, calibration map[Queue]float64) Forec
 		}
 	}
 	sort.Strings(f.NotForecastYet)
-	pollsPerSecond := 0.0
-	for _, p := range volumes.Polls {
-		pollsPerSecond += nonNegative(p.PollsPerSecond)
-	}
 	systems := 0
 	for _, n := range volumes.SystemsByType {
 		if n > 0 {
@@ -86,41 +79,39 @@ func Model(volumes Volume, costs UnitCosts, calibration map[Queue]float64) Forec
 		}
 	}
 
-	evalRows := rows(costs, func(k string) bool { return k == "evaluation" || strings.HasPrefix(k, "evaluation:") })
-	ingest := rows(costs, exact("ingest"))
-	statementsIngest := mean(ingest, func(o OperationCost) float64 { return o.Statements })
-	statementsEval := mean(evalRows, func(o OperationCost) float64 { return o.Statements })
-
-	type qdef struct {
-		q       Queue
-		arrival float64
-		rows    []OperationCost
+	evalRows := rows(costs.UnitCosts, func(k string) bool { return k == "evaluation" || strings.HasPrefix(k, "evaluation:") })
+	service := func(rs []OperationCost, q Queue) float64 {
+		return mean(rs, func(o OperationCost) float64 { return o.Millicores }) / 1000 * factorFor(calibration, q)
 	}
-	defs := []qdef{
-		{QueueIngest, samples, ingest},
-		{QueueEvaluation, samples, evalRows},
-		{QueueCalcTick, float64(systems) / CalcTickSeconds, rows(costs, exact("calc_tick"))},
-		{QueueOutbox, samples * OutboxPerEvaluation, rows(costs, exact("outbox"))},
-		{QueueDatabasePool, samples*statementsIngest + samples*statementsEval, rows(costs, exact("database_pool"))},
-	}
+	dbCalibrated := costs.Database.State == Calibrated
 
 	busy := map[Queue]float64{}
-	for _, d := range defs {
-		qr := QueueResult{Queue: d.q}
-		if len(d.rows) == 0 {
-			f.NotYetCalibrated = append(f.NotYetCalibrated, string(d.q))
-			qr.Action = ScaleNone
-			f.Queues = append(f.Queues, qr)
-			continue
+	add := func(q Queue, calibrated bool, arrival, svc float64, workers int) {
+		qr := QueueResult{Queue: q, Action: ScaleNone}
+		if calibrated {
+			qr.Calibrated = true
+			qr.Forecast = Utilization(arrival, svc, workers)
+			qr.Headroom = Headroom(qr.Forecast)
+			busy[q] = nonNegative(arrival) * svc
+		} else {
+			missing(string(q))
 		}
-		service := mean(d.rows, func(o OperationCost) float64 { return o.Millicores }) / 1000 * factorFor(calibration, d.q)
-		workers := workersOf(d.rows)
-		qr.Calibrated = true
-		qr.Forecast = Utilization(d.arrival, service, workers)
-		qr.Headroom = Headroom(qr.Forecast)
-		busy[d.q] = nonNegative(d.arrival) * service
 		f.Queues = append(f.Queues, qr)
 	}
+
+	ingest := rows(costs.UnitCosts, exact("ingest"))
+	add(QueueIngest, len(ingest) > 0 && dep.IngestSlots > 0, samples, service(ingest, QueueIngest), dep.IngestSlots)
+	add(QueueEvaluation, len(evalRows) > 0 && dep.EvaluatorConcurrency > 0, samples, service(evalRows, QueueEvaluation), dep.EvaluatorConcurrency)
+	calc := rows(costs.UnitCosts, exact("calc_tick"))
+	calcArrival := float64(systems) * nonNegative(dep.CalcRulesPerSystem) / CalcTickSeconds
+	add(QueueCalcTick, len(calc) > 0 && dep.EvaluatorConcurrency > 0 && dep.CalcRulesPerSystem > 0, calcArrival, service(calc, QueueCalcTick), dep.EvaluatorConcurrency)
+	// Outbox arrival is not forecast until action-rule unit costs exist (#3354).
+	add(QueueOutbox, false, 0, 0, 0)
+	// The database queue is database time: milliseconds held per second,
+	// served by the database's cores, bounded again by the pool.
+	dbWorkers := min(dep.CoresByRole[RoleDatabase], dep.DatabasePoolMax)
+	dbSeconds := (samples*costs.Database.LandingDBMs + samples*costs.Database.EvaluationDBMs) / 1000 * factorFor(calibration, QueueDatabasePool)
+	add(QueueDatabasePool, dbCalibrated && dbWorkers > 0, dbSeconds, 1, dbWorkers)
 
 	// Bottleneck: highest forecast among calibrated queues, first on ties.
 	bi := -1
@@ -140,74 +131,83 @@ func Model(volumes Volume, costs UnitCosts, calibration map[Queue]float64) Forec
 			if q.Queue == QueueDatabasePool {
 				q.Action = ScaleUp
 			}
-		} else {
-			q.Action = ScaleNone
 		}
 	}
-	if bi >= 0 && f.Queues[bi].Forecast > 0 {
+	if bi >= 0 {
 		f.EvaluationsPerSecondUpperBound = samples / f.Queues[bi].Forecast
 	}
 
-	f.Roles = roles(&f, volumes, costs, systems, samples, pollsPerSecond, busy)
+	f.Roles = roles(&f, volumes, costs, dep, systems, samples, pollsPerSecond, busy)
 	return f
 }
 
-func roles(f *Forecast, v Volume, costs UnitCosts, systems int, samples, pollsPerSecond float64, busy map[Queue]float64) []RoleSize {
+func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int, samples, pollsPerSecond float64, busy map[Queue]float64) []RoleSize {
+	missing := func(name string) { f.NotYetCalibrated = append(f.NotYetCalibrated, name) }
 	bindings := float64(systems) * float64(max(v.Standards, 0))
 
-	serverBusy := busy[QueueIngest] + busy[QueueEvaluation] + busy[QueueCalcTick] + busy[QueueOutbox]
-	ram := baseServerRAM
-	entityOK := len(costs.Entities) > 0
+	// Server RAM: per-entity costs times the entities held.
+	ram := int64(0)
+	if len(costs.Entities) == 0 {
+		missing(RoleServer + ":ram")
+	}
 	for _, e := range costs.Entities {
-		if e.State != Calibrated {
-			entityOK = false
-			continue
+		switch {
+		case e.State != Calibrated:
+			missing(RoleServer + ":ram:" + e.Entity)
+		case e.Entity == "binding" || e.Entity == "fingerprint" || e.Entity == "evaluation_key":
+			ram += int64(math.Ceil(e.RAMBytes * bindings))
+		default:
+			// A count the Volume does not carry (series, ...).
+			missing(RoleServer + ":ram:" + e.Entity)
 		}
-		ram += int64(math.Ceil(e.RAMBytes * bindings))
-	}
-	if !entityOK {
-		f.NotYetCalibrated = append(f.NotYetCalibrated, RoleServer+":ram")
 	}
 
-	// Each retention row prices one retained sample per day of retention;
-	// disk is the mean row times samples kept over the retention window.
-	diskBytes, retentionOK, n := 0.0, len(costs.Retention) > 0, 0
+	// Database disk: per retention row, bytes per sample per day times samples
+	// per day times the lane's retention days.
+	disk := int64(0)
+	if len(costs.Retention) == 0 {
+		missing(RoleDatabase + ":disk")
+	}
 	for _, r := range costs.Retention {
-		if r.State != Calibrated {
-			retentionOK = false
+		days := dep.RetentionDaysByLane[r.Kind]
+		if r.State != Calibrated || days <= 0 {
+			missing(RoleDatabase + ":disk:" + r.Kind)
 			continue
 		}
-		diskBytes += r.BytesPerDay
-		n++
+		disk += int64(math.Ceil(r.BytesPerDay * samples * 86400 * float64(days)))
 	}
-	if n > 0 {
-		diskBytes = diskBytes / float64(n) * samples * 86400 * RetentionDays
-	}
-	if !retentionOK {
-		f.NotYetCalibrated = append(f.NotYetCalibrated, RoleDatabase+":disk")
-	}
-	disk := baseDiskBytes + int64(math.Ceil(diskBytes))
 
-	outpostBusy := 0.0
-	poll := rows(costs, exact("poll"))
-	if len(poll) > 0 {
+	outpostBusy, outpostOK := 0.0, false
+	if poll := rows(costs.UnitCosts, exact("poll")); len(poll) > 0 {
 		outpostBusy = pollsPerSecond * mean(poll, func(o OperationCost) float64 { return o.Millicores }) / 1000
-	} else {
-		f.NotYetCalibrated = append(f.NotYetCalibrated, RoleOutpost+":cores")
+		outpostOK = true
+	}
+	if !outpostOK {
+		missing(RoleOutpost + ":cores")
 	}
 
-	return []RoleSize{
-		{Role: RoleServer, Cores: coresFor(serverBusy), RAMBytes: ram, DiskBytes: baseDiskBytes},
-		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), RAMBytes: baseDatabaseRAM + disk/10, DiskBytes: disk},
-		{Role: RoleOutpost, Cores: coresFor(outpostBusy), RAMBytes: baseOutpostRAM, DiskBytes: baseDiskBytes},
+	out := []RoleSize{
+		{Role: RoleServer, Cores: coresFor(busy[QueueIngest] + busy[QueueEvaluation] + busy[QueueCalcTick]), RAMBytes: ram},
+		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), DiskBytes: disk},
+		{Role: RoleOutpost, Cores: coresFor(outpostBusy)},
 	}
+	for i := range out {
+		base, ok := costs.Base[out[i].Role]
+		if !ok {
+			missing(out[i].Role + ":base")
+			continue
+		}
+		out[i].RAMBytes += base.RAMBytes
+		out[i].DiskBytes += base.DiskBytes
+	}
+	return out
 }
 
 func coresFor(busyCores float64) int {
 	return max(1, int(math.Ceil(nonNegative(busyCores)/TargetUtilization-1e-9)))
 }
 
-func rows(c UnitCosts, match kindMatch) []OperationCost {
+func rows(c UnitCosts, match func(string) bool) []OperationCost {
 	var out []OperationCost
 	for _, o := range c.Operations {
 		if o.State == Calibrated && match(o.Kind) {
@@ -228,21 +228,11 @@ func mean(rs []OperationCost, f func(OperationCost) float64) float64 {
 	return s / float64(len(rs))
 }
 
-func workersOf(rs []OperationCost) int {
-	w := 0
-	for _, r := range rs {
-		if r.Host.Cores > 0 && (w == 0 || r.Host.Cores < w) {
-			w = r.Host.Cores
-		}
-	}
-	return max(w, 1)
-}
-
 // WhatIf answers "what if we added this": Model on volumes plus delta. It is
 // the same function as Model, with the volumes summed first; there is no
 // separate path.
-func WhatIf(volumes, delta Volume, costs UnitCosts, calibration map[Queue]float64) Forecast {
-	return Model(AddVolumes(volumes, delta), costs, calibration)
+func WhatIf(volumes, delta Volume, costs SizingCosts, dep Deployment, calibration map[Queue]float64) Forecast {
+	return Model(AddVolumes(volumes, delta), costs, dep, calibration)
 }
 
 // AddVolumes sums two Volumes without modifying either. Polls are
