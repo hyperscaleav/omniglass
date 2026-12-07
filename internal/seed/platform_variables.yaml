@@ -1,0 +1,14 @@
+# The platform-tier variables the seeded event rules read (#3281). Insert only:
+# a boot creates one that is missing and never touches a value an operator
+# set, so the value here is the default of a fresh install. A variable written
+# at a component (or a system or location above it) overrides the platform one
+# for what is under it, as any cascaded variable does.
+variables:
+  - name: capacity-forecast-threshold
+    label: Capacity forecast threshold
+    value_type: float
+    value: 0.8
+  - name: capacity-saturation-horizon-days
+    label: Capacity saturation horizon (days)
+    value_type: float
+    value: 7

@@ -1138,6 +1138,12 @@ type Gateway interface {
 	// it last spoke, the check-in age's input (#1625).
 	OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error)
 	PlatformMetricInstancesAt(ctx context.Context, componentID, key string, value float64) ([]string, error)
+	// QueueForecastInputs reads what the capacity forecast job needs from the
+	// platform metric history and the task table (#3281).
+	QueueForecastInputs(ctx context.Context, now time.Time) (QueueForecastInputs, error)
+	// SeedPlatformVariable ensures a platform-tier variable exists, leaving
+	// one that does untouched (#3281).
+	SeedPlatformVariable(ctx context.Context, name, label, valueType string, value json.RawMessage) error
 	// StampRuleSweep records a completed event rule sweep on the server's
 	// platform component, MarkServerSeen that the server is alive,
 	// ReleaseRuleSweep clears both on a clean stop, and ServerSweepAges reads

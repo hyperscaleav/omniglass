@@ -443,6 +443,16 @@ metric_types:
     unit: ratio
     label: Queue Utilization
     description: Arrival rate times service time over workers for each measured queue over the report window, by queue; 1 is every worker busy all the time and above 1 the queue grows.
+  - name: queue-forecast-utilization
+    data_type: float
+    unit: ratio
+    label: Queue Forecast Utilization
+    description: Utilization each measured queue is forecast to reach at the driver tasks' configured cadence, by queue. The ingest queue's latest utilization scaled by the sample rate the tasks ask for against the rate landing now, never below the measured reading; the other queues read their latest utilization. A forecast at the capacity-forecast-threshold variable (80 percent by default) opens an alarm.
+  - name: queue-saturation-days
+    data_type: float
+    unit: d
+    label: Queue Saturation Days
+    description: Days until the straight line through each queue's daily utilization over the last 14 days reaches 100 percent, by queue; 0 when the line is already there and 365 when it never gets there within a year. Not written for a queue with fewer than 3 days of data. A projection within the capacity-saturation-horizon-days variable (7 by default) opens an alarm.
   - name: eval-rule-duration
     data_type: float
     unit: ms

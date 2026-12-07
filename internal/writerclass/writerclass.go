@@ -245,6 +245,14 @@ const (
 	QueueServiceTime = "queue-service-time"
 	QueueWorkers     = "queue-workers"
 	QueueUtilization = "queue-utilization"
+	// The forecast (#3281), written by the capacity forecast timer from the
+	// history above (instance = the queue): the utilization expected at the
+	// polling tasks' configured cadence, and the days until the fitted daily
+	// trend reaches 1 (365 when it never does; not written before three
+	// days of data). The seeded queue-forecast-high and queue-saturating
+	// rules read them.
+	QueueForecastUtilization = "queue-forecast-utilization"
+	QueueSaturationDays      = "queue-saturation-days"
 	// Live cost attribution (#3281). Per rule (instance = the rule's id, the
 	// costliest 200 of the window) the mean ms one evaluation took and the
 	// evaluations; the rules below that cut roll up per rule kind (instance =
@@ -453,6 +461,8 @@ var platform = map[string]string{
 	QueueServiceTime:             serverPipelineWriter,
 	QueueWorkers:                 serverPipelineWriter,
 	QueueUtilization:             serverPipelineWriter,
+	QueueForecastUtilization:     "the server's capacity forecast timer",
+	QueueSaturationDays:          "the server's capacity forecast timer",
 	EvalRuleDuration:             serverPipelineWriter,
 	EvalRuleEvaluatedCount:       serverPipelineWriter,
 	EvalTailDuration:             serverPipelineWriter,

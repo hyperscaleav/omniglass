@@ -44,8 +44,8 @@ func TestVariableCreateRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(list) != 3 {
-		t.Fatalf("list = %d, want 3", len(list))
+	if len(list) != 3+seededVariables {
+		t.Fatalf("list = %d, want 3 and the %d the seed ships", len(list), seededVariables)
 	}
 	byName := map[string]storage.Variable{}
 	for _, v := range list {
@@ -179,8 +179,8 @@ func TestVariableCascadeResolve(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}
-	if len(resolved) != 5 {
-		t.Fatalf("resolved = %d, want 5", len(resolved))
+	if len(resolved) != 5+seededVariables {
+		t.Fatalf("resolved = %d, want 5 and the %d the seed ships", len(resolved), seededVariables)
 	}
 	winner := pickVarWinner(t, resolved)
 	if winner.OwnerKind != "component" || string(winner.Value) != "50" {
@@ -260,13 +260,19 @@ func deleteVarByOwner(t *testing.T, gw storage.Gateway, list []storage.Variable,
 	}
 }
 
+// pickVarWinner is the winning "poll" variable (the seed's platform variables resolve too).
 func pickVarWinner(t *testing.T, resolved []storage.ResolvedVariable) *storage.ResolvedVariable {
 	t.Helper()
 	for i := range resolved {
-		if resolved[i].Winner {
+		if resolved[i].Winner && resolved[i].Name == "poll" {
 			return &resolved[i]
 		}
 	}
 	t.Fatalf("no winner in %d resolved", len(resolved))
 	return nil
 }
+
+// seededVariables is the platform variables the boot seed ships for the
+// official rules to read (platform_variables.yaml, #3281): the capacity
+// forecast threshold and the saturation horizon.
+const seededVariables = 2

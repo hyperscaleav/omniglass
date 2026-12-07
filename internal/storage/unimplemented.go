@@ -919,6 +919,14 @@ func (UnimplementedGateway) PlatformAlarmCount(context.Context) (int, error) { r
 func (UnimplementedGateway) AuditHeartbeat(context.Context, string, bool, int, string) error {
 	return nil
 }
+func (UnimplementedGateway) QueueForecastInputs(context.Context, time.Time) (QueueForecastInputs, error) {
+	return QueueForecastInputs{}, nil
+}
+
+func (UnimplementedGateway) SeedPlatformVariable(context.Context, string, string, string, json.RawMessage) error {
+	return nil
+}
+
 func (UnimplementedGateway) OutpostCheckins(context.Context) ([]OutpostCheckin, error) {
 	return nil, nil
 }

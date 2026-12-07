@@ -1,0 +1,110 @@
+package bus
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/clock"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
+)
+
+// capacityForecastEvery is how often the forecast is recomputed (#3281): the
+// inputs are daily means and cadences, so minutes are fresh enough, and the
+// history read is the costly part. capacityForecastTimeout bounds one pass.
+const (
+	capacityForecastEvery   = 5 * time.Minute
+	capacityForecastTimeout = 30 * time.Second
+)
+
+// pollVolumes turns the tasks' cadence and last yield into the model's
+// PollVolume: a task with no cadence is left out (nothing to forecast it
+// at), one with no observed yield is a never-polled task, not forecast.
+func pollVolumes(tasks []storage.TaskSampling) []capacity.PollVolume {
+	out := make([]capacity.PollVolume, 0, len(tasks))
+	for _, t := range tasks {
+		if t.Every <= 0 {
+			continue
+		}
+		pv := capacity.PollVolume{Task: t.TaskID, PollsPerSecond: 1 / t.Every.Seconds(), State: capacity.PollNeverPolled}
+		if t.Observed {
+			pv.State, pv.SamplesPerPoll = capacity.PollObserved, t.SamplesPerPoll
+		}
+		out = append(out, pv)
+	}
+	return out
+}
+
+// queueForecastRows is the platform metrics a forecast is written as, on the
+// server's component at now: each queue's forecast utilization, and, for a
+// queue whose trend is armed, the days until it saturates (capped, so a flat
+// trend reads as "a year or more"). A queue with no armed trend writes no
+// saturation figure: it has no projection to state. Pure.
+func queueForecastRows(componentID string, in storage.QueueForecastInputs, now time.Time) []storage.PlatformMetric {
+	hist := make([]capacity.QueueHistory, 0, len(in.Queues))
+	for _, q := range in.Queues {
+		h := capacity.QueueHistory{Queue: capacity.Queue(q.Queue), Latest: q.Latest}
+		for _, d := range q.Days {
+			h.Days = append(h.Days, capacity.DayUtilization{Day: d.Day, Utilization: d.Utilization})
+		}
+		hist = append(hist, h)
+	}
+	var rows []storage.PlatformMetric
+	for _, f := range capacity.ForecastQueues(hist, pollVolumes(in.Tasks), in.IngestSamplesPerSecond) {
+		rows = append(rows, storage.PlatformMetric{ComponentID: componentID, Key: writerclass.QueueForecastUtilization,
+			Instance: string(f.Queue), Value: f.Utilization, TS: now})
+		if f.Trend.Armed {
+			rows = append(rows, storage.PlatformMetric{ComponentID: componentID, Key: writerclass.QueueSaturationDays,
+				Instance: string(f.Queue), Value: capacity.SaturationDaysValue(f.Trend), TS: now})
+		}
+	}
+	return rows
+}
+
+// queueForecastReader is the gateway's read of the forecast's inputs. It is
+// asked of the store rather than required of every Store, since only the
+// production gateway holds the metric history.
+type queueForecastReader interface {
+	QueueForecastInputs(ctx context.Context, now time.Time) (storage.QueueForecastInputs, error)
+}
+
+// recordQueueForecast computes the forecast from the platform metric history
+// and writes it on the server's platform component.
+func (s *Server) recordQueueForecast(ctx context.Context, now time.Time) error {
+	if s.platformComponentID == "" {
+		return nil
+	}
+	reader, ok := s.store.(queueForecastReader)
+	if !ok {
+		return nil
+	}
+	in, err := reader.QueueForecastInputs(ctx, now)
+	if err != nil {
+		return err
+	}
+	rows := queueForecastRows(s.platformComponentID, in, now)
+	if len(rows) == 0 {
+		return nil
+	}
+	return s.store.RecordPlatformMetrics(ctx, rows)
+}
+
+// capacityForecastJob is the clock's name for the forecast write.
+const capacityForecastJob = "capacity-forecast"
+
+// startCapacityForecast puts the forecast on the clock (ADR-0419), on whichever
+// server holds the job's lease, so one forecast is written however many
+// servers run. A failed pass is logged and the next one writes afresh.
+func (s *Server) startCapacityForecast() error {
+	return s.clock.Register(clock.Job{Name: capacityForecastJob, Every: capacityForecastEvery, Run: func(ctx context.Context, _ clock.Fire) time.Duration {
+		pass, done := context.WithTimeout(ctx, capacityForecastTimeout)
+		err := s.recordQueueForecast(pass, time.Now())
+		done()
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("capacity forecast write failed", "facility", "capacity", "error", err.Error())
+		}
+		return 0
+	}})
+}

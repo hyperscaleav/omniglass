@@ -1355,6 +1355,20 @@
    "description": "Arrival rate times service time over workers for each measured queue over the report window, by queue; 1 is every worker busy all the time and above 1 the queue grows."
   },
   {
+   "name": "queue-forecast-utilization",
+   "data_type": "float",
+   "unit": "ratio",
+   "label": "Queue Forecast Utilization",
+   "description": "Utilization each measured queue is forecast to reach at the driver tasks' configured cadence, by queue. The ingest queue's latest utilization scaled by the sample rate the tasks ask for against the rate landing now, never below the measured reading; the other queues read their latest utilization. A forecast at the capacity-forecast-threshold variable (80 percent by default) opens an alarm."
+  },
+  {
+   "name": "queue-saturation-days",
+   "data_type": "float",
+   "unit": "d",
+   "label": "Queue Saturation Days",
+   "description": "Days until the straight line through each queue's daily utilization over the last 14 days reaches 100 percent, by queue; 0 when the line is already there and 365 when it never gets there within a year. Not written for a queue with fewer than 3 days of data. A projection within the capacity-saturation-horizon-days variable (7 by default) opens an alarm."
+  },
+  {
    "name": "eval-rule-duration",
    "data_type": "float",
    "unit": "ms",
@@ -6241,6 +6255,28 @@
    "severity": "average",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "queue-forecast-high",
+   "label": "Queue forecast high",
+   "description": "A queue is forecast to run at or over its capacity-forecast-threshold (80 percent by default) of its workers, so it will fall behind as the estate grows into its configured cadence.",
+   "sample_key": "queue-forecast-utilization",
+   "fire": "value \u003e= var[\"capacity-forecast-threshold\"]",
+   "clear": "value \u003c var[\"capacity-forecast-threshold\"] - 0.05",
+   "severity": "warning",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
+  },
+  {
+   "name": "queue-saturating",
+   "label": "Queue saturating",
+   "description": "A queue's daily utilization is climbing toward saturation and the trend reaches every worker busy within capacity-saturation-horizon-days (7 by default).",
+   "sample_key": "queue-saturation-days",
+   "fire": "value \u003c= var[\"capacity-saturation-horizon-days\"]",
+   "clear": "value \u003e var[\"capacity-saturation-horizon-days\"] + 1",
+   "severity": "warning",
+   "fire_event_type": "rule-fired",
+   "clear_event_type": "rule-cleared"
   }
  ],
  "platform_figures": [
@@ -6476,6 +6512,20 @@
    "key": "queue-utilization",
    "group": "Capacity",
    "exemption": "read by the capacity forecast alarm, #3281"
+  },
+  {
+   "key": "queue-forecast-utilization",
+   "group": "Capacity",
+   "rules": [
+    "queue-forecast-high"
+   ]
+  },
+  {
+   "key": "queue-saturation-days",
+   "group": "Capacity",
+   "rules": [
+    "queue-saturating"
+   ]
   },
   {
    "key": "queue-arrival-rate",

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/logline"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
@@ -143,6 +144,10 @@ var platformHistory = func() map[string][]historySeries {
 		h[writerclass.QueueServiceTime] = append(h[writerclass.QueueServiceTime], historySeries{instance: q.name, base: q.serviceMS, swing: 0.15})
 		h[writerclass.QueueWorkers] = append(h[writerclass.QueueWorkers], historySeries{instance: q.name, base: q.workers, whole: true})
 		h[writerclass.QueueUtilization] = append(h[writerclass.QueueUtilization], historySeries{instance: q.name, base: q.rate * q.serviceMS / 1000 / q.workers, swing: 0.2})
+		// The forecast sits a little over the measured load and no queue is
+		// climbing, so the trend reads a year (capacity.MaxSaturationDays).
+		h[writerclass.QueueForecastUtilization] = append(h[writerclass.QueueForecastUtilization], historySeries{instance: q.name, base: q.rate * q.serviceMS / 1000 / q.workers * 1.1, swing: 0.1})
+		h[writerclass.QueueSaturationDays] = append(h[writerclass.QueueSaturationDays], historySeries{instance: q.name, base: capacity.MaxSaturationDays})
 	}
 	for _, r := range consoleRoutes {
 		h[writerclass.HTTPRequestDurationMax] = append(h[writerclass.HTTPRequestDurationMax], historySeries{instance: r.route, base: r.ms, swing: 0.3})
