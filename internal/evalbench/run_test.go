@@ -292,22 +292,35 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		t.Fatalf("%d candidates ran, want every one (%v)", len(rep.Candidates), storage.EvaluatorNames())
 	}
 	first := rep.Candidates[0]
+	dueRows := map[string]int64{}
+	for _, c := range rep.Candidates {
+		if c.Own != nil && c.Own.Wakes != nil {
+			dueRows[c.Name] = c.Own.Wakes.DueMarkRows
+		}
+	}
+	// A landing marks a series only when its value changed (#3358): over a
+	// stream of unchanged readings the pipeline writes fewer due marks than the
+	// candidate that marks every sample.
+	if p, w := dueRows["production"], dueRows["wake-carried"]; p == 0 || p >= w {
+		t.Errorf("production wrote %d due mark rows, wake-carried %d: want some, and fewer than a mark for every sample", p, w)
+	}
 	for _, c := range rep.Candidates {
 		for _, o := range c.Outcome {
 			if o.Unresolved != 0 {
 				t.Errorf("%s: %d %s outcomes never came", c.Name, o.Unresolved, o.Kind)
 			}
 		}
-		var skips, eventSkips int64
+		var eventSkips int64
 		for _, k := range c.Costs {
-			skips += k.Skips
 			if k.Kind == storage.EvalComponentEvent {
 				eventSkips += k.Skips
 			}
 		}
-		if (c.Name == "set-batch-skip" || c.Name == "production") && skips == 0 {
-			t.Errorf("%s skipped nothing over a stream of unchanged readings", c.Name)
-		}
+		// The landing marks a series only when its value changed (#3358), for
+		// every candidate that lands through the gateway's batch landing, so
+		// the evaluators' own skips of an unchanged owner have little left to
+		// pass over: the saving is shown by the marks the production candidate
+		// did not write, below, and the digests that still match.
 		if c.Name == "production" {
 			// Component event rules are judged on the tick, none in the landing.
 			var atIngest, onTick int64

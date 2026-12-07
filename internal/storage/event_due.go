@@ -188,7 +188,9 @@ func (p *PG) collectDue(ctx context.Context, tx pgx.Tx) (context.Context, func()
 }
 
 // flushDue writes the due marks of the collected series a component event rule
-// reads, in tx, and, once tx commits, wakes their evaluator. The rules are
+// reads, in tx, and, once tx commits, wakes their evaluator. A series whose
+// value did not change is marked only when a rule on it needs the sample
+// (writeDueMarksOnChange, #3358). The rules are
 // read without a lock: a landing judges nothing, so a rule written beside it
 // owes it no order, and a rule created after this read judges the series' newest
 // sample on its own reconcile.
@@ -200,38 +202,34 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 	for m := range c.series {
 		keys[m.key] = true
 	}
-	rows, err := tx.Query(ctx, `select distinct sample_key from component_event_rule where enabled and sample_key = any($1)`, sortedKeys(keys))
-	if err != nil {
-		return fmt.Errorf("storage: due marks: rule keys: %w", err)
-	}
-	read, err := scanNames(rows, "due mark rule keys")
+	safe, err := p.eventKeysRead(ctx, tx, sortedKeys(keys))
 	if err != nil {
 		return err
 	}
-	if len(read) == 0 {
+	if len(safe) == 0 {
 		return nil
-	}
-	reads := map[string]bool{}
-	for _, k := range read {
-		reads[k] = true
 	}
 	var wakes []wake
 	for m, s := range c.series {
-		if reads[m.key] {
+		if _, ok := safe[m.key]; ok {
 			wakes = append(wakes, wake{m, s})
 		}
 	}
 	slices.SortFunc(wakes, func(a, b wake) int { return compareMarks(a.mark, b.mark) })
-	n, err := writeDueMarks(ctx, tx, wakes)
+	wakes, err = writeDueMarksOnChange(ctx, tx, wakes, safe)
 	if err != nil {
 		return err
 	}
+	n := int64(len(wakes))
 	out := make([]Wake, len(wakes))
 	for i, w := range wakes {
 		out[i] = Wake{Lane: w.mark.lane, Component: w.mark.component, Key: w.mark.key, Instance: w.mark.instance, Source: w.mark.source, TS: w.s.ts, Value: w.s.value}
 		for _, p := range w.s.prior {
 			out[i].Prior = append(out[i].Prior, WakeSample{TS: p.ts, Value: p.value})
 		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	p.afterCommit(ctx, tx, func() {
 		p.dueRows.Add(n)
@@ -267,4 +265,124 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// eventKeysRead is the enabled component event rules' sample keys among keys,
+// each with whether a sample of it that did not change moves nothing: no rule
+// on the key reads a window, an age or a variable, or is bound with criteria
+// of its own (the owner skip's test, skippable).
+func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[string]bool, error) {
+	rows, err := tx.Query(ctx, `select exists (select 1 from component_event_rule_binding b where b.rule_id = r.id and (b.fire_criteria is not null or b.clear_criteria is not null)),
+			`+ruleCols("r.")+`
+		from component_event_rule r where r.enabled and r.sample_key = any($1)`, keys)
+	if err != nil {
+		return nil, fmt.Errorf("storage: due marks: rule keys: %w", err)
+	}
+	defer rows.Close()
+	safe := map[string]bool{}
+	for rows.Next() {
+		var overridden bool
+		r, err := scanEventRuleAfter(rows, &overridden)
+		if err != nil {
+			return nil, err
+		}
+		ok := !overridden
+		if ok {
+			j, jerr := p.judges.judge(r)
+			ok = jerr == nil && !j.ReadsVariables() && !j.ReadsAge() && !(r.SampleWindow > 0 && j.ReadsWindow())
+		}
+		if have, seen := safe[r.SampleKey]; !seen || have {
+			safe[r.SampleKey] = ok
+		}
+	}
+	return safe, rows.Err()
+}
+
+// dueMarkOnChangeSQL is dueMarkInsertSQL for a landing's marks, writing one
+// only when the series needs judging again (#3358): $7 forces a series whose
+// value cannot be compared (a property's, a text, one the batch carried at
+// two values, a key a rule reads a window, an age or a variable of), $8 is the
+// value the batch carried and $9 the time of its first sample. A series with
+// no earlier stored sample, one whose earlier sample's value differs, one a
+// rule on it holds a streak on, and one a rule or binding was written after
+// its earlier sample landed (so no judgment of it stood under the rules as
+// they are) is marked; the rest is unchanged, and judging it again would find
+// what the last judgment did. It returns the marks it wrote.
+var dueMarkOnChangeSQL = `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, owner_key)
+		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + ownerKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
+		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[], $7::bool[], $8::float8[], $9::timestamptz[])
+			as k(c, l, k, i, s, t, force, v, t0)
+		left join lateral (select x.ts, x.value from metric_series ms join metric x on x.series_id = ms.id
+			where k.l = 'metric' and ms.owner_id = k.c and ms.instance = k.i and ms.source = k.s
+				and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = k.k) and x.ts < k.t0
+			order by x.ts desc limit 1) p on true
+		where exists (select 1 from component cx where cx.id = k.c)
+			and (k.force or p.ts is null or p.value is distinct from k.v
+				or exists (select 1 from component_event_rule_state st join component_event_rule r on r.id = st.rule_id
+					where st.component_id = k.c and r.enabled and r.sample_key = k.k)
+				or exists (select 1 from component_event_rule r where r.enabled and r.sample_key = k.k and r.updated_at >= p.ts)
+				or exists (select 1 from component_event_rule_binding b join component_event_rule r on r.id = b.rule_id
+					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts))
+		on conflict (component_id, lane, key, instance, source) do update
+			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, owner_key = excluded.owner_key
+		returning component_id, lane, key, instance, source`
+
+// writeDueMarksOnChange upserts a due mark for each wake whose series needs
+// judging again (dueMarkOnChangeSQL), and returns those wakes. safe is the
+// keys a rule reads, with whether an unchanged sample of the key moves
+// nothing (eventKeysRead).
+func writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe map[string]bool) ([]wake, error) {
+	if len(wakes) == 0 {
+		return nil, nil
+	}
+	marks := make([]seriesMark, len(wakes))
+	at := map[seriesMark]time.Time{}
+	for i, w := range wakes {
+		marks[i], at[w.mark] = w.mark, w.s.ts
+	}
+	comps, lanes, keys, insts, srcs, tss := markColumns(marks, func(m seriesMark) time.Time { return at[m] })
+	force := make([]bool, len(wakes))
+	vals := make([]float64, len(wakes))
+	first := make([]time.Time, len(wakes))
+	for i, w := range wakes {
+		force[i], vals[i], first[i] = true, 0, w.s.ts
+		if w.mark.lane != rules.LaneMetric || !safe[w.mark.key] {
+			continue
+		}
+		all := w.s.all()
+		first[i] = all[0].ts
+		v, ok := all[0].value.(float64)
+		for _, smp := range all {
+			if f, isF := smp.value.(float64); !isF || f != v {
+				ok = false
+			}
+		}
+		force[i], vals[i] = !ok, v
+	}
+	rows, err := tx.Query(ctx, dueMarkOnChangeSQL, comps, lanes, keys, insts, srcs, tss, force, vals, first)
+	if err != nil {
+		return nil, fmt.Errorf("storage: write due marks: %w", err)
+	}
+	written := map[seriesMark]bool{}
+	for rows.Next() {
+		var m seriesMark
+		var lane string
+		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		m.lane = rules.Lane(lane)
+		written[m] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []wake
+	for _, w := range wakes {
+		if written[w.mark] {
+			out = append(out, w)
+		}
+	}
+	return out, nil
 }

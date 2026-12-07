@@ -196,7 +196,7 @@ func TestMarkingCostOfAnUnchangedLanding(t *testing.T) {
 	var marking int
 	for _, s := range counter.Summary() {
 		low := strings.ToLower(s)
-		if strings.Contains(low, "insert into component_calc_rule_pending") || strings.Contains(low, "insert into component_event_due") || strings.Contains(low, "insert into system_calc_rule_pending") {
+		if strings.HasPrefix(low, "with moved(") || strings.HasPrefix(low, "insert into component_event_due") || strings.HasPrefix(low, "insert into component_calc_rule_pending") || strings.HasPrefix(low, "insert into system_calc_rule_pending") {
 			marking++
 		}
 	}

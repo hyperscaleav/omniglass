@@ -259,8 +259,8 @@ Disabling, deleting or narrowing a rule ends its firings through the same clear 
 
 ### Judged as samples land
 
-A landing judges nothing. It writes a durable **due mark** for each series a component event rule reads (in
-its own transaction, so a sample and its mark commit together or not at all), and once it commits it
+A landing judges nothing. It writes a durable **due mark** for each series a component event rule reads whose
+value changed (in its own transaction, so a sample and its mark commit together or not at all), and once it commits it
 hands the samples to the evaluator of the component's owner. That evaluator is the evaluation pipeline: on
 the owner's server it judges what landed since its last pass, in batches, within about a second of the
 commit, through the same guarded write, audit row and health recompute a hand-raised alarm uses, acting as
@@ -268,7 +268,8 @@ the system actor. A wake-up that is lost costs only time: a backstop on the owne
 more than a second old and judges them, and a judgment that fails leaves its mark, so the next pass
 judges it again. Samples of one series that a single landing carried are judged in order, each against the
 streak the one before left, so a port down then up in one batch writes its fire and its clear. A repeated or
-redelivered sample changes nothing, and a sample older than its series' newest is history and decides nothing.
+redelivered sample changes nothing, and writes no mark unless a rule on its key reads a window, an age or
+a variable, or holds a streak on the series; a sample older than its series' newest is history and decides nothing.
 
 **Sustains** hold an edge until it has lasted: `fire_sustain` before firing, `clear_sustain` before
 clearing, both defaulting to `0s` and set independently. A sample pointing at an action starts or continues a
