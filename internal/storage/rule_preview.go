@@ -58,7 +58,8 @@ type RulePreviewSpec struct {
 	// in for those in force on every series. A saved rule's criteria the
 	// draft leaves alone are read on each series as its bindings make them
 	// (each override field by field), as the system tier's preview reads
-	// them (#3333).
+	// them (#3333). ClearGiven with a nil Clear is a clear given as none:
+	// the negation of the fire criteria (clear_negates).
 	FireGiven, ClearGiven bool
 	// RuleID is the saved rule the candidate edits, "" for a new one: with
 	// no point, the preview evaluates on the components its bindings reach.

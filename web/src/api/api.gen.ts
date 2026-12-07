@@ -8621,6 +8621,8 @@ export type PreviewEventRuleInputBody = {
   readonly $schema?: string;
   /** The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria */
   clear_criteria?: CriteriaInput;
+  /** Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the saved rule's clear criteria */
+  clear_negates?: boolean;
   /** Evaluate it on this component, by name */
   component?: string;
   /** The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule */
@@ -8779,6 +8781,8 @@ export type PreviewSystemEventRuleInputBody = {
   readonly $schema?: string;
   /** Draft clear criteria, {expr}, previewed unsaved */
   clear_criteria?: ExprInput;
+  /** Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force */
+  clear_negates?: boolean;
   /** Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule */
   fire_criteria?: ExprInput;
   /** A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule */

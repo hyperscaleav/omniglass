@@ -15318,6 +15318,10 @@
             "$ref": "#/components/schemas/CriteriaInput",
             "description": "The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria"
           },
+          "clear_negates": {
+            "description": "Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the saved rule's clear criteria",
+            "type": "boolean"
+          },
           "component": {
             "description": "Evaluate it on this component, by name",
             "type": "string"
@@ -15558,6 +15562,10 @@
           "clear_criteria": {
             "$ref": "#/components/schemas/ExprInput",
             "description": "Draft clear criteria, {expr}, previewed unsaved"
+          },
+          "clear_negates": {
+            "description": "Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force",
+            "type": "boolean"
           },
           "fire_criteria": {
             "$ref": "#/components/schemas/ExprInput",

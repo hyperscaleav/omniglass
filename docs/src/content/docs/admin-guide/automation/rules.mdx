@@ -255,7 +255,8 @@ components up to them and says how many of how many.
 
 Every rule kind previews the same way, in the same panel ([calc rules](/admin-guide/automation/calc-rules/)
 and [system event rules](/admin-guide/catalog/standards/#system-event-rules) too): each catalog's
-`:preview` takes a saved rule by `name` (any field the body gives standing in for its own) or a new
+`:preview` takes a saved rule by `name` (any field the body gives standing in for its own, and
+`clear_negates` setting its clear back to the opposite of its fire criteria, as an edit does) or a new
 one, and a point of its tier (`product` or `component`, `standard` or `system`); with no point a saved
 rule is evaluated where it is bound and a new one on every owner. The answer is one row per owner
 evaluated, by `owner` and `owner_id`, under `owners_judged`, `owners_total`, `owner_cap` and

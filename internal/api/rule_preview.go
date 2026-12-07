@@ -45,6 +45,7 @@ type previewEventRuleInput struct {
 		SampleKey     string         `json:"sample_key,omitempty" required:"false" doc:"The property or metric the candidate reads; required for a new rule"`
 		FireCriteria  *criteriaInput `json:"fire_criteria,omitempty" required:"false" doc:"The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule"`
 		ClearCriteria *criteriaInput `json:"clear_criteria,omitempty" required:"false" doc:"The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria"`
+		ClearNegates  bool           `json:"clear_negates,omitempty" required:"false" doc:"Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the saved rule's clear criteria"`
 	}
 }
 
@@ -85,8 +86,11 @@ func registerEventRulePreviewRoute(api huma.API, a *authenticator, gw storage.Ga
 		Description: "Evaluates a rule without writing anything, as the ingest would have with no sustains (each sample alone): a saved rule (name), any field the body gives standing in for its own, or a new one (sample_key and fire_criteria). It is evaluated at the point given (product, component, or transport: the series of the endpoints on it, as a binding there reaches them), else on the components the saved rule's bindings reach, else on every component, within the caller's component read. A saved rule is evaluated on each series by the criteria its bindings there put in force (each override field by field over the rule's own), the body's criteria standing in for those it gives; a series its bindings switch the rule off on is not evaluated, nor one whose criteria in force read window or age. Over each series of the key on those components, from the state its newest deciding sample in the 7 days before the window set (state_unknown when there is none), through every sample in the last 24 hours that the ingest would have evaluated (a late sample older than one before it decides nothing), it answers per component the edges it would have written and the series it would hold in force now. At most owner_cap components are evaluated, in id order, and a bound on the samples read stops it early a whole series at a time (owners_judged of owners_total, truncated past either). A point naming a component the caller cannot read is the same 422 as one that does not exist. Criteria take {expr} or {op, value}; one that does not compile is a 422 naming the criteria, line and column, and criteria that read window or age (a trend rule's) are a 422, since each sample is evaluated alone. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *previewEventRuleInput) (*previewEventRuleOutput, error) {
 		b := in.Body
+		if b.ClearNegates && b.ClearCriteria != nil {
+			return nil, huma.Error422UnprocessableEntity("give clear_criteria or clear_negates, not both")
+		}
 		spec := storage.RulePreviewSpec{SampleKey: b.SampleKey, Product: b.Product, Component: b.Component, Transport: b.Transport,
-			FireGiven: b.FireCriteria != nil, ClearGiven: b.ClearCriteria != nil, VariableRead: a.scopeFor(ctx, "variable", "read")}
+			FireGiven: b.FireCriteria != nil, ClearGiven: b.ClearCriteria != nil || b.ClearNegates, VariableRead: a.scopeFor(ctx, "variable", "read")}
 		out := &previewEventRuleOutput{}
 		if b.Name != "" {
 			saved, err := gw.GetEventRule(ctx, b.Name, a.scopeFor(ctx, "component", "read"))
@@ -115,6 +119,10 @@ func registerEventRulePreviewRoute(api huma.API, a *authenticator, gw storage.Ga
 				return nil, err
 			}
 			spec.Clear = &c
+		}
+		if b.ClearNegates {
+			// Given as none: the negation of the fire criteria.
+			spec.Clear = nil
 		}
 		p, err := gw.PreviewEventRule(ctx, spec, a.scopeFor(ctx, "component", "read"))
 		if err != nil {

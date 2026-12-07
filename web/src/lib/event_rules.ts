@@ -586,7 +586,9 @@ export function toBuilder(d: RuleDraft, side: Side): RuleDraft {
 // edits (evaluated where it is bound when no point is picked), the point, and
 // what it reads and its criteria, as a save would send them. An edit sends
 // only the criteria the draft changed (#3333): a side it leaves alone is read
-// on each owner as that owner's bindings make it, overrides included.
+// on each owner as that owner's bindings make it, overrides included. A saved
+// custom clear set back to the opposite rides as clear_negates, as the save
+// sends it.
 export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule): PreviewEventRule {
   const fire = fireOut(d, dataType);
   const clear = d.clearMode === "custom" ? clearOut(d, dataType) : undefined;
@@ -597,6 +599,7 @@ export function previewBody(d: RuleDraft, dataType?: string, saved?: EventRule):
     sample_key: d.sampleKey,
     ...(!changed || "fire_criteria" in changed ? { fire_criteria: fire } : {}),
     ...(!changed || "clear_criteria" in changed ? { clear_criteria: clear } : {}),
+    ...(changed?.clear_negates ? { clear_negates: true } : {}),
   };
 }
 

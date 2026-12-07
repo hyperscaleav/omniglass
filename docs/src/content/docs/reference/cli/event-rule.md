@@ -198,6 +198,7 @@ Evaluates a rule without writing anything, as the ingest would have with no sust
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--clear-criteria` | string | (none) | The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria |
+| `--clear-negates` | bool | `false` | Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the saved rule's clear criteria |
 | `--component` | string | (none) | Evaluate it on this component, by name |
 | `--fire-criteria` | string | (none) | The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule |
 | `--name` | string | (none) | A saved rule to preview, by name or uuid: evaluated where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule |

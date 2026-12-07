@@ -332,6 +332,14 @@ describe("writing criteria as an expression", () => {
     expect(fire.fire_criteria).toEqual({ op: "eq", value: "degraded" });
     expect(fire).not.toHaveProperty("clear_criteria");
   });
+
+  it("previews an edit setting a saved custom clear back to the opposite with clear_negates, as the save sends it", () => {
+    const body = previewBody({ ...draftFromRule(reach), clearMode: "opposite" }, undefined, reach);
+    expect(body).toEqual({ name: reach.name, sample_key: reach.sample_key, clear_negates: true });
+    // A rule that already clears on the opposite sends nothing for it.
+    const opposite = { ...reach, clear_criteria: undefined };
+    expect(previewBody(draftFromRule(opposite), undefined, opposite)).not.toHaveProperty("clear_negates");
+  });
 });
 
 describe("criteria that do not compile, and expressions the builder cannot say", () => {

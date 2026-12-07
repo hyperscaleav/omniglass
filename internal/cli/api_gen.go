@@ -4855,6 +4855,7 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fClearCriteria string
+				var fClearNegates bool
 				var fComponent string
 				var fFireCriteria string
 				var fName string
@@ -4872,6 +4873,9 @@ func generatedCommands() []*cobra.Command {
 						body := map[string]any{}
 						if cmd.Flags().Changed("clear-criteria") {
 							body["clear_criteria"] = jsonOrString(fClearCriteria)
+						}
+						if cmd.Flags().Changed("clear-negates") {
+							body["clear_negates"] = fClearNegates
 						}
 						if cmd.Flags().Changed("component") {
 							body["component"] = fComponent
@@ -4895,6 +4899,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "The criteria it clears on; absent, the saved rule's, or the negation of fire_criteria")
+				cmd.Flags().BoolVar(&fClearNegates, "clear-negates", false, "Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the saved rule's clear criteria")
 				cmd.Flags().StringVar(&fComponent, "component", "", "Evaluate it on this component, by name")
 				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "The criteria it fires on: {expr}, or the short form {op, value}; required for a new rule")
 				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name or uuid: evaluated where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule")
@@ -11442,6 +11447,7 @@ func generatedCommands() []*cobra.Command {
 		parent.AddCommand(func() *cobra.Command {
 			cmd := func() *cobra.Command {
 				var fClearCriteria string
+				var fClearNegates bool
 				var fFireCriteria string
 				var fName string
 				var fStandard string
@@ -11457,6 +11463,9 @@ func generatedCommands() []*cobra.Command {
 						body := map[string]any{}
 						if cmd.Flags().Changed("clear-criteria") {
 							body["clear_criteria"] = jsonOrString(fClearCriteria)
+						}
+						if cmd.Flags().Changed("clear-negates") {
+							body["clear_negates"] = fClearNegates
 						}
 						if cmd.Flags().Changed("fire-criteria") {
 							body["fire_criteria"] = jsonOrString(fFireCriteria)
@@ -11474,6 +11483,7 @@ func generatedCommands() []*cobra.Command {
 					},
 				}
 				cmd.Flags().StringVar(&fClearCriteria, "clear-criteria", "", "Draft clear criteria, {expr}, previewed unsaved")
+				cmd.Flags().BoolVar(&fClearNegates, "clear-negates", false, "Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force")
 				cmd.Flags().StringVar(&fFireCriteria, "fire-criteria", "", "Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule")
 				cmd.Flags().StringVar(&fName, "name", "", "A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule")
 				cmd.Flags().StringVar(&fStandard, "standard", "", "Evaluate it on the systems built to this standard, by name or uuid")

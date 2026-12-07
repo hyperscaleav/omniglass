@@ -98,15 +98,18 @@ export type SystemPreviewPoint = { kind: "standard" | "system"; ref: string };
 // systemPreviewBody is a preview's request: the saved rule, the point, and
 // the draft's criteria. An edit sends only a side the draft changed (#3333):
 // one it leaves alone is read on each system as its bindings make it there,
-// overrides included.
+// overrides included. An empty clear over a saved one rides as clear_negates
+// (the negation of fire), as the save sends it.
 export function systemPreviewBody(rule: SystemEventRule | undefined, at: SystemPreviewPoint | null, draft?: { fire: string; clear: string }) {
   const fire = draft && (!rule || draft.fire !== rule.fire_criteria.expr);
   const clear = draft && draft.clear.trim() !== "" && (!rule || draft.clear !== (rule.clear_criteria?.expr ?? ""));
+  const negates = draft && rule?.clear_criteria?.expr && draft.clear.trim() === "";
   return {
     ...(rule ? { name: rule.name } : {}),
     ...(at ? { [at.kind]: at.ref } : {}),
     ...(fire ? { fire_criteria: { expr: draft.fire } } : {}),
     ...(clear ? { clear_criteria: { expr: draft.clear } } : {}),
+    ...(negates ? { clear_negates: true } : {}),
   };
 }
 

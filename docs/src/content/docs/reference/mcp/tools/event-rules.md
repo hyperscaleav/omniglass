@@ -93,6 +93,7 @@ Evaluates a rule without writing anything, as the ingest would have with no sust
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `clear_criteria` | object | no |  |
+| `clear_negates` | boolean | no | Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the saved rule's clear criteria |
 | `component` | string | no | Evaluate it on this component, by name |
 | `fire_criteria` | object | no |  |
 | `name` | string | no | A saved rule to preview, by name or uuid: evaluated where its bindings reach unless a point is given, its own fields standing in for any the body leaves out; absent for a new rule |

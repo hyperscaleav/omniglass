@@ -195,6 +195,7 @@ Evaluates a rule as the systems read now, writing nothing: a saved rule (name), 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--clear-criteria` | string | (none) | Draft clear criteria, {expr}, previewed unsaved |
+| `--clear-negates` | bool | `false` | Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force |
 | `--fire-criteria` | string | (none) | Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule |
 | `--name` | string | (none) | A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule |
 | `--standard` | string | (none) | Evaluate it on the systems built to this standard, by name or uuid |

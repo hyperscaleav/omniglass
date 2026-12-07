@@ -211,6 +211,7 @@ type previewSystemEventRuleInput struct {
 		System        string     `json:"system,omitempty" required:"false" doc:"Evaluate it on this system, by name or dotted address; it must be built to a standard"`
 		FireCriteria  *exprInput `json:"fire_criteria,omitempty" required:"false" doc:"Draft fire criteria, {expr}, previewed unsaved in place of those in force; required for a new rule"`
 		ClearCriteria *exprInput `json:"clear_criteria,omitempty" required:"false" doc:"Draft clear criteria, {expr}, previewed unsaved"`
+		ClearNegates  bool       `json:"clear_negates,omitempty" required:"false" doc:"Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force"`
 	}
 }
 
@@ -431,6 +432,13 @@ func registerSystemEventRuleRoutes(api huma.API, a *authenticator, gw storage.Ga
 		}
 		if b.ClearCriteria != nil {
 			spec.ClearCriteria = &b.ClearCriteria.Expr
+		}
+		if b.ClearNegates {
+			if b.ClearCriteria != nil {
+				return nil, huma.Error422UnprocessableEntity("give clear_criteria or clear_negates, not both")
+			}
+			none := ""
+			spec.ClearCriteria = &none
 		}
 		set, err := gw.PreviewSystemEventRule(ctx, spec, a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "component", "read"),
 			a.scopeFor(ctx, "variable", "read"))

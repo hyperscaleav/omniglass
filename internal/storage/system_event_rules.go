@@ -961,7 +961,8 @@ type SystemEventRulePreviewSpec struct {
 	// or dotted address within the read scope); at most one.
 	Standard, System string
 	// FireCriteria and ClearCriteria are draft criteria, previewed in place
-	// of those in force; a new rule must give fire criteria.
+	// of those in force; a new rule must give fire criteria. A ClearCriteria
+	// of "" is a clear given as none: the negation of the fire criteria.
 	FireCriteria, ClearCriteria *string
 }
 

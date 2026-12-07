@@ -93,6 +93,7 @@ Evaluates a rule as the systems read now, writing nothing: a saved rule (name), 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `clear_criteria` | object | no |  |
+| `clear_negates` | boolean | no | Preview it clearing on the negation of its fire criteria, as an update's clear_negates saves it, in place of the clear criteria in force |
 | `fire_criteria` | object | no |  |
 | `name` | string | no | A saved rule to preview, by name: evaluated where its bindings reach unless a point is given, as those bindings make it on each system; absent for a new rule |
 | `standard` | string | no | Evaluate it on the systems built to this standard, by name or uuid |
