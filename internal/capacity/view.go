@@ -84,6 +84,31 @@ func CombineEvaluation(live []QueueReading) (QueueReading, bool) {
 	return out, found
 }
 
+// Calibrations computes the calibration factor of every queue the live
+// readings and the cost table both speak for, on this call and never stored.
+func Calibrations(live []QueueReading, costs SizingCosts) map[Queue]float64 {
+	byQueue := map[Queue]QueueReading{}
+	for _, r := range live {
+		byQueue[r.Queue] = r
+	}
+	if r, ok := CombineEvaluation(live); ok {
+		byQueue[QueueEvaluation] = r
+	}
+	return calibrationsOf(byQueue, costs)
+}
+
+func calibrationsOf(byQueue map[Queue]QueueReading, costs SizingCosts) map[Queue]float64 {
+	factors := map[Queue]float64{}
+	for q, r := range byQueue {
+		if svc, ok := ServiceSeconds(costs, q); ok {
+			if f, ok := Calibration(r, svc); ok {
+				factors[q] = f
+			}
+		}
+	}
+	return factors
+}
+
 // BuildView assembles the live view from the queues' latest readings (every
 // reporting instance, "evaluation:<kind>" included), the deployment's volumes
 // and costs. Calibration is computed here on every call and never stored.
@@ -100,14 +125,7 @@ func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deplo
 		byQueue[QueueEvaluation] = r
 	}
 
-	factors := map[Queue]float64{}
-	for q, r := range byQueue {
-		if svc, ok := ServiceSeconds(costs, q); ok {
-			if f, ok := Calibration(r, svc); ok {
-				factors[q] = f
-			}
-		}
-	}
+	factors := calibrationsOf(byQueue, costs)
 	f := Model(volumes, costs, dep, factors)
 
 	v := View{

@@ -3,6 +3,7 @@ package settings
 import (
 	"errors"
 	"fmt"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/egress"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -111,6 +112,25 @@ var valueChecks = map[string]func(any) error{
 		}
 		_, err := egress.ParsePolicy(entries)
 		return err
+	},
+	// A plan limit's utilization ceilings (#3281) name measured queues and are
+	// above zero: a ceiling of 0 would refuse every write that loads the queue.
+	"capacity.plan_limit": func(v any) error {
+		pl, _ := v.(map[string]any)
+		ceilings, _ := pl["max_utilization"].(map[string]any)
+		for name, c := range ceilings {
+			known := false
+			for _, q := range capacity.Measured() {
+				known = known || string(q) == name
+			}
+			if !known {
+				return fmt.Errorf("max_utilization names %q, which is not a measured queue", name)
+			}
+			if n, ok := c.(float64); !ok || n <= 0 {
+				return &safeError{fmt.Sprintf("max_utilization for %s must be above 0", name)}
+			}
+		}
+		return nil
 	},
 	// A per-tool agent override (#2088) is one of the three policies.
 	"agent.tools": func(v any) error {

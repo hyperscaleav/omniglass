@@ -882,6 +882,10 @@ func (UnimplementedGateway) RetentionWindows(context.Context) (settings.Retentio
 func (UnimplementedGateway) RecordWebhookCounts(context.Context, []WebhookCount) error {
 	return nil
 }
+func (UnimplementedGateway) CapacitySettings(context.Context) (settings.CapacitySettings, error) {
+	return settings.CapacitySettings{}, nil
+}
+
 func (UnimplementedGateway) CollectionSettings(context.Context) (settings.CollectionSettings, error) {
 	return settings.CollectionSettings{}, nil
 }
@@ -1130,6 +1134,10 @@ func (UnimplementedGateway) FleetProjection(context.Context, scope.Set, scope.Se
 
 func (UnimplementedGateway) SearchFleet(context.Context, string, int, scope.Set, scope.Set, scope.Set) (*FleetSearchResult, error) {
 	return &FleetSearchResult{}, nil
+}
+
+func (UnimplementedGateway) CountProductComponents(context.Context, string) (int, error) {
+	return 0, nil
 }
 
 func (UnimplementedGateway) CapacityInputs(context.Context) (*CapacityInputs, error) {

@@ -37,8 +37,9 @@ type systemBody struct {
 	Actions        []string          `json:"actions,omitempty" doc:"The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces."`
 	EffectiveTags  map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) that cascade onto this system (platform, its location, its system tree); for the Tags column."`
 	// Set only on a create given slots (#3289): system_slots_create.go.
-	Components []createdComponentBody `json:"components,omitempty" doc:"On a create given slots: the components it made, one per component of each slot given a product, each assigned to its slot. Absent on every other answer"`
-	EmptySlots []string               `json:"empty_slots,omitempty" doc:"On a create given slots: the standard's slots it left empty and understaffed, those given no product and every slot of a choice's alternate not chosen. Absent on every other answer"`
+	Components       []createdComponentBody `json:"components,omitempty" doc:"On a create given slots: the components it made, one per component of each slot given a product, each assigned to its slot. Absent on every other answer"`
+	CapacityWarnings []capacityWarningBody  `json:"capacity_warnings,omitempty" doc:"On a create, or an update that binds a standard: the queues this write takes to 80 percent of their forecast utilization or past it, each with its utilization before and after. The write has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"`
+	EmptySlots       []string               `json:"empty_slots,omitempty" doc:"On a create given slots: the standard's slots it left empty and understaffed, those given no product and every slot of a choice's alternate not chosen. Absent on every other answer"`
 }
 
 func toSystemBody(s *storage.System) systemBody {
@@ -230,7 +231,7 @@ type checkNameOutput struct {
 // registerSystemRoutes wires the system CRUD surface, mirroring locations: each
 // route declares its capability, each handler resolves the caller's per-action
 // scope and hands it to the gateway.
-func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
+func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, adm *admission) {
 	registerLabelRecomputeRoutes(api, a, gw, "system", "/systems")
 	registerSystemLabelDraft(api, a, gw)
 	huma.Register(api, a.gated(huma.Operation{
@@ -306,17 +307,25 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return a.systemOut(ctx, gw, s)
 	})
 
-	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gated(withPlanLimitRefusal(api, huma.Operation{
 		OperationID:   "create-system",
 		Extensions:    mcpExposed(),
 		Method:        http.MethodPost,
 		Path:          "/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create a system",
-		Description:   "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.",
-	}, "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemInput) (*createSystemOutput, error) {
+		Description:   "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: when the create takes a queue to 80 percent of its forecast utilization or past it, the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it.",
+	}), "system", "create"), "secret", "bind"), func(ctx context.Context, in *createSystemInput) (*createSystemOutput, error) {
+		warnings, err := adm.check(ctx, systemCreateDelta(in.Body.SystemTypeID))
+		if err != nil {
+			return nil, err
+		}
 		if len(in.Body.Slots) > 0 {
-			return createSystemWithSlots(ctx, a, gw, in.Body)
+			out, err := createSystemWithSlots(ctx, a, gw, in.Body)
+			if out != nil {
+				out.Body.CapacityWarnings = warnings
+			}
+			return out, err
 		}
 		s, err := gw.CreateSystem(ctx, actorID(ctx), systemSpecOf(in.Body), a.scopeFor(ctx, "system", "read"), a.scopeFor(ctx, "system", "create"), a.scopeFor(ctx, "location", "read"))
 		if err != nil {
@@ -326,17 +335,28 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, err
 		}
+		so.Body.CapacityWarnings = warnings
 		return &createSystemOutput{Body: so.Body}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(withPlanLimitRefusal(api, huma.Operation{
 		OperationID: "update-system",
 		Extensions:  mcpExposed(),
 		Method:      http.MethodPatch,
 		Path:        "/systems/{name}",
 		Summary:     "Update a system",
-		Description: "Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
-	}, "system", "update"), func(ctx context.Context, in *updateSystemInput) (*systemOutput, error) {
+		Description: "Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to 80 percent of its forecast utilization or past it the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split.",
+	}), "system", "update"), func(ctx context.Context, in *updateSystemInput) (*systemOutput, error) {
+		var warnings []capacityWarningBody
+		// A system the caller cannot read is left to the write to refuse (404),
+		// so a limit never answers before the scope does.
+		if in.Body.StandardID != nil && *in.Body.StandardID != "" {
+			if cur, err := gw.GetSystem(ctx, in.Name, a.scopeFor(ctx, "system", "read")); err == nil {
+				if warnings, err = adm.check(ctx, adm.standardBindDelta(ctx, cur, *in.Body.StandardID)); err != nil {
+					return nil, err
+				}
+			}
+		}
 		s, err := gw.UpdateSystem(ctx, actorID(ctx), in.Name, storage.SystemPatch{
 			Label: in.Body.Label,
 			// Deliberately NOT emptyPtrToNil: that collapses an explicit "" into
@@ -348,7 +368,12 @@ func registerSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapSystemErr(err)
 		}
-		return a.systemOut(ctx, gw, s)
+		out, err := a.systemOut(ctx, gw, s)
+		if err != nil {
+			return nil, err
+		}
+		out.Body.CapacityWarnings = warnings
+		return out, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{

@@ -10,7 +10,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/hyperscaleav/omniglass/docs/src/generated"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/notifier"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -28,6 +27,14 @@ func WithCapacityDeployment(d capacity.Deployment) Option {
 	return func(o *options) { o.capacityDeployment = &d }
 }
 
+// WithCapacityCosts replaces the unit-cost table the capacity routes and the
+// admission check read, which is the table embedded in the binary otherwise.
+// For a test that needs a calibrated table, and a build that ships a measured
+// one of its own.
+func WithCapacityCosts(c capacity.SizingCosts) Option {
+	return func(o *options) { o.capacityCosts = &c }
+}
+
 // capacityDeployment is the deployment the model sizes: the server's own
 // when it passed one, the stock install otherwise.
 func capacityDeployment(set *capacity.Deployment) capacity.Deployment {
@@ -38,15 +45,6 @@ func capacityDeployment(set *capacity.Deployment) capacity.Deployment {
 	d.EvaluatorConcurrency = storage.PipelineWorkers
 	d.OutboxWorkers = notifier.Workers
 	return d
-}
-
-// capacityCosts is the unit-cost table embedded in the binary, parsed once.
-func capacityCosts() (capacity.SizingCosts, error) {
-	f, err := capacity.ParseUnitCosts(generated.UnitCostsJSON)
-	if err != nil {
-		return capacity.SizingCosts{}, err
-	}
-	return capacity.SizingFromFile(f), nil
 }
 
 type capacityQueueBody struct {
@@ -250,9 +248,8 @@ func applyDeployment(d capacity.Deployment, o *capacityDeploymentInput) capacity
 }
 
 // registerCapacityRoutes wires the capacity view and the what-if.
-func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, set *capacity.Deployment, log *slog.Logger) {
-	costs, costErr := capacityCosts()
-	dep := capacityDeployment(set)
+func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, adm *admission, log *slog.Logger) {
+	costs, costErr, dep := adm.costs, adm.costErr, adm.dep
 	fleetWide := func(ctx context.Context) error {
 		if !a.scopeFor(ctx, "platform", "read").All {
 			return huma.Error403Forbidden("forbidden")
@@ -280,7 +277,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		}
 		readings, polls := liveReadings(in)
 		vol := capacity.Volume{SystemsByType: in.SystemsByType, Standards: in.Standards, Drivers: in.Drivers, Polls: polls}
-		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(readings, vol, costs, dep), time.Now().UTC())}, nil
+		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(readings, vol, costs, deploymentFor(dep, in)), time.Now().UTC())}, nil
 	})
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "size-platform-capacity",

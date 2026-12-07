@@ -312,7 +312,10 @@ the outposts with loss or not healthy; `--window` adds the database's growth bet
 `omniglass platform capacity get` prints each measured queue's actual and forecast utilization, the
 bottleneck and the ceiling, and lists what is not measured or not yet calibrated; `omniglass platform
 capacity size` runs the same model on volumes you give it (`--systems-by-type '{"meeting":1000}'
---standards 3`) and reads nothing from the server's data.
+--standards 3`) and reads nothing from the server's data. A `system create` or `system batchCreate`, a `system update` that
+binds a standard, an `endpoint create` that attaches a driver and a `product update` that sets one print `capacity_warnings` in their result
+when they take a queue to 80 percent of its forecast, and exit with the `409` problem under a configured
+[plan limit](/admin-guide/values/settings/#the-plan-limit).
 
 ## Generated versus hand-written
 

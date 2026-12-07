@@ -1120,6 +1120,9 @@ type Gateway interface {
 	RecordWebhookCounts(ctx context.Context, counts []WebhookCount) error
 	// CollectionSettings is the effective collection namespace (#1369).
 	CollectionSettings(ctx context.Context) (settings.CollectionSettings, error)
+	// CapacitySettings is the effective capacity namespace (#3281): the plan
+	// limit; empty by default.
+	CapacitySettings(ctx context.Context) (settings.CapacitySettings, error)
 	// DatabaseSettings is the effective database namespace (#1627).
 	DatabaseSettings(ctx context.Context) (settings.DatabaseSettings, error)
 	// AgentSettings is the effective agent namespace (#2063): the install's
@@ -1366,6 +1369,9 @@ type Gateway interface {
 	// queue and driver-task figures for the capacity view (#3281). The caller
 	// gates it on a fleet-wide read.
 	CapacityInputs(ctx context.Context) (*CapacityInputs, error)
+	// CountProductComponents is how many components are of a product, by name
+	// or uuid (#3281, the admission of a driver set on a product).
+	CountProductComponents(ctx context.Context, product string) (int, error)
 	// ReadViews reads view bindings (#1830, ADR-1830) inside one snapshot
 	// taken under the tail's mark: each binding's selector resolved in its
 	// Read scope (a literal ref outside it is ErrViewEntityNotFound), its
