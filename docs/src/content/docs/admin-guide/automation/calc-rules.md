@@ -42,7 +42,12 @@ then those it wrote nothing for, then those holding a value. For each, the value
 at which version; what it found no value of; on a system, the members that held none (named when you can
 read them, counted when you cannot); whether the owner is pending; and, for a system that has no
 slot-bound members, since when (its last value stands, unsupported, until a member returns). The blade
-lists the first twelve; **and N more** shows the rest.
+lists the first twelve; **and N more** shows the rest. Its footer is every rule kind's: **Edit**,
+**Delete** on the left, **Disable** / **Enable** under **More actions**.
+
+A component rule and a system rule may share a name, one in each catalog: each row, blade, edit and
+link reaches its own tier, a system rule's address carrying `system:` (`/calc-rules?open=system:local/room-mean`),
+as a system event rule's does on the Event rules page.
 
 ## Write a rule
 

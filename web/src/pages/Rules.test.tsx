@@ -1081,7 +1081,8 @@ describe("the rule form, found and explained (#2432)", () => {
 
   // "Alarm on this" (#3257): a rule started from a component is bound where
   // the operator started, the component or every component of its product,
-  // in the same save.
+  // in the same write (#3333): the create names the point, so a bind the
+  // server refuses leaves no rule behind.
   describe("binds a rule started from a component where it started", () => {
     // Built from the builtin kestrel; a local product shares its name, and the
     // form finds the product by the component's product uuid, never the name.
@@ -1122,9 +1123,10 @@ describe("the rule form, found and explained (#2432)", () => {
       await waitFor(() => expect(screen.getByRole("radio", { name: "Every Kestrel VRoom" })).toBeInTheDocument());
       expect(screen.getByRole("radio", { name: "This component" })).toBeChecked();
       await fillAndSave();
-      await waitFor(() => expect(writes).toHaveLength(2));
-      expect(writes[0].url).toBe("/api/v1/event-rules");
-      expect(writes[1]).toMatchObject({ method: "POST", url: "/api/v1/event-rules/local/panel-hot/bindings", body: { component: uuidFor("d1a") } });
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]).toMatchObject({ method: "POST", url: "/api/v1/event-rules", body: { name: "panel-hot", component: uuidFor("d1a") } });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(writes).toHaveLength(1);
     });
 
     it("on every component of its product, when chosen", async () => {
@@ -1132,8 +1134,9 @@ describe("the rule form, found and explained (#2432)", () => {
       start(writes);
       fireEvent.click(await waitFor(() => screen.getByRole("radio", { name: "Every Kestrel VRoom" })));
       await fillAndSave();
-      await waitFor(() => expect(writes).toHaveLength(2));
-      expect(writes[1]).toMatchObject({ url: "/api/v1/event-rules/local/panel-hot/bindings", body: { product: uuidFor("kestrel") } });
+      await waitFor(() => expect(writes).toHaveLength(1));
+      expect(writes[0]).toMatchObject({ url: "/api/v1/event-rules", body: { name: "panel-hot", product: uuidFor("kestrel") } });
+      expect(writes[0].body).not.toHaveProperty("component");
     });
 
     it("offers only the points the server says the caller may bind at", async () => {
@@ -1151,6 +1154,8 @@ describe("the rule form, found and explained (#2432)", () => {
       await waitFor(() => expect(writes).toHaveLength(1));
       await new Promise((r) => setTimeout(r, 50));
       expect(writes).toHaveLength(1);
+      expect(writes[0].body).not.toHaveProperty("component");
+      expect(writes[0].body).not.toHaveProperty("product");
     });
   });
 

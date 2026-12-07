@@ -25,8 +25,9 @@ slots together. Each row names its tier under what it reads (*component · metri
 **All**, **Component** and **System** above the list show
 one tier or both, the same filter as typing `tier:system` (each moves the other); a
 component rule's row shows the key it reads and a system rule's the slots it reads. Both open the same
-blade, whose fields switch with the tier while its bindings, preview and edit, disable and delete are
-shared, and **New rule** asks for the tier first.
+blade, whose fields switch with the tier while its bindings, live lists, preview, version, rename and
+footer (edit, delete, and disable under **More actions**) are shared, and **New rule** asks for the tier
+first.
 
 Beside it, **Catalog, under Actions: Severity** (with `severity_level:read`) lists the levels a rule
 raises at, and is where you add your own (with `severity_level:create` on an all-scope grant).
@@ -281,10 +282,10 @@ the expression itself, an unfinished line pointed at, the fix, a preview of the 
 Each value on a component's **Telemetry** tab offers **Alarm on this** in its row's menu (with `rule:create`).
 It opens **New rule** with **Reads** and **Preview at** already filled in, so only the
 condition is left to write, and with **Applies to** set to **This component**: saving creates the rule
-and [binds](#bind-a-rule) it there in the same step. **Every** with the component's product binds it to
+and [binds](#bind-a-rule) it there in the same write. **Every** with the component's product binds it to
 the product instead, and **Bind later** saves it bound nowhere; each choice is offered only where the
 server says you may bind (a product binding takes `product:update` and an all-scope `component:update`). A
-bind that fails leaves the rule saved, says why, and the rule's blade offers the bind again. The same form opens from any address of the shape
+bind the server refuses leaves no rule behind, and the drawer says why. The same form opens from any address of the shape
 `/event-rules?new=1&reads=<key>&component=<id>`; the intent is read once and then removed from the
 address, so a reload does not reopen it. A key with [instances](/user-guide/fleet-setup/entities/#a-keys-instances)
 offers it on the key's row, and on each instance's. A probe's result does not offer it.

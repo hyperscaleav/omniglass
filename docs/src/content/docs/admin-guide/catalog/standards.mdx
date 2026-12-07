@@ -373,11 +373,18 @@ rules are read-only in the catalog.
 The catalog is listed on **Catalog > Event rules**, the one page for both tiers (as **Calc rules** lists
 both calc tiers): a system event rule's row shows the slots it reads, with **system** beneath them,
 where a component rule shows its key, with its severity (or **informational**: events only, no alarm), its live state
-and its origin; **System** above the list (or `tier:system`) shows only them. A rule's blade states its criteria and sustains, the rules
-it explains, its bindings (the same **Bindings** panel every rule kind's blade carries, where you bind
-it to a standard or a system and override it there), and the same **Preview** every rule kind has,
-at a standard or system you pick, else where it is bound. **New rule** asks which tier first (**On
-systems**) and writes a rule bound nowhere; bind it from its blade. A
+and its origin; **System** above the list (or `tier:system`) shows only them. A rule's blade states its criteria and sustains, its
+**version**, any warnings its criteria compile with, the events it writes, the rules it explains, its
+bindings (the same **Bindings** panel every rule kind's blade carries, where you bind it to a standard
+or a system and override it there), and the live lists a component rule's blade has: **Firing**,
+**Open alarms** and **Waiting out a sustain**, each row a system with the members it evaluated, slot
+by slot, each linked (a member you may not read is counted, not named). Then the same **Preview** every
+rule kind has, at a standard or system you pick, else where it is bound. Its footer is every rule
+kind's: **Edit**, **Delete** on the left, **Disable** / **Enable** under **More actions**. **New rule**
+asks which tier first (**On systems**) and writes a rule bound nowhere; bind it from its blade. The
+form, on create and edit alike, takes the **Fire event type** and **Clear event type** from the event
+type catalog (`rule-fired` and `rule-cleared` until you pick others), and the rules it **Explains**;
+a changed **Name** on edit renames the rule, the other changes saved first and the rename last. A
 system's alarm, in the queue, its drawer and the system's **Why** strip, links to its rule there.
 
 From the CLI:

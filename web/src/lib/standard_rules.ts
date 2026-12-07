@@ -53,6 +53,12 @@ export type StandardRuleSpec = {
   severity?: string;
   message?: string;
   enabled?: boolean;
+  // The events it writes and the rules it explains (#3333): the rule form
+  // on the Event rules page sets them; a standard's panel leaves them as
+  // they are.
+  fire_event_type?: string;
+  clear_event_type?: string;
+  explains?: string[];
 };
 
 // wireOf turns a spec into the rule's body, the shape every rule kind takes
@@ -96,8 +102,10 @@ export function changedFields(spec: StandardRuleSpec, from: CatalogRule): Standa
     label: from.label ?? "", description: from.description ?? "", fire_criteria: from.fire_criteria.expr, clear_criteria: from.clear_criteria?.expr ?? "",
     fire_sustain: from.fire_sustain, clear_sustain: from.clear_sustain, severity: from.severity ?? "",
     message: from.message ?? "", enabled: from.enabled,
+    fire_event_type: from.fire_event_type, clear_event_type: from.clear_event_type ?? "", explains: from.explains ?? [],
   };
-  for (const [k, v] of Object.entries(spec)) if (v !== undefined && v !== was[k]) out[k] = v;
+  const same = (a: unknown, b: unknown) => (Array.isArray(a) ? JSON.stringify(a) === JSON.stringify(b) : a === b);
+  for (const [k, v] of Object.entries(spec)) if (v !== undefined && !same(v, was[k])) out[k] = v;
   return out as StandardRuleSpec;
 }
 

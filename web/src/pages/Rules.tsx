@@ -27,10 +27,9 @@ import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import { useMe, canFleet, fleetView } from "../lib/auth";
 import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { bindBody, bindRule, effectiveKey, listEffective } from "../lib/rule_bindings";
+import { bindBody, effectiveKey, listEffective } from "../lib/rule_bindings";
 import { invalidateRuleReads } from "../components/RuleBindings";
 import SegmentedControl from "../components/ui/SegmentedControl";
-import { toast } from "../components/ui/Toast";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
@@ -154,7 +153,7 @@ export const RULE_HINTS = {
   judged:
     "When the rule last judged a sample of its key arriving from a component it watches, to within 5s. A rule whose key has stopped arriving goes quiet here while its alarms stay as they were; a disabled rule judges nothing.",
   applies:
-    "Where the rule applies once saved: on this component alone, or on every component of its product. Saving binds it there; a rule bound nowhere evaluates nothing. Bind it elsewhere from its blade.",
+    "Where the rule applies once saved: on this component alone, or on every component of its product. Saving binds it there in the same write; a rule bound nowhere evaluates nothing. Bind it elsewhere from its blade.",
   official: "Official rules ship with Omniglass and update with it, so they are read-only. Author your own beside them.",
   enabled: "A disabled rule evaluates nothing, and disabling it clears the alarms it holds open (each stays in its component's history). Enabling it again judges the newest samples at once.",
   message: "The alarm's message. Blank uses the rule's label, or its name.",
@@ -1077,17 +1076,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
     setFormErr(null);
     try {
       if (p.mode === "create") {
-        const saved = await createEventRule(createBody(d, dataType()));
+        // The create names where it applies, so the rule and its binding are
+        // one write (#3333): a point the server refuses leaves no rule.
         const where = applied();
         const target = where === "component" ? startedOn()?.id : where === "product" ? startedProduct()?.id : undefined;
-        if (where !== "none" && target) {
-          try {
-            await bindRule("component-event", saved, bindBody(where, target));
-            await invalidateRuleReads(qc);
-          } catch (e) {
-            toast.error("Saved the rule, but it is bound nowhere yet", { body: () => `${describeError(e)} Bind it from its blade.` });
-          }
-        }
+        const saved = await createEventRule({ ...createBody(d, dataType()), ...(where !== "none" && target ? bindBody(where, target) : {}) });
+        if (where !== "none" && target) await invalidateRuleReads(qc);
         await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
         p.onSaved(saved);
         return;

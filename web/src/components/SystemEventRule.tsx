@@ -1,7 +1,7 @@
 import RuleSeverity from "./RuleSeverity";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
-import { For, Show, createSignal, useContext, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal, useContext, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import BladeTitle from "./BladeTitle";
@@ -10,14 +10,19 @@ import KVStacked from "./KVStacked";
 import Eyebrow from "./Eyebrow";
 import InfoTip from "./InfoTip";
 import CatalogKey from "./CatalogKey";
+import CatalogRef from "./CatalogRef";
+import ExpressionNotes from "./ExpressionNotes";
+import SeverityBadge from "./SeverityBadge";
+import Tooltip from "./ui/Tooltip";
 import RuleBindings, { invalidateRuleReads } from "./RuleBindings";
-import { Pencil, Plus, Save, Trash } from "./icons";
+import { Ban, Pencil, Plus, RotateCcw, Save } from "./icons";
 import { ErrorLine, draftOf, specOf, type RuleDraft } from "./SystemEventRuleDraft";
 import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
+import { bindSelectValue } from "../lib/selectvalue";
 import { useMe, canFleet, fleetView } from "../lib/auth";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
-import { describeError } from "../lib/format";
+import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { catalogAddress, findCatalogRow } from "../lib/catalog_key";
 import { RulesUiContext } from "../lib/rules_ui";
@@ -28,18 +33,25 @@ import { entityNameError } from "../lib/names";
 import { changedFields } from "../lib/standard_rules";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
+import { alarmsForRuleHref } from "../lib/alarmqueue";
+import { EVENT_TYPES_KEY, listEventTypes } from "../lib/event_types";
+import { hiddenWords } from "../lib/calc_rules";
 import {
   SYSTEM_EVENT_RULES_KEY,
   createSystemEventRule,
   deleteSystemEventRule,
+  getSystemRuleState,
   listSystemEventRules,
+  renameSystemEventRule,
   systemAddressOf,
   previewSystemEventRule,
   systemEventRuleHref,
   systemEventRuleRowId,
+  systemRuleStateKey,
   updateSystemEventRule,
   type SystemEventRule,
   type SystemPreviewPoint,
+  type SystemRuleFiring,
 } from "../lib/system_event_rules";
 
 // A system event rule's own parts on the Event rules page (#3329), which lists
@@ -62,7 +74,17 @@ export const SYSTEM_RULE_HINTS = {
   preview: "Evaluates the rule as the systems read now, writing nothing: at the standard or system you pick, else on the systems its bindings reach. For each way its slots are filled it shows what each member reports and whether the rule would fire, clear or hold.",
   unbound: "A new rule is bound nowhere, so it evaluates nothing until a binding on its blade puts it on a standard or a system. An edit applies wherever the rule is bound.",
   explains: "Rules whose alarms this rule's alarm explains on a slot and member both name: their alarms become its consequences, their notifications held while they are.",
+  events: "The events the rule writes on the system: one when it fires (after the fire sustain), one when it clears (after the clear sustain). rule-fired and rule-cleared are the generic pair; a type of your own says what happened.",
+  firings: "A rule is firing on a system, for the members filling the slots it reads, from the moment its fire criteria have held for the sustain until its clear criteria have. Every rule fires; one with a severity also holds the system's alarm open beside each firing.",
+  open: "The system alarms the rule holds open, one per system and fill: the members named are the ones it evaluated.",
+  pending: "A streak is a system waiting out a sustain: what its members report points at fire or clear, and once the streak has held for the sustain the rule fires or clears.",
+  version: "Each edit of the rule counts up its version, and the rule evaluates again in place: what it holds stays until the new criteria say otherwise.",
+  name: "A lowercase kebab name, e.g. no-picture-main-display: the address an operator types and a link carries. Renaming it breaks bookmarks and external references by design; inside the platform nothing moves, since the rule's firings, alarms and events hold its uuid.",
 } as const;
+
+// The criteria's field and position, in words: "fire criteria, line 1, column 5".
+const criteriaWhere = (e: { field?: string; line?: number; column?: number }) =>
+  `${e.field === "clear_criteria" ? "clear criteria" : "fire criteria"}${e.line ? `, line ${e.line}, column ${e.column}` : ""}`;
 
 export function originBadge(official: boolean): JSX.Element {
   return official ? <span class="badge badge-ghost badge-sm">official</span> : <span class="badge badge-outline badge-sm">custom</span>;
@@ -111,6 +133,19 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
   const lookup = useRuleLookup(p.address);
   const row = lookup.row;
   const [err, setErr] = createSignal<string | null>(null);
+  // The rule's live state, as a component rule's blade reads it: by the
+  // rule's current name, since the blade may be opened by uuid. It follows
+  // the list the page already refreshes: the row's counts are in its key, so
+  // a firing, an alarm or a streak that starts or ends reads again, on no
+  // timer of its own.
+  const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: row()?.name ?? systemAddressOf(p.address) });
+  const counts = () => [row()?.firing ?? 0, row()?.open_alarms ?? 0, row()?.pending_streaks ?? 0, row()?.version ?? 0] as const;
+  const state = useQuery(() => ({
+    queryKey: [...systemRuleStateKey(stateRef()), ...counts()],
+    queryFn: () => getSystemRuleState(stateRef()),
+    enabled: !!row(),
+    placeholderData: (prev: Awaited<ReturnType<typeof getSystemRuleState>> | undefined) => prev,
+  }));
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
 
@@ -136,6 +171,9 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
     }
   }
 
+  // Every rule kind's blade lays its actions out one way (#2463): Edit, then
+  // Delete in the rail's destructive slot, the Disable / Enable toggle under
+  // More actions, each on its own permission.
   edit.bind({
     primary: () => {
       const r = row();
@@ -143,13 +181,17 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
     },
     destructive: () => {
       const r = row();
-      if (!r || r.official || !canUpdate()) return undefined;
-      return r.enabled ? { label: "Disable", tone: "warn", onClick: () => void toggleEnabled(r) } : { label: "Enable", tone: "ok", onClick: () => void toggleEnabled(r) };
+      if (!r || r.official || !canDelete()) return undefined;
+      return { label: "Delete", tone: "danger", onClick: () => void remove(r) };
     },
     secondary: () => {
       const r = row();
-      if (!r || r.official || !canDelete()) return [];
-      return [{ label: "Delete", icon: <Trash size={15} />, tone: "danger", onClick: () => void remove(r) }];
+      if (!r || r.official || !canUpdate()) return [];
+      return [
+        r.enabled
+          ? { label: "Disable", icon: <Ban size={15} />, onClick: () => void toggleEnabled(r) }
+          : { label: "Enable", icon: <RotateCcw size={15} />, onClick: () => void toggleEnabled(r) },
+      ];
     },
     locked: () => {
       const r = row();
@@ -188,8 +230,8 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <KVStacked label="Severity" value={<span class="inline-flex items-center gap-1.5"><RuleSeverity severity={r().severity} /><InfoTip label="severity" text={SYSTEM_RULE_HINTS.severity} /></span>} />
             <KVStacked label="Fires after" value={<span class="font-data text-[12px]">{r().fire_sustain === "0s" ? "at once" : r().fire_sustain}</span>} />
             <KVStacked label="Clears after" value={<span class="font-data text-[12px]">{r().clear_sustain === "0s" ? "at once" : r().clear_sustain}</span>} />
-            <KVStacked label="Writes" value={<span class="font-data text-[12px]">{r().fire_event_type}{r().clear_event_type ? `, ${r().clear_event_type}` : ""}</span>} />
             <KVStacked label="Slots" value={<span class="font-data text-[12px]">{(r().slots ?? []).join(", ") || "none"}</span>} />
+            <KVStacked label="Version" value={<span class="inline-flex items-center gap-1.5"><span class="tabular-nums" data-testid="system-rule-version">{r().version}</span><InfoTip label="version" text={SYSTEM_RULE_HINTS.version} /></span>} />
           </div>
           <Show when={r().description}>
             <KVStacked label="Description" value={<span class="text-base-content/80">{r().description}</span>} />
@@ -197,6 +239,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
 
           <section class="flex flex-col gap-2">
             <Eyebrow label="Criteria" hint={SYSTEM_RULE_HINTS.criteria} />
+            <ExpressionNotes testid="system-rule-criteria-warnings" notes={r().criteria_warnings} where={criteriaWhere} />
             <div class="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-sm">
               <span class="text-[12px] text-faint">Fires when</span>
               <code data-testid="system-rule-fire" class="break-all font-data text-[12px] text-base-content/80">{r().fire_criteria.expr}</code>
@@ -216,7 +259,68 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             </section>
           </Show>
 
+          <section class="flex flex-col gap-2" aria-label="Events it writes">
+            <Eyebrow label="Writes" hint={SYSTEM_RULE_HINTS.events} />
+            <div class="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-sm">
+              <span class="text-[12px] text-faint">Starts</span>
+              <span data-testid="system-rule-fire-type"><CatalogRef kind="event_type" name={r().fire_event_type} /></span>
+              <span class="text-[12px] text-faint">Ends</span>
+              <span data-testid="system-rule-clear-type">
+                {r().clear_event_type ? <CatalogRef kind="event_type" name={r().clear_event_type} /> : <span class="text-faint">no clear event</span>}
+              </span>
+            </div>
+          </section>
+
           <RuleBindings kind="system-event" rule={{ namespace: r().namespace, name: r().name }} label={entityLabel(r())} />
+
+          <section class="flex flex-col gap-2" aria-label="Firing">
+            <Eyebrow label={`Firing${state.data ? ` (${state.data.firings.length})` : ""}`} hint={SYSTEM_RULE_HINTS.firings} />
+            <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
+              <SystemStateList
+                items={state.data!.firings}
+                empty="Not firing anywhere."
+                trailing={(k) => <Tooltip as="span" tabIndex={0} class="w-20 text-right text-[11px] text-faint" content={fmtTime(k.since)}>since {rel(k.since)}</Tooltip>}
+              />
+            </Show>
+          </section>
+
+          <section class="flex flex-col gap-2" aria-label="Open alarms">
+            <Eyebrow
+              label={`Open alarms${state.data ? ` (${state.data.open.length})` : ""}`}
+              hint={SYSTEM_RULE_HINTS.open}
+              right={<A href={alarmsForRuleHref(r().name)} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</A>}
+            />
+            <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
+              <SystemStateList
+                items={state.data!.open}
+                empty="No open alarms."
+                trailing={(a) => (
+                  <>
+                    <SeverityBadge name={a.severity} size="xs" />
+                    <Tooltip as="span" tabIndex={0} class="w-16 text-right text-[11px] text-faint" content={fmtTime(a.raised_at)}>{rel(a.raised_at)}</Tooltip>
+                  </>
+                )}
+              />
+            </Show>
+          </section>
+
+          <section class="flex flex-col gap-2" aria-label="Pending streaks">
+            <Eyebrow label={`Waiting out a sustain${state.data ? ` (${state.data.pending.length})` : ""}`} hint={SYSTEM_RULE_HINTS.pending} />
+            <Show when={state.data}>
+              <SystemStateList
+                items={state.data!.pending}
+                empty="No streak pending."
+                trailing={(x) => (
+                  <>
+                    <span class={`badge badge-sm ${x.pending === "fire" ? "badge-soft badge-warning" : "badge-soft badge-success"}`}>
+                      {x.pending === "fire" ? "to fire" : "to clear"}
+                    </span>
+                    <Tooltip as="span" tabIndex={0} class="w-24 text-right text-[11px] text-faint" content={`since ${fmtTime(x.since)}`}>held {rel(x.since).replace(/ ago$/, "")}</Tooltip>
+                  </>
+                )}
+              />
+            </Show>
+          </section>
 
           <RulePreview
             tier="system"
@@ -231,18 +335,82 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
   );
 }
 
+// The cap on a live list in the blade, as on a component rule's: the first
+// few rows, then a count of the rest.
+const STATE_ROWS = 8;
+
+// SystemStateList renders one of a rule's live lists, the system rule's form
+// of the component blade's: each row names its system, linked, and under it
+// the members filling the slots the rule reads, each linked, a member the
+// caller may not read counted rather than named.
+function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id" | "members" | "members_hidden">>(p: {
+  items: T[];
+  empty: string;
+  trailing: (item: T) => JSX.Element;
+}): JSX.Element {
+  const shown = () => p.items.slice(0, STATE_ROWS);
+  return (
+    <Show when={p.items.length > 0} fallback={<span class="text-[12px] text-faint">{p.empty}</span>}>
+      <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
+        <For each={shown()}>
+          {(it) => (
+            <li class="flex flex-col gap-1.5 px-3 py-2 text-sm">
+              <span class="flex items-center gap-2">
+                <span class="flex min-w-0 flex-col">
+                  <A href={`/systems/${it.system_id}`} class="truncate font-medium hover:underline">{it.system}</A>
+                  <span class="truncate text-[11px] text-faint">
+                    <For each={it.members.filter((m) => m.component_id)}>
+                      {(m, i) => (
+                        <>
+                          {i() > 0 ? ", " : ""}
+                          <span class="font-data">{m.slot}</span>{" "}
+                          <A href={`/components/${m.component_id}`} class="hover:underline">{m.component}</A>
+                        </>
+                      )}
+                    </For>
+                    <Show when={it.members_hidden > 0}>
+                      {it.members.some((m) => m.component_id) ? "; " : ""}
+                      {hiddenWords(it.members_hidden, "member")}
+                    </Show>
+                  </span>
+                </span>
+                <span class="ml-auto flex flex-none items-center gap-2">{p.trailing(it)}</span>
+              </span>
+            </li>
+          )}
+        </For>
+      </ul>
+      <Show when={p.items.length > STATE_ROWS}>
+        <span class="text-[12px] text-faint">and {p.items.length - STATE_ROWS} more</span>
+      </Show>
+    </Show>
+  );
+}
+
 const asSystemPoint = (at: PreviewPoint | null): SystemPreviewPoint | null => (at ? { kind: at.kind as SystemPreviewPoint["kind"], ref: at.ref } : null);
 
-// SystemEventRuleForm writes a rule: a create names it and writes it bound
-// nowhere (a binding on its blade says where it evaluates); an edit sends only
-// the fields changed, so every standard and system it is bound to reads them.
+// SystemEventRuleForm writes a rule, on the component rule form's model: a
+// create names it and writes it bound nowhere (a binding on its blade says
+// where it evaluates); an edit sends only the fields changed, so every
+// standard and system it is bound to reads them, and may rename it, the
+// PATCH first and the :rename last, so a refused rename (a taken name)
+// leaves the rest saved and says why.
 export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemEventRule; onSaved: (r: SystemEventRule) => void | Promise<void> }): JSX.Element {
+  const qc = useQueryClient();
   const refresh = useRefresh();
+  const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
+  const others = useQuery(() => ({ queryKey: SYSTEM_EVENT_RULES_KEY, queryFn: listSystemEventRules }));
   const [name, setName] = createSignal(p.rule?.name ?? "");
   const [draft, setDraft] = createSignal<RuleDraft>(draftOf(p.rule));
+  const [fireType, setFireType] = createSignal(p.rule?.fire_event_type ?? "rule-fired");
+  const [clearType, setClearType] = createSignal(p.rule ? (p.rule.clear_event_type ?? "") : "rule-cleared");
+  const [explains, setExplains] = createSignal<string[]>(p.rule?.explains ?? []);
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
-  const nameErr = () => (p.mode === "create" ? entityNameError(name().trim()) : undefined);
+  const nameErr = () => (name().trim() !== p.rule?.name ? entityNameError(name().trim()) : undefined);
+  // The rules this one may explain: every other system event rule.
+  const explainable = createMemo(() => (others.data ?? []).filter((r) => r.name !== p.rule?.name).sort((a, b) => entityLabel(a).localeCompare(entityLabel(b))));
+  const toggleExplains = (n: string, on: boolean) => setExplains(on ? [...explains().filter((x) => x !== n), n] : explains().filter((x) => x !== n));
 
   useFormActions().bind({
     submitLabel: p.mode === "create" ? "Create rule" : "Save rule",
@@ -252,19 +420,32 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   });
 
   async function submit() {
-    const spec = specOf(draft());
-    if (p.mode === "create" && (!name().trim() || nameErr())) return setErr(nameErr() ?? "A rule needs a name.");
-    if (typeof spec === "string") return setErr(spec);
+    const base = specOf(draft());
+    const to = name().trim();
+    if (!to || nameErr()) return setErr(nameErr() ?? "A rule needs a name.");
+    if (typeof base === "string") return setErr(base);
+    const spec = { ...base, fire_event_type: fireType(), clear_event_type: clearType(), explains: explains() };
     setBusy(true);
     setErr(null);
     try {
-      const saved = p.mode === "create"
-        ? await createSystemEventRule(name().trim(), spec)
-        : await updateSystemEventRule(p.rule!, changedFields(spec, p.rule!));
+      if (p.mode === "create") {
+        const saved = await createSystemEventRule(to, spec);
+        await refresh();
+        await p.onSaved(saved);
+        return;
+      }
+      const was = p.rule!;
+      const changed = changedFields(spec, was);
+      let saved = was;
+      // A rename alone sends no PATCH: there is nothing else to write.
+      if (to === was.name || Object.keys(changed).length > 0) saved = await updateSystemEventRule(was, changed);
+      if (to !== was.name) saved = await renameSystemEventRule(was, to);
       await refresh();
       await p.onSaved(saved);
     } catch (e) {
       setErr(describeError(e));
+      // A PATCH that landed before a refused rename is saved: show it.
+      if (p.mode === "edit") await qc.invalidateQueries({ queryKey: SYSTEM_EVENT_RULES_KEY });
     } finally {
       setBusy(false);
     }
@@ -273,11 +454,9 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
   const set = (k: keyof RuleDraft) => (e: { currentTarget: { value: string } }) => setDraft({ ...draft(), [k]: e.currentTarget.value });
   return (
     <form class="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <Show when={p.mode === "create"}>
-        <FieldRow bind="name" info={SYSTEM_RULE_HINTS.unbound} hint={(name() && nameErr()) || undefined}>
-          <input class="input input-bordered w-full font-data" placeholder="no-picture-main-display" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
-        </FieldRow>
-      </Show>
+      <FieldRow bind="name" info={p.mode === "create" ? SYSTEM_RULE_HINTS.unbound : SYSTEM_RULE_HINTS.name} hint={(name() && nameErr()) || undefined}>
+        <input class="input input-bordered w-full font-data" placeholder="no-picture-main-display" value={name()} onInput={(e) => setName(e.currentTarget.value)} />
+      </FieldRow>
       <FieldRow bind="label">
         <input class="input input-bordered w-full" placeholder="No picture on the display" value={draft().label} onInput={set("label")} />
       </FieldRow>
@@ -299,6 +478,49 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
           <SeverityOptions selected={draft().severity} />
         </select>
       </FieldRow>
+      <FieldRow label="Fire event type" info={SYSTEM_RULE_HINTS.events}>
+        <select
+          ref={bindSelectValue(fireType, () => eventTypes.data)}
+          class="select select-bordered w-full font-data"
+          onChange={(e) => setFireType(e.currentTarget.value)}
+        >
+          <For each={eventTypes.data ?? []}>{(t) => <option value={t.name}>{t.name}</option>}</For>
+        </select>
+      </FieldRow>
+      <FieldRow label="Clear event type" info={SYSTEM_RULE_HINTS.events}>
+        <select
+          ref={bindSelectValue(clearType, () => eventTypes.data)}
+          class="select select-bordered w-full font-data"
+          onChange={(e) => setClearType(e.currentTarget.value)}
+        >
+          <For each={eventTypes.data ?? []}>{(t) => <option value={t.name}>{t.name}</option>}</For>
+          <option value="">No clear event</option>
+        </select>
+      </FieldRow>
+      <Show when={explainable().length > 0}>
+        <fieldset class="flex flex-col gap-1.5">
+          <legend class="mb-1 inline-flex items-center gap-1.5 text-[12px] text-muted">
+            Explains <InfoTip label="explains" text={SYSTEM_RULE_HINTS.explains} />
+          </legend>
+          <div class="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-box border border-base-300 px-3 py-2">
+            <For each={explainable()}>
+              {(o) => (
+                <label class="flex cursor-pointer items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    class="checkbox checkbox-xs"
+                    aria-label={entityLabel(o)}
+                    checked={explains().includes(o.name)}
+                    onChange={(e) => toggleExplains(o.name, e.currentTarget.checked)}
+                  />
+                  <span>{entityLabel(o)}</span>
+                  <span class="font-data text-[11px] text-faint">{o.name}</span>
+                </label>
+              )}
+            </For>
+          </div>
+        </fieldset>
+      </Show>
       <FieldRow label="Message" hint="Empty uses the label.">
         <input class="input input-bordered w-full" value={draft().message} onInput={set("message")} />
       </FieldRow>

@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { PreviewSystemEventOwnerBody, PreviewSystemEventRuleOutputBody, SystemEventRuleBody } from "../api/api.gen";
+import type { PreviewSystemEventOwnerBody, PreviewSystemEventRuleOutputBody, SystemEventRuleBody, SystemEventRuleStateOutputBody, SystemRuleFiringBody, SystemRuleOpenAlarmBody, SystemRuleStreakBody } from "../api/api.gen";
 import { catalogAddress, type CatalogNameRef } from "./catalog_key";
 import { DRAWER_ADDRESS_PREFIX, drawerHref } from "./drawer_address";
 import { wireOf, type StandardRuleSpec } from "./standard_rules";
@@ -39,8 +39,9 @@ export async function listSystemEventRules(): Promise<SystemEventRule[]> {
   return data?.system_event_rules ?? [];
 }
 
-// createSystemEventRule writes a rule into the catalog with the generic event
-// pair, bound nowhere: a binding says where it evaluates.
+// createSystemEventRule writes a rule into the catalog, with the generic event
+// pair unless the spec names its own, bound nowhere: a binding says where it
+// evaluates.
 export async function createSystemEventRule(name: string, spec: StandardRuleSpec): Promise<SystemEventRule> {
   const body = { name, fire_event_type: "rule-fired", clear_event_type: "rule-cleared", ...wireOf(spec, false) };
   const { data, error } = await api.POST("/system-event-rules", { body: body as { name: string } });
@@ -55,6 +56,34 @@ export async function updateSystemEventRule(ref: CatalogNameRef, spec: StandardR
   });
   if (error) throw error;
   return data as SystemEventRule;
+}
+
+// renameSystemEventRule moves a rule's name: its own custom method, as every
+// rule kind's (#977); its firings, alarms and events hold its uuid.
+export async function renameSystemEventRule(ref: CatalogNameRef, to: string): Promise<SystemEventRule> {
+  const { data, error } = await api.POST("/system-event-rules/{namespace}/{name}:rename", {
+    params: { path: { namespace: ref.namespace, name: ref.name } },
+    body: { name: to },
+  });
+  if (error) throw error;
+  return data as SystemEventRule;
+}
+
+// A rule's live state on the systems it reaches, as a component rule's
+// (#3333): each entry a system and the fill it evaluated, a member the caller
+// may not read counted (members_hidden), not named.
+export type SystemRuleFiring = Omit<SystemRuleFiringBody, "members"> & { members: NonNullable<SystemRuleFiringBody["members"]> };
+export type SystemRuleOpenAlarm = Omit<SystemRuleOpenAlarmBody, "members"> & { members: NonNullable<SystemRuleOpenAlarmBody["members"]> };
+export type SystemRuleStreak = Omit<SystemRuleStreakBody, "members"> & { members: NonNullable<SystemRuleStreakBody["members"]> };
+export type SystemRuleState = { firings: SystemRuleFiring[]; open: SystemRuleOpenAlarm[]; pending: SystemRuleStreak[]; criteria_error?: SystemEventRuleStateOutputBody["criteria_error"] };
+
+export const systemRuleStateKey = (ref: CatalogNameRef) => [...SYSTEM_EVENT_RULES_KEY, ref.namespace, ref.name, "state"] as const;
+
+export async function getSystemRuleState(ref: CatalogNameRef): Promise<SystemRuleState> {
+  const { data, error } = await api.GET("/system-event-rules/{namespace}/{name}/state", { params: { path: { namespace: ref.namespace, name: ref.name } } });
+  if (error) throw error;
+  const m = <T extends { members?: unknown[] | null }>(xs: T[] | null | undefined) => (xs ?? []).map((x) => ({ ...x, members: x.members ?? [] }));
+  return { firings: m(data?.firings) as SystemRuleFiring[], open: m(data?.open) as SystemRuleOpenAlarm[], pending: m(data?.pending) as SystemRuleStreak[], criteria_error: data?.criteria_error };
 }
 
 export async function deleteSystemEventRule(ref: CatalogNameRef): Promise<void> {
