@@ -551,9 +551,20 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 		return nil, fmt.Errorf("storage: begin create event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// The names its criteria read, locked first (rule_variables.go).
-	if err := lockVariableNames(ctx, tx, criteriaSources(&r.FireCriteria, r.ClearCriteria)...); err != nil {
+	// The names its criteria read, locked first (rule_variables.go). A create
+	// that binds takes the bind route's order: the names its criteria and the
+	// binding's overrides read, then the point's rows, before any other row.
+	srcs := criteriaSources(&r.FireCriteria, r.ClearCriteria)
+	if spec.Bind != nil {
+		srcs = append(srcs, criteriaSources(spec.Bind.Overrides.Fire, spec.Bind.Overrides.Clear)...)
+	}
+	if err := lockVariableNames(ctx, tx, srcs...); err != nil {
 		return nil, err
+	}
+	if spec.Bind != nil {
+		if err := lockPoint(ctx, tx, spec.Bind.Product, spec.Bind.Component); err != nil {
+			return nil, err
+		}
 	}
 	if err := prepareEventRule(ctx, tx, &r, checkAll); err != nil {
 		return nil, err
@@ -588,8 +599,8 @@ func (p *PG) CreateEventRule(ctx context.Context, actorID string, spec EventRule
 		return nil, err
 	}
 	if spec.Bind != nil {
-		// The rule is this transaction's alone until it commits, so taking
-		// the point's rows after it breaks no lock order.
+		// The point's rows and the names are held from the top; taking them
+		// again here is a no-op, and the rule is this transaction's alone.
 		if _, err := p.createBindingTx(ctx, tx, actorID, created.ID, *spec.Bind, spec.BindRead, spec.BindAction, true); err != nil {
 			return nil, err
 		}

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -308,5 +310,63 @@ func TestARulesBindOptionsAreThePointsItFits(t *testing.T) {
 	}
 	if got := options("component"); !slices.Equal(got, []string{r.comps[1]}) {
 		t.Errorf("components offered %v, want only the one answering tcp (%s)", got, r.comps[1])
+	}
+}
+
+// A create that binds in the same write takes the point's rows before the key
+// graph's lock, the order a bind route takes them (#3333): a writer holding
+// the product's row while it waits on the graph lock is waited for at the
+// row, so the two never close a cycle (the create took the graph first).
+func TestACreateThatBindsTakesThePointBeforeTheGraph(t *testing.T) {
+	t.Parallel()
+	r := newBindRig(t)
+	conn, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(r.ctx)
+	deadlocks := func() int64 {
+		var n int64
+		if err := r.conn.QueryRow(r.ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := deadlocks()
+	holder, err := conn.Begin(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(r.ctx) }()
+	if _, err := holder.Exec(r.ctx, `select 1 from product where name = $1 for update`, r.product); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := lockWaiters(t, r.ctx, r.dsn)
+	spec := avgSpec("temp-mean")
+	spec.Bind = &storage.CalcRuleBindingSpec{CalcRulePoint: storage.CalcRulePoint{Product: r.product}}
+	spec.BindRead, spec.BindAction = r.all, r.all
+	created := make(chan error, 1)
+	go func() {
+		_, err := r.gw.CreateCalcRule(r.ctx, "", spec, r.all)
+		created <- err
+	}()
+	waitFor(1, "the create")
+	_, herr := holder.Exec(r.ctx, `select pg_advisory_xact_lock(hashtextextended('calc_rule/graph', 0))`)
+	if herr == nil {
+		herr = holder.Commit(r.ctx)
+	}
+	select {
+	case err := <-created:
+		if err != nil {
+			t.Fatalf("the create failed: %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the create never finished")
+	}
+	if herr != nil {
+		t.Fatalf("the holder failed: %v", herr)
+	}
+	if n := deadlocks() - before; n != 0 {
+		t.Fatalf("the database counted %d deadlocks", n)
 	}
 }

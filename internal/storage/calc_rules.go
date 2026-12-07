@@ -764,9 +764,22 @@ func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSp
 		return nil, fmt.Errorf("storage: begin create calc rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// The names its reduce reads, locked first (rule_variables.go).
-	if err := lockVariableNames(ctx, tx, r.Reduce.Expr); err != nil {
+	// The names its reduce reads, locked first (rule_variables.go). A create
+	// that binds takes the bind route's order: the names its reduce and the
+	// binding's override read, then the point's rows, and only then the key
+	// graph's lock prepareCalcRule takes; the graph before the point crosses a
+	// bind and deadlocks.
+	srcs := []string{r.Reduce.Expr}
+	if spec.Bind != nil && spec.Bind.Overrides.Reduce != nil {
+		srcs = append(srcs, spec.Bind.Overrides.Reduce.Expr)
+	}
+	if err := lockVariableNames(ctx, tx, srcs...); err != nil {
 		return nil, err
+	}
+	if spec.Bind != nil {
+		if _, err := lockCalcPoint(ctx, tx, t, spec.Bind.CalcRulePoint, spec.BindRead, spec.BindAction, func() error { return nil }); err != nil {
+			return nil, err
+		}
 	}
 	var out [2]any
 	if err := p.prepareCalcRule(ctx, tx, &r, calcCheckAll, &out); err != nil {
@@ -800,8 +813,8 @@ func (p *PG) CreateCalcRule(ctx context.Context, actorID string, spec CalcRuleSp
 		return nil, err
 	}
 	if spec.Bind != nil {
-		// The rule is this transaction's alone until it commits, so taking
-		// the point's rows after it breaks no lock order.
+		// The point's rows and the names are held from the top; taking them
+		// again here is a no-op, and the rule is this transaction's alone.
 		if _, err := p.createCalcBindingTx(ctx, tx, actorID, created.OwnerKind, created.ID, *spec.Bind, spec.BindRead, spec.BindAction, spec.ComponentRead, true); err != nil {
 			return nil, err
 		}

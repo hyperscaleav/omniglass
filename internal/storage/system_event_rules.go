@@ -403,13 +403,24 @@ func (p *PG) CreateSystemEventRule(ctx context.Context, actorID string, spec Sys
 		return nil, fmt.Errorf("storage: begin create system event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	bind := spec.BindStandard != "" || spec.BindSystem != ""
+	if bind && spec.FireCriteria != nil {
+		// A create that binds takes the bind route's order: the names its
+		// criteria read, then the point's rows, before the rule's own rows.
+		if err := lockVariableNames(ctx, tx, *spec.FireCriteria, overrideValue("", spec.ClearCriteria)); err != nil {
+			return nil, err
+		}
+		if _, err := lockEventSystemPoint(ctx, tx, spec.BindStandard, spec.BindSystem, spec.SystemRead, spec.SystemUpdate); err != nil {
+			return nil, err
+		}
+	}
 	out, err := p.createSystemEventRuleTx(ctx, tx, actorID, spec)
 	if err != nil {
 		return nil, err
 	}
-	if spec.BindStandard != "" || spec.BindSystem != "" {
-		// The rule is this transaction's alone until it commits, so taking
-		// the point's rows after it breaks no lock order.
+	if bind {
+		// The point's rows and the names are held from the top; taking them
+		// again here is a no-op, and the rule is this transaction's alone.
 		if _, err := p.createSystemBindingTx(ctx, tx, actorID, out.ID, SystemEventRuleBindingSpec{Standard: spec.BindStandard, System: spec.BindSystem, VariableRead: spec.VariableRead},
 			spec.SystemRead, spec.SystemUpdate, spec.ComponentRead); err != nil {
 			return nil, err
