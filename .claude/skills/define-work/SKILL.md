@@ -12,34 +12,17 @@ architect's comment on it. Until that comment exists: no sub-issues, no branch, 
 ## Choose the container
 
 - **Epic**: several slices that ship together as one rollup PR (native Issue Type `Epic`,
-  title `epic: <what people can do when it is done>`).
+  title `epic: <name>`).
 - **Feature**: one slice, possibly with sub-issues for its parts (Issue Type `Feature`,
-  title `feat: <what someone will be able to do>`).
+  title `feat: <name>`).
 
 Same shape either way; an epic is just the plural case. If the work is a single small
 slice with no sub-structure, skip this skill and file a normal feature issue per the
 [slice workflow](../ship-slice/references/slice-workflow.md).
 
-## Readable first (#3360)
-
-The architect approves from the top of the issue, so the top is written for a newcomer, the
-same rule as a PR body ([ship-slice](../ship-slice/SKILL.md#the-pr-title-and-body)):
-
-- **Title** in plain words, saying what someone will be able to do. No code names (tables,
-  packages, protocols, internal jobs), no wordplay. `feat: write a rule once, then turn it on for
-  any product, device or system`, not `feat: a rule is written once in a catalog and bound where
-  it applies`.
-- **Outcome** is two or three plain sentences at a 6th-grade reading level, no backticks: what
-  changes for people and why it matters. It is the first thing in the body.
-- **Fold the support.** Sections 2 to 9 stay short bullets. Long material (surface lists,
-  design notes, measurements, link lists) goes inside `<details><summary>...</summary>` under
-  its section, so the definition reads top to bottom in a minute.
-- **No video.** A definition describes work not yet built; the story video belongs to the PR
-  that builds it.
-
 ## The shape (every section, in this order)
 
-1. **Outcome.** Two or three plain sentences, user-observable, leading the body (see above).
+1. **Outcome.** One or two sentences, user-observable, leading the body.
 2. **Scope.** What ships, in prose or short bullets. Name the seam and the primitive it
    builds or consumes (primitive-first).
 3. **Thin cuts.** The deliberate simplifications, stated up front so approval covers them.

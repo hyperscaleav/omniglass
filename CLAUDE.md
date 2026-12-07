@@ -141,12 +141,6 @@ on close), and never set Priority or the iteration: those are the architect's al
 
 ## House style
 
-- **Plain words, everywhere (don't be a jerk to the reader).** Everything we write is read by a
-  person: docs, code comments, commit messages, PR and issue titles and bodies, feature
-  definitions, video titles and captions, error messages. Write at about a 6th-grade reading
-  level: short sentences, common words, one idea at a time. Explain what a thing does and why it
-  matters before how it works. No points for being clever: no wordplay, no jargon a newcomer would
-  have to look up, no showing off. Docs pages follow the fuller rules in `/write-docs`.
 - No em dashes in written artifacts; use commas, colons, periods, or parentheses.
 - Head-noun-last naming (`<qualifier>_<genus>`); match the [glossary](docs/src/content/docs/reference/glossary.md).
 - Docs labels (#3145): a section is a directory and a group a subdirectory, labelled by its name in

@@ -367,12 +367,13 @@ Playwright's own `retries` stays off, since it would also hide a real assertion 
 
 ## Every PR demos its feature
 
-The docs teach a feature; a **story video** shows it working, at the top of the PR itself, as a
-recording the reviewer watches rather than a transcript they read. Every PR carries one (console,
-CLI or both in a single recording), recorded locally and published into the body, and writes
-`story: none (<reason>)` only for a change with nothing a person can see (test-only, docs-only,
-internal). `/ship-slice` holds a PR that needs a story to it, as it holds a UI PR to its
-screenshots. Writing, recording and reviewing it, and the demos the docs embed, are
+The docs teach a feature; a **demo** shows it working, on the PR itself, as a recording the
+reviewer watches rather than a transcript they read. Every PR carries one: a **terminal demo** (a
+VHS tape typed into a real terminal) for CLI and API behavior, a **walkthrough** (a Playwright
+recording of the console) for an operator flow, both when it has both, and "n/a" only with a
+reason in one clause (a test-only or docs-only change). The PR body's Demo section links the
+comment the `run:demo` label posts, and `/ship-slice` holds a PR that needs a demo to it, as it
+holds a UI PR to its screenshots. Writing, recording and reviewing either kind is
 [demos](../../ship-slice/references/demos.md).
 
 ## Walkthroughs embed the same way

@@ -6,8 +6,8 @@ description: "The CI gates on every PR and the release cut from main by merging 
 `make test` is the local gate (the [test-driven](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/test-driven.md) doctrine says
 validate locally, do not lean on CI). CI is the backstop, and release-please cuts each
 release from `main`.
-Fourteen workflows carry it: `test`, `pr-title`, `image`, `docs-shots`, `gen-drift`,
-`docs-build`, `migrations`, `preview-comment`, `pr-body`, `regression-test`, `demo-prune`, `release-please`, `release`, and `goreleaser`.
+Fifteen workflows carry it: `test`, `pr-title`, `image`, `docs-shots`, `gen-drift`,
+`docs-build`, `migrations`, `preview-comment`, `demo`, `demo-tag`, `regression-test`, `demo-prune`, `release-please`, `release`, and `goreleaser`.
 The three agent workflows (`agent-build`, `agent-review`, `agent-fix`) run Claude Code agents
 on GitHub-hosted runners and have a page of their own, [Agents in CI](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/agents-in-ci.md).
 
@@ -54,11 +54,14 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
   each page's sidecar, so the pinned browser's captures are byte-stable and the
   tolerance is zero).
 
-More PR workflows: **`image.yml`** publishes the multi-arch container image on `main`
+Three more PR workflows: **`image.yml`** publishes the multi-arch container image on `main`
 pushes (see [Container image](https://docs.omniglass.hyperscaleav.com/deployment/container-image/) and [Fast iteration](#fast-iteration-on-a-pr) below), **`preview-comment.yml`** reacts to the
-`run:preview` label (see [PR previews](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/)). **`pr-body.yml`** lints the PR body on every PR: a short plain summary, the story clip or
-`story: none (<reason>)`, Needs you and Risk lines, the rest folded (#3360); nothing records a
-demo in CI, a story is recorded locally ([demos](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md#a-prs-story)). **`regression-test.yml`** fails a PR that closes a bug or flaky-test
+`run:preview` label (see [PR previews](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/)), and **`demo.yml`**
+reacts to the `run:demo` label, recording the [demos](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md) the PR body tags
+(each on a runner of its own) to the PR's evidence ref, keeping one comment listing every demo and
+writing each demo's clip into the PR body (see [Labels](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md)); nightly, the same
+workflow re-records every demo on main and opens an issue when one fails. **`demo-tag.yml`** lints
+the PR body's demo tag on every PR. **`regression-test.yml`** fails a PR that closes a bug or flaky-test
 issue (label or Bug type) without changing a test or carrying a reasoned `regression-test: none (<reason>)` line.
 **`demo-prune.yml`** deletes an evidence ref 30 days after its
 PR closes.
@@ -82,14 +85,14 @@ for review (`ready_for_review`) runs everything. `main` pushes and merge queue e
 run everything. The image is built once, by the `build` job, with the BuildKit GitHub Actions cache, and
 handed to `e2e` and `smoke-lab` as one artifact (the image under both its tags, and the host binary); they
 load it and run with `SKIP_BUILD=1` (see the Makefile's `all`), so nothing on a PR push builds the image twice. `docs-shots.yml`
-still builds its own, since its build id differs.
+and the opt-in `run:demo` pipeline still build their own, since their build id differs.
 
 The path-filtered checks that are not required (`docs-build`, `docs-shots` verify, `migrations` and the
 `goreleaser` snapshot) run none of their work on a draft (#2309): each job is guarded on the draft flag, so it
 reports skipped rather than never appearing, and each workflow listens for `ready_for_review`, which runs it on
 the draft's current head once the PR is marked ready. A draft that wants them now takes the `run:test`
 label ([labels](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md#runtask-triggers)): adding it starts them, and a push while it stays
-on runs them as on a ready PR. Any other label starts none of them. `pr-title` and `pr-body` are metadata checks
+on runs them as on a ready PR. Any other label starts none of them. `pr-title` and `demo-tag` are metadata checks
 and run on a draft. The merge queue and pushes to `main` run all of it. CodeQL is the
 repository's default setup, not a workflow here, so a draft guard cannot be written for it in this tree.
 
@@ -118,7 +121,7 @@ up-to-date rule met on the commit that actually lands, without a rebase loop or 
 The queue waits for each required check (`test`, `e2e`, `gen-drift`, `smoke-lab` and `lint`) to
 report on the queue entry, so every workflow that reports one also runs on `merge_group`. A
 queue entry has its own ref, so the workflows' `github.ref` concurrency groups give each entry a
-run of its own. Three lints have nothing to read there: `pr-title.yml`, `pr-body.yml` and `regression-test.yml` checked
+run of its own. Three lints have nothing to read there: `pr-title.yml`, `demo-tag.yml` and `regression-test.yml` checked
 the PR's title and body before it could be queued, so on `merge_group` their `lint` job passes
 without reading a PR. `image.yml` runs only the arm64 smoke in the queue and publishes no image, since
 a queue entry's commit may never land; the publish runs on `main` pushes. A queue entry runs
@@ -141,8 +144,8 @@ workflows' actions, the Go module, the console's npm tree, and the docs site's p
 bumps each SHA and rewrites its version comment together, minor and patch grouped and a major
 alone. Its titles are conventional commits the PR-title gate accepts (`ci:` for actions,
 `chore(deps):` or `chore(deps-dev):` otherwise), so a bump never cuts a release by itself, and it
-applies no labels, since the [label set](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md) is fixed. Its PRs carry no story,
-so the body lint skips them by author. A new workflow pins its actions the same way from its
+applies no labels, since the [label set](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/contribute/references/labels.md) is fixed. Its PRs carry no demo,
+so the demo-tag lint skips them by author. A new workflow pins its actions the same way from its
 first commit.
 
 ## Cutting a release (manual)
