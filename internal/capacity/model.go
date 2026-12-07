@@ -103,7 +103,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	add(QueueIngest, len(ingest) > 0 && dep.IngestSlots > 0, samples, service(ingest, QueueIngest), dep.IngestSlots)
 	add(QueueEvaluation, len(evalRows) > 0 && dep.EvaluatorConcurrency > 0, samples, service(evalRows, QueueEvaluation), dep.EvaluatorConcurrency)
 	calc := rows(costs.UnitCosts, exact("calc_tick"))
-	calcArrival := float64(systems) * nonNegative(dep.CalcRulesPerSystem) / CalcTickSeconds
+	calcArrival := (float64(systems)*nonNegative(dep.CalcRulesPerSystem) + float64(max(volumes.CalcRules, 0))) / CalcTickSeconds
 	add(QueueCalcTick, len(calc) > 0 && dep.EvaluatorConcurrency > 0 && dep.CalcRulesPerSystem > 0, calcArrival, service(calc, QueueCalcTick), dep.EvaluatorConcurrency)
 	// Outbox arrival is not forecast until action-rule unit costs exist (#3354).
 	add(QueueOutbox, false, 0, 0, 0)
@@ -242,6 +242,7 @@ func AddVolumes(a, b Volume) Volume {
 		SystemsByType: map[string]int{},
 		Standards:     a.Standards + b.Standards,
 		Drivers:       a.Drivers + b.Drivers,
+		CalcRules:     a.CalcRules + b.CalcRules,
 	}
 	for k, n := range a.SystemsByType {
 		out.SystemsByType[k] += n

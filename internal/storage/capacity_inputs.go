@@ -45,7 +45,7 @@ func (p *PG) CapacityInputs(ctx context.Context) (*CapacityInputs, error) {
 	rows, err := p.pool.Query(ctx, `
 		select coalesce(st.name, ''), count(*)
 		from system s left join system_type st on st.id = s.system_type_id
-		where not (st.namespace = 'builtin' and st.name = $1)
+		where st.id is null or not (st.namespace = 'builtin' and st.name = $1)
 		group by 1`, platformTypeName)
 	if err != nil {
 		return nil, fmt.Errorf("storage: capacity systems: %w", err)

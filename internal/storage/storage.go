@@ -1120,6 +1120,9 @@ type Gateway interface {
 	RecordWebhookCounts(ctx context.Context, counts []WebhookCount) error
 	// CollectionSettings is the effective collection namespace (#1369).
 	CollectionSettings(ctx context.Context) (settings.CollectionSettings, error)
+	// CapacitySettings is the effective capacity namespace (#3281): the plan
+	// limit; empty by default.
+	CapacitySettings(ctx context.Context) (settings.CapacitySettings, error)
 	// DatabaseSettings is the effective database namespace (#1627).
 	DatabaseSettings(ctx context.Context) (settings.DatabaseSettings, error)
 	// AgentSettings is the effective agent namespace (#2063): the install's

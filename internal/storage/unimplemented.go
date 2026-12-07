@@ -882,6 +882,10 @@ func (UnimplementedGateway) RetentionWindows(context.Context) (settings.Retentio
 func (UnimplementedGateway) RecordWebhookCounts(context.Context, []WebhookCount) error {
 	return nil
 }
+func (UnimplementedGateway) CapacitySettings(context.Context) (settings.CapacitySettings, error) {
+	return settings.CapacitySettings{}, nil
+}
+
 func (UnimplementedGateway) CollectionSettings(context.Context) (settings.CollectionSettings, error) {
 	return settings.CollectionSettings{}, nil
 }

@@ -11,6 +11,10 @@ type Volume struct {
 	Standards int
 	// Drivers counts the distinct drivers in use.
 	Drivers int
+	// CalcRules is calc rules bound beyond the deployment's calc rules per
+	// system: what a write that binds a standard to an existing system adds
+	// to the calc tick. Zero for the install's own volumes.
+	CalcRules int
 	// Polls is the measured sampling of each poll task.
 	Polls []PollVolume
 }
