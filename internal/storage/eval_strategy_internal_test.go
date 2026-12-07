@@ -53,3 +53,26 @@ func TestEveryEvaluatorNameResolves(t *testing.T) {
 		t.Fatal("an unknown evaluator resolved")
 	}
 }
+
+// Two hash owners split every key between them, each holding exactly the
+// keys it owns.
+func TestHashOwnersSplitTheKeys(t *testing.T) {
+	t.Parallel()
+	keys := []OwnerKey{FleetKey()}
+	for i := range 50 {
+		keys = append(keys, SystemKey(string(rune('a'+i%26))+string(rune('a'+i/26))))
+	}
+	a, b := HashOwner(0, 2, keys), HashOwner(1, 2, keys)
+	ha, allA := a.Held()
+	hb, _ := b.Held()
+	if allA || len(ha)+len(hb) != len(keys) || len(ha) == 0 || len(hb) == 0 {
+		t.Fatalf("held %d and %d of %d keys, want a split of all of them", len(ha), len(hb), len(keys))
+	}
+	for _, k := range keys {
+		_, oa := a.Owns(k)
+		_, ob := b.Owns(k)
+		if oa == ob {
+			t.Fatalf("key %s owned by both or neither", k)
+		}
+	}
+}

@@ -148,6 +148,48 @@ func TestWallClockRunsMatch(t *testing.T) {
 	}
 }
 
+// TestTwoReplicasSplitTheKeysAndMatch runs candidates 1 and 3 as two
+// replicas holding disjoint owner keys, on the wall clock: each replica
+// holds some keys and evaluates on its own, and the two candidates' digests
+// still match.
+func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
+	// Serial: a wall-clock run, paced to the second.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.Replicas = 20, 20, 30, 2
+	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[0], "set-batch"}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range rep.Candidates {
+		if c.Replicas != 2 || len(c.PerReplica) != 2 {
+			t.Fatalf("%s: %d replicas, %d replica figures; want 2 and 2", c.Name, c.Replicas, len(c.PerReplica))
+		}
+		for _, r := range c.PerReplica {
+			var evals int64
+			for _, k := range r.Costs {
+				if k.Role == RoleEvaluation {
+					evals += k.Evaluations
+				}
+			}
+			if r.HeldKeys == 0 || evals == 0 {
+				t.Errorf("%s replica %d: %d keys held, %d evaluations; want some of each", c.Name, r.Replica, r.HeldKeys, evals)
+			}
+		}
+	}
+	if got := rep.Candidates[1].DigestCheck; got.Result != DigestMatch {
+		t.Fatalf("set-batch on two replicas: digest check %+v, candidate 1's digest %s", got, rep.Candidates[0].Digest.SHA256)
+	}
+}
+
 // testLog sends the run's progress to the test log.
 type testLog struct{ t *testing.T }
 

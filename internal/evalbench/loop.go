@@ -34,9 +34,18 @@ type loop struct {
 	name  string
 	c     Candidate
 
+	// reps are the replicas: one, or two holding disjoint owner keys. ev
+	// and led are the first's, the one prime and the serial loop drive.
+	reps []replica
+	// mu guards what the replicas' goroutines share: the timings, counts
+	// and lags below.
+	mu sync.Mutex
+
 	ingest, calcLag, sweepLag []time.Duration
 	phaseCalls                [nPhases]int
 	phaseWall                 [nPhases]time.Duration
+	repCalls                  [][nPhases]int
+	repWall                   [][nPhases]time.Duration
 	behind                    [nPhases]time.Duration
 	batch                     int
 	calcOver, sweepOver       int
@@ -56,22 +65,19 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	defer func() { _ = obs.Close(ctx) }()
-	led := &ledger{}
-	gw, err := storage.NewPG(ctx, dsn, secretOption(), storage.WithQueryTracer(led))
+	reps, closeReps, err := openReplicas(ctx, cfg, dsn, name)
 	if err != nil {
 		return Candidate{}, 0, err
 	}
-	defer gw.Close()
-	ev, err := gw.EvaluatorWith(name, storage.EvaluatorOptions{Workers: cfg.Workers, BatchSize: cfg.EvalBatch})
-	if err != nil {
-		return Candidate{}, 0, err
-	}
+	defer closeReps()
+	ev, led := reps[0].ev, reps[0].led
 	rtt, err := commitRoundTrip(ctx, obs)
 	if err != nil {
 		return Candidate{}, 0, err
 	}
 	stat := statStatementsOn(ctx, obs)
-	l := &loop{cfg: cfg, fleet: fleet, ev: ev, obs: obs, led: led, out: newOutcomes(), name: name, c: Candidate{Name: name, Replicas: 1}}
+	l := &loop{cfg: cfg, fleet: fleet, ev: ev, obs: obs, led: led, out: newOutcomes(), name: name, c: Candidate{Name: name, Replicas: len(reps)},
+		reps: reps, repCalls: make([][nPhases]int, len(reps)), repWall: make([][nPhases]time.Duration, len(reps))}
 	stream := NewStream(cfg.Stream, fleet.Units, len(fleet.Series))
 
 	// The fleet reports once, and the rules settle on it, unmeasured.
@@ -109,14 +115,17 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 // runConcurrent is the wall-clock run: three goroutines, as a server runs
 // them. It returns the stream's wall time and the drain's.
 func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (time.Duration, time.Duration, error) {
-	var conns [nPhases]*pgx.Conn
-	for p := range nPhases {
-		c, err := pgx.Connect(ctx, dsn)
-		if err != nil {
-			return 0, 0, err
+	n := len(l.reps)
+	conns := make([][nPhases]*pgx.Conn, n)
+	for r := range n {
+		for p := range nPhases {
+			c, err := pgx.Connect(ctx, dsn)
+			if err != nil {
+				return 0, 0, err
+			}
+			defer func() { _ = c.Close(context.Background()) }()
+			conns[r][p] = c
 		}
-		defer func() { _ = c.Close(context.Background()) }()
-		conns[p] = c
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -130,7 +139,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	}
 	stop := make(chan struct{})
 	start := time.Now().Truncate(time.Second).Add(time.Second)
-	ticker := func(p Phase, every int, pass func(context.Context, *pgx.Conn, time.Time) error) {
+	ticker := func(p Phase, every int, pass func(context.Context) error) {
 		defer wg.Done()
 		time.Sleep(time.Until(start))
 		t := time.NewTicker(time.Duration(every) * time.Second)
@@ -143,24 +152,50 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 				return
 			case tick := <-t.C:
 				l.late(p, time.Since(tick))
-				if err := pass(ctx, conns[p], tick); err != nil {
+				if err := pass(ctx); err != nil {
 					fail(err)
 					return
 				}
 			}
 		}
 	}
-	wg.Add(2)
-	go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context, c *pgx.Conn, _ time.Time) error { return l.calcPass(ctx, c) })
-	go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context, c *pgx.Conn, _ time.Time) error {
-		return l.sweepPass(ctx, c, time.Now().UTC()) // the server sweeps at its clock's now
-	})
-
-	ingestDone := make(chan struct{})
-	wg.Add(1)
+	// Each replica: its calc tick, its sweep, and its share of ingest (the
+	// batches a work queue would hand it, every nth), each on its own
+	// connections.
+	type job struct {
+		sec int
+		now time.Time
+		b   []Sample
+	}
+	jobs := make([]chan job, n)
+	var ingestWG sync.WaitGroup
+	for r := range n {
+		wg.Add(2)
+		go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context) error { return l.calcPass(ctx, r, conns[r][PhaseCalc]) })
+		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context) error {
+			return l.sweepPass(ctx, r, conns[r][PhaseSweep], time.Now().UTC()) // the server sweeps at its clock's now
+		})
+		jobs[r] = make(chan job, 64)
+		ingestWG.Add(1)
+		go func() {
+			defer ingestWG.Done()
+			for j := range jobs[r] {
+				if ctx.Err() != nil {
+					continue
+				}
+				if err := l.landOne(ctx, r, conns[r][PhaseIngest], j.sec, j.now, j.b); err != nil {
+					fail(err)
+				}
+			}
+		}()
+	}
 	go func() {
-		defer wg.Done()
-		defer close(ingestDone)
+		defer func() {
+			for _, ch := range jobs {
+				close(ch)
+			}
+		}()
+		next := 0
 		for sec := 0; sec < l.cfg.SimSeconds; sec++ {
 			due := start.Add(time.Duration(sec) * time.Second)
 			if d := time.Until(due); d > 0 {
@@ -171,13 +206,14 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 				}
 			}
 			l.late(PhaseIngest, time.Since(due))
-			if err := l.land(ctx, conns[PhaseIngest], sec, time.Now().UTC(), stream.Step(sec)); err != nil {
-				fail(err)
-				return
+			now := time.Now().UTC()
+			for _, b := range batches(stream.Step(sec), l.cfg.BatchRows) {
+				jobs[next%n] <- job{sec, now, b}
+				next++
 			}
 		}
 	}()
-	<-ingestDone
+	ingestWG.Wait()
 	wall := time.Since(start)
 	// The ticks run on, with no new samples, until every awaited outcome
 	// has come or the drain's limit is reached.
@@ -212,12 +248,12 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 			}
 		}
 		if sec%l.cfg.CalcEvery == 0 {
-			if err := l.calcPass(ctx, l.obs); err != nil {
+			if err := l.calcPass(ctx, 0, l.obs); err != nil {
 				return err
 			}
 		}
 		if sec%l.cfg.SweepEvery == 0 {
-			if err := l.sweepPass(ctx, l.obs, now); err != nil {
+			if err := l.sweepPass(ctx, 0, l.obs, now); err != nil {
 				return err
 			}
 		}
@@ -263,6 +299,8 @@ func (l *loop) simClock(ctx context.Context, simStart time.Time, sec int, wallSt
 
 // late records how far phase p started behind its own schedule.
 func (l *loop) late(p Phase, d time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.behind[p] = max(l.behind[p], d)
 }
 
@@ -293,74 +331,89 @@ func (l *loop) prime(ctx context.Context, samples []Sample) error {
 	return l.ev.Sweep(ctx, now)
 }
 
-// land lands one second's samples in batches, each timed, and awaits the
-// outcomes their changes set, reading them on obs.
+// land lands one second's samples in batches on the first replica, each
+// timed (landOne).
 func (l *loop) land(ctx context.Context, obs *pgx.Conn, sec int, now time.Time, samples []Sample) error {
 	for _, b := range batches(samples, l.cfg.BatchRows) {
-		l.batch++
-		batch := l.ingestBatch(fmt.Sprintf("evalbench:%s:%d:%d", l.name, sec, l.batch), now, b)
-		var res storage.LandResult
-		start, end, err := l.phase(ctx, PhaseIngest, func(ctx context.Context) error {
-			var err error
-			res, err = l.ev.Land(ctx, batch)
-			return err
-		})
-		if err != nil {
-			return err
-		}
-		l.ingest = append(l.ingest, end.Sub(start))
-		l.c.Batches++
-		l.c.Samples += int64(len(b))
-		l.c.Refused += len(res.Refused)
-		changed := map[int]int{}
-		for _, s := range b {
-			if s.Changed {
-				changed[s.Unit] = s.Level
-			}
-		}
-		for u, lvl := range changed {
-			for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], lvl, end) {
-				l.out.expect(e)
-			}
-		}
-		if err := l.out.observe(ctx, obs, end); err != nil {
+		if err := l.landOne(ctx, 0, obs, sec, now, b); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// calcPass is one calc tick, timed against its cadence.
-func (l *loop) calcPass(ctx context.Context, obs *pgx.Conn) error {
-	var d storage.CalcDrain
-	start, end, err := l.phase(ctx, PhaseCalc, func(ctx context.Context) error {
+// landOne lands one batch on replica r, timed, and awaits the outcomes its
+// changes set, reading them on obs.
+func (l *loop) landOne(ctx context.Context, r int, obs *pgx.Conn, sec int, now time.Time, b []Sample) error {
+	l.mu.Lock()
+	l.batch++
+	id := fmt.Sprintf("evalbench:%s:%d:%d", l.name, sec, l.batch)
+	l.mu.Unlock()
+	batch := l.ingestBatch(id, now, b)
+	var res storage.LandResult
+	start, end, err := l.phaseOn(ctx, r, PhaseIngest, func(ctx context.Context) error {
 		var err error
-		d, err = l.ev.CalcTick(ctx)
+		res, err = l.reps[r].ev.Land(ctx, batch)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	l.mu.Lock()
+	l.ingest = append(l.ingest, end.Sub(start))
+	l.c.Batches++
+	l.c.Samples += int64(len(b))
+	l.c.Refused += len(res.Refused)
+	l.mu.Unlock()
+	changed := map[int]int{}
+	for _, s := range b {
+		if s.Changed {
+			changed[s.Unit] = s.Level
+		}
+	}
+	for u, lvl := range changed {
+		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], lvl, end) {
+			l.out.expect(e)
+		}
+	}
+	return l.out.observe(ctx, obs, end)
+}
+
+// calcPass is one calc tick, timed against its cadence.
+func (l *loop) calcPass(ctx context.Context, r int, obs *pgx.Conn) error {
+	var d storage.CalcDrain
+	start, end, err := l.phaseOn(ctx, r, PhaseCalc, func(ctx context.Context) error {
+		var err error
+		d, err = l.reps[r].ev.CalcTick(ctx)
 		return err
 	})
 	if err != nil {
 		return err
 	}
 	took := end.Sub(start)
+	l.mu.Lock()
 	l.calcLag = append(l.calcLag, took)
 	if took > l.budget(l.cfg.CalcEvery) {
 		l.calcOver++
 	}
 	l.calcDepthMax = max(l.calcDepthMax, d.Depth)
+	l.mu.Unlock()
 	return l.out.observe(ctx, obs, end)
 }
 
 // sweepPass is one rule sweep at now, timed against its cadence.
-func (l *loop) sweepPass(ctx context.Context, obs *pgx.Conn, now time.Time) error {
-	start, end, err := l.phase(ctx, PhaseSweep, func(ctx context.Context) error { return l.ev.Sweep(ctx, now) })
+func (l *loop) sweepPass(ctx context.Context, r int, obs *pgx.Conn, now time.Time) error {
+	start, end, err := l.phaseOn(ctx, r, PhaseSweep, func(ctx context.Context) error { return l.reps[r].ev.Sweep(ctx, now) })
 	if err != nil {
 		return err
 	}
 	took := end.Sub(start)
+	l.mu.Lock()
 	l.sweepLag = append(l.sweepLag, took)
 	if took > l.budget(l.cfg.SweepEvery) {
 		l.sweepOver++
 	}
+	l.mu.Unlock()
 	return l.out.observe(ctx, obs, end)
 }
 
@@ -375,17 +428,21 @@ func (l *loop) budget(every int) time.Duration {
 
 // phase runs fn under phase p's accounting and returns when it started and
 // ended.
-func (l *loop) phase(ctx context.Context, p Phase, fn func(context.Context) error) (time.Time, time.Time, error) {
+func (l *loop) phaseOn(ctx context.Context, r int, p Phase, fn func(context.Context) error) (time.Time, time.Time, error) {
 	start := time.Now()
-	if err := fn(l.led.on(ctx, p)); err != nil {
+	if err := fn(l.reps[r].led.on(ctx, p)); err != nil {
 		if errors.Is(err, context.Canceled) {
 			return start, time.Now(), err
 		}
 		return start, time.Now(), fmt.Errorf("%s: %w", p, err)
 	}
 	end := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.phaseCalls[p]++
 	l.phaseWall[p] += end.Sub(start)
+	l.repCalls[r][p]++
+	l.repWall[r][p] += end.Sub(start)
 	return start, end, nil
 }
 
@@ -417,7 +474,39 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	for _, k := range storage.EvalKinds() {
 		c.Outcome = append(c.Outcome, KindOutcome{Kind: k, Latency: Summarize(l.out.latency[k]), Unresolved: unresolved[k], Superseded: l.out.superseded[k]})
 	}
-	c.Costs = costs(&l.led.b, c.WALBytes)
+	var all [nPhases][nKinds]bucket
+	var stmts []int64
+	var total int64
+	for _, rp := range l.reps {
+		var n int64
+		for p := range nPhases {
+			for k := range nKinds {
+				all[p][k].add(&rp.led.b[p][k])
+				n += rp.led.b[p][k].statements.Load()
+			}
+		}
+		stmts, total = append(stmts, n), total+n
+	}
+	c.Costs = costs(&all, c.WALBytes)
+	if len(l.reps) > 1 {
+		for i, rp := range l.reps {
+			wal := int64(0)
+			if total > 0 {
+				wal = c.WALBytes * stmts[i] / total
+			}
+			rf := ReplicaFigures{Replica: i, HeldKeys: rp.held, Costs: costs(&rp.led.b, wal)}
+			for p := range nPhases {
+				pc := PhaseCost{Phase: p.String(), Calls: l.repCalls[i][p], WallMs: millis(l.repWall[i][p])}
+				for k := range nKinds {
+					pc.Statements += rp.led.b[p][k].statements.Load()
+					pc.DBMs += millis(time.Duration(rp.led.b[p][k].dbNanos.Load()))
+				}
+				pc.DBMs = round2(pc.DBMs)
+				rf.Phases = append(rf.Phases, pc)
+			}
+			c.PerReplica = append(c.PerReplica, rf)
+		}
+	}
 	var evals int64
 	for _, k := range c.Costs {
 		if k.Role == RoleEvaluation {
@@ -427,8 +516,8 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	for p := range nPhases {
 		pc := PhaseCost{Phase: p.String(), Calls: l.phaseCalls[p], WallMs: millis(l.phaseWall[p])}
 		for k := range nKinds {
-			pc.Statements += l.led.b[p][k].statements.Load()
-			pc.DBMs += millis(time.Duration(l.led.b[p][k].dbNanos.Load()))
+			pc.Statements += all[p][k].statements.Load()
+			pc.DBMs += millis(time.Duration(all[p][k].dbNanos.Load()))
 		}
 		pc.DBMs = round2(pc.DBMs)
 		c.Phases = append(c.Phases, pc)
@@ -531,4 +620,63 @@ func (k *KindCost) perEvaluation() {
 	k.DBMsPerEval = per(k.DBMs, k.Evaluations)
 	k.StmtsPerEval = per(float64(k.Statements), k.Evaluations)
 	k.WALPerEval = per(k.WALBytes, k.Evaluations)
+}
+
+// replica is one evaluator of a run: its gateway (its own pool), its
+// evaluator, its ledger, and how many owner keys it holds (0: every one).
+type replica struct {
+	gw   *storage.PG
+	ev   storage.Evaluator
+	led  *ledger
+	held int
+}
+
+// openReplicas opens the run's replicas on the database at dsn: one holding
+// every owner key, or cfg.Replicas holding disjoint keys by a static hash
+// of each key (storage.HashOwner), each on a pool of its own. The placement
+// leader that would hand keys out (#3269) is not built.
+func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica, func(), error) {
+	n := max(1, cfg.Replicas)
+	var keys []storage.OwnerKey
+	if n > 1 {
+		gw, err := storage.NewPG(ctx, dsn, secretOption())
+		if err != nil {
+			return nil, nil, err
+		}
+		keys, err = gw.OwnerKeys(ctx)
+		gw.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	var reps []replica
+	closeAll := func() {
+		for _, r := range reps {
+			r.gw.Close()
+		}
+	}
+	for i := range n {
+		led := &ledger{}
+		opts := []storage.Option{secretOption(), storage.WithQueryTracer(led)}
+		held := 0
+		if n > 1 {
+			o := storage.HashOwner(i, n, keys)
+			hk, _ := o.Held()
+			held = len(hk)
+			opts = append(opts, storage.WithEvaluationOwner(o))
+		}
+		gw, err := storage.NewPG(ctx, dsn, opts...)
+		if err != nil {
+			closeAll()
+			return nil, nil, err
+		}
+		ev, err := gw.EvaluatorWith(name, storage.EvaluatorOptions{Workers: cfg.Workers, BatchSize: cfg.EvalBatch})
+		if err != nil {
+			gw.Close()
+			closeAll()
+			return nil, nil, err
+		}
+		reps = append(reps, replica{gw: gw, ev: ev, led: led, held: held})
+	}
+	return reps, closeAll, nil
 }

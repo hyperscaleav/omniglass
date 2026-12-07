@@ -56,6 +56,17 @@ type bucket struct {
 	evalNanos                       atomic.Int64
 }
 
+// add adds o's totals to b.
+func (b *bucket) add(o *bucket) {
+	b.statements.Add(o.statements.Load())
+	b.dbNanos.Add(o.dbNanos.Load())
+	b.calls.Add(o.calls.Load())
+	b.evaluations.Add(o.evaluations.Load())
+	b.transitions.Add(o.transitions.Load())
+	b.skips.Add(o.skips.Load())
+	b.evalNanos.Add(o.evalNanos.Load())
+}
+
 // ledger is a run's accounting: a tracer for the gateway's pool and an
 // account per phase.
 type ledger struct {

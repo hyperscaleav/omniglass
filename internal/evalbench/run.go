@@ -61,8 +61,11 @@ type Config struct {
 	// Workers is the parallel candidate's workers; EvalBatch the set-based
 	// candidates' marks or owners a batch. Zero takes storage's default.
 	Workers, EvalBatch int
-	BatchRows          int
-	Stream             StreamConfig
+	// Replicas is how many evaluators run, holding disjoint owner keys by a
+	// static hash (more than one needs the wall clock).
+	Replicas  int
+	BatchRows int
+	Stream    StreamConfig
 	// Candidates are storage.EvaluatorNames to run; empty runs them all.
 	Candidates []string
 	// PrimaryDSN names the server to run on (the VM run); empty starts a
@@ -99,6 +102,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 || cfg.CalcEvery < 1 || cfg.SweepEvery < 1 {
 		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, and a speed of 0 or more", cfg)
 	}
+	cfg.Replicas = max(1, cfg.Replicas)
+	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
+		return Report{}, fmt.Errorf("evalbench: %d replicas need the wall clock", cfg.Replicas)
+	}
 	switch cfg.Clock {
 	case ClockWall:
 		cfg.Speed = 1
@@ -131,7 +138,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Host:        Host{Host: statebench.ReadHost()},
 		Measurement: cfg.Clock == ClockWall,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
-			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: 1, Workers: cfg.Workers, EvalBatch: cfg.EvalBatch, Connection: conn, Candidates: names,
+			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, Workers: cfg.Workers, EvalBatch: cfg.EvalBatch, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
@@ -254,7 +261,8 @@ func digestCheck(first, c Candidate, margin time.Duration) DigestCheck {
 // notMeasured is what this run does not measure yet, and why.
 func notMeasured() []Omission {
 	return []Omission{
-		{"Two replicas", "every candidate runs on one node holding every owner key; the run across two replicas holding disjoint keys lands with the candidates that need it"},
+		{"Placement", "two replicas (-replicas 2) split the owner keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"},
+		{"Owner keys at ingest", "a landing is handed to the replicas in turn, as a work queue would; today's evaluator judges a component's event rules in the landing's transaction whichever replica holds its key, and the set-based ones judge them on the landing replica's tick; the calc ticks and sweeps evaluate only the keys their replica holds"},
 		{"Set-based event writes beyond the streaks", "the set-based candidates batch each batch's event rule streak writes (one upsert and one delete per table) and read each rule's calc bindings for the batch in one statement, but start and end firings, write their events and raise and clear their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"},
 		{"WAL per phase", "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},

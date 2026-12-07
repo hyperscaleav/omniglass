@@ -112,6 +112,9 @@ type Candidate struct {
 	Costs  []KindCost  `json:"costs"`
 	Phases []PhaseCost `json:"phases"`
 	Digest Digest      `json:"digest"`
+	// PerReplica are each replica's own figures on a run of more than one;
+	// the candidate's figures are the replicas' combined.
+	PerReplica []ReplicaFigures `json:"per_replica,omitempty"`
 	// MatchesFirst is whether the digest equals the first candidate's;
 	// nil on the first.
 	MatchesFirst *bool `json:"matches_first,omitempty"`
@@ -181,4 +184,13 @@ func WriteJSON(path string, r Report) error {
 		return err
 	}
 	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+// ReplicaFigures are one replica's costs and phases on a run of more than
+// one, with how many owner keys it held.
+type ReplicaFigures struct {
+	Replica  int         `json:"replica"`
+	HeldKeys int         `json:"held_keys"`
+	Costs    []KindCost  `json:"costs"`
+	Phases   []PhaseCost `json:"phases"`
 }
