@@ -66,7 +66,7 @@ else. That body has five sections, the issue-form headings exactly:
 
 | Section | Holds |
 | --- | --- |
-| `### Goal` | What the ticket achieves and how that is observed; for a bug, the symptom and what should happen instead |
+| `### Goal` | Two or three plain sentences first (no code names, a 6th-grade reading level): what the ticket achieves for a person, then how that is observed; for a bug, the symptom and what should happen instead |
 | `### Spec` | The behavior or change in detail: surfaces, permission and scope, the thin cut and what it defers; for a bug, the reproduction, the evidence and `Found during #<n>` |
 | `### Acceptance criteria` | A checkbox list (`- [ ]`), one testable criterion per line, at least one; the first is the test that fails before the change |
 | `### Out of scope` | What the ticket must not touch, naming the sibling ticket that owns it |
@@ -79,6 +79,10 @@ form-filed ticket passes the lint as filed. The lint itself is the dispatcher's 
 a ticket that fails it stays where it is and the run says which section or label is wrong. The
 contract was adopted under [#1602](https://github.com/hyperscaleav/omniglass/issues/1602)
 (ADR-1602); the open tickets filed before it were rewritten into the shape in the same pass.
+Titles are plain words a newcomer reads at a glance, and long output, logs and link lists sit in a
+`<details>` fold inside their section, never around a `### ` heading (#3360). A bug that reproduces
+on screen may carry a repro video, published to the issue with `make story-publish N=<issue>`
+([file-bug](../../file-bug/SKILL.md)); no other ticket carries one.
 
 ### `run:<task>` triggers
 

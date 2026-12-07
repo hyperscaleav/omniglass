@@ -6,10 +6,12 @@
 #   story.sh record ID        record web/e2e/stories/ID.yaml (a walkthrough
 #                             script; cli steps show the terminal) on a
 #                             throwaway lab, to web/e2e/stories/out/ID/
-#   story.sh publish PR ID    commit that recording and its script to the PR's
-#                             evidence ref (refs/walkthroughs/pr-PR, never the
-#                             branch), then write its clip into the PR body
-#                             between the clip markers
+#   story.sh publish N ID     commit that recording and its script to the
+#                             evidence ref of PR or issue N
+#                             (refs/walkthroughs/pr-N, never a branch), then
+#                             write its clip into that PR's or issue's body
+#                             between the clip markers (an issue's story is a
+#                             bug's repro video)
 #
 # The script is the walkthrough format (web/e2e/walkthroughlib.mjs) and is held
 # to its budget. It is not committed: web/e2e/stories/ is gitignored, and the
@@ -24,7 +26,7 @@ DIR=web/e2e/stories
 OUT=$DIR/out
 
 usage() {
-  echo "usage: $0 record ID | publish PR ID" >&2
+  echo "usage: $0 record ID | publish N ID (N a PR or an issue)" >&2
   exit 2
 }
 valid_id() {
@@ -44,15 +46,17 @@ record)
 publish)
   [ $# -eq 3 ] || usage
   pr=$2 id=$3
-  [[ $pr =~ ^[0-9]+$ ]] || { echo "story: PR must be a number" >&2; exit 2; }
+  [[ $pr =~ ^[0-9]+$ ]] || { echo "story: N must be a PR or issue number" >&2; exit 2; }
   valid_id "$id"
   manifest="$OUT/$id/walkthrough.json"
   [ -f "$manifest" ] || { echo "story: no recording at $OUT/$id; run make story ID=$id first" >&2; exit 1; }
   repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
-  head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid)
+  # A PR's story is checked against its head; an issue (a bug's repro) has none.
+  kind=pr
+  head=$(gh pr view "$pr" --json headRefOid --jq .headRefOid 2>/dev/null) || { kind=issue; head=""; }
   recorded=$(cat "$DIR/.recorded-$id" 2>/dev/null || echo "")
-  [ -n "$recorded" ] || recorded=$head
-  if [ "$recorded" != "$head" ]; then
+  [ -n "$recorded" ] || recorded=${head:-$(git rev-parse HEAD)}
+  if [ -n "$head" ] && [ "$recorded" != "$head" ]; then
     echo "story: note: recorded from ${recorded:0:7}, the PR head is ${head:0:7}; re-record if the change since moved what it shows" >&2
   fi
 
@@ -85,12 +89,12 @@ publish)
 
   # The clip into the body, between its markers.
   REPO=$repo SHA=$sha HEAD_SHA=$recorded node web/e2e/story.mjs clip "$manifest" >"$tmp/clip.md"
-  gh pr view "$pr" --json body --jq .body >"$tmp/body.md"
+  gh "$kind" view "$pr" --json body --jq .body >"$tmp/body.md"
   node web/e2e/story.mjs splice "$tmp/body.md" "$tmp/clip.md" >"$tmp/new.md"
   if cmp -s "$tmp/body.md" "$tmp/new.md"; then
     echo "story: the PR body's clip is already current"
   else
-    gh pr edit "$pr" --body-file "$tmp/new.md" >/dev/null
+    gh "$kind" edit "$pr" --body-file "$tmp/new.md" >/dev/null
     echo "story: wrote the clip into #$pr's body"
   fi
   ;;

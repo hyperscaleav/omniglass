@@ -548,12 +548,13 @@ demo: all
 # then make story ID=<id> records it on a throwaway lab to
 # web/e2e/stories/out/<id>/, and make story-publish PR=<n> ID=<id> commits the
 # recording and its script to the PR's evidence ref and writes its clip into the
-# PR body. Nothing records in CI.
+# PR body. N=<issue> in place of PR= publishes a bug's repro video to the issue
+# instead. Nothing records in CI.
 story: all
 	bash web/e2e/story.sh record $(ID)
 
 story-publish:
-	bash web/e2e/story.sh publish $(PR) $(ID)
+	bash web/e2e/story.sh publish $(or $(N),$(PR)) $(ID)
 
 test-demos: all
 	bash web/e2e/tapes.sh selftest

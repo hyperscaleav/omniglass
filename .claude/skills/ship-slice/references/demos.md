@@ -39,20 +39,25 @@ steps), so everything under [Write a walkthrough](#write-a-walkthrough) applies,
 kind that reaches the CLI:
 
 ```yaml
-title: Bind a rule to one more product
-setup: []
+title: A pull request that explains itself
+description: Every pull request now opens with a few plain sentences and a short video like this one.
 steps:
-  - goto: /rules
-    caption: Open the rule.
-  - click: { role: button, name: Bind }
-    caption: Bind it to one more product.
-  - cli: { run: omniglass rule binding list, shows: hq-display }
-    caption: The new product now raises the alarm.
+  - goto: /
+    caption: This is a story video, recorded in the real console.
+  - wait: { selector: 'button[data-testid="home-attention"]' }
+    caption: A story can show a screen, like Home, and the command line in the same video.
+  - cli: { run: node e2e/story.mjs lint e2e/stories/old-body.md, shows: no story video, exits: 1, lines: 8 }
+    caption: A long description with no video fails the check, and the check says why.
+    hold: 3000
+  - cli: { run: node e2e/story.mjs lint e2e/stories/new-body.md, shows: opens plain }
+    caption: A short, plain description passes.
+    poster: true
 ```
 
-A `cli: { run, shows, lines? }` step types the command into a terminal panel over the page, with
+A `cli: { run, shows, lines?, exits? }` step types the command into a terminal panel over the page, with
 the lab's server and owner token set and the repo's `bin/` on the path, and shows what it printed
-(at most `lines` lines, default 12). It proves itself: the command must exit 0 and print `shows`.
+(at most `lines` lines, default 12). It proves itself: the command must exit `exits` (default 0; a refusal a story shows exits
+non-zero) and print `shows`.
 So a story shows the console, the CLI, or both in one recording, and can end on a command's answer.
 
 Captions are the narration: short, plain, in the order a person would think. End on the payoff, a

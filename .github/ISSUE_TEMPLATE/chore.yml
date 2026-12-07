@@ -10,6 +10,9 @@ body:
         (.claude/skills/contribute/references/labels.md#the-ticket-contract). The title's prefix is the
         conventional-commit type the PR will carry: chore, ci, refactor, test or perf.
         If behavior changes, file a feature or a bug instead.
+        TITLE: plain words a newcomer reads at a glance, saying what someone will be able to do or what
+        is wrong ("fix: a lost database freezes outpost check-ins"), with no code names or wordplay.
+        GOAL: open with two or three plain sentences, at a 6th-grade reading level, before any detail.
   - type: input
     id: epic
     attributes:
@@ -21,14 +24,16 @@ body:
     id: goal
     attributes:
       label: Goal
-      description: What needs doing and why, with no behavior change.
+      description: >-
+        Two or three plain sentences first, with no code names: what needs doing and why, with no
+        behavior change.
     validations:
       required: true
   - type: textarea
     id: spec
     attributes:
       label: Spec
-      description: The change in enough detail that a fresh session needs nothing else.
+      description: The change in enough detail that a fresh session needs nothing else. Put long output, logs, traces and link lists inside a <details> fold so the ticket stays short to read.
     validations:
       required: true
   - type: textarea

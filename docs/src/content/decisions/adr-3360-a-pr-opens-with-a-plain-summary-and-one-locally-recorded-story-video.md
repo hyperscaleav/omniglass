@@ -27,7 +27,13 @@ refs: [3360, 1180, 1132, 149]
      removed, with `walkthrough-pr.mjs`'s tag, select, comment and stage modes. The tapes and
      walkthroughs stay and record locally with `make demo`; docs pages still embed walkthroughs;
      marketing captures are unchanged.
-  4. **Kept:** the per-PR evidence ref and its 30-day prune ([ADR-0149](/developer/architecture/decisions/adr-0149/)
+  4. **Issues read the same way.** Every issue form's Goal (an epic's Outcome) opens with two or
+     three plain sentences with no code names, titles are plain words, and long output folds under
+     `<details>` inside its section; the five `### ` headings of the ticket contract
+     ([ADR-1602](/developer/architecture/decisions/adr-1602/)) are unchanged. Only a bug that
+     reproduces on screen carries a video: `make story-publish N=<issue>` publishes a repro story
+     to the issue's own evidence ref, and the prune reads PRs and issues alike.
+  5. **Kept:** the per-PR evidence ref and its 30-day prune ([ADR-0149](/developer/architecture/decisions/adr-0149/)
      still stands), SHA-pinned links, jsDelivr for scrubbable video, and the clip markers.
 - **Context:** The last ten PRs had bodies of 2K to 32K characters in three different shapes, so a
   reviewer could not tell where to look. Per-PR recording cost 5 to 72 runner-minutes: one PR tagged

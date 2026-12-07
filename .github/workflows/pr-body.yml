@@ -22,10 +22,11 @@ jobs:
   lint:
     # Dependabot's bumps and release-please's release PR carry bodies their
     # bots write (a changelog, a version list); neither has a story to tell.
+    # On merge_group there is no pull_request, so both comparisons hold and
+    # the job runs its one merge-queue step.
     if: >-
-      github.event_name == 'merge_group' ||
-      (github.event.pull_request.user.login != 'dependabot[bot]' &&
-      !startsWith(github.event.pull_request.head.ref, 'release-please--'))
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      !startsWith(github.event.pull_request.head.ref, 'release-please--')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

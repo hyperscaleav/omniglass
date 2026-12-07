@@ -221,11 +221,13 @@ export function spliceClip(body, clip) {
   } else if (starts.length + ends.length > 0) {
     throw new Error('the PR body has an unpaired, doubled or reversed clip marker line; fix it by hand, then publish again');
   } else {
-    // After the summary: the first blank line after the first prose line.
+    // After the summary: the first blank line after the first prose line (a
+    // heading or a comment is not prose, so an issue's clip lands after its
+    // Goal's sentences rather than under the heading).
     let at = lines.length;
     let seen = false;
     for (let i = 0; i < lines.length; i++) {
-      if (lines[i].trim()) seen = true;
+      if (lines[i].trim()) seen ||= !/^[ \t]*(?:#|<!--)/.test(lines[i]);
       else if (seen) {
         at = i;
         break;

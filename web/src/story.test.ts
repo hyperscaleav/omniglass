@@ -157,6 +157,11 @@ describe("spliceClip", () => {
     expect(out).toBe(`${SUMMARY}\n\n${CLIP_START}\nclip\n${CLIP_END}\n\n\n**Risk:** low`);
   });
 
+  it("puts an issue's repro clip after the Goal's sentences, not under its heading", () => {
+    const body = "### Goal\n\nThe alarm never clears.\n\n### Spec\n\nsteps";
+    expect(spliceClip(body, "clip")).toBe(`### Goal\n\nThe alarm never clears.\n\n${CLIP_START}\nclip\n${CLIP_END}\n\n### Spec\n\nsteps`);
+  });
+
   it("keeps a story line quoted in a fence", () => {
     const body = `${SUMMARY}\n\n${CLIP_START}\n${CLIP_END}\n\n\`\`\`\nstory: none (example)\n\`\`\``;
     expect(spliceClip(body, "clip")).toContain("story: none (example)");
