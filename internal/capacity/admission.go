@@ -68,7 +68,7 @@ type Admission struct {
 	Refusal *Refusal
 }
 
-// Admit forecasts the volumes with and without the write's delta and judges
+// Admit forecasts the volumes with and without the write's delta and checks
 // the change. A queue warns when the write raises it to ScaleThreshold or
 // more; a configured limit refuses when the write raises a queue past its
 // MaxUtilization, or the systems past MaxSystems. A write that does not

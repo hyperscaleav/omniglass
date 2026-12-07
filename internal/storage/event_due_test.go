@@ -14,21 +14,21 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest/querycount"
 )
 
-// Component event rules judged off the ingest transaction (#3309, #3355): a
-// landing writes the due marks of the series a rule reads and judges nothing;
-// the pipeline judges them on its tick, from the wake the landing sent or, when
+// Component event rules evaluated off the ingest transaction (#3309, #3355): a
+// landing writes the due marks of the series a rule reads and evaluates nothing;
+// the pipeline evaluates them on its tick, from the wake the landing sent or, when
 // the wake never came, from the mark.
 
 type dropWaker struct{ n atomic.Int64 }
 
 func (w *dropWaker) Wake(_ context.Context, wakes []storage.Wake) { w.n.Add(int64(len(wakes))) }
 
-// switchOwner holds every key while held is set, none otherwise: a replica
+// switchHolder holds every key while held is set, none otherwise: a replica
 // that lost its lease.
-type switchOwner struct{ held atomic.Bool }
+type switchHolder struct{ held atomic.Bool }
 
-func (o *switchOwner) Owns(storage.OwnerKey) (uint64, bool) { return 1, o.held.Load() }
-func (o *switchOwner) Held() ([]storage.OwnerKey, bool)     { return nil, o.held.Load() }
+func (o *switchHolder) Holds(storage.EvalKey) (uint64, bool) { return 1, o.held.Load() }
+func (o *switchHolder) Held() ([]storage.EvalKey, bool)      { return nil, o.held.Load() }
 
 // hotRule is a too-hot rule bound to the components, firing above 30.
 func hotRule(t *testing.T, f *healthFixture, components ...string) *storage.EventRule {
@@ -65,7 +65,7 @@ func dueMarks(t *testing.T, f *healthFixture) int {
 }
 
 // A wake that never arrives costs latency, not the evaluation: the landing's
-// due mark is what the owner's backstop judges, once it is older than a tick.
+// due mark is what the holder's backstop evaluates, once it is older than a tick.
 func TestALostWakeIsRecoveredFromItsDueMark(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -90,7 +90,7 @@ func TestALostWakeIsRecoveredFromItsDueMark(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n := openAlarms(t, f, "bar-1"); n != 0 || dueMarks(t, f) != 1 {
-		t.Fatalf("a tick on a mark younger than a tick judged it: %d alarms, %d marks", n, dueMarks(t, f))
+		t.Fatalf("a tick on a mark younger than a tick evaluated it: %d alarms, %d marks", n, dueMarks(t, f))
 	}
 	time.Sleep(1100 * time.Millisecond)
 	if err := gw.EventTick(ctx); err != nil {
@@ -104,7 +104,7 @@ func TestALostWakeIsRecoveredFromItsDueMark(t *testing.T) {
 	}
 }
 
-// A landing takes no rule row, judges nothing and raises nothing: a rule write
+// A landing takes no rule row, evaluates nothing and raises nothing: a rule write
 // holding its row does not hold the landing up, and the alarm opens on the tick.
 func TestIngestHoldsNoRuleRowLockAndOpensNoAlarm(t *testing.T) {
 	t.Parallel()
@@ -117,7 +117,7 @@ func TestIngestHoldsNoRuleRowLockAndOpensNoAlarm(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(gw.Close)
-	gw.EventKicks() // the server drives: a landing judges nothing itself
+	gw.EventKicks() // the server drives: a landing evaluates nothing itself
 
 	tx, err := f.conn.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
@@ -157,17 +157,17 @@ func TestIngestHoldsNoRuleRowLockAndOpensNoAlarm(t *testing.T) {
 	}
 }
 
-// A replica that no longer holds a component's key judges nothing for it and
+// A replica that no longer holds a component's key evaluates nothing for it and
 // spends none of its marks, whether the wake reached it or the backstop would:
-// the replica holding the key judges the marks that are left.
+// the replica holding the key evaluates the marks that are left.
 func TestAReplicaThatLostTheKeySpendsNoMarks(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
 	hotRule(t, f, "bar-1")
-	lost := &switchOwner{}
+	lost := &switchHolder{}
 	lost.held.Store(true)
-	a, err := storage.NewPG(ctx, f.dsn, storage.WithEvaluationOwner(lost))
+	a, err := storage.NewPG(ctx, f.dsn, storage.WithEvaluationHolder(lost))
 	if err != nil {
 		t.Fatal(err)
 	}

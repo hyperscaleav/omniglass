@@ -28,7 +28,7 @@ func (r *rulesEvaluated) Evaluated(c storage.EvalCost) {
 }
 
 // An evaluation names the rule it evaluated, so a unit's time can be booked to
-// it: the tick judging a component event rule over three series reports that
+// it: the tick evaluating a component event rule over three series reports that
 // rule's id three times.
 func TestAnEvaluationReportsTheRuleItEvaluated(t *testing.T) {
 	t.Parallel()

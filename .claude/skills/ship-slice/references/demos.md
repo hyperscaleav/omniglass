@@ -1,62 +1,130 @@
-# Demos
+# Demos and a PR's story
 
-A **demo** is a short recording of a pull request's feature working, made on the
-[lab](https://docs.omniglass.hyperscaleav.com/developer/contributing/lab/) (the server, and an outpost collecting from the simulator in its own process, all in
-Docker: the same lab a learner runs, "lab instance" banner and all) and posted on the PR, so a reviewer watches the feature work rather than
-reading a transcript of it. A demo is one concept with two recorders, one for each way the product
-is driven:
+Two things record on the [lab](https://docs.omniglass.hyperscaleav.com/developer/contributing/lab/) (the server, and an outpost collecting
+from the simulator in its own process, all in Docker: the same lab a learner runs, "lab instance"
+banner and all):
 
-- A **terminal demo** shows CLI and API work. It is a [VHS](https://github.com/charmbracelet/vhs)
-  tape, `scripts/demo/<id>.tape`, typed into a real terminal by the CLI the PR builds, and written
-  out as a GIF (what plays inline on the PR) and an MP4 (what a reader scrubs).
-- A **walkthrough** shows a console flow. It is a script, `web/e2e/walkthroughs/<id>.yaml`, played
-  by a Playwright recorder in the real console, with a caption on every step, and written out as an
-  mp4, an animated preview, a poster frame and one still per step.
+- **A PR's story** is the one short video every PR carries at the top of its body (#3360). It is
+  recorded on the author's machine, never in CI.
+- **A demo** is a longer recording of a feature working, kept for the docs and for local
+  proof. A demo is one concept with two recorders, one for each way the product is driven:
+  - A **terminal demo** shows CLI and API work. It is a [VHS](https://github.com/charmbracelet/vhs)
+    tape, `scripts/demo/<id>.tape`, typed into a real terminal by the CLI the tree builds, and
+    written out as a GIF and an MP4.
+  - A **walkthrough** shows a console flow. It is a script, `web/e2e/walkthroughs/<id>.yaml`,
+    played by a Playwright recorder in the real console, with a caption on every step, and written
+    out as an mp4, an animated preview, a poster frame and one still per step.
 
 A demo id names one demo of either kind, its recording directory and its files; a tape and a
-walkthrough never share one (`make test-web` refuses it). Both kinds share one tag, one label, one
-CI workflow, one PR comment and one place the evidence lives, below.
+walkthrough never share one (`make test-web` refuses it). A demo is also a test: a terminal demo
+fails when a command it types exits non-zero or a wait in it runs out; a walkthrough fails when a
+step's result never appears. Either fails when its recording is over budget.
 
-A demo is also a test. A terminal demo fails when a command it types exits non-zero or a wait in it
-runs out; a walkthrough fails when a step's result never appears. Either fails when its recording is
-over budget. A failing demo fails the run, naming the demo and the cause.
+Nothing here records in CI, and a PR is not required to tag or record a demo. The docs embed
+walkthroughs ([below](#embed-a-walkthrough-in-the-docs)), and `make demo ID=<id>` records any demo
+locally. Why the PR carries one story and CI records nothing is
+[ADR-3360](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-3360/).
 
-## When a PR needs one
+## A PR's story
 
-**Every PR demos its feature, live.** Decide which from the diff, not from intent:
+Every PR opens with two to four plain sentences, then one video of at most 90 seconds that shows
+what the PR does: open where a person would start, do the thing, land on the result. The PR body
+shape and its lint are in [`/ship-slice`](../SKILL.md#the-pr-title-and-body); this is how to make the
+video.
 
-- **CLI or API behavior** (a new or changed route, command, flag or answer) takes a terminal demo
-  that drives it through the CLI.
-- **An operator flow in the console** takes a walkthrough: a form, a multi-step path, a drawer
-  action, a route, or the steps between them, anything an operator now does in a different order or
-  with different input. A visual-only change (a restyle, a new column, a moved badge) keeps
-  [screenshots](../../contribute/references/docs-with-everything.md#screenshots-are-generated-not-pasted) alone.
-- A PR with both takes both.
-- **n/a only with a reason**, in one clause: a test-only change, a docs-only change, a refactor
-  with no behavior an operator or a client can observe.
+**Write it** as `web/e2e/stories/<id>.yaml`, named after the PR's topic. The directory is
+gitignored: the script travels with its video on the PR's evidence ref. It is a walkthrough script
+(the header of [`web/e2e/walkthroughlib.mjs`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/walkthroughlib.mjs) defines the
+steps), so everything under [Write a walkthrough](#write-a-walkthrough) applies, plus one step
+kind that reaches the CLI:
 
-**Tag it in the PR body.** The Demo section carries a line of its own naming the demo or demos the
-PR is about, by id:
-
-```markdown
-demo: http-logins
-demo: http-logins issue-a-command
-demo: none (docs-only change)
+```yaml
+title: A pull request that explains itself
+description: Every pull request now opens with a few plain sentences and a short video like this one.
+steps:
+  - goto: /
+    caption: This is a story video, recorded in the real console.
+  - wait: { selector: 'button[data-testid="home-attention"]' }
+    caption: A story can show a screen, like Home, and the command line in the same video.
+  - cli: { run: node e2e/story.mjs lint e2e/stories/old-body.md, shows: no story video, exits: 1, lines: 8 }
+    caption: A long description with no video fails the check, and the check says why.
+    hold: 3000
+  - cli: { run: node e2e/story.mjs lint e2e/stories/new-body.md, shows: opens plain }
+    caption: A short, plain description passes.
+    poster: true
 ```
 
-The tag is what `run:demo` records (below), so it is required: `demo-tag.yml` fails a PR whose body
-has no tag, a malformed one, or one naming a demo its tree does not have, and `/ship-slice` holds
-the PR to a tag exactly as it holds a UI PR to its screenshots
-([the slice workflow](slice-workflow.md)). `none` takes its reason in parentheses. The
-tag is read from the body's text only, so one quoted in a code block or an HTML comment (as the PR
-template's own instructions are) is not the PR's.
+A `cli: { run, shows, lines?, exits? }` step types the command into a terminal panel over the page, with
+the lab's server and owner token set and the repo's `bin/` on the path, and shows what it printed
+(at most `lines` lines, default 12). It proves itself: the command must exit `exits` (default 0; a refusal a story shows exits
+non-zero) and print `shows`.
+So a story shows the console, the CLI, or both in one recording, and can end on a command's answer.
+
+Each caption stays on screen long enough to read: about 15 characters a second plus a beat to
+find it, at least 2.5 seconds, plus a skim of whatever a `cli` step printed (capped at 8
+seconds); the title card holds for a quicker read of its title and description (`titleMs`). A
+bar along the bottom has one segment for the title card and one per step; the current segment
+fills over its wait, so a viewer sees how far along the video is and how long each part holds. The rule is `readMs`
+in `walkthroughlib.mjs`, and a step's `hold` adds to it.
+
+Captions are the narration: short, plain, in the order a person would think. End on the payoff, a
+`wait` or a `cli` whose `shows` is the result, never on an action.
+
+**Record it** with Docker only:
+
+```bash
+make story ID=<id>      # records web/e2e/stories/<id>.yaml on a throwaway lab to web/e2e/stories/out/<id>/
+```
+
+A story is a test: a step whose result never shows, a command that fails, or a recording over the
+budget fails it. The agent cannot watch video, so read its stills (`step-NN.png`) with
+[`/assess-ui`](https://github.com/hyperscaleav/omniglass/tree/main/.claude/skills/assess-ui) before
+publishing.
+
+**Publish it** once the PR is open:
+
+```bash
+make story-publish PR=<n> ID=<id>
+```
+
+This commits the recording and its script to the PR's evidence ref, `refs/walkthroughs/pr-<n>`
+(never the branch), and writes the clip into the PR body between the `<!-- omniglass-demo-clip -->`
+markers. GitHub's page plays inline only a video uploaded to GitHub, so where `gh image
+check-token` passes (a workstation with a browser signed in to GitHub) publish uploads the mp4
+and the body plays it with pause and scrub controls. Elsewhere (a headless worker, CI) the clip is
+the animated preview, which loops with no controls, linked to the full video. A re-publish replaces only that block;
+edit the body around it freely. Re-record and re-publish when a later push changes what the story
+shows.
+
+**None, only with a reason.** A test-only, docs-only or internal change with nothing a person can
+see writes `story: none (<reason>)` on a line of its own where the clip goes. A change to CLI, API
+or console behavior always has a story. A PR an agent builds in CI writes
+`story: none (agent-built; the story is recorded before merge)`, and the story is recorded and
+published before the PR is proposed for merge. The `pr-body` check fails a body with neither a clip
+nor a `story: none (<reason>)` line.
+
+**The evidence lives off main.** The files are committed to the PR's own ref,
+`refs/walkthroughs/pr-<n>`, never to the PR branch, and the clip reaches each file by that
+commit's SHA. So the PR's head and its checks are untouched, a squash-merge carries none of it
+into main, and a default clone never fetches it (a clone fetches branches and tags, not other
+refs). Images are embedded from GitHub's raw host; the video is linked through jsDelivr
+(`https://cdn.jsdelivr.net/gh/<owner>/<repo>@<sha>/<id>/<id>.mp4`), which serves an mp4 as
+`video/mp4` with range requests so a browser plays and seeks it (the raw host serves a download).
+jsDelivr serves only public repositories, so this depends on the repository staying public.
+Why a ref rather than a branch is
+[ADR-0149](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0149/).
+
+**The refs have a cost, and are pruned.** A ref keeps its commits, so each publish adds its files
+(a walkthrough is about 2 to 3.5 MB, video included) to the repository's size on GitHub and to any
+mirror that fetches every ref, though not to a normal clone. `demo-prune.yml` runs daily and
+deletes the evidence ref of every PR closed more than 30 days ago; after that the clip's links stop
+resolving. Not deleting on close is deliberate: a just-merged PR is still read.
 
 ## Write a terminal demo
 
 A terminal demo is `scripts/demo/<id>.tape`, in VHS's own format: one command per line (`Type` a
 command, `Enter`, `Wait` for the prompt to come back, `Hide` and `Show`). It opens with a
-comment block: the first line is the title, the rest the description, and both head the demo in the
-PR comment. The house rules (which commands a tape may use, that every `Enter` is waited on, no uuid
+comment block: the first line is the title, the rest the description, and both head the demo. The house rules (which commands a tape may use, that every `Enter` is waited on, no uuid
 in typed text, `Hide` and `Show` in pairs) and an annotated example are defined once, in the header
 of [`web/e2e/tapelib.mjs`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/tapelib.mjs),
 the module the recorder and the unit tests both run. This page does not restate them.
@@ -66,7 +134,7 @@ terminal size, font, theme and typing speed, `HOUSE` in the same module) and its
 demo reads alike and a re-recording differs only where the product did; a `Set`, `Output` or a
 per-command typing speed in a tape is refused.
 
-**A tape is paced, not slept.** Its GIF plays inline on the PR, where a reader cannot pause it, so
+**A tape is paced, not slept.** Its GIF plays inline where a reader cannot pause it, so
 after every line a tape shows, the shell holds the screen before its prompt comes back (and so
 before the tape's `Wait` lets the next command type): a base read time of a few seconds, more for
 each row the command's output filled, up to a cap; a typed `# caption` holds the same way by its
@@ -157,7 +225,7 @@ Write it the way an operator would work:
   (component, location, system), short enough to read in the caption bar.
 - **Mark the payoff.** `poster: true` on the step the walkthrough builds to makes its still the
   poster, the still that stands for the whole flow (the docs video's poster frame, and the PR
-  comment's still below its animated preview); without it the last step is the poster.
+  preview's still); without it the last step is the poster.
 - **Stage what the flow does not teach in `setup`.** A walkthrough plays on the lab's default world (the corporate scenario with its training scene). When
   its scene needs one more thing the operator does not make on camera (set-up-monitoring's display
   in the headquarters conference room that nothing collects from yet), a `setup` list makes it through the API before the
@@ -200,7 +268,7 @@ starts.
 ## The budget
 
 Every recording has a ceiling, and the limits are defined once beside each recorder's rules, not
-restated here. A terminal demo is held to `MAX_GIF_BYTES` (its GIF plays inline on the PR page) and
+restated here. A terminal demo is held to `MAX_GIF_BYTES` (its GIF plays inline) and
 `MAX_SECONDS` in
 [`web/e2e/tapelib.mjs`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/tapelib.mjs);
 its hidden waits cost nothing, so what counts is typing, answers and the pacing rule's holds.
@@ -210,7 +278,7 @@ hold after each line) and fails one already over `MAX_SECONDS`, before a lab sta
 [`web/e2e/walkthroughlib.mjs`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/walkthroughlib.mjs),
 and a recording with no preview fails too. A recording at or over a limit fails, naming which, and
 only one that passed carries the budget mark in its manifest (`demo.json`, `walkthrough.json`),
-which is what the PR comment, and the docs copy of a walkthrough, refuse to go without. A demo that
+which is what the docs copy of a walkthrough refuses to go without. A demo that
 will not fit is two demos: split it.
 
 A walkthrough's animated preview also has to open on the painted title card, not the blank or
@@ -276,97 +344,9 @@ and `walkthrough.json`, the manifest of the title, the captions and the still ea
 (with the budget mark and the preview's name added once the mp4 and the preview pass the budget).
 The preview's frame rate, width and quality are set at the top of
 [`web/e2e/walkthroughs.sh`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/walkthroughs.sh).
-Recording details for both, including the image each recorder pins, are in
-[recording details](#recording-details).
-
-## Show it on the PR
-
-Tag the demo in the PR body (above), push, then apply the **`run:demo`** label (its earlier name,
-`run:walkthrough`, still works, on a branch that has merged main since this selection landed). CI
-records exactly the demos the PR is about:
-
-- the demos its tag names;
-- any tape or walkthrough script the PR adds or changes, tagged or not (a demo is a test, so a
-  changed one is played).
-
-Nothing else. Touching the console, a recorder, the lab or the pipeline records no demo the PR
-did not name: a change that could break a demo it never named is caught by the nightly freshness
-run (below), not by recording every demo on every PR, which took 20 minutes or more a run. A PR
-whose tag is `demo: none (<reason>)` and that changes no demo records nothing; a PR with no tag
-fails the run, saying how to tag. To prove a change to a recorder or the lab, tag a demo of each
-kind it touches.
-
-Each selected demo records on a runner and a lab of its own, in parallel, so a run takes as long
-as its slowest demo (about five to seven minutes) rather than the sum, and the run's summary says
-which demos it chose and why. The images are built once: the select job pulls the lab's Postgres
-(from Google's Docker Hub mirror, retried, and from Docker Hub only if the mirror cannot serve it) and builds
-the omniglass image and the lab binary, then saves them as one artifact; each record job downloads it and
-loads it, so no record job pulls Postgres or builds the omniglass image. That matters because the
-nightly run starts about a hundred record jobs at once, and Docker Hub counts anonymous pulls per shared
-runner address (HTTP 429, #2020). A lab that still has to pull retries a 429 with backoff, and a pull
-still refused fails its bring-up with an error naming the rate limit; the recorder leaves an `infra` mark, and
-the run:demo comment, the clip and the freshness report list that demo as an **infrastructure failure**, apart from a
-failed demo and from one that did not run. One job then
-combines every demo into one result:
-
-- **The clip in the PR body.** Each recorded demo's clip, its GIF (a terminal demo) or animated
-  preview (a walkthrough) with its **Watch (scrubbable)** link, is written into the PR body's Demo
-  section, between two HTML-comment markers, so the PR carries its video where a reviewer starts
-  reading. A re-run replaces only that block; the author's text around it is never touched. A
-  marker counts only on a line of its own outside a code block, so a body that quotes one keeps
-  its text. With no block yet, it goes after the tag line (or at the end of a body with no tag). A
-  body whose marker lines are unpaired or doubled is left alone and the job fails, saying so. The
-  run reads the body as it is when it starts, so re-running an older run records what the tag
-  says now.
-- **The demo comment, the full record.** **One PR comment** lists every demo: a terminal demo's GIF
-  with its MP4 linked as **Watch (scrubbable)**; a walkthrough's video linked the same way, then its
-  animated preview, its poster and its stills folded below; the run and its artifacts; and any demo
-  that failed or never ran (a demo whose lab never came up is named as that, not as a failure).
-  The clip links it. A failed demo fails its job. A PR labelled before demos keeps its walkthrough
-  comment, updated in place.
-
-**The freshness run.** Since a PR records only what it names, the same workflow re-records every
-demo on `main` each night (or when run by hand from the Actions tab), each on its own runner. Its
-recordings stay in the run's artifacts for 14 days: main needs no comment, and committing them to
-an evidence ref every night would grow the repository for nothing. When a demo fails or never runs,
-the run opens one issue (or updates the open one, with a comment naming the run), and the next
-green run closes it.
-
-**The evidence lives off main.** Every file is committed to the PR's own ref,
-`refs/walkthroughs/pr-<n>` (named when walkthroughs were the only demos), never to the PR branch,
-and the comment reaches each file by that commit's SHA. So the PR's head and its checks are
-untouched by the run (there is nothing to pull and nothing to re-run), a squash-merge carries none
-of it into main, and a default clone never fetches it (a clone fetches branches and tags, not other
-refs). The ref was chosen over an orphan branch for that last reason: GitHub's raw host and
-jsDelivr serve a commit on any ref of a public repository by its SHA, the workflow token can push
-the ref, and an orphan branch would sit in every clone and in the branch list. Each run commits a
-fresh tree on top of the ref's last commit, so an older comment's links keep resolving. A run in
-which no demo recorded commits an empty tree, so its comment and clip still say what happened. The record
-jobs that run the PR's code (both recorders, every command a tape types, and the script that
-stages the evidence, the comment and the clip) hold only a read-only token; a separate publish job,
-which checks nothing out and runs nothing from the PR, builds the evidence commit in a fresh
-repository and pushes it, upserts the comment, and splices the clip into the PR body. The
-freshness run's issue is filed the same way, by a job that holds only the issues token and runs
-nothing from the tree. `web/src/demo-workflow.test.ts` holds both boundaries against the workflow
-itself. The images (a GIF, a preview, a still) are
-embedded from GitHub's raw host; every video is linked through jsDelivr
-(`https://cdn.jsdelivr.net/gh/<owner>/<repo>@<sha>/<id>/<id>.mp4`), because jsDelivr serves an mp4
-as `video/mp4` with range requests, which is what lets a browser play and seek it, while the raw
-host serves it as a download (GitHub plays no inline video a workflow can attach, so the GIF and the
-preview stay the inline glance). jsDelivr serves only public repositories, so this depends on the
-repository staying public. What the label runs is described with the rest of the automation labels
-in [labels](../../contribute/references/labels.md); why it is hosted this way is
-[ADR-0149](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-0149/),
-and why both recorders share it is
-[ADR-1132](https://docs.omniglass.hyperscaleav.com/developer/architecture/decisions/adr-1132/).
-
-**The evidence refs have a cost, and are pruned.** A ref keeps its commits, so every run adds its
-files (a terminal demo's GIF and MP4 are a few MB together; a walkthrough is about 2 to 3.5 MB,
-video included) to the repository's size on GitHub and to any mirror that fetches every ref
-(`git clone --mirror`, a backup, a fork sync of all refs), though not to a normal clone.
-`demo-prune.yml` runs daily and deletes the evidence ref of every PR closed more than 30 days ago;
-GitHub's garbage collection reclaims the objects later. After that, the PR comment's images and
-video links stop resolving. Not deleting on close is deliberate: a just-merged PR is still read.
+The walkthrough recorder's ffmpeg image is pinned by digest to an amd64-only image (its tag publishes no
+multi-platform index), so recording on an arm64 host needs amd64 emulation registered with Docker. The
+VHS image publishes a multi-platform index.
 
 ## Review a demo
 
@@ -387,7 +367,7 @@ line is a fix to the feature or the demo, then a re-record and a second look.
 ## Embed a walkthrough in the docs
 
 A docs page embeds a walkthrough the way it embeds a screenshot: it declares the id in the
-`walkthroughs:` list of the page's sidecar (`docs/src/content/shots/<page path>.yaml`) and places it with a directive. (A terminal demo is PR evidence only, for
+`walkthroughs:` list of the page's sidecar (`docs/src/content/shots/<page path>.yaml`) and places it with a directive. (A terminal demo is not embedded in the docs, for
 now.)
 
 ```markdown
@@ -405,7 +385,7 @@ so the page never restates a caption that could drift from the video. The embed 
 with controls, so a reader plays and scrubs it, with the poster step's still as its poster frame (a
 still, so nothing moves for a reader whose system asks for reduced motion until they press play),
 and that still again inside it for a browser that plays no video. The docs carry no animated
-preview: a page that plays the video has no use for it, so the preview stays PR evidence. Below the
+preview: a page that plays the video has no use for it, so the preview is not copied. Below the
 video come the title,
 the description, a link to the mp4, and every step's caption over its still, folded under a disclosure. [Simulate a fleet](https://docs.omniglass.hyperscaleav.com/user-guide/platform/simulation/#see-it) carries the first one.
 
@@ -440,7 +420,7 @@ stills, and that size never leaves the repository: roughly 1 MB per walkthrough 
 of the deployed docs, and of a docs PR preview, play and scrub the flow, which no uncommitted file
 can do on a static site. Earlier copies committed an animated preview beside the stills; those
 versions stay in the history, but the docs no longer carry one. Re-record and
-re-copy when a flow changes, not to refresh one that has not. A PR's own demo evidence costs
+re-copy when a flow changes, not to refresh one that has not. A PR's story costs
 the repository nothing on main: it lives on the PR's evidence ref (above).
 
 Three checks keep the embed true to its recording:
@@ -589,61 +569,3 @@ before the first shot plays, every component, system and endpoint the list names
 lab, so a typo or a fleet that changed fails in seconds, naming the shot. `make test-marketing-shots`
 proves each of those failures, and the shot list's parsing, budget and manifest are unit tested in
 `web/src/marketing-shots.test.ts`.
-
-## Recording details
-
-Each recorder runs on a lab of its own. `make demo ID=<id>` records one demo of either kind
-(`ID="<a> <b>"` several, no `ID` every demo), each recorder on a lab of its own (it runs `make` first,
-since the lab is the binary and the image `make` builds); when a PR needs
-which, and how to write and review each, are in [demos](demos.md).
-
-**A terminal demo** is a [VHS](https://github.com/charmbracelet/vhs) tape, `scripts/demo/<id>.tape`.
-VHS runs from its own image, `ghcr.io/charmbracelet/vhs` at v0.12.1, pinned by digest in
-[`web/e2e/tape/Dockerfile`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/tape/Dockerfile);
-the image bundles what VHS drives (ttyd for the terminal, chromium to render it, ffmpeg to encode the
-GIF and MP4) and the fonts the house settings name, and publishes a multi-platform index, so it runs
-on amd64 and arm64 hosts alike. The recorder adds `jq`, the prelude every tape sources, and this
-tree's `omniglass` binary, copied out of the lab's image, so a tape types the CLI the lab serves.
-Nothing is installed on the host. `make demo` writes `scripts/demo/out/<id>/`: the GIF, the MP4 and
-`demo.json`, the manifest a passing recording carries. A terminal demo is a test: a command it types
-that exits non-zero, a wait in it that runs out, or a recording over its budget (`MAX_GIF_BYTES` and
-`MAX_SECONDS` in
-[`web/e2e/tapelib.mjs`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/tapelib.mjs))
-fails the run, naming the tape and the cause. `make test-demos` proves each of those failures.
-
-**A walkthrough** is a script, `web/e2e/walkthroughs/<id>.yaml` (the id is lowercase letters, digits and
-hyphens): a `title`, an optional `description`, and `steps`, each one kind of action or a wait for a
-visible result, with a `caption` shown while it runs. The step kinds, their fields and the rules are
-defined, with an annotated example, at the top of
-[`web/e2e/walkthroughlib.mjs`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/walkthroughlib.mjs).
-The format is validated strictly: an unknown key or kind fails, naming the file and the step, and so does a
-script that ends on an action rather than a wait for its result. An optional `setup` makes, through the
-API and off camera, what the scene needs that the walkthrough does not teach (set-up-monitoring's
-display in the headquarters conference room, which nothing collects from yet); one that already exists counts as made.
-
-```yaml
-title: Read a simulated component's status
-steps:
-  - goto: /simulation
-    caption: The Simulation page shows the simulated fleet, live.
-  - click: '[data-testid="sim-row"] >> nth=0'
-    caption: Open a simulated component.
-  - wait: { selector: '[data-testid="sim-status"]' }
-    caption: Its status says where it is served, and how often collection has reached it.
-    poster: true
-```
-
-The recording's ffmpeg image is pinned by digest to an amd64-only image (its tag publishes no
-multi-platform index), so recording on an arm64 host needs amd64 emulation registered with Docker.
-
-`make walkthroughs` records every script on a lab (`make walkthroughs ID=<id>` records
-one) into `web/e2e/walkthroughs/out/<id>/`: an mp4 opening on a title card, with a cursor that glides to
-each target and ripples where it clicks, a highlight on the target and a caption bar; `preview.webp`, an
-animated preview encoded from the mp4 by the same pinned ffmpeg (a lower frame rate and width, looping),
-which is what the PR comment and a docs page play inline; `poster.png`; and a still per step. A walkthrough
-is a test: a step whose result never appears fails the run, naming the step, its kind and what it waited
-for, and keeps the stills taken so far; so does a recording over the budget, whose limits on length, mp4
-size and preview size are `MAX_SECONDS`, `MAX_BYTES` and `MAX_PREVIEW_BYTES` in
-[`web/e2e/walkthroughlib.mjs`](https://github.com/hyperscaleav/omniglass/blob/main/web/e2e/walkthroughlib.mjs). `make test-walkthroughs` proves both failures, an over-budget preview among them.
-When a PR needs a walkthrough, how to review its stills, and how a docs page embeds one are in
-[demos](demos.md).

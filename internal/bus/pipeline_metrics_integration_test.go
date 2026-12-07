@@ -283,7 +283,7 @@ func TestCalcPendingDepthMatchesTheQueue(t *testing.T) {
 	if _, err := r.conn.Exec(r.ctx, `delete from component_calc_rule_pending`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id, marked_at, owner_key)
+	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id, marked_at, eval_key)
 		select (select id from component_calc_rule where name = 'avg-room'), id, now() + interval '1 hour', 'fleet'
 		from component where name in ('bar-1', 'bar-2', 'bar-3')`); err != nil {
 		t.Fatalf("leave marks pending: %v", err)
@@ -421,28 +421,28 @@ func TestCalcFoldCostLandsFromAPassThatHitItsDeadline(t *testing.T) {
 	}
 }
 
-// judgmentCounts is a store whose failed rule judgment totals are fixed, as
+// evaluationCounts is a store whose failed rule evaluation totals are fixed, as
 // the gateway keeps them.
-type judgmentCounts struct {
+type evaluationCounts struct {
 	*storage.PG
-	judged, marked int64
+	evaluated, marked int64
 }
 
-func (j judgmentCounts) RuleJudgmentFailures() (int64, int64) { return j.judged, j.marked }
+func (j evaluationCounts) RuleEvaluationFailures() (int64, int64) { return j.evaluated, j.marked }
 
-// TestRuleJudgmentFailuresReportAsPlatformMetrics: the failed judgments the
+// TestRuleEvaluationFailuresReportAsPlatformMetrics: the failed evaluations the
 // store has counted land on the server component as the window's counts
 // (#3341).
-func TestRuleJudgmentFailuresReportAsPlatformMetrics(t *testing.T) {
+func TestRuleEvaluationFailuresReportAsPlatformMetrics(t *testing.T) {
 	r := newPipelineRig(t)
-	srv := r.start(t, judgmentCounts{PG: r.gw, judged: 3, marked: 1})
+	srv := r.start(t, evaluationCounts{PG: r.gw, evaluated: 3, marked: 1})
 	srv.RuleSweepTickNow(r.ctx)
 	r.report(t, srv)
-	if got := r.latest(t, writerclass.RuleJudgmentFailureCount, ""); got != 3 {
-		t.Fatalf("rule-judgment-failure-count = %v, want 3", got)
+	if got := r.latest(t, writerclass.RuleEvaluationFailureCount, ""); got != 3 {
+		t.Fatalf("rule-evaluation-failure-count = %v, want 3", got)
 	}
-	if got := r.latest(t, writerclass.RuleJudgmentMarkFailureCount, ""); got != 1 {
-		t.Fatalf("rule-judgment-mark-failure-count = %v, want 1", got)
+	if got := r.latest(t, writerclass.RuleEvaluationMarkFailureCount, ""); got != 1 {
+		t.Fatalf("rule-evaluation-mark-failure-count = %v, want 1", got)
 	}
 }
 

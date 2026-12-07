@@ -250,7 +250,7 @@ func discoverComponentKeys(ctx context.Context, conn *pgx.Conn, f *Fleet) error 
 			continue
 		}
 		// The unit's values are the first rule's; a second rule on the key
-		// is judged against them.
+		// is evaluated against them.
 		w := make([]int, u.Levels)
 		s := f.Series[u.Series[0]]
 		for lvl := range w {

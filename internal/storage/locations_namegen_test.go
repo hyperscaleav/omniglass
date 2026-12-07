@@ -693,7 +693,7 @@ func TestAForkedNameRuleSurvivesTheAuthoritativeSeed(t *testing.T) {
 	officialRuleIsBare("after the operator's edit")
 
 	// Boot again. The seed rewrites floor authoritatively, carrying the release's
-	// no-rule, which is precisely the write the old ownership model forbade.
+	// no-rule, which is precisely the write the old holdership model forbade.
 	if err := seed.Run(ctx, gw); err != nil {
 		t.Fatalf("re-seed: %v", err)
 	}

@@ -157,7 +157,7 @@ func TestOldestDueMarkAgeGrowsWhileTheEvaluatorIsStopped(t *testing.T) {
 }
 
 // A pending streak on a component event rule carries the time of the sample it
-// was judged on (#3363), read back by the rule's state.
+// was evaluated on (#3363), read back by the rule's state.
 func TestComponentStreakCarriesItsInputTimes(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
@@ -187,7 +187,7 @@ func TestComponentStreakCarriesItsInputTimes(t *testing.T) {
 }
 
 // A pending streak on a system event rule carries the time of the newest
-// member sample it was judged on (#3363).
+// member sample it was evaluated on (#3363).
 func TestSystemStreakCarriesItsInputTimes(t *testing.T) {
 	t.Parallel()
 	r := newSysTickRig(t, 2, time.Hour)

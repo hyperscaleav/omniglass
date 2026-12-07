@@ -11,7 +11,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,14 +20,14 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// Candidates 3 to 5 (#3340, #3249): set-based batches per tick.
+// The pipeline's set-based evaluation (#3340, #3249, ADR-3359).
 //
-//   - Component event rules move off the ingest transaction to the calc
-//     tick: a landing judges nothing (eventsNone) and leaves an
-//     in-memory mark per series a rule reads; the tick reads every marked
-//     series' newest sample in one statement per lane, and judges them, by
-//     the same per-sample decision and step as ingest (ruleEvaluator.judge),
-//     in one transaction per batch.
+//   - Component event rules move off the ingest transaction to the tick: a
+//     landing evaluates nothing (eventsDue) and leaves a durable due mark per
+//     series a rule reads; the tick evaluates the carried samples, or reads the
+//     marked series' newest sample in one statement per lane, by the same
+//     per-sample decision and step as ingest (ruleEvaluator.evaluate), in one
+//     transaction per batch.
 //   - Calc rules (both tiers): the tick claims a batch of marks (SKIP
 //     LOCKED), and per rule reads every marked owner's members and inputs,
 //     and its output's current value, in one statement each (calcPrefetch),
@@ -44,29 +43,21 @@ import (
 //
 // A batch that fails is rolled back whole and its work done again by
 // today's per-mark path, so one bad mark costs a batch its batching, never
-// its outcome. Candidate 4 adds the fingerprint skip: an owner (a calc
-// rule's, or a system whose rules hold no streak) whose inputs hash as they
-// did when it was last evaluated is not evaluated again, and is counted.
-// Candidate 5 runs the evaluation transactions with synchronous_commit off
-// (ingest keeps the server's setting).
-//
-// Limits a pipeline would lift: the series marks are in memory, so a crash
-// between a landing's commit and the next tick loses those judgments
-// (due-marks is the durable form); a landing's grouped rows (an outpost's
-// tick) are marked like its top-level rows; owner ids are as landed.
+// its outcome. The fingerprint skip passes over an owner (a calc rule's, or
+// a system whose rules hold no streak) whose inputs hash as they did when it
+// was last evaluated, and counts it.
 
 // ingestEvents is what a landing does about the component event rules
 // reading its samples (#3309): by default it writes their series' due marks in
-// its own transaction and judges nothing, the pipeline judging them on the
-// tick (eventsDue). eventsJudged is the bench's per-mark-serial reference,
-// which judges each sample in the landing's transaction, holding the rule rows
-// FOR SHARE (observe). eventsNone is a bench candidate that marks for itself.
+// its own transaction and evaluates nothing, the pipeline evaluating them on the
+// tick (eventsDue). eventsEvaluated is the bench's per-mark-serial reference,
+// which evaluates each sample in the landing's transaction, holding the rule rows
+// FOR SHARE (observe).
 type ingestEvents int
 
 const (
 	eventsDue ingestEvents = iota
-	eventsJudged
-	eventsNone
+	eventsEvaluated
 )
 
 type ingestEventsKey struct{}
@@ -81,255 +72,61 @@ func ingestEventsOf(ctx context.Context) ingestEvents {
 	return m
 }
 
-// ingestRuleEvaluator is the evaluator a landing judges its samples with: nil
-// unless the landing is the reference that judges at ingest, so a landing
-// takes no rule row and judges nothing.
+// ingestRuleEvaluator is the evaluator a landing evaluates its samples with: nil
+// unless the landing is the reference that evaluates at ingest, so a landing
+// takes no rule row and evaluates nothing.
 func (p *PG) ingestRuleEvaluator(ctx context.Context, tx pgx.Tx, keys []string) (*ruleEvaluator, error) {
-	if ingestEventsOf(ctx) != eventsJudged {
+	if ingestEventsOf(ctx) != eventsEvaluated {
 		return nil, nil
 	}
 	return p.newRuleEvaluator(ctx, tx, keys)
 }
 
 // seriesMark is one series a component event rule reads, marked by a
-// landing for the tick to judge.
+// landing for the tick to evaluate.
 type seriesMark struct {
 	lane                             rules.Lane
 	component, key, instance, source string
 }
 
-// batchMode is what a set-based candidate adds to set-batch: the
-// fingerprint skip (4), synchronous_commit off (5), the owner map (6), durable
-// due marks per series at landing (the due-marks candidate, and the wake
-// candidate's fallback), carried wakes with the owner skip (7), the
-// watermark (9).
-//
-// waker is the pipeline's own: its wakes come from the gateway's landings
-// through the Waker, not from a bench bus, and its due marks are the
-// landings' own.
-type batchMode struct {
-	skip, async, ownerMap, durable, carry, watermark, waker bool
-}
-
 type batchEvaluator struct {
 	p    *PG
-	name string
 	opts EvaluatorOptions
-	mode batchMode
 
-	mu     sync.Mutex
-	marks  map[seriesMark]bool
-	judged map[seriesMark]time.Time // each series' newest sample judged
-	keys   map[string]bool          // the sample keys an enabled rule reads
-	prints map[string]remembered    // owner fingerprints, by kind|rule|owner
-	now    func() time.Time         // the clock fingerprints age by
+	mu        sync.Mutex
+	evaluated map[seriesMark]time.Time // each series' newest sample evaluated
+	prints    map[string]remembered    // owner fingerprints, by kind|rule|owner
+	now       func() time.Time         // the clock fingerprints age by
 
-	owners *ownerMap                   // candidate 6 on
-	wm     *watermark                  // candidate 9's
-	bus    *WakeBus                    // the wake candidate's
+	keyMap *evalKeyMap                 // the in-memory evaluation key map
 	inbox  map[seriesMark]newestSample // wakes received, for the next tick
 	oprint *ownerPrints                // the owner skip's memory
 	wakeCounters
 }
 
-func newBatchEvaluator(p *PG, name string, o EvaluatorOptions, mode batchMode) *batchEvaluator {
-	e := &batchEvaluator{p: p, name: name, opts: o, mode: mode,
-		marks: map[seriesMark]bool{}, judged: map[seriesMark]time.Time{}, prints: map[string]remembered{}, now: o.Now}
+func newBatchEvaluator(p *PG, o EvaluatorOptions) *batchEvaluator {
+	e := &batchEvaluator{p: p, opts: o, evaluated: map[seriesMark]time.Time{}, prints: map[string]remembered{}, now: o.Now,
+		keyMap: newEvalKeyMap(), inbox: map[seriesMark]newestSample{}, oprint: newOwnerPrints()}
 	if e.now == nil {
 		e.now = time.Now
 	}
-	if mode.ownerMap {
-		e.owners = newOwnerMap()
-	}
-	if mode.carry {
-		e.inbox, e.oprint = map[seriesMark]newestSample{}, newOwnerPrints()
-		if !mode.waker {
-			e.bus = o.Wakes
-			if e.bus == nil {
-				e.bus = NewWakeBus(0, 1)
-			}
-			e.bus.join(e)
-		}
-	}
-	if e.owners != nil || e.oprint != nil {
-		p.watchEvalMoves(func(mv evalMove) {
-			if e.owners != nil {
-				e.owners.moved(mv)
-			}
-			if e.oprint != nil {
-				e.oprint.moved(mv)
-			}
-		})
-	}
+	p.watchEvalMoves(func(mv evalMove) {
+		e.keyMap.moved(mv)
+		e.oprint.moved(mv)
+	})
 	return e
 }
 
-// Start builds the owner map and starts the watermark, on the candidates
-// that have them.
+// Start builds the eval-key map.
 func (e *batchEvaluator) Start(ctx context.Context) error {
-	if e.owners != nil {
-		if err := e.owners.build(ctx, e.p.pool); err != nil {
-			return err
-		}
-	}
-	if e.mode.watermark {
-		return e.startWatermark(ctx)
-	}
-	return nil
+	return e.keyMap.build(ctx, e.p.pool)
 }
 
-// Stats is the owner map's and the wakes' figures.
+// Stats is the eval-key map's and the wakes' figures.
 func (e *batchEvaluator) Stats() EvaluatorStats {
-	var s EvaluatorStats
-	if e.owners != nil {
-		s.OwnerMap = e.owners.report()
-	}
-	switch {
-	case e.mode.carry:
-		s.Wakes, s.Recovery = e.wakeCounters.report(), wakeRecovery
-		if e.mode.waker {
-			s.Wakes.DueMarkRows = e.p.dueRows.Load()
-		}
-	case e.mode.durable:
-		s.Wakes, s.Recovery = e.wakeCounters.report(), dueMarkRecovery
-	case e.mode.watermark && e.wm != nil:
-		s.Watermark, s.Recovery = e.wm.report(), wmRecovery
-	}
-	return s
-}
-
-func (e *batchEvaluator) Name() string { return e.name }
-
-// Land lands the batch with no rule judging it, and marks each series an
-// enabled component event rule reads for the tick.
-func (e *batchEvaluator) Land(ctx context.Context, b IngestBatch) (LandResult, error) {
-	if e.mode.durable {
-		return e.landDurable(ctx, b)
-	}
-	if e.mode.watermark {
-		// The landing writes nothing for the rules: the watermark finds it.
-		return e.p.LandBatch(withIngestEvents(ctx, eventsNone), b)
-	}
-	keys, err := e.ruleKeys(ctx, false)
-	if err != nil {
-		return LandResult{}, err
-	}
-	res, err := e.p.LandBatch(withIngestEvents(ctx, eventsNone), b)
-	if err != nil {
-		return res, err
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	mark := func(lane rules.Lane, kind, owner, ns string, bare bool, key, instance, source string) {
-		if kind == "component" && (ns == "" || bare) && keys[key] {
-			e.marks[seriesMark{lane, owner, key, instance, source}] = true
-		}
-	}
-	for _, m := range b.Metrics {
-		mark(rules.LaneMetric, m.OwnerKind, m.OwnerID, m.Namespace, m.BareInEffect, m.Key, m.Instance, m.Source)
-	}
-	for _, pr := range b.Properties {
-		mark(rules.LaneProperty, pr.OwnerKind, pr.OwnerID, pr.Namespace, pr.BareInEffect, pr.Key, pr.Instance, pr.Source)
-	}
-	// An outpost's tick and the process's own measures land as groups (#1582).
-	for _, g := range b.Groups {
-		for _, m := range g.Metrics {
-			mark(rules.LaneMetric, m.OwnerKind, m.OwnerID, m.Namespace, m.BareInEffect, m.Key, m.Instance, m.Source)
-		}
-		for _, pr := range g.Properties {
-			mark(rules.LaneProperty, pr.OwnerKind, pr.OwnerID, pr.Namespace, pr.BareInEffect, pr.Key, pr.Instance, pr.Source)
-		}
-	}
-	return res, nil
-}
-
-// ruleKeys are the sample keys an enabled component event rule reads, read
-// again when fresh is set (every tick) or never read.
-func (e *batchEvaluator) ruleKeys(ctx context.Context, fresh bool) (map[string]bool, error) {
-	e.mu.Lock()
-	have := e.keys
-	e.mu.Unlock()
-	if have != nil && !fresh {
-		return have, nil
-	}
-	rows, err := e.p.pool.Query(ctx, `select distinct sample_key from component_event_rule where enabled`)
-	if err != nil {
-		return nil, fmt.Errorf("storage: event rule keys: %w", err)
-	}
-	keys, err := scanNames(rows, "event rule keys")
-	if err != nil {
-		return nil, err
-	}
-	set := map[string]bool{}
-	for _, k := range keys {
-		set[k] = true
-	}
-	e.mu.Lock()
-	e.keys = set
-	e.mu.Unlock()
-	return set, nil
-}
-
-// CalcTick judges the marked series, then drains the calc marks in batches.
-func (e *batchEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
-	var view ruleView
-	var keys map[string]bool
-	var err error
-	if e.mode.carry {
-		view, err = e.loadRuleView(ctx)
-	} else {
-		keys, err = e.ruleKeys(ctx, true)
-	}
-	if err != nil {
-		return CalcDrain{}, err
-	}
-	// A candidate's calc outputs are judged in the drain, as they always were.
-	calcCtx := withIngestEvents(ctx, eventsJudged)
-	switch {
-	case e.mode.durable:
-		err = e.judgeDurable(ctx, view)
-	case e.mode.watermark:
-		if e.wm == nil {
-			err = errors.New("storage: the watermark candidate was not started")
-			break
-		}
-		err = e.judgeWatermark(ctx, keys)
-	default:
-		err = e.judgeMarked(ctx)
-	}
-	if err != nil {
-		return CalcDrain{}, err
-	}
-	return e.p.drainCalcOwned(calcCtx, baselineCalcBatch, func() heldKeys { return e.ownedKeys(ctx) }, e.serveBatches)
-}
-
-// Sweep acts on the due streaks and evaluates the due systems in batches.
-// With the owner map on a replica holding some keys, it acts only on the
-// streaks of components it owns, filtered in Go.
-func (e *batchEvaluator) Sweep(ctx context.Context, now time.Time) error {
-	streaks := e.sweepStreaks
-	if owned := e.ownedKeys(ctx); owned.keep != nil {
-		streaks = func(ctx context.Context, dues []dueStreak) {
-			e.sweepStreaks(ctx, slices.DeleteFunc(dues, func(d dueStreak) bool { return !owned.kept(rules.OwnerComponent, d.component) }))
-		}
-	}
-	return e.p.sweepEventRulesWith(ctx, now, streaks, e.evaluateSystems)
-}
-
-// begin opens a batch's transaction, with synchronous_commit off on the
-// async candidate.
-func (e *batchEvaluator) begin(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, error) {
-	tx, err := e.p.pool.BeginTx(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
-	if e.mode.async {
-		if _, err := tx.Exec(ctx, `set local synchronous_commit = off`); err != nil {
-			_ = tx.Rollback(ctx)
-			return nil, err
-		}
-	}
-	return tx, nil
+	w := e.wakeCounters.report()
+	w.DueMarkRows = e.p.dueRows.Load()
+	return EvaluatorStats{EvalKeyMap: e.keyMap.report(), Wakes: w, Recovery: wakeRecovery}
 }
 
 // ---- component event rules, at the tick ----
@@ -337,7 +134,7 @@ func (e *batchEvaluator) begin(ctx context.Context, opts pgx.TxOptions) (pgx.Tx,
 // newestSample is a marked series' newest stored sample.
 //
 // prior is the samples of the series before it that one landing batch carried
-// (a port down then up in one batch), oldest first, for the tick to judge in
+// (a port down then up in one batch), oldest first, for the tick to evaluate in
 // order before it (#3309); empty for a sample read from Postgres.
 type newestSample struct {
 	ts    time.Time
@@ -362,45 +159,19 @@ func mergeSamples(a, b newestSample) newestSample {
 	return last
 }
 
-// judgeMarked judges every marked series whose newest sample is newer than
-// the one it last judged, a batch a transaction.
-func (e *batchEvaluator) judgeMarked(ctx context.Context) error {
-	e.mu.Lock()
-	marks := make([]seriesMark, 0, len(e.marks))
-	for m := range e.marks {
-		marks = append(marks, m)
-	}
-	e.marks = map[seriesMark]bool{}
-	e.mu.Unlock()
-	sort.Slice(marks, func(i, j int) bool {
-		a, b := marks[i], marks[j]
-		return a.component+a.key+a.instance+a.source+string(a.lane) < b.component+b.key+b.instance+b.source+string(b.lane)
-	})
-	// A series whose judgment failed is marked again for the next tick: its
-	// mark is only in memory, and its sample may never land again.
-	return e.judgeAll(ctx, marks, judgeOpts{failed: func(m seriesMark) {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		e.marks[m] = true
-	}})
-}
-
-// judgeAll judges marks a batch a transaction (judgeBatch); a batch that
-// fails is judged again one series a transaction, its marks left unspent.
-func (e *batchEvaluator) judgeAll(ctx context.Context, marks []seriesMark, o judgeOpts) error {
+// evaluateAll evaluates marks a batch a transaction (evaluateBatch); a batch that
+// fails is evaluated again one series a transaction, its marks left unspent.
+func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o evaluateOpts) error {
 	for batch := range slices.Chunk(marks, e.opts.BatchSize) {
-		if err := e.judgeBatch(ctx, batch, o); err != nil {
+		if err := e.evaluateBatch(ctx, batch, o); err != nil {
 			if ctx.Err() != nil {
 				return err
 			}
-			slog.Warn("a batch of event rule judgments failed; judged one series a transaction", "facility", "rules", "error", err.Error())
+			slog.Warn("a batch of event rule evaluations failed; evaluated one series a transaction", "facility", "rules", "error", err.Error())
 			for _, m := range batch {
-				if err := e.judgeOne(ctx, m, o); err != nil {
-					e.p.judgeFailed.Add(1)
-					if o.failed != nil {
-						o.failed(m)
-					}
-					slog.Warn("event rule evaluation failed; the series is judged again on a later tick", "facility", "rules",
+				if err := e.evaluateOne(ctx, m, o); err != nil {
+					e.p.evaluateFailed.Add(1)
+					slog.Warn("event rule evaluation failed; the series is evaluated again on a later tick", "facility", "rules",
 						"component", m.component, "key", m.key, "error", err.Error())
 				}
 			}
@@ -474,25 +245,25 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 	return out, nil
 }
 
-// due is the marks whose newest sample is newer than the last one judged.
+// due is the marks whose newest sample is newer than the last one evaluated.
 func (e *batchEvaluator) due(marks []seriesMark, newest map[seriesMark]newestSample) []seriesMark {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []seriesMark
 	for _, m := range marks {
 		n, ok := newest[m]
-		if ok && n.ts.After(e.judged[m]) {
+		if ok && n.ts.After(e.evaluated[m]) {
 			out = append(out, m)
 		}
 	}
 	return out
 }
 
-func (e *batchEvaluator) noteJudged(m seriesMark, ts time.Time) {
+func (e *batchEvaluator) noteEvaluated(m seriesMark, ts time.Time) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if ts.After(e.judged[m]) {
-		e.judged[m] = ts
+	if ts.After(e.evaluated[m]) {
+		e.evaluated[m] = ts
 	}
 }
 
@@ -505,26 +276,24 @@ func markKeys(marks []seriesMark) []string {
 	return slices.Compact(keys)
 }
 
-// judgeOpts are what a batch's judgment is given beyond its marks: the
-// newest samples it need not read (carried: a wake's or a watermark scan's),
-// the durable marks it spends in its transaction, whether it records what
-// each series was judged at for the owner skip, and what to tell of a
-// series whose judgment failed (failed, the watermark's).
-type judgeOpts struct {
+// evaluateOpts are what a batch's evaluation is given beyond its marks: the
+// newest samples it need not read (carried: a wake's), the durable marks it
+// spends in its transaction, and whether it records what each series was
+// evaluated at for the owner skip.
+type evaluateOpts struct {
 	carried map[seriesMark]newestSample
 	spend   map[seriesMark]time.Time
 	prints  bool
-	failed  func(seriesMark)
 	// suffix is what a series' print holds beyond its value: the variables a
 	// rule on it reads, resolved (variableSuffixes).
 	suffix map[seriesMark]string
 }
 
-// judgeBatch judges a batch of marked series in one transaction.
-func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o judgeOpts) error {
+// evaluateBatch evaluates a batch of marked series in one transaction.
+func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, o evaluateOpts) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
-	tx, err := e.begin(ctx, pgx.TxOptions{})
+	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
@@ -548,7 +317,7 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 	todo := e.due(marks, newest)
 	// A carried sample is checked against its series' newest in the database,
 	// the batch's one statement a lane in place of one per sample: one a later
-	// landing has passed is history and decides nothing (its own mark judges
+	// landing has passed is history and decides nothing (its own mark evaluates
 	// the newer).
 	var carriedTodo []seriesMark
 	for _, m := range todo {
@@ -576,14 +345,15 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 			ev.newestKnown = true
 			writes := &streakWrites{}
 			jctx := context.WithValue(ctx, streakWritesKey{}, writes)
+			jctx, tb := withTransitions(jctx)
 			if err := ev.prepare(jctx, tx, todo, writes); err != nil {
 				return err
 			}
 			for _, m := range todo {
 				n := newest[m]
-				// Each sample the landing carried for the series is judged in
+				// Each sample the landing carried for the series is evaluated in
 				// order, against the streak the one before it left, as an
-				// ingest judged them; the newest is the last.
+				// ingest evaluated them; the newest is the last.
 				for _, smp := range append(slices.Clone(o.carried[m].prior), newestSample{ts: n.ts, value: n.value}) {
 					mctx := jctx
 					steps, pending := 0, false
@@ -594,15 +364,18 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 						})
 					}
 					writes.inputAt = smp.ts
-					judged, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, smp.ts, smp.value)
+					evaluated, err := ev.judge(mctx, tx, m.lane, m.component, m.key, m.instance, m.source, smp.ts, smp.value)
 					if err != nil {
 						return err
 					}
-					for _, id := range judged {
+					for _, id := range evaluated {
 						ev.judged[id] = true
 					}
 					settled[m] = steps > 0 && !pending
 				}
+			}
+			if err := e.p.flushComponentEdges(ctx, tx, tb.comp); err != nil {
+				return err
 			}
 			if err := writes.flushStreaks(jctx, tx); err != nil {
 				return err
@@ -627,7 +400,7 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 		return err
 	}
 	for _, m := range todo {
-		e.noteJudged(m, newest[m].ts)
+		e.noteEvaluated(m, newest[m].ts)
 		if o.prints && e.oprint != nil {
 			e.oprint.remember(m, sampleText(newest[m].value)+o.suffix[m], settled[m])
 		}
@@ -635,11 +408,11 @@ func (e *batchEvaluator) judgeBatch(ctx context.Context, marks []seriesMark, o j
 	return nil
 }
 
-// judgeOne judges one marked series in a transaction of its own, the
+// evaluateOne evaluates one marked series in a transaction of its own, the
 // sample's failure its own (ruleEvaluator.observe): the fallback of a
 // failed batch.
-func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark, o judgeOpts) error {
-	tx, err := e.begin(ctx, pgx.TxOptions{})
+func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evaluateOpts) error {
+	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
@@ -648,7 +421,7 @@ func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark, o judgeOpts
 	if err != nil {
 		return err
 	}
-	// The mark is spent in the judgment's own transaction, and only by it: a
+	// The mark is spent in the evaluation's own transaction, and only by it: a
 	// failure leaves it (#3341).
 	spend := func() error {
 		if ts, ok := o.spend[m]; ok {
@@ -673,18 +446,18 @@ func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark, o judgeOpts
 		return tx.Commit(ctx)
 	}
 	n := newest[m]
-	// judge, not observe: observe swallows a rule's failure (an ingest is
+	// evaluate, not observe: observe swallows a rule's failure (an ingest is
 	// never refused for a rule's sake), which here would note the series
-	// judged and lose the judgment of a sample that may never land again (a
+	// evaluated and lose the evaluation of a sample that may never land again (a
 	// property value the transition guard then holds unchanged). A failure
 	// is the caller's to retry.
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
-	judged, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
+	evaluated, err := ev.judge(ctx, tx, m.lane, m.component, m.key, m.instance, m.source, n.ts, n.value)
 	if err != nil {
 		return err
 	}
-	for _, id := range judged {
+	for _, id := range evaluated {
 		ev.judged[id] = true
 	}
 	if err := ev.stampJudged(ctx, tx); err != nil {
@@ -696,7 +469,7 @@ func (e *batchEvaluator) judgeOne(ctx context.Context, m seriesMark, o judgeOpts
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	e.noteJudged(m, n.ts)
+	e.noteEvaluated(m, n.ts)
 	return nil
 }
 
@@ -714,7 +487,7 @@ func (e *batchEvaluator) sweepStreaks(ctx context.Context, dues []dueStreak) {
 func (e *batchEvaluator) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
-	tx, err := e.begin(ctx, pgx.TxOptions{})
+	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
@@ -746,16 +519,14 @@ func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now 
 func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, now time.Time) error {
 	ctx, done := beginEval(ctx, EvalSystemEvent)
 	defer done()
-	tx, err := e.begin(ctx, pgx.TxOptions{})
+	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var prints map[string]string
-	if e.mode.skip {
-		if prints, err = systemPrints(ctx, tx, ids, now, e.p.standardKeys.variables()); err != nil {
-			return err
-		}
+	prints, err := systemPrints(ctx, tx, ids, now, e.p.standardKeys.variables())
+	if err != nil {
+		return err
 	}
 	writes := &streakWrites{}
 	ctx = context.WithValue(ctx, streakWritesKey{}, writes)
@@ -784,9 +555,7 @@ func (e *batchEvaluator) evaluateSystemBatch(ctx context.Context, ids []string, 
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	if e.mode.skip {
-		e.remember("system", "", evaluated)
-	}
+	e.remember("system", "", evaluated)
 	return nil
 }
 
@@ -911,10 +680,10 @@ func (e *batchEvaluator) remember(kind, rule string, prints map[string]string) {
 
 // ---- calc rules ----
 
-// serveBatches serves up to limit due marks of owned, a batch a
+// serveBatches serves up to limit due marks of holding, a batch a
 // transaction, the component tier's then the system tier's, until neither
 // has one due.
-func (e *batchEvaluator) serveBatches(ctx context.Context, owned heldKeys, limit int) (served, deferred int, err error) {
+func (e *batchEvaluator) serveBatches(ctx context.Context, holding heldKeys, limit int) (served, deferred int, err error) {
 	held := map[calcTier][]string{}
 	for served+deferred < limit {
 		moved := false
@@ -923,7 +692,7 @@ func (e *batchEvaluator) serveBatches(ctx context.Context, owned heldKeys, limit
 			if n <= 0 {
 				break
 			}
-			s, d, h, err := e.serveTierBatch(ctx, t, owned, held[t], n)
+			s, d, h, err := e.serveTierBatch(ctx, t, holding, held[t], n)
 			if err != nil {
 				return served, deferred, err
 			}
@@ -943,14 +712,14 @@ type calcClaim struct{ rule, owner string }
 // serveTierBatch claims up to n due marks of one tier and serves them in one
 // transaction, rule by rule. It returns what it served and deferred, and the
 // rules a rule write holds (their marks are passed over for the pass).
-func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, owned heldKeys, held []string, n int) (served, deferred int, heldNow []string, err error) {
+func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding heldKeys, held []string, n int) (served, deferred int, heldNow []string, err error) {
 	kind := EvalComponentCalc
 	if t.kind == systemCalc.kind {
 		kind = EvalSystemCalc
 	}
 	ctx, done := beginEval(ctx, kind)
 	defer done()
-	tx, err := e.begin(ctx, trendTxOptions)
+	tx, err := e.p.pool.BeginTx(ctx, trendTxOptions)
 	if err != nil {
 		return 0, 0, nil, fmt.Errorf("storage: begin calc batch: %w", err)
 	}
@@ -959,16 +728,16 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, owned h
 		held = []string{} // an empty array: a nil one is NULL, which passes over every mark
 	}
 	var claims []calcClaim
-	if owned.keep != nil {
-		claims, err = claimOwnedMarks(ctx, tx, t, owned, held, n)
+	if holding.keep != nil {
+		claims, err = claimHeldMarks(ctx, tx, t, holding, held, n)
 	} else {
-		sql, args := batchClaimSQL(t, owned, held, n)
+		sql, args := batchClaimSQL(t, holding, held, n)
 		claims, err = scanClaims(tx.Query(ctx, sql, args...))
 	}
 	if err != nil {
 		return 0, 0, nil, err
 	}
-	claims, rekeyed, err := dropStaleKeyed(ctx, tx, t, owned, claims)
+	claims, rekeyed, err := dropStaleKeyed(ctx, tx, t, holding, claims)
 	if err != nil {
 		return 0, 0, nil, err
 	}
@@ -998,11 +767,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, owned h
 			continue
 		}
 		if err != nil {
-			return e.fallback(ctx, owned, len(claims), err)
+			return e.fallback(ctx, tx, holding, len(claims), err)
 		}
 		done, fails, remember, err := e.computeRule(ctx, tx, t, r, byRule[ruleID])
 		if err != nil {
-			return e.fallback(ctx, owned, len(claims), err)
+			return e.fallback(ctx, tx, holding, len(claims), err)
 		}
 		for _, o := range done {
 			spentRules, spentOwners = append(spentRules, ruleID), append(spentOwners, o)
@@ -1017,11 +786,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, owned h
 	if len(spentRules) > 0 {
 		if _, err := tx.Exec(ctx, `delete from `+t.pending+` p using unnest($1::uuid[], $2::uuid[]) as k(r, o)
 			where p.rule_id = k.r and p.`+t.ownerCol+` = k.o`, spentRules, spentOwners); err != nil {
-			return e.fallback(ctx, owned, len(claims), fmt.Errorf("storage: spend calc marks: %w", err))
+			return e.fallback(ctx, tx, holding, len(claims), fmt.Errorf("storage: spend calc marks: %w", err))
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return e.fallback(ctx, owned, len(claims), err)
+		return e.fallback(ctx, tx, holding, len(claims), err)
 	}
 	for _, remember := range prints {
 		remember()
@@ -1060,25 +829,25 @@ func scanClaims(rows pgx.Rows, err error) ([]calcClaim, error) {
 // rows' pairs), those whose carried key is not the one their owner resolves
 // to now, and returns them. It probes the claimed pairs only.
 func staleKeySQL(t calcTier) string {
-	key := ownerKeySQL("'"+t.kind+"'", "p.component_id", "null::uuid", "null::uuid")
-	return `update component_calc_rule_pending m set owner_key = k.owner_key
-		from (select p.rule_id, p.component_id, ` + key + ` as owner_key
+	key := evalKeySQL("'"+t.kind+"'", "p.component_id", "null::uuid", "null::uuid")
+	return `update component_calc_rule_pending m set eval_key = k.eval_key
+		from (select p.rule_id, p.component_id, ` + key + ` as eval_key
 			from component_calc_rule_pending p join unnest($1::uuid[], $2::uuid[]) c(r, o) on p.rule_id = c.r and p.component_id = c.o) k
-		where m.rule_id = k.rule_id and m.component_id = k.component_id and m.owner_key is distinct from k.owner_key
+		where m.rule_id = k.rule_id and m.component_id = k.component_id and m.eval_key is distinct from k.eval_key
 		returning m.rule_id::text, m.component_id::text`
 }
 
-// dropStaleKeyed is claims less the marks whose carried owner key is not the
+// dropStaleKeyed is claims less the marks whose carried evaluation key is not the
 // one their owner resolves to now (#3322), and how many that was. A mark
 // written while a move was in flight can carry the key from before it (the
 // move's re-key did not see the mark), so a claim of the old key reaches a
-// component its replica no longer owns. The check is over the claimed rows
+// component its replica no longer holds. The check is over the claimed rows
 // alone, which the claim holds locked: the stale ones are re-keyed in the
-// claiming transaction and left pending for the new owner. It reads nothing
+// claiming transaction and left pending for the new holder. It reads nothing
 // for a tier whose marks carry no key, nor for a replica holding every key
 // (whom no key excludes).
-func dropStaleKeyed(ctx context.Context, tx pgx.Tx, t calcTier, owned heldKeys, claims []calcClaim) ([]calcClaim, int, error) {
-	if !t.keyedMarks() || owned.all || len(claims) == 0 {
+func dropStaleKeyed(ctx context.Context, tx pgx.Tx, t calcTier, holding heldKeys, claims []calcClaim) ([]calcClaim, int, error) {
+	if !t.keyedMarks() || holding.all || len(claims) == 0 {
 		return claims, 0, nil
 	}
 	rules, comps := make([]string, len(claims)), make([]string, len(claims))
@@ -1087,7 +856,7 @@ func dropStaleKeyed(ctx context.Context, tx pgx.Tx, t calcTier, owned heldKeys, 
 	}
 	rows, err := tx.Query(ctx, staleKeySQL(t), rules, comps)
 	if err != nil {
-		return nil, 0, fmt.Errorf("storage: check claimed calc marks' owner keys: %w", err)
+		return nil, 0, fmt.Errorf("storage: check claimed calc marks' evaluation keys: %w", err)
 	}
 	stale, err := scanClaims(rows, nil)
 	if err != nil {
@@ -1110,52 +879,52 @@ func dropStaleKeyed(ctx context.Context, tx pgx.Tx, t calcTier, owned heldKeys, 
 }
 
 // batchClaimSQL is the claim of up to n due marks of a tier's pending table,
-// the oldest whose rule is not in held and whose owner key this replica
+// the oldest whose rule is not in held and whose evaluation key this replica
 // holds, locked SKIP LOCKED, with its arguments. On the component tier the
 // key is the mark's own indexed column (#3322).
-func batchClaimSQL(t calcTier, owned heldKeys, held []string, n int) (string, []any) {
-	mine, args := owned.where(pendingKeySQL(t, t.pending), 3)
+func batchClaimSQL(t calcTier, holding heldKeys, held []string, n int) (string, []any) {
+	mine, args := holding.where(pendingKeySQL(t, t.pending), 3)
 	return `select rule_id::text, coalesce(component_id, system_id)::text from ` + t.pending + `
 		where marked_at <= now() and not (rule_id = any($1::uuid[]))` + mine + `
 		order by marked_at, rule_id for update skip locked limit $2`, append([]any{held, n}, args...)
 }
 
-// ownedWindow is how many due marks, per mark a batch takes, an owner-map
+// heldWindow is how many due marks, per mark a batch takes, an eval-key-map
 // claim reads unlocked to find its own among: another replica's marks ahead
 // of this one's in the queue fill the rest.
-const ownedWindow = 8
+const heldWindow = 8
 
-// ownedWindowSQL is the unlocked read of the oldest limit due marks the
-// owner-map claim filters in Go, with its arguments. On the component tier,
-// whose marks carry their owner key in an indexed column (#3322), it reads
+// heldWindowSQL is the unlocked read of the oldest limit due marks the
+// eval-key-map claim filters in Go, with its arguments. On the component tier,
+// whose marks carry their evaluation key in an indexed column (#3322), it reads
 // only the marks of the keys this replica holds, so a peer's marks at the head
 // of the queue are not in the window at all; the Go filter then passes every
 // one. The system tier's window is the queue's head, as it was.
-func ownedWindowSQL(t calcTier, owned heldKeys, held []string, limit int) (string, []any) {
+func heldWindowSQL(t calcTier, holding heldKeys, held []string, limit int) (string, []any) {
 	mine, args := "", []any{held, limit}
-	if t.keyedMarks() && !owned.all {
+	if t.keyedMarks() && !holding.all {
 		mine = " and " + pendingKeySQL(t, t.pending) + " = any($3::text[])"
-		args = append(args, owned.keys)
+		args = append(args, holding.keys)
 	}
 	return `select rule_id::text, coalesce(component_id, system_id)::text from ` + t.pending + `
 		where marked_at <= now() and not (rule_id = any($1::uuid[]))` + mine + `
 		order by marked_at, rule_id limit $2`, args
 }
 
-// claimOwnedMarks is the owner-map claim (#3340, candidate 6): the oldest
-// due marks read unlocked, with no owner in SQL, filtered by owner in Go
-// (pickOwned), and the first n of this replica's locked by their keys (SKIP
+// claimHeldMarks is the eval-key-map claim: the oldest
+// due marks read unlocked, with no evaluation key in SQL, filtered by it in Go
+// (pickHeld), and the first n of this replica's locked by their keys (SKIP
 // LOCKED, so a mark this replica's other pass holds is passed over). Two
-// statements where the SQL claim is one, neither with a correlated owner
+// statements where the SQL claim is one, neither with a correlated key
 // lookup per row. Another replica's marks ahead of this one's by more than
 // the window delay this one's to a later pass.
-func claimOwnedMarks(ctx context.Context, tx pgx.Tx, t calcTier, owned heldKeys, held []string, n int) ([]calcClaim, error) {
-	sql, args := ownedWindowSQL(t, owned, held, n*ownedWindow)
+func claimHeldMarks(ctx context.Context, tx pgx.Tx, t calcTier, holding heldKeys, held []string, n int) ([]calcClaim, error) {
+	sql, args := heldWindowSQL(t, holding, held, n*heldWindow)
 	window, err := scanClaims(tx.Query(ctx, sql, args...))
 	if err != nil {
 		return nil, err
 	}
-	mine := pickOwned(window, func(c calcClaim) bool { return owned.kept(t.kind, c.owner) }, n)
+	mine := pickHeld(window, func(c calcClaim) bool { return holding.kept(t.kind, c.owner) }, n)
 	if len(mine) == 0 {
 		return nil, nil
 	}
@@ -1168,8 +937,8 @@ func claimOwnedMarks(ctx context.Context, tx pgx.Tx, t calcTier, owned heldKeys,
 		where p.marked_at <= now() order by p.marked_at, p.rule_id for update of p skip locked`, rules, owners))
 }
 
-// pickOwned is the first n claims keep keeps, in order.
-func pickOwned(claims []calcClaim, keep func(calcClaim) bool, n int) []calcClaim {
+// pickHeld is the first n claims keep keeps, in order.
+func pickHeld(claims []calcClaim, keep func(calcClaim) bool, n int) []calcClaim {
 	var out []calcClaim
 	for _, c := range claims {
 		if len(out) == n {
@@ -1184,12 +953,15 @@ func pickOwned(claims []calcClaim, keep func(calcClaim) bool, n int) []calcClaim
 
 // fallback serves a failed batch's claims by today's per-mark path, its
 // owner filter in SQL (the per-mark claim locks the row it reads).
-func (e *batchEvaluator) fallback(ctx context.Context, owned heldKeys, n int, cause error) (int, int, []string, error) {
+func (e *batchEvaluator) fallback(ctx context.Context, tx pgx.Tx, holding heldKeys, n int, cause error) (int, int, []string, error) {
+	// Release the failed batch's mark locks first: the per-mark path claims
+	// with skip locked and would pass over every one of them.
+	_ = tx.Rollback(ctx)
 	if ctx.Err() != nil {
 		return 0, 0, nil, cause
 	}
 	slog.Warn("a calc batch failed; served one mark a transaction", "facility", "rules", "error", cause.Error())
-	s, d, err := e.p.serveMarksSerially(ctx, owned.inSQL(), n)
+	s, d, err := e.p.serveMarksSerially(ctx, holding.inSQL(), n)
 	return s, d, nil, err
 }
 
@@ -1261,9 +1033,7 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 			done = append(done, o)
 			forget[o] = ""
 		}
-		if e.mode.skip {
-			remember = func() { e.remember("calc", r.ID, forget) }
-		}
+		remember = func() { e.remember("calc", r.ID, forget) }
 		return done, failed, remember, nil
 	}
 	pf, err := e.p.prefetchCalc(ctx, tx, t, live, plan, r)
@@ -1290,14 +1060,12 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 				continue
 			}
 		}
-		if e.mode.skip {
-			prints[o] = "" // computed with no fingerprint unless one is taken below
-		}
+		prints[o] = "" // computed with no fingerprint unless one is taken below
 		// A reduce reading variables is fingerprinted with their values resolved
 		// down the owner's cascade, read once for the batch; one an override gave
 		// other variables than the rule's is not skipped.
 		names := p.prog.Variables()
-		if e.mode.skip && (len(names) == 0 || slices.Equal(names, plan.prog.Variables())) {
+		if len(names) == 0 || slices.Equal(names, plan.prog.Variables()) {
 			if len(names) > 0 && !varsRead {
 				var comps, systems []string
 				if t.kind == rules.OwnerSystem {
@@ -1655,14 +1423,14 @@ type streakWriteKey struct {
 }
 
 // streakWrites holds a batch's streak writes until it flushes them, one
-// upsert and one delete per table: a batch judges each streak once, and a
+// upsert and one delete per table: a batch evaluates each streak once, and a
 // read of one it wrote reads the held write (read), so holding them changes
 // nothing a later statement of the batch reads.
 //
 // The tick's batch also reads its series' streaks, firings and locks once,
-// before it judges (prepare, #3355): scanned is the streaks it read (an absent
+// before it evaluates (prepare, #3355): scanned is the streaks it read (an absent
 // one reads as none), firing the firing state it read, and locked the series
-// locks it holds, so judging each series asks the database for none of them.
+// locks it holds, so evaluating each series asks the database for none of them.
 type streakWrites struct {
 	rows  map[streakWriteKey]rules.Streak
 	order []streakWriteKey
@@ -1676,7 +1444,7 @@ type streakWrites struct {
 	// one of theirs not in scanned has none.
 	complete map[string]bool
 
-	// inputAt is the time of the input the streak being stepped was judged on
+	// inputAt is the time of the input the streak being stepped was evaluated on
 	// (a component rule's sample, a system rule's newest member sample), and
 	// captured holds it by streak for the flush (#3363). memberAt is each
 	// member component's newest read sample time, filled as the batch reads
@@ -1824,6 +1592,13 @@ func (w *streakWrites) flushStreaks(ctx context.Context, tx pgx.Tx) error {
 		}
 	}
 	return nil
+}
+
+// forgetFiring drops what the batch read of one series' firing.
+func (w *streakWrites) setFiring(rule, component, instance string, firing bool) {
+	if w != nil && w.firing != nil {
+		w.firing[streakWriteKey{streakComponent, rule, component, instance}] = firing
+	}
 }
 
 // forgetFiring drops what the batch read of one series' firing.

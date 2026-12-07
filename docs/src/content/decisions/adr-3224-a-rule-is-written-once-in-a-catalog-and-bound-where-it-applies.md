@@ -2,7 +2,7 @@
 title: "A rule is written once in a catalog and bound where it applies"
 date: 2026-12-06
 status: Accepted
-summary: "One rule model at every tier: four namespaced catalogs (component and system, event and calc), every rule a catalog entry that applies only where a binding reaches it (a product, component or transport; a standard or system), overridden field by field with the most specific binding winning, checked to fit at bind time, revision-ready; official rules are overridden, never edited; criteria read cascaded variables under one re-evaluation rule; the sweep and the calc drain ask EvaluationOwner by owner key; the console reads its hints from views. Retires selectors, standard-owned rules and `/standards/{namespace}/{id}/rules`"
+summary: "One rule model at every tier: four namespaced catalogs (component and system, event and calc), every rule a catalog entry that applies only where a binding reaches it (a product, component or transport; a standard or system), overridden field by field with the most specific binding winning, checked to fit at bind time, revision-ready; official rules are overridden, never edited; criteria read cascaded variables under one re-evaluation rule; the sweep and the calc drain ask EvaluationHolder by evaluation key; the console reads its hints from views. Retires selectors, standard-owned rules and `/standards/{namespace}/{id}/rules`"
 refs: [3224, 3251, 3252, 3253, 3254, 3255, 3256, 3257, 3258, 3311, 3249, 3309, 2977]
 ---
 
@@ -48,11 +48,11 @@ refs: [3224, 3251, 3252, 3253, 3254, 3255, 3256, 3257, 3258, 3311, 3249, 3309, 2
      evaluates them again there; a system event rule and a calc rule are marked durably there and evaluated
      on their next tick (the sweep, the calc drain), until one pipeline evaluates every rule kind the tick
      its inputs change (#3249).
-  9. **Evaluation by owner key.** The system event rule sweep and the calc drain ask one
-     `EvaluationOwner` per owner key (a system is its own key; a component takes its primary system's,
+  9. **Evaluation by evaluation key.** The system event rule sweep and the calc drain ask one
+     `EvaluationHolder` per evaluation key (a system is its own key; a component takes its primary system's,
      else its location's, else the fleet's), and spend only the work of the keys they hold
      ([ADR-0148](/developer/architecture/decisions/adr-0148/)'s amendment). A component event rule is
-     evaluated on the pipeline's tick by the replica that holds the component's owner key (#3309), not in
+     evaluated on the pipeline's tick by the replica that holds the component's evaluation key (#3309), not in
      the landing's transaction.
   10. **The console reads hints from views.** The public routes stay plain resource reads and writes. The
       console reads bindings, effective rules and bind options through views built on the same Gateway

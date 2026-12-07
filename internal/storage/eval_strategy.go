@@ -10,8 +10,9 @@ import (
 // evaluating the four rule kinds (component event, system event, component
 // calc, system calc) is an Evaluator here, on the real Gateway and the pure
 // rules package, so the evaluation bench (internal/evalbench) drives every
-// candidate through one seam and compares them on one load. The winner
-// becomes the pipeline, and the pipeline's PR deletes the losers.
+// candidate through one seam and compares them on one load. Two remain
+// (ADR-3359): today's evaluators, the correctness reference, and the
+// pipeline the server runs.
 //
 // The evaluators also report what each evaluation cost, through an
 // EvalAccount a caller puts on the context: aggregated in the caller's
@@ -155,60 +156,37 @@ type Evaluator interface {
 	Sweep(ctx context.Context, now time.Time) error
 }
 
-// EvaluatorOptions are a candidate's knobs: Workers for the parallel one,
-// BatchSize for the set-based ones, and for the wake candidate the bus its
-// replicas share (Wakes; nil makes one of its own that drops nothing). Zero
-// takes the default.
+// EvaluatorOptions are a candidate's knobs: BatchSize for the production
+// pipeline. Zero takes the default.
 type EvaluatorOptions struct {
-	Workers   int
 	BatchSize int
-	Wakes     *WakeBus
 	// Now is the clock fingerprints age by; nil is time.Now.
 	Now func() time.Time
 }
 
-// The defaults: eight workers, two hundred marks or owners a batch.
-const (
-	defaultWorkers   = 8
-	defaultBatchSize = 200
-)
+// defaultBatchSize is the marks or owners a batch takes by default.
+const defaultBatchSize = 200
 
 func (o EvaluatorOptions) withDefaults() EvaluatorOptions {
-	if o.Workers < 1 {
-		o.Workers = defaultWorkers
-	}
 	if o.BatchSize < 1 {
 		o.BatchSize = defaultBatchSize
 	}
 	return o
 }
 
-// evaluators are the candidates by name, in the order the bench runs them
-// (the #3249 numbering).
+// evaluators are the two candidates by name, the reference first (ADR-3359:
+// the others were measured and removed).
 var evaluators = []struct {
 	name string
 	make func(*PG, EvaluatorOptions) Evaluator
 }{
 	{"per-mark-serial", func(p *PG, _ EvaluatorOptions) Evaluator { return baselineEvaluator{p} }},
-	{"per-mark-parallel", func(p *PG, o EvaluatorOptions) Evaluator { return parallelEvaluator{p, o.Workers} }},
-	{"set-batch", batched("set-batch", batchMode{})},
-	{"set-batch-skip", batched("set-batch-skip", batchMode{skip: true})},
-	{"set-batch-async", batched("set-batch-async", batchMode{async: true})},
-	{"owner-map", batched("owner-map", batchMode{skip: true, ownerMap: true})},
-	{"wake-carried", batched("wake-carried", batchMode{skip: true, ownerMap: true, durable: true, carry: true})},
-	{"due-marks", batched("due-marks", batchMode{skip: true, ownerMap: true, durable: true})},
-	{"watermark", batched("watermark", batchMode{skip: true, ownerMap: true, watermark: true})},
 	{"production", func(p *PG, o EvaluatorOptions) Evaluator {
 		// The bench drives the pipeline as the server does: a landing wakes
-		// the evaluator and the tick judges.
+		// the evaluator and the tick evaluates.
 		p.eventsDriven.Store(true)
 		return productionEvaluator{p, NewPipeline(p, PipelineOptions{BatchSize: o.BatchSize, Now: o.Now})}
 	}},
-}
-
-// batched makes a set-based candidate of mode.
-func batched(name string, mode batchMode) func(*PG, EvaluatorOptions) Evaluator {
-	return func(p *PG, o EvaluatorOptions) Evaluator { return newBatchEvaluator(p, name, o, mode) }
 }
 
 // EvaluatorNames are the candidates' names, in the bench's order.
@@ -240,9 +218,9 @@ func (p *PG) EvaluatorWith(name string, o EvaluatorOptions) (Evaluator, error) {
 // pass (Pipeline.CalcTick) and the baseline's alike.
 const baselineCalcBatch = 500
 
-// baselineEvaluator is candidate 1, today's evaluators unchanged: a
-// component event rule judges each sample in the batch's transaction (per
-// mark, serially), the calc tick drains the owned pending marks one
+// baselineEvaluator is the reference, today's evaluators unchanged: a
+// component event rule evaluates each sample in the batch's transaction (per
+// mark, serially), the calc tick drains the held pending marks one
 // transaction each (DrainCalcPending), and the sweep acts on the due event
 // rule streaks and evaluates the systems whose standard rules are due
 // (sweepEventRulesAndSystems).
@@ -251,11 +229,11 @@ type baselineEvaluator struct{ p *PG }
 func (b baselineEvaluator) Name() string { return "per-mark-serial" }
 
 func (b baselineEvaluator) Land(ctx context.Context, batch IngestBatch) (LandResult, error) {
-	return b.p.LandBatch(withIngestEvents(ctx, eventsJudged), batch)
+	return b.p.LandBatch(withIngestEvents(ctx, eventsEvaluated), batch)
 }
 
 func (b baselineEvaluator) CalcTick(ctx context.Context) (CalcDrain, error) {
-	return b.p.DrainCalcPending(withIngestEvents(ctx, eventsJudged), baselineCalcBatch)
+	return b.p.DrainCalcPending(withIngestEvents(ctx, eventsEvaluated), baselineCalcBatch)
 }
 
 func (b baselineEvaluator) Sweep(ctx context.Context, now time.Time) error {

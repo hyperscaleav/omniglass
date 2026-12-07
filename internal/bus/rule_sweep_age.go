@@ -99,29 +99,29 @@ func (s *Server) ruleSweepTick(ctx context.Context) {
 		return
 	}
 	s.stampRuleSweep(ctx, time.Now())
-	s.recordRuleJudgmentFailures()
+	s.recordRuleEvaluationFailures()
 }
 
-// ruleJudgmentCounter is the store's running totals of failed event rule
-// judgments (#3341), read when the store keeps them.
-type ruleJudgmentCounter interface {
-	RuleJudgmentFailures() (judged, marked int64)
+// ruleEvaluationCounter is the store's running totals of failed event rule
+// evaluations (#3341), read when the store keeps them.
+type ruleEvaluationCounter interface {
+	RuleEvaluationFailures() (evaluated, marked int64)
 }
 
-// recordRuleJudgmentFailures reports the failures since the last sweep tick
+// recordRuleEvaluationFailures reports the failures since the last sweep tick
 // as the window's counts.
-func (s *Server) recordRuleJudgmentFailures() {
-	c, ok := s.store.(ruleJudgmentCounter)
+func (s *Server) recordRuleEvaluationFailures() {
+	c, ok := s.store.(ruleEvaluationCounter)
 	if !ok {
 		return
 	}
-	judged, marked := c.RuleJudgmentFailures()
-	s.judgeSeen.Lock()
-	dj, dm := judged-s.judgeSeen.judged, marked-s.judgeSeen.marked
-	s.judgeSeen.judged, s.judgeSeen.marked = judged, marked
-	s.judgeSeen.Unlock()
-	s.metrics.count(writerclass.RuleJudgmentFailureCount, "", float64(dj))
-	s.metrics.count(writerclass.RuleJudgmentMarkFailureCount, "", float64(dm))
+	evaluated, marked := c.RuleEvaluationFailures()
+	s.evaluateSeen.Lock()
+	dj, dm := evaluated-s.evaluateSeen.evaluated, marked-s.evaluateSeen.marked
+	s.evaluateSeen.evaluated, s.evaluateSeen.marked = evaluated, marked
+	s.evaluateSeen.Unlock()
+	s.metrics.count(writerclass.RuleEvaluationFailureCount, "", float64(dj))
+	s.metrics.count(writerclass.RuleEvaluationMarkFailureCount, "", float64(dm))
 }
 
 // stampRuleSweep records a completed sweep: on the clock this server reports

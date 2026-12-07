@@ -361,7 +361,7 @@ func TestServerPipelineKeysAreTheProcesssAlone(t *testing.T) {
 		BusTelemetryAckFailureCount,
 		BusWorklistPullCount, BusWorklistReplyBytesMax, BusRequestCount,
 		BusRequestFailureCount, CalcPendingDepth, CalcServedCount, CalcPassDuration, CalcFoldCount, CalcFoldRows, CalcFoldDuration, OutboxQueuedDepth,
-		OutboxDueAge, SweepDuration, SweepCount, SweepFailureCount, RuleJudgmentFailureCount, RuleJudgmentMarkFailureCount,
+		OutboxDueAge, SweepDuration, SweepCount, SweepFailureCount, RuleEvaluationFailureCount, RuleEvaluationMarkFailureCount,
 		EvalMarkOldestAge, EvalPassLag, EvalPassCount, EvalEvaluatedCount, EvalSkippedCount,
 		EvalWakePublishCount, EvalWakePublishFailureCount, EvalWakeOverCapCount, EvalWakeReceivedCount}
 	for _, key := range keys {

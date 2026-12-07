@@ -14,7 +14,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// TestRunIsDeterministicEndToEnd runs candidate 1 over a tiny corporate fleet
+// TestRunIsDeterministicEndToEnd runs the reference over a tiny corporate fleet
 // on the simulated clock twice, each on a Postgres container of its own, and
 // reads the report back: every rule kind has bound owners and outcomes,
 // every kind's evaluations carry a cost, the report says it is no
@@ -60,7 +60,7 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 		t.Fatalf("fleet = %+v, want 20 systems and series to drive", rep.Fleet)
 	}
 	if len(rep.Candidates) != 1 || rep.Candidates[0].Name != storage.EvaluatorNames()[0] {
-		t.Fatalf("candidates = %d, want candidate 1 alone", len(rep.Candidates))
+		t.Fatalf("candidates = %d, want the reference alone", len(rep.Candidates))
 	}
 	c := rep.Candidates[0]
 	if c.Samples == 0 || c.Refused != 0 || c.Ingest.N != c.Batches || c.SamplesPerS <= 0 || c.EvalsPerS <= 0 || c.CalcTickLag.N == 0 || c.SweepLag.N == 0 {
@@ -101,7 +101,7 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 	}
 }
 
-// TestWallClockRunsMatch runs candidate 1 twice on the wall clock, at the
+// TestWallClockRunsMatch runs the reference twice on the wall clock, at the
 // real cadence, over a tiny fleet whose rules' sustains are capped at a
 // second and with the sweep every second, so it ends in under a minute: the
 // fault hold derived from the rules makes every fault fire and every
@@ -150,12 +150,12 @@ func TestWallClockRunsMatch(t *testing.T) {
 	}
 }
 
-// TestTwoReplicasSplitTheKeysAndMatch runs candidates 1, 3, the owner map,
+// TestTwoReplicasSplitTheKeysAndMatch runs candidates 1, 3, the eval-key map,
 // the wake candidate (losing a third of its wakes), the due marks and the
 // watermark as two replicas
-// holding disjoint owner keys, on the wall clock: each replica holds some
+// holding disjoint evaluation keys, on the wall clock: each replica holds some
 // keys and evaluates on its own, the wakes reach both, and every
-// candidate's digest still matches candidate 1's.
+// candidate's digest still matches the reference's.
 func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	// Serial: a wall-clock run, paced to the second.
 	if testing.Short() {
@@ -168,7 +168,6 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.DropWakes = 30
-	cfg.Candidates = []string{storage.EvaluatorNames()[0], "set-batch", "owner-map", "wake-carried", "due-marks", "watermark"}
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
 	rep, err := Run(ctx, cfg)
 	if err != nil {
@@ -192,16 +191,16 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	}
 	for _, c := range rep.Candidates[1:] {
 		if got := c.DigestCheck; got.Result != DigestMatch {
-			t.Errorf("%s on two replicas: digest check %+v, digest %s %v; candidate 1's %s %v", c.Name, got, c.Digest.SHA256, c.Digest.Rows,
+			t.Errorf("%s on two replicas: digest check %+v, digest %s %v; per-mark-serial's %s %v", c.Name, got, c.Digest.SHA256, c.Digest.Rows,
 				rep.Candidates[0].Digest.SHA256, rep.Candidates[0].Digest.Rows)
 		}
 	}
-	if w := rep.Candidates[3].Own; w == nil || w.Wakes == nil || w.Wakes.Carried == 0 || w.Wakes.Dropped == 0 {
-		t.Fatalf("wake-carried on two replicas: own figures %+v, want wakes carried and dropped", w)
+	if w := rep.Candidates[1].Own; w == nil || w.Wakes == nil || w.Wakes.Carried == 0 || w.Wakes.Fallbacks == 0 {
+		t.Fatalf("production on two replicas: own figures %+v, want wakes carried and the lost ones recovered from their due marks", w)
 	}
 }
 
-// TestASlowRunOnTheSimulatedClockLosesNothing runs candidate 1 on the
+// TestASlowRunOnTheSimulatedClockLosesNothing runs the reference on the
 // simulated clock as fast as the database allows and again with a sweep
 // that takes far longer than a simulated second on the wall, so the slow
 // run falls well behind the wall: every second still waits for its work,
@@ -263,9 +262,9 @@ func (l testLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// TestEveryCandidateMatchesTheBaseline runs every candidate over one tiny
-// fleet and one seed and holds each to candidate 1's digest: a candidate
-// that drops or changes an outcome fails here, whatever it costs. The
+// TestEveryCandidateMatchesTheBaseline runs the production candidate over one
+// tiny fleet and one seed and holds it to per-mark-serial's digest: an
+// outcome it drops or changes fails here, whatever it costs. The
 // simulated clock keeps it short; the hold derived from the capped sustains
 // makes the outcomes the stream sets independent of when each candidate
 // evaluates.
@@ -281,9 +280,9 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 60, 60
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
-	cfg.Workers, cfg.EvalBatch = 4, 7
-	// A third of the wakes lost: the wake candidate's fallback to its
-	// durable marks must leave the same outcomes.
+	cfg.EvalBatch = 7
+	// A third of the wakes lost: the fallback to the due marks must leave the
+	// same outcomes.
 	cfg.DropWakes = 30
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
 	rep, err := Run(ctx, cfg)
@@ -294,31 +293,15 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		t.Fatalf("%d candidates ran, want every one (%v)", len(rep.Candidates), storage.EvaluatorNames())
 	}
 	first := rep.Candidates[0]
-	dueRows := map[string]int64{}
-	for _, c := range rep.Candidates {
-		if c.Own != nil && c.Own.Wakes != nil {
-			dueRows[c.Name] = c.Own.Wakes.DueMarkRows
-		}
-	}
-	// A landing marks a series only when its value changed (#3358): over a
-	// stream of unchanged readings the pipeline writes fewer due marks than the
-	// candidate that marks every sample.
-	if p, w := dueRows["production"], dueRows["wake-carried"]; p == 0 || p >= w {
-		t.Errorf("production wrote %d due mark rows, wake-carried %d: want some, and fewer than a mark for every sample", p, w)
-	}
 	for _, c := range rep.Candidates {
 		for _, o := range c.Outcome {
 			if o.Unresolved != 0 {
 				t.Errorf("%s: %d %s outcomes never came", c.Name, o.Unresolved, o.Kind)
 			}
 		}
-		var eventSkips int64
 		for _, k := range c.Costs {
 			if k.Kind == storage.EvalSystemEvent && k.Role == RoleEvaluation {
 				t.Logf("%s: system event %s: %d evaluations, %d statements (%.1f each)", c.Name, k.Phase, k.Evaluations, k.Statements, k.StmtsPerEval)
-			}
-			if k.Kind == storage.EvalComponentEvent {
-				eventSkips += k.Skips
 			}
 		}
 		// The landing marks a series only when its value changed (#3358), for
@@ -327,7 +310,7 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 		// pass over: the saving is shown by the marks the production candidate
 		// did not write, below, and the digests that still match.
 		if c.Name == "production" {
-			// Component event rules are judged on the tick, none in the landing.
+			// Component event rules are evaluated on the tick, none in the landing.
 			var atIngest, onTick int64
 			for _, k := range c.Costs {
 				if k.Kind != storage.EvalComponentEvent || k.Role != RoleEvaluation {
@@ -341,7 +324,7 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 				}
 			}
 			if atIngest != 0 || onTick == 0 {
-				t.Errorf("production judged %d component event evaluations at ingest and %d on the tick, want none at ingest", atIngest, onTick)
+				t.Errorf("production evaluated %d component event evaluations at ingest and %d on the tick, want none at ingest", atIngest, onTick)
 			}
 			// System event rules are evaluated on the tick, none by the sweep.
 			var sysOnSweep, sysOnTick int64
@@ -363,55 +346,37 @@ func TestEveryCandidateMatchesTheBaseline(t *testing.T) {
 				t.Errorf("production: wakes %+v, want wakes carried and due marks written by its landings", w)
 			}
 		}
-		if c.Name == "wake-carried" && eventSkips == 0 {
-			t.Errorf("wake-carried's owner skip passed over no component event sample")
-		}
-		switch c.Name {
-		case "owner-map", "wake-carried", "production":
-			if c.Own == nil || c.Own.OwnerMap == nil || c.Own.OwnerMap.Entries == 0 || c.Own.OwnerMap.BytesPerEntry <= 0 {
-				t.Errorf("%s: own figures %+v %+v, want an owner map with entries and their heap", c.Name, c.Own, c.Own.OwnerMap)
+		if c.Name == "production" {
+			if c.Own == nil || c.Own.EvalKeyMap == nil || c.Own.EvalKeyMap.Entries == 0 || c.Own.EvalKeyMap.BytesPerEntry <= 0 {
+				t.Errorf("production: own figures %+v, want an eval-key map with entries and their heap", c.Own)
 			}
-		}
-		switch c.Name {
-		case "due-marks":
-			if w := c.Own.Wakes; w == nil || w.Carried != 0 || w.Fallbacks == 0 || w.DueMarkRows == 0 || c.Own.DurableWritesPerLanding <= 0 || c.Own.Recovery == "" {
-				t.Errorf("due-marks: own figures %+v, wakes %+v; want every judgment read through its written marks, and its recovery named", c.Own, w)
-			}
-		case "watermark":
-			if w := c.Own.Watermark; w == nil || w.Scans == 0 || w.SeriesAdmitted == 0 || c.Own.DurableWritesPerLanding != 0 || c.Own.Wakes != nil || c.Own.Recovery == "" {
-				t.Errorf("watermark: own figures %+v, watermark %+v; want scans that judged series, no durable write a landing, and its recovery named", c.Own, w)
-			}
-		}
-		if c.Name == "wake-carried" {
-			w := c.Own.Wakes
-			if w == nil || w.Carried == 0 || w.Dropped == 0 || w.Fallbacks == 0 || w.DueMarkRows == 0 || c.Own.DurableWritesPerLanding <= 0 {
-				t.Errorf("wake-carried: wakes %+v, %.2f durable writes a landing; want wakes carried, dropped and fallen back on, and marks written", w, c.Own.DurableWritesPerLanding)
+			if w := c.Own.Wakes; w == nil || w.Carried == 0 || w.Fallbacks == 0 || w.DueMarkRows == 0 || c.Own.DurableWritesPerLanding <= 0 || c.Own.Recovery == "" {
+				t.Errorf("production: own figures %+v, wakes %+v; want wakes carried, the lost ones recovered from their marks, marks written, and its recovery named", c.Own, w)
 			}
 		}
 		if c.Name != first.Name && c.DigestCheck.Result != DigestMatch {
-			t.Errorf("%s: digest check %+v, digest %s %v, candidate 1's %s %v", c.Name, c.DigestCheck, c.Digest.SHA256, c.Digest.Rows, first.Digest.SHA256, first.Digest.Rows)
+			t.Errorf("%s: digest check %+v, digest %s %v, per-mark-serial's %s %v", c.Name, c.DigestCheck, c.Digest.SHA256, c.Digest.Rows, first.Digest.SHA256, first.Digest.Rows)
 		}
 	}
 }
 
 // The production candidate is the server's pipeline, built by the
-// constructor the server's calc tick uses: it is registered after the
-// experiments, starts (builds its owner map) before a run, and reports it.
+// constructor the server's calc tick uses: it starts (builds its eval-key map) before a run, and reports it.
 func TestProductionCandidateIsThePipeline(t *testing.T) {
 	t.Parallel()
 	names := storage.EvaluatorNames()
-	if names[len(names)-1] != "production" {
-		t.Fatalf("candidates %v, want production registered last", names)
+	if len(names) != 2 || names[0] != "per-mark-serial" || names[1] != "production" {
+		t.Fatalf("candidates %v, want exactly per-mark-serial and production (ADR-3359)", names)
 	}
 	e, err := (&storage.PG{}).Evaluator("production")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := e.(storage.Starter); !ok {
-		t.Error("the production candidate has no Start: its owner map would build on the first tick, inside the run")
+		t.Error("the production candidate has no Start: its eval-key map would build on the first tick, inside the run")
 	}
 	if _, ok := e.(storage.StatsReporter); !ok {
-		t.Error("the production candidate reports no owner map figures")
+		t.Error("the production candidate reports no eval-key map figures")
 	}
 }
 

@@ -58,3 +58,7 @@ refs: [1132, 939, 1131]
 - **Amended (#1247):** a terminal demo's length budget is 180s, not two minutes, and one pacing
   rule holds each line a tape shows before its prompt returns (a tape writes no `Sleep`). See
   [ADR-1247](/developer/architecture/decisions/adr-1247/).
+- **Amended (#3360):** the shared `run:demo` label, record job, publish job, PR comment and the
+  every-PR-demos rule retire. A PR carries one locally recorded story video instead; the two
+  recorders and the demo id stay, and record locally with `make demo`. See
+  [ADR-3360](/developer/architecture/decisions/adr-3360/).

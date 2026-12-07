@@ -149,7 +149,7 @@ warning carries `lower_bound: true`, meaning the real load is at least what it s
 
 ## Limits today
 
-- **The plan limit judges only the queues the unit-cost table prices.** A queue with no calibrated
+- **The plan limit checks only the queues the unit-cost table prices.** A queue with no calibrated
   figure has no forecast, so it neither warns nor counts against `max_utilization`; the capacity page
   lists it as not yet calibrated, and the shipped table prices few queues until the bench run that
   calibrates the evaluation and ingest costs lands

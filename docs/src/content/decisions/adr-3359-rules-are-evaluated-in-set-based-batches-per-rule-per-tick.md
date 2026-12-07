@@ -2,7 +2,7 @@
 title: "Rules are evaluated in set-based batches per rule per tick"
 date: 2026-12-07
 status: Accepted
-summary: "Rule evaluation moves to set-based batches per rule per tick with a fingerprint skip, an in-memory owner map, inputs carried in the wake-up for component event rules, durable due marks and synchronous commit; per-mark-parallel, set-batch-async and the watermark are rejected on measurement and deleted in the pipeline PR"
+summary: "Rule evaluation moves to set-based batches per rule per tick with a fingerprint skip, an in-memory eval-key map, inputs carried in the wake-up for component event rules, durable due marks and synchronous commit; per-mark-parallel, set-batch-async and the watermark are rejected on measurement and deleted in the pipeline PR"
 refs: [3359, 3249, 3340, 3341, 3309, 3356]
 ---
 
@@ -11,7 +11,7 @@ refs: [3359, 3249, 3340, 3341, 3309, 3356]
   for its measured reason (figures at 3,000 systems, 30 s cadence; the scaling page is the source).
   1. **Set-based batches with the fingerprint skip.** A system calc evaluation falls from 7.8 ms and 15
      statements to 0.23 ms and 1.2, and flat-out throughput from 115 to 1,107 evaluations a second.
-  2. **An in-memory owner map.** A further cut to 0.13 ms and 0.2 statements per evaluation.
+  2. **An in-memory eval-key map.** A further cut to 0.13 ms and 0.2 statements per evaluation.
   3. **Inputs carried in the wake-up for component event rules.** It skips 91% of component event
      evaluations, and a dropped wake-up is recovered from its due mark.
   4. **Durable due marks, not a watermark.** Same cost, and the due mark loses no work on a restart.

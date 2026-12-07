@@ -260,9 +260,9 @@ func (p *PG) writeMetricSamples(ctx context.Context, tx pgx.Tx, w KeyWriter, evs
 // their keys' writer class under that set's writer (ADR-0161); the sets share
 // one row identity (writeIdentity), so all of them land as one batch: a tick
 // of many task groups costs the statements of one (#1582). A landing
-// judges no event rule (#3309): it marks the series a rule reads due, in this
-// transaction (noteDue), for the pipeline to judge, except the bench's
-// reference that judges each sample in the batch's order after it lands
+// evaluates no event rule (#3309): it marks the series a rule reads due, in this
+// transaction (noteDue), for the pipeline to evaluate, except the bench's
+// reference that evaluates each sample in the batch's order after it lands
 // (#919). A series the batch carries once lands with the others in
 // one statement, a series it carries more than once one row at a time
 // (ADR-1274). The calc rules reading the keys are marked pending on each

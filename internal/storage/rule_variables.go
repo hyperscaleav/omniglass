@@ -768,7 +768,7 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 	}, marks)
 }
 
-// rekeyComponentMarks sets the owner key of the pending calc marks of the
+// rekeyComponentMarks sets the evaluation key of the pending calc marks of the
 // moved components to the one they resolve now (#3322): the marks carry it in
 // a column a claim searches by index, and a move is what changes it. It runs
 // in the moving write's transaction, after the moved rows and the rule rows
@@ -780,11 +780,11 @@ func rekeyComponentMarks(ctx context.Context, tx pgx.Tx, comps []string) error {
 	if len(comps) == 0 {
 		return nil
 	}
-	key := ownerKeySQL("'"+componentCalc.kind+"'", "p.component_id", "null::uuid", "null::uuid")
-	if _, err := tx.Exec(ctx, `update component_calc_rule_pending m set owner_key = k.owner_key
-		from (select p.rule_id, p.component_id, `+key+` as owner_key from component_calc_rule_pending p
+	key := evalKeySQL("'"+componentCalc.kind+"'", "p.component_id", "null::uuid", "null::uuid")
+	if _, err := tx.Exec(ctx, `update component_calc_rule_pending m set eval_key = k.eval_key
+		from (select p.rule_id, p.component_id, `+key+` as eval_key from component_calc_rule_pending p
 			where p.component_id = any($1::uuid[]) order by p.rule_id, p.component_id for update of p) k
-		where m.rule_id = k.rule_id and m.component_id = k.component_id and m.owner_key is distinct from k.owner_key`, comps); err != nil {
+		where m.rule_id = k.rule_id and m.component_id = k.component_id and m.eval_key is distinct from k.eval_key`, comps); err != nil {
 		return fmt.Errorf("storage: rekey moved components' calc marks: %w", err)
 	}
 	// The due marks of their event rules carry the key too (#3309).

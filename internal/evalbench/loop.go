@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"runtime"
 	"sync"
 	"time"
@@ -34,7 +35,7 @@ type loop struct {
 	name  string
 	c     Candidate
 
-	// reps are the replicas: one, or two holding disjoint owner keys. ev is
+	// reps are the replicas: one, or two holding disjoint evaluation keys. ev is
 	// the first's, the one prime drives.
 	reps []replica
 	// mu guards what the replicas' goroutines share: the timings, counts
@@ -73,7 +74,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	defer closeReps()
-	// A candidate's startup work (the owner map's build) runs on each
+	// A candidate's startup work (the eval-key map's build) runs on each
 	// replica in turn, before anything else, so the heap it measures is its own:
 	// the garbage the setup left (the connections closed, their finalizers
 	// run by a first collection and freed by a second) is gone before it.
@@ -643,7 +644,7 @@ func (k *KindCost) perEvaluation() {
 }
 
 // replica is one evaluator of a run: its gateway (its own pool), its
-// evaluator, its ledger, and how many owner keys it holds (0: every one).
+// evaluator, its ledger, and how many evaluation keys it holds (0: every one).
 type replica struct {
 	gw   *storage.PG
 	ev   storage.Evaluator
@@ -652,26 +653,26 @@ type replica struct {
 }
 
 // openReplicas opens the run's replicas on the database at dsn: one holding
-// every owner key, or cfg.Replicas holding disjoint keys by a static hash
-// of each key (storage.HashOwner), each on a pool of its own. The placement
+// every evaluation key, or cfg.Replicas holding disjoint keys by a static hash
+// of each key (storage.HashEvalKey), each on a pool of its own. The placement
 // leader that would hand keys out (#3269) is not built.
 func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica, func(), error) {
 	n := max(1, cfg.Replicas)
-	var keys []storage.OwnerKey
+	var keys []storage.EvalKey
 	if n > 1 {
 		gw, err := storage.NewPG(ctx, dsn, secretOption())
 		if err != nil {
 			return nil, nil, err
 		}
-		keys, err = gw.OwnerKeys(ctx)
+		keys, err = gw.EvalKeys(ctx)
 		gw.Close()
 		if err != nil {
 			return nil, nil, err
 		}
 	}
-	// One wake bus per run, shared by the replicas, as one NATS subject would
-	// be; its drops are seeded by the stream's seed.
-	bus := storage.NewWakeBus(cfg.DropWakes, cfg.Stream.Seed)
+	// One lossy waker's draw per run, shared by the replicas, as one NATS
+	// subject would be; its drops are seeded by the stream's seed.
+	lossy := newLossyWaker(cfg.DropWakes, cfg.Stream.Seed)
 	var reps []replica
 	closeAll := func() {
 		for _, r := range reps {
@@ -683,17 +684,20 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica,
 		opts := []storage.Option{secretOption(), storage.WithQueryTracer(led)}
 		held := 0
 		if n > 1 {
-			o := storage.HashOwner(i, n, keys)
+			o := storage.HashEvalKey(i, n, keys)
 			hk, _ := o.Held()
 			held = len(hk)
-			opts = append(opts, storage.WithEvaluationOwner(o))
+			opts = append(opts, storage.WithEvaluationHolder(o))
 		}
 		gw, err := storage.NewPG(ctx, dsn, opts...)
 		if err != nil {
 			closeAll()
 			return nil, nil, err
 		}
-		ev, err := gw.EvaluatorWith(name, storage.EvaluatorOptions{Workers: cfg.Workers, BatchSize: cfg.EvalBatch, Wakes: bus})
+		if cfg.DropWakes > 0 {
+			gw.SetWaker(lossy.waker(gw))
+		}
+		ev, err := gw.EvaluatorWith(name, storage.EvaluatorOptions{BatchSize: cfg.EvalBatch})
 		if err != nil {
 			gw.Close()
 			closeAll()
@@ -725,29 +729,15 @@ func ownFigures(now, base []storage.EvaluatorStats, landings int) *OwnFigures {
 	var o OwnFigures
 	has := false
 	for i, s := range now {
-		if m := s.OwnerMap; m != nil && i == 0 {
+		if m := s.EvalKeyMap; m != nil && i == 0 {
 			mm := *m
-			if b := base[i].OwnerMap; b != nil {
+			if b := base[i].EvalKeyMap; b != nil {
 				mm.Misses, mm.Invalidations = mm.Misses-b.Misses, mm.Invalidations-b.Invalidations
 			}
-			o.OwnerMap, has = &mm, true
+			o.EvalKeyMap, has = &mm, true
 		}
 		if i == 0 && s.Recovery != "" {
 			o.Recovery, has = s.Recovery, true
-		}
-		if w := s.Watermark; w != nil {
-			b := base[i].Watermark
-			if b == nil {
-				b = &storage.WatermarkStats{}
-			}
-			if o.Watermark == nil {
-				o.Watermark = &storage.WatermarkStats{}
-			}
-			o.Watermark.Scans += w.Scans - b.Scans
-			o.Watermark.SeriesRead += w.SeriesRead - b.SeriesRead
-			o.Watermark.SeriesAdmitted += w.SeriesAdmitted - b.SeriesAdmitted
-			o.Watermark.KeysBehind += w.KeysBehind
-			has = true
 		}
 		if w := s.Wakes; w != nil {
 			b := base[i].Wakes
@@ -775,7 +765,7 @@ func ownFigures(now, base []storage.EvaluatorStats, landings int) *OwnFigures {
 
 // slowSweep is an evaluator whose sweep takes at least d on the wall: a
 // test's (Config.slowSweep). It hides the evaluator's optional interfaces,
-// so it suits candidate 1, which has none.
+// so it suits the reference, which has none.
 type slowSweep struct {
 	storage.Evaluator
 	d time.Duration
@@ -786,4 +776,42 @@ func (s slowSweep) Sweep(ctx context.Context, now time.Time) error {
 	err := s.Evaluator.Sweep(ctx, now)
 	time.Sleep(s.d - time.Since(t))
 	return err
+}
+
+// lossyWaker loses a share of the wakes the gateways hand it, on a seeded
+// draw: the bench's fault injector for a wake that never arrives, which the
+// holder's backstop must recover from the due marks.
+type lossyWaker struct {
+	mu  sync.Mutex
+	pct float64
+	rng *rand.Rand
+}
+
+func newLossyWaker(pct float64, seed uint64) *lossyWaker {
+	return &lossyWaker{pct: pct, rng: rand.New(rand.NewPCG(seed, seed^0x3340))}
+}
+
+func (l *lossyWaker) drops() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.pct > 0 && l.rng.Float64()*100 < l.pct
+}
+
+// waker is the Waker for gw: its landings' wakes, less the ones lost, filed
+// in gw's own pipeline as the in-process waker files them.
+func (l *lossyWaker) waker(gw *storage.PG) storage.Waker { return lossyWakerFor{l, gw} }
+
+type lossyWakerFor struct {
+	l  *lossyWaker
+	gw *storage.PG
+}
+
+func (w lossyWakerFor) Wake(_ context.Context, wakes []storage.Wake) {
+	kept := make([]storage.Wake, 0, len(wakes))
+	for _, wk := range wakes {
+		if !w.l.drops() {
+			kept = append(kept, wk)
+		}
+	}
+	w.gw.ReceiveWakes(kept)
 }

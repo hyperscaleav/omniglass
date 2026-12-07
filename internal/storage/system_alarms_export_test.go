@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -72,26 +73,26 @@ func ExportSystemRuleLockKey(ruleID string) string { return systemRuleLockKey(ru
 // hashes.
 func ExportSystemRuleNameLockKey(name string) string { return systemRuleNameLockKey(name) }
 
-// ExportSetEvaluationOwner makes o the process's evaluation owner (#3311), nil
-// for soleOwner again.
-func (p *PG) ExportSetEvaluationOwner(o EvaluationOwner) { p.owner = o }
+// ExportSetEvaluationHolder makes o the process's evaluation holder (#3311), nil
+// for soleHolder again.
+func (p *PG) ExportSetEvaluationHolder(o EvaluationHolder) { p.holder = o }
 
-// ExportOwnerKeyOf is the owner key of an owner (#3311), as every evaluator
+// ExportEvalKeyOf is the evaluation key of an owner (#3311), as every evaluator
 // resolves it.
-func (p *PG) ExportOwnerKeyOf(ctx context.Context, kind, id string) (OwnerKey, error) {
-	return ownerKeyOf(ctx, p.pool, kind, id)
+func (p *PG) ExportEvalKeyOf(ctx context.Context, kind, id string) (EvalKey, error) {
+	return evalKeyOf(ctx, p.pool, kind, id)
 }
 
-// ExportOwnerKeySQL renders the owner key of an owner row through
-// ownerKeySQL, the form a claim filters on (#3311): kind, then the row's
+// ExportEvalKeySQL renders the evaluation key of an owner row through
+// evalKeySQL, the form a claim filters on (#3311): kind, then the row's
 // component, system and location ids ("" for none).
-func (p *PG) ExportOwnerKeySQL(ctx context.Context, kind, componentID, systemID, locationID string) (OwnerKey, error) {
+func (p *PG) ExportEvalKeySQL(ctx context.Context, kind, componentID, systemID, locationID string) (EvalKey, error) {
 	var s string
-	if err := p.pool.QueryRow(ctx, `select `+ownerKeySQL("$1::text", "nullif($2, '')::uuid", "nullif($3, '')::uuid", "nullif($4, '')::uuid"),
+	if err := p.pool.QueryRow(ctx, `select `+evalKeySQL("$1::text", "nullif($2, '')::uuid", "nullif($3, '')::uuid", "nullif($4, '')::uuid"),
 		kind, componentID, systemID, locationID).Scan(&s); err != nil {
-		return OwnerKey{}, err
+		return EvalKey{}, err
 	}
-	return parseOwnerKey(s)
+	return parseEvalKey(s)
 }
 
 // ExportRaiseSystemAlarmAs raises a system alarm as a person, the way a rule
@@ -127,3 +128,21 @@ func (p *PG) ExportClearSystemAlarmAs(ctx context.Context, actorID, systemID, al
 // ExportSetHousekeepingEvery sets how often the pipeline's system pass reloads
 // the rules' keys and reconciles lost marks.
 func (p *PG) ExportSetHousekeepingEvery(d time.Duration) { p.eventPipeline().keepEvery = d }
+
+// ExportFallbackAfterClaim claims every pending system calc mark in a
+// transaction, as a batch does, then fails it into the per-mark fallback. It
+// returns what the fallback served: marks the batch still locked would be
+// passed over and serve nothing.
+func (p *PG) ExportFallbackAfterClaim(ctx context.Context) (int, error) {
+	e := newBatchEvaluator(p, EvaluatorOptions{}.withDefaults())
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `select 1 from `+systemCalc.pending+` for update`); err != nil {
+		return 0, err
+	}
+	s, _, _, err := e.fallback(ctx, tx, heldKeys{all: true}, 10, errors.New("poisoned batch"))
+	return s, err
+}

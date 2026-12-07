@@ -309,7 +309,7 @@ func TestCostsNameEveryRowAndSplitTheClaims(t *testing.T) {
 	}
 }
 
-// A digest is held to candidate 1's, unless either wall-clock run lagged
+// A digest is held to the reference's, unless either wall-clock run lagged
 // past the hold's margin: then the comparison is void, never a mismatch. On
 // the simulated clock lag voids nothing.
 func TestDigestCheckVoidsALaggedComparison(t *testing.T) {

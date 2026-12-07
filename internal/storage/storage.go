@@ -1563,23 +1563,23 @@ type Gateway interface {
 type PG struct {
 	// pipeline is the evaluation pipeline the server's tick runs (CalcTick,
 	// EventTick), built on first use; a pipeline built for the gateway
-	// (NewPipeline) takes its place, so the wakes reach the one that judges.
+	// (NewPipeline) takes its place, so the wakes reach the one that evaluates.
 	pipeline   *Pipeline
 	pipelineMu sync.Mutex
 
-	// waker carries a landing's wakes to the owner's evaluator, the in-process
+	// waker carries a landing's wakes to the holder's evaluator, the in-process
 	// one when nil (WithWaker). eventKick asks the server's tick for an event
 	// pass at once; eventsDriven says a caller asked for it, so a landing does
-	// not judge what it woke itself. dueRows counts the due mark rows landings
+	// not evaluate what it woke itself. dueRows counts the due mark rows landings
 	// wrote.
 	waker        atomic.Pointer[Waker]
 	eventKick    chan struct{}
 	eventsDriven atomic.Bool
 	dueRows      atomic.Int64
 
-	// judgeFailed and markFailed count event rule judgments that failed at
+	// evaluateFailed and markFailed count event rule evaluations that failed at
 	// ingest, and those whose retry mark could not be written (#3341).
-	judgeFailed, markFailed atomic.Int64
+	evaluateFailed, markFailed atomic.Int64
 
 	// held is the gateway pool's connection hold time (#3281).
 	held heldTally
@@ -1625,11 +1625,11 @@ type PG struct {
 	// transaction that noted them commits (#2731).
 	changes *changeTracer
 	// The standard rule evaluator's process state (#3207): the systems this
-	// process marked due, the keys any rule reads, who owns a system's
-	// evaluation (nil: this process, soleOwner).
+	// process marked due, the keys any rule reads, who holds a system's
+	// evaluation (nil: this process, soleHolder).
 	standardDue  dueSet
 	standardKeys keySet
-	owner        EvaluationOwner
+	holder       EvaluationHolder
 	// evalWatch is the evaluators listening for the writes that move what
 	// they hold in memory (eval_moves.go, #3340).
 	evalWatch evalWatch

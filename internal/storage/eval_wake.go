@@ -3,7 +3,6 @@ package storage
 import (
 	"context"
 	"fmt"
-	"math/rand/v2"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,45 +10,35 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// Candidate 7 (#3340, #3249): wake-carried, on the owner map (candidate 6),
-// #3249's carried wakes and owner skip as one candidate.
+// The pipeline's component event rules (#3309, #3249, ADR-3359): carried
+// wakes with the owner skip, on the eval-key map.
 //
 //   - A landing writes, in its own transaction, a durable due mark per series
 //     a component event rule reads (component_event_due, keyed by series,
-//     holding the newest sample time landed), and once it commits hands the
-//     owner's evaluator the samples themselves (the wake-up): in process, to
-//     whichever replica's evaluator holds the component's owner key (the
-//     landing replica's owner map resolves it), as a core NATS publish would
-//     across replicas.
-//   - The owner's tick judges the carried samples with no read of the
-//     samples, and spends their marks in the judgment's transaction. A wake
-//     that was lost (WakeBus drops a share on purpose) leaves its mark: the
-//     owner's tick finds marks older than a tick, reads their series' newest
-//     samples from Postgres (the fallback), judges them and spends them.
-//   - The owner skip only makes sense on carried inputs (its point is to
-//     pass over an owner with no database read, and only a wake has the
-//     inputs without one), so it is folded in here: a carried sample
-//     whose series' value is the one it was last judged at, whose last
-//     judgment left no streak pending, and whose key no rule reads as a
-//     window, an age or a variable, is passed over and counted a skip. Any
-//     rule or binding write (the tick reads their stamp), and any move or
-//     variable write (watchEvalMoves), forgets what it remembered.
+//     holding the newest sample time landed; event_due.go), and once it
+//     commits hands the holder's evaluator the samples themselves (the
+//     wake-up): through the gateway's Waker, in process or as a core NATS
+//     publish to whichever replica holds the component's evaluation key.
+//   - The holder's tick evaluates the carried samples with no read of the
+//     samples, and spends their marks in the evaluation's transaction. A wake
+//     that was lost leaves its mark: the holder's tick finds marks older than
+//     a tick, reads their series' newest samples from Postgres (the
+//     fallback), evaluates them and spends them.
+//   - The owner skip passes over a carried sample whose series' value is the
+//     one it was last evaluated at, whose last evaluation left no streak pending,
+//     and whose key no rule reads as a window, an age or a variable, and
+//     counts a skip. Any rule or binding write (the tick reads their stamp),
+//     and any move or variable write (watchEvalMoves), forgets what it
+//     remembered.
 //
-// Candidate 8, due-marks (#3309), is this candidate with no wake-up: every
-// judgment reads its samples from Postgres through the marks.
-//
-// The due marks are the component_event_due table, by migration (#3309): the
-// pipeline's landings write them (event_due.go), and the candidates here write
-// and spend the same rows.
+// The due marks are the component_event_due table, by migration (#3309).
 
-// WakeStats are a wake candidate's counts: wakes the landings sent and the
-// owners received (Carried), wakes lost on purpose or unroutable (Dropped),
-// marked series the owner's tick read from Postgres because no wake came
+// WakeStats are the pipeline's wake counts: wakes the owners received
+// (Carried), wakes for a key this replica does not hold (Dropped),
+// marked series the holder's tick read from Postgres because no wake came
 // (Fallbacks), and the due mark rows the landings wrote (DueMarkRows, the
 // durable writes on the hot path).
 type WakeStats struct {
@@ -59,67 +48,10 @@ type WakeStats struct {
 	DueMarkRows int64 `json:"due_mark_rows"`
 }
 
-// WakeBus carries wakes from a landing replica to the owner's evaluator, in
-// process: the bench's stand-in for a core NATS publish. It drops dropPct
-// percent of the wakes it is handed, on a seeded draw.
-type WakeBus struct {
-	mu        sync.Mutex
-	dropPct   float64
-	rng       *rand.Rand
-	receivers []*batchEvaluator
-}
-
-// NewWakeBus is a bus dropping dropPct percent of wakes, drawn from seed.
-func NewWakeBus(dropPct float64, seed uint64) *WakeBus {
-	return &WakeBus{dropPct: dropPct, rng: rand.New(rand.NewPCG(seed, seed^0x3340))}
-}
-
-func (b *WakeBus) join(e *batchEvaluator) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.receivers = append(b.receivers, e)
-}
-
-// drops is whether the next wake is lost.
-func (b *WakeBus) drops() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.dropPct > 0 && b.rng.Float64()*100 < b.dropPct
-}
-
-// owner is the receiver holding key, nil for none.
-func (b *WakeBus) owner(k OwnerKey) *batchEvaluator {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, r := range b.receivers {
-		if _, ok := r.p.evaluationOwner().Owns(k); ok {
-			return r
-		}
-	}
-	return nil
-}
-
 // wake is one series' newest landed sample, carried.
 type wake struct {
 	mark seriesMark
 	s    newestSample
-}
-
-// send hands each wake to its owner's evaluator, or loses it.
-func (b *WakeBus) send(ctx context.Context, from *batchEvaluator, wakes []wake) {
-	for _, w := range wakes {
-		if b.drops() {
-			from.dropped.Add(1)
-			continue
-		}
-		k, err := from.owners.key(ctx, from.p.pool, w.mark.component)
-		r := b.owner(k)
-		if err != nil || r == nil {
-			from.dropped.Add(1)
-			continue
-		}
-		r.receive(w)
-	}
 }
 
 // receive files a wake for the next tick, the newest per series.
@@ -128,51 +60,12 @@ func (e *batchEvaluator) receive(w wake) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	have, ok := e.inbox[w.mark]
-	switch {
-	case !ok:
+	if !ok {
 		e.inbox[w.mark] = w.s
-	case e.mode.waker:
-		// The pipeline judges every sample a series landed, in order.
-		e.inbox[w.mark] = mergeSamples(have, w.s)
-	case w.s.ts.After(have.ts):
-		e.inbox[w.mark] = w.s
+		return
 	}
-}
-
-// landedSeries is each series of b a component event rule reads (keys),
-// with its newest sample in the batch, in a fixed order.
-func landedSeries(b IngestBatch, keys map[string]bool) []wake {
-	newest := map[seriesMark]newestSample{}
-	add := func(lane rules.Lane, kind, owner, ns string, bare bool, key, instance, source string, ts time.Time, v any) {
-		if kind != rules.OwnerComponent || (ns != "" && !bare) || !keys[key] {
-			return
-		}
-		m := seriesMark{lane, owner, key, instance, source}
-		if have, ok := newest[m]; !ok || !ts.Before(have.ts) {
-			newest[m] = newestSample{ts: ts, value: v}
-		}
-	}
-	for _, m := range b.Metrics {
-		add(rules.LaneMetric, m.OwnerKind, m.OwnerID, m.Namespace, m.BareInEffect, m.Key, m.Instance, m.Source, m.TS, m.Value)
-	}
-	for _, p := range b.Properties {
-		add(rules.LaneProperty, p.OwnerKind, p.OwnerID, p.Namespace, p.BareInEffect, p.Key, p.Instance, p.Source, p.TS, p.Value)
-	}
-	// An outpost's tick and the process's own measures land as groups (#1582).
-	for _, g := range b.Groups {
-		for _, m := range g.Metrics {
-			add(rules.LaneMetric, m.OwnerKind, m.OwnerID, m.Namespace, m.BareInEffect, m.Key, m.Instance, m.Source, m.TS, m.Value)
-		}
-		for _, p := range g.Properties {
-			add(rules.LaneProperty, p.OwnerKind, p.OwnerID, p.Namespace, p.BareInEffect, p.Key, p.Instance, p.Source, p.TS, p.Value)
-		}
-	}
-	out := make([]wake, 0, len(newest))
-	for m, s := range newest {
-		out = append(out, wake{m, s})
-	}
-	slices.SortFunc(out, func(a, b wake) int { return compareMarks(a.mark, b.mark) })
-	return out
+	// Every sample a series landed is evaluated, in order.
+	e.inbox[w.mark] = mergeSamples(have, w.s)
 }
 
 func compareMarks(a, b seriesMark) int {
@@ -221,36 +114,17 @@ func markColumns(marks []seriesMark, ts func(seriesMark) time.Time) (comps, lane
 
 // dueMarkInsertSQL upserts due marks ($1 components, $2 lanes, $3 keys, $4
 // instances, $5 sources, $6 the newest sample time landed), keeping the newest
-// time and the owner key the component resolves to now. A component deleted
+// time and the evaluation key the component resolves to now. A component deleted
 // since the landing resolved it has no mark.
-var dueMarkInsertSQL = `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, owner_key)
-		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + ownerKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
+var dueMarkInsertSQL = `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
+		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
 		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
 		where exists (select 1 from component x where x.id = k.c)
 		on conflict (component_id, lane, key, instance, source) do update
-			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, owner_key = excluded.owner_key`
-
-// writeDueMarks upserts a due mark per landed series in the landing's
-// transaction, keeping the newest sample time, and returns the rows written.
-func writeDueMarks(ctx context.Context, tx pgx.Tx, wakes []wake) (int64, error) {
-	if len(wakes) == 0 {
-		return 0, nil
-	}
-	marks := make([]seriesMark, len(wakes))
-	at := map[seriesMark]time.Time{}
-	for i, w := range wakes {
-		marks[i], at[w.mark] = w.mark, w.s.ts
-	}
-	comps, lanes, keys, insts, srcs, tss := markColumns(marks, func(m seriesMark) time.Time { return at[m] })
-	tag, err := tx.Exec(ctx, dueMarkInsertSQL, comps, lanes, keys, insts, srcs, tss)
-	if err != nil {
-		return 0, fmt.Errorf("storage: write due marks: %w", err)
-	}
-	return tag.RowsAffected(), nil
-}
+			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, eval_key = excluded.eval_key`
 
 // spendDue deletes the marks of the series given whose newest sample is no
-// newer than the one judged (a mark a later landing moved stays).
+// newer than the one evaluated (a mark a later landing moved stays).
 func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) error {
 	if len(spend) == 0 {
 		return nil
@@ -270,55 +144,21 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 	return nil
 }
 
-// landDurable lands b with no rule judging it, its due marks in its
-// transaction, and, on the wake candidate, wakes the owners once it commits.
-func (e *batchEvaluator) landDurable(ctx context.Context, b IngestBatch) (LandResult, error) {
-	keys, err := e.ruleKeys(ctx, false)
-	if err != nil {
-		return LandResult{}, err
-	}
-	wakes := landedSeries(b, keys)
-	var rows int64
-	hook := func(ctx context.Context, tx pgx.Tx) error {
-		n, err := writeDueMarks(ctx, tx, wakes)
-		rows = n // an attempt a deadlock retried counts once, as it commits once
-		return err
-	}
-	ctx = context.WithValue(withIngestEvents(ctx, eventsNone), landHookKey{}, hook)
-	res, err := e.p.LandBatch(ctx, b)
-	if err != nil {
-		return res, err
-	}
-	e.dueRows.Add(rows)
-	if e.mode.carry {
-		e.bus.send(ctx, e, wakes)
-	}
-	return res, nil
-}
-
 // ---- the tick ----
 
-// fallbackAge is how old a due mark must be before the wake candidate's tick
+// fallbackAge is how old a due mark must be before the tick
 // reads it from Postgres: a tick, so a mark whose wake is on its way is not
 // read twice.
 const fallbackAge = time.Second
 
-// judgeDurable is a wake or due-marks candidate's component event pass: the
-// carried wakes, then the marks no wake judged.
-func (e *batchEvaluator) judgeDurable(ctx context.Context, view ruleView) error {
-	if e.mode.carry {
-		if err := e.judgeCarried(ctx, view); err != nil {
-			return err
-		}
-	}
-	return e.judgeFallback(ctx)
-}
+// wakeRecovery is what the pipeline's durable work record does after a crash.
+const wakeRecovery = "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder evaluates their marks from Postgres a tick later"
 
-// judgeCarried judges the wakes received since the last tick: a property
-// value the landing's transition guard held back (the one last judged) and
-// a sample the owner skip passes over are spent unjudged, the rest judged on
+// evaluateCarried evaluates the wakes received since the last tick: a property
+// value the landing's transition guard held back (the one last evaluated) and
+// a sample the owner skip passes over are spent unevaluated, the rest evaluated on
 // their carried samples.
-func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error {
+func (e *batchEvaluator) evaluateCarried(ctx context.Context, view ruleView) error {
 	e.mu.Lock()
 	inbox := e.inbox
 	e.inbox = map[seriesMark]newestSample{}
@@ -329,11 +169,11 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 	e.oprint.at(view.epoch)
 	// A wake for a component whose key this replica does not hold (it moved,
 	// or was never this replica's) is dropped, its mark left for the replica
-	// that holds it: nothing is judged or spent for a key not held.
-	owned := e.ownedKeys(ctx)
+	// that holds it: nothing is evaluated or spent for a key not held.
+	holding := e.heldForPass(ctx)
 	marks := make([]seriesMark, 0, len(inbox))
 	for m := range inbox {
-		if !owned.kept(rules.OwnerComponent, m.component) {
+		if !holding.kept(rules.OwnerComponent, m.component) {
 			e.dropped.Add(1)
 			delete(inbox, m)
 			continue
@@ -355,13 +195,7 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 		s := inbox[m]
 		spend[m] = s.ts
 		v := sampleText(s.value)
-		last, seen := e.oprint.last(m)
 		switch {
-		case !e.mode.waker && m.lane == rules.LaneProperty && seen && last.value == v:
-			// The candidates' landings mark every property they carry; one the
-			// transition guard held back was never stored. The pipeline's landing
-			// marks only what it stored.
-			passed[m] = s.ts
 		case view.safe[m.key] && e.oprint.unchanged(m, v+suffix[m]) && allText(s.prior, v):
 			passed[m] = s.ts
 			skips++
@@ -380,7 +214,7 @@ func (e *batchEvaluator) judgeCarried(ctx context.Context, view ruleView) error 
 			return err
 		}
 	}
-	return e.judgeAll(ctx, todo, judgeOpts{carried: inbox, spend: spend, prints: true, suffix: suffix})
+	return e.evaluateAll(ctx, todo, evaluateOpts{carried: inbox, spend: spend, prints: true, suffix: suffix})
 }
 
 // variableSuffixes is, for each mark on a key a rule reading variables is on,
@@ -410,10 +244,10 @@ func (e *batchEvaluator) variableSuffixes(ctx context.Context, marks []seriesMar
 	return out, nil
 }
 
-// judgeEvents is the pipeline's component event pass: the wakes received,
-// judged on their carried samples (the rule view is read only when there are
+// evaluateEvents is the pipeline's component event pass: the wakes received,
+// evaluated on their carried samples (the rule view is read only when there are
 // some), then the due marks no wake served.
-func (e *batchEvaluator) judgeEvents(ctx context.Context) error {
+func (e *batchEvaluator) evaluateEvents(ctx context.Context) error {
 	e.mu.Lock()
 	waiting := len(e.inbox)
 	e.mu.Unlock()
@@ -422,35 +256,29 @@ func (e *batchEvaluator) judgeEvents(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := e.judgeCarried(ctx, view); err != nil {
+		if err := e.evaluateCarried(ctx, view); err != nil {
 			return err
 		}
 	}
-	return e.judgeFallback(ctx)
+	return e.evaluateFallback(ctx)
 }
 
 // backstopBatch is the most due marks one backstop read takes: a backlog
 // after an outage drains over passes, oldest first.
 const backstopBatch = 2000
 
-// judgeFallback judges the due marks this replica owns that no wake judged:
-// older than a tick on the wake candidate, every one on the due-marks
-// candidate, their samples read from Postgres. The marks of the keys this
-// replica holds are an index search on the mark's owner key; a mark whose key
+// evaluateFallback evaluates the due marks this replica holds that no wake evaluated:
+// older than a tick, their samples read from Postgres. The marks of the keys this
+// replica holds are an index search on the mark's evaluation key; a mark whose key
 // a move left behind is re-keyed to the owner that now holds it, and left.
-func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
-	age := time.Duration(0)
-	if e.mode.carry {
-		age = fallbackAge
-	}
-	owned := e.ownedKeys(ctx)
-	mine, args := owned.inSQL().where("d.owner_key", 2)
-	// The read is the drain's, on the component event rules' account, as the
-	// watermark's scan is.
+func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
+	holding := e.heldForPass(ctx)
+	mine, args := holding.inSQL().where("d.eval_key", 2)
+	// The read is the drain's, on the component event rules' account.
 	rctx, done := beginEval(ctx, EvalComponentEvent)
 	rows, err := e.p.pool.Query(rctx, `select d.component_id::text, d.lane, d.key, d.instance, d.source, d.ts from component_event_due d
 		where d.marked_at <= now() - $1::interval`+mine+` order by d.marked_at limit `+fmt.Sprint(backstopBatch),
-		append([]any{age}, args...)...)
+		append([]any{fallbackAge}, args...)...)
 	if err != nil {
 		done()
 		return fmt.Errorf("storage: read due marks: %w", err)
@@ -477,7 +305,7 @@ func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
 	var mine2 []seriesMark
 	var moved []string
 	for _, m := range marks {
-		if owned.kept(rules.OwnerComponent, m.component) {
+		if holding.kept(rules.OwnerComponent, m.component) {
 			mine2 = append(mine2, m)
 		} else {
 			moved = append(moved, m.component)
@@ -493,10 +321,10 @@ func (e *batchEvaluator) judgeFallback(ctx context.Context) error {
 	}
 	slices.SortFunc(mine2, compareMarks)
 	e.fallbacks.Add(int64(len(mine2)))
-	return e.judgeAll(ctx, mine2, judgeOpts{spend: spend, prints: e.mode.carry})
+	return e.evaluateAll(ctx, mine2, evaluateOpts{spend: spend, prints: true})
 }
 
-// rekeyDueMarks sets the owner key of the due marks of comps to the one their
+// rekeyDueMarks sets the evaluation key of the due marks of comps to the one their
 // components resolve to now, in the marks' primary key order (#3322's pattern
 // for a calc mark): a move changes the key, and the move's transaction re-keys
 // the marks it knows of.
@@ -504,12 +332,12 @@ func rekeyDueMarks(ctx context.Context, q txQuerier, comps []string) error {
 	if len(comps) == 0 {
 		return nil
 	}
-	key := ownerKeySQL("'component'", "p.component_id", "null::uuid", "null::uuid")
-	if _, err := q.Exec(ctx, `update component_event_due m set owner_key = k.owner_key
-		from (select p.component_id, p.lane, p.key, p.instance, p.source, `+key+` as owner_key from component_event_due p
+	key := evalKeySQL("'component'", "p.component_id", "null::uuid", "null::uuid")
+	if _, err := q.Exec(ctx, `update component_event_due m set eval_key = k.eval_key
+		from (select p.component_id, p.lane, p.key, p.instance, p.source, `+key+` as eval_key from component_event_due p
 			where p.component_id = any($1::uuid[]) order by p.component_id, p.lane, p.key, p.instance, p.source for update of p) k
 		where m.component_id = k.component_id and m.lane = k.lane and m.key = k.key and m.instance = k.instance and m.source = k.source
-			and m.owner_key is distinct from k.owner_key`, comps); err != nil {
+			and m.eval_key is distinct from k.eval_key`, comps); err != nil {
 		return fmt.Errorf("storage: rekey due marks: %w", err)
 	}
 	return nil
@@ -517,8 +345,8 @@ func rekeyDueMarks(ctx context.Context, q txQuerier, comps []string) error {
 
 // ---- the owner skip ----
 
-// seriesPrint is what a series was last judged at: its value, and whether
-// the judgment left every rule on it with no streak pending.
+// seriesPrint is what a series was last evaluated at: its value, and whether
+// the evaluation left every rule on it with no streak pending.
 type seriesPrint struct {
 	value   string
 	settled bool
@@ -553,8 +381,8 @@ func (o *ownerPrints) last(m seriesMark) (seriesPrint, bool) {
 	return p, ok
 }
 
-// unchanged is whether a series' value is the one it was last judged at and
-// that judgment settled it.
+// unchanged is whether a series' value is the one it was last evaluated at and
+// that evaluation settled it.
 func (o *ownerPrints) unchanged(m seriesMark, value string) bool {
 	p, ok := o.last(m)
 	return ok && p.settled && p.value == value
@@ -583,7 +411,7 @@ func (o *ownerPrints) moved(mv evalMove) {
 	}
 }
 
-// stepRecorderKey carries, on a judgment's context, what each rule's step
+// stepRecorderKey carries, on an evaluation's context, what each rule's step
 // left its streak at (stepRule), for the owner skip.
 type stepRecorderKey struct{}
 
@@ -651,9 +479,6 @@ func (e *batchEvaluator) loadRuleView(ctx context.Context) (ruleView, error) {
 	}
 	v.varNames = sortedKeys(varNames)
 	v.epoch = b.String()
-	e.mu.Lock()
-	e.keys = v.keys
-	e.mu.Unlock()
 	return v, nil
 }
 

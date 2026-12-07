@@ -74,20 +74,20 @@ const ExportRuleWindowSQL = ruleWindowSQL
 // ExportWindowBucketSamples is the most samples a window's bucket reads.
 const ExportWindowBucketSamples = windowBucketSamples
 
-// ExportFailJudgment makes every judgment of the given instance fail, as a
+// ExportFailEvaluation makes every evaluation of the given instance fail, as a
 // deadlock would, until the returned release is called. Instances are unique
 // to a test, so parallel tests do not see each other's faults.
-func ExportFailJudgment(instance string) (release func()) {
+func ExportFailEvaluation(instance string) (release func()) {
 	faults.Store(instance, true)
-	judgeFault.Store(&judgeFaultFn)
+	evaluateFault.Store(&evaluateFaultFn)
 	return func() { faults.Delete(instance) }
 }
 
 var faults sync.Map
 
-var judgeFaultFn = func(_, instance string) error {
+var evaluateFaultFn = func(_, instance string) error {
 	if _, ok := faults.Load(instance); ok {
-		return errors.New("injected judgment failure")
+		return errors.New("injected evaluation failure")
 	}
 	return nil
 }

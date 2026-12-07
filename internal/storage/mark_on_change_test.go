@@ -133,7 +133,7 @@ func TestAnUnchangedValueWritesNoEventDueMark(t *testing.T) {
 			f := newHealthFixture(t)
 			ctx := context.Background()
 			dueRule(t, f, c.spec, "bar-1")
-			f.gw.EventKicks() // the server drives: a landing judges nothing itself
+			f.gw.EventKicks() // the server drives: a landing evaluates nothing itself
 			land := func(v float64) {
 				t.Helper()
 				if err := insertMetrics(ctx, f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "bar-1", Key: "room-temperature", Value: v, TS: time.Now()}}); err != nil {
@@ -211,10 +211,10 @@ func TestMarkingCostOfAnUnchangedLanding(t *testing.T) {
 
 // Anything that changes what an owner resolves leaves a mark the next tick
 // re-evaluates (#3358). A person's clear of a rule's alarm while its condition
-// holds is one: whatever the reference evaluator, which judges every sample,
+// holds is one: whatever the reference evaluator, which evaluates every sample,
 // does on the sample after it, the pipeline does on its next tick, with no
 // sample at all.
-func TestAHandClearOfARuleAlarmIsJudgedAgainOnTheNextTick(t *testing.T) {
+func TestAHandClearOfARuleAlarmIsEvaluatedAgainOnTheNextTick(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()
@@ -271,9 +271,9 @@ func TestAHandClearOfARuleAlarmIsJudgedAgainOnTheNextTick(t *testing.T) {
 	t.Logf("a hand clear of a firing rule's alarm: %d open alarm(s) on the next sample (reference), %d on the next tick (pipeline)", want, openAlarms(t, f, "pipe-c"))
 }
 
-// A component retyped into a rule's product has the rule judge its last value
+// A component retyped into a rule's product has the rule evaluate its last value
 // on the next tick, though no sample lands after.
-func TestARetypedComponentIsJudgedOnItsLastValue(t *testing.T) {
+func TestARetypedComponentIsEvaluatedOnItsLastValue(t *testing.T) {
 	t.Parallel()
 	f := newHealthFixture(t)
 	ctx := context.Background()

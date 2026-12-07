@@ -27,7 +27,7 @@ func (f *fakeWakeStore) ReceiveWakes(ws []storage.Wake) {
 	f.received = append(f.received, ws...)
 }
 
-func wakeOf(key storage.OwnerKey, value any) storage.Wake {
+func wakeOf(key storage.EvalKey, value any) storage.Wake {
 	return storage.Wake{Lane: rules.LaneMetric, Component: "c1", Key: "room-temperature", TS: time.Unix(1700000000, 0).UTC(), Value: value, EvalKey: key}
 }
 
@@ -53,7 +53,7 @@ func TestAWakeSurvivesTheWire(t *testing.T) {
 
 func TestWakesGroupByTheirKeysPartition(t *testing.T) {
 	a, b := storage.SystemKey("s1"), storage.LocationKey("l1")
-	by, unkeyed := groupByPartition([]storage.Wake{wakeOf(a, 1.0), wakeOf(a, 2.0), wakeOf(b, 3.0), wakeOf(storage.OwnerKey{}, 4.0)})
+	by, unkeyed := groupByPartition([]storage.Wake{wakeOf(a, 1.0), wakeOf(a, 2.0), wakeOf(b, 3.0), wakeOf(storage.EvalKey{}, 4.0)})
 	if len(unkeyed) != 1 {
 		t.Errorf("%d unkeyed wakes, want 1", len(unkeyed))
 	}
@@ -104,7 +104,7 @@ func TestAHeldPartitionIsDeliveredInProcess(t *testing.T) {
 
 func TestAWakeWithNoEvaluationKeyCountsAsAFailure(t *testing.T) {
 	h := newWakeHub(nil, &fakeWakeStore{})
-	h.Wake(context.Background(), []storage.Wake{wakeOf(storage.OwnerKey{}, 1.0)})
+	h.Wake(context.Background(), []storage.Wake{wakeOf(storage.EvalKey{}, 1.0)})
 	if c := h.counts(); c.Failed != 1 || c.Published != 1 {
 		t.Errorf("counts %+v, want one failed publish", c)
 	}

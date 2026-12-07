@@ -12,27 +12,27 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-// Candidate 6 (#3340, #3249): owner resolution from an in-memory map. Each
-// evaluator holds every component's owner key (ownerKeySQL's resolution:
+// Evaluation-key resolution (#3340, #3249) from an in-memory map. Each
+// evaluator holds every component's evaluation key (evalKeySQL's resolution:
 // its primary system's, else its location's, else the fleet's), built in
 // one read at startup and kept current from the writes that move it
 // (ownersMoved, which every membership, slot staffing and placement write
 // calls, through watchEvalMoves). With it a replica holding some of the keys
 // claims marks and due streaks and filters them by owner in Go, where the
-// SQL path filters by ownerKeySQL's correlated subqueries per row. A
+// SQL path filters by evalKeySQL's correlated subqueries per row. A
 // replica holding every key filters nothing either way, so on one replica
-// the map changes no statement. A variable write moves no owner key and is
+// the map changes no statement. A variable write moves no evaluation key and is
 // not heard. A component the map does not hold (one made since it was
-// built) is resolved by the one database read ownerKeyOf makes, and kept.
+// built) is resolved by the one database read evalKeyOf makes, and kept.
 
 // Starter is a candidate with work to do once, before it evaluates: the
-// owner map's build. The bench calls it on each replica before the run.
+// eval-key map's build. The bench calls it on each replica before the run.
 type Starter interface {
 	Start(ctx context.Context) error
 }
 
 // StatsReporter is a candidate that reports what it holds and did beyond
-// the evaluation costs: the owner map, the wake-ups, the watermark.
+// the evaluation costs: the eval-key map and the wake-ups.
 type StatsReporter interface {
 	Stats() EvaluatorStats
 }
@@ -40,19 +40,18 @@ type StatsReporter interface {
 // EvaluatorStats is a candidate's own figures; a section it has none of is
 // nil.
 type EvaluatorStats struct {
-	OwnerMap  *OwnerMapStats  `json:"owner_map,omitempty"`
-	Wakes     *WakeStats      `json:"wakes,omitempty"`
-	Watermark *WatermarkStats `json:"watermark,omitempty"`
+	EvalKeyMap *EvalKeyMapStats `json:"eval_key_map,omitempty"`
+	Wakes      *WakeStats       `json:"wakes,omitempty"`
 	// Recovery is what the candidate's durable work record for component
 	// event rules does after a crash.
 	Recovery string `json:"crash_recovery,omitempty"`
 }
 
-// OwnerMapStats is an owner map's size and upkeep: its entries, the heap
+// EvalKeyMapStats is an eval-key map's size and upkeep: its entries, the heap
 // its build added (HeapBytes, the live heap after a collection, before and
 // after) and per entry, how long the build took, the lookups it could not
 // answer (each one database read) and the entries a move dropped.
-type OwnerMapStats struct {
+type EvalKeyMapStats struct {
 	Entries       int     `json:"entries"`
 	HeapBytes     int64   `json:"heap_bytes"`
 	BytesPerEntry float64 `json:"bytes_per_entry"`
@@ -61,49 +60,49 @@ type OwnerMapStats struct {
 	Invalidations int64   `json:"invalidations"`
 }
 
-// ownerMap is component id to owner key, in memory.
-type ownerMap struct {
+// evalKeyMap is component id to evaluation key, in memory.
+type evalKeyMap struct {
 	mu    sync.RWMutex
-	keys  map[string]OwnerKey
+	keys  map[string]EvalKey
 	built bool
-	stats OwnerMapStats
+	stats EvalKeyMapStats
 
 	misses, invalidations atomic.Int64
 }
 
-func newOwnerMap() *ownerMap { return &ownerMap{keys: map[string]OwnerKey{}} }
+func newEvalKeyMap() *evalKeyMap { return &evalKeyMap{keys: map[string]EvalKey{}} }
 
-// internKey is a parsed owner key whose kind is the package's constant and
+// internKey is a parsed evaluation key whose kind is the package's constant and
 // whose id holds its own copy, so an entry keeps no row's text alive.
-func internKey(s string) (OwnerKey, error) {
-	k, err := parseOwnerKey(s)
+func internKey(s string) (EvalKey, error) {
+	k, err := parseEvalKey(s)
 	if err != nil {
 		return k, err
 	}
 	switch k.Kind {
-	case OwnerKeySystem:
-		k.Kind = OwnerKeySystem
-	case OwnerKeyLocation:
-		k.Kind = OwnerKeyLocation
+	case EvalKeySystem:
+		k.Kind = EvalKeySystem
+	case EvalKeyLocation:
+		k.Kind = EvalKeyLocation
 	default:
-		k.Kind = OwnerKeyFleet
+		k.Kind = EvalKeyFleet
 	}
 	k.ID = strings.Clone(k.ID)
 	return k, nil
 }
 
-// build reads every component's owner key in one statement, measuring the
+// build reads every component's evaluation key in one statement, measuring the
 // heap it adds and the time it takes.
-func (m *ownerMap) build(ctx context.Context, q querier) error {
+func (m *evalKeyMap) build(ctx context.Context, q querier) error {
 	var before, after runtime.MemStats
 	runtime.GC()
 	runtime.ReadMemStats(&before)
 	start := time.Now()
-	rows, err := q.Query(ctx, `select c.id::text, `+ownerKeySQL("'component'", "c.id", "null::uuid", "null::uuid")+` from component c`)
+	rows, err := q.Query(ctx, `select c.id::text, `+evalKeySQL("'component'", "c.id", "null::uuid", "null::uuid")+` from component c`)
 	if err != nil {
-		return fmt.Errorf("storage: build the owner map: %w", err)
+		return fmt.Errorf("storage: build the eval-key map: %w", err)
 	}
-	keys := map[string]OwnerKey{}
+	keys := map[string]EvalKey{}
 	for rows.Next() {
 		var id, raw string
 		if err := rows.Scan(&id, &raw); err != nil {
@@ -128,7 +127,7 @@ func (m *ownerMap) build(ctx context.Context, q querier) error {
 	defer m.mu.Unlock()
 	m.keys, m.built = keys, true
 	heap := int64(after.HeapAlloc) - int64(before.HeapAlloc)
-	m.stats = OwnerMapStats{Entries: len(keys), HeapBytes: heap, BuildMs: float64(took.Microseconds()) / 1000}
+	m.stats = EvalKeyMapStats{Entries: len(keys), HeapBytes: heap, BuildMs: float64(took.Microseconds()) / 1000}
 	if len(keys) > 0 {
 		m.stats.BytesPerEntry = float64(heap) / float64(len(keys))
 	}
@@ -136,7 +135,7 @@ func (m *ownerMap) build(ctx context.Context, q querier) error {
 }
 
 // isBuilt is whether the map was built; a nil map is not.
-func (m *ownerMap) isBuilt() bool {
+func (m *evalKeyMap) isBuilt() bool {
 	if m == nil {
 		return false
 	}
@@ -146,21 +145,21 @@ func (m *ownerMap) isBuilt() bool {
 }
 
 // cached is the key the map holds for a component.
-func (m *ownerMap) cached(id string) (OwnerKey, bool) {
+func (m *evalKeyMap) cached(id string) (EvalKey, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	k, ok := m.keys[id]
 	return k, ok
 }
 
-// key is a component's owner key: the map's, or on a miss ownerKeyOf's
+// key is a component's evaluation key: the map's, or on a miss evalKeyOf's
 // database read, kept.
-func (m *ownerMap) key(ctx context.Context, q querier, id string) (OwnerKey, error) {
+func (m *evalKeyMap) key(ctx context.Context, q querier, id string) (EvalKey, error) {
 	if k, ok := m.cached(id); ok {
 		return k, nil
 	}
 	m.misses.Add(1)
-	k, err := ownerKeyOf(ctx, q, rules.OwnerComponent, id)
+	k, err := evalKeyOf(ctx, q, rules.OwnerComponent, id)
 	if err != nil {
 		return k, err
 	}
@@ -172,7 +171,7 @@ func (m *ownerMap) key(ctx context.Context, q querier, id string) (OwnerKey, err
 
 // moved drops the entries a move reached: their next lookup reads the key
 // again.
-func (m *ownerMap) moved(mv evalMove) {
+func (m *evalKeyMap) moved(mv evalMove) {
 	if len(mv.comps) == 0 {
 		return
 	}
@@ -186,7 +185,7 @@ func (m *ownerMap) moved(mv evalMove) {
 	}
 }
 
-func (m *ownerMap) report() *OwnerMapStats {
+func (m *evalKeyMap) report() *EvalKeyMapStats {
 	m.mu.RLock()
 	s := m.stats
 	m.mu.RUnlock()
@@ -194,18 +193,18 @@ func (m *ownerMap) report() *OwnerMapStats {
 	return &s
 }
 
-// mapOwned is the Go-side owner filter of a replica holding some keys: an
-// owner kind and id kept when the replica holds its key (a component's from
-// the map). A lookup that fails keeps the owner out, logged by the caller's
-// next pass, which looks again.
-func (e *batchEvaluator) mapOwned(ctx context.Context) func(kind, id string) bool {
-	owner := e.p.evaluationOwner()
+// mapHeld is the Go-side filter of a replica holding some keys: an owner
+// kind and id kept when the replica holds its evaluation key (a component's
+// from the map). A lookup that fails keeps the owner out, logged by the
+// caller's next pass, which looks again.
+func (e *batchEvaluator) mapHeld(ctx context.Context) func(kind, id string) bool {
+	holder := e.p.evaluationHolder()
 	return func(kind, id string) bool {
-		var k OwnerKey
+		var k EvalKey
 		switch kind {
 		case rules.OwnerComponent:
 			var err error
-			if k, err = e.owners.key(ctx, e.p.pool, id); err != nil {
+			if k, err = e.keyMap.key(ctx, e.p.pool, id); err != nil {
 				return false
 			}
 		case rules.OwnerSystem:
@@ -213,18 +212,17 @@ func (e *batchEvaluator) mapOwned(ctx context.Context) func(kind, id string) boo
 		default:
 			k = FleetKey()
 		}
-		_, ok := owner.Owns(k)
+		_, ok := holder.Holds(k)
 		return ok
 	}
 }
 
-// ownedKeys is the keys this replica holds for a pass: the SQL filter, and,
-// on a candidate with the owner map and a replica holding only some keys,
-// the Go filter in its place.
-func (e *batchEvaluator) ownedKeys(ctx context.Context) heldKeys {
+// heldForPass is the keys this replica holds for a pass: the SQL filter, and,
+// on a replica holding only some keys, the Go filter in its place.
+func (e *batchEvaluator) heldForPass(ctx context.Context) heldKeys {
 	h := e.p.heldNow()
-	if e.owners != nil && !h.all {
-		h.keep = e.mapOwned(ctx)
+	if !h.all {
+		h.keep = e.mapHeld(ctx)
 	}
 	return h
 }

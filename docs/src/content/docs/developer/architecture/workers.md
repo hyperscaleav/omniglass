@@ -81,6 +81,15 @@ The axis that decides how a piece of work is written:
   and the write is a guarded upsert with a partial unique index as the backstop: `alarm_open_identity_key`
   allows one open alarm per component and `dedup_key`.
 
+A pipeline batch decides its transitions (a rule firing or ending) in memory and writes them together, so
+the rows a transition writes cost the batch one statement a table, not a handful a transition: its firings,
+its alarms with their slots (a raise that lands on an open alarm of its key writes nothing, as before), its
+events, then health once for each owner it moved, and a notification only where an action rule watches the
+transition. The evaluator's own transitions write no audit row. On the bench's transition-heavy batches the
+statements that write transitions stay at about five a tier however many there are, and a transition costs
+four to nine statements in all (the per-owner health and the reads that decide it among them) where it cost fifteen to twenty
+([scaling](/developer/architecture/scaling/#limits-today)).
+
 Every derived sample carries its lineage on the row: `provenance` says where it came from (observed,
 calculated, intended or declared), and a calculated row names its `source_rule` and the rule's id, so its
 history outlives the rule ([metrics and properties](/concepts/telemetry/properties/)).
@@ -93,7 +102,7 @@ report window (#1628), beside the pipeline figures
 attempts, so a loss reads as a ratio where 0 is healthy.
 
 - **Calc**: `calc-pending-depth` is the deepest the pending set stood at any pass in the window,
-  counting the marks of the owner keys the server holds (today every key) and marks still waiting out
+  counting the marks of the evaluation keys the server holds (today every key) and marks still waiting out
   their debounce; `calc-served-count` the marks the window's passes
   computed; `calc-pass-duration` a pass's mean milliseconds. Healthy is a depth that falls back toward
   0 between bursts and a pass well under its second. The windowed folds' cost sits beside them
@@ -108,9 +117,9 @@ attempts, so a loss reads as a ratio where 0 is healthy.
 - **Settlement**: `sweep-duration`, `sweep-count` and `sweep-failure-count`, each at two instances,
   `command-settlement` and `event-rule`. A pass that succeeds writes its failure count as 0, so
   [Platform health](/user-guide/platform/platform-health/) reads each sweep's failures against its passes.
-- **Rule judgments**: `rule-judgment-failure-count` is the component event rule judgments that failed
+- **Rule evaluations**: `rule-evaluation-failure-count` is the component event rule evaluations that failed
   in the window (a deadlock, a recompute fault). The sample landed and its due mark stays, so the next
-  pass of the evaluation pipeline judges the series again; `rule-judgment-mark-failure-count` is those whose
+  pass of the evaluation pipeline evaluates the series again; `rule-evaluation-mark-failure-count` is those whose
   retry could not be recorded either, which only a later sample or the reconcile pass picks up. Both stay
   0 when healthy.
 - **Evaluation wakes**: `eval-wake-publish-count` is the wakes this server published to the server

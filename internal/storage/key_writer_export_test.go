@@ -30,6 +30,8 @@ var SampleWritePaths = map[string][]writerclass.Writer{
 	"RetryEndpoint":         {writerclass.KeyPin},
 	"writeRuleEvent":        {writerclass.EventRule},
 	"writeSystemRuleEvent":  {writerclass.EventRule},
+	"writeRuleEvents":       {writerclass.EventRule},
+	"writeSystemRuleEvents": {writerclass.EventRule},
 }
 
 // WriteMetricAsRule writes evs through the metric sample path as the calc rule
@@ -99,4 +101,33 @@ func (p *PG) AdmitWrite(ctx context.Context, lane string, writer writerclass.Wri
 		return fmt.Errorf("unknown lane %q", lane)
 	}
 	return admitWrites(ctx, p.pool, writeLane(lane), gatewayWriter(writer), []keyedWrite{{key: key, instance: instance}})
+}
+
+// WriteRuleEvents records a rule's fire event of eventType on a component as a
+// set-based batch's write does.
+func (p *PG) WriteRuleEvents(ctx context.Context, ruleID, eventType, componentID, instance string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	r := EventRule{ID: ruleID, Name: "test-rule", SampleKey: "video-input", Version: 1}
+	if err := writeRuleEvents(ctx, tx, []compEvent{{r: r, typ: eventType, compID: componentID, instance: instance}}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// WriteSystemRuleEvents records a system rule's event of eventType on a system
+// as a set-based batch's write does, refusing as a strict write does.
+func (p *PG) WriteSystemRuleEvents(ctx context.Context, eventType, systemID string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := writeSystemRuleEvents(ctx, tx, []sysEvent{{r: &SystemEventRule{Name: "test-rule"}, typ: eventType, sys: systemID, strict: true}}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

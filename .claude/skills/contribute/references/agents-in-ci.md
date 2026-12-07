@@ -72,13 +72,13 @@ fixing the hits or naming them in the PR body's Docs line. It is the same check 
 person to; a docs lint catches a label a page quotes, this catches the terms a page teaches.
 
 The PR body is the template filled in, never a free-form one: `gh` ignores the template when it
-is given a body, so the agent copies `.github/pull_request_template.md` to `body.md`, fills the
-Demo section (`demo: <id>` or `demo: none (<reason>)`), runs the demo tag lint on it
-(`PR_BODY="$(cat body.md)" node web/e2e/walkthrough-pr.mjs tag`) and opens the PR with
-`--body-file`. The workflow-written bodies carry a tag too: the rescue body says `demo: none`, and
-a body left for the expired-token path is linted by the workflow, from main's copy of the lint,
-before it opens the PR; a body that fails keeps everything the agent wrote and has only its demo
-tag lines rewritten to `demo: none (<reason>)`, since main's copy does not know a demo this PR adds.
+is given a body, so the agent copies `.github/pull_request_template.md` to `body.md`, fills it
+in the house shape (a plain summary, `story: none (agent-built; the story is recorded before merge)`
+where the clip goes, Needs you, Risk, the rest folded under details), runs the body lint on it
+(`PR_BODY="$(cat body.md)" node web/e2e/story.mjs lint`) and opens the PR with
+`--body-file`. The workflow-written bodies carry a `story: none (<reason>)` line too: the rescue
+body says the agent stopped before finishing. A maintainer records the story on their machine
+before merge (`make story`, `make story-publish`).
 
 The App's token lasts an hour, and a build can run longer. When the agent's push or `gh` call
 fails for that, it leaves the branch name, and the PR's title and body if none is open yet, in
@@ -192,8 +192,7 @@ the ruling reads the blocking count at the top of the comment, but agent-fix doe
 In the merge queue the check reports without reviewing again: it reads the ruling already
 given on the queued PR's head, so `agent-review` can be made required without holding the queue.
 A label other than `review:deep` does the same on the PR, so adding one never turns the check
-green. A label added while the head's first review is still being written (the demo flow adds
-`run:demo` seconds after the PR opens) waits for that review run, 40 minutes at most, before it
+green. A label added while the head's first review is still being written waits for that review run, 40 minutes at most, before it
 reads (#2839), so it does not read no review and leave a failed run on the head. `agent-trust.sh settle`
 decides: wait only when the head has no review of the reviewer's and an earlier run is still in
 flight; a head with no review and no run on the way to one still fails.

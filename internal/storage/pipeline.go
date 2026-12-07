@@ -12,14 +12,14 @@ import (
 // batch of due marks (SKIP LOCKED), serves them rule by rule in one
 // transaction (set-based reads, a fingerprint skip for an owner whose inputs
 // read as they did when last evaluated, one statement per table to write the
-// outcome), and commits synchronously. A component's owner key comes from an
+// outcome), and commits synchronously. A component's evaluation key comes from an
 // in-memory map, kept current from the writes that move it. So are the
 // component event rules (#3309, #3355): a landing writes their series' due
-// marks in its own transaction and judges nothing (event_due.go), and once it
-// commits hands the samples to the owner's evaluator, which the tick judges
-// in batches: a series whose carried value is the one it was last judged at,
+// marks in its own transaction and evaluates nothing (event_due.go), and once it
+// commits hands the samples to the owner's evaluator, which the tick evaluates
+// in batches: a series whose carried value is the one it was last evaluated at,
 // with no streak pending and no rule on its key reading a window, an age or a
-// variable, is passed over, and the rest are read, judged and their marks
+// variable, is passed over, and the rest are read, evaluated and their marks
 // spent in one transaction a batch. A backstop reads the marks a lost wake
 // left. The system event rules are on it too (#3356): the tick evaluates the
 // systems that are due in batches (SystemTick), a system a member's sample or
@@ -45,7 +45,7 @@ type PipelineOptions struct {
 type Pipeline struct {
 	e *batchEvaluator
 	// evMu serializes event passes: a landing's inline settle, the server's
-	// kicked pass and its tick never judge one inbox at once.
+	// kicked pass and its tick never evaluate one inbox at once.
 	evMu sync.Mutex
 	// sysMu serializes system event passes, and guards lastKeep.
 	sysMu sync.Mutex
@@ -74,28 +74,28 @@ func NewPipeline(p *PG, o PipelineOptions) *Pipeline {
 
 func newPipeline(p *PG, o PipelineOptions) *Pipeline {
 	eo := EvaluatorOptions{BatchSize: o.BatchSize, Now: o.Now}.withDefaults()
-	return &Pipeline{keepEvery: standardHousekeepingEvery, e: newBatchEvaluator(p, "production", eo, batchMode{skip: true, ownerMap: true, durable: true, carry: true, waker: true})}
+	return &Pipeline{keepEvery: standardHousekeepingEvery, e: newBatchEvaluator(p, eo)}
 }
 
-// Start builds the owner map. CalcTick does it on its first pass when it has
+// Start builds the eval-key map. CalcTick does it on its first pass when it has
 // not been, so a caller need not; the bench calls it before the run.
 func (pl *Pipeline) Start(ctx context.Context) error {
-	if pl.e.owners.isBuilt() {
+	if pl.e.keyMap.isBuilt() {
 		return nil
 	}
 	return pl.e.Start(ctx)
 }
 
 // EventTick is one pass of the component event rules: the wakes the landings
-// handed the evaluator, then the due marks no wake served, judged in batches
-// (judgeEvents). A pass that fails leaves its marks, which the next one reads.
+// handed the evaluator, then the due marks no wake served, evaluated in batches
+// (evaluateEvents). A pass that fails leaves its marks, which the next one reads.
 func (pl *Pipeline) EventTick(ctx context.Context) error {
 	pl.evMu.Lock()
 	defer pl.evMu.Unlock()
 	if err := pl.Start(ctx); err != nil {
 		return err
 	}
-	return pl.e.judgeEvents(ctx)
+	return pl.e.evaluateEvents(ctx)
 }
 
 // SystemTick is one pass of the system event rules (#3356): the systems that
@@ -138,7 +138,7 @@ func (pl *Pipeline) SystemTick(ctx context.Context) error {
 func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
 	evErr := pl.EventTick(ctx)
 	e := pl.e
-	d, err := e.p.drainCalcOwned(ctx, baselineCalcBatch, func() heldKeys { return e.ownedKeys(ctx) }, e.serveBatches)
+	d, err := e.p.drainCalcHeld(ctx, baselineCalcBatch, func() heldKeys { return e.heldForPass(ctx) }, e.serveBatches)
 	sysErr := pl.SystemTick(ctx)
 	// A pass that completed cleanly stamps the partitions it holds, whether
 	// it evaluated anything or only skipped (#3363).
@@ -149,7 +149,7 @@ func (pl *Pipeline) CalcTick(ctx context.Context) (CalcDrain, error) {
 	return d, errors.Join(err, evErr, sysErr, stampErr)
 }
 
-// Stats is the owner map's size and upkeep.
+// Stats is the eval-key map's size and upkeep.
 func (pl *Pipeline) Stats() EvaluatorStats { return pl.e.Stats() }
 
 // CalcTick is the server's tick: one pass of the gateway's pipeline, built on
@@ -159,7 +159,7 @@ func (p *PG) CalcTick(ctx context.Context) (CalcDrain, error) {
 }
 
 // productionEvaluator is the pipeline as the bench drives it: a landing that
-// writes the due marks and judges nothing, the component event rules and calc
+// writes the due marks and evaluates nothing, the component event rules and calc
 // on the pipeline, the system event rules on its tick too, and the sweep only
 // acting on the component event rules' streaks.
 type productionEvaluator struct {

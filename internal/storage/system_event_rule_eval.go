@@ -65,7 +65,7 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 // standardKeys) costs no statement at all, and one with such a key costs one
 // read, the dispatch index probed per (component, key), the systems it
 // finds held in memory until the commit and evaluated on the next tick,
-// once however many samples land. A system another process owns (#2617) is
+// once however many samples land. A system another process holds (#2617) is
 // marked durably for its owner instead.
 func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys []string) error {
 	if len(componentIDs) == 0 {
@@ -107,7 +107,7 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	}
 	var owned, elsewhere []string
 	for _, id := range systems {
-		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); ok {
+		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
 			owned = append(owned, id)
 		} else {
 			elsewhere = append(elsewhere, id)
@@ -297,7 +297,7 @@ func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 }
 
 // sweepStandardRulesWith is SweepStandardRules with the evaluation of the
-// due systems this process owns given (sweepEventRulesWith).
+// due systems this process holds given (sweepEventRulesWith).
 func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate func(context.Context, []string, time.Time)) error {
 	owned, err := p.dueStandardSystems(ctx, now, true)
 	if err != nil {
@@ -307,7 +307,7 @@ func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate
 	return nil
 }
 
-// dueStandardSystems is the systems this process owns whose rules are to be
+// dueStandardSystems is the systems this process holds whose rules are to be
 // evaluated at now: the durable marks, the streaks whose sustain has run, and
 // the marks held in memory (drained here). housekeeping also reloads the keys
 // the rules read and reconciles the marks a lost write left (the pipeline's
@@ -340,7 +340,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 	}
 	// The durable marks are read here and spent by the evaluation that
 	// commits (evaluateSystemRules deletes its own), so a failed evaluation,
-	// or a system another process owns, keeps its mark for a later tick.
+	// or a system another process holds, keeps its mark for a later tick.
 	rows, err := p.pool.Query(ctx, `
 		select system_id::text from system_event_rule_due
 		union
@@ -363,7 +363,7 @@ func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping
 	}
 	var owned []string
 	for _, id := range ids {
-		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); ok {
+		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
 			owned = append(owned, id)
 		}
 	}
@@ -590,11 +590,11 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return false, err
 	}
-	// Ownership again, under the system's lock (#3311): a system handed off
-	// since the sweep read it is its new owner's to evaluate. It is marked
-	// due for that owner, durably (the sweep drained this process's
+	// The holder again, under the system's lock (#3311): a system handed off
+	// since the sweep read it is its new holder's to evaluate. It is marked
+	// due for that holder, durably (the sweep drained this process's
 	// in-memory mark), and nothing else is read or written.
-	owned, err := p.ownsOwner(ctx, tx, rules.OwnerSystem, systemID)
+	owned, err := p.holdsKey(ctx, tx, rules.OwnerSystem, systemID)
 	if err != nil {
 		return false, err
 	}
@@ -932,6 +932,10 @@ func streakDueAt(s rules.Streak, fireSustain, clearSustain time.Duration) time.T
 // the system's alarm opened when the rule (as it applies there) carries a
 // severity, and its fire event written owned by the system, naming the alarm.
 func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill) error {
+	if tb := transitionsFrom(ctx); tb != nil {
+		tb.sys = append(tb.sys, sysEdge{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
+		return nil
+	}
 	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
 		on conflict do nothing`, r.ID, sys.ID, identity)
 	if err != nil {
@@ -978,6 +982,10 @@ func admittedEvent(err error) error {
 // event, so its episode never has an end without a start. b
 // is the fill the clear read, nil for a release.
 func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *SystemEventRule, sys ownerRef, identity, alarmID string, firing bool, b *slotFill, reason, why string) error {
+	if tb := transitionsFrom(ctx); tb != nil && actorID == "" {
+		tb.sys = append(tb.sys, sysEdge{r: r, sys: sys.ID, identity: identity, alarmID: alarmID, firing: firing, reason: reason, why: why, members: memberNames(b)})
+		return nil
+	}
 	if firing {
 		// A firing the upgrade recorded from an alarm open before rules wrote
 		// events (from_alarm) had no fire event, so it ends with no clear one.
@@ -1004,6 +1012,18 @@ func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *
 		reason = ""
 	}
 	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.ClearEventType, sys.ID, alarmID, b, reason))
+}
+
+// memberNames is a fill's member names by slot, nil for no fill (a release).
+func memberNames(b *slotFill) map[string]string {
+	if b == nil {
+		return nil
+	}
+	out := make(map[string]string, len(b.members))
+	for s, m := range b.members {
+		out[s] = m.name
+	}
+	return out
 }
 
 // writeSystemRuleEvent records one of a rule's edges as an event owned by the
@@ -1168,9 +1188,24 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		return err
 	}
 	moved := map[string]bool{}
+	// A rule no other rule explains has no root to find: the names rules
+	// explain are read once for the batch, so an alarm of one asks nothing.
+	var explained map[string]bool
 	for _, c := range cs {
 		if c.rooted && !c.rootCleared {
 			continue
+		}
+		if !c.rooted {
+			if explained == nil {
+				names, err := explainedRuleNames(ctx, tx)
+				if err != nil {
+					return err
+				}
+				explained = names
+			}
+			if !explained[c.rule] {
+				continue
+			}
 		}
 		slots := make([]AlarmSlot, len(c.slots))
 		for i := range c.slots {
@@ -1237,4 +1272,21 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 		refs = append(refs, ownerRef{ID: id})
 	}
 	return p.recomputeChain(ctx, tx, nil, refs, nil)
+}
+
+// explainedRuleNames is the names some system event rule explains.
+func explainedRuleNames(ctx context.Context, tx pgx.Tx) (map[string]bool, error) {
+	rows, err := tx.Query(ctx, `select distinct unnest(explains) from system_event_rule`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: rule names explained: %w", err)
+	}
+	names, err := scanNames(rows, "explained rule names")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		out[n] = true
+	}
+	return out, nil
 }
