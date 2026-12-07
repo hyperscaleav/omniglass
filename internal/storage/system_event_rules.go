@@ -730,6 +730,13 @@ func writeSystemEventRuleTx(ctx context.Context, tx pgx.Tx, r *SystemEventRule, 
 		r.Explains = []string{}
 	}
 	if len(r.Explains) > 0 {
+		// The rules it names are held FOR KEY SHARE before the check, so a
+		// rename of one in flight (its name is a key) is waited for: the
+		// check, a statement after, then sees the new name and refuses, and
+		// the edit never commits a name the rename's rewrite missed.
+		if _, err := tx.Exec(ctx, `select 1 from system_event_rule where name = any($1::text[]) order by id for key share`, r.Explains); err != nil {
+			return "", fmt.Errorf("storage: hold explained rules: %w", err)
+		}
 		var missing []string
 		if err := tx.QueryRow(ctx, `select coalesce(array_agg(e), '{}') from unnest($1::text[]) e
 			where e = $2 or not exists (select 1 from system_event_rule_in_effect() x where x.name = e)`,

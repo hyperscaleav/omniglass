@@ -220,6 +220,14 @@ func (p *PG) RenameSystemEventRule(ctx context.Context, actorID, ref, newName st
 		return nil, fmt.Errorf("storage: begin rename system event rule: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The rules whose explains it rewrites are taken first, FOR NO KEY
+	// UPDATE, then the rule: an edit of one of them takes its own row, then
+	// FOR KEY SHARE the rules it explains, so the rename taking this rule's
+	// row before theirs would close a cycle with it.
+	if _, err := tx.Exec(ctx, `select 1 from system_event_rule where (select name from `+refRows("system_event_rule", ref)+` x
+			where x.`+catalogRefCol(ref)+` = $1) = any(explains) order by id for no key update`, ref); err != nil {
+		return nil, fmt.Errorf("storage: hold the rules explaining %s: %w", ref, err)
+	}
 	before, err := lockMutableSystemEventRule(ctx, tx, ref)
 	if err != nil {
 		return nil, err

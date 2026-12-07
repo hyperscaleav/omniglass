@@ -1,8 +1,13 @@
 package storage_test
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -174,4 +179,88 @@ func TestAnEditTurningSeverityOnEvaluatesBeforeItRaises(t *testing.T) {
 	if got := strings.Join(f.ruleEvents(t, "room-101"), ","); got != "rule-fired,rule-cleared" {
 		t.Fatalf("events = %s, want the fire edge and its clear", got)
 	}
+}
+
+// An edit naming a rule in explains holds that rule's name while it checks
+// it (#3333 review): a rename of it in flight is waited for, and the edit
+// then finds the name gone and is refused, so it never commits a name no rule
+// has (it read the old name, the rename's rewrite missed its uncommitted row).
+func TestAnExplainsEditNeverCommitsANameARenameIsTaking(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	all := scope.Set{All: true}
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "dark", FireCriteria: sp(darkFire)})
+	f.catalogRule(t, storage.SystemEventRuleSpec{ComponentRead: all, Name: "blank", FireCriteria: sp(darkFire)})
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	rename, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rename.Rollback(f.ctx) }()
+	// What RenameSystemEventRule writes: the name, then every explains that
+	// names it (none yet: the edit's row is not committed).
+	if _, err := rename.Exec(f.ctx, `update system_event_rule set name = 'dim' where name = 'dark'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rename.Exec(f.ctx, `update system_event_rule set explains = array_replace(explains, 'dark', 'dim') where 'dark' = any(explains)`); err != nil {
+		t.Fatal(err)
+	}
+	edited := make(chan error, 1)
+	go func() {
+		_, err := f.gw.UpdateSystemEventRule(f.ctx, "", "blank", storage.SystemEventRuleSpec{ComponentRead: all, Explains: []string{"dark"}}, f.all)
+		edited <- err
+	}()
+	var editErr error
+	waiting := lockWaitersOrDone(t, f.ctx, f.dsn, edited, &editErr)
+	if err := rename.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if waiting {
+		select {
+		case editErr = <-edited:
+		case <-time.After(20 * time.Second):
+			t.Fatal("the edit never finished")
+		}
+	}
+	dangling := f.rows(t, `select e from system_event_rule r, unnest(r.explains) e
+		where not exists (select 1 from system_event_rule x where x.name = e)`)
+	if len(dangling) != 0 {
+		t.Fatalf("explains names %v, which no rule has (the edit returned %v)", dangling, editErr)
+	}
+	if !errors.Is(editErr, storage.ErrSystemEventRuleInvalid) {
+		t.Fatalf("the edit returned %v, want ErrSystemEventRuleInvalid naming dark", editErr)
+	}
+}
+
+// lockWaitersOrDone waits until a session waits on a lock (true) or done
+// delivers first (false, its value in *got).
+func lockWaitersOrDone(t *testing.T, ctx context.Context, dsn string, done <-chan error, got *error) bool {
+	t.Helper()
+	probe, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close(ctx)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case *got = <-done:
+			return false
+		default:
+		}
+		var n int
+		if err := probe.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the edit neither finished nor waited")
+	return false
 }
