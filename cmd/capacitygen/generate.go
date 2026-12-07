@@ -44,21 +44,44 @@ type evalBench struct {
 		Runs        []struct {
 			Date        string `json:"date"`
 			Measurement bool   `json:"measurement"`
-			Candidates  []struct {
+			// EntityRAM is the heap per entry of each structure the
+			// production evaluator holds, built at the fleet's scale.
+			EntityRAM []struct {
+				Entity        string  `json:"entity"`
+				BytesPerEntry float64 `json:"bytes_per_entry"`
+			} `json:"entity_ram"`
+			Candidates []struct {
 				Name  string `json:"name"`
 				Costs []struct {
-					Kind        string  `json:"kind"`
-					Role        string  `json:"role"`
-					Evaluations float64 `json:"evaluations"`
-					Statements  float64 `json:"statements"`
-					DBMs        float64 `json:"db_ms"`
-					WallMs      float64 `json:"wall_ms"`
-					WALBytes    float64 `json:"wal_bytes"`
+					Kind        string   `json:"kind"`
+					Role        string   `json:"role"`
+					Evaluations float64  `json:"evaluations"`
+					Statements  float64  `json:"statements"`
+					DBMs        float64  `json:"db_ms"`
+					WallMs      float64  `json:"wall_ms"`
+					WALBytes    float64  `json:"wal_bytes"`
+					CPUMs       *float64 `json:"cpu_ms"`
+					PGCPUMs     *float64 `json:"pg_cpu_ms"`
+					IOBytes     *float64 `json:"io_bytes"`
 				} `json:"costs"`
+				// WindowCosts are a kind's costs split by the window class of
+				// the rule evaluated, claim overhead folded in.
+				WindowCosts []struct {
+					Kind        string   `json:"kind"`
+					WindowClass string   `json:"window_class"`
+					Evaluations float64  `json:"evaluations"`
+					Statements  float64  `json:"statements"`
+					DBMs        float64  `json:"db_ms"`
+					WallMs      float64  `json:"wall_ms"`
+					WALBytes    float64  `json:"wal_bytes"`
+					CPUMs       *float64 `json:"cpu_ms"`
+					PGCPUMs     *float64 `json:"pg_cpu_ms"`
+					IOBytes     *float64 `json:"io_bytes"`
+				} `json:"window_costs"`
 				Own *struct {
-					OwnerMap *struct {
+					EvalKeyMap *struct {
 						BytesPerEntry float64 `json:"bytes_per_entry"`
-					} `json:"owner_map"`
+					} `json:"eval_key_map"`
 				} `json:"own"`
 			} `json:"candidates"`
 		} `json:"runs"`
@@ -156,7 +179,13 @@ func Generate(in Inputs) ([]byte, error) {
 	f := capacity.UnitCostFile{GeneratedBy: capacity.UnitCostsGeneratedBy}
 	for _, n := range names {
 		c := cs.by[n]
-		sort.SliceStable(c.Operations, func(i, j int) bool { return opLess(c.Operations[i].Kind, c.Operations[j].Kind) })
+		sort.SliceStable(c.Operations, func(i, j int) bool {
+			a, b := c.Operations[i], c.Operations[j]
+			if a.Kind != b.Kind {
+				return opLess(a.Kind, b.Kind)
+			}
+			return classIndex(a.WindowClass) < classIndex(b.WindowClass)
+		})
 		sort.SliceStable(c.Entities, func(i, j int) bool { return c.Entities[i].Entity < c.Entities[j].Entity })
 		sort.SliceStable(c.Retention, func(i, j int) bool { return c.Retention[i].Kind < c.Retention[j].Kind })
 		f.Classes = append(f.Classes, *c)
@@ -171,6 +200,19 @@ func opLess(a, b string) bool {
 		return ia < ib
 	}
 	return a < b
+}
+
+// classIndex puts a kind's whole-evaluation row before its window classes.
+func classIndex(c string) int {
+	if c == "" {
+		return 0
+	}
+	for i, w := range windowClasses {
+		if w == c {
+			return i + 1
+		}
+	}
+	return len(windowClasses) + 1
 }
 
 func kindIndex(k string) int {
@@ -189,12 +231,10 @@ func addEval(cs *classes, src NamedBytes) error {
 	}
 	cc := cs.of(eb.HostClass.CPU, eb.HostClass.Cores, eb.HostClass.MemoryGiB)
 
-	// The baseline candidate's costs, from the latest single-replica
+	// The production candidate's costs, from the latest single-replica
 	// measurement that ran it.
-	type cost struct {
-		evals, stmts, db, wall, wal float64
-	}
 	sums := map[string]*cost{}
+	windows := map[windowKey]*cost{}
 	run := ""
 	best := ""
 	for _, s := range eb.Sections {
@@ -210,58 +250,57 @@ func addEval(cs *classes, src NamedBytes) error {
 					continue
 				}
 				best, run = r.Date, s.ID+" "+r.Date+" "+c.Name
-				sums = map[string]*cost{}
+				sums, windows = map[string]*cost{}, map[windowKey]*cost{}
 				for _, k := range c.Costs {
 					if k.Kind == "" || (k.Role != "evaluation" && k.Role != "claim_overhead") {
 						continue
 					}
 					x := sums[k.Kind]
 					if x == nil {
-						x = &cost{}
+						x = newCost()
 						sums[k.Kind] = x
 					}
 					// a kind's evaluations are counted on its evaluation rows
 					// only: the claim overhead rows repeat them as a denominator.
 					if k.Role == "evaluation" {
 						x.evals += k.Evaluations
-					}
-					x.stmts += k.Statements
-					x.db += k.DBMs
-					x.wal += k.WALBytes
-					if k.Role == "evaluation" {
 						x.wall += k.WallMs
 					}
+					x.add(k.Statements, k.DBMs, k.WALBytes, k.CPUMs, k.PGCPUMs, k.IOBytes)
+				}
+				for _, w := range c.WindowCosts {
+					key := windowKey{w.Kind, w.WindowClass}
+					x := windows[key]
+					if x == nil {
+						x = newCost()
+						windows[key] = x
+					}
+					x.evals += w.Evaluations
+					x.wall += w.WallMs
+					x.add(w.Statements, w.DBMs, w.WALBytes, w.CPUMs, w.PGCPUMs, w.IOBytes)
 				}
 			}
 		}
 	}
-	// CPU (millicores) and I/O per evaluation are not measured by the bench yet;
-	// a later bench run adds them (#3353).
-	const noCPU = "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
 	for _, kind := range evalKinds {
-		row := capacity.OperationRow{Kind: kind, Millicores: missing(noCPU), IOBytes: missing("the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)")}
-		x := sums[kind]
-		if x == nil || x.evals == 0 {
-			why := "no evaluation row for this kind in the bench report"
-			if run == "" {
-				why = "needs a bench run of the production pipeline"
-			}
-			if kind == "action_rule" {
-				why = "action rules are not benched yet (#3354)"
-			}
-			row.Statements, row.WALBytes, row.DBMs, row.WallMs = missing(why), missing(why), missing(why), missing(why)
-		} else {
-			row.Statements = calibrated(x.stmts/x.evals, src.Path, run)
-			row.WALBytes = calibrated(x.wal/x.evals, src.Path, run)
-			row.DBMs = calibrated(x.db/x.evals, src.Path, run)
-			row.WallMs = calibrated(x.wall/x.evals, src.Path, run)
+		cc.Operations = append(cc.Operations, operationRow(kind, "", sums[kind], src.Path, run))
+		if kind == "action_rule" {
+			continue
 		}
-		cc.Operations = append(cc.Operations, row)
+		for _, class := range windowClasses {
+			cc.Operations = append(cc.Operations, operationRow(kind, class, windows[windowKey{kind, class}], src.Path, run))
+		}
 	}
 
-	// The evaluation key map entry, from the latest run of any section whose
-	// candidate holds the map.
+	// The held entities' heap per entry, from the latest run that measured
+	// them: the evaluation key map's entry, a fingerprint, and a binding (the
+	// owner skip's entry and the evaluated-series entry a bound series holds).
+	// An earlier report's evaluation key map figure, from its candidate's own
+	// figures, stands in until a run measures the entities.
 	entry := missing("no candidate in the bench report holds the evaluation key map")
+	entryRAM := missing("")
+	fingerprint := missing("no bench run in the report measured the entities' memory (#3353)")
+	binding := missing("no bench run in the report measured the entities' memory (#3353)")
 	best = ""
 	for _, s := range eb.Sections {
 		if !s.Measurement {
@@ -272,18 +311,124 @@ func addEval(cs *classes, src NamedBytes) error {
 				continue
 			}
 			for _, c := range r.Candidates {
-				if c.Own != nil && c.Own.OwnerMap != nil && c.Own.OwnerMap.BytesPerEntry > 0 {
+				if c.Own != nil && c.Own.EvalKeyMap != nil && c.Own.EvalKeyMap.BytesPerEntry > 0 {
 					best = r.Date
-					entry = calibrated(c.Own.OwnerMap.BytesPerEntry, src.Path, s.ID+" "+r.Date+" "+c.Name)
+					entry = calibrated(c.Own.EvalKeyMap.BytesPerEntry, src.Path, s.ID+" "+r.Date+" "+c.Name)
 				}
+			}
+			if len(r.EntityRAM) == 0 {
+				continue
+			}
+			best = r.Date
+			ram := map[string]float64{}
+			for _, e := range r.EntityRAM {
+				ram[e.Entity] = e.BytesPerEntry
+			}
+			from := s.ID + " " + r.Date + " entity_ram"
+			if v, ok := ram["evaluation_key_map_entry"]; ok && v > 0 {
+				entryRAM = calibrated(v, src.Path, from)
+			}
+			if v, ok := ram["fingerprint"]; ok && v > 0 {
+				fingerprint = calibrated(v, src.Path, from)
+			}
+			if a, b := ram["owner_skip_entry"], ram["series_entry"]; a > 0 && b > 0 {
+				binding = calibrated(a+b, src.Path, from+" owner_skip_entry + series_entry")
 			}
 		}
 	}
+	if entryRAM.State == capacity.Calibrated {
+		entry = entryRAM
+	}
 	cc.Entities = append(cc.Entities,
 		capacity.EntityRow{Entity: "evaluation_key_map_entry", RAMBytes: entry},
-		capacity.EntityRow{Entity: "binding", RAMBytes: missing("the bench does not measure a binding's memory (#3353)")},
-		capacity.EntityRow{Entity: "fingerprint", RAMBytes: missing("the bench does not measure a fingerprint's memory (#3353)")})
+		capacity.EntityRow{Entity: "binding", RAMBytes: binding},
+		capacity.EntityRow{Entity: "fingerprint", RAMBytes: fingerprint})
 	return nil
+}
+
+// windowClasses are the classes of a rule's window the table prices a kind by.
+var windowClasses = []string{"none", "short", "long"}
+
+type windowKey struct{ kind, class string }
+
+// cost is the sum of a kind's (or a kind in a window class's) rows. The server's CPU and the
+// I/O are summed only while every row carries them: one missing makes the
+// sum missing, never a partial figure.
+type cost struct {
+	evals, stmts, db, wall, wal, cpu, pgCPU, io float64
+	hasCPU, hasPG, hasIO                        bool
+	rows                                        int
+	allCPU, allPG, allIO                        bool
+}
+
+func newCost() *cost { return &cost{allCPU: true, allPG: true, allIO: true} }
+
+func (x *cost) add(stmts, db, wal float64, cpu, pgCPU, io *float64) {
+	x.stmts += stmts
+	x.db += db
+	x.wal += wal
+	x.rows++
+	if cpu != nil {
+		x.cpu += *cpu
+		x.hasCPU = true
+	} else {
+		x.allCPU = false
+	}
+	if pgCPU != nil {
+		x.pgCPU += *pgCPU
+		x.hasPG = true
+	} else {
+		x.allPG = false
+	}
+	if io != nil {
+		x.io += *io
+		x.hasIO = true
+	} else {
+		x.allIO = false
+	}
+}
+
+// operationRow is one row of the table for a kind (and window class, when
+// set) from its summed costs, every figure missing with the reason when the
+// bench did not produce it.
+func operationRow(kind, class string, x *cost, source, run string) capacity.OperationRow {
+	row := capacity.OperationRow{Kind: kind, WindowClass: class}
+	if x == nil || x.evals == 0 {
+		why := "no evaluation row for this kind in the bench report"
+		if class != "" {
+			why = "no evaluation of a rule of the " + class + " window class in the bench report"
+		}
+		if run == "" {
+			why = "needs a bench run of the production pipeline"
+		}
+		if kind == "action_rule" {
+			why = "action rules are not benched yet (#3354)"
+		}
+		row.Statements, row.WALBytes, row.DBMs, row.WallMs = missing(why), missing(why), missing(why), missing(why)
+		row.Millicores, row.IOBytes = missing(why), missing(why)
+		return row
+	}
+	row.Statements = calibrated(x.stmts/x.evals, source, run)
+	row.WALBytes = calibrated(x.wal/x.evals, source, run)
+	row.DBMs = calibrated(x.db/x.evals, source, run)
+	row.WallMs = calibrated(x.wall/x.evals, source, run)
+	// Millicores are CPU milliseconds an evaluation takes (one a second is
+	// that many thousandths of a core): the evaluator's and the server's.
+	switch {
+	case !x.hasCPU || !x.allCPU:
+		row.Millicores = missing("the bench run measured no CPU per evaluation for this kind; rerun the bench (#3353)")
+	case x.hasPG && x.allPG:
+		row.Millicores = calibrated((x.cpu+x.pgCPU)/x.evals, source, run)
+	default:
+		row.Millicores = calibrated(x.cpu/x.evals, source, run)
+		row.Millicores.Note = "the evaluator process only: the server's processes were not visible to the bench host (a container or another host), so its CPU is not in this figure"
+	}
+	if x.hasIO && x.allIO {
+		row.IOBytes = calibrated(x.io/x.evals, source, run)
+	} else {
+		row.IOBytes = missing("the bench run read no pg_stat_io for this kind; rerun the bench (#3353)")
+	}
+	return row
 }
 
 func addDrivers(cs *classes, src NamedBytes) error {

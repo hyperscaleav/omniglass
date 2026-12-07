@@ -207,10 +207,13 @@ func coresFor(busyCores float64) int {
 	return max(1, int(math.Ceil(nonNegative(busyCores)/TargetUtilization-1e-9)))
 }
 
+// rows are the calibrated rows of the kinds match takes, one per kind and
+// host: a row priced for one window class refines its kind's whole row and is
+// not a second price for it, so it is left out of the mean.
 func rows(c UnitCosts, match func(string) bool) []OperationCost {
 	var out []OperationCost
 	for _, o := range c.Operations {
-		if o.State == Calibrated && match(o.Kind) {
+		if o.State == Calibrated && o.WindowClass == "" && match(o.Kind) {
 			out = append(out, o)
 		}
 	}
