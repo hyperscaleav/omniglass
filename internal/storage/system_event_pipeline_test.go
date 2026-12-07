@@ -369,6 +369,9 @@ func TestTheCalcSkipHoldsTheResolvedVariables(t *testing.T) {
 		t.Fatalf("%d calculated rows, want 1", got)
 	}
 	_, skipped := acct.counts()
+	// An unchanged landing marks nothing (#3358); an owner its rule has not
+	// computed on for a while is marked again, and the skip passes it over.
+	mustExec(t, r.conn, `update component_calc_rule_state set computed_at = computed_at - interval '3 hours'`)
 	r.metric("room-temperature", "", 20)
 	tick()
 	if _, got := acct.counts(); got != skipped+1 {
