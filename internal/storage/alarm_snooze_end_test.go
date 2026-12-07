@@ -14,8 +14,8 @@ import (
 // raised (#1318, ADR-1318): at the deadline, or by :unsnooze, the snooze is
 // deleted and, if an alarm of that identity is still open, it is announced
 // again as raised, judged against the rules as they stand then. The end is
-// audited (snooze-end from the platform, unsnooze naming the actor) just
-// before the new rows. Replicas sweeping one expired snooze announce it once.
+// audited when a person unsnoozes (naming the actor) and not when the
+// platform's deadline does (#3357), just before the new rows. Replicas sweeping one expired snooze announce it once.
 
 func (f *notifyFixture) snoozeAndExpire(t *testing.T, component, alarmID string) {
 	t.Helper()
@@ -72,8 +72,10 @@ func TestTheDeadlineAnnouncesAStillRaisedConditionAgain(t *testing.T) {
 	for _, e := range timeline[len(timeline)-3:] {
 		tail = append(tail, e.Kind+":"+e.What)
 	}
-	if tail[0] != "audit:snooze-end" || tail[1] != "notification:queued" || tail[2] != "notification:queued" {
-		t.Errorf("the timeline ends %v, want snooze-end then the two announcements", tail)
+	// The platform's own snooze end writes no audit row (#3357): the
+	// announcements follow the snooze that ended.
+	if tail[0] != "audit:snooze" || tail[1] != "notification:queued" || tail[2] != "notification:queued" {
+		t.Errorf("the timeline ends %v, want the snooze then the two announcements, no snooze-end line", tail)
 	}
 	if got, err := f.gw.ListAlarms(f.ctx, "display-1", storage.AlarmFilter{}); err != nil || got[0].Snoozed() {
 		t.Errorf("after the deadline the alarm reads %+v (%v), want it unsnoozed", got, err)
@@ -109,8 +111,10 @@ func TestAnAlarmThatClearedDuringTheSnoozeGetsNoAnnouncement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last := timeline[len(timeline)-1]; last.What != "snooze-end" || last.Actor != "" {
-		t.Errorf("the timeline ends %+v, want the platform's snooze-end", last)
+	for _, e := range timeline {
+		if e.What == "snooze-end" {
+			t.Errorf("the timeline holds %+v, want no line for the platform's snooze end (#3357)", e)
+		}
 	}
 }
 

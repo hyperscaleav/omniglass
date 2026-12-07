@@ -273,7 +273,7 @@ func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (s
 // and its end re-sends only a transition the platform already announced.
 func endSnoozeTx(ctx context.Context, p *PG, tx pgx.Tx, actorID, verb, auditAlarmID string, component snoozeOwner, key string, until time.Time) error {
 	if auditAlarmID != "" {
-		if err := writeAuditRes(ctx, tx, actorID, verb, "alarm", auditAlarmID,
+		if err := writeAlarmAudit(ctx, tx, actorID, verb, auditAlarmID,
 			map[string]any{"snoozed_until": until}, map[string]any{component.kind: component.name, "dedup_key": key, "snoozed_until": nil}); err != nil {
 			return err
 		}

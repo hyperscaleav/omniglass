@@ -15,10 +15,13 @@ import (
 // expiry, an operator's end, its table gone, or its endpoint deleted).
 
 // hot is the rig's rule: a fan over 1300 rpm raises an alarm on its row.
-func (r *tableRig) hot(t *testing.T) {
+func (r *tableRig) hot(t *testing.T) { r.hotClearing(t, "rule-cleared") }
+
+// hotClearing is hot with the rule's clear event type named, "" for none.
+func (r *tableRig) hotClearing(t *testing.T, clearType string) {
 	t.Helper()
 	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "fan-hot", SampleKey: "fan-speed",
-		Fire: criteria("gt", 1300), Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		Fire: criteria("gt", 1300), Severity: "high", FireEventType: "rule-fired", ClearEventType: clearType},
 		scope.Set{All: true}); err != nil {
 		t.Fatalf("create the fan-hot rule: %v", err)
 	}

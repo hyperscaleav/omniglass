@@ -55,8 +55,8 @@ component by the effect its level declares; only an `outage` component stops fil
 **The audit log records people, not the evaluator**
 ([ADR-3357](/developer/architecture/decisions/adr-3357/)). A raise or clear the rule evaluator makes on its
 own writes the alarm row and its fired and cleared events and no audit row, since those already record it
-(and the platform's own transitions, a snooze ending or a consequence promoted, say what they did in their
-own lines). Every change a person or their token makes writes one naming them: an acknowledge, a snooze, a
+(nor do the platform's own transitions, a snooze ending at its deadline or a consequence promoted; their
+notifications mark them on the timeline). A clear's cause rides the alarm row (`cleared_reason`). Every change a person or their token makes writes one naming them: an acknowledge, a snooze, a
 hand-raised alarm, a manual clear, and an open or clear a rule edit causes (its actor is the editor).
 
 **An alarm's audit rows outlive it.** Every row other than the raise carries the field it moved in both
@@ -71,7 +71,8 @@ An alarm's history is one read (#950), `GET /components/{name}/alarms/{id}:timel
 `alarm:read`; how it reads is on [alarms](/user-guide/daily-work/alarms/#reading-an-alarms-timeline). It merges,
 oldest first, the **events that carry the alarm** (`event.alarm_id`): the evaluator's own raise and
 clear read from its fired and cleared events, the clear carrying its reason and sentence when the
-alarm's instance ended; its **audit rows**, which are people's acts (an acknowledge, snooze or
+alarm's instance ended (a rule with no clear event type reads its clear from the alarm row's
+`cleared_reason` instead); its **audit rows**, which are people's acts (an acknowledge, snooze or
 manual clear, a hand raise, a rule edit that turned a severity on or off, naming the editor) and the
 platform's hold and resume as its instance went missing and returned; and the **notifications** it
 caused, each after the edge that queued it. At one instant an event sorts before the audit row it
@@ -750,6 +751,7 @@ not mutually exclusive.
     promoted_at: 'When a consequence whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
+    cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, or a system rule\'s resolved, replaced or rule); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
     owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
     component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
     system_id: 'The system a system event rule raised the alarm on, about its slots together (ADR-3200); NULL on a component\'s alarm',

@@ -118,9 +118,9 @@ func (p *PG) clearSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 	var cleared time.Time
 	var dedupKey, root string
 	err := tx.QueryRow(ctx, `
-		update alarm set cleared_at = now(), updated_at = now()
+		update alarm set cleared_at = now(), updated_at = now(), cleared_reason = nullif($3, '')
 		where id = $1::uuid and system_id = $2::uuid and cleared_at is null
-		returning cleared_at, dedup_key, `+consequenceRootSQL, alarmID, sys.ID).Scan(&cleared, &dedupKey, &root)
+		returning cleared_at, dedup_key, `+consequenceRootSQL, alarmID, sys.ID, reason).Scan(&cleared, &dedupKey, &root)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

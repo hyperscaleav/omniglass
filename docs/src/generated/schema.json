@@ -4808,6 +4808,11 @@
       "nullable": true,
       "fk": true,
       "fk_target": "system_event_rule.id"
+     },
+     {
+      "name": "cleared_reason",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [

@@ -111,7 +111,7 @@ page, and in the alarms panel, active or recently cleared) opens the alarm's **t
 `rule-fired` when it fired and raised the alarm, its `rule-cleared`
 when it cleared and resolved it), named by the rule and the endpoint, and it is also how a rule's own raise and clear read; an **audit** line is what a person
 did to the alarm (raised by hand, acknowledged, cleared, snoozed, unsnoozed, or an alarm opened or cleared by a rule edit) and who did it by
-name, or what the platform did on its own (a snooze ending). A **notify** line is a notification the alarm's raise or clear queued, read as a
+name, or what the platform did on its own (a hold or resume of an instance that went missing). A **notify** line is a notification the alarm's raise or clear queued, read as a
 status row: its target, how its delivery stands (**on its way**, **sent**, **failed** with the
 receiver's answer and a **Retry**, or **snoozed** with the snooze's reason), and the **action rule**
 that queued it. A hand-raised alarm's timeline is its audit lines alone. The same button sits on
@@ -183,7 +183,7 @@ root, naming its root as far as you may see it.
 
 Deal with the parent first. When the switch's alarm clears, a consequence whose device came back with it
 closes quietly. One still failing once its rule's own sustain has run since the switch came back is
-**promoted**: it becomes an alarm of its own, notifies then, and its timeline says so. A switch port works
+**promoted**: it becomes an alarm of its own, notifies then, and its timeline shows the notification it sends. A switch port works
 the same way: pull the cable under a codec and the switch raises one **Port link down** alarm about that
 port (a shipped rule, only for ports a dependency names), and the codec's alarms are its consequences.
 Which alarms are

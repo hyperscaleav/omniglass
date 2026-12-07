@@ -3,6 +3,7 @@ package storage_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -149,5 +150,33 @@ func TestSystemAlarmAuditFollowsTheActor(t *testing.T) {
 	}
 	if n := auditRows(b.ID); n != 3 {
 		t.Fatalf("a person's raise, acknowledge and clear wrote %d audit rows, want 3", n)
+	}
+}
+
+// A snooze ending at its deadline is the platform's, and writes no audit row;
+// a person's unsnooze still does.
+func TestASnoozeEndingAtItsDeadlineWritesNoAuditRow(t *testing.T) {
+	t.Parallel()
+	f := newNotifyFixture(t)
+	a, err := f.gw.RaiseAlarm(f.ctx, "", "display-1", storage.AlarmSpec{Severity: "high", Message: "no video", DedupKey: "video"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	person := ackActor(t, f.dsn, "snoozer")
+	f.snoozeAndExpire(t, "display-1", a.ID)
+	if n, err := f.gw.EndExpiredSnoozes(f.ctx, 10); err != nil || n != 1 {
+		t.Fatalf("the sweep ended %d (%v), want the one expired snooze", n, err)
+	}
+	if n := auditRows(t, f.dsn, "snooze-end", a.ID); n != 0 {
+		t.Fatalf("the deadline's snooze-end wrote %d audit rows, want none", n)
+	}
+	if _, err := f.gw.SnoozeAlarm(f.ctx, person, "display-1", a.ID, time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.gw.UnsnoozeAlarm(f.ctx, person, "display-1", a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := auditRows(t, f.dsn, "unsnooze", a.ID); n != 1 {
+		t.Fatalf("a person's unsnooze wrote %d audit rows, want 1", n)
 	}
 }

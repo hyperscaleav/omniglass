@@ -269,8 +269,8 @@ func TestSnoozeRefusesABadDurationAndAMiss(t *testing.T) {
 
 // TestUnsnoozingAnExpiredSnoozeEndsItAsTheSweepWould: a snooze past its
 // deadline the sweep has not reached was ended by its deadline, not by the
-// caller, so an unsnooze writes snooze-end from the platform (and the
-// announcement it owes), never an unsnooze that ended nothing.
+// caller, so an unsnooze ends it as the platform (writing no audit row, #3357,
+// and the announcement it owes), never an unsnooze that ended nothing.
 func TestUnsnoozingAnExpiredSnoozeEndsItAsTheSweepWould(t *testing.T) {
 	t.Parallel()
 	gw, dsn, comp, raised := ackFixture(t)
@@ -289,8 +289,8 @@ func TestUnsnoozingAnExpiredSnoozeEndsItAsTheSweepWould(t *testing.T) {
 	if n := auditRows(t, dsn, "unsnooze", raised.ID); n != 0 {
 		t.Errorf("unsnoozing an expired snooze wrote %d unsnooze rows, want none", n)
 	}
-	if n := auditRows(t, dsn, "snooze-end", raised.ID); n != 1 {
-		t.Errorf("unsnoozing an expired snooze wrote %d snooze-end rows, want the one its deadline owed", n)
+	if n := auditRows(t, dsn, "snooze-end", raised.ID); n != 0 {
+		t.Errorf("unsnoozing an expired snooze wrote %d snooze-end rows, want none: the platform's own transition writes no audit row (#3357)", n)
 	}
 	// And a snooze after it audits a null deadline before: none was in force.
 	if _, err := gw.SnoozeAlarm(ctx, actor, comp, raised.ID, time.Hour); err != nil {

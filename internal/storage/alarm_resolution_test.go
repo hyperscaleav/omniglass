@@ -137,6 +137,9 @@ func TestARootsClearClosesItsRecoveredConsequencesAndPromotesTheRest(t *testing.
 	if n := r.live(t, promoted.ID, "raised"); n != 1 {
 		t.Errorf("the promoted alarm told %d raised rows, want 1", n)
 	}
+	if n := auditRows(t, r.dsn, "promote", promoted.ID); n != 0 {
+		t.Errorf("the platform's promotion wrote %d audit rows, want none (#3357)", n)
+	}
 	r.sweep(t)
 	if n := r.live(t, promoted.ID, "raised"); n != 1 {
 		t.Errorf("a second sweep told the promotion again: %d rows", n)
