@@ -9,6 +9,8 @@ import DriverCost from '../../../../components/DriverCost.astro';
 import DriverCostSource from '../../../../components/DriverCostSource.astro';
 import EvalBench from '../../../../components/EvalBench.astro';
 import KindCost from '../../../../components/KindCost.astro';
+import StandardLoads from '../../../../components/StandardLoads.astro';
+import UnitCosts from '../../../../components/UnitCosts.astro';
 
 Omniglass is **one Go binary**, a packaging decision rather than a ceiling. The same artifact runs a
 laptop demo and a fleet of thousands of systems; it grows by measured topology, and the figures that
@@ -173,6 +175,44 @@ renders. `EVAL_BENCH_ARGS` takes:
 - `-candidates`, `-replicas 2`, `-drop-wakes`: what to run.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
 - `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until the p99 of a calc tick or a sweep passes its tick or ingest starts a second behind its schedule. `-capacity-abort-late` cuts a step short when ingest is that far behind.
+- `-capacity-dial name=v1,v2,...`: the capacity mode over one dial (below). The fleet stays at `-systems`. Only the named dial moves; the others stay where the other flags put them. The steps stop at the first one that does not hold one tick.
+- `-standard`: every system in the fleet is one of this standard. With `-capacity-steps`, it shows how many of that standard one server holds.
+
+### How much work each system makes
+
+More systems is not the only way to load a server. A busy system makes more work than a quiet one. The
+load profile has seven dials. Each is its own flag, and every report records all seven:
+
+- **Change rate** (`-change-every`, dial `change_every`): how often a value changes, in seconds. A lower number means more changes. A value holds at least as long as the bench's fault hold, so it cannot change faster than that.
+- **Sample cadence** (`-cadence`, dial `cadence`): how often each value is reported, in seconds. A lower number means more samples.
+- **Rules per key** (`-rules-per-key`, dial `rules_per_key`): how many rules read each value. 2 binds a copy of each component event rule and each bench calc rule beside it.
+- **Window share** (`-window-share`, dial `window_share`): the share of keys, 0 to 1, that also get a rule averaging the value over five minutes. A rule that reads a window cannot be skipped, so each sample costs an evaluation.
+- **System rules** (`-system-rules`, dial `system_rules`): extra system event rules on each system, copies of the rules its standard already has.
+- **Events** (`-events`, dial `events`): event lines each device lands a minute, beside its samples. No rule reads them, so a line costs its landing.
+- **Burst** (`-burst`, dial `burst`): the share of values, 0 to 1, that change in the same second, halfway through the run. The report says how long the burst took to drain.
+
+The base profile is the bench as it ran before the dials. A run that sets none lands the same samples and
+leaves the same digest. A dial that adds rules writes them to a copy of the fleet's database, so the
+fleet itself never changes.
+
+Each dial's steps give a unit cost: the rise in CPU and database time as that one kind of work goes up.
+`make gen` reads them into the unit-cost table:
+
+<UnitCosts part="work" />
+
+### What each standard makes
+
+A standard's work comes from what its slots hold and the rules it binds: the values each product's
+driver reports, how often the product's simulator changes them, the rules on those values, the
+standard's own system rules and the calc rules. The capacity model multiplies this by the unit costs
+above, for any standard, including one you write. The lab's standards, from `make gen`:
+
+<StandardLoads />
+
+The four reference standards span the sizes, from a display and a bar to a seventeen-device divisible
+system. `-standard` runs a fleet of any of them. `POST /platform/capacity:size` and
+`omniglass platform capacity size` take a mix of standards (`systems_by_standard`), and
+`standard_loads` gives the work of a standard of your own.
 
 The bench keeps two candidates:
 
@@ -215,6 +255,10 @@ Largest fleet one evaluator holds to one tick, and what lags at the next step (t
 database time per second against all phases', and CPU), on one replica and on two:
 
 <EvalBench part="capacity" />
+
+Heaviest step of each dial that held one tick, on one replica and on two:
+
+<EvalBench part="dials" />
 
 Wake-ups lost on purpose, p50 / p99 in ms:
 
@@ -284,4 +328,6 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 - **One forecast threshold for every queue.** The forecast alarm's threshold and horizon are the two platform variables, the same for each queue. Tracked in [#3371](https://github.com/hyperscaleav/omniglass/issues/3371).
 - **Action rules have no unit cost.** The bench does not yet measure an action rule's cost, so the outbox queue has no forecast and the page lists it as not yet calibrated. Tracked in [#3354](https://github.com/hyperscaleav/omniglass/issues/3354).
 - **No per-replica capacity.** Capacity is read for the deployment as a whole, and the platform health page does not draw the deployment as a graph of its replicas. Tracked in [#3282](https://github.com/hyperscaleav/omniglass/issues/3282).
+- **No dial results yet.** The unit cost of each kind of work reads *not yet calibrated* until the capacity runs over the dials land. The check that a reference standard's estimate is close to what the bench measures for it waits on those costs too. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).
+- **Your own standard's work is typed in.** Sizing estimates the lab's standards from their products. For a standard of your own, you give its work per system in `standard_loads`; the server does not yet read it from the standard's slots and rules, and the live view does not yet price systems by their standard. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).
 - **CPU per evaluation is not calibrated.** The unit-cost table reads *not yet calibrated* for it until the bench run that measures it lands. Tracked in [#3353](https://github.com/hyperscaleav/omniglass/issues/3353).

@@ -5,7 +5,7 @@
 import facts from '../generated/eval-bench.json';
 
 interface Props {
-  part: 'host' | 'latency' | 'cost' | 'resources' | 'window' | 'entities' | 'capacity' | 'drops' | 'replicas' | 'correctness' | 'notes';
+  part: 'host' | 'latency' | 'cost' | 'resources' | 'window' | 'entities' | 'capacity' | 'dials' | 'drops' | 'replicas' | 'correctness' | 'notes';
 }
 
 const { part } = Astro.props;
@@ -345,6 +345,7 @@ const runLine = (r: Run) =>
         const s = optional('capacity');
         const results: Any[] = (s?.runs ?? [])
           .flatMap((r: Any) => (r.capacity ?? []) as Any[])
+          .filter((r: Any) => !r.dial)
           .sort((a, b) => a.candidate.localeCompare(b.candidate) || a.replicas - b.replicas);
         if (!results.length) return <p>{notYet}</p>;
         const next = (r: Any) => r.bottleneck as Any | undefined;
@@ -378,6 +379,53 @@ const runLine = (r: Run) =>
                         ? `${count(next(r).evaluator_millicores)} / ${next(r).postgres_millicores === undefined ? 'not read' : count(next(r).postgres_millicores)}`
                         : ''}
                     </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()
+  }
+
+  {
+    part === 'dials' &&
+      (() => {
+        const s = optional('capacity');
+        const results: Any[] = (s?.runs ?? [])
+          .flatMap((r: Any) => ((r.capacity ?? []) as Any[]).map((c: Any) => ({ ...c, systems: r.settings.systems })))
+          .filter((r: Any) => r.dial)
+          .sort((a, b) => a.dial.localeCompare(b.dial) || a.candidate.localeCompare(b.candidate) || a.replicas - b.replicas);
+        if (!results.length) return <p>No run over a dial is in the file yet: each comes from a capacity run with <code>-capacity-dial</code>.</p>;
+        const next = (r: Any) => r.bottleneck as Any | undefined;
+        return (
+          <div class="eval-bench-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Dial</th>
+                  <th>Candidate</th>
+                  <th>Replicas</th>
+                  <th>Systems</th>
+                  <th>Heaviest step that held</th>
+                  <th>Next step</th>
+                  <th>Lagged first</th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.map((r) => (
+                  <tr>
+                    <td>
+                      <code>{r.dial}</code>
+                    </td>
+                    <td>
+                      <code>{r.candidate}</code>
+                    </td>
+                    <td>{r.replicas}</td>
+                    <td>{count(r.systems)}</td>
+                    <td>{r.held_value === undefined ? 'none' : r.held_value}</td>
+                    <td>{next(r) ? next(r).value : 'all held'}</td>
+                    <td>{next(r) ? `${next(r).phase}, ${next(r).lag_ratio}x its tick` : ''}</td>
                   </tr>
                 ))}
               </tbody>
