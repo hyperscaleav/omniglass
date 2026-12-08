@@ -11,7 +11,7 @@ import (
 // TestAMalformedDSNNeverEchoesItsPasswordFromTheGateway: pgx masks the
 // password in the DSN it quotes, but its detail still quotes the piece of the
 // password the parser misread (`invalid port ":s3c"` for the password
-// `s3c/ret`). Every command migrates first, which refuses the DSN before this,
+// `s3c/ret`). Every command checks the schema first, which refuses the DSN before this,
 // but the Gateway is the database's other front door and holds the same line
 // (#979's review). It fails before any connection, so no database is needed.
 func TestAMalformedDSNNeverEchoesItsPasswordFromTheGateway(t *testing.T) {
