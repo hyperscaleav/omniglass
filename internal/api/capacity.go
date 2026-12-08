@@ -133,7 +133,11 @@ func floatPtr(v float64) *float64 { return &v }
 
 // liveReadings turns the servers' latest figures into the queues' readings
 // (service time arrives in ms) and the driver tasks' polls into volumes: a
-// task's polls a second is its window's count over the report window.
+// task's polls a second is its configured cadence, and only for a task with
+// none (or the long tail rolled up by transport) its window's count over the
+// report window. A window's count misleads at startup: every task polls at
+// once when the server starts, so a 5 minute task counted in a 60 s window
+// reads five times its cadence.
 func liveReadings(in *storage.CapacityInputs) ([]capacity.QueueReading, []capacity.PollVolume) {
 	type key struct{ k, inst string }
 	val := map[key]float64{}
@@ -182,8 +186,12 @@ func liveReadings(in *storage.CapacityInputs) ([]capacity.QueueReading, []capaci
 		if !ok {
 			continue
 		}
+		rate := n / window
+		if every := in.TaskEverySeconds[f.Instance]; driver == "" && every > 0 {
+			rate = capacity.PollsAtCadence(1, every)
+		}
 		polls = append(polls, capacity.PollVolume{Driver: driver, Task: f.Instance, SamplesPerPoll: f.Value,
-			PollsPerSecond: n / window, State: capacity.PollObserved})
+			PollsPerSecond: rate, State: capacity.PollObserved})
 	}
 	polls = append(polls, neverPolled(in, polls)...)
 	sort.Slice(polls, func(i, j int) bool {

@@ -38,6 +38,11 @@ type CapacityInputs struct {
 	// scope (all of them): the set a never-polled task is found against, since
 	// a task that has not polled has no figure to name it.
 	PollTasks []string
+	// TaskEverySeconds is each enabled poll task's configured cadence in
+	// seconds (its shortest poll schedule), by task id; a task whose spec
+	// names none is absent. The forecast prices a task at this cadence, not
+	// at the polls one window happened to count.
+	TaskEverySeconds map[string]float64
 }
 
 // capacityKeys are the keys the view reads off the server components.
@@ -114,9 +119,13 @@ func (p *PG) CapacityInputs(ctx context.Context) (*CapacityInputs, error) {
 	if err != nil {
 		return nil, err
 	}
+	out.TaskEverySeconds = map[string]float64{}
 	for _, t := range tasks {
 		if t.Enabled && t.Mode == "poll" {
 			out.PollTasks = append(out.PollTasks, t.ID)
+			if every := shortestPollEvery(t.Spec); every > 0 {
+				out.TaskEverySeconds[t.ID] = every.Seconds()
+			}
 		}
 	}
 	if err := p.observedSamples(ctx, out, newest); err != nil {

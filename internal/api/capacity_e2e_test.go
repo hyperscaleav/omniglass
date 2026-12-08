@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
@@ -228,12 +230,12 @@ func TestCapacityListsATaskNeverPolledAsNotForecastYet(t *testing.T) {
 	}
 }
 
-// sizeFleetRig is a fleet of two systems whose two poll tasks have reported
-// what they yield, so the live mix per system is known.
+// sizeFleetRig is a fleet of two systems whose two driver poll tasks have
+// reported what they yield, so the live mix per system is known.
 func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 	t.Helper()
 	r := newPlatformViewRig(t)
-	gw, err := storage.NewPG(r.ctx, r.dsn)
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,14 +244,19 @@ func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 	for _, name := range []string{"room-a", "room-b"} {
 		r.c.do(r.owner, http.MethodPost, "/systems", map[string]any{"name": name}, http.StatusCreated)
 	}
+	if _, err := gw.CreateSecret(r.ctx, "", storage.SecretSpec{Name: "mix-community", SecretType: "snmp-community", OwnerKind: "platform",
+		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"mix-a", "mix-b"} {
 		if _, err := gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
 			t.Fatal(err)
 		}
-		r.c.do(r.owner, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": name, "params": map[string]any{"target": "127.0.0.1"}}, http.StatusCreated)
+		r.c.do(r.owner, http.MethodPost, "/endpoints", map[string]any{"driver": "snmp-generic", "component": name,
+			"inputs": map[string]string{"host": "10.20.4.61", "community": "mix-community"}}, http.StatusCreated)
 	}
 	tasks, err := gw.ListTasks(r.ctx, all)
-	if err != nil || len(tasks) != 2 {
+	if err != nil || len(tasks) == 0 {
 		t.Fatalf("tasks = %+v, %v; want the two endpoints' poll tasks", tasks, err)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
@@ -261,6 +268,25 @@ func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
 	}
 	if err := gw.RecordPlatformMetrics(r.ctx, figs); err != nil {
 		t.Fatalf("record task figures: %v", err)
+	}
+	// The live read carries each task's configured cadence, which the
+	// forecast prices it at.
+	in, err := gw.CapacityInputs(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driven := 0
+	for _, tk := range tasks {
+		if !bytes.Contains(tk.Spec, []byte(`"driver"`)) {
+			continue
+		}
+		driven++
+		if in.TaskEverySeconds[tk.ID] <= 0 {
+			t.Errorf("driver task %s has no cadence in %v; spec %s", tk.ID, in.TaskEverySeconds, tk.Spec)
+		}
+	}
+	if driven != 2 {
+		t.Errorf("driver tasks = %d, want one per endpoint", driven)
 	}
 	return r, userWithGrants(t, r.ctx, r.dsn, "capacity-size-admin", []grant{{role: "admin", scopeKind: "all"}})
 }

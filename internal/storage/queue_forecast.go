@@ -183,24 +183,31 @@ func (p *PG) platformNewest(ctx context.Context, lane, key string, since time.Ti
 	return m, nil
 }
 
-// shortestPollEvery is the shortest schedule.every among a task spec's
-// polls, 0 when none parses. A task's polls run on their own schedules, so the
-// shortest bounds how often the task can yield, which is the conservative
-// (highest) rate to forecast.
+// shortestPollEvery is the shortest schedule.every of a task spec, 0 when
+// none parses. A task baked from a driver carries its one poll's schedule at
+// the top of its spec; a spec listing polls carries one per poll. A task's
+// polls run on their own schedules, so the shortest bounds how often the task
+// can yield, which is the conservative (highest) rate to forecast.
 func shortestPollEvery(spec []byte) time.Duration {
+	type schedule struct {
+		Every string `json:"every"`
+	}
 	var s struct {
-		Polls []struct {
-			Schedule struct {
-				Every string `json:"every"`
-			} `json:"schedule"`
+		Schedule schedule `json:"schedule"`
+		Polls    []struct {
+			Schedule schedule `json:"schedule"`
 		} `json:"polls"`
 	}
 	if json.Unmarshal(spec, &s) != nil {
 		return 0
 	}
-	var best time.Duration
+	everies := []string{s.Schedule.Every}
 	for _, p := range s.Polls {
-		d, err := time.ParseDuration(p.Schedule.Every)
+		everies = append(everies, p.Schedule.Every)
+	}
+	var best time.Duration
+	for _, e := range everies {
+		d, err := time.ParseDuration(e)
 		if err == nil && d > 0 && (best == 0 || d < best) {
 			best = d
 		}

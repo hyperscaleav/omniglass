@@ -37,8 +37,11 @@ Beside the queues, each server reports what its evaluations cost by rule: the ti
 The **actual** utilization is the latest window's reading. The **forecast** is what the model says the
 queue runs at under the volumes the fleet is configured for: its systems, their standards, and the
 driver tasks at their configured cadence. The forecast is the figure that warns first, because a poll
-task that has just been added shows in it before it shows in a window. A task that has never been
-polled has no observed samples per poll, so it is left out of the forecast and named, never guessed.
+task that has just been added shows in it before it shows in a window. A task is counted at its
+configured cadence, not at the polls one window happened to see: every task polls at once when a server
+starts, so a 5 minute task in the first 60 second window would read five times its rate. A task that has
+never been polled has no observed samples per poll, so it is left out of the forecast and named, never
+guessed.
 
 The forecast prices each unit of work from a table of unit costs. It is generated from the evaluation
 bench, the driver costs and the lab's baselines, so no figure in it is typed by hand. A figure the
