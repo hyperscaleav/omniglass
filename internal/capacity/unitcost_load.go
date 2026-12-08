@@ -61,12 +61,24 @@ type HostRecord struct {
 	Storage  string `json:"storage,omitempty"`
 }
 
+// WorkRow is the cost of one unit of one kind of work (#3391): a datapoint,
+// a change, an event rule evaluation, a calc evaluation, a window evaluation
+// or an event line, the server's CPU and the database's time each, from the
+// bench's dial that turns that kind of work up.
+type WorkRow struct {
+	Kind       string `json:"kind"`
+	Dial       string `json:"dial"`
+	Millicores Figure `json:"millicores"`
+	DBMs       Figure `json:"db_ms"`
+}
+
 // ClassCosts is the cost table for one host class.
 type ClassCosts struct {
 	Host       HostRecord     `json:"host"`
 	Operations []OperationRow `json:"operations"`
 	Entities   []EntityRow    `json:"entities"`
 	Retention  []RetentionRow `json:"retention"`
+	Work       []WorkRow      `json:"work"`
 }
 
 // UnitCostFile is docs/src/generated/unitcosts.json.
@@ -115,6 +127,13 @@ func ParseUnitCosts(b []byte) (UnitCostFile, error) {
 		for _, r := range c.Retention {
 			if err := r.BytesPerDay.check(); err != nil {
 				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s %s: %w", c.Host.Name, r.Kind, err)
+			}
+		}
+		for _, w := range c.Work {
+			for name, fig := range map[string]Figure{"millicores": w.Millicores, "db_ms": w.DBMs} {
+				if err := fig.check(); err != nil {
+					return UnitCostFile{}, fmt.Errorf("parse unit costs: %s work %s %s: %w", c.Host.Name, w.Kind, name, err)
+				}
 			}
 		}
 	}
@@ -170,6 +189,20 @@ func (c ClassCosts) UnitCosts() UnitCosts {
 			row.State, row.BytesPerDay = Calibrated, r.BytesPerDay.Value
 		}
 		out.Retention = append(out.Retention, row)
+	}
+	return out
+}
+
+// WorkCosts is the class's cost per unit of work. A kind is Calibrated only
+// when both its figures are; otherwise Missing, its numbers 0.
+func (c ClassCosts) WorkCosts() []WorkCost {
+	var out []WorkCost
+	for _, w := range c.Work {
+		row := WorkCost{Kind: w.Kind, State: Missing}
+		if w.Millicores.State == Calibrated && w.DBMs.State == Calibrated {
+			row.State, row.Millicores, row.DBMs = Calibrated, w.Millicores.Value, w.DBMs.Value
+		}
+		out = append(out, row)
 	}
 	return out
 }

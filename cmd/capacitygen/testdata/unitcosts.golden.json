@@ -702,6 +702,92 @@
             "note": "no bench prices one property sample's disk per day"
           }
         }
+      ],
+      "work": [
+        {
+          "kind": "datapoint",
+          "dial": "cadence",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the cadence dial (-capacity-dial cadence=...) (#3391)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the cadence dial (-capacity-dial cadence=...) (#3391)"
+          }
+        },
+        {
+          "kind": "change",
+          "dial": "change_every",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the change_every dial (-capacity-dial change_every=...) (#3391)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the change_every dial (-capacity-dial change_every=...) (#3391)"
+          }
+        },
+        {
+          "kind": "event_rule_evaluation",
+          "dial": "system_rules",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the system_rules dial (-capacity-dial system_rules=...) (#3391)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the system_rules dial (-capacity-dial system_rules=...) (#3391)"
+          }
+        },
+        {
+          "kind": "calc_evaluation",
+          "dial": "",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "a calc kind's cost per evaluation is missing: no evaluation row for this kind in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "a calc kind's cost per evaluation is missing: no evaluation row for this kind in the bench report"
+          }
+        },
+        {
+          "kind": "window_evaluation",
+          "dial": "window_share",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the window_share dial (-capacity-dial window_share=...) (#3391)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the window_share dial (-capacity-dial window_share=...) (#3391)"
+          }
+        },
+        {
+          "kind": "event_line",
+          "dial": "events",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the events dial (-capacity-dial events=...) (#3391)"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the events dial (-capacity-dial events=...) (#3391)"
+          }
+        }
       ]
     },
     {
@@ -798,7 +884,8 @@
           }
         }
       ],
-      "retention": []
+      "retention": [],
+      "work": []
     }
   ]
 }

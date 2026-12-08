@@ -99,9 +99,25 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		f.Queues = append(f.Queues, qr)
 	}
 
+	// A load from rates (#3391) prices the evaluation and database queues by
+	// the unit cost of each kind of work it makes; its datapoints arrive at
+	// ingest beside the polls'.
+	var workCores, workDB float64
+	workOK := false
+	if l := volumes.Load; l != nil {
+		samples += nonNegative(l.DatapointsPerS)
+		var miss []string
+		workCores, workDB, miss = LoadCost(*l, costs.Work)
+		workOK = len(miss) == 0
+		f.NotYetCalibrated = append(f.NotYetCalibrated, miss...)
+	}
 	ingest := rows(costs.UnitCosts, exact("ingest"))
 	add(QueueIngest, len(ingest) > 0 && dep.IngestSlots > 0, samples, service(ingest, QueueIngest), dep.IngestSlots)
-	add(QueueEvaluation, len(evalRows) > 0 && dep.EvaluatorConcurrency > 0, samples, service(evalRows, QueueEvaluation), dep.EvaluatorConcurrency)
+	if volumes.Load != nil {
+		add(QueueEvaluation, workOK && dep.EvaluatorConcurrency > 0, 1, workCores*factorFor(calibration, QueueEvaluation), dep.EvaluatorConcurrency)
+	} else {
+		add(QueueEvaluation, len(evalRows) > 0 && dep.EvaluatorConcurrency > 0, samples, service(evalRows, QueueEvaluation), dep.EvaluatorConcurrency)
+	}
 	calc := rows(costs.UnitCosts, exact("calc_tick"))
 	calcArrival := (float64(systems)*nonNegative(dep.CalcRulesPerSystem) + float64(max(volumes.CalcRules, 0))) / CalcTickSeconds
 	add(QueueCalcTick, len(calc) > 0 && dep.EvaluatorConcurrency > 0 && dep.CalcRulesPerSystem > 0, calcArrival, service(calc, QueueCalcTick), dep.EvaluatorConcurrency)
@@ -111,6 +127,9 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	// served by the database's cores, bounded again by the pool.
 	dbWorkers := min(dep.CoresByRole[RoleDatabase], dep.DatabasePoolMax)
 	dbSeconds := (samples*costs.Database.LandingDBMs + samples*costs.Database.EvaluationDBMs) / 1000 * factorFor(calibration, QueueDatabasePool)
+	if volumes.Load != nil {
+		dbSeconds, dbCalibrated = workDB*factorFor(calibration, QueueDatabasePool), workOK
+	}
 	add(QueueDatabasePool, dbCalibrated && dbWorkers > 0, dbSeconds, 1, dbWorkers)
 
 	// Bottleneck: highest forecast among calibrated queues, first on ties.
@@ -255,5 +274,14 @@ func AddVolumes(a, b Volume) Volume {
 		out.SystemsByType[k] += n
 	}
 	out.Polls = append(append([]PollVolume{}, a.Polls...), b.Polls...)
+	if a.Load != nil || b.Load != nil {
+		var l SystemLoad
+		for _, x := range []*SystemLoad{a.Load, b.Load} {
+			if x != nil {
+				l = l.Add(*x)
+			}
+		}
+		out.Load = &l
+	}
 	return out
 }

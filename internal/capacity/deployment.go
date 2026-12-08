@@ -90,6 +90,9 @@ type SizingCosts struct {
 	// Base is the idle footprint per role; a role absent here has no
 	// measured base.
 	Base map[string]RoleBase
+	// Work is the cost per unit of each kind of work (#3391), which a
+	// Volume's Load is priced by.
+	Work []WorkCost
 }
 
 // PollsAtCadence returns the polls per second of a task run on `instances`

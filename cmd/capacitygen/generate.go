@@ -50,6 +50,9 @@ type evalBench struct {
 				Entity        string  `json:"entity"`
 				BytesPerEntry float64 `json:"bytes_per_entry"`
 			} `json:"entity_ram"`
+			// Capacity are the capacity mode's results, a dial's steps among
+			// them (#3391).
+			Capacity   []capacityResult `json:"capacity"`
 			Candidates []struct {
 				Name  string `json:"name"`
 				Costs []struct {
@@ -86,6 +89,14 @@ type evalBench struct {
 			} `json:"candidates"`
 		} `json:"runs"`
 	} `json:"sections"`
+}
+
+// capacityResult is one candidate's capacity steps on one replica count.
+type capacityResult struct {
+	Candidate string     `json:"candidate"`
+	Replicas  int        `json:"replicas"`
+	Dial      string     `json:"dial"`
+	Steps     []workStep `json:"steps"`
 }
 
 type stat struct {
@@ -139,7 +150,7 @@ func (c *classes) of(cpu string, cores int, gib float64) *capacity.ClassCosts {
 	}
 	// empty slices, not nil, so the file holds [] and a docs table maps it
 	cc := &capacity.ClassCosts{Host: capacity.HostRecord{Name: name, Cores: cores, RAMBytes: int64(g) << 30},
-		Operations: []capacity.OperationRow{}, Entities: []capacity.EntityRow{}, Retention: []capacity.RetentionRow{}}
+		Operations: []capacity.OperationRow{}, Entities: []capacity.EntityRow{}, Retention: []capacity.RetentionRow{}, Work: []capacity.WorkRow{}}
 	c.by[name] = cc
 	return cc
 }
@@ -161,6 +172,9 @@ func notApplicable(note string) capacity.Figure {
 func Generate(in Inputs) ([]byte, error) {
 	cs := &classes{by: map[string]*capacity.ClassCosts{}}
 	if err := addEval(cs, in.EvalBench); err != nil {
+		return nil, err
+	}
+	if err := addWork(cs, in.EvalBench); err != nil {
 		return nil, err
 	}
 	if err := addDrivers(cs, in.DriverCost); err != nil {
@@ -511,4 +525,145 @@ func hasRetention(c *capacity.ClassCosts, kind string) bool {
 		}
 	}
 	return false
+}
+
+// workDials are the bench dial each kind of work's unit cost is read from
+// (#3391), with the step rate it is the slope against. A calc evaluation has
+// no dial of its own (rules per key copies event and calc rules together), so
+// it is read from the per-evaluation cost rows of the calc kinds instead.
+var workDials = []struct {
+	kind, dial string
+	rate       func(s workStep) float64
+}{
+	{capacity.WorkDatapoint, "cadence", func(s workStep) float64 { return s.SamplesPerS }},
+	{capacity.WorkChange, "change_every", func(s workStep) float64 { return s.ChangesPerS }},
+	{capacity.WorkEventRuleEval, "system_rules", func(s workStep) float64 { return s.EvalsPerS }},
+	{capacity.WorkCalcEval, "", nil},
+	{capacity.WorkWindowEval, "window_share", func(s workStep) float64 { return s.WindowEvalsPerS }},
+	{capacity.WorkEventLine, "events", func(s workStep) float64 { return s.EventLinesPerS }},
+}
+
+type workStep = struct {
+	Held                bool               `json:"held"`
+	Failed              string             `json:"failed"`
+	SamplesPerS         float64            `json:"samples_per_s"`
+	EvalsPerS           float64            `json:"evaluations_per_s"`
+	ChangesPerS         float64            `json:"changes_per_s"`
+	WindowEvalsPerS     float64            `json:"window_evaluations_per_s"`
+	EventLinesPerS      float64            `json:"event_lines_per_s"`
+	DBMsPerS            map[string]float64 `json:"db_ms_per_s"`
+	EvaluatorMillicores float64            `json:"evaluator_millicores"`
+	PostgresMillicores  *float64           `json:"postgres_millicores"`
+}
+
+// addWork adds the cost per unit of each kind of work (after addEval, whose
+// calc rows it reads): the slope of the
+// production candidate's CPU and database time against the kind's rate over
+// its dial's steps that held, on one replica, from the latest capacity run
+// that stepped the dial. A report with no dial run yet leaves every kind
+// missing with what would fill it.
+func addWork(cs *classes, src NamedBytes) error {
+	var eb evalBench
+	if err := json.Unmarshal(src.Data, &eb); err != nil {
+		return fmt.Errorf("%s: %w", src.Path, err)
+	}
+	cc := cs.of(eb.HostClass.CPU, eb.HostClass.Cores, eb.HostClass.MemoryGiB)
+	type found struct {
+		date string
+		run  string
+		res  capacityResult
+	}
+	latest := map[string]found{}
+	for _, s := range eb.Sections {
+		if !s.Measurement {
+			continue
+		}
+		for _, r := range s.Runs {
+			if !r.Measurement {
+				continue
+			}
+			for _, res := range r.Capacity {
+				if res.Dial == "" || res.Candidate != productionCandidate || res.Replicas != 1 || r.Date < latest[res.Dial].date {
+					continue
+				}
+				latest[res.Dial] = found{r.Date, s.ID + " " + r.Date + " " + res.Candidate + " " + res.Dial, res}
+			}
+		}
+	}
+	calc := calcWork(cc)
+	for _, w := range workDials {
+		if w.dial == "" {
+			cc.Work = append(cc.Work, calc)
+			continue
+		}
+		row := capacity.WorkRow{Kind: w.kind, Dial: w.dial}
+		f, ok := latest[w.dial]
+		if !ok {
+			why := "needs a capacity run over the " + w.dial + " dial (-capacity-dial " + w.dial + "=...) (#3391)"
+			row.Millicores, row.DBMs = missing(why), missing(why)
+			cc.Work = append(cc.Work, row)
+			continue
+		}
+		var cpu, db []capacity.RatePoint
+		for _, st := range f.res.Steps {
+			if !st.Held || st.Failed != "" {
+				continue
+			}
+			mc := st.EvaluatorMillicores
+			if st.PostgresMillicores != nil {
+				mc += *st.PostgresMillicores
+			}
+			var dbms float64
+			for _, v := range st.DBMsPerS {
+				dbms += v
+			}
+			cpu = append(cpu, capacity.RatePoint{Rate: w.rate(st), Cost: mc})
+			db = append(db, capacity.RatePoint{Rate: w.rate(st), Cost: dbms})
+		}
+		const flat = "the dial's steps that held show no rise in cost against the rate"
+		if v, ok := capacity.SlopeOf(cpu); ok {
+			row.Millicores = calibrated(v, src.Path, f.run)
+		} else {
+			row.Millicores = missing(flat)
+		}
+		if v, ok := capacity.SlopeOf(db); ok {
+			row.DBMs = calibrated(v, src.Path, f.run)
+		} else {
+			row.DBMs = missing(flat)
+		}
+		cc.Work = append(cc.Work, row)
+	}
+	return nil
+}
+
+// calcWork is a calc evaluation's cost from the operations rows addEval put
+// on the class (component_calc and system_calc, whole), each measured per
+// evaluation: the mean of the two.
+func calcWork(cc *capacity.ClassCosts) capacity.WorkRow {
+	row := capacity.WorkRow{Kind: capacity.WorkCalcEval}
+	var mc, db []capacity.Figure
+	for _, o := range cc.Operations {
+		if o.WindowClass == "" && (o.Kind == "component_calc" || o.Kind == "system_calc") {
+			mc, db = append(mc, o.Millicores), append(db, o.DBMs)
+		}
+	}
+	row.Millicores, row.DBMs = meanFigure(mc), meanFigure(db)
+	return row
+}
+
+// meanFigure is the mean of calibrated figures, citing the first's source
+// and run; missing when any is.
+func meanFigure(fs []capacity.Figure) capacity.Figure {
+	if len(fs) == 0 {
+		return missing("no calc evaluation row in the bench report")
+	}
+	var sum float64
+	for _, f := range fs {
+		if f.State != capacity.Calibrated {
+			return missing("a calc kind's cost per evaluation is missing: " + f.Note)
+		}
+		sum += f.Value
+	}
+	out := calibrated(sum/float64(len(fs)), fs[0].Source, fs[0].Run+" component_calc and system_calc, per evaluation")
+	return out
 }

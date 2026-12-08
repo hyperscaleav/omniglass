@@ -20,6 +20,11 @@ type Volume struct {
 	LowerBound bool
 	// Polls is the measured sampling of each poll task.
 	Polls []PollVolume
+	// Load, when set, is the work the systems make each second, estimated
+	// from their standards (EstimateStandard, SystemsOf) (#3391): the model
+	// then prices the evaluation and database queues by the unit cost of each
+	// kind of work, not by the samples alone.
+	Load *SystemLoad
 }
 
 // PollState says whether a poll task's samples per poll is known.

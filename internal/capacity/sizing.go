@@ -15,7 +15,9 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 		return SizingCosts{}
 	}
 	var u UnitCosts
+	var work []WorkCost
 	for _, c := range f.Classes {
+		work = append(work, c.WorkCosts()...)
 		cu := c.UnitCosts()
 		u.Operations = append(u.Operations, cu.Operations...)
 		u.Entities = append(u.Entities, cu.Entities...)
@@ -29,7 +31,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 			u.Operations[i].Kind = "poll"
 		}
 	}
-	return SizingCosts{UnitCosts: u, Database: DatabaseCosts{State: Missing}}
+	return SizingCosts{UnitCosts: u, Database: DatabaseCosts{State: Missing}, Work: work}
 }
 
 func isEvaluationKind(k string) bool {

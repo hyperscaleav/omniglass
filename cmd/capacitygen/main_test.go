@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -287,5 +289,79 @@ func TestEntitiesFallBackToTheCandidateFigure(t *testing.T) {
 	}
 	if ent["evaluation_key_map_entry"].Value != 195 || ent["binding"].State != capacity.Missing || ent["fingerprint"].State != capacity.Missing {
 		t.Errorf("entities = %+v", ent)
+	}
+}
+
+// work is the class's row for one kind of work.
+func work(t *testing.T, c capacity.ClassCosts, kind string) capacity.WorkRow {
+	t.Helper()
+	for _, w := range c.Work {
+		if w.Kind == kind {
+			return w
+		}
+	}
+	t.Fatalf("no work row %s in %+v", kind, c.Work)
+	return capacity.WorkRow{}
+}
+
+// A report with no dial run yet still makes the table: every kind of work is
+// there, missing, naming the dial run that would fill it.
+func TestWorkIsMissingWithoutADialRun(t *testing.T) {
+	t.Parallel()
+	c := class(t, build(t, fixture(t)), 8, 16)
+	if len(c.Work) != len(capacity.WorkKinds()) {
+		t.Fatalf("%d work rows, want one per kind %v", len(c.Work), capacity.WorkKinds())
+	}
+	for _, k := range capacity.WorkKinds() {
+		w := work(t, c, k)
+		if w.Millicores.State != capacity.Missing || w.Millicores.Note == "" {
+			t.Errorf("%s: %+v, want missing with a reason", k, w.Millicores)
+		}
+	}
+	if n := work(t, c, capacity.WorkChange).Millicores.Note; !strings.Contains(n, "-capacity-dial change_every") {
+		t.Errorf("the change row's note %q does not name the run that fills it", n)
+	}
+}
+
+// A dial's steps that held give its kind's unit cost: the slope of the CPU
+// (the evaluator's and the server's) and of the database time against the
+// kind's rate. A step that did not hold, a second replica's run and a run on
+// another candidate are left out.
+func TestWorkCostIsTheSlopeOfADialsSteps(t *testing.T) {
+	t.Parallel()
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	step := func(held bool, lines, evalMC, pgMC, db float64) map[string]any {
+		return map[string]any{"held": held, "event_lines_per_s": lines, "evaluator_millicores": evalMC,
+			"postgres_millicores": pgMC, "db_ms_per_s": map[string]float64{"ingest": db}}
+	}
+	res := func(candidate string, replicas int, steps ...map[string]any) map[string]any {
+		return map[string]any{"candidate": candidate, "replicas": replicas, "dial": "events", "steps": steps}
+	}
+	// 2 CPU ms and 0.5 database ms per line: 100 lines/s cost 200
+	// millicores and 50 database ms a second more than none.
+	eb["sections"] = append(eb["sections"].([]any), map[string]any{"id": "capacity", "measurement": true, "runs": []any{
+		map[string]any{"date": "2026-12-09", "measurement": true, "capacity": []any{
+			res("production", 1, step(true, 0, 300, 100, 20), step(true, 100, 450, 150, 70), step(true, 200, 600, 200, 120), step(false, 400, 5000, 900, 900)),
+			res("production", 2, step(true, 0, 1, 1, 1), step(true, 100, 9000, 9000, 9000)),
+			res("per-mark-serial", 1, step(true, 0, 1, 1, 1), step(true, 100, 9000, 9000, 9000)),
+		}},
+	}})
+	b, err := json.Marshal(eb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.EvalBench.Data = b
+	c := class(t, build(t, in), 8, 16)
+	w := work(t, c, capacity.WorkEventLine)
+	if w.Dial != "events" || w.Millicores.State != capacity.Calibrated || math.Abs(w.Millicores.Value-2) > 1e-9 ||
+		w.DBMs.State != capacity.Calibrated || math.Abs(w.DBMs.Value-0.5) > 1e-9 || !strings.Contains(w.Millicores.Run, "events") {
+		t.Fatalf("event line row %+v, want 2 millicores and 0.5 database ms a line, from the events run", w)
+	}
+	if work(t, c, capacity.WorkChange).Millicores.State != capacity.Missing {
+		t.Error("a kind with no dial run took a cost")
 	}
 }
