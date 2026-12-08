@@ -449,16 +449,20 @@ func TestProbeAndPlatformRulesFireAndClear(t *testing.T) {
 
 // checkDigestRows holds the digest's sections, read on the run's database
 // conn, to what they leave out (#3354): the windowed calc rules are costed,
-// not asserted, so neither calc section of a component holds one.
+// not asserted, so neither calc section of a component holds one; and a
+// delivery sent or suppressed is one settled state, so no row says which.
 func checkDigestRows(t *testing.T, ctx context.Context, conn *pgx.Conn) {
 	t.Helper()
-	var windowed int
+	var windowed, settled int
 	if err := conn.QueryRow(ctx, `select count(*) from component_calc_rule_state st join component_calc_rule r on r.id = st.rule_id
 		where r.name like $1`, windowCalcPrefix+"%").Scan(&windowed); err != nil {
 		t.Fatal(err)
 	}
-	if windowed == 0 {
-		t.Fatal("no windowed calc state; want some to leave out")
+	if err := conn.QueryRow(ctx, `select count(*) from notification where status in ('sent', 'suppressed')`).Scan(&settled); err != nil {
+		t.Fatal(err)
+	}
+	if windowed == 0 || settled == 0 {
+		t.Fatalf("%d windowed calc states and %d sent or suppressed rows; want some of each to leave out", windowed, settled)
 	}
 	for _, sec := range digestSections {
 		lines, err := readSection(ctx, conn, sec.sql)
@@ -471,6 +475,10 @@ func checkDigestRows(t *testing.T, ctx context.Context, conn *pgx.Conn) {
 			case "component_calc", "component_calc_output":
 				if strings.HasPrefix(f[0], windowCalcPrefix) {
 					t.Errorf("%s holds the windowed rule %q, which is costed, not asserted", sec.name, line)
+				}
+			case "deliveries":
+				if f[4] == "sent" || f[4] == "suppressed" {
+					t.Errorf("deliveries holds %q, want sent and suppressed hashed as settled", line)
 				}
 			}
 		}

@@ -42,8 +42,12 @@ import (
 //     not an outcome.
 //   - deliveries: per action rule, owner (a component's or system's name),
 //     transition, channel and status, how many notification rows the action
-//     rules wrote and where each stood at the end. A run that queued a row
-//     the others did not, or left one undelivered, differs.
+//     rules wrote and where each stood at the end. Sent and suppressed are
+//     hashed as one settled state: whether a row is suppressed or sent is
+//     decided again when it is delivered (#3100), so the same outcome can
+//     end either way by timing alone. Queued, failed and any other status
+//     stay apart, so a run that queued a row the others did not, or left
+//     one undelivered, differs.
 //   - component_event_firings and system_event_firings: per rule and owner
 //     (and instance, on a component), the firings held at the end.
 //
@@ -91,6 +95,10 @@ func calcOutputSQL(ruleTable, ownerTable, ownerCol, where string) string {
 // asserted: not one of the bench's windowed rules, which are costed only.
 const assertedCalcSQL = `r.name not like '` + windowCalcPrefix + `%'`
 
+// settledStatusSQL is a notification row's status in the digest: sent and
+// suppressed are one settled state, every other status its own.
+const settledStatusSQL = `case when n.status in ('sent', 'suppressed') then 'settled' else n.status end`
+
 // alarmInstanceSQL is the instance of the alarm aliased a: its dedup key
 // past the rule's id ("rule:<id>:<instance>" on a component rule's,
 // "standard-rule:<id>:<slot>=<member>,..." on a system rule's, each member
@@ -129,7 +137,7 @@ var digestSections = []struct{ name, sql string }{
 		order by 1, 2`},
 	{"component_calc_output", calcOutputSQL("component_calc_rule", "component", "component_id", assertedCalcSQL)},
 	{"system_calc_output", calcOutputSQL("system_calc_rule", "system", "system_id", "true")},
-	{"deliveries", `select n.rule_name, coalesce(c.name, s.name, ''), n.transition, n.channel, n.status, count(*)::text
+	{"deliveries", `select n.rule_name, coalesce(c.name, s.name, ''), n.transition, n.channel, ` + settledStatusSQL + `, count(*)::text
 		from notification n left join component c on c.id = n.component_id left join system s on s.id = n.system_id
 		group by 1, 2, 3, 4, 5 order by 1, 2, 3, 4, 5`},
 	{"component_event_firings", `select r.name, c.name, f.instance
