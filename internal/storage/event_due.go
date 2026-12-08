@@ -292,19 +292,26 @@ func sortedKeys(m map[string]bool) []string {
 // resolveEvalKeys names each wake's evaluation key from the pipeline's
 // component map, a read of the database only for a component it has not seen.
 // A key that cannot be read leaves the wake without one, and its due mark
-// carries it.
+// carries it. The landing has committed, so its deadline no longer applies;
+// the lookups get a bound of their own, so a database gone silent cannot hold
+// the landing's lane.
 func (p *PG) resolveEvalKeys(ctx context.Context, wakes []Wake) {
 	keyMap := p.eventPipeline().e.keyMap
 	if keyMap == nil {
 		return
 	}
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), evalKeyLookupBound)
+	defer cancel()
 	for i := range wakes {
 		if k, err := keyMap.key(ctx, p.pool, wakes[i].Component); err == nil {
 			wakes[i].EvalKey = k
 		}
 	}
 }
+
+// evalKeyLookupBound is how long a committed landing's eval-key lookups may
+// take, as a worklist change's post-commit read is bounded.
+const evalKeyLookupBound = time.Second
 
 // eventKeysRead is the enabled component event rules' sample keys among keys,
 // each with whether a sample of it that did not change moves nothing: no rule
