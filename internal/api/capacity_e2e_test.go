@@ -19,6 +19,11 @@ import (
 )
 
 type capacityWire struct {
+	CostHosts []struct {
+		Name           string `json:"name"`
+		Cores          int    `json:"cores"`
+		SameAsThisHost *bool  `json:"same_as_this_host"`
+	} `json:"cost_hosts"`
 	Queues []struct {
 		Queue               string   `json:"queue"`
 		ActualUtilization   *float64 `json:"actual_utilization"`
@@ -121,6 +126,16 @@ func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
 	}
 	if w.EvaluationsPerSecondLabel != capacity.UpperBoundLabel {
 		t.Errorf("evaluations label = %q, want %q", w.EvaluationsPerSecondLabel, capacity.UpperBoundLabel)
+	}
+	// The answer names the machines its costs were measured on, each saying
+	// whether it is this server's class.
+	if len(w.CostHosts) == 0 {
+		t.Error("cost_hosts is empty: the shipped table was measured on a named machine")
+	}
+	for _, h := range w.CostHosts {
+		if h.Name == "" || h.Cores <= 0 || h.SameAsThisHost == nil {
+			t.Errorf("cost host %+v, want a name, cores and same_as_this_host", h)
+		}
 	}
 	if !w.Ceiling.Withheld || w.Ceiling.Message != capacity.NotEnoughLoadLabel {
 		t.Errorf("ceiling = %+v, want withheld as %q", w.Ceiling, capacity.NotEnoughLoadLabel)

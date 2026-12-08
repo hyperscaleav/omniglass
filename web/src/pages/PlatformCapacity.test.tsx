@@ -18,6 +18,7 @@ const viewer: Me = { user: { id: "v", kind: "person" }, permissions: ["*:read"],
 
 const live: Capacity = {
   read_at: "2026-12-07T12:00:00Z",
+  cost_hosts: null,
   bottleneck: "ingest",
   ceiling: { bottleneck: "ingest", withheld: false, rate_per_second: 1234 },
   evaluations_per_second: 5600,
@@ -183,6 +184,19 @@ describe("PlatformCapacity page", () => {
     expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 230 } });
     // No actual in a what-if: the queue draws one bar.
     expect(within(out).queryByTestId("actual")).toBeNull();
+  });
+
+  it("names the machine the sizing costs were measured on, and says when it is not this one", () => {
+    mount({
+      ...live,
+      roles: [{ role: "server", cores: 4, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_used" }],
+      cost_hosts: [
+        { name: "8 cores, 16 GiB", cores: 8, ram_bytes: 16 * 1024 ** 3, same_as_this_host: false },
+        { name: "4 cores, 8 GiB", cores: 4, ram_bytes: 8 * 1024 ** 3, same_as_this_host: true },
+      ],
+    });
+    const note = screen.getByTestId("cost-hosts");
+    expect(note).toHaveTextContent("Costs measured on 8 cores, 16 GiB (another machine than this server) and 4 cores, 8 GiB (this server's kind).");
   });
 
   it("reads an uncalibrated sizing figure as not yet calibrated, never a number", async () => {

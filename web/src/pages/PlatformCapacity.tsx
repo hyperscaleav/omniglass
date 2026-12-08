@@ -19,6 +19,7 @@ import {
   barWidth,
   capacityRefusal,
   capacityView,
+  costHostsText,
   fmtBytes,
   fmtRate,
   isKindRow,
@@ -268,6 +269,9 @@ function Roles(props: { body: Capacity }) {
           </For>
         </tbody>
       </table>
+      <Show when={costHostsText(props.body.cost_hosts)}>
+        {(t) => <p class="text-xs text-faint" data-testid="cost-hosts">{t()}</p>}
+      </Show>
     </Card>
   );
 }

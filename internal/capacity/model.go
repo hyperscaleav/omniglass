@@ -157,7 +157,9 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int
 		case e.State != Calibrated:
 			missing(RoleServer + ":ram:" + e.Entity)
 			ramGap = true
-		case e.Entity == "binding" || e.Entity == "fingerprint" || e.Entity == "evaluation_key":
+		// The unit-cost file names the evaluation key's entry
+		// evaluation_key_map_entry (internal/storage/eval_entity_ram.go).
+		case e.Entity == "binding" || e.Entity == "fingerprint" || e.Entity == "evaluation_key" || e.Entity == "evaluation_key_map_entry":
 			ram += int64(math.Ceil(e.RAMBytes * bindings))
 		default:
 			// A count the Volume does not carry (series, ...).

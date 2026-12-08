@@ -240,3 +240,12 @@ export function missingGroups(keys: readonly string[] | null | undefined): Missi
   });
   return labels.map((label) => ({ label, items: items.get(label)! }));
 }
+
+// costHostsText says which machines the unit costs were measured on and
+// whether each is this server's kind, or undefined when none is named.
+export function costHostsText(hosts: readonly { name: string; same_as_this_host: boolean }[] | null | undefined): string | undefined {
+  const parts = (hosts ?? []).map((h) => `${h.name} (${h.same_as_this_host ? "this server's kind" : "another machine than this server"})`);
+  if (!parts.length) return undefined;
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  return `Costs measured on ${list}.`;
+}

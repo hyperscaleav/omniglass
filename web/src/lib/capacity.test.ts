@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { missingGroups } from "./capacity";
+import { costHostsText, missingGroups } from "./capacity";
 
 // The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
 // order the server lists them.
@@ -35,5 +35,18 @@ describe("missingGroups", () => {
   it("is empty for no keys", () => {
     expect(missingGroups(null)).toEqual([]);
     expect(missingGroups([])).toEqual([]);
+  });
+});
+
+describe("costHostsText", () => {
+  it("names each machine and whether it is this server's kind", () => {
+    expect(costHostsText([{ name: "8 cores, 16 GiB", same_as_this_host: false }])).toBe("Costs measured on 8 cores, 16 GiB (another machine than this server).");
+    expect(costHostsText([
+      { name: "a", same_as_this_host: false }, { name: "b", same_as_this_host: false }, { name: "c", same_as_this_host: true },
+    ])).toBe("Costs measured on a (another machine than this server), b (another machine than this server) and c (this server's kind).");
+  });
+  it("says nothing with no machine", () => {
+    expect(costHostsText(null)).toBeUndefined();
+    expect(costHostsText([])).toBeUndefined();
   });
 });

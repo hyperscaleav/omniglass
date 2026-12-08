@@ -5,7 +5,11 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"os"
+	"runtime"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -77,8 +81,16 @@ type capacityCeilingBody struct {
 	ReferenceLabel     string   `json:"reference_label,omitempty" doc:"Labels the reference figure as calibrated, not live"`
 }
 
+type capacityHostBody struct {
+	Name           string `json:"name" doc:"The machine class the costs were measured on" example:"8 cores, 16 GiB, QEMU Virtual CPU version 2.5+"`
+	Cores          int    `json:"cores" doc:"Its cores"`
+	RAMBytes       int64  `json:"ram_bytes" doc:"Its memory in bytes"`
+	SameAsThisHost bool   `json:"same_as_this_host" doc:"True when this server runs on the same class (the same cores and memory to the nearest GiB). False means the costs were measured on another machine and are read as they are: a cost per operation hardly moves with the core count"`
+}
+
 type capacityBody struct {
 	ReadAt                    time.Time           `json:"read_at" doc:"When the view was read"`
+	CostHosts                 []capacityHostBody  `json:"cost_hosts" doc:"Each machine class the unit costs this answer read were measured on, and whether it is this server's class"`
 	Queues                    []capacityQueueBody `json:"queues" doc:"Every measured queue, with a per-kind evaluation row after evaluation"`
 	NotMeasured               []string            `json:"not_measured" doc:"Queues the platform does not measure yet: the worklist pool and the outpost poll pools"`
 	NotYetCalibrated          []string            `json:"not_yet_calibrated" doc:"Figures the unit-cost table has no measurement for; each is left out of the forecast, never counted as free"`
@@ -92,12 +104,15 @@ type capacityBody struct {
 
 type capacityOutput struct{ Body capacityBody }
 
-func toCapacityBody(v capacity.View, at time.Time) capacityBody {
+func toCapacityBody(v capacity.View, hosts []capacity.CostHost, at time.Time) capacityBody {
 	b := capacityBody{
-		ReadAt: at, Queues: []capacityQueueBody{}, NotMeasured: []string{},
+		ReadAt: at, CostHosts: []capacityHostBody{}, Queues: []capacityQueueBody{}, NotMeasured: []string{},
 		NotYetCalibrated: nonNil(v.NotYetCalibrated), NotForecastYet: nonNil(v.NotForecastYet),
 		Bottleneck: string(v.Bottleneck), Roles: []capacityRoleBody{},
 		EvaluationsPerSecond: v.EvaluationsPerSecond, EvaluationsPerSecondLabel: v.EvaluationsLabel,
+	}
+	for _, h := range hosts {
+		b.CostHosts = append(b.CostHosts, capacityHostBody{Name: h.Class.Name, Cores: h.Class.Cores, RAMBytes: h.Class.RAMBytes, SameAsThisHost: h.SameAsThisHost})
 	}
 	for _, q := range v.NotMeasured {
 		b.NotMeasured = append(b.NotMeasured, string(q))
@@ -261,6 +276,7 @@ func applyDeployment(d capacity.Deployment, o *capacityDeploymentInput) capacity
 // registerCapacityRoutes wires the capacity view and the what-if.
 func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, adm *admission, log *slog.Logger) {
 	costs, costErr, dep := adm.costs, adm.costErr, adm.dep
+	hosts := capacity.CostHosts(costs, thisHost())
 	fleetWide := func(ctx context.Context) error {
 		if !a.scopeFor(ctx, "platform", "read").All {
 			return huma.Error403Forbidden("forbidden")
@@ -288,7 +304,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		}
 		readings, polls := liveReadings(in)
 		vol := capacity.Volume{SystemsByType: in.SystemsByType, Standards: in.Standards, Drivers: in.Drivers, Polls: polls}
-		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(readings, vol, costs, deploymentFor(dep, in)), time.Now().UTC())}, nil
+		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(readings, vol, costs, deploymentFor(dep, in)), hosts, time.Now().UTC())}, nil
 	})
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "size-platform-capacity",
@@ -322,8 +338,26 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			base = deploymentFor(dep, live)
 		}
 		d := applyDeployment(base, in.Body.Deployment)
-		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(nil, vol, costs, d), time.Now().UTC())}, nil
+		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(nil, vol, costs, d), hosts, time.Now().UTC())}, nil
 	})
+}
+
+// thisHost is the machine this server runs on: its cores, and its memory from
+// /proc/meminfo (0 where there is none, which matches no measured class).
+func thisHost() capacity.HostClass {
+	h := capacity.HostClass{Cores: runtime.NumCPU()}
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return h
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "MemTotal:"); ok {
+			if kb, err := strconv.ParseInt(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(rest), "kB")), 10, 64); err == nil {
+				h.RAMBytes = kb << 10
+			}
+		}
+	}
+	return h
 }
 
 // sameAsNow is whether a what-if leaves a figure to the live fleet: no

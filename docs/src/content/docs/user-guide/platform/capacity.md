@@ -19,7 +19,8 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   (the fleet's configured volumes), the headroom, and a scale action once the forecast reaches 80
   percent: add workers or replicas, or for the database a bigger host. The **Bottleneck** badge marks the
   queue that saturates first.
-- **Sizing**: the cores, memory and disk each role needs at the forecast load.
+- **Sizing**: the cores, memory and disk each role needs at the forecast load. A line under it names
+  the machines the costs were measured on, and says when one is not the kind this server runs on.
 - **Not measured yet**, **Not forecast yet**, **Not yet calibrated**: what the page leaves out and why.
   An empty list takes no space. **Not yet calibrated** groups the missing figures in words (queue
   costs, server memory, database disk, idle footprint); **Exact keys** opens the names the API uses.

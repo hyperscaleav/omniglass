@@ -1896,6 +1896,17 @@ export type CapacityCeilingBody = {
   withheld: boolean;
 };
 
+export type CapacityHostBody = {
+  /** Its cores */
+  cores: number;
+  /** The machine class the costs were measured on */
+  name: string;
+  /** Its memory in bytes */
+  ram_bytes: number;
+  /** True when this server runs on the same class (the same cores and memory to the nearest GiB). False means the costs were measured on another machine and are read as they are: a cost per operation hardly moves with the core count */
+  same_as_this_host: boolean;
+};
+
 /**
  * What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 80 percent
  */
@@ -1999,6 +2010,11 @@ export type CapacityBody = {
   bottleneck?: string;
   /** How much more load the bottleneck takes, from its live utilization */
   ceiling: CapacityCeilingBody;
+  /**
+     * Each machine class the unit costs this answer read were measured on, and whether it is this server's class
+     * @nullable
+     */
+  cost_hosts: CapacityHostBody[] | null;
   /** The evaluation rate at the bottleneck's saturation, 0 when there is no calibrated bottleneck */
   evaluations_per_second: number;
   /** Reads upper bound: the figure assumes every sample is evaluated once and no rule is skipped */

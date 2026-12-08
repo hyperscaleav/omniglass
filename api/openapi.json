@@ -2743,6 +2743,16 @@
             "$ref": "#/components/schemas/CapacityCeilingBody",
             "description": "How much more load the bottleneck takes, from its live utilization"
           },
+          "cost_hosts": {
+            "description": "Each machine class the unit costs this answer read were measured on, and whether it is this server's class",
+            "items": {
+              "$ref": "#/components/schemas/CapacityHostBody"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "evaluations_per_second": {
             "description": "The evaluation rate at the bottleneck's saturation, 0 when there is no calibrated bottleneck",
             "format": "double",
@@ -2810,6 +2820,7 @@
         },
         "required": [
           "read_at",
+          "cost_hosts",
           "queues",
           "not_measured",
           "not_yet_calibrated",
@@ -2907,6 +2918,39 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "CapacityHostBody": {
+        "additionalProperties": false,
+        "properties": {
+          "cores": {
+            "description": "Its cores",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The machine class the costs were measured on",
+            "examples": [
+              "8 cores, 16 GiB, QEMU Virtual CPU version 2.5+"
+            ],
+            "type": "string"
+          },
+          "ram_bytes": {
+            "description": "Its memory in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "same_as_this_host": {
+            "description": "True when this server runs on the same class (the same cores and memory to the nearest GiB). False means the costs were measured on another machine and are read as they are: a cost per operation hardly moves with the core count",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "cores",
+          "ram_bytes",
+          "same_as_this_host"
+        ],
         "type": "object"
       },
       "CapacityPollInput": {
