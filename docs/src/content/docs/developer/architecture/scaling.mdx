@@ -163,8 +163,12 @@ expected cost
 The evaluation bench measures ways of evaluating rules under one load: 3,000 synthetic systems
 sampled every 30 s through the real ingest path, a calc tick every second and a rule sweep every
 five. For each candidate it reports the time from a sample's commit to the rule outcome it causes,
-the cost of one rule evaluated at one owner, and a digest of the alarms, events, calc state and
-calc outputs left behind, which every candidate must match.
+the cost of one rule evaluated at one owner, and a digest of the alarms, events, calc state,
+calc outputs and deliveries left behind, which every candidate must match. The digest leaves out
+the windowed calc rules the bench adds only to price reads by window: their value depends on
+whether the digest is read just before or just after a window's edge. It counts a delivery sent
+or suppressed as one settled state, since suppression is checked again at delivery time and the
+same outcome can end either way. A delivery still queued or failed counts on its own.
 
 Run it with `make eval-bench`, then `make eval-bench-merge` to put runs into the file this page
 renders. `EVAL_BENCH_ARGS` takes:
@@ -173,7 +177,7 @@ renders. `EVAL_BENCH_ARGS` takes:
 - `-candidates`, `-replicas 2`, `-drop-wakes`: what to run.
 - `-actions=false`, `-burst`: leave the action rules out, to read their effect on the evaluators; fault this many units at once, midway through the stream, to fill the outbox.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
-- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until the p99 of a calc tick or a sweep passes its tick or ingest starts a second behind its schedule. `-capacity-abort-late` cuts a step short when ingest is that far behind.
+- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until the p99 of a calc tick or a sweep passes its tick or ingest starts a second behind its schedule. The sweep p99 is read without the burst: the sweeps from the burst's start until its queue empties are left out and reported on their own (their slowest sweep and how long the queue took to empty), since the one sweep that raises the burst's alarms all at once would otherwise be the whole p99. A step whose burst queue never empties within the drain limit does not hold. `-capacity-abort-late` cuts a step short when ingest is that far behind.
 
 The bench keeps two candidates:
 
