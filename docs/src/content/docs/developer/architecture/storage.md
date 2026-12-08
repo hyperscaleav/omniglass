@@ -130,9 +130,11 @@ on two files sharing one, and `make migration-check` fails a migration not newer
 
 Migrations only move forward, so a binary refuses a schema newer than it knows: `migrate`, the
 server's boot and every direct-database command compare the database's newest applied version with
-the binary's own and stop with `ErrSchemaAhead`, naming both. Migrators take turns: every run holds a
-Postgres advisory lock (`migrate.LockKey`) from that check through its last migration, so two servers
-booting after one upgrade apply each migration once.
+the binary's own and stop with `ErrSchemaAhead`, naming both. Only `migrate` applies a migration: the
+server's boot and the direct-database commands stop with `ErrSchemaBehind` when one is pending
+(`migrate.Check`, [ADR-3402](/developer/architecture/decisions/adr-3402/)). Migrators take turns: every
+run holds a Postgres advisory lock (`migrate.LockKey`) from its check through its last migration, so two
+runs started by one upgrade apply each migration once.
 
 A change that reshapes the schema and needs rows for the shape to be usable never mixes the two:
 

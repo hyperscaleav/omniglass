@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 
 	"github.com/amacneil/dbmate/v2/pkg/dbmate"
 	"github.com/hyperscaleav/omniglass/db"
@@ -13,6 +14,10 @@ import (
 // ErrSchemaAhead is the refusal for a database a newer build migrated: its
 // newest applied migration is one this binary does not embed.
 var ErrSchemaAhead = errors.New("the database schema is newer than this binary")
+
+// ErrSchemaBehind is the refusal for a database that has not run every
+// migration this binary embeds, an empty one included (#3402).
+var ErrSchemaBehind = errors.New("the database schema is behind this binary")
 
 // migrationFile is dbmate's own file grammar: the leading digits are the version.
 var migrationFile = regexp.MustCompile(`^(\d+)_.*\.sql$`)
@@ -29,6 +34,27 @@ func checkHead(applied, known []string) error {
 	}
 	return fmt.Errorf("%w: its newest applied migration is %s and the newest this binary knows is %s; "+
 		"run the release that migrated it, or a later one", ErrSchemaAhead, appliedHead, knownHead)
+}
+
+// checkApplied refuses when a known version has not been applied. It looks at
+// every known version, not only the newest: a migration merged with an older
+// timestamp than one already applied is still pending.
+func checkApplied(applied, known []string) error {
+	var pending []string
+	for _, v := range known {
+		if !slices.Contains(applied, v) {
+			pending = append(pending, v)
+		}
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	have := "it has no migrations applied"
+	if head := newest(applied); head != "" {
+		have = "its newest applied migration is " + head
+	}
+	return fmt.Errorf("%w: %s, the newest this binary knows is %s, and %d are pending; "+
+		"run `omniglass migrate` first", ErrSchemaBehind, have, newest(known), len(pending))
 }
 
 func newest(versions []string) string {
