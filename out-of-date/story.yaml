@@ -1,0 +1,24 @@
+title: See which outposts need an upgrade
+description: An outpost on an older release gets no work until you upgrade it.
+steps:
+  - goto: /outposts
+    caption: The Outposts page now shows each version.
+  - cli:
+      run: omniglass outpost create --name edge-old | head -3
+      shows: edge-old
+    caption: Add an outpost.
+  - cli:
+      run: old-outpost edge-old
+      shows: upgrade the outpost
+    caption: Run it on release v0.1.0. It is told to upgrade.
+  - goto: /outposts
+    caption: Look again.
+  - wait: { text: out of date }
+    caption: The old one is marked out of date.
+    hold: 1500
+    poster: true
+  - click: 'tr:has-text("edge-old")'
+    caption: Open it.
+  - wait: { text: "upgrade the outpost to" }
+    caption: It says what to do.
+    hold: 2000
