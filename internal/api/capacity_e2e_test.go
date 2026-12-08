@@ -254,8 +254,8 @@ func TestCapacitySizeTakesAMixOfStandards(t *testing.T) {
 	}
 	own := []map[string]any{{"standard": "lobby-display", "samples_per_s": 0.2, "changes_per_s": 0.1, "event_rule_evaluations_per_s": 0.1,
 		"calc_evaluations_per_s": 0, "window_evaluations_per_s": 0, "event_lines_per_s": 0}}
-	small := eval(map[string]any{"systems_by_standard": map[string]int{"mr65": 200, "lobby-display": 30}, "standard_loads": own})
-	large := eval(map[string]any{"systems_by_standard": map[string]int{"mr65": 400, "lobby-display": 30}, "standard_loads": own})
+	small := eval(map[string]any{"systems_by_standard": map[string]int{"medium-classroom": 200, "lobby-display": 30}, "standard_loads": own})
+	large := eval(map[string]any{"systems_by_standard": map[string]int{"medium-classroom": 400, "lobby-display": 30}, "standard_loads": own})
 	if small <= 0 || large <= small {
 		t.Errorf("evaluation forecast %v at 200 and %v at 400; want it to grow with the mix", small, large)
 	}
