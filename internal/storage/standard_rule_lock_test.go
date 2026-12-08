@@ -410,3 +410,75 @@ func TestANewcomerBelowAHeldRuleIsNeverWaitedOn(t *testing.T) {
 		t.Fatalf("open = %s, want both rules' alarms once a sweep evaluated low", got)
 	}
 }
+
+// A batch of systems takes its rules' shared locks before it spends the
+// systems' due marks, as one system's evaluation does (#3375 review). A
+// binding write holds its rule's lock exclusive and then marks the systems it
+// reaches due; were the batch to delete a due row first and wait on the rule
+// second, the write's insert would wait on the batch's delete and the two
+// deadlock, failing the operator's write.
+func TestASystemBatchTakesItsRuleLocksBeforeItSpendsTheMarks(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "held", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
+	f.report(t, f.projectorN, "signal-state", "absent")
+	f.sweep(t)
+	rule, err := f.gw.GetSystemEventRule(f.ctx, "held")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	if _, err := conn.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID); err != nil {
+		t.Fatal(err)
+	}
+	// The binding write's shape: the rule's lock exclusive, then a due mark.
+	writer, err := conn.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(f.ctx) }()
+	if _, err := writer.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSystemRuleLockKey(rule.ID)); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close(f.ctx)
+	evaluated := make(chan error, 1)
+	go func() {
+		evaluated <- f.gw.ExportEvaluateSystemRulesBatch(f.ctx, []string{f.sysID}, time.Now())
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var n int
+		if err := probe.QueryRow(f.ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the batch never waited on the rule's lock")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := writer.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID); err != nil {
+		t.Fatalf("the binding write's mark failed: %v", err)
+	}
+	if err := writer.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-evaluated:
+		if err != nil {
+			t.Fatalf("the batch failed: %v", err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the batch never finished")
+	}
+}

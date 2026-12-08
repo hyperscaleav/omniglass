@@ -20,7 +20,7 @@ import (
 // of the keys the bound rules read, and their streaks. The locks are taken
 // per statement rather than per system (the systems' evaluating locks, then
 // every rule's shared, each in id order), the due marks are spent in one
-// statement, and the alarm correlation reads and lifts once for the batch. A
+// statement once those locks are held, and the alarm correlation reads and lifts once for the batch. A
 // transition (a rule firing or ending on a fill) still writes its own rows,
 // as the set-based writes of #3351 will batch. Lock order is the one
 // evaluateSystemRules documents: a batch never waits for a lock of a level
@@ -81,11 +81,6 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	if len(mine) == 0 {
 		return nil
 	}
-	// This evaluation spends the systems' durable marks; it commits with them,
-	// so a failure leaves the marks for the next tick.
-	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = any($1::uuid[])`, mine); err != nil {
-		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
-	}
 	b := &systemBatch{}
 	var err error
 	if b.standards, err = systemStandards(ctx, tx, mine); err != nil {
@@ -97,13 +92,24 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 			live = append(live, id) // a system gone since it was marked has nothing to evaluate
 		}
 	}
+	var unlocked []string
+	if len(live) > 0 {
+		standardRuleEvaluations.Add(int64(len(live)))
+		// The rules' shared locks come before the marks are spent, as in
+		// evaluateSystemRulesIn: a binding write holds its rule's lock and
+		// then marks the systems it reaches due, so a delete held here while
+		// waiting on that lock would deadlock with it (#3375 review).
+		if unlocked, err = p.lockBatchRules(ctx, tx, live, b); err != nil {
+			return err
+		}
+	}
+	// This evaluation spends the systems' durable marks; it commits with them,
+	// so a failure leaves the marks for the next tick.
+	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = any($1::uuid[])`, mine); err != nil {
+		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
+	}
 	if len(live) == 0 {
 		return nil
-	}
-	standardRuleEvaluations.Add(int64(len(live)))
-	unlocked, err := p.lockBatchRules(ctx, tx, live, b)
-	if err != nil {
-		return err
 	}
 	if len(unlocked) > 0 {
 		// A rule a binding added after the locks were taken is not evaluated

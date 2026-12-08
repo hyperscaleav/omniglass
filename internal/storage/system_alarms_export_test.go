@@ -146,3 +146,22 @@ func (p *PG) ExportFallbackAfterClaim(ctx context.Context) (int, error) {
 	s, _, _, err := e.fallback(ctx, tx, heldKeys{all: true}, make([]calcClaim, 10), errors.New("poisoned batch"))
 	return s, err
 }
+
+// ExportEvaluateSystemRulesBatch evaluates systems' rules as one batch in a
+// transaction of its own, as the pipeline's system pass does (#3356).
+func (p *PG) ExportEvaluateSystemRulesBatch(ctx context.Context, systems []string, now time.Time) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	writes := &streakWrites{}
+	ctx = context.WithValue(ctx, streakWritesKey{}, writes)
+	if err := p.evaluateSystemRulesBatchIn(ctx, tx, systems, now); err != nil {
+		return err
+	}
+	if err := writes.flushStreaks(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
