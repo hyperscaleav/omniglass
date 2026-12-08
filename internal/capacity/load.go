@@ -88,9 +88,12 @@ type SlotFill struct {
 // StandardShape is a standard as its load is estimated from: its filled
 // slots and its system rules.
 type StandardShape struct {
-	Name  string       `json:"name"`
-	Slots []SlotFill   `json:"slots"`
-	Rules []SystemRule `json:"rules,omitempty"`
+	Name string `json:"name"`
+	// ChangesUpperBound is set when a product's changes were not known and
+	// every sample was taken as a change (ShapeOf).
+	ChangesUpperBound bool         `json:"changes_upper_bound,omitempty"`
+	Slots             []SlotFill   `json:"slots"`
+	Rules             []SystemRule `json:"rules,omitempty"`
 }
 
 // EstimateStandard is the load one system of s makes each second. A

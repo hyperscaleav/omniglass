@@ -16,10 +16,10 @@ import (
 	"fmt"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"io"
-	"regexp"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/template"
@@ -994,9 +994,6 @@ type OfficialRuleKey struct {
 	Window bool
 }
 
-// readsWindowOrAge matches criteria that read the window or the age binding.
-var readsWindowOrAge = regexp.MustCompile(`\b(window|age)\b`)
-
 // OfficialEventRuleKeys are the enabled official component event rules, in
 // event_rules.yaml order. A parse failure is a build-time bug in an embedded
 // asset, so it panics.
@@ -1010,10 +1007,11 @@ func OfficialEventRuleKeys() []OfficialRuleKey {
 		if r.Enabled != nil && !*r.Enabled {
 			continue
 		}
-		window := r.SampleWindow != "" || readsWindowOrAge.MatchString(r.FireCriteria.Expr)
-		if r.ClearCriteria != nil && readsWindowOrAge.MatchString(r.ClearCriteria.Expr) {
-			window = true
+		exprs := []string{r.FireCriteria.Expr}
+		if r.ClearCriteria != nil {
+			exprs = append(exprs, r.ClearCriteria.Expr)
 		}
+		window := r.SampleWindow != "" || capacity.ReadsWindowOrAge(exprs...)
 		out = append(out, OfficialRuleKey{Name: r.Name, Key: r.SampleKey, Window: window})
 	}
 	return out

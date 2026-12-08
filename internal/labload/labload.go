@@ -11,14 +11,10 @@ package labload
 
 import (
 	"fmt"
-	"regexp"
-	"slices"
 	"sort"
-	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/devseed"
-	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/seed"
@@ -36,9 +32,6 @@ const Scenario = "corporate"
 // switching and power. They are the corporate scenario's own standards, so
 // every one is already seeded, simulated and placed by the lab.
 var References = []string{"huddle-room", "mr65", "training-room", "divisible-conference"}
-
-// slotKey reads a system rule's slot reads: slot["name"]["key"].
-var slotKey = regexp.MustCompile(`slot\["([^"]+)"\]\["([^"]+)"\]`)
 
 // Shapes are the shapes of every standard of the corporate scenario, in
 // manifest order.
@@ -58,11 +51,25 @@ func Shapes() ([]capacity.StandardShape, error) {
 	return out, nil
 }
 
-// Shape is the corporate standard name's shape.
+// Shape is the corporate standard name's shape: its facts read from the
+// lab catalog, shaped by capacity.ShapeOf as the server shapes a standard in
+// its database.
 func Shape(name string) (capacity.StandardShape, error) {
-	m, err := scenario.Shipped(Scenario)
+	f, err := Facts(name)
 	if err != nil {
 		return capacity.StandardShape{}, err
+	}
+	return capacity.ShapeOf(f), nil
+}
+
+// Facts are the corporate standard name's facts: each slot's product (its
+// driver's polls, its simulator's changes and event lines) and the official
+// rules on the keys it reports, the standard template's system event rules
+// and the plan's calc rules.
+func Facts(name string) (capacity.StandardFacts, error) {
+	m, err := scenario.Shipped(Scenario)
+	if err != nil {
+		return capacity.StandardFacts{}, err
 	}
 	var std *scenario.Standard
 	for i := range m.Standards {
@@ -71,17 +78,17 @@ func Shape(name string) (capacity.StandardShape, error) {
 		}
 	}
 	if std == nil {
-		return capacity.StandardShape{}, fmt.Errorf("labload: the %s scenario has no standard %q", Scenario, name)
+		return capacity.StandardFacts{}, fmt.Errorf("labload: the %s scenario has no standard %q", Scenario, name)
 	}
-	products, err := productLoads()
+	products, err := productFacts()
 	if err != nil {
-		return capacity.StandardShape{}, err
+		return capacity.StandardFacts{}, err
 	}
 	rulesByKey := map[string][]capacity.KeyRule{}
 	for _, r := range seed.OfficialEventRuleKeys() {
 		rulesByKey[r.Key] = append(rulesByKey[r.Key], capacity.KeyRule{Key: r.Key, Window: r.Window})
 	}
-	out := capacity.StandardShape{Name: name}
+	out := capacity.StandardFacts{Name: name}
 	slots := make([]string, 0, len(std.Products))
 	for s := range std.Products {
 		slots = append(slots, s)
@@ -90,117 +97,50 @@ func Shape(name string) (capacity.StandardShape, error) {
 	for _, slot := range slots {
 		p := products[std.Products[slot].Name]
 		p.Product = std.Products[slot].Name
-		fill := capacity.SlotFill{Slot: slot, Product: p}
+		fill := capacity.SlotFacts{Slot: slot, Product: p, Count: 1}
 		// An official rule is bound to every product that reports its key.
-		for _, k := range p.Keys {
+		for _, k := range capacity.KeysFromPolls(p.Polls) {
 			fill.Rules = append(fill.Rules, rulesByKey[k.Key]...)
 		}
 		out.Slots = append(out.Slots, fill)
 	}
-	// The standard template's system event rules, each read on the slots it
-	// names.
 	if t, err := labcatalog.Templates().GetKind(name, template.KindStandard); err == nil && t.Standard != nil {
 		for _, r := range t.Standard.Rules {
-			sr := capacity.SystemRule{Name: r.Name}
-			exprs := r.FireCriteria.Expr
+			exprs := []string{r.FireCriteria.Expr}
 			if r.ClearCriteria != nil {
-				exprs += " " + r.ClearCriteria.Expr
+				exprs = append(exprs, r.ClearCriteria.Expr)
 			}
-			seen := map[capacity.SlotRead]bool{}
-			for _, m := range slotKey.FindAllStringSubmatch(exprs, -1) {
-				rd := capacity.SlotRead{Slot: m[1], Key: m[2]}
-				if !seen[rd] {
-					seen[rd] = true
-					sr.Reads = append(sr.Reads, rd)
-				}
-			}
-			out.Rules = append(out.Rules, sr)
+			out.SystemRules = append(out.SystemRules, capacity.SystemRule{Name: r.Name, Window: capacity.ReadsWindowOrAge(exprs...), Reads: capacity.SlotReadsOf(exprs...)})
 		}
 	}
-	// The plan's calc rules, bound to every standard: each reads its key on
-	// every slot whose product reports it.
 	for _, r := range devseed.RoomRules() {
-		sr := capacity.SystemRule{Name: r.Name, Calc: true}
+		cr := capacity.KeyCalcRule{Name: r.Name}
 		for _, in := range r.Inputs {
-			for _, f := range out.Slots {
-				if slices.ContainsFunc(f.Product.Keys, func(k capacity.KeyRate) bool { return k.Key == in.Key }) {
-					sr.Reads = append(sr.Reads, capacity.SlotRead{Slot: f.Slot, Key: in.Key})
-				}
-				if in.Window > 0 {
-					sr.Window = true
-				}
-			}
+			cr.Keys = append(cr.Keys, in.Key)
+			cr.Window = cr.Window || in.Window > 0
 		}
-		out.Rules = append(out.Rules, sr)
+		out.CalcRules = append(out.CalcRules, cr)
 	}
 	return out, nil
 }
 
-// productLoads is what each lab product reports: its driver's polled keys,
-// each a sample per poll, and the share of them that change, from its
-// simulator's behaviors.
-func productLoads() (map[string]capacity.ProductLoad, error) {
+// productFacts is what each lab product reports: its driver's polls, and
+// the changes and event lines its simulator makes.
+func productFacts() (map[string]capacity.ProductFacts, error) {
 	changes, lines := simRates()
-	out := map[string]capacity.ProductLoad{}
+	out := map[string]capacity.ProductFacts{}
 	for _, p := range labcatalog.Products() {
-		pl := capacity.ProductLoad{Product: p.Name, EventLinesPerS: lines[p.Name]}
+		pf := capacity.ProductFacts{Product: p.Name, ChangesPerS: changes[p.Name], ChangesKnown: true, EventLinesPerS: lines[p.Name]}
 		if p.Driver != "" {
 			sp, err := labcatalog.DriverSpec(p.Driver)
 			if err != nil {
 				return nil, err
 			}
-			pl.Keys = PolledKeys(sp)
+			pf.Polls = capacity.PollsOfDriver(sp)
 		}
-		pl.Keys = SpreadChanges(pl.Keys, changes[p.Name])
-		out[p.Name] = pl
+		out[p.Name] = pf
 	}
 	return out, nil
-}
-
-// PolledKeys are the keys a driver's polls report, each at one sample per
-// poll (a table poll counted as one row): a datapoint emit, not an event or a
-// log line. A key two polls report sums.
-func PolledKeys(sp *driver.Spec) []capacity.KeyRate {
-	by := map[string]float64{}
-	var order []string
-	for _, p := range sp.Polls {
-		every := p.Schedule.Interval().Seconds()
-		if every <= 0 {
-			continue
-		}
-		for _, e := range p.Emits {
-			if e.Name == "" || e.Log != nil || e.Message != nil {
-				continue
-			}
-			k, _, _ := strings.Cut(e.Name, "[")
-			if _, ok := by[k]; !ok {
-				order = append(order, k)
-			}
-			by[k] += 1 / every
-		}
-	}
-	out := make([]capacity.KeyRate, 0, len(order))
-	for _, k := range order {
-		out = append(out, capacity.KeyRate{Key: k, DatapointsPerS: by[k]})
-	}
-	return out
-}
-
-// SpreadChanges spreads a product's changes a second over its keys by their
-// share of its samples, no key changing more often than it is sampled.
-func SpreadChanges(keys []capacity.KeyRate, changesPerS float64) []capacity.KeyRate {
-	var total float64
-	for _, k := range keys {
-		total += k.DatapointsPerS
-	}
-	if total <= 0 {
-		return keys
-	}
-	out := slices.Clone(keys)
-	for i := range out {
-		out[i].ChangesPerS = min(out[i].DatapointsPerS, changesPerS*out[i].DatapointsPerS/total)
-	}
-	return out
 }
 
 // simRates are each simulated product's value changes a second (every

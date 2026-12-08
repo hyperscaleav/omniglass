@@ -18,8 +18,11 @@ type StandardLoad struct {
 	// Reference is true for a standard the bench runs a fleet of.
 	Reference bool `json:"reference,omitempty"`
 	// Slots is how many slots of the standard the estimate fills.
-	Slots int        `json:"slots,omitempty"`
-	Load  SystemLoad `json:"load"`
+	Slots int `json:"slots,omitempty"`
+	// ChangesUpperBound is set when the estimate took every sample of a
+	// product as a change, nothing saying how often its values change.
+	ChangesUpperBound bool       `json:"changes_upper_bound,omitempty"`
+	Load              SystemLoad `json:"load"`
 }
 
 // StandardLoadFile is docs/src/generated/standardloads.json: the lab
@@ -109,3 +112,8 @@ func MixLoad(mix map[string]int, known, own []StandardLoad) (SystemLoad, int, er
 
 // ErrUnknownStandard is a mix naming a standard with no estimate.
 var ErrUnknownStandard = errors.New("capacity: no load estimate for standard")
+
+// LoadOf is a standard's shape as the sizing reads it: its estimated load.
+func LoadOf(s StandardShape) StandardLoad {
+	return StandardLoad{Name: s.Name, Slots: len(s.Slots), ChangesUpperBound: s.ChangesUpperBound, Load: EstimateStandard(s)}
+}
