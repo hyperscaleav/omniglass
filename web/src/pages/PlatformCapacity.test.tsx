@@ -195,6 +195,25 @@ describe("PlatformCapacity page", () => {
     expect(within(dialog).getAllByPlaceholderText("Same as now")).toHaveLength(2);
   });
 
+  it("keeps the count field and its focus while a number is typed one key at a time", async () => {
+    mount(live);
+    fireEvent.click(screen.getByRole("button", { name: "What if" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("System type"), { target: { value: "meeting" } });
+    const count = within(dialog).getByLabelText("Count") as HTMLInputElement;
+    count.focus();
+    // Type as a person does: each key lands on the field that has focus.
+    for (const ch of "500") {
+      const el = document.activeElement as HTMLInputElement;
+      el.value += ch;
+      fireEvent.input(el);
+    }
+    expect(count.isConnected).toBe(true);
+    expect(document.activeElement).toBe(count);
+    expect(within(dialog).getByLabelText("Count")).toHaveValue("500");
+    expect(within(dialog).getByLabelText("System type")).toHaveValue("meeting");
+  });
+
   it("names the missing field and sends nothing when the what-if is incomplete", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);

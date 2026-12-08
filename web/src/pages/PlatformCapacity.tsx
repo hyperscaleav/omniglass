@@ -1,4 +1,4 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
+import { For, Index, Show, createSignal, type JSX } from "solid-js";
 import { useQuery } from "@tanstack/solid-query";
 import Page from "../components/Page";
 import Eyebrow from "../components/Eyebrow";
@@ -332,20 +332,22 @@ function WhatIfForm(props: { close: () => void }) {
       </Show>
       <FieldRow label="Systems" info="How many systems of each type to size for." hint={shown("systems")}>
         <div class="flex flex-col gap-2">
-          <For each={rows()}>
+          {/* Index, not For: a row is its position, so a keystroke that replaces the
+              row object updates the same input instead of rebuilding it (and losing focus). */}
+          <Index each={rows()}>
             {(r, i) => (
               <div class="flex items-center gap-2" data-testid="whatif-row">
-                <select class="select select-bordered min-w-0 flex-1" aria-label="System type" value={r.type} onChange={(e) => patch(i(), { type: e.currentTarget.value })} disabled={busy()}>
+                <select class="select select-bordered min-w-0 flex-1" aria-label="System type" value={r().type} onChange={(e) => patch(i, { type: e.currentTarget.value })} disabled={busy()}>
                   <option value="">{types.isPending ? "Loading types..." : "Choose a type..."}</option>
                   <For each={types.data ?? []}>{(t) => <option value={t.name}>{entityLabel(t)}</option>}</For>
                 </select>
-                <input class="input input-bordered w-24 font-data" inputmode="numeric" autocomplete="off" aria-label="Count" placeholder="count" value={r.count} onInput={(e) => patch(i(), { count: e.currentTarget.value })} disabled={busy()} />
+                <input class="input input-bordered w-24 font-data" inputmode="numeric" autocomplete="off" aria-label="Count" placeholder="count" value={r().count} onInput={(e) => patch(i, { count: e.currentTarget.value })} disabled={busy()} />
                 <Show when={rows().length > 1}>
-                  <Button square size="sm" icon={Trash} label="Remove this type" onClick={() => setRows(rows().filter((_, j) => j !== i()))} />
+                  <Button square size="sm" icon={Trash} label="Remove this type" onClick={() => setRows(rows().filter((_, j) => j !== i))} />
                 </Show>
               </div>
             )}
-          </For>
+          </Index>
           <div>
             <Button size="sm" icon={Plus} onClick={() => setRows([...rows(), { type: "", count: "" }])}>Add a type</Button>
           </div>
