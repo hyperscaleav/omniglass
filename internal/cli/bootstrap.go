@@ -31,8 +31,8 @@ func newBootstrapCmd() *cobra.Command {
 	return cmd
 }
 
-// runBootstrap ensures the schema and official roles exist, then creates the
-// first owner directly (the same trusted lane as migrate). Idempotent: a second
+// runBootstrap checks the schema, ensures the official roles exist, then creates
+// the first owner directly (the same trusted lane as migrate). Idempotent: a second
 // run with the same username mints no second token. A --password also installs a
 // password credential so the owner can sign in to the console. The bootstrap token
 // is a bounded CLI/API token (default 90 days, hard cap 365); a --ttl above the cap errors.
@@ -41,7 +41,7 @@ func runBootstrap(ctx context.Context, username, email, label, password string, 
 		return fmt.Errorf("--ttl %s exceeds the maximum token lifetime of %s", ttl, auth.MaxTokenLifetime)
 	}
 	c := cfg()
-	if err := migrate.Run(c.DSN); err != nil {
+	if err := migrate.Check(c.DSN); err != nil {
 		return err
 	}
 	gw, err := storage.NewPG(ctx, c.DSN)

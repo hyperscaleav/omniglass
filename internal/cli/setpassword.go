@@ -30,13 +30,13 @@ func newSetPasswordCmd() *cobra.Command {
 	return cmd
 }
 
-// runSetPassword ensures the schema exists, hashes the password, and sets it on the
+// runSetPassword checks the schema, hashes the password, and sets it on the
 // named human, then revokes the user's live sessions so a break-glass reset takes
 // effect at once (a stolen session cookie stops working). API tokens are kept unless
 // revokeTokens is set. Errors clearly if the username does not exist.
 func runSetPassword(ctx context.Context, username, password string, revokeTokens bool) error {
 	c := cfg()
-	if err := migrate.Run(c.DSN); err != nil {
+	if err := migrate.Check(c.DSN); err != nil {
 		return err
 	}
 	gw, err := storage.NewPG(ctx, c.DSN)

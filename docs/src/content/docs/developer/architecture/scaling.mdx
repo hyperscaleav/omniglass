@@ -28,7 +28,8 @@ database, outposts talk to the server only over the bus). It runs two ways:
 - **`omniglass outpost run`**: collection, at a site or centrally for cloud and SaaS sources. It
   connects out to the server's bus and needs nothing inbound ([outposts](/concepts/collection/outposts/)).
 
-`omniglass migrate` applies the schema, and the server's boot refuses a schema newer than it knows.
+`omniglass migrate` applies the schema, and is the only thing that does: the server refuses to boot on a
+schema that is behind it or newer than it knows ([ADR-3402](/developer/architecture/decisions/adr-3402/)).
 A release ships as binaries for each platform, a multi-arch container image and a Helm chart.
 
 The one-command way to run everything on a laptop is the

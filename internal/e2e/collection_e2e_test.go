@@ -39,7 +39,7 @@ func TestCollectionEndToEnd(t *testing.T) {
 
 	dsn := storagetest.NewDSN(t)
 
-	// Run the real server: it migrates, seeds (the tcp interface_type + sample
+	// Run the real server: it seeds (the tcp interface_type + sample
 	// types), and hosts the embedded bus, whose claim reply advertises the URL
 	// of the port the bus bound, so the outpost dials the right one.
 	server := startServer(t, binPath, "OMNIGLASS_DSN="+dsn).URL

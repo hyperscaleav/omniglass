@@ -56,6 +56,9 @@ Every rollout is gated on the schema. The `migrate` init container applies pendi
 Postgres advisory lock, so replicas take turns, and it refuses a database a newer release migrated, so a
 pod fails there rather than serve on a schema it does not know ([how it boots](/deployment/helm/#how-it-boots)).
 
+Only `migrate` changes the schema. The server refuses a database that is behind, so an upgrade outside the
+chart is: stop the server, run `migrate` with the new release, start it.
+
 Migrations only move forward. Back up the database before an upgrade; a `helm rollback` to an image older
 than the schema stops at `migrate`, so roll back the image only together with that backup, or roll forward.
 

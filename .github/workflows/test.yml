@@ -349,7 +349,7 @@ jobs:
 
   # The lab smoke (#1194): the user's path end to end, on a runner with only
   # Docker doing the work. ./bin/omniglass lab run, from the shared build, brings
-  # up Postgres, the server (which migrates and applies the boot seed) and an
+  # up Postgres, the seed one-off (which migrates), the server and an
   # outpost per site of the default world, each with its simulator; the smoke waits for the ready banner, proves the
   # console and the lab flag answer on the printed URL, stops it with Ctrl-C, and
   # proves it left nothing behind (scripts/lab-smoke.sh). Required, and so always

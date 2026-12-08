@@ -70,8 +70,8 @@ func newSeedDevCmd() *cobra.Command {
 	return cmd
 }
 
-// runSeedDev ensures the schema and reference data exist, then installs the
-// world idempotently (the same trusted lane as bootstrap): a scale lab
+// runSeedDev checks the schema, ensures the reference data exists, then installs
+// the world idempotently (the same trusted lane as bootstrap): a scale lab
 // scenario's world through the plan seeder, or nothing more for the empty
 // install. The audit actor is left empty: these are system-seeded dev rows,
 // not an operator action.
@@ -81,7 +81,7 @@ func runSeedDev(ctx context.Context, out io.Writer, f seedDevFlags) error {
 	}
 	m, scaleErr := labscenario.Shipped(f.scenario)
 	c := cfg()
-	if err := migrate.Run(c.DSN); err != nil {
+	if err := migrate.Check(c.DSN); err != nil {
 		return err
 	}
 	// The same key the server loads, so the secrets the world seeds (the
