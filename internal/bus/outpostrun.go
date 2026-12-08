@@ -10,6 +10,7 @@ import (
 	"github.com/nats-io/nats.go"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/scope"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -62,8 +63,34 @@ func (s *Server) RunTaskNow(ctx context.Context, outpost, taskID string, timeout
 	return collection.RunReply{}, ErrTaskNotOnWorklist
 }
 
+// checkRunRelease refuses a run to an outpost on another release. A pull is
+// refused as the outpost asks; a run is pushed, so the server checks first.
+func (s *Server) checkRunRelease(ctx context.Context, outpost string) error {
+	if s.release == "" {
+		return nil
+	}
+	o, err := s.store.GetOutpost(ctx, outpost, scope.Set{All: true})
+	if err != nil {
+		return fmt.Errorf("bus: outpost for run: %w", err)
+	}
+	if o.LastHeartbeatAt == nil {
+		return nil // never connected: the send answers that
+	}
+	var release string
+	if o.ReleaseVersion != nil {
+		release = *o.ReleaseVersion
+	}
+	if reason := collection.ReleaseRefusal(s.release, release); reason != "" {
+		return fmt.Errorf("%w: %s", collection.ErrOutpostRelease, reason)
+	}
+	return nil
+}
+
 func (s *Server) runOnOutpost(ctx context.Context, outpost string, req collection.RunRequest, timeout time.Duration) (collection.RunReply, error) {
 	var reply collection.RunReply
+	if err := s.checkRunRelease(ctx, outpost); err != nil {
+		return reply, err
+	}
 	if timeout <= 0 || timeout > runTimeout {
 		timeout = runTimeout
 	}
@@ -76,10 +103,7 @@ func (s *Server) runOnOutpost(ctx context.Context, outpost string, req collectio
 	// that uses its whole budget still gets its answer back.
 	ctx, cancel := context.WithTimeout(ctx, timeout+runReplySlack)
 	defer cancel()
-	ask := nats.NewMsg(collection.RunSubject(outpost))
-	ask.Data = b
-	ask.Header.Set(collection.ServerReleaseHeader, s.release)
-	msg, err := s.nc.RequestMsgWithContext(ctx, ask)
+	msg, err := s.nc.RequestWithContext(ctx, collection.RunSubject(outpost), b)
 	switch {
 	case errors.Is(err, nats.ErrNoResponders):
 		return reply, ErrOutpostAbsent

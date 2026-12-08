@@ -30,6 +30,9 @@ var (
 	// ErrOutpostAbsent: the outpost is not connected (no one listens on its run
 	// subject).
 	ErrOutpostAbsent = errors.New("the outpost is not connected")
+	// ErrOutpostRelease is a run not sent because the outpost runs another
+	// release (#3403).
+	ErrOutpostRelease = errors.New("the outpost is out of date")
 	// ErrOutpostTimeout: the outpost did not answer within the run's budget.
 	ErrOutpostTimeout = errors.New("the outpost did not answer in time")
 	// ErrTaskNotOnWorklist: the task is not on the outpost's worklist (disabled,

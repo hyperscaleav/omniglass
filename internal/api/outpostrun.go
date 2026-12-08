@@ -309,6 +309,8 @@ func mapOutpostRunErr(err error) error {
 		return huma.Error422UnprocessableEntity("the spec does not validate: "+findings.Findings[0].Message, details...)
 	}
 	switch {
+	case errors.Is(err, collection.ErrOutpostRelease):
+		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, collection.ErrOutpostAbsent):
 		return huma.Error503ServiceUnavailable("the outpost is not connected, so it cannot run this now")
 	case errors.Is(err, collection.ErrOutpostTimeout):

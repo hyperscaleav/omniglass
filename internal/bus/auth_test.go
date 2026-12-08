@@ -56,6 +56,10 @@ func (f fakeStore) OutpostWorklist(context.Context, string) (storage.Worklist, e
 	return storage.Worklist{}, nil
 }
 func (f fakeStore) RecordHeartbeat(context.Context, string, string) error { return nil }
+
+func (f fakeStore) GetOutpost(context.Context, string, scope.Set) (*storage.Outpost, error) {
+	return &storage.Outpost{}, nil
+}
 func (f fakeStore) OutpostCheckins(context.Context) ([]storage.OutpostCheckin, error) {
 	return nil, nil
 }

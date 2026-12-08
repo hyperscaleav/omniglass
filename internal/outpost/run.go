@@ -488,7 +488,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// lanes (#1249): a run now on its endpoint's, a preview on the lane of
 	// the endpoint it resolves to (off-lane when none), each answered from
 	// the worker that ran it.
-	runSub, err := subscribeRuns(ctx, nc, runRoute{out: spool, outpost: cfg.Name, release: cfg.Version, runner: runner,
+	runSub, err := subscribeRuns(ctx, nc, runRoute{out: spool, outpost: cfg.Name, runner: runner,
 		sessions: sessions, sched: sched, report: report, pool: d.pool})
 	if err != nil {
 		return wl, fmt.Errorf("outpost: subscribe runs: %w", err)

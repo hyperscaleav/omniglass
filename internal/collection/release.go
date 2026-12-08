@@ -9,14 +9,8 @@ import (
 
 // Before 1.0 the outpost-server messages carry no compatibility promise, so an
 // outpost gets work only from a server on its own release (#3403, ADR-3403).
-const (
-	// ReleaseHeader carries an outpost's release on its worklist and command
-	// pulls.
-	ReleaseHeader = "Og-Release"
-	// ServerReleaseHeader carries the server's release on an on-demand run,
-	// which the server pushes, so the outpost is the one to refuse it.
-	ServerReleaseHeader = "Og-Server-Release"
-)
+// ReleaseHeader carries an outpost's release on its worklist and command pulls.
+const ReleaseHeader = "Og-Release"
 
 // maxReleaseLength bounds the release an outpost reports.
 const maxReleaseLength = 128
@@ -37,7 +31,8 @@ func CleanRelease(v string) string {
 // releases were sent names none.
 func ReleaseRefusal(server, outpost string) string {
 	server, outpost = CleanRelease(server), CleanRelease(outpost)
-	if server == "" || server == outpost {
+	// The release image is stamped v0.2.0 and the release binary 0.2.0.
+	if server == "" || strings.TrimPrefix(server, "v") == strings.TrimPrefix(outpost, "v") {
 		return ""
 	}
 	if outpost == "" {

@@ -34,8 +34,6 @@ const lanesFull = "the outpost's operator lanes are full; retry in a moment"
 // runRoute is what a run request needs on the outpost: where a run now lands
 // what it reads, what it borrows and books, and the lanes both kinds take.
 type runRoute struct {
-	// release is the release this outpost runs.
-	release  string
 	out      *telemetrySpool
 	outpost  string
 	runner   *collection.Runner
@@ -54,10 +52,6 @@ func subscribeRuns(ctx context.Context, nc *nats.Conn, rt runRoute) (*nats.Subsc
 				b, _ = json.Marshal(collection.RunReply{Error: "the outpost could not encode its answer"})
 			}
 			_ = m.Respond(b)
-		}
-		if reason := collection.ReleaseRefusal(m.Header.Get(collection.ServerReleaseHeader), rt.release); reason != "" {
-			respond(collection.RunReply{Error: reason})
-			return
 		}
 		var req collection.RunRequest
 		if err := json.Unmarshal(m.Data, &req); err != nil {

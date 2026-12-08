@@ -10,6 +10,12 @@ func TestReleaseRefusal(t *testing.T) {
 	if r := ReleaseRefusal("v0.2.0", "v0.2.0"); r != "" {
 		t.Errorf("the same release is refused: %s", r)
 	}
+	// The release image says v0.2.0 and the downloaded binary 0.2.0: one release.
+	for _, pair := range [][2]string{{"v0.2.0", "0.2.0"}, {"0.2.0", "v0.2.0"}} {
+		if r := ReleaseRefusal(pair[0], pair[1]); r != "" {
+			t.Errorf("server %s, outpost %s refused: %s", pair[0], pair[1], r)
+		}
+	}
 	for _, outpost := range []string{"v0.1.0", "v0.2.1", ""} {
 		r := ReleaseRefusal("v0.2.0", outpost)
 		if !strings.Contains(r, "upgrade the outpost to v0.2.0") {
