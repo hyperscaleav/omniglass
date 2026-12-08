@@ -535,7 +535,7 @@ var workDials = []struct {
 	kind, dial string
 	rate       func(s workStep) float64
 }{
-	{capacity.WorkDatapoint, "cadence", func(s workStep) float64 { return s.SamplesPerS }},
+	{capacity.WorkSample, "cadence", func(s workStep) float64 { return s.SamplesPerS }},
 	{capacity.WorkChange, "change_every", func(s workStep) float64 { return s.ChangesPerS }},
 	{capacity.WorkEventRuleEval, "system_rules", func(s workStep) float64 { return s.EvalsPerS }},
 	{capacity.WorkCalcEval, "", nil},
@@ -696,6 +696,6 @@ func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, ref
 // float noise of summing thirtieths.
 func roundLoad(l capacity.SystemLoad) capacity.SystemLoad {
 	r := func(v float64) float64 { return math.Round(v*1e6) / 1e6 }
-	return capacity.SystemLoad{DatapointsPerS: r(l.DatapointsPerS), ChangesPerS: r(l.ChangesPerS), EventRuleEvalsPerS: r(l.EventRuleEvalsPerS),
+	return capacity.SystemLoad{SamplesPerS: r(l.SamplesPerS), ChangesPerS: r(l.ChangesPerS), EventRuleEvalsPerS: r(l.EventRuleEvalsPerS),
 		CalcEvalsPerS: r(l.CalcEvalsPerS), WindowEvalsPerS: r(l.WindowEvalsPerS), EventLinesPerS: r(l.EventLinesPerS)}
 }

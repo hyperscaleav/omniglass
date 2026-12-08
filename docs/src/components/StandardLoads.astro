@@ -17,7 +17,7 @@ const rate = (v: number) => (v >= 10 ? v.toFixed(1) : v.toFixed(3));
       <tr>
         <th>Standard</th>
         <th>Slots</th>
-        <th>Datapoints/s</th>
+        <th>Samples/s</th>
         <th>Changes/s</th>
         <th>Event rule evaluations/s</th>
         <th>Calc evaluations/s</th>
@@ -34,7 +34,7 @@ const rate = (v: number) => (v >= 10 ? v.toFixed(1) : v.toFixed(3));
               {s.reference ? ' (reference)' : ''}
             </td>
             <td>{s.slots}</td>
-            <td>{rate(s.load.datapoints_per_s)}</td>
+            <td>{rate(s.load.samples_per_s)}</td>
             <td>{rate(s.load.changes_per_s)}</td>
             <td>{rate(s.load.event_rule_evaluations_per_s)}</td>
             <td>{rate(s.load.calc_evaluations_per_s)}</td>

@@ -2095,11 +2095,6 @@ export type CapacityStandardLoadInput = {
      */
   changes_per_s: number;
   /**
-     * Samples one system's devices report a second
-     * @minimum 0
-     */
-  datapoints_per_s: number;
-  /**
      * Event lines a second one system's devices land
      * @minimum 0
      */
@@ -2109,6 +2104,11 @@ export type CapacityStandardLoadInput = {
      * @minimum 0
      */
   event_rule_evaluations_per_s: number;
+  /**
+     * Samples one system's devices report a second
+     * @minimum 0
+     */
+  samples_per_s: number;
   /** The standard's name, as systems_by_standard names it */
   standard: string;
   /**

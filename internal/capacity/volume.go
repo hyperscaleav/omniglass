@@ -27,7 +27,7 @@ type Volume struct {
 	Load *SystemLoad
 	// SampleShare is, beside a Load, the share (0 to 1) of the polls' samples
 	// still priced per sample: the systems the Load does not cover. The rest
-	// of the polls are the Load's own datapoints. Zero prices the Load alone.
+	// of the polls are the Load's own samples. Zero prices the Load alone.
 	SampleShare float64
 }
 

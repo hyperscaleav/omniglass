@@ -10,8 +10,8 @@ import "math"
 
 // SystemLoad is the work one system makes each second, by kind.
 type SystemLoad struct {
-	// DatapointsPerS are the samples its devices report.
-	DatapointsPerS float64 `json:"datapoints_per_s"`
+	// SamplesPerS are the samples its devices report.
+	SamplesPerS float64 `json:"samples_per_s"`
 	// ChangesPerS are the samples that carry a new value.
 	ChangesPerS float64 `json:"changes_per_s"`
 	// EventRuleEvalsPerS are event rule evaluations (component and system)
@@ -28,21 +28,21 @@ type SystemLoad struct {
 
 // Add is a plus b.
 func (a SystemLoad) Add(b SystemLoad) SystemLoad {
-	return SystemLoad{a.DatapointsPerS + b.DatapointsPerS, a.ChangesPerS + b.ChangesPerS, a.EventRuleEvalsPerS + b.EventRuleEvalsPerS,
+	return SystemLoad{a.SamplesPerS + b.SamplesPerS, a.ChangesPerS + b.ChangesPerS, a.EventRuleEvalsPerS + b.EventRuleEvalsPerS,
 		a.CalcEvalsPerS + b.CalcEvalsPerS, a.WindowEvalsPerS + b.WindowEvalsPerS, a.EventLinesPerS + b.EventLinesPerS}
 }
 
 // Scale is a times n.
 func (a SystemLoad) Scale(n float64) SystemLoad {
-	return SystemLoad{a.DatapointsPerS * n, a.ChangesPerS * n, a.EventRuleEvalsPerS * n, a.CalcEvalsPerS * n, a.WindowEvalsPerS * n, a.EventLinesPerS * n}
+	return SystemLoad{a.SamplesPerS * n, a.ChangesPerS * n, a.EventRuleEvalsPerS * n, a.CalcEvalsPerS * n, a.WindowEvalsPerS * n, a.EventLinesPerS * n}
 }
 
 // KeyRate is one key a product reports: how many samples a second and how
 // many of them carry a new value.
 type KeyRate struct {
-	Key            string  `json:"key"`
-	DatapointsPerS float64 `json:"datapoints_per_s"`
-	ChangesPerS    float64 `json:"changes_per_s"`
+	Key         string  `json:"key"`
+	SamplesPerS float64 `json:"samples_per_s"`
+	ChangesPerS float64 `json:"changes_per_s"`
 }
 
 // ProductLoad is what one product reports: its keys and its event lines.
@@ -108,7 +108,7 @@ func EstimateStandard(s StandardShape) SystemLoad {
 		keys := map[string]KeyRate{}
 		for _, k := range f.Product.Keys {
 			keys[k.Key] = k
-			out.DatapointsPerS += k.DatapointsPerS
+			out.SamplesPerS += k.SamplesPerS
 			out.ChangesPerS += k.ChangesPerS
 		}
 		bySlot[f.Slot] = keys
@@ -129,7 +129,7 @@ func EstimateStandard(s StandardShape) SystemLoad {
 func ruleLoad(calc, window bool, k KeyRate) SystemLoad {
 	switch {
 	case window:
-		return SystemLoad{WindowEvalsPerS: k.DatapointsPerS}
+		return SystemLoad{WindowEvalsPerS: k.SamplesPerS}
 	case calc:
 		return SystemLoad{CalcEvalsPerS: k.ChangesPerS}
 	}
@@ -138,7 +138,7 @@ func ruleLoad(calc, window bool, k KeyRate) SystemLoad {
 
 // The kinds of work a unit cost prices, by the name unitcosts.json gives each.
 const (
-	WorkDatapoint     = "datapoint"
+	WorkSample        = "sample"
 	WorkChange        = "change"
 	WorkEventRuleEval = "event_rule_evaluation"
 	WorkCalcEval      = "calc_evaluation"
@@ -148,14 +148,14 @@ const (
 
 // WorkKinds are the kinds of work, in the order the docs list them.
 func WorkKinds() []string {
-	return []string{WorkDatapoint, WorkChange, WorkEventRuleEval, WorkCalcEval, WorkWindowEval, WorkEventLine}
+	return []string{WorkSample, WorkChange, WorkEventRuleEval, WorkCalcEval, WorkWindowEval, WorkEventLine}
 }
 
 // rate is load's rate of one kind of work.
 func (a SystemLoad) rate(kind string) float64 {
 	switch kind {
-	case WorkDatapoint:
-		return a.DatapointsPerS
+	case WorkSample:
+		return a.SamplesPerS
 	case WorkChange:
 		return a.ChangesPerS
 	case WorkEventRuleEval:

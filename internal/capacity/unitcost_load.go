@@ -61,7 +61,7 @@ type HostRecord struct {
 	Storage  string `json:"storage,omitempty"`
 }
 
-// WorkRow is the cost of one unit of one kind of work (#3391): a datapoint,
+// WorkRow is the cost of one unit of one kind of work (#3391): a sample,
 // a change, an event rule evaluation, a calc evaluation, a window evaluation
 // or an event line, the server's CPU and the database's time each, from the
 // bench's dial that turns that kind of work up.

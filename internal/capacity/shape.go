@@ -72,7 +72,7 @@ func ShapeOf(f StandardFacts) StandardShape {
 		if !s.Product.ChangesKnown {
 			changes = 0
 			for _, k := range keys {
-				changes += k.DatapointsPerS
+				changes += k.SamplesPerS
 			}
 			if len(keys) > 0 {
 				out.ChangesUpperBound = true
@@ -103,7 +103,7 @@ func ShapeOf(f StandardFacts) StandardShape {
 }
 
 // PollsOfDriver is a driver's polls as the shape reads them: each poll's
-// interval and the keys it reports a datapoint of (an emit that is not an
+// interval and the keys it reports a sample of (an emit that is not an
 // event or a log line; a static instance, name[instance], is its key).
 func PollsOfDriver(sp *driver.Spec) []PollFacts {
 	if sp == nil {
@@ -147,7 +147,7 @@ func KeysFromPolls(polls []PollFacts) []KeyRate {
 	}
 	out := make([]KeyRate, 0, len(order))
 	for _, k := range order {
-		out = append(out, KeyRate{Key: k, DatapointsPerS: by[k]})
+		out = append(out, KeyRate{Key: k, SamplesPerS: by[k]})
 	}
 	return out
 }
@@ -157,14 +157,14 @@ func KeysFromPolls(polls []PollFacts) []KeyRate {
 func SpreadChanges(keys []KeyRate, changesPerS float64) []KeyRate {
 	var total float64
 	for _, k := range keys {
-		total += k.DatapointsPerS
+		total += k.SamplesPerS
 	}
 	if total <= 0 {
 		return keys
 	}
 	out := slices.Clone(keys)
 	for i := range out {
-		out[i].ChangesPerS = min(out[i].DatapointsPerS, changesPerS*out[i].DatapointsPerS/total)
+		out[i].ChangesPerS = min(out[i].SamplesPerS, changesPerS*out[i].SamplesPerS/total)
 	}
 	return out
 }

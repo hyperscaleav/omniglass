@@ -3143,12 +3143,6 @@
             "minimum": 0,
             "type": "number"
           },
-          "datapoints_per_s": {
-            "description": "Samples one system's devices report a second",
-            "format": "double",
-            "minimum": 0,
-            "type": "number"
-          },
           "event_lines_per_s": {
             "description": "Event lines a second one system's devices land",
             "format": "double",
@@ -3157,6 +3151,12 @@
           },
           "event_rule_evaluations_per_s": {
             "description": "Event rule evaluations a second the changes set off",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "samples_per_s": {
+            "description": "Samples one system's devices report a second",
             "format": "double",
             "minimum": 0,
             "type": "number"
@@ -3177,7 +3177,7 @@
         },
         "required": [
           "standard",
-          "datapoints_per_s",
+          "samples_per_s",
           "changes_per_s",
           "event_rule_evaluations_per_s",
           "calc_evaluations_per_s",

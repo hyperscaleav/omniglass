@@ -20,18 +20,18 @@ func TestShapeOfReadsTheFacts(t *testing.T) {
 	}{
 		{"nothing", StandardFacts{Name: "x"}, SystemLoad{}, false},
 		{"a product with known changes", StandardFacts{Slots: []SlotFacts{{Slot: "d", Product: panel}}},
-			SystemLoad{DatapointsPerS: 1.0/30 + 1.0/10 + 1.0/30, ChangesPerS: 0.01, EventLinesPerS: 0.1}, false},
+			SystemLoad{SamplesPerS: 1.0/30 + 1.0/10 + 1.0/30, ChangesPerS: 0.01, EventLinesPerS: 0.1}, false},
 		{"unknown changes are every sample", StandardFacts{Slots: []SlotFacts{{Slot: "b", Product: bar}}},
-			SystemLoad{DatapointsPerS: 0.05, ChangesPerS: 0.05}, true},
+			SystemLoad{SamplesPerS: 0.05, ChangesPerS: 0.05}, true},
 		{"a slot filled twice reports twice", StandardFacts{Slots: []SlotFacts{{Slot: "b", Product: bar, Count: 2, Rules: []KeyRule{{Key: "count"}}}}},
-			SystemLoad{DatapointsPerS: 0.1, ChangesPerS: 0.1, EventRuleEvalsPerS: 0.1}, true},
+			SystemLoad{SamplesPerS: 0.1, ChangesPerS: 0.1, EventRuleEvalsPerS: 0.1}, true},
 		{"rules on the product's keys", StandardFacts{Slots: []SlotFacts{{Slot: "b", Product: bar, Rules: []KeyRule{{Key: "count"}, {Key: "count", Calc: true}, {Key: "count", Window: true}, {Key: "absent"}}}}},
-			SystemLoad{DatapointsPerS: 0.05, ChangesPerS: 0.05, EventRuleEvalsPerS: 0.05, CalcEvalsPerS: 0.05, WindowEvalsPerS: 0.05}, true},
+			SystemLoad{SamplesPerS: 0.05, ChangesPerS: 0.05, EventRuleEvalsPerS: 0.05, CalcEvalsPerS: 0.05, WindowEvalsPerS: 0.05}, true},
 		{"a system rule reads a key on a slot", StandardFacts{Slots: []SlotFacts{{Slot: "b", Product: bar}}, SystemRules: []SystemRule{{Name: "r", Reads: []SlotRead{{"b", "count"}, {"missing", "count"}}}}},
-			SystemLoad{DatapointsPerS: 0.05, ChangesPerS: 0.05, EventRuleEvalsPerS: 0.05}, true},
+			SystemLoad{SamplesPerS: 0.05, ChangesPerS: 0.05, EventRuleEvalsPerS: 0.05}, true},
 		{"a calc rule reads its key on every slot reporting it", StandardFacts{Slots: []SlotFacts{{Slot: "b", Product: bar, Count: 2}, {Slot: "d", Product: panel}},
 			CalcRules: []KeyCalcRule{{Name: "c", Keys: []string{"count"}}}},
-			SystemLoad{DatapointsPerS: 0.1 + 1.0/30 + 1.0/10 + 1.0/30, ChangesPerS: 0.1 + 0.01, CalcEvalsPerS: 0.1, EventLinesPerS: 0.1}, true},
+			SystemLoad{SamplesPerS: 0.1 + 1.0/30 + 1.0/10 + 1.0/30, ChangesPerS: 0.1 + 0.01, CalcEvalsPerS: 0.1, EventLinesPerS: 0.1}, true},
 	} {
 		s := ShapeOf(c.facts)
 		got := EstimateStandard(s)
@@ -46,21 +46,21 @@ func TestShapeOfReadsTheFacts(t *testing.T) {
 	}
 }
 
-func TestPollsOfDriverCountDatapointsNotEvents(t *testing.T) {
+func TestPollsOfDriverCountSamplesNotEvents(t *testing.T) {
 	t.Parallel()
 	sp := &driver.Spec{Polls: []driver.Poll{
 		{Schedule: driver.Schedule{Every: "30s"}, Emits: []driver.Emit{{Name: "power-state"}, {Name: "temperature[intake]"}, {Name: "call-started", Message: &driver.Field{}}}},
 		{Schedule: driver.Schedule{Every: "10s"}, Emits: []driver.Emit{{Name: "power-state"}}},
 	}}
 	got := KeysFromPolls(PollsOfDriver(sp))
-	if len(got) != 2 || got[0].Key != "power-state" || !near(got[0].DatapointsPerS, 1.0/30+1.0/10) || got[1].Key != "temperature" || !near(got[1].DatapointsPerS, 1.0/30) {
+	if len(got) != 2 || got[0].Key != "power-state" || !near(got[0].SamplesPerS, 1.0/30+1.0/10) || got[1].Key != "temperature" || !near(got[1].SamplesPerS, 1.0/30) {
 		t.Fatalf("keys %+v", got)
 	}
 	spread := SpreadChanges(got, 0.1)
 	if !near(spread[0].ChangesPerS+spread[1].ChangesPerS, 0.1) {
 		t.Errorf("spread %+v, want 0.1 in all", spread)
 	}
-	if s := SpreadChanges(got, 100); !near(s[0].ChangesPerS, s[0].DatapointsPerS) {
+	if s := SpreadChanges(got, 100); !near(s[0].ChangesPerS, s[0].SamplesPerS) {
 		t.Errorf("a key changing more than sampled: %+v", s[0])
 	}
 	if PollsOfDriver(nil) != nil {

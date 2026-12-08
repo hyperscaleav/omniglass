@@ -102,12 +102,12 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	// A load from rates (#3391) prices the evaluation and database queues by
 	// the unit cost of each kind of work it makes. Beside it, SampleShare of
 	// the polls' samples (the systems the load does not cover) is priced per
-	// sample as before; the rest of the polls are the load's own datapoints.
+	// sample as before; the rest of the polls are the load's own samples.
 	var workCores, workDB, perSample float64
 	workOK := false
 	if l := volumes.Load; l != nil {
 		perSample = samples * min(max(volumes.SampleShare, 0), 1)
-		samples = perSample + nonNegative(l.DatapointsPerS)
+		samples = perSample + nonNegative(l.SamplesPerS)
 		var miss []string
 		workCores, workDB, miss = LoadCost(*l, costs.Work)
 		workOK = len(miss) == 0

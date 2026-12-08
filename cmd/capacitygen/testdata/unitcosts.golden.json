@@ -705,7 +705,7 @@
       ],
       "work": [
         {
-          "kind": "datapoint",
+          "kind": "sample",
           "dial": "cadence",
           "millicores": {
             "value": 0,

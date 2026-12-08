@@ -15,10 +15,10 @@ import (
 func twoSlotStandard() StandardShape {
 	return StandardShape{Name: "two-slot", Slots: []SlotFill{
 		{Slot: "display", Product: ProductLoad{Product: "panel", EventLinesPerS: 0.1, Keys: []KeyRate{
-			{Key: "power", DatapointsPerS: 1.0 / 30, ChangesPerS: 1.0 / 60},
-			{Key: "temperature", DatapointsPerS: 1.0 / 30},
+			{Key: "power", SamplesPerS: 1.0 / 30, ChangesPerS: 1.0 / 60},
+			{Key: "temperature", SamplesPerS: 1.0 / 30},
 		}}, Rules: []KeyRule{{Key: "power"}, {Key: "temperature", Window: true}}},
-		{Slot: "bar", Product: ProductLoad{Product: "bar", Keys: []KeyRate{{Key: "count", DatapointsPerS: 0.1, ChangesPerS: 0.05}}},
+		{Slot: "bar", Product: ProductLoad{Product: "bar", Keys: []KeyRate{{Key: "count", SamplesPerS: 0.1, ChangesPerS: 0.05}}},
 			Rules: []KeyRule{{Key: "count", Calc: true}}},
 	}, Rules: []SystemRule{{Name: "no-picture", Reads: []SlotRead{{"display", "power"}, {"camera", "count"}}}}}
 }
@@ -27,8 +27,8 @@ func TestEstimateStandardCountsEachKindOfWork(t *testing.T) {
 	t.Parallel()
 	got := EstimateStandard(twoSlotStandard())
 	want := SystemLoad{
-		DatapointsPerS: 1.0/30 + 1.0/30 + 0.1,
-		ChangesPerS:    1.0/60 + 0.05,
+		SamplesPerS: 1.0/30 + 1.0/30 + 0.1,
+		ChangesPerS: 1.0/60 + 0.05,
 		// the power rule and the system rule's power read, each on a change
 		EventRuleEvalsPerS: 2.0 / 60,
 		CalcEvalsPerS:      0.05,
@@ -51,9 +51,9 @@ func TestEstimateStandardCountsEachKindOfWork(t *testing.T) {
 
 func TestLoadCostPricesEachKindAndNamesTheMissing(t *testing.T) {
 	t.Parallel()
-	load := SystemLoad{DatapointsPerS: 100, ChangesPerS: 10, EventLinesPerS: 5}
+	load := SystemLoad{SamplesPerS: 100, ChangesPerS: 10, EventLinesPerS: 5}
 	costs := []WorkCost{
-		{Kind: WorkDatapoint, Millicores: 0.5, DBMs: 0.1, State: Calibrated},
+		{Kind: WorkSample, Millicores: 0.5, DBMs: 0.1, State: Calibrated},
 		{Kind: WorkChange, Millicores: 2, DBMs: 1, State: Calibrated},
 		{Kind: WorkEventLine, State: Missing},
 		{Kind: WorkWindowEval, Millicores: 99, State: Calibrated},
@@ -72,14 +72,14 @@ func TestLoadCostPricesEachKindAndNamesTheMissing(t *testing.T) {
 func TestMixLoadSumsAMix(t *testing.T) {
 	t.Parallel()
 	one := EstimateStandard(twoSlotStandard())
-	known := []StandardLoad{{Name: "two-slot", Load: one}, {Name: "bare", Load: SystemLoad{DatapointsPerS: 9}}}
-	own := []StandardLoad{{Name: "bare", Load: SystemLoad{DatapointsPerS: 1}}}
+	known := []StandardLoad{{Name: "two-slot", Load: one}, {Name: "bare", Load: SystemLoad{SamplesPerS: 9}}}
+	own := []StandardLoad{{Name: "bare", Load: SystemLoad{SamplesPerS: 1}}}
 	got, n, err := MixLoad(map[string]int{"two-slot": 200, "bare": 30}, known, own)
 	if err != nil || n != 230 {
 		t.Fatalf("%d systems, %v", n, err)
 	}
 	// The operator's own estimate of bare wins over the shipped one.
-	if want := one.Scale(200).Add(SystemLoad{DatapointsPerS: 30}); !near(got.DatapointsPerS, want.DatapointsPerS) || !near(got.ChangesPerS, want.ChangesPerS) {
+	if want := one.Scale(200).Add(SystemLoad{SamplesPerS: 30}); !near(got.SamplesPerS, want.SamplesPerS) || !near(got.ChangesPerS, want.ChangesPerS) {
 		t.Errorf("mix %+v, want %+v", got, want)
 	}
 	if _, _, err := MixLoad(map[string]int{"nope": 1}, known, nil); !errors.Is(err, ErrUnknownStandard) || !strings.Contains(err.Error(), "nope") {
@@ -95,13 +95,13 @@ func TestMixLoadSumsAMix(t *testing.T) {
 
 func TestParseStandardLoads(t *testing.T) {
 	t.Parallel()
-	f := StandardLoadFile{GeneratedBy: StandardLoadsGeneratedBy, Scenario: "s", Standards: []StandardLoad{{Name: "a", Reference: true, Slots: 2, Load: SystemLoad{DatapointsPerS: 1}}}}
+	f := StandardLoadFile{GeneratedBy: StandardLoadsGeneratedBy, Scenario: "s", Standards: []StandardLoad{{Name: "a", Reference: true, Slots: 2, Load: SystemLoad{SamplesPerS: 1}}}}
 	b, err := f.JSON()
 	if err != nil {
 		t.Fatal(err)
 	}
 	got, err := ParseStandardLoads(b)
-	if err != nil || len(got.Standards) != 1 || got.Standards[0].Load.DatapointsPerS != 1 {
+	if err != nil || len(got.Standards) != 1 || got.Standards[0].Load.SamplesPerS != 1 {
 		t.Fatalf("%+v %v", got, err)
 	}
 	f.Standards = append(f.Standards, f.Standards[0])
@@ -136,10 +136,10 @@ func TestModelPricesALoadByTheWorkCosts(t *testing.T) {
 	t.Parallel()
 	costs := fullCosts()
 	costs.Work = []WorkCost{
-		{Kind: WorkDatapoint, Millicores: 1, DBMs: 0.5, State: Calibrated},
+		{Kind: WorkSample, Millicores: 1, DBMs: 0.5, State: Calibrated},
 		{Kind: WorkChange, Millicores: 4, DBMs: 2, State: Calibrated},
 	}
-	load := SystemLoad{DatapointsPerS: 2000, ChangesPerS: 500}
+	load := SystemLoad{SamplesPerS: 2000, ChangesPerS: 500}
 	v := Volume{SystemsByType: map[string]int{"any": 100}, Load: &load}
 	f := Model(v, costs, deployment(), nil)
 	// (2000 x 1 + 500 x 4) millicores = 4 cores over 8 evaluators.

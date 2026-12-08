@@ -369,7 +369,7 @@ func TestWorkCostIsTheSlopeOfADialsSteps(t *testing.T) {
 func TestStandardLoadsMarkTheReferences(t *testing.T) {
 	t.Parallel()
 	shapes := []capacity.StandardShape{
-		{Name: "a", Slots: []capacity.SlotFill{{Slot: "x", Product: capacity.ProductLoad{Keys: []capacity.KeyRate{{Key: "k", DatapointsPerS: 1.0 / 30, ChangesPerS: 1.0 / 60}}}, Rules: []capacity.KeyRule{{Key: "k"}}}}},
+		{Name: "a", Slots: []capacity.SlotFill{{Slot: "x", Product: capacity.ProductLoad{Keys: []capacity.KeyRate{{Key: "k", SamplesPerS: 1.0 / 30, ChangesPerS: 1.0 / 60}}}, Rules: []capacity.KeyRule{{Key: "k"}}}}},
 		{Name: "b"},
 	}
 	b, err := GenerateStandardLoads("s", shapes, []string{"a"})
@@ -380,7 +380,7 @@ func TestStandardLoadsMarkTheReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.Standards) != 2 || !f.Standards[0].Reference || f.Standards[1].Reference || f.Standards[0].Load.DatapointsPerS != 0.033333 || f.Standards[0].Load.EventRuleEvalsPerS != 0.016667 {
+	if len(f.Standards) != 2 || !f.Standards[0].Reference || f.Standards[1].Reference || f.Standards[0].Load.SamplesPerS != 0.033333 || f.Standards[0].Load.EventRuleEvalsPerS != 0.016667 {
 		t.Fatalf("file %+v", f)
 	}
 	if again, _ := GenerateStandardLoads("s", shapes, []string{"a"}); string(again) != string(b) {

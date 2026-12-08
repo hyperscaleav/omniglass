@@ -65,7 +65,7 @@ func TestStandardFactsEstimateAnOperatorsStandard(t *testing.T) {
 			{Slot: "tail", Product: box, Count: 2, Rules: []capacity.KeyRule{{Key: "uptime"}}}},
 		SystemRules: []capacity.SystemRule{{Name: "facts-head-restarted", Reads: []capacity.SlotRead{{Slot: "head", Key: "uptime"}}}}}
 	gotShape, wantShape := capacity.ShapeOf(got["own-two-slot"]), capacity.ShapeOf(want)
-	if g, w := capacity.EstimateStandard(gotShape), capacity.EstimateStandard(wantShape); g != w || g.DatapointsPerS == 0 || g.EventRuleEvalsPerS == 0 {
+	if g, w := capacity.EstimateStandard(gotShape), capacity.EstimateStandard(wantShape); g != w || g.SamplesPerS == 0 || g.EventRuleEvalsPerS == 0 {
 		t.Fatalf("estimate from the database %+v, from the facts written down %+v (facts read %+v)", g, w, got["own-two-slot"])
 	}
 	if !gotShape.ChangesUpperBound {

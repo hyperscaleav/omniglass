@@ -213,7 +213,7 @@ type capacityDeploymentInput struct {
 // a standard with no shipped estimate (an operator's own) or to replace one.
 type capacityStandardLoadInput struct {
 	Standard           string  `json:"standard" doc:"The standard's name, as systems_by_standard names it" example:"lobby-display"`
-	DatapointsPerS     float64 `json:"datapoints_per_s" minimum:"0" doc:"Samples one system's devices report a second"`
+	SamplesPerS        float64 `json:"samples_per_s" minimum:"0" doc:"Samples one system's devices report a second"`
 	ChangesPerS        float64 `json:"changes_per_s" minimum:"0" doc:"Of those, the samples that carry a new value"`
 	EventRuleEvalsPerS float64 `json:"event_rule_evaluations_per_s" minimum:"0" doc:"Event rule evaluations a second the changes set off"`
 	CalcEvalsPerS      float64 `json:"calc_evaluations_per_s" minimum:"0" doc:"Calc rule evaluations a second the changes set off"`
@@ -393,7 +393,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		if len(in.Body.SystemsByStandard) > 0 {
 			own := make([]capacity.StandardLoad, 0, len(in.Body.StandardLoads))
 			for _, l := range in.Body.StandardLoads {
-				own = append(own, capacity.StandardLoad{Name: l.Standard, Load: capacity.SystemLoad{DatapointsPerS: l.DatapointsPerS, ChangesPerS: l.ChangesPerS,
+				own = append(own, capacity.StandardLoad{Name: l.Standard, Load: capacity.SystemLoad{SamplesPerS: l.SamplesPerS, ChangesPerS: l.ChangesPerS,
 					EventRuleEvalsPerS: l.EventRuleEvalsPerS, CalcEvalsPerS: l.CalcEvalsPerS, WindowEvalsPerS: l.WindowEvalsPerS, EventLinesPerS: l.EventLinesPerS}})
 			}
 			known, err := knownStandardLoads(ctx, gw, in.Body.SystemsByStandard)

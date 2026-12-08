@@ -252,7 +252,7 @@ func TestCapacitySizeTakesAMixOfStandards(t *testing.T) {
 		t.Fatal("no evaluation queue")
 		return 0
 	}
-	own := []map[string]any{{"standard": "lobby-display", "datapoints_per_s": 0.2, "changes_per_s": 0.1, "event_rule_evaluations_per_s": 0.1,
+	own := []map[string]any{{"standard": "lobby-display", "samples_per_s": 0.2, "changes_per_s": 0.1, "event_rule_evaluations_per_s": 0.1,
 		"calc_evaluations_per_s": 0, "window_evaluations_per_s": 0, "event_lines_per_s": 0}}
 	small := eval(map[string]any{"systems_by_standard": map[string]int{"mr65": 200, "lobby-display": 30}, "standard_loads": own})
 	large := eval(map[string]any{"systems_by_standard": map[string]int{"mr65": 400, "lobby-display": 30}, "standard_loads": own})
