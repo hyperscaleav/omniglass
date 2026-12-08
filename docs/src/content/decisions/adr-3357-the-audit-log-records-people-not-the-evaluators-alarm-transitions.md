@@ -6,7 +6,7 @@ summary: "An alarm the rule evaluator opens or clears on its own writes no audit
 refs: [3357, 3340]
 ---
 
-- **Date:** 2026-12-07 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [audit trail](/concepts/access/audit/), [alarms](/user-guide/daily-work/alarms/), [ADR-1318](/developer/architecture/decisions/adr-1318/), [ADR-2895](/developer/architecture/decisions/adr-2895/)
+- **Date:** 2026-12-07 | **Status:** Accepted | **Pages:** [alarms and actions](/concepts/health-and-alarms/alarms-actions/), [audit trail](/concepts/access/audit/), [alarms](/user-guide/daily-work/alarms/), [ADR-1318](/developer/architecture/decisions/adr-1318/), [ADR-2877](/developer/architecture/decisions/adr-2877/), [ADR-2895](/developer/architecture/decisions/adr-2895/)
 - **Decision:** Amends [ADR-0145](/developer/architecture/decisions/adr-0145/): an alarm's timeline is
   still its events plus its audit rows, but a raise or clear whose actor is the system (the evaluator's,
   an empty actor) writes no audit row. The alarm row and the rule's fired and cleared events record it,
