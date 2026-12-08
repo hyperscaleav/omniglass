@@ -135,11 +135,14 @@ func (e *batchEvaluator) Stats() EvaluatorStats {
 //
 // prior is the samples of the series before it that one landing batch carried
 // (a port down then up in one batch), oldest first, for the tick to evaluate in
-// order before it (#3309); empty for a sample read from Postgres.
+// order before it (#3309); empty for a sample read from Postgres. unparked is
+// whether the landing found the series' mark parked (Wake.Unparked), which the
+// owner skip never passes over.
 type newestSample struct {
-	ts    time.Time
-	value any
-	prior []newestSample
+	ts       time.Time
+	value    any
+	prior    []newestSample
+	unparked bool
 }
 
 // all is the series' carried samples in timestamp order, the newest last.
@@ -156,6 +159,7 @@ func mergeSamples(a, b newestSample) newestSample {
 	slices.SortStableFunc(all, func(x, y newestSample) int { return x.ts.Compare(y.ts) })
 	last := all[len(all)-1]
 	last.prior = all[:len(all)-1]
+	last.unparked = a.unparked || b.unparked
 	return last
 }
 

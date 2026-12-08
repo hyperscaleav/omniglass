@@ -246,7 +246,9 @@ const wakeRecovery = "the wakes are memory only, the due marks under them durabl
 // evaluateCarried evaluates the wakes received since the last tick: a property
 // value the landing's transition guard held back (the one last evaluated) and
 // a sample the owner skip passes over are spent unevaluated, the rest evaluated on
-// their carried samples.
+// their carried samples. The skip never passes over a sample whose landing
+// unparked its mark: a release may have run on another replica, whose memory
+// of the series is not this one's.
 func (e *batchEvaluator) evaluateCarried(ctx context.Context, view ruleView) error {
 	e.mu.Lock()
 	inbox := e.inbox
@@ -285,7 +287,7 @@ func (e *batchEvaluator) evaluateCarried(ctx context.Context, view ruleView) err
 		spend[m] = s.ts
 		v := sampleText(s.value)
 		switch {
-		case view.safe[m.key] && e.oprint.unchanged(m, v+suffix[m]) && allText(s.prior, v):
+		case view.safe[m.key] && !s.unparked && e.oprint.unchanged(m, v+suffix[m]) && allText(s.prior, v):
 			passed[m] = s.ts
 			skips++
 		default:

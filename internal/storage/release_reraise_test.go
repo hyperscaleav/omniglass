@@ -84,3 +84,39 @@ func TestAnEndedInstanceThatReturnsAtTheSameValueRaisesAgain(t *testing.T) {
 		})
 	}
 }
+
+// A release on one replica reaches the replica that evaluates the series
+// (#3249): the release runs on replica A, whose skip memory is its own, while
+// replica B evaluated f2 at 1400 and remembers it settled there. When f2 comes
+// back at 1400, B must evaluate it and raise again, not pass it over as
+// unchanged. Two gateways over one database stand for the two replicas.
+func TestAReleaseOnAnotherReplicaStillRaisesAgainOnTheReturn(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t) // r.gw is replica B, which lands and evaluates
+	a, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatalf("open replica A: %v", err)
+	}
+	t.Cleanup(a.Close)
+	r.hot(t)
+	openOn := func() int {
+		return r.count(t, `select count(*) from alarm a join component_event_rule x on x.id = a.raised_by_rule_id
+			where x.name = 'fan-hot' and a.component_id = $1::uuid and a.cleared_at is null and a.dedup_key like '%:f2'`)
+	}
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	if n := openOn(); n != 1 {
+		t.Fatalf("f2 at 1400: %d open alarms, want 1", n)
+	}
+	r.read(t, map[string]float64{"f1": 1200}, "f1")
+	if n, err := a.EndTableInstances(r.ctx, time.Now().Add(8*24*time.Hour)); err != nil || n.Released != 1 {
+		t.Fatalf("replica A, eight days on: want f2's rule released, got %+v (%v)", n, err)
+	}
+	if n := openOn(); n != 0 || r.firing(t, "f2") {
+		t.Fatalf("f2 ended on replica A: %d open alarms, firing %v; want none", n, r.firing(t, "f2"))
+	}
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	if n := openOn(); n != 1 {
+		t.Fatalf("f2 back at 1400 on replica B after replica A released it: %d open alarms, want 1", n)
+	}
+}

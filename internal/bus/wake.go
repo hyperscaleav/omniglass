@@ -77,6 +77,7 @@ type wireWake struct {
 	TS        time.Time    `json:"t"`
 	Value     wireValue    `json:"v"`
 	Prior     []wireSample `json:"p,omitempty"`
+	Unparked  bool         `json:"u,omitempty"`
 }
 
 type wireSample struct {
@@ -138,7 +139,7 @@ func (w wireValue) value() any {
 }
 
 func toWire(w storage.Wake) wireWake {
-	out := wireWake{Lane: w.Lane, Component: w.Component, Key: w.Key, Instance: w.Instance, Source: w.Source, TS: w.TS, Value: toWireValue(w.Value)}
+	out := wireWake{Lane: w.Lane, Component: w.Component, Key: w.Key, Instance: w.Instance, Source: w.Source, TS: w.TS, Value: toWireValue(w.Value), Unparked: w.Unparked}
 	for _, p := range w.Prior {
 		out.Prior = append(out.Prior, wireSample{p.TS, toWireValue(p.Value)})
 	}
@@ -146,7 +147,7 @@ func toWire(w storage.Wake) wireWake {
 }
 
 func (w wireWake) wake() storage.Wake {
-	out := storage.Wake{Lane: w.Lane, Component: w.Component, Key: w.Key, Instance: w.Instance, Source: w.Source, TS: w.TS, Value: w.Value.value()}
+	out := storage.Wake{Lane: w.Lane, Component: w.Component, Key: w.Key, Instance: w.Instance, Source: w.Source, TS: w.TS, Value: w.Value.value(), Unparked: w.Unparked}
 	for _, p := range w.Prior {
 		out.Prior = append(out.Prior, storage.WakeSample{TS: p.TS, Value: p.Value.value()})
 	}
