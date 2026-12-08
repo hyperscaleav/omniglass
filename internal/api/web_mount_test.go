@@ -47,3 +47,25 @@ func TestWebConsoleMount(t *testing.T) {
 		t.Errorf("GET /web/ content-type = %q, want text/html", ct)
 	}
 }
+
+// TestBareAddressOpensTheConsole proves a server's bare address redirects to
+// the console (#3386) instead of answering 404: the URL a person types is the
+// host alone.
+func TestBareAddressOpensTheConsole(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(api.NewHandler(webStubGateway{}))
+	defer srv.Close()
+
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := noRedirect.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatalf("get /: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Errorf("GET / = %d, want 302", resp.StatusCode)
+	}
+	if loc := resp.Header.Get("Location"); loc != "/web/" {
+		t.Errorf("GET / Location = %q, want /web/", loc)
+	}
+}
