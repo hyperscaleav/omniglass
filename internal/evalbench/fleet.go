@@ -357,7 +357,9 @@ func collected(key string) bool {
 	return !reserved
 }
 
-// countSystems is how many systems the database holds.
+// countSystems is how many fleet systems the database holds: the platform's
+// own system (a builtin type the boot seed and the platform writers place
+// the server and outposts in) is not part of the fleet a step sizes.
 func countSystems(ctx context.Context, dsn string) (int, error) {
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
@@ -365,7 +367,8 @@ func countSystems(ctx context.Context, dsn string) (int, error) {
 	}
 	defer func() { _ = conn.Close(ctx) }()
 	var n int
-	err = conn.QueryRow(ctx, `select count(*) from system`).Scan(&n)
+	err = conn.QueryRow(ctx, `select count(*) from system s left join system_type st on st.id = s.system_type_id
+		where not (st.namespace is not distinct from 'builtin' and st.name is not distinct from 'platform')`).Scan(&n)
 	return n, err
 }
 
