@@ -2,6 +2,7 @@ package storage_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -321,4 +322,47 @@ func TestASeriesLandingFasterThanATickStillReachesTheBackstop(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 	}
 	t.Fatalf("a series landing every 300ms with every wake lost was never evaluated: %d marks left", dueMarks(t, f))
+}
+
+// Marks whose evaluation keeps failing do not hold the head of the backstop's
+// read: more failing marks than one read takes, and a healthy mark whose wake
+// was lost behind them, and the healthy one is still evaluated (#3249).
+func TestFailingDueMarksDoNotStarveAHealthyOne(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	hotRule(t, f, "bar-1")
+	gw, err := storage.NewPG(ctx, f.dsn, storage.WithWaker(&dropWaker{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	gw.EventKicks()
+	const failing = storage.ExportBackstopBatch + 1
+	var samples []storage.MetricSampleWrite
+	for i := range failing {
+		inst := fmt.Sprintf("starve-%d", i)
+		defer storage.ExportFailEvaluation(inst)()
+		s := hot("bar-1")[0]
+		s.Instance = inst
+		samples = append(samples, s)
+	}
+	if err := insertMetrics(ctx, gw, samples); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // the healthy mark is the newest
+	healthy := hot("bar-1")
+	healthy[0].Instance = "starve-ok"
+	if err := insertMetrics(ctx, gw, healthy); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	for range 2 {
+		if err := gw.EventTick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := openAlarms(t, f, "bar-1"); n != 1 {
+		t.Fatalf("two backstop passes left %d alarms on the healthy series, want 1", n)
+	}
 }

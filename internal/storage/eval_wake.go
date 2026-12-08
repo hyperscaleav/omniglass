@@ -156,6 +156,30 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 	return nil
 }
 
+// requeueDue moves the marks of series whose evaluation failed to the back of
+// the backstop's queue: their marked_at becomes now, so they are evaluated again
+// after a tick, behind every mark already waiting. A landing that marks the
+// series again keeps that time (dueMarkInsertSQL), and a wake still evaluates it
+// at once.
+func requeueDue(ctx context.Context, q txQuerier, marks []seriesMark) error {
+	if len(marks) == 0 {
+		return nil
+	}
+	marks = slices.Clone(marks)
+	slices.SortFunc(marks, compareMarks)
+	comps, lanes, keys, insts, srcs, _ := markColumns(marks, func(seriesMark) time.Time { return time.Time{} })
+	if _, err := q.Exec(ctx, `update component_event_due d set marked_at = greatest(d.marked_at, now())
+		from (select p.component_id, p.lane, p.key, p.instance, p.source from component_event_due p
+			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[]) as k(c, l, k, i, s)
+				on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s
+			order by `+dueMarkOrderSQL("p")+` for update of p) x
+		where d.component_id = x.component_id and d.lane = x.lane and d.key = x.key and d.instance = x.instance and d.source = x.source`,
+		comps, lanes, keys, insts, srcs); err != nil {
+		return fmt.Errorf("storage: requeue due marks: %w", err)
+	}
+	return nil
+}
+
 // ---- the tick ----
 
 // fallbackAge is how old a due mark must be before the tick

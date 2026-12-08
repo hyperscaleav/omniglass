@@ -29,3 +29,6 @@ func ExportSpendDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error
 func ExportRekeyDueMarks(ctx context.Context, tx pgx.Tx, comps []string) error {
 	return rekeyDueMarks(ctx, tx, comps)
 }
+
+// ExportBackstopBatch is the most due marks one backstop read takes.
+const ExportBackstopBatch = backstopBatch

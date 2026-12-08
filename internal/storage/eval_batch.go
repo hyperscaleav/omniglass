@@ -160,7 +160,9 @@ func mergeSamples(a, b newestSample) newestSample {
 }
 
 // evaluateAll evaluates marks a batch a transaction (evaluateBatch); a batch that
-// fails is evaluated again one series a transaction, its marks left unspent.
+// fails is evaluated again one series a transaction. A series whose own
+// evaluation fails keeps its mark, moved to the back of the backstop's queue
+// (requeueDue), so marks that keep failing never hold the head of its read.
 func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o evaluateOpts) error {
 	for batch := range slices.Chunk(marks, e.opts.BatchSize) {
 		if err := e.evaluateBatch(ctx, batch, o); err != nil {
@@ -168,12 +170,17 @@ func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o 
 				return err
 			}
 			slog.Warn("a batch of event rule evaluations failed; evaluated one series a transaction", "facility", "rules", "error", err.Error())
+			var failed []seriesMark
 			for _, m := range batch {
 				if err := e.evaluateOne(ctx, m, o); err != nil {
 					e.p.evaluateFailed.Add(1)
+					failed = append(failed, m)
 					slog.Warn("event rule evaluation failed; the series is evaluated again on a later tick", "facility", "rules",
 						"component", m.component, "key", m.key, "error", err.Error())
 				}
+			}
+			if err := requeueDue(ctx, e.p.pool, failed); err != nil {
+				slog.Warn("failed event rule evaluations could not be requeued; their marks stay where they were", "facility", "rules", "error", err.Error())
 			}
 		}
 	}
