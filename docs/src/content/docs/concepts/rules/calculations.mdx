@@ -188,7 +188,7 @@ in `calc_warnings` and never refuses a save.
 A rule runs where samples are written, on a durable pending set and a server tick
 ([ADR-0148](/developer/architecture/decisions/adr-0148/)):
 
-- **Marking.** The sample-write transaction, the same one in which event rules judge each sample, inserts
+- **Marking.** The sample-write transaction inserts
   a mark in the tier's pending table for every enabled rule that reads one of the batch's keys on an
   owner a binding reaches. An index probe of the rule inputs finds them, so a batch no rule reads pays nothing more. A
   mark already present keeps its time, so a burst is one computation. A sample marks only when its value

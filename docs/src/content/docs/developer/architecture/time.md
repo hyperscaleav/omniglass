@@ -66,14 +66,14 @@ ordinary event rule fires when the age passes a line. `outpost-silent` (a check-
 `rule-sweep-stalled` (a sweep older than 30 s) are built that way, so silence raises an alarm through
 the same machinery as any other signal.
 
-**A sustain is timed by the server's receipt of each sample**, never by the sample's own timestamp, so
+**A sustain is timed by the server's clock when it evaluates a sample**, never by the sample's own timestamp, so
 an outpost whose clock runs behind neither skips nor stretches a sustain. Which sample is newest is still
 decided by its timestamp.
 
 ## Instants and timezones
 
 Every stored instant is a `timestamptz`: UTC, aware of its zone. A sample's `ts` is the producer's
-clock; the server stamps its own receipt where that matters (a sustain, a batch receipt).
+clock; the server stamps its own clock where that matters (a sustain, a batch receipt).
 
 ### A metric's timestamp is whole milliseconds
 
