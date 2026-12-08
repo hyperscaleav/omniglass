@@ -2,13 +2,15 @@
 // Each lab standard's estimated work for one system, rendered from
 // docs/src/generated/standardloads.json (written by make gen via
 // cmd/capacitygen from the lab catalog, #3391). The reference standards are
-// the ones the evaluation bench runs a fleet of.
+// the ones the evaluation bench runs a fleet of; a standard that is a size of
+// another is named as that variant too (classroom/small).
 import facts from '../generated/standardloads.json';
 
 if (!facts.standards.length) {
   throw new Error('StandardLoads: standardloads.json has no standard; run make gen');
 }
 const rate = (v: number) => (v >= 10 ? v.toFixed(1) : v.toFixed(3));
+const variant = (s: object) => ('variant' in s && typeof s.variant === 'string' ? s.variant : '');
 ---
 
 <div class="eval-bench-scroll">
@@ -31,6 +33,7 @@ const rate = (v: number) => (v >= 10 ? v.toFixed(1) : v.toFixed(3));
           <tr>
             <td>
               <code>{s.name}</code>
+              {variant(s) ? ` (${variant(s)})` : ''}
               {s.reference ? ' (reference)' : ''}
             </td>
             <td>{s.slots}</td>

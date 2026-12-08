@@ -54,8 +54,10 @@ facts from its own database: the product in each slot (the one most of its syste
 the slot's pinned product, else a product of a type the slot accepts), what that product's driver
 polls and how often, the rules bound to that product, and the standard's system rules. From these it
 counts, for one system, the samples a second, the changes, the event rule and calc evaluations, the
-window evaluations and the event lines. Each is priced by its own unit cost. The database does not
-know how often a value changes, so every sample counts as a change: an upper bound.
+window evaluations and the event lines. A slot that takes several devices, such as four ceiling
+speakers, counts each one, so each size of a standard (a small, medium or large classroom, each a
+variant of one classroom standard) has its own estimate. Each is priced by its own unit cost. The
+database does not know how often a value changes, so every sample counts as a change: an upper bound.
 
 A system with no standard is priced as before, by the samples its polls land. The read says how many
 systems it priced each way. Until every kind of work has a unit cost, every system is priced by its
@@ -113,8 +115,10 @@ written. A queue with no forecast neither warns nor refuses. See
 From the forecast the model gives each role (server, database, outpost) the cores, memory and disk to
 run the load at 70 percent utilization. The same model answers a what-if over volumes you name,
 without changing anything. A what-if can name a mix of standards and how many systems of each
-(`systems_by_standard`): any standard in the database is estimated as above, and `standard_loads`
-gives your own figures for one instead.
+(`systems_by_standard`): any standard in the database is estimated as above, a name it does not hold
+takes the estimate of the university lab's standard of that name
+([what each standard makes](/developer/architecture/scaling/#what-each-standard-makes)), and
+`standard_loads` gives your own figures for one instead.
 
 The memory a binding, an evaluation key and a fingerprint hold, and the retention cost, come from the
 same generated tables:

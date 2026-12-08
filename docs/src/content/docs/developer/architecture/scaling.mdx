@@ -176,7 +176,8 @@ renders. `EVAL_BENCH_ARGS` takes:
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
 - `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until the p99 of a calc tick or a sweep passes its tick or ingest starts a second behind its schedule. `-capacity-abort-late` cuts a step short when ingest is that far behind.
 - `-capacity-dial name=v1,v2,...`: the capacity mode over one dial (below). The fleet stays at `-systems`. Only the named dial moves; the others stay where the other flags put them. The steps stop at the first one that does not hold one tick.
-- `-standard`: every system in the fleet is one of this standard. With `-capacity-steps`, it shows how many of that standard one server holds.
+- `-scenario`: the lab scenario the fleet is built from, `corporate` by default or `university`.
+- `-standard`: every system in the fleet is one of this standard of the scenario. Name it alone (`training-room`) or as a size of its parent (`classroom/large`). With `-capacity-steps`, it shows how many of that standard one server holds.
 
 ### How much work each system makes
 
@@ -209,8 +210,19 @@ above, for any standard, including one you write. The lab's standards, from `mak
 
 <StandardLoads />
 
-The four reference standards span the sizes, from a display and a bar to a seventeen-device divisible
-system. `-standard` runs a fleet of any of them.
+The table lists the university lab's standards. The reference set is drawn from them, smallest first:
+
+- the digital sign (`digital-sign/ds55`): a 55-inch panel and its player.
+- the classroom in three sizes, `classroom/small`, `classroom/medium` and `classroom/large`. A size is not a
+  standard of its own design. It is a variant of the one classroom standard, and the sizes differ in their
+  numbers: a flat panel in the small one, a projector with two ceiling speakers and one wireless microphone
+  in the medium one, and four speakers and two wireless microphones in the large one. Each size has its own
+  estimate, because each holds a different count of devices.
+- the active-learning space (`training-room`): two front displays, voice lift, program audio and cameras.
+- the lecture hall (`auditorium/lecture-hall`): projection, voice lift, lecture capture and assistive
+  listening.
+
+`-scenario university -standard classroom/large` runs a fleet of one of them.
 
 The lab and the server shape a standard with the same function. The lab reads its facts from the lab
 catalog, where each simulator says how often its values change. The server reads them from its
