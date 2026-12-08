@@ -24,6 +24,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hyperscaleav/omniglass/internal/blob"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/label"
 	"github.com/hyperscaleav/omniglass/internal/redact"
 	"github.com/hyperscaleav/omniglass/internal/rules"
@@ -1369,6 +1370,10 @@ type Gateway interface {
 	// queue and driver-task figures for the capacity view (#3281). The caller
 	// gates it on a fleet-wide read.
 	CapacityInputs(ctx context.Context) (*CapacityInputs, error)
+	// StandardFacts reads the facts each named standard's load is estimated
+	// from (#3391); a name with no standard is absent. The caller gates it on
+	// a fleet-wide read.
+	StandardFacts(ctx context.Context, names []string) (map[string]capacity.StandardFacts, error)
 	// CountProductComponents is how many components are of a product, by name
 	// or uuid (#3281, the admission of a driver set on a product).
 	CountProductComponents(ctx context.Context, product string) (int, error)

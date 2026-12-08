@@ -19,8 +19,13 @@ type CapacityInputs struct {
 	// SystemsByType counts the systems by their type's name ("" for an
 	// untyped one), the platform system left out.
 	SystemsByType map[string]int
-	Standards     int
-	Drivers       int
+	// SystemsByStandard counts the systems built to a standard, by its name;
+	// SystemsWithoutStandard the rest (#3391). The platform system is left out
+	// of both.
+	SystemsByStandard      map[string]int
+	SystemsWithoutStandard int
+	Standards              int
+	Drivers                int
 	// CalcRulesPerSystem is the calc rule evaluations actually bound, a
 	// system's own and its components', over the systems that hold them: what
 	// the calc tick runs per system. Zero while there is no system.
@@ -38,6 +43,34 @@ type CapacityInputs struct {
 	// scope (all of them): the set a never-polled task is found against, since
 	// a task that has not polled has no figure to name it.
 	PollTasks []string
+}
+
+// systemsByStandard counts the fleet's systems by standard, the platform
+// system left out.
+func (p *PG) systemsByStandard(ctx context.Context, out *CapacityInputs) error {
+	out.SystemsByStandard = map[string]int{}
+	rows, err := p.pool.Query(ctx, `
+		select sd.name, count(*)
+		from system s left join system_type st on st.id = s.system_type_id left join standard sd on sd.id = s.standard_id
+		where st.id is null or not (st.namespace = 'builtin' and st.name = $1)
+		group by 1`, platformTypeName)
+	if err != nil {
+		return fmt.Errorf("storage: capacity systems by standard: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name *string
+		var n int
+		if err := rows.Scan(&name, &n); err != nil {
+			return fmt.Errorf("storage: capacity systems by standard: %w", err)
+		}
+		if name == nil {
+			out.SystemsWithoutStandard += n
+		} else {
+			out.SystemsByStandard[*name] += n
+		}
+	}
+	return rows.Err()
 }
 
 // capacityKeys are the keys the view reads off the server components.
@@ -73,6 +106,9 @@ func (p *PG) CapacityInputs(ctx context.Context) (*CapacityInputs, error) {
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("storage: capacity systems: %w", err)
+	}
+	if err := p.systemsByStandard(ctx, out); err != nil {
+		return nil, err
 	}
 	if err := p.pool.QueryRow(ctx, `select (select count(*) from standard), (select count(*) from driver)`).
 		Scan(&out.Standards, &out.Drivers); err != nil {

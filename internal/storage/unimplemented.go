@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"encoding/json"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/egress"
 	"time"
@@ -1141,7 +1142,11 @@ func (UnimplementedGateway) CountProductComponents(context.Context, string) (int
 }
 
 func (UnimplementedGateway) CapacityInputs(context.Context) (*CapacityInputs, error) {
-	return &CapacityInputs{SystemsByType: map[string]int{}}, nil
+	return &CapacityInputs{SystemsByType: map[string]int{}, SystemsByStandard: map[string]int{}}, nil
+}
+
+func (UnimplementedGateway) StandardFacts(context.Context, []string) (map[string]capacity.StandardFacts, error) {
+	return map[string]capacity.StandardFacts{}, nil
 }
 
 func (UnimplementedGateway) PlatformView(context.Context, scope.Set, scope.Set, scope.Set) (*PlatformView, error) {
