@@ -188,7 +188,10 @@ func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o 
 }
 
 // newestOf reads the newest stored sample of every series in marks: one
-// statement per lane.
+// statement per lane. Only the provenances a landing marks are read (observed,
+// and a calc rule's calculated output), as the calc reads take them: an
+// operator's declared or intended value is not a reading, even when it is the
+// newest row under the series' source.
 func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []seriesMark) (map[seriesMark]newestSample, error) {
 	out := map[seriesMark]newestSample{}
 	for _, lane := range []rules.Lane{rules.LaneMetric, rules.LaneProperty} {
@@ -211,6 +214,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join metric_type_in_effect() t on t.name = k.key
 				join metric_series s on s.owner_id = k.c and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = k.inst and s.source = k.src
+					and s.provenance in ('observed', 'calculated')
 				cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				order by s.owner_id, t.name, s.instance, s.source, n.ts desc`
 		} else {
@@ -218,6 +222,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join property_type_in_effect() t on t.name = k.key
 				join property s on s.component_id = k.c and s.property_type_id = t.id and s.instance = k.inst and s.source = k.src
+					and s.provenance in ('observed', 'calculated')
 				order by s.component_id, t.name, s.instance, s.source, s.ts desc, s.id desc`
 		}
 		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
