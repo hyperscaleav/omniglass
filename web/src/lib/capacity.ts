@@ -99,9 +99,41 @@ const QUEUE_NAME: Record<string, string> = {
   database_pool: "Database pool",
 };
 
+// kindLabel turns an evaluation kind id ("component_calc") into plain words
+// ("Component calc rules").
+export function kindLabel(kind: string): string {
+  const words = kind.replaceAll("_", " ").trim();
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)} rules`;
+}
+
 export function queueName(queue: string): string {
-  if (queue.startsWith(KIND_PREFIX)) return `${queue.slice(KIND_PREFIX.length)} rules`;
+  if (queue.startsWith(KIND_PREFIX)) return kindLabel(queue.slice(KIND_PREFIX.length));
   return QUEUE_NAME[queue] ?? queue;
+}
+
+export type RoleFigure = "cores" | "ram" | "disk";
+
+const ROLE_QUEUES: Record<string, readonly string[]> = {
+  server: ["ingest", "evaluation", "calc_tick"],
+  database: ["database_pool"],
+};
+
+// uncalibratedFigures says which of a role's figures lean on a missing unit
+// cost, read from the server's not-yet-calibrated names: "<role>:ram...",
+// "<role>:disk...", "<role>:cores", "<role>:base" (which feeds memory and disk),
+// and the queue names that drive the server and database cores.
+export function uncalibratedFigures(role: string, missing: readonly string[] | null | undefined): Set<RoleFigure> {
+  const out = new Set<RoleFigure>();
+  for (const n of missing ?? []) {
+    if (n === `${role}:cores` || ROLE_QUEUES[role]?.includes(n)) out.add("cores");
+    else if (n.startsWith(`${role}:ram`)) out.add("ram");
+    else if (n.startsWith(`${role}:disk`)) out.add("disk");
+    else if (n === `${role}:base`) {
+      out.add("ram");
+      out.add("disk");
+    }
+  }
+  return out;
 }
 
 const QUEUE_TIP: Record<string, string> = {

@@ -27,6 +27,7 @@ import {
   retryCapacity,
   sizeCapacity,
   toneOf,
+  uncalibratedFigures,
   whatIfBody,
   whatIfErrors,
   whatIfProblems,
@@ -54,11 +55,6 @@ export default function PlatformCapacity() {
     <Page
       route="/platform/capacity"
       kind={{ key: "platform", label: PLATFORM_HEALTH_NAME, href: "/platform" }}
-      actions={
-        <Button icon={Sliders} onClick={() => setWhatIf(true)}>
-          What if
-        </Button>
-      }
     >
       <Show when={view.error}>
         <div role="alert" class="alert alert-soft text-sm" classList={{ "alert-warning": status() === 403, "alert-error": status() !== 403 }}>
@@ -66,7 +62,7 @@ export default function PlatformCapacity() {
         </div>
       </Show>
       <Show when={view.data} fallback={<Show when={!view.error}><div class="text-sm text-faint">Loading capacity…</div></Show>}>
-        {(c) => <CapacityView body={c()} />}
+        {(c) => <CapacityView body={c()} onWhatIf={() => setWhatIf(true)} />}
       </Show>
       <Drawer open={whatIf()} onClose={() => setWhatIf(false)} title="What if" wide>
         <WhatIfForm close={() => setWhatIf(false)} />
@@ -77,7 +73,7 @@ export default function PlatformCapacity() {
 
 // CapacityView is the one layout: the live read and the what-if result both
 // render through it. The what-if has no actuals, so it carries no ceiling.
-function CapacityView(props: { body: Capacity; whatIf?: boolean }) {
+function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () => void }) {
   const b = () => props.body;
   return (
     <div class="flex flex-col gap-4" data-testid={props.whatIf ? "whatif-result" : "capacity"}>
@@ -88,7 +84,7 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean }) {
         <Evaluations body={b()} />
       </div>
       <Show when={(b().queues ?? []).length > 0}>
-        <Card testid="queues" label="Queues" hint="Each queue is a pool of workers. Utilization is arrival rate times service time over workers; at 100% every worker is busy.">
+        <Card testid="queues" label="Queues" action={props.onWhatIf && <Button icon={Sliders} size="sm" onClick={props.onWhatIf}>What if</Button>} hint="Each queue is a pool of workers. Utilization is arrival rate times service time over workers; at 100% every worker is busy.">
           <ul class="flex flex-col divide-y divide-base-300">
             <For each={b().queues ?? []}>{(q) => <QueueRow queue={q} />}</For>
           </ul>
@@ -104,11 +100,16 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean }) {
   );
 }
 
-function Card(props: { testid: string; label: string; hint?: string; children: JSX.Element }) {
+function Card(props: { testid: string; label: string; hint?: string; action?: JSX.Element; children: JSX.Element }) {
   return (
     <section class="card border border-base-300 bg-base-200" data-testid={props.testid}>
       <div class="card-body gap-3 p-5">
-        <Eyebrow label={props.label} hint={props.hint} />
+        <Show when={props.action} fallback={<Eyebrow label={props.label} hint={props.hint} />}>
+          <div class="flex items-center justify-between gap-2">
+            <Eyebrow label={props.label} hint={props.hint} />
+            {props.action}
+          </div>
+        </Show>
         {props.children}
       </div>
     </section>
@@ -168,9 +169,9 @@ function Evaluations(props: { body: Capacity }) {
       testid="evaluations"
       label="Evaluations per second"
       hint={b().evaluations_per_second_label || "An upper bound: every sample counted as evaluated once."}
-      sub="upper bound"
+      sub={b().evaluations_per_second > 0 ? "upper bound" : undefined}
     >
-      <Show when={b().evaluations_per_second > 0} fallback={<span class="text-faint">-</span>}>
+      <Show when={b().evaluations_per_second > 0} fallback={<span class="text-faint" data-testid="evaluations-none">-</span>}>
         <span class="font-data tnum">{fmtRate(b().evaluations_per_second)}</span>
       </Show>
     </Fact>
@@ -228,6 +229,16 @@ function Bar(props: { label: string; ratio?: number; testid: string }) {
   );
 }
 
+function Figure(props: { missing: boolean; children: JSX.Element }) {
+  return (
+    <td class="text-right font-data tnum">
+      <Show when={!props.missing} fallback={<span class="font-sans text-faint" data-testid="role-uncalibrated">Not yet calibrated</span>}>
+        {props.children}
+      </Show>
+    </td>
+  );
+}
+
 function Roles(props: { body: Capacity }) {
   return (
     <Card testid="roles" label="Sizing" hint="What each role needs to run the forecast load at 70% utilization.">
@@ -242,14 +253,17 @@ function Roles(props: { body: Capacity }) {
         </thead>
         <tbody>
           <For each={props.body.roles ?? []}>
-            {(r) => (
-              <tr data-testid="role" data-role={r.role}>
-                <td>{r.role}</td>
-                <td class="text-right font-data tnum">{fmtRate(r.cores)}</td>
-                <td class="text-right font-data tnum">{fmtBytes(r.ram_bytes)}</td>
-                <td class="text-right font-data tnum">{fmtBytes(r.disk_bytes)}</td>
-              </tr>
-            )}
+            {(r) => {
+              const gaps = () => uncalibratedFigures(r.role, props.body.not_yet_calibrated);
+              return (
+                <tr data-testid="role" data-role={r.role}>
+                  <td>{r.role}</td>
+                  <Figure missing={gaps().has("cores")}>{fmtRate(r.cores)}</Figure>
+                  <Figure missing={gaps().has("ram")}>{fmtBytes(r.ram_bytes)}</Figure>
+                  <Figure missing={gaps().has("disk")}>{fmtBytes(r.disk_bytes)}</Figure>
+                </tr>
+              );
+            }}
           </For>
         </tbody>
       </table>
@@ -339,10 +353,10 @@ function WhatIfForm(props: { close: () => void }) {
         </div>
       </FieldRow>
       <FieldRow label="Standards" info="Standards bound to each system." hint={shown("standards")}>
-        <input class="input input-bordered w-full font-data" inputmode="numeric" autocomplete="off" placeholder="the server's current" value={standards()} onInput={(e) => setStandards(e.currentTarget.value)} disabled={busy()} />
+        <input class="input input-bordered w-full" inputmode="numeric" autocomplete="off" placeholder="Same as now" value={standards()} onInput={(e) => setStandards(e.currentTarget.value)} disabled={busy()} />
       </FieldRow>
       <FieldRow label="Drivers" info="Drivers in use." hint={shown("drivers")}>
-        <input class="input input-bordered w-full font-data" inputmode="numeric" autocomplete="off" placeholder="the server's current" value={drivers()} onInput={(e) => setDrivers(e.currentTarget.value)} disabled={busy()} />
+        <input class="input input-bordered w-full" inputmode="numeric" autocomplete="off" placeholder="Same as now" value={drivers()} onInput={(e) => setDrivers(e.currentTarget.value)} disabled={busy()} />
       </FieldRow>
       <Show when={result()}>{(r) => <CapacityView body={r()} whatIf />}</Show>
     </form>

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import PlatformCapacity from "./PlatformCapacity";
-import { CAPACITY_KEY, type Capacity } from "../lib/capacity";
+import { CAPACITY_KEY, kindLabel, queueName, type Capacity } from "../lib/capacity";
 import { SYSTEM_TYPES_KEY, type SystemType } from "../lib/system_types";
 import { ME_KEY, type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
@@ -95,6 +95,27 @@ describe("PlatformCapacity page", () => {
     expect(card).toHaveTextContent("5,600");
   });
 
+  it("says no upper bound where there is no figure", () => {
+    mount({ ...live, evaluations_per_second: 0 });
+    const card = screen.getByTestId("evaluations");
+    expect(within(card).getByTestId("evaluations-none")).toBeInTheDocument();
+    expect(within(card).queryByTestId("evaluations-sub")).toBeNull();
+    expect(card).not.toHaveTextContent(/upper bound/i);
+  });
+
+  it("names a kind row in plain words, not its identifier", () => {
+    expect(kindLabel("component_calc")).toBe("Component calc rules");
+    expect(queueName("evaluation:system_event")).toBe("System event rules");
+    mount({ ...live, queues: [...live.queues!, { queue: "evaluation:component_event", bottleneck: false, calibrated: true, actual_utilization: 0.03, scale_action: "none" }] });
+    expect(within(row("evaluation:component_event")).getByText("Component event rules")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/component_event/);
+  });
+
+  it("puts What if with the queues, with no band of its own above the cards", () => {
+    mount(live);
+    expect(within(screen.getByTestId("queues")).getByRole("button", { name: "What if" })).toBeInTheDocument();
+  });
+
   it("below the utilization floor says there is not enough load, with the labelled reference", () => {
     mount({
       ...live,
@@ -147,6 +168,37 @@ describe("PlatformCapacity page", () => {
     expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 230 } });
     // No actual in a what-if: the queue draws one bar.
     expect(within(out).queryByTestId("actual")).toBeNull();
+  });
+
+  it("reads an uncalibrated sizing figure as not yet calibrated, never a number", async () => {
+    const result: Capacity = {
+      ...live,
+      not_yet_calibrated: ["server:ram", "database:disk", "database:base", "outpost:cores"],
+      queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out" }],
+      roles: [
+        { role: "server", cores: 4, ram_bytes: 0, disk_bytes: 0 },
+        { role: "database", cores: 1, ram_bytes: 0, disk_bytes: 0 },
+        { role: "outpost", cores: 1, ram_bytes: 0, disk_bytes: 0 },
+      ],
+    };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } }))));
+    mount(live);
+    fireEvent.click(screen.getByRole("button", { name: "What if" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("System type"), { target: { value: "meeting" } });
+    fireEvent.input(within(dialog).getByLabelText("Count"), { target: { value: "2" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
+    const out = await within(dialog).findByTestId("whatif-result");
+    const server = within(out).getAllByTestId("role").find((r) => r.dataset.role === "server")!;
+    expect(server).toHaveTextContent("4.00");
+    expect(within(server).getAllByTestId("role-uncalibrated")).toHaveLength(1);
+    const outpost = within(out).getAllByTestId("role").find((r) => r.dataset.role === "outpost")!;
+    expect(outpost).not.toHaveTextContent("1.00");
+    expect(within(outpost).getAllByTestId("role-uncalibrated")).toHaveLength(1);
+    const db = within(out).getAllByTestId("role").find((r) => r.dataset.role === "database")!;
+    expect(db).toHaveTextContent("1.00");
+    expect(within(db).getAllByTestId("role-uncalibrated")).toHaveLength(2);
+    expect(within(dialog).getAllByPlaceholderText("Same as now")).toHaveLength(2);
   });
 
   it("names the missing field and sends nothing when the what-if is incomplete", async () => {
