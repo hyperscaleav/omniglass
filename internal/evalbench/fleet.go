@@ -48,7 +48,11 @@ type FleetSeed struct {
 // rules (system calc) and binds them; the boot seed's official component
 // event rules bind to the lab's products; the bench adds its component calc
 // rules (seedBenchCalcRules).
-func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
+//
+// With standard set, every system of the plan is one of that standard
+// (oneStandard): a fleet of one standard, to read how many of it one server
+// holds (#3391).
+func prepare(ctx context.Context, dsn string, systems int, standard string) (FleetSeed, error) {
 	start := time.Now()
 	if err := migrate.Run(dsn); err != nil {
 		return FleetSeed{}, fmt.Errorf("evalbench: migrate: %w", err)
@@ -86,6 +90,11 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 		plan, err := corporatePlan(n)
 		if err != nil {
 			return FleetSeed{}, fmt.Errorf("evalbench: grow the fleet from %d to %d systems: %w", have, systems, err)
+		}
+		if standard != "" {
+			if plan, err = oneStandard(plan, standard); err != nil {
+				return FleetSeed{}, err
+			}
 		}
 		if have > 0 {
 			plan = growPlan(plan, fmt.Sprintf("g%d-", have))
@@ -134,6 +143,38 @@ func growChunks(diff, limit int) []int {
 		}
 	}
 	return out
+}
+
+// oneStandard is a copy of p with every system made one of standard: its
+// standard, system type, components and slots those of the plan's first
+// system of that standard, its name and place its own. A plan with no system
+// of the standard is refused.
+func oneStandard(p *scenario.Plan, standard string) (*scenario.Plan, error) {
+	var model *scenario.SystemPlan
+	for i := range p.Sites {
+		for j := range p.Sites[i].Systems {
+			if model == nil && p.Sites[i].Systems[j].Standard == standard {
+				model = &p.Sites[i].Systems[j]
+			}
+		}
+	}
+	if model == nil {
+		return nil, fmt.Errorf("evalbench: the %s plan at %d systems holds no system of standard %q to make a fleet of", Scenario, p.Size, standard)
+	}
+	m := *model
+	out := *p
+	out.Sites = make([]scenario.SitePlan, len(p.Sites))
+	for i, site := range p.Sites {
+		site.Systems = append([]scenario.SystemPlan(nil), site.Systems...)
+		for j := range site.Systems {
+			sys := &site.Systems[j]
+			sys.Standard, sys.SystemType = m.Standard, m.SystemType
+			sys.Components = append([]scenario.Count(nil), m.Components...)
+			sys.Slots = append([]scenario.SlotFill(nil), m.Slots...)
+		}
+		out.Sites[i] = site
+	}
+	return &out, nil
 }
 
 // growPlan is a copy of p with prefix on every name a location, system,

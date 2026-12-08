@@ -33,6 +33,7 @@ func run() error {
 	d := evalbench.DefaultConfig()
 	var (
 		systems    = flag.Int("systems", d.Systems, "corporate systems in the fleet")
+		standard   = flag.String("standard", "", "make every system of the fleet one of this corporate standard (huddle-room, mr65, training-room, divisible-conference span the sizes): with -capacity-steps, how many of it one server holds")
 		clock      = flag.String("clock", d.Clock, "wall (a measurement, at the real cadence) or sim (a simulated clock the database reads; for development, its report is not a measurement)")
 		duration   = flag.Duration("duration", time.Duration(d.SimSeconds)*time.Second, "how long the stream runs, on the run's clock")
 		speed      = flag.Float64("speed", d.Speed, "on -clock sim, simulated seconds per wall second (0: as fast as the database allows)")
@@ -59,6 +60,7 @@ func run() error {
 	)
 	flag.Parse()
 	cfg := d
+	cfg.Standard = *standard
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds())}

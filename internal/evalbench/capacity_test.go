@@ -411,3 +411,39 @@ func TestMergeTakesACapacitySection(t *testing.T) {
 		t.Error("the capacity results did not survive the merge")
 	}
 }
+
+// A fleet of one standard keeps every system's name and place and makes it
+// one of the standard, with that standard's slots and components.
+func TestOneStandardMakesEverySystemOne(t *testing.T) {
+	t.Parallel()
+	p, err := corporatePlan(40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := oneStandard(p, "mr65")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var model *scenario.SystemPlan
+	n := 0
+	for i, s := range q.Sites {
+		for j, sys := range s.Systems {
+			if model == nil {
+				model = &q.Sites[i].Systems[j]
+			}
+			n++
+			if sys.Standard != "mr65" || len(sys.Slots) != len(model.Slots) || sys.Name != p.Sites[i].Systems[j].Name || sys.Room != p.Sites[i].Systems[j].Room {
+				t.Fatalf("system %+v, want an mr65 under its own name and room", sys)
+			}
+		}
+	}
+	if n != 40 {
+		t.Fatalf("%d systems, want 40", n)
+	}
+	if p.Sites[0].Systems[0].Standard == "mr65" && p.Sites[0].Systems[1].Standard == "mr65" {
+		t.Log("the plan began with mr65s already")
+	}
+	if _, err := oneStandard(p, "no-such-standard"); err == nil {
+		t.Error("a standard the plan does not hold was taken")
+	}
+}

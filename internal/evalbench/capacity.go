@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -220,8 +221,14 @@ func validSteps(steps []int) error {
 	return nil
 }
 
-// fleetDBFor is the database holding the fleet of size systems.
-func fleetDBFor(systems int) string { return fmt.Sprintf("evalbench_fleet_%d", systems) }
+// fleetDBFor is the database holding the fleet of size systems, of one
+// standard when standard is set.
+func fleetDBFor(systems int, standard string) string {
+	if standard == "" {
+		return fmt.Sprintf("evalbench_fleet_%d", systems)
+	}
+	return fmt.Sprintf("evalbench_fleet_%d_%s", systems, strings.ReplaceAll(standard, "-", "_"))
+}
 
 // capStep is one step of a capacity run: the fleet size and the profile it
 // runs at, and the dial's value when the run steps a dial.
@@ -317,7 +324,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 			break
 		}
 		size := step.systems
-		fleetDB := fleetDBFor(size)
+		fleetDB := fleetDBFor(size, cfg.Standard)
 		if fleetDB != prev {
 			have, err := databaseSystems(ctx, admin, db, fleetDB)
 			if err != nil {
@@ -338,7 +345,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 				return fail(step, -1, err)
 			}
 			cfg.logf("capacity: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
-			if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size); err != nil {
+			if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size, cfg.Standard); err != nil {
 				return fail(step, -1, err)
 			}
 			if rep.Fleet.Seed.Systems != size {

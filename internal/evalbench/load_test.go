@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/labload"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -35,12 +36,12 @@ func TestLoadProfileSeedsItsRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = admin.Close(ctx) }()
-	fleetDB := fleetDBFor(20)
+	fleetDB := fleetDBFor(20, "")
 	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
 		t.Fatal(err)
 	}
 	fleetDSN, _ := withDatabase(db.dsn, fleetDB)
-	if _, err := prepare(ctx, fleetDSN, 20); err != nil {
+	if _, err := prepare(ctx, fleetDSN, 20, ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg := DefaultConfig()
@@ -208,5 +209,83 @@ func TestCapacityDialStepsTheLoad(t *testing.T) {
 	}
 	if res.Steps[0].Held && (res.HeldValue == nil || *res.HeldValue < 1) {
 		t.Errorf("the first step held but the held value is %v", res.HeldValue)
+	}
+}
+
+// TestFleetOfOneStandard runs every candidate over a fleet made of one lab
+// reference standard on the simulated clock: every system is that standard,
+// each holds the products and the system event rules its estimate is read
+// from (labload.Shape), and every candidate's digest matches per-mark-serial's.
+func TestFleetOfOneStandard(t *testing.T) {
+	// Serial: one container running every candidate in turn.
+	if testing.Short() {
+		t.Skip("starts a Postgres container")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	db, err := startContainer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.stop()
+	const standard = "mr65"
+	cfg := DefaultConfig()
+	cfg.Clock, cfg.Standard, cfg.PrimaryDSN = ClockSim, standard, db.dsn
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 60, 60
+	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 30
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Settings.Standard != standard || rep.Fleet.Seed.Systems != 20 {
+		t.Fatalf("settings %+v, fleet %+v; want 20 systems of %s", rep.Settings, rep.Fleet.Seed, standard)
+	}
+	first := rep.Candidates[0]
+	for _, c := range rep.Candidates {
+		for _, o := range c.Outcome {
+			if o.Unresolved != 0 {
+				t.Errorf("%s: %d %s outcomes never came", c.Name, o.Unresolved, o.Kind)
+			}
+		}
+		if c.Name != first.Name && c.DigestCheck.Result != DigestMatch {
+			t.Errorf("%s: digest check %+v", c.Name, c.DigestCheck)
+		}
+	}
+	shape, err := labload.Shape(standard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sysEvent int
+	for _, r := range shape.Rules {
+		if !r.Calc {
+			sysEvent++
+		}
+	}
+	dsn, _ := withDatabase(db.dsn, fleetDBFor(20, standard))
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	var others, slotsMin, slotsMax, rulesMin, rulesMax int
+	if err := conn.QueryRow(ctx, `select
+			(select count(*) from system s join standard st on st.id = s.standard_id where st.name <> $1),
+			(select coalesce(min(n), 0) from (select count(*) n from system_slot_assignment a join system s on s.id = a.system_id join standard st on st.id = s.standard_id where st.name = $1 group by a.system_id) x),
+			(select coalesce(max(n), 0) from (select count(*) n from system_slot_assignment a join system s on s.id = a.system_id join standard st on st.id = s.standard_id where st.name = $1 group by a.system_id) x),
+			(select coalesce(min(n), 0) from (select count(b.id) n from system s join standard st on st.id = s.standard_id left join system_event_rule_binding b on b.standard_id = s.standard_id where st.name = $1 group by s.id) x),
+			(select coalesce(max(n), 0) from (select count(b.id) n from system s join standard st on st.id = s.standard_id left join system_event_rule_binding b on b.standard_id = s.standard_id where st.name = $1 group by s.id) x)`,
+		standard).Scan(&others, &slotsMin, &slotsMax, &rulesMin, &rulesMax); err != nil {
+		t.Fatal(err)
+	}
+	if others != 0 {
+		t.Errorf("%d systems of another standard in the fleet", others)
+	}
+	if slotsMin != len(shape.Slots) || slotsMax != len(shape.Slots) {
+		t.Errorf("each system fills %d to %d slots; its estimate reads %d", slotsMin, slotsMax, len(shape.Slots))
+	}
+	if rulesMin != sysEvent || rulesMax != sysEvent {
+		t.Errorf("each system is bound %d to %d system event rules; its estimate reads %d", rulesMin, rulesMax, sysEvent)
 	}
 }

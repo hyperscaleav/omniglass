@@ -47,6 +47,9 @@ const (
 // Config is one run's knobs.
 type Config struct {
 	Systems int
+	// Standard, when set, makes every system of the fleet one of this
+	// corporate standard (#3391): how many of it one server holds.
+	Standard string
 	// Clock is ClockWall or ClockSim.
 	Clock string
 	// SimSeconds is how long the measured stream runs, in seconds of the
@@ -189,7 +192,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		DigestVersion: DigestVersion,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
 			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
-			DrainLimitS: cfg.DrainLimit, Load: cfg.Load},
+			DrainLimitS: cfg.DrainLimit, Load: cfg.Load, Standard: cfg.Standard},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
 	}
@@ -210,7 +213,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if len(cfg.CapacitySteps) > 0 || cfg.CapacityDial != "" {
 		return runCapacity(ctx, cfg, rep, db, admin, names)
 	}
-	fleetDB := fleetDBFor(cfg.Systems)
+	fleetDB := fleetDBFor(cfg.Systems, cfg.Standard)
 	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
 		return Report{}, err
 	}
@@ -218,8 +221,8 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	cfg.logf("fleet: %d corporate systems in %s", cfg.Systems, fleetDB)
-	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, cfg.Systems); err != nil {
+	cfg.logf("fleet: %d corporate systems in %s (standard %s)", cfg.Systems, fleetDB, orNone(cfg.Standard))
+	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, cfg.Systems, cfg.Standard); err != nil {
 		return Report{}, err
 	}
 	cfg.logf("fleet: ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
