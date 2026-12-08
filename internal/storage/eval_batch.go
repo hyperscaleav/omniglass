@@ -347,6 +347,12 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			return ok && g.ts.After(newest[m].ts)
 		})
 	}
+	spend := map[seriesMark]time.Time{}
+	for _, m := range marks {
+		if ts, ok := o.spend[m]; ok {
+			spend[m] = ts
+		}
+	}
 	settled := map[seriesMark]bool{}
 	if len(todo) > 0 {
 		ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
@@ -354,6 +360,10 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			return err
 		}
 		if ev != nil {
+			// The marks after the rule rows, before any health lock (lockDue).
+			if err := lockDue(ctx, tx, spend); err != nil {
+				return err
+			}
 			ev.newestKnown = true
 			writes := &streakWrites{}
 			jctx := context.WithValue(ctx, streakWritesKey{}, writes)
@@ -397,16 +407,8 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			}
 		}
 	}
-	if len(o.spend) > 0 {
-		spend := map[seriesMark]time.Time{}
-		for _, m := range marks {
-			if ts, ok := o.spend[m]; ok {
-				spend[m] = ts
-			}
-		}
-		if err := spendDue(ctx, tx, spend); err != nil {
-			return err
-		}
+	if err := spendDue(ctx, tx, spend); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
@@ -459,6 +461,12 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 			return err
 		}
 		return tx.Commit(ctx)
+	}
+	// The mark after the rule rows, before any health lock (lockDue).
+	if ts, ok := o.spend[m]; ok {
+		if err := lockDue(ctx, tx, map[seriesMark]time.Time{m: ts}); err != nil {
+			return err
+		}
 	}
 	n := newest[m]
 	// evaluate, not observe: observe swallows a rule's failure (an ingest is
