@@ -118,14 +118,17 @@ func markColumns(marks []seriesMark, ts func(seriesMark) time.Time) (comps, lane
 
 // dueMarkInsertSQL upserts due marks ($1 components, $2 lanes, $3 keys, $4
 // instances, $5 sources, $6 the newest sample time landed), keeping the newest
-// time and the evaluation key the component resolves to now. A component deleted
-// since the landing resolved it has no mark.
+// time and the evaluation key the component resolves to now. A mark already
+// there keeps its marked_at, so a series landing faster than a tick while its
+// wakes are lost still ages into the backstop (and a mark a failed evaluation
+// pushed back stays back). A component deleted since the landing resolved it
+// has no mark.
 var dueMarkInsertSQL = `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
 		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
 		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
 		where exists (select 1 from component x where x.id = k.c)
 		on conflict (component_id, lane, key, instance, source) do update
-			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, eval_key = excluded.eval_key`
+			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key`
 
 // spendDue deletes the marks of the series given whose newest sample is no
 // newer than the one evaluated (a mark a later landing moved stays).

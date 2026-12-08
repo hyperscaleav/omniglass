@@ -346,7 +346,8 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 // rule on it holds a streak on, and one a rule or binding was written after
 // its earlier sample landed (so no evaluation of it stood under the rules as
 // they are) is marked; the rest is unchanged, and evaluating it again would find
-// what the last evaluation did. It returns the marks it wrote.
+// what the last evaluation did. A mark already there keeps its marked_at
+// (dueMarkInsertSQL). It returns the marks it wrote.
 func dueMarkOnChangeSQL(days string) string {
 	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
 		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
@@ -364,7 +365,7 @@ func dueMarkOnChangeSQL(days string) string {
 				or exists (select 1 from component_event_rule_binding b join component_event_rule r on r.id = b.rule_id
 					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts))
 		on conflict (component_id, lane, key, instance, source) do update
-			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, eval_key = excluded.eval_key
+			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key
 		returning component_id, lane, key, instance, source`
 }
 

@@ -289,3 +289,36 @@ func TestSpendingDueMarksNeverDeadlocksAReKey(t *testing.T) {
 		t.Fatalf("the database counted %d deadlocks", n)
 	}
 }
+
+// A series that keeps landing while every wake is lost still reaches the
+// backstop: a landing that finds the series already marked moves the mark's
+// sample time and leaves its marked_at, so the mark ages past a tick and the
+// backstop evaluates it (#3249).
+func TestASeriesLandingFasterThanATickStillReachesTheBackstop(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	hotRule(t, f, "bar-1")
+	waker := &dropWaker{}
+	gw, err := storage.NewPG(ctx, f.dsn, storage.WithWaker(waker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	gw.EventKicks()
+	for i := range 12 {
+		s := hot("bar-1")
+		s[0].Value = float64(35 + i) // a new value each time, so each landing marks
+		if err := insertMetrics(ctx, gw, s); err != nil {
+			t.Fatal(err)
+		}
+		if err := gw.EventTick(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if openAlarms(t, f, "bar-1") == 1 {
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	t.Fatalf("a series landing every 300ms with every wake lost was never evaluated: %d marks left", dueMarks(t, f))
+}
