@@ -143,6 +143,6 @@ func (p *PG) ExportFallbackAfterClaim(ctx context.Context) (int, error) {
 	if _, err := tx.Exec(ctx, `select 1 from `+systemCalc.pending+` for update`); err != nil {
 		return 0, err
 	}
-	s, _, _, err := e.fallback(ctx, tx, heldKeys{all: true}, 10, errors.New("poisoned batch"))
+	s, _, _, err := e.fallback(ctx, tx, heldKeys{all: true}, make([]calcClaim, 10), errors.New("poisoned batch"))
 	return s, err
 }

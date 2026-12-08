@@ -397,6 +397,13 @@ func (o *ownerPrints) remember(m seriesMark, value string, settled bool) {
 	o.by[m.component][m] = seriesPrint{value, settled}
 }
 
+// forget drops what a series was last evaluated at.
+func (o *ownerPrints) forget(m seriesMark) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.by[m.component], m)
+}
+
 // moved forgets what a move reached: the components it names, or every
 // owner when a variable was written.
 func (o *ownerPrints) moved(mv evalMove) {

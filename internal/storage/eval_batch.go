@@ -298,6 +298,11 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if h := e.p.batchHook; h != nil {
+		if err := h("series"); err != nil {
+			return err
+		}
+	}
 	newest := map[seriesMark]newestSample{}
 	var read []seriesMark
 	for _, m := range marks {
@@ -412,6 +417,9 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 // sample's failure its own (ruleEvaluator.observe): the fallback of a
 // failed batch.
 func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evaluateOpts) error {
+	// Evaluated on its own, the series moves on past what an earlier batch
+	// remembered of it for the owner skip.
+	e.oprint.forget(m)
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
@@ -511,6 +519,14 @@ func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now 
 			if ctx.Err() != nil {
 				return
 			}
+			// The serial pass moves each system on (it may clear what the last
+			// batch left standing), so what the batch remembered of them is no
+			// longer what they were last evaluated at.
+			forget := make(map[string]string, len(batch))
+			for _, id := range batch {
+				forget[id] = ""
+			}
+			e.remember("system", "", forget)
 			e.p.evaluateSystemsSerially(ctx, batch, now)
 		}
 	}
@@ -757,6 +773,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 		}
 		byRule[c.rule] = append(byRule[c.rule], c.owner)
 	}
+	if h := e.p.batchHook; h != nil {
+		if err := h("calc"); err != nil {
+			return e.fallback(ctx, tx, holding, claims, err)
+		}
+	}
 	var spentRules, spentOwners []string
 	failed := map[calcClaim]error{}
 	var prints []func()
@@ -767,11 +788,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 			continue
 		}
 		if err != nil {
-			return e.fallback(ctx, tx, holding, len(claims), err)
+			return e.fallback(ctx, tx, holding, claims, err)
 		}
 		done, fails, remember, err := e.computeRule(ctx, tx, t, r, byRule[ruleID])
 		if err != nil {
-			return e.fallback(ctx, tx, holding, len(claims), err)
+			return e.fallback(ctx, tx, holding, claims, err)
 		}
 		for _, o := range done {
 			spentRules, spentOwners = append(spentRules, ruleID), append(spentOwners, o)
@@ -786,11 +807,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 	if len(spentRules) > 0 {
 		if _, err := tx.Exec(ctx, `delete from `+t.pending+` p using unnest($1::uuid[], $2::uuid[]) as k(r, o)
 			where p.rule_id = k.r and p.`+t.ownerCol+` = k.o`, spentRules, spentOwners); err != nil {
-			return e.fallback(ctx, tx, holding, len(claims), fmt.Errorf("storage: spend calc marks: %w", err))
+			return e.fallback(ctx, tx, holding, claims, fmt.Errorf("storage: spend calc marks: %w", err))
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return e.fallback(ctx, tx, holding, len(claims), err)
+		return e.fallback(ctx, tx, holding, claims, err)
 	}
 	for _, remember := range prints {
 		remember()
@@ -953,7 +974,13 @@ func pickHeld(claims []calcClaim, keep func(calcClaim) bool, n int) []calcClaim 
 
 // fallback serves a failed batch's claims by today's per-mark path, its
 // owner filter in SQL (the per-mark claim locks the row it reads).
-func (e *batchEvaluator) fallback(ctx context.Context, tx pgx.Tx, holding heldKeys, n int, cause error) (int, int, []string, error) {
+func (e *batchEvaluator) fallback(ctx context.Context, tx pgx.Tx, holding heldKeys, claims []calcClaim, cause error) (int, int, []string, error) {
+	n := len(claims)
+	// The per-mark path moves each owner on, so what an earlier batch
+	// remembered of them is no longer what they were last evaluated at.
+	for _, c := range claims {
+		e.remember("calc", c.rule, map[string]string{c.owner: ""})
+	}
 	// Release the failed batch's mark locks first: the per-mark path claims
 	// with skip locked and would pass over every one of them.
 	_ = tx.Rollback(ctx)

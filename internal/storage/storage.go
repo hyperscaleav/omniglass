@@ -1626,6 +1626,10 @@ type PG struct {
 	// evaluation takes its rules' locks (lockSystemRulesShared): round counts
 	// from 1.
 	ruleLockRoundHook func(systemID string, round int)
+	// batchHook is a test seam on the pipeline's batches: it is called as a
+	// series batch ("series") and a calc batch ("calc") begins, and an error
+	// fails the batch (eval_fallback_forget_export_test.go).
+	batchHook func(stage string) error
 }
 
 // Option configures a PG at construction. The secret provider is optional so
