@@ -1,6 +1,7 @@
 package evalbench
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -161,5 +162,42 @@ func checkActionFigures(t *testing.T, c Candidate, wall bool) {
 	}
 	if c.Digest.Rows["deliveries"] == 0 {
 		t.Errorf("%s: digest %v holds no deliveries", c.Name, c.Digest.Rows)
+	}
+}
+
+// The drain does not end on a stale depth: when the sampled depth reads
+// empty, a fresh count from the database must also find nothing queued, and
+// while it does the drain waits on, up to its limit.
+func TestDrainWaitsOnAFreshCount(t *testing.T) {
+	t.Parallel()
+	counts := []int{3, 1, 0}
+	recounts := 0
+	settled := func(context.Context) (bool, error) {
+		n := counts[min(recounts, len(counts)-1)]
+		recounts++
+		return n == 0, nil
+	}
+	idle := func() bool { return false }
+	if err := drainWait(t.Context(), time.Minute, time.Millisecond, idle, settled); err != nil {
+		t.Fatal(err)
+	}
+	if recounts != 3 {
+		t.Fatalf("%d fresh counts, want the drain to wait until the third found the queue empty", recounts)
+	}
+	// Never empty: the limit ends it.
+	never := func(context.Context) (bool, error) { return false, nil }
+	start := time.Now()
+	if err := drainWait(t.Context(), 50*time.Millisecond, time.Millisecond, idle, never); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < 50*time.Millisecond || d > 5*time.Second {
+		t.Fatalf("a queue that never empties drained for %s, want the 50 ms limit", d)
+	}
+	// Busy: no fresh count is taken while awaited work is known to remain.
+	busyFor, recounts := 3, 0
+	busy := func() bool { busyFor--; return busyFor >= 0 }
+	counted := func(context.Context) (bool, error) { recounts++; return true, nil }
+	if err := drainWait(t.Context(), time.Minute, time.Millisecond, busy, counted); err != nil || recounts != 1 {
+		t.Fatalf("busy then settled: %v, %d fresh counts; want one, once the work was done", err, recounts)
 	}
 }

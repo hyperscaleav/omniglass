@@ -286,14 +286,26 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	ingestWG.Wait()
 	wall := time.Since(start)
 	// The ticks run on, with no new samples, until every awaited outcome
-	// has come or the drain's limit is reached.
+	// has come and the outbox is empty by a fresh count, or the drain's
+	// limit is reached.
 	drainStart := time.Now()
 	limit := time.Duration(l.cfg.DrainLimit) * time.Second
 	if l.aborted != "" {
 		limit = 0
 	}
-	for ctx.Err() == nil && (l.out.len() > 0 || l.act.pending()) && time.Since(drainStart) < limit {
-		time.Sleep(100 * time.Millisecond)
+	var dc *pgx.Conn
+	if l.act != nil {
+		var err error
+		if dc, err = pgx.Connect(ctx, dsn); err != nil {
+			fail(err)
+			limit = 0
+		} else {
+			defer func() { _ = dc.Close(context.Background()) }()
+		}
+	}
+	if err := drainWait(ctx, limit, 100*time.Millisecond, func() bool { return l.out.len() > 0 || l.act.pending() },
+		func(ctx context.Context) (bool, error) { return l.act.settled(ctx, dc) }); err != nil && ctx.Err() == nil {
+		fail(err)
 	}
 	close(stop)
 	wg.Wait()
@@ -301,6 +313,29 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 		return 0, 0, firstErr
 	}
 	return wall, time.Since(drainStart), ctx.Err()
+}
+
+// drainWait waits, every poll and up to limit, while busy says awaited work
+// remains. Once it says none does, settled takes a fresh reading (busy's may
+// be stale) and the wait ends only when that finds nothing left too.
+func drainWait(ctx context.Context, limit, poll time.Duration, busy func() bool, settled func(context.Context) (bool, error)) error {
+	start := time.Now()
+	for ctx.Err() == nil && time.Since(start) < limit {
+		if !busy() {
+			ok, err := settled(ctx)
+			if err != nil {
+				return err
+			}
+			if ok {
+				return nil
+			}
+		}
+		select {
+		case <-time.After(poll):
+		case <-ctx.Done():
+		}
+	}
+	return nil
 }
 
 // runSerial is the simulated-clock run: each second's batches, then its

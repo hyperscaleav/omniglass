@@ -362,10 +362,32 @@ func (a *actionRun) markBurst() {
 	}
 }
 
+// queued is the queue's depth now, read on conn.
+func queued(ctx context.Context, conn *pgx.Conn) (int, error) {
+	var n int
+	err := conn.QueryRow(ctx, `select count(*) from notification where status = 'queued'`).Scan(&n)
+	return n, err
+}
+
+// settled is whether the queue is empty by a fresh count on conn, not the
+// last sample (which is up to sampleEvery old); it files the count as the
+// depth now.
+func (a *actionRun) settled(ctx context.Context, conn *pgx.Conn) (bool, error) {
+	if a == nil {
+		return true, nil
+	}
+	n, err := queued(ctx, conn)
+	if err != nil {
+		return false, fmt.Errorf("evalbench: the outbox's depth: %w", err)
+	}
+	a.depthNow.Store(int64(n))
+	return n == 0, nil
+}
+
 // sample reads the queue's depth on conn and files it.
 func (a *actionRun) sample(ctx context.Context, conn *pgx.Conn) error {
-	var n int
-	if err := conn.QueryRow(ctx, `select count(*) from notification where status = 'queued'`).Scan(&n); err != nil {
+	n, err := queued(ctx, conn)
+	if err != nil {
 		if ctx.Err() != nil {
 			return nil
 		}
