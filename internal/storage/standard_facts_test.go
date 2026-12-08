@@ -72,4 +72,3 @@ func TestStandardFactsEstimateAnOperatorsStandard(t *testing.T) {
 		t.Error("a product with no known change rate did not mark its changes an upper bound")
 	}
 }
-
