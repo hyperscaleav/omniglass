@@ -86,8 +86,9 @@ import (
 //
 // A component's metric sample also records its series and value (addSeries),
 // so a rule is marked only when the value moved (#3358): series is each
-// series the write carries, forced the evaluation keys a landing marks whatever
-// the value (a property's sample, a series the batch carries at two values).
+// series the write carries, forced the lane:name input keys a landing marks
+// whatever the value (a property's sample, a series the batch carries at two
+// values).
 type calcMarks struct {
 	keys    map[string]map[string]bool // component id -> lane:name
 	systems map[string]map[string]bool // system id -> lane:name
@@ -167,8 +168,9 @@ func movedSQL(first int, days string) string {
 }
 
 // seriesArgs is movedSQL's series arguments for a write's marks: each series
-// it carries, and a row to force for each evaluation key a sample of marks whatever
-// its value (a property's, a series carried at two values, a system's own).
+// it carries, and a forced row for each input key a landing marks no matter its
+// value (a property's sample, a series the batch carries at two values, a
+// system's own).
 func (m *calcMarks) seriesArgs() []any {
 	var comps, lanes, keys, insts, srcs []string
 	var vals []float64

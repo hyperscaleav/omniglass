@@ -80,8 +80,8 @@ summary: "Component calc rules run on a durable `calc_pending` set marked in the
   and a rule marks the owners its bindings reach, not the owners a selector picks (ADR-3224). Until a
   placement leader assigns keys, one server holds every key and every statement is unchanged.
 - **Amended (#3359):** the summary and points 1 and 2 describe the first build. The tick now serves marks in
-  set-based batches, not one transaction per mark. A sample marks only when its value changed, not on every
-  sample. The landing takes no event rule rows, since it evaluates no event rule: it writes due marks and
+  set-based batches, not one transaction per mark. A metric sample marks only when its value changed, not on every
+  sample; a property sample marks every time. The landing takes no event rule rows, since it evaluates no event rule: it writes due marks and
   the holder's pipeline evaluates them on the tick (#3309), so the lock order in point 1 no longer starts with
   the event rule rows. System event rules run in the same tick (#3356). See
   [ADR-3359](/developer/architecture/decisions/adr-3359/).
