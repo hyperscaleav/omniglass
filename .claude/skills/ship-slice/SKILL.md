@@ -126,8 +126,9 @@ that commits the agents' own config. Then work through the list for what it cann
 10. **A story video, for every PR** (#3360). One short video, at most 90 seconds (`STORY_MAX_SECONDS`; docs walkthroughs keep 60), that tells a
    reviewer what the PR does: open where a person would start, do the thing, land on the result.
    It shows the console, the CLI, or both in one recording (a `cli` step types a command into a
-   terminal panel over the page and shows what it printed). It is recorded on your machine, never
-   in CI, and it plays at the top of the PR body.
+   terminal panel over the page and shows what it printed). It is recorded where the work was done
+   (your machine, or an agent's own run, #3369), never by a CI job of its own, and it plays at
+   the top of the PR body.
    - **Write it** as `web/e2e/stories/<id>.yaml` (gitignored; name it after the PR's topic). It is
      the walkthrough format (the header of `web/e2e/walkthroughlib.mjs`): `setup` for what the
      scene needs off camera, then steps of `goto`, `click`, `type`, `select`, `press`, `wait` and

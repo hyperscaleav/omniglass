@@ -335,7 +335,13 @@ jobs:
             read with git show): run /adversarial-review on them and fix what it finds, then the neighbor check, which lists every UI label,
             user-facing term, flag, route or identifier your changes added, renamed or removed
             and greps the whole docs tree for each old and new spelling, fixing every hit.
-            One self-review per round, then push. Before each commit, run that
+            One self-review per round, then push. If your fix changes what the PR's story
+            video shows, record it again after that push. Its script is on the PR's evidence
+            ref: git fetch origin refs/walkthroughs/pr-${{ env.NUMBER }}, then
+            git ls-tree --name-only FETCH_HEAD names its id and git show
+            FETCH_HEAD:<id>/story.yaml is the script; save it as web/e2e/stories/<id>.yaml,
+            update it if the story changed, run make story ID=<id>, read the stills, then
+            make story-publish PR=${{ env.NUMBER }} ID=<id>. Before each commit, run that
             point's tests (make test-short at least) and scripts/agent-sync.sh guard
             origin/main. make preflight runs what the PR's required checks run (make gen
             with a drift check, make test, the docs build, the migration check) and fails if
