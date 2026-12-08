@@ -2166,6 +2166,9 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 			r.ID, o.comp.ID, instance); err != nil {
 			return false, fmt.Errorf("storage: rule %s release streak on %s: %w", r.Name, o.comp.Name, err)
 		}
+		// The owner skip remembers the series settled at its last value: the
+		// release moved it, so that value lands to be evaluated again.
+		p.evalMoved(tx, evalMove{comps: []string{o.comp.ID}})
 		return true, nil
 	}
 	history, err := p.ruleHistory(ctx, tx, r, o, instance)

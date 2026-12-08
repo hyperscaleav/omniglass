@@ -305,3 +305,98 @@ func TestARetypedComponentIsEvaluatedOnItsLastValue(t *testing.T) {
 		t.Fatalf("%d alarms after the retype and a tick with no new sample, want the rule's one", n)
 	}
 }
+
+// readVia is the rig's read landed through ev, as the bench lands a batch.
+func (r *tableRig) readVia(t *testing.T, ev storage.Evaluator, rows map[string]float64, order ...string) {
+	t.Helper()
+	r.seq++
+	ts := r.base.Add(time.Duration(r.seq) * time.Minute)
+	w := storage.OutpostWriter(r.comp, "http")
+	w.Outpost = r.outpost
+	g := storage.IngestGroup{TaskID: r.task, Writer: w, TableRead: &storage.TableReadWrite{Instances: order}}
+	for _, in := range order {
+		g.Metrics = append(g.Metrics, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: r.comp, Key: "fan-speed",
+			Instance: in, Source: "http", Value: rows[in], TS: ts})
+	}
+	res, err := ev.Land(r.ctx, storage.IngestBatch{BatchID: fmt.Sprintf("table-%s-%d", ev.Name(), r.seq), Groups: []storage.IngestGroup{g}})
+	if err != nil || !res.Landed || len(res.Refused) != 0 {
+		t.Fatalf("land read %d: %+v %v", r.seq, res, err)
+	}
+	if _, err := ev.CalcTick(r.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A firing an instance's end lets go of outside an evaluation (the expiry
+// sweep, an operator's end, its endpoint deleted) is evaluated again when the
+// row comes back at the value it left at: the reference, which evaluates every
+// sample, fires on it, and so must the pipeline, though the value did not
+// change since the stored sample before the end.
+func TestAnEndedInstanceThatReturnsAtItsOldValueFiresAgain(t *testing.T) {
+	t.Parallel()
+	all := scope.Set{All: true}
+	ends := map[string]func(t *testing.T, r *tableRig){
+		"expired": func(t *testing.T, r *tableRig) {
+			if n := r.ends(t, time.Now().Add(8*24*time.Hour)); n.Released != 1 {
+				t.Fatalf("eight days on: want f2's rule released, got %+v", n)
+			}
+		},
+		"operator": func(t *testing.T, r *tableRig) {
+			if _, err := r.gw.EndInstance(r.ctx, "", "rack-t", "f2", nil, all, all); err != nil {
+				t.Fatalf("end f2: %v", err)
+			}
+		},
+		"endpoint deleted": func(t *testing.T, r *tableRig) {
+			if err := r.gw.DeleteEndpoint(r.ctx, "", "rack-t/http", all, all); err != nil {
+				t.Fatalf("delete the endpoint: %v", err)
+			}
+			name, node, c := "rack-table", "edge-t", "rack-t"
+			if _, err := r.gw.CreateEndpoint(r.ctx, "", storage.EndpointSpec{Driver: &name, Component: &c, Outpost: &node,
+				Inputs: map[string]string{"host": "10.0.0.1"}}, all); err != nil {
+				t.Fatalf("attach again: %v", err)
+			}
+			if err := r.conn.QueryRow(r.ctx, `select t.id from task t join endpoint e on e.id = t.endpoint_id
+				where e.component = $1::uuid and t.spec->>'function' = 'fans'`, r.comp).Scan(&r.task); err != nil {
+				t.Fatalf("the new endpoint's table task: %v", err)
+			}
+		},
+	}
+	for kind, end := range ends {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			active := map[string]bool{}
+			for _, name := range storage.EvaluatorNames() {
+				r := newTableRig(t)
+				r.hot(t)
+				// The rig's samples are dated before now: date the rule and its
+				// binding before them, so neither being newer marks the series.
+				for _, q := range []string{`update component_event_rule set updated_at = now() - interval '1 hour'`,
+					`update component_event_rule_binding set updated_at = now() - interval '1 hour'`} {
+					if _, err := r.conn.Exec(r.ctx, q); err != nil {
+						t.Fatal(err)
+					}
+				}
+				ev, err := r.gw.Evaluator(name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				// f2 is the table's one row, so no other row's streak marks the
+				// key on the component.
+				r.readVia(t, ev, map[string]float64{"f2": 1400}, "f2")
+				r.readVia(t, ev, nil)
+				if a := r.alarm(t, "f2"); !a.Active() {
+					t.Fatalf("%s: f2 at 1400 and missing: want its alarm open and held, got %+v", name, a)
+				}
+				end(t, r)
+				if a := r.alarm(t, "f2"); a.Active() {
+					t.Fatalf("%s: f2 %s: want its alarm cleared, got %+v", name, kind, a)
+				}
+				r.readVia(t, ev, map[string]float64{"f2": 1400}, "f2")
+				active[name] = r.alarm(t, "f2").Active()
+			}
+			if !active["per-mark-serial"] || !active["production"] {
+				t.Fatalf("f2 back at 1400 after it %s: alarm open per evaluator %v, want both", kind, active)
+			}
+		})
+	}
+}

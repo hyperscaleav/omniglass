@@ -352,8 +352,14 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 // no earlier stored sample, one whose earlier sample's value differs, one a
 // rule on it holds a streak on, and one a rule or binding was written after
 // its earlier sample landed (so no evaluation of it stood under the rules as
-// they are) is marked; the rest is unchanged, and evaluating it again would find
-// what the last evaluation did. A mark already there keeps its marked_at
+// they are) is marked. So is a series a firing may have been let go of outside
+// an evaluation since its earlier sample: its instance's row ended (the expiry
+// sweep, an operator's end, its table gone; the landing's table read reopens
+// the row only after its marks are written) or its observer's endpoint made
+// after that sample (the one before it deleted). The release ended the firing
+// and dropped the streak, so the same value must fire again, as the reference
+// evaluator, which evaluates every sample, fires on it. The rest is unchanged,
+// and evaluating it again would find what the last evaluation did. A mark already there keeps its marked_at
 // (dueMarkInsertSQL). It returns the marks it wrote.
 func dueMarkOnChangeSQL(days string) string {
 	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
@@ -370,7 +376,10 @@ func dueMarkOnChangeSQL(days string) string {
 					where st.component_id = k.c and r.enabled and r.sample_key = k.k)
 				or exists (select 1 from component_event_rule r where r.enabled and r.sample_key = k.k and r.updated_at >= p.ts)
 				or exists (select 1 from component_event_rule_binding b join component_event_rule r on r.id = b.rule_id
-					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts))
+					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts)
+				or (k.i <> '' and exists (select 1 from endpoint e join table_instance ti on ti.endpoint_id = e.id
+					where e.component = k.c and ti.instance = k.i and ti.ended_at is not null))
+				or exists (select 1 from endpoint e where e.component = k.c and e.name = k.s and e.created_at > p.ts))
 		on conflict (component_id, lane, key, instance, source) do update
 			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key
 		returning component_id, lane, key, instance, source`
