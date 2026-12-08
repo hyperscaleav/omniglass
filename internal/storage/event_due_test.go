@@ -199,3 +199,93 @@ func TestAReplicaThatLostTheKeySpendsNoMarks(t *testing.T) {
 		t.Fatalf("the replica holding the key left %d alarms and %d marks, want 1 and none", n, dueMarks(t, f))
 	}
 }
+
+// An evaluation spending a component's due marks on two lanes and a move
+// re-keying them take the marks in one order, so neither waits on the other in
+// a cycle: with a third transaction holding one mark, the spend and the re-key
+// queue behind it and both finish once it lets go, and the database counts no
+// deadlock (#3249).
+func TestSpendingDueMarksNeverDeadlocksAReKey(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	c, err := f.gw.GetComponent(ctx, "bar-1", f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The property mark is written first, so it is first on the heap too.
+	for _, m := range [][2]string{{"property", "aa"}, {"metric", "zz"}} {
+		if _, err := f.conn.Exec(ctx, `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
+			values ($1::uuid, $2, $3, '', '', now(), now(), 'stale')`, c.ID, m[0], m[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadlocks := func() int64 {
+		var n int64
+		if err := f.conn.QueryRow(ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := deadlocks()
+	open := func() *pgx.Conn {
+		conn, err := pgx.Connect(ctx, f.dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close(ctx) })
+		return conn
+	}
+	hold, err := open().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }()
+	if _, err := hold.Exec(ctx, `select 1 from component_event_due where component_id = $1::uuid and key = 'aa' for update`, c.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := lockWaiters(t, ctx, f.dsn)
+	run := func(conn *pgx.Conn, fn func(pgx.Tx) error) <-chan error {
+		out := make(chan error, 1)
+		go func() {
+			tx, err := conn.Begin(ctx)
+			if err != nil {
+				out <- err
+				return
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if err := fn(tx); err != nil {
+				out <- err
+				return
+			}
+			out <- tx.Commit(ctx)
+		}()
+		return out
+	}
+	far := time.Now().Add(time.Hour)
+	spent := run(open(), func(tx pgx.Tx) error {
+		return storage.ExportSpendDue(ctx, tx, []storage.ExportDueMark{
+			{Lane: "property", Component: c.ID, Key: "aa", TS: far},
+			{Lane: "metric", Component: c.ID, Key: "zz", TS: far},
+		})
+	})
+	waitFor(1, "the spend")
+	rekeyed := run(open(), func(tx pgx.Tx) error { return storage.ExportRekeyDueMarks(ctx, tx, []string{c.ID}) })
+	waitFor(2, "the re-key")
+	if err := hold.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for what, ch := range map[string]<-chan error{"the spend": spent, "the re-key": rekeyed} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Errorf("%s failed: %v", what, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s never finished", what)
+		}
+	}
+	if n := deadlocks() - before; n != 0 {
+		t.Fatalf("the database counted %d deadlocks", n)
+	}
+}
