@@ -58,7 +58,9 @@ type loop struct {
 	// the stream was cut short (Config.AbortLate).
 	ingestLate []time.Duration
 	aborted    string
-	res        *meter
+	// burstChanges are the samples that changed in the burst's second.
+	burstChanges int
+	res          *meter
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -194,6 +196,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 		sec int
 		now time.Time
 		b   []Sample
+		evs []storage.EventWrite
 	}
 	jobs := make([]chan job, n)
 	var ingestWG sync.WaitGroup
@@ -211,7 +214,13 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 				if ctx.Err() != nil {
 					continue
 				}
-				if err := l.landOne(ctx, r, conns[r][PhaseIngest], j.sec, j.now, j.b); err != nil {
+				var err error
+				if j.evs != nil {
+					err = l.landEvents(ctx, r, j.evs)
+				} else {
+					err = l.landOne(ctx, r, conns[r][PhaseIngest], j.sec, j.now, j.b)
+				}
+				if err != nil {
 					fail(err)
 				}
 			}
@@ -243,7 +252,11 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			}
 			now := time.Now().UTC()
 			for _, b := range batches(stream.Step(sec), l.cfg.BatchRows) {
-				jobs[next%n] <- job{sec, now, b}
+				jobs[next%n] <- job{sec, now, b, nil}
+				next++
+			}
+			for _, evs := range l.eventBatches(sec, now) {
+				jobs[next%n] <- job{sec, now, nil, evs}
 				next++
 			}
 		}
@@ -283,6 +296,11 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 		if samples != nil {
 			if err := l.land(ctx, l.obs, sec, now, samples()); err != nil {
 				return err
+			}
+			for _, evs := range l.eventBatches(sec, now) {
+				if err := l.landEvents(ctx, 0, evs); err != nil {
+					return err
+				}
 			}
 		}
 		if sec%l.cfg.CalcEvery == 0 {
@@ -415,12 +433,72 @@ func (l *loop) landOne(ctx context.Context, r int, obs *pgx.Conn, sec int, now t
 			changed[s.Unit] = s.Level
 		}
 	}
+	burst := l.cfg.Stream.Burst > 0 && sec == l.cfg.Stream.BurstAt
+	l.mu.Lock()
+	for _, s := range b {
+		if s.Changed {
+			l.c.Changes++
+			if burst {
+				l.burstChanges++
+			}
+		}
+	}
+	l.mu.Unlock()
 	for u, lvl := range changed {
 		for _, e := range expectationsOf(l.fleet, l.fleet.Units[u], lvl, end) {
+			e.burst = burst
 			l.out.expect(e)
 		}
 	}
 	return l.out.observe(ctx, obs, end)
+}
+
+// eventKey is the event type the bench's event lines land under (#3391),
+// seeded with a profile that lands any (seedEventType): no rule reads it, so a
+// line costs its landing alone.
+const eventKey = "evalbench-event-line"
+
+// eventBatches are the event lines the fleet's devices land at second sec
+// (EventLines), in batches of BatchRows; none on a profile without lines.
+func (l *loop) eventBatches(sec int, now time.Time) [][]storage.EventWrite {
+	per := l.cfg.Load.EventsPerMinute
+	if per <= 0 {
+		return nil
+	}
+	var all []storage.EventWrite
+	for d, owner := range l.fleet.Devices {
+		for range EventLines(d, sec, per) {
+			all = append(all, storage.EventWrite{OwnerKind: "component", OwnerID: owner, Key: eventKey,
+				Message: "eval bench event line", Source: evalbenchSource, TS: now})
+		}
+	}
+	var out [][]storage.EventWrite
+	for len(all) > 0 {
+		n := min(len(all), l.cfg.BatchRows)
+		out, all = append(out, all[:n]), all[n:]
+	}
+	return out
+}
+
+// landEvents lands one batch of event lines on replica r, timed as ingest.
+func (l *loop) landEvents(ctx context.Context, r int, evs []storage.EventWrite) error {
+	l.mu.Lock()
+	l.batch++
+	id := fmt.Sprintf("evalbench:%s:events:%d", l.name, l.batch)
+	l.mu.Unlock()
+	start, end, err := l.phaseOn(ctx, r, PhaseIngest, func(ctx context.Context) error {
+		_, err := l.reps[r].ev.Land(ctx, storage.IngestBatch{BatchID: id, Writer: storage.PushWriter(), Events: evs})
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("land event lines: %w", err)
+	}
+	l.mu.Lock()
+	l.ingest = append(l.ingest, end.Sub(start))
+	l.c.Batches++
+	l.c.EventLines += int64(len(evs))
+	l.mu.Unlock()
+	return nil
 }
 
 // calcPass is one calc tick, timed against its cadence.
@@ -505,6 +583,11 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	c.Ingest, c.CalcTickLag, c.SweepLag = Summarize(l.ingest), Summarize(l.calcLag), Summarize(l.sweepLag)
 	c.OverBudget, c.SweepOverBudget, c.CalcDepthMax = l.calcOver, l.sweepOver, l.calcDepthMax
 	c.SamplesPerS = rate(c.Samples, wall)
+	c.ChangesPerS, c.EventLinesPerS = rate(c.Changes, wall), rate(c.EventLines, wall)
+	if l.cfg.Stream.Burst > 0 {
+		c.Burst = &BurstFigures{AtS: l.cfg.Stream.BurstAt, Changes: l.burstChanges, Outcomes: l.out.burstN,
+			DrainMs: round2(float64(l.out.burstDrain) / float64(time.Millisecond)), Unresolved: l.out.burstUnresolved()}
+	}
 	for p := range nPhases {
 		if b := l.behind[p]; round2(b.Seconds()) > 0 {
 			if c.BehindPhases == nil {
@@ -543,6 +626,13 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		rp.led.addClassTotals(&classes)
 	}
 	c.WindowCosts = windowCosts(c.Costs, classes)
+	var windowed int64
+	for _, w := range c.WindowCosts {
+		if w.WindowClass != WindowNone {
+			windowed += w.Evaluations
+		}
+	}
+	c.WindowEvalsPerS = rate(windowed, wall)
 	if len(l.reps) > 1 {
 		for i, rp := range l.reps {
 			// A replica's share of the run's WAL, CPU and I/O is its share of

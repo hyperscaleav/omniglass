@@ -212,6 +212,12 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 			return Report{}, err
 		}
 	}
+	if fleetDB, err = withProfile(ctx, cfg, admin, db, fleetDB); err != nil {
+		return Report{}, err
+	}
+	if fleetDSN, err = withDatabase(db.dsn, fleetDB); err != nil {
+		return Report{}, err
+	}
 	fleet, err := discoverAt(ctx, fleetDSN)
 	if err != nil {
 		return Report{}, err
@@ -224,7 +230,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if !rep.Measurement {
 		rep.NotMeasured = append([]Omission{{"Anything, on this report", "it ran on the simulated clock (-clock sim), which shadows the database's time functions and so changes what it measures; only a wall-clock report is a measurement, and the docs refuse to render this one"}}, rep.NotMeasured...)
 	}
-	rep.Fleet.Units, rep.Fleet.Series = len(fleet.Units), len(fleet.Series)
+	rep.Fleet.Units, rep.Fleet.Series, rep.Fleet.Devices = len(fleet.Units), len(fleet.Series), len(fleet.Devices)
 	rep.Fleet.BoundOwners, rep.Fleet.Driven, rep.Fleet.Undriven = fleet.BoundOwners, fleet.Driven, fleet.Undriven
 	rep.EntityRAM = storage.MeasureEntityRAM(entityCount(fleet))
 	cfg.logf("fleet: %d units, %d series; bound owners %v; fault hold %d s (longest sustain %.0f s)",
@@ -341,6 +347,29 @@ func notMeasured() []Omission {
 		{"Entity RAM", "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},
 	}
+}
+
+// withProfile is the database holding the fleet in fleetDB with cfg.Load's
+// rows seeded (seedProfile): fleetDB itself for a profile that seeds none,
+// else a copy of it made afresh, so the fleet's own database never holds a
+// profile's rules.
+func withProfile(ctx context.Context, cfg Config, admin *pgx.Conn, db *database, fleetDB string) (string, error) {
+	if !cfg.Load.seeds() {
+		return fleetDB, nil
+	}
+	name := fleetDB + "_" + cfg.Load.seedTag()
+	if err := ensureDatabase(ctx, admin, name, fleetDB); err != nil {
+		return "", err
+	}
+	dsn, err := withDatabase(db.dsn, name)
+	if err != nil {
+		return "", err
+	}
+	cfg.logf("fleet: seeding the load profile %+v in %s", cfg.Load, name)
+	if err := seedProfile(ctx, dsn, cfg.Load); err != nil {
+		return "", fmt.Errorf("evalbench: seed the load profile: %w", err)
+	}
+	return name, nil
 }
 
 // discoverAt discovers the fleet in the database at dsn.

@@ -51,6 +51,9 @@ type Fleet struct {
 	// RuleClasses is each rule's window class by rule id (ClassifyWindow), for
 	// the cost of an evaluation by class.
 	RuleClasses map[string]string
+	// Devices are the components a component key unit lands for, each once,
+	// in unit order: the devices a profile's event lines land on (#3391).
+	Devices []string
 }
 
 // Unit is one thing the script moves. Levels is how many values its series
@@ -139,6 +142,13 @@ func discover(ctx context.Context, conn *pgx.Conn) (*Fleet, error) {
 	}
 	if err := discoverSystemCalc(ctx, conn, f); err != nil {
 		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, u := range f.Units {
+		if u.Kind == unitComponentKey && !seen[u.Owner] {
+			seen[u.Owner] = true
+			f.Devices = append(f.Devices, u.Owner)
+		}
 	}
 	for k, v := range f.Driven {
 		slices.Sort(v)

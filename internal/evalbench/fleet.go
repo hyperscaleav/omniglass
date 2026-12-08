@@ -246,9 +246,33 @@ const benchCalcPrefix = "evalbench-"
 // its rules, to every product the event rule is bound to. A rule reading a
 // series window or a variable is left out, as the stream does not drive it.
 func seedBenchCalcRules(ctx context.Context, gw *storage.PG, dsn string) error {
-	conn, err := pgx.Connect(ctx, dsn)
+	keys, err := metricRuleKeys(ctx, dsn)
 	if err != nil {
 		return err
+	}
+	for _, k := range keys {
+		name := benchCalcPrefix + k.key + "-peak"
+		if err := seedComponentCalc(ctx, gw, k, name, "Peak "+k.key+" (eval bench)",
+			"The eval bench's component calc rule: the peak of "+k.key+" on the component.", "max(x)", 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keyProducts is a metric key an enabled component event rule reads on the
+// collected lane, and the products the rule is bound to.
+type keyProducts struct {
+	key      string
+	products []string
+}
+
+// metricRuleKeys are the collected metric keys the component event rules
+// read, each with the products the rules are bound to, by key.
+func metricRuleKeys(ctx context.Context, dsn string) ([]keyProducts, error) {
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = conn.Close(ctx) }()
 	rows, err := conn.Query(ctx, `select r.sample_key, array_agg(distinct b.product_id::text order by b.product_id::text)
@@ -256,47 +280,41 @@ func seedBenchCalcRules(ctx context.Context, gw *storage.PG, dsn string) error {
 		where r.enabled and r.sample_lane = 'metric' and b.product_id is not null
 		group by r.sample_key order by r.sample_key`)
 	if err != nil {
-		return fmt.Errorf("evalbench: read the metric event rules: %w", err)
+		return nil, fmt.Errorf("evalbench: read the metric event rules: %w", err)
 	}
-	type keyProducts struct {
-		key      string
-		products []string
-	}
+	defer rows.Close()
 	var keys []keyProducts
 	for rows.Next() {
 		var k keyProducts
 		if err := rows.Scan(&k.key, &k.products); err != nil {
-			rows.Close()
-			return err
+			return nil, err
 		}
-		if !collected(k.key) {
-			continue
+		if collected(k.key) {
+			keys = append(keys, k)
 		}
-		keys = append(keys, k)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
+	return keys, rows.Err()
+}
+
+// seedComponentCalc adds, once, a component calc rule named name reducing
+// k's key by reduce (over window seconds when set) into a metric type of the
+// same name, bound to each of k's products.
+func seedComponentCalc(ctx context.Context, gw *storage.PG, k keyProducts, name, label, description, reduce string, window int) error {
 	all := scope.Set{All: true}
-	for _, k := range keys {
-		name := benchCalcPrefix + k.key + "-peak"
-		if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: name, Label: "Peak " + k.key + " (eval bench)", DataType: "float"}); err != nil &&
-			!errors.Is(err, storage.ErrMetricTypeExists) {
-			return fmt.Errorf("evalbench: metric type %s: %w", name, err)
-		}
-		if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: name, Label: "Peak " + k.key + " (eval bench)",
-			Description: "The eval bench's component calc rule: the peak of " + k.key + " on the component.",
-			OwnerKind:   rules.OwnerComponent, Inputs: []rules.CalcInput{{Alias: "x", Key: k.key}}, Reduce: rules.CalcReduce{Expr: "max(x)"},
-			OutputKey: name, ComponentRead: all}, all); err != nil && !errors.Is(err, storage.ErrCalcRuleExists) {
-			return fmt.Errorf("evalbench: calc rule %s: %w", name, err)
-		}
-		for _, p := range k.products {
-			_, err := gw.CreateCalcRuleBinding(ctx, "", rules.OwnerComponent, name,
-				storage.CalcRuleBindingSpec{CalcRulePoint: storage.CalcRulePoint{Product: p}, VariableRead: all}, all, all, all)
-			if err != nil && !errors.Is(err, storage.ErrCalcRuleBindingExists) && !errors.Is(err, storage.ErrCalcRuleBindingUnfit) {
-				return fmt.Errorf("evalbench: bind %s to product %s: %w", name, p, err)
-			}
+	if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: name, Label: label, DataType: "float"}); err != nil &&
+		!errors.Is(err, storage.ErrMetricTypeExists) {
+		return fmt.Errorf("evalbench: metric type %s: %w", name, err)
+	}
+	if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: name, Label: label, Description: description,
+		OwnerKind: rules.OwnerComponent, Inputs: []rules.CalcInput{{Alias: "x", Key: k.key, Window: window}}, Reduce: rules.CalcReduce{Expr: reduce},
+		OutputKey: name, ComponentRead: all}, all); err != nil && !errors.Is(err, storage.ErrCalcRuleExists) {
+		return fmt.Errorf("evalbench: calc rule %s: %w", name, err)
+	}
+	for _, p := range k.products {
+		_, err := gw.CreateCalcRuleBinding(ctx, "", rules.OwnerComponent, name,
+			storage.CalcRuleBindingSpec{CalcRulePoint: storage.CalcRulePoint{Product: p}, VariableRead: all}, all, all, all)
+		if err != nil && !errors.Is(err, storage.ErrCalcRuleBindingExists) && !errors.Is(err, storage.ErrCalcRuleBindingUnfit) {
+			return fmt.Errorf("evalbench: bind %s to product %s: %w", name, p, err)
 		}
 	}
 	return nil
@@ -323,57 +341,16 @@ var windowCalcSpans = []struct {
 // bench's calc rules read, a rule averaging the key over each of the windows
 // of windowCalcSpans, bound to the same products. Idempotent.
 func seedWindowCalcRules(ctx context.Context, gw *storage.PG, dsn string) error {
-	conn, err := pgx.Connect(ctx, dsn)
+	keys, err := metricRuleKeys(ctx, dsn)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = conn.Close(ctx) }()
-	rows, err := conn.Query(ctx, `select r.sample_key, array_agg(distinct b.product_id::text order by b.product_id::text)
-		from component_event_rule r join component_event_rule_binding b on b.rule_id = r.id and coalesce(b.enabled, true)
-		where r.enabled and r.sample_lane = 'metric' and b.product_id is not null
-		group by r.sample_key order by r.sample_key`)
-	if err != nil {
-		return fmt.Errorf("evalbench: read the metric event rules: %w", err)
-	}
-	type keyProducts struct {
-		key      string
-		products []string
-	}
-	var keys []keyProducts
-	for rows.Next() {
-		var k keyProducts
-		if err := rows.Scan(&k.key, &k.products); err != nil {
-			rows.Close()
-			return err
-		}
-		if collected(k.key) && len(keys) < windowCalcKeys {
-			keys = append(keys, k)
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	all := scope.Set{All: true}
-	for _, k := range keys {
+	for _, k := range keys[:min(len(keys), windowCalcKeys)] {
 		for _, sp := range windowCalcSpans {
 			name := windowCalcPrefix + k.key + "-avg-" + sp.suffix
-			if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: name, Label: "Average " + k.key + " over " + sp.suffix + " (eval bench)", DataType: "float"}); err != nil &&
-				!errors.Is(err, storage.ErrMetricTypeExists) {
-				return fmt.Errorf("evalbench: metric type %s: %w", name, err)
-			}
-			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: name, Label: "Average " + k.key + " over " + sp.suffix + " (eval bench)",
-				Description: "The eval bench's windowed component calc rule: the average of " + k.key + " over " + sp.suffix + ".",
-				OwnerKind:   rules.OwnerComponent, Inputs: []rules.CalcInput{{Alias: "x", Key: k.key, Window: int(sp.window / time.Second)}},
-				Reduce: rules.CalcReduce{Expr: "avg(x)"}, OutputKey: name, ComponentRead: all}, all); err != nil && !errors.Is(err, storage.ErrCalcRuleExists) {
-				return fmt.Errorf("evalbench: calc rule %s: %w", name, err)
-			}
-			for _, p := range k.products {
-				_, err := gw.CreateCalcRuleBinding(ctx, "", rules.OwnerComponent, name,
-					storage.CalcRuleBindingSpec{CalcRulePoint: storage.CalcRulePoint{Product: p}, VariableRead: all}, all, all, all)
-				if err != nil && !errors.Is(err, storage.ErrCalcRuleBindingExists) && !errors.Is(err, storage.ErrCalcRuleBindingUnfit) {
-					return fmt.Errorf("evalbench: bind %s to product %s: %w", name, p, err)
-				}
+			if err := seedComponentCalc(ctx, gw, k, name, "Average "+k.key+" over "+sp.suffix+" (eval bench)",
+				"The eval bench's windowed component calc rule: the average of "+k.key+" over "+sp.suffix+".", "avg(x)", int(sp.window/time.Second)); err != nil {
+				return err
 			}
 		}
 	}

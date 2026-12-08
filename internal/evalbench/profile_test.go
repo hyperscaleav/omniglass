@@ -109,3 +109,83 @@ func TestParseDialSteps(t *testing.T) {
 		}
 	}
 }
+
+// A burst moves its share of the units in its one second, off their phases,
+// each sampled in that second; the second before and after move only what
+// their phases would.
+func TestBurstMovesItsShareInOneSecond(t *testing.T) {
+	t.Parallel()
+	units := make([]Unit, 40)
+	for i := range units {
+		units[i] = Unit{Kind: unitComponentKey, Levels: 2, Series: []int{i}}
+	}
+	// No scripted change but the burst: a change every 10^6 s.
+	cfg := StreamConfig{Seed: 5, Cadence: 30, ChangeEvery: 1_000_000, FaultHold: 60, Burst: 0.25, BurstAt: 100}
+	s := NewStream(cfg, units, len(units))
+	s.Prime()
+	for sec := range 100 {
+		for _, x := range s.Step(sec) {
+			if x.Changed {
+				t.Fatalf("second %d: unit %d changed before the burst", sec, x.Unit)
+			}
+		}
+	}
+	changed := 0
+	for _, x := range s.Step(100) {
+		if x.Changed {
+			changed++
+			if s.Level(x.Unit) != 1 {
+				t.Errorf("burst unit %d at level %d, want faulted", x.Unit, s.Level(x.Unit))
+			}
+		}
+	}
+	if changed != 10 {
+		t.Fatalf("the burst changed %d of 40 units, want a quarter, 10", changed)
+	}
+	for _, x := range s.Step(101) {
+		if x.Changed {
+			t.Errorf("second 101: unit %d changed after the burst", x.Unit)
+		}
+	}
+	// With no burst the same stream moves nothing at second 100.
+	cfg.Burst = 0
+	q := NewStream(cfg, units, len(units))
+	q.Prime()
+	for sec := range 101 {
+		for _, x := range q.Step(sec) {
+			if x.Changed {
+				t.Fatalf("no burst, yet unit %d changed at %d", x.Unit, sec)
+			}
+		}
+	}
+	n := 0
+	for ui := range 1000 {
+		if inBurst(ui, 0.1) {
+			n++
+		}
+	}
+	if n != 100 {
+		t.Errorf("a tenth of 1000 units is %d in the burst", n)
+	}
+}
+
+// Each device lands exactly its lines a minute, spread over the minute.
+func TestEventLinesLandTheirRate(t *testing.T) {
+	t.Parallel()
+	for _, per := range []int{0, 1, 7, 60, 150} {
+		for d := range 5 {
+			total, most := 0, 0
+			for sec := range 600 {
+				n := EventLines(d, sec, per)
+				total += n
+				most = max(most, n)
+			}
+			if total != per*10 {
+				t.Errorf("device %d at %d a minute landed %d lines in 10 minutes, want %d", d, per, total, per*10)
+			}
+			if want := (per + 59) / 60; most > want {
+				t.Errorf("device %d at %d a minute landed %d in one second, want at most %d", d, per, most, want)
+			}
+		}
+	}
+}

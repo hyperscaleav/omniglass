@@ -30,6 +30,9 @@ type expectation struct {
 	wantFiring bool
 	wantValue  float64
 	committed  time.Time
+	// burst marks an outcome a burst's second set (#3391), whose latest
+	// arrival is the time the burst took to drain.
+	burst bool
 }
 
 type outcomeKey struct {
@@ -44,6 +47,10 @@ type outcomes struct {
 	pending    map[outcomeKey]expectation
 	latency    map[storage.EvalKind][]time.Duration
 	superseded map[storage.EvalKind]int
+	// burstN and burstDrain are the burst's outcomes reached and the
+	// longest of their latencies.
+	burstN     int
+	burstDrain time.Duration
 }
 
 func newOutcomes() *outcomes {
@@ -68,6 +75,19 @@ func (o *outcomes) len() int {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return len(o.pending)
+}
+
+// burstUnresolved counts the burst's outcomes still awaited.
+func (o *outcomes) burstUnresolved() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n := 0
+	for _, e := range o.pending {
+		if e.burst {
+			n++
+		}
+	}
+	return n
 }
 
 // unresolved counts the awaited outcomes by kind.
@@ -105,7 +125,12 @@ func (o *outcomes) reachedOf(snap map[outcomeKey]expectation, firing map[outcome
 			ok = have && math.Abs(v-e.wantValue) < 1e-9
 		}
 		if ok {
-			o.latency[k.kind] = append(o.latency[k.kind], max(0, phaseEnd.Sub(e.committed)))
+			d := max(0, phaseEnd.Sub(e.committed))
+			o.latency[k.kind] = append(o.latency[k.kind], d)
+			if e.burst {
+				o.burstN++
+				o.burstDrain = max(o.burstDrain, d)
+			}
 			delete(o.pending, k)
 		}
 	}

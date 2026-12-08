@@ -70,22 +70,24 @@ type Settings struct {
 	SweepEvery      int          `json:"sweep_every_s"`
 	Stream          StreamConfig `json:"stream"`
 	// Load is the run's load profile (#3391), every dial, on every run.
-	Load LoadProfile `json:"load_profile"`
-	Replicas        int          `json:"replicas"`
-	EvalBatch       int          `json:"eval_batch"`
-	DropWakes       float64      `json:"drop_wakes_percent"`
-	Connection      string       `json:"connection"`
-	Candidates      []string     `json:"candidates"`
-	DrainLimitS     int          `json:"drain_limit_s"`
+	Load        LoadProfile `json:"load_profile"`
+	Replicas    int         `json:"replicas"`
+	EvalBatch   int         `json:"eval_batch"`
+	DropWakes   float64     `json:"drop_wakes_percent"`
+	Connection  string      `json:"connection"`
+	Candidates  []string    `json:"candidates"`
+	DrainLimitS int         `json:"drain_limit_s"`
 	// CapacitySteps are the fleet sizes a capacity run stepped through.
 	CapacitySteps []int `json:"capacity_steps,omitempty"`
 }
 
 // FleetReport is the fleet the run seeded and what it drives.
 type FleetReport struct {
-	Seed        FleetSeed                     `json:"seed"`
-	Units       int                           `json:"units"`
-	Series      int                           `json:"series"`
+	Seed   FleetSeed `json:"seed"`
+	Units  int       `json:"units"`
+	Series int       `json:"series"`
+	// Devices are the components the fleet's event lines land on (#3391).
+	Devices     int                           `json:"devices"`
 	BoundOwners map[storage.EvalKind]int      `json:"bound_owners"`
 	Driven      map[storage.EvalKind][]string `json:"driven_rules"`
 	Undriven    []Omission                    `json:"undriven_rules"`
@@ -112,10 +114,19 @@ type Candidate struct {
 	Batches      int                `json:"batches"`
 	Refused      int                `json:"refused_groups"`
 	SamplesPerS  float64            `json:"samples_per_s"`
-	EvalsPerS    float64            `json:"evaluations_per_s"`
-	Ingest       Latency            `json:"ingest_latency"`
-	CalcTickLag  Latency            `json:"calc_tick_lag"`
-	SweepLag     Latency            `json:"sweep_lag"`
+	// Changes are the samples that carried a new value; EventLines the event
+	// lines landed on the events lane (#3391). Each per second of the stream.
+	Changes         int64   `json:"changes"`
+	ChangesPerS     float64 `json:"changes_per_s"`
+	EventLines      int64   `json:"event_lines,omitempty"`
+	EventLinesPerS  float64 `json:"event_lines_per_s,omitempty"`
+	WindowEvalsPerS float64 `json:"window_evaluations_per_s"`
+	// Burst is the burst's figures, on a run with one.
+	Burst       *BurstFigures `json:"burst,omitempty"`
+	EvalsPerS   float64       `json:"evaluations_per_s"`
+	Ingest      Latency       `json:"ingest_latency"`
+	CalcTickLag Latency       `json:"calc_tick_lag"`
+	SweepLag    Latency       `json:"sweep_lag"`
 	// OverBudget and SweepOverBudget are the calc and sweep passes that took
 	// longer than their cadence.
 	OverBudget      int `json:"ticks_over_budget"`
@@ -155,6 +166,17 @@ type Candidate struct {
 	DigestCheck DigestCheck      `json:"digest_check"`
 	Replication []map[string]any `json:"replication,omitempty"`
 	StatStmts   *StatStatements  `json:"pg_stat_statements,omitempty"`
+}
+
+// BurstFigures are a burst's second (#3391): the samples that changed in it,
+// the outcomes those changes set that came, the longest they took (the time
+// the burst took to drain) and those that never came.
+type BurstFigures struct {
+	AtS        int     `json:"at_s"`
+	Changes    int     `json:"changes"`
+	Outcomes   int     `json:"outcomes"`
+	DrainMs    float64 `json:"drain_ms"`
+	Unresolved int     `json:"unresolved"`
 }
 
 // KindOutcome is one kind's commit-to-outcome latency and the outcomes
