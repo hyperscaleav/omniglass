@@ -61,6 +61,26 @@ func (p *PG) ExportEvaluateSystemRules(ctx context.Context, systemID string, now
 	return p.evaluateSystemRules(ctx, systemID, now)
 }
 
+// ExportEvaluateSystemBatch evaluates systems' rules now as one set-based
+// batch (evaluateSystemRulesBatchIn), as the batch evaluator does, returning
+// its error.
+func (p *PG) ExportEvaluateSystemBatch(ctx context.Context, systemIDs []string, now time.Time) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	writes := &streakWrites{}
+	ctx = context.WithValue(ctx, streakWritesKey{}, writes)
+	if err := p.evaluateSystemRulesBatchIn(ctx, tx, systemIDs, now); err != nil {
+		return err
+	}
+	if err := writes.flushStreaks(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // ExportSetRuleLockRoundHook runs h between the rounds in which an evaluation
 // takes its rules' locks.
 func (p *PG) ExportSetRuleLockRoundHook(h func(systemID string, round int)) { p.ruleLockRoundHook = h }
