@@ -346,9 +346,12 @@ GO_TEST_PART ?= 1
 
 # $(call go_pkgs_part,<packages>): this part's share of whole packages, for a
 # shard that is many packages rather than one slow one (test-go-rest, the
-# NET_ADMIN tier): sorted and dealt out in turn, so a new package joins a part
-# on its own. With one part, every package.
-go_pkgs_part = $(if $(filter 1,$(GO_TEST_PARTS)),$(1),$(shell printf '%s\n' $(1) | sort | awk -v n=$(GO_TEST_PARTS) -v k=$(GO_TEST_PART) '(NR-1)%n==k-1'))
+# NET_ADMIN tier): dealt out in turn in the order given (go list's sorted order
+# for the rest shard), so a new package joins a part on its own. The order is
+# kept, not re-sorted: the NET_ADMIN packages run one after another in one
+# network namespace, and sim/impair must still run before internal/e2e (#3381).
+# With one part, every package.
+go_pkgs_part = $(if $(filter 1,$(GO_TEST_PARTS)),$(1),$(shell printf '%s\n' $(1) | awk -v n=$(GO_TEST_PARTS) -v k=$(GO_TEST_PART) '(NR-1)%n==k-1'))
 
 # $(call go_test_parts,<env>,<split package>,<every package of the shard>)
 define go_test_parts
