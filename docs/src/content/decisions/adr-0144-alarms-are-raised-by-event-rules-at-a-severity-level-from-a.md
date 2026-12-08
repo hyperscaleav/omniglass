@@ -72,7 +72,8 @@ summary: "Alarms are raised by event rules (one table per rule kind, `rule:*` au
   reads it, on the pipeline of the server that holds the rule's partition, not the server's receipt time. The
   last-evaluated stamp (point 7) is written by the pass that evaluates the rule, as one coalesced write at the
   end of its batch, not by an ingest batch ([ADR-3359](/developer/architecture/decisions/adr-3359/)). The stamp
-  still lives in `component_event_rule_live`.
+  still lives in `component_event_rule_live`. The production landing takes no event rule rows and evaluates no rule; only the
+  bench's per-mark-serial reference does.
 - **Amended 2026-12-06 (#3224):** `event_rule` is now `component_event_rule`, and its selector is
   retired: a rule applies where a binding reaches it, a product, a component or a transport
   ([ADR-3224](/developer/architecture/decisions/adr-3224/)). Writing a rule still takes `rule:*` on an

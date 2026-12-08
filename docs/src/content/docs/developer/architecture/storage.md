@@ -288,9 +288,11 @@ component its complete table reads land on (an advisory lock keyed on the compon
 one statement), because the [instance cap](/concepts/telemetry/properties/) counts what a component holds
 and admits new rows in one compare-then-act; two outposts landing on one component at once would
 otherwise each see room. Only a landing takes it, and before any other, so its holder never waits on
-a lock whose holder waits on it. Then come the event rule rows reading its keys (`FOR SHARE`), the
-calc marks, the property series' transition locks, and the series and health locks its judging
-takes. A deadlock abort still retries the whole batch.
+a lock whose holder waits on it. Then come the calc marks and due marks, then the property series'
+transition locks. The landing takes no event rule rows and evaluates no rule: the holder's pipeline
+evaluates them on its tick ([ADR-3359](/developer/architecture/decisions/adr-3359/), and the #3359
+amendment to [ADR-0148](/developer/architecture/decisions/adr-0148/)). Only the bench's per-mark-serial
+reference landing takes the rule rows. A deadlock abort still retries the whole batch.
 
 The server's landing pool confines and persists inline, and answers the outpost only after the commit
 ([messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request)).
