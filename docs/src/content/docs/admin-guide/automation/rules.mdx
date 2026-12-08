@@ -398,7 +398,8 @@ still turns it off everywhere. A component bound through its product and directl
 evaluation and raises one alarm. Criteria that read a variable, the rule's or an override's, take
 `variable:read` over the component a binding reaches (all-scope for a product or transport binding). A binding made, changed or removed evaluates the components it reaches
 at once: a condition that already holds opens without waiting for a reading, and one the rule no
-longer evaluates ends there, its alarm cleared.
+longer evaluates ends there, its alarm cleared. An endpoint added to a component does the same for
+the rules bound to its transport.
 
 The shipped rules come bound: each to the shipped products that report its key, the platform's rules
 to the server and outpost products, and `reachability-lost` to every transport whose probe reports

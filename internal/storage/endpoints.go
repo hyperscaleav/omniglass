@@ -639,6 +639,21 @@ func (p *PG) createEndpointTx(ctx context.Context, tx pgx.Tx, actorID string, sp
 	if err := writeAuditRes(ctx, tx, actorID, "create", "endpoint", it.ID, nil, it); err != nil {
 		return nil, err
 	}
+	// The endpoint brings in the event rules bound to its transport (#3249):
+	// each evaluates the component's newest sample on the instance the endpoint
+	// names now, as a product swap's rebind does, since a value that already
+	// stands there and never changes again would mark nothing on landing
+	// (dueMarkOnChangeSQL). The rule rows, then the series and health locks
+	// the evaluation takes, the order a sample's evaluation takes them in.
+	if componentID != nil {
+		rs, err := lockEndpointReselect(ctx, tx, *componentID, it.Transport)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.applyReselect(ctx, tx, actorID, rs, *componentID); err != nil {
+			return nil, err
+		}
+	}
 	if err := notifyWorklistChanged(ctx, tx, it.ID); err != nil {
 		return nil, err
 	}
