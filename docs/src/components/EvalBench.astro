@@ -100,9 +100,10 @@ const p50p99 = (o?: Cand['outcome_latency'][number]) =>
   !o || !o.latency.n ? '' : inLanding(o) ? 'in the landing' : `${ms(o.latency.p50_ms)} / ${ms(o.latency.p99_ms)}`;
 const p50 = (o?: Cand['outcome_latency'][number]) =>
   !o || !o.latency.n ? '' : inLanding(o) ? 'in the landing' : ms(o.latency.p50_ms);
-// The candidates ADR-3359 kept; a run holding any other is the earlier
-// comparison, rendered as measured until the next bench run replaces it.
-const kept = ['per-mark-serial', 'production'];
+// The candidates the code holds (storage.EvaluatorNames, written by the
+// merge); a run holding any other is the earlier comparison, rendered as
+// measured until the next bench run replaces it.
+const kept = facts.candidates_in_code;
 const removed = [
   ...new Set(facts.sections.flatMap((s) => s.runs.flatMap((r) => r.candidates.map((c) => c.name)))),
 ].filter((n) => !kept.includes(n));

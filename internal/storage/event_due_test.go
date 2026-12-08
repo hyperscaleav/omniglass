@@ -366,3 +366,86 @@ func TestFailingDueMarksDoNotStarveAHealthyOne(t *testing.T) {
 		t.Fatalf("two backstop passes left %d alarms on the healthy series, want 1", n)
 	}
 }
+
+// A move locks a component's due marks and then its health; the pipeline's
+// batch takes them in the same order, locking the marks it spends before any
+// transition reaches the component's health. So a batch raising an alarm on
+// a component and a slot assign moving it never wait on each other in a
+// cycle: with a third transaction holding the component's health lock, the
+// batch queues on it first and the move second, and once it lets go both
+// finish and the database counts no deadlock (#3375 review, catalog-1).
+func TestAMoveAndABatchTakeTheMarksBeforeTheHealthLock(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	hotRule(t, f, "bar-1")
+	std, room := "health-huddle", "hq-r1"
+	if _, err := f.gw.CreateSystem(ctx, "", storage.SystemSpec{Name: "hq-huddle-2", StandardID: &std, LocationName: &room}, f.all, f.all, f.all); err != nil {
+		t.Fatal(err)
+	}
+	c, err := f.gw.GetComponent(ctx, "bar-1", f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw, err := storage.NewPG(ctx, f.dsn, storage.WithWaker(&dropWaker{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	if err := insertMetrics(ctx, gw, hot("bar-1")); err != nil {
+		t.Fatal(err)
+	}
+	if n := dueMarks(t, f); n != 1 {
+		t.Fatalf("%d due marks after the landing, want 1", n)
+	}
+	time.Sleep(1100 * time.Millisecond) // the backstop reads marks older than a tick
+	deadlocks := func() int64 {
+		var n int64
+		if err := f.conn.QueryRow(ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := deadlocks()
+	holdConn, err := pgx.Connect(ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = holdConn.Close(ctx) })
+	hold, err := holdConn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(ctx) }()
+	if _, err := hold.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportHealthLockKey("component", c.ID)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor := lockWaiters(t, ctx, f.dsn)
+	ticked := make(chan error, 1)
+	go func() { ticked <- gw.EventTick(ctx) }()
+	waitFor(1, "the batch")
+	moved := make(chan error, 1)
+	go func() {
+		moved <- f.gw.AssignSlot(ctx, "", "hq-huddle-2", "table-mic", "bar-1", f.all, f.all, f.all, f.all)
+	}()
+	waitFor(2, "the move")
+	if err := hold.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for what, ch := range map[string]<-chan error{"the batch": ticked, "the move": moved} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Errorf("%s failed: %v", what, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s never finished", what)
+		}
+	}
+	if n := deadlocks() - before; n != 0 {
+		t.Fatalf("the database counted %d deadlocks", n)
+	}
+	if n := openAlarms(t, f, "bar-1"); n != 1 || dueMarks(t, f) != 0 {
+		t.Fatalf("the tick left %d alarms and %d marks, want 1 and none", n, dueMarks(t, f))
+	}
+}

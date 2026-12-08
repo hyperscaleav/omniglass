@@ -156,6 +156,32 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 	return nil
 }
 
+// lockDue takes the marks spendDue would spend, FOR UPDATE in compareMarks'
+// order, without spending them. An evaluation takes them after its rules' rows
+// and before any transition reaches a component's health lock, the order a
+// move takes them in (the rule rows, then the marks, then health: ownersMoved
+// and recomputeOrDefer), so the two never wait on each other in a cycle. The
+// marks are spent at the evaluation's end, still under these locks.
+func lockDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) error {
+	if len(spend) == 0 {
+		return nil
+	}
+	marks := make([]seriesMark, 0, len(spend))
+	for m := range spend {
+		marks = append(marks, m)
+	}
+	slices.SortFunc(marks, compareMarks)
+	comps, lanes, keys, insts, srcs, tss := markColumns(marks, func(m seriesMark) time.Time { return spend[m] })
+	if _, err := q.Exec(ctx, `select 1 from component_event_due p
+		join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
+			on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s and p.ts <= k.t
+		order by `+dueMarkOrderSQL("p")+` for update of p`,
+		comps, lanes, keys, insts, srcs, tss); err != nil {
+		return fmt.Errorf("storage: lock due marks: %w", err)
+	}
+	return nil
+}
+
 // requeueDue moves the marks of series whose evaluation failed to the back of
 // the backstop's queue: their marked_at becomes now, so they are evaluated again
 // after a tick, behind every mark already waiting. A landing that marks the

@@ -68,6 +68,11 @@ summary: "Alarms are raised by event rules (one table per rule kind, `rule:*` au
   posed the five forks with the concrete DDL and the architect approved every recommendation
   (2026-10-18). ADR-0050 had fixed severity at three values with a CHECK; the registry supersedes that
   part of it.
+- **Amended (#3309, #3359):** the streak's clock (point 6) is the database clock of the evaluation that
+  reads it, on the pipeline of the server that holds the rule's partition, not the server's receipt time. The
+  last-evaluated stamp (point 7) is written by the pass that evaluates the rule, as one coalesced write at the
+  end of its batch, not by an ingest batch ([ADR-3359](/developer/architecture/decisions/adr-3359/)). The stamp
+  still lives in `component_event_rule_live`.
 - **Amended 2026-12-06 (#3224):** `event_rule` is now `component_event_rule`, and its selector is
   retired: a rule applies where a binding reaches it, a product, a component or a transport
   ([ADR-3224](/developer/architecture/decisions/adr-3224/)). Writing a rule still takes `rule:*` on an

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/statebench"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // mergeRun is a run report on the VM class, with the commit round trip rtt,
@@ -245,5 +246,16 @@ func TestMergeHoldsARunWithoutActionsToItsOwnBaseline(t *testing.T) {
 	}
 	if got := checkOf(t, m, SectionNoActions, "production").DigestCheck.Result; got != DigestMatch {
 		t.Errorf("production without actions = %s, want match against its own section's baseline", got)
+	}
+}
+
+func TestMergeNamesTheCandidatesInCode(t *testing.T) {
+	t.Parallel()
+	m, err := Merge([]SectionInput{{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.3)}}}, "VM", "a second VM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(m.CandidatesInCode, ","), strings.Join(storage.EvaluatorNames(), ","); got != want || want == "" {
+		t.Fatalf("candidates_in_code %q, want storage.EvaluatorNames %q", got, want)
 	}
 }

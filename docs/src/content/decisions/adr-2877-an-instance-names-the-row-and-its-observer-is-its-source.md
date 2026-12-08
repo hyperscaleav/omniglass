@@ -375,3 +375,7 @@ the Consequences' instance read and console instance table (#2889).
     param is checked at issue against the rows its target's table read holds, live or missing (an
     unknown or ended row is a 422 naming the rows; before the first complete read nothing is
     refused), so no params schema bounds an instance by a fixed range: `set-outlet`'s 1 to 4 is gone.
+- **Amended (#3357):** the clear of an expired instance writes no audit row. The expiry sweep releases it with
+  an empty actor, so only an operator's `:end` is audited, as the operator. The end's reason (`expired`,
+  `operator`, `table_gone`) rides the clear event and the alarm's `cleared_reason`
+  ([ADR-3357](/developer/architecture/decisions/adr-3357/)). Old rows stay.
