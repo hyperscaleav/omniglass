@@ -111,6 +111,9 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, a speed of 0 or more, and wakes dropped between 0 and 100 percent", cfg)
 	}
 	cfg.Replicas = max(1, cfg.Replicas)
+	if cfg.Replicas > 2 {
+		return Report{}, fmt.Errorf("evalbench: %d replicas: the report holds one or two (the two_replicas section)", cfg.Replicas)
+	}
 	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
 		return Report{}, fmt.Errorf("evalbench: %d replicas need the wall clock", cfg.Replicas)
 	}
