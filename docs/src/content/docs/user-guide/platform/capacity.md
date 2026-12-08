@@ -21,7 +21,8 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   queue that saturates first.
 - **Sizing**: the cores, memory and disk each role needs at the forecast load.
 - **Not measured yet**, **Not forecast yet**, **Not yet calibrated**: what the page leaves out and why.
-  An empty list takes no space.
+  An empty list takes no space. **Not yet calibrated** groups the missing figures in words (queue
+  costs, server memory, database disk, idle footprint); **Exact keys** opens the names the API uses.
 
 A forecast well above its actual means the configured volumes have grown past what has landed yet. An
 actual above its forecast means load the configuration does not explain.

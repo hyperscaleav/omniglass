@@ -7,6 +7,7 @@ import KVStacked from "../components/KVStacked";
 import FieldRow from "../components/FieldRow";
 import Drawer from "../components/Drawer";
 import Button from "../components/Button";
+import Collapsible from "../components/ui/Collapsible";
 import { Plus, Sliders, Trash } from "../components/icons";
 import { PLATFORM_HEALTH_NAME } from "../lib/nav";
 import { useFormActions } from "../lib/formactions";
@@ -21,6 +22,7 @@ import {
   fmtBytes,
   fmtRate,
   isKindRow,
+  missingGroups,
   pct,
   queueName,
   queueTip,
@@ -94,7 +96,7 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
       </Show>
       <NameList testid="not-measured" label="Not measured yet" hint="Queues the platform does not report utilization for yet." items={b().not_measured} />
       <NameList testid="not-forecast" label="Not forecast yet" hint="Driver tasks that have not been polled, so their samples per poll are unknown and none is guessed." items={b().not_forecast_yet} />
-      <NameList testid="not-calibrated" label="Not yet calibrated" hint="Figures the unit-cost table has no measurement for. Each is left out of the forecast, never counted as free." items={b().not_yet_calibrated} />
+      <NotCalibrated keys={b().not_yet_calibrated} />
     </div>
   );
 }
@@ -278,6 +280,33 @@ function NameList(props: { testid: string; label: string; hint: string; items: s
         <ul class="flex flex-wrap gap-2">
           <For each={props.items ?? []}>{(n) => <li class="badge badge-soft font-data">{n}</li>}</For>
         </ul>
+      </Card>
+    </Show>
+  );
+}
+
+// NotCalibrated says what the unit-cost table has no measurement for, in
+// grouped plain words; the server's exact keys stay behind a disclosure for a
+// reader who wants them.
+function NotCalibrated(props: { keys: string[] | null | undefined }) {
+  return (
+    <Show when={(props.keys ?? []).length > 0}>
+      <Card testid="not-calibrated" label="Not yet calibrated" hint="Figures the unit-cost table has no measurement for. Each is left out of the forecast, never counted as free.">
+        <ul class="flex flex-col gap-1 text-sm">
+          <For each={missingGroups(props.keys)}>
+            {(g) => (
+              <li data-testid="missing-group">
+                <span class="font-medium">{g.label}: </span>
+                <span class="text-muted">{g.items.join("; ")}</span>
+              </li>
+            )}
+          </For>
+        </ul>
+        <Collapsible title={<span class="text-xs text-muted">Exact keys ({(props.keys ?? []).length})</span>} contentClass="pt-2">
+          <ul class="flex flex-wrap gap-2">
+            <For each={props.keys ?? []}>{(n) => <li class="badge badge-soft badge-sm font-data">{n}</li>}</For>
+          </ul>
+        </Collapsible>
       </Card>
     </Show>
   );

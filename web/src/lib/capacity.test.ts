@@ -1,0 +1,39 @@
+import { describe, it, expect } from "vitest";
+import { missingGroups } from "./capacity";
+
+// The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
+// order the server lists them.
+const labKeys = [
+  "ingest", "calc_tick", "outbox", "database_pool",
+  "server:ram:evaluation_key_map_entry",
+  "server:ram:driver_task/http/1m0s", "server:ram:driver_task/http/30s", "server:ram:driver_task/https/30s",
+  "server:ram:driver_task/snmp/5m0s", "server:ram:driver_task/ssh", "server:ram:driver_task/wss",
+  "database:disk:database_growth_per_system/corporate-1000", "database:disk:database_growth_per_system/corporate-300",
+  "database:disk:metric_sample", "database:disk:property_sample",
+  "server:base", "database:base", "outpost:base",
+];
+
+describe("missingGroups", () => {
+  it("reads the server's keys as plain grouped words, variants collapsed", () => {
+    expect(missingGroups(labKeys)).toEqual([
+      { label: "Queue costs", items: ["Ingest", "Calc tick", "Outbox", "Database pool"] },
+      { label: "Server memory", items: ["per evaluation key", "per driver task over HTTP, HTTPS, SNMP, SSH, WSS"] },
+      { label: "Database disk", items: ["growth per system", "per metric sample", "per property sample"] },
+      { label: "Idle footprint", items: ["Server", "Database", "Outpost"] },
+    ]);
+  });
+
+  it("names a whole figure, a role's cores, and keeps an unknown key under Other", () => {
+    expect(missingGroups(["server:ram", "database:disk", "outpost:cores", "server:ram:series", "mystery"])).toEqual([
+      { label: "Server memory", items: ["for everything it holds", "per series"] },
+      { label: "Database disk", items: ["for everything it keeps"] },
+      { label: "Cores", items: ["Outpost"] },
+      { label: "Other", items: ["mystery"] },
+    ]);
+  });
+
+  it("is empty for no keys", () => {
+    expect(missingGroups(null)).toEqual([]);
+    expect(missingGroups([])).toEqual([]);
+  });
+});

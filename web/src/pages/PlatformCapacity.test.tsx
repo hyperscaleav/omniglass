@@ -143,6 +143,21 @@ describe("PlatformCapacity page", () => {
     expect(screen.getByTestId("not-calibrated")).toHaveTextContent("Not yet calibrated");
   });
 
+  it("says what is not yet calibrated in plain grouped words, the exact keys behind a disclosure", () => {
+    mount({ ...live, not_yet_calibrated: ["ingest", "server:ram:driver_task/https/30s", "server:ram:driver_task/https/5m0s", "server:base"] });
+    const card = screen.getByTestId("not-calibrated");
+    const groups = within(card).getAllByTestId("missing-group");
+    expect(groups.map((g) => g.textContent)).toEqual([
+      "Queue costs: Ingest",
+      "Server memory: per driver task over HTTPS",
+      "Idle footprint: Server",
+    ]);
+    // The raw keys are not on the card until asked for.
+    expect(card).not.toHaveTextContent("server:ram:driver_task/https/30s");
+    fireEvent.click(within(card).getByRole("button", { name: /exact keys/i }));
+    expect(card).toHaveTextContent("server:ram:driver_task/https/30s");
+  });
+
   it("submits the what-if body and renders the result in the same queue layout", async () => {
     const result: Capacity = {
       ...live,

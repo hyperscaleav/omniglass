@@ -164,3 +164,79 @@ export function whatIfBody(d: WhatIfDraft): CapacitySizeInputBody {
   if (d.drivers.trim()) body.drivers = Number(d.drivers.trim());
   return body;
 }
+
+// ---- what is not yet calibrated, in words ----
+
+// A group of figures the unit-cost table has no measurement for: what kind of
+// figure (label) and which ones (items), each in plain words.
+export type MissingGroup = { label: string; items: string[] };
+
+const ROLE_NAME: Record<string, string> = { server: "Server", database: "Database", outpost: "Outpost" };
+const TRANSPORT_NAME: Record<string, string> = {
+  http: "HTTP", https: "HTTPS", snmp: "SNMP", ssh: "SSH", tcp: "TCP", telnet: "Telnet",
+  tls: "TLS", udp: "UDP", icmp: "ICMP", webhook: "webhook", wss: "WSS",
+};
+const ENTITY_NAME: Record<string, string> = {
+  evaluation_key: "per evaluation key",
+  evaluation_key_map_entry: "per evaluation key",
+  binding: "per rule binding",
+  fingerprint: "per fingerprint",
+};
+const RETAINED_NAME: Record<string, string> = {
+  metric: "per metric sample", metric_sample: "per metric sample",
+  property: "per property sample", property_sample: "per property sample",
+  trend: "per trend sample", trend_sample: "per trend sample",
+  database_growth_per_system: "growth per system",
+};
+
+const words = (s: string) => s.replaceAll("_", " ").trim();
+const roleName = (r: string) => ROLE_NAME[r] ?? words(r);
+
+// missingGroups turns the server's not-yet-calibrated keys ("ingest",
+// "server:ram:driver_task/https/30s", "database:base") into groups a person
+// reads: queue costs, server memory, database disk, cores, idle footprint.
+// Variants of one figure (a driver task at each cadence) collapse to one
+// item. Pure; a key it does not know is kept as it is under "Other".
+export function missingGroups(keys: readonly string[] | null | undefined): MissingGroup[] {
+  const order = ["Queue costs", "Server memory", "Database disk", "Cores", "Idle footprint", "Other"];
+  const items = new Map<string, string[]>();
+  const transports: string[] = [];
+  const put = (label: string, item: string) => {
+    const list = items.get(label) ?? [];
+    if (!list.includes(item)) list.push(item);
+    items.set(label, list);
+  };
+  for (const key of keys ?? []) {
+    const [role, figure, ...rest] = key.split(":");
+    const detail = rest.join(":");
+    if (figure === undefined) {
+      if (QUEUE_NAME[role]) put("Queue costs", QUEUE_NAME[role]);
+      else put("Other", key);
+    } else if (figure === "base") {
+      put("Idle footprint", roleName(role));
+    } else if (figure === "cores") {
+      put("Cores", roleName(role));
+    } else if (figure === "ram" && !detail) {
+      put(`${roleName(role)} memory`, "for everything it holds");
+    } else if (figure === "ram") {
+      const [entity, transport] = detail.split("/");
+      if (entity === "driver_task" && transport) {
+        const t = TRANSPORT_NAME[transport] ?? transport;
+        if (!transports.includes(t)) transports.push(t);
+      } else {
+        put(`${roleName(role)} memory`, ENTITY_NAME[entity] ?? `per ${words(entity)}`);
+      }
+    } else if (figure === "disk") {
+      const kind = detail.split("/")[0];
+      put(`${roleName(role)} disk`, kind ? (RETAINED_NAME[kind] ?? `per ${words(kind)}`) : "for everything it keeps");
+    } else {
+      put("Other", key);
+    }
+  }
+  if (transports.length) put("Server memory", `per driver task over ${transports.join(", ")}`);
+  const labels = [...items.keys()].sort((a, b) => {
+    const ia = order.indexOf(a), ib = order.indexOf(b);
+    return (ia < 0 ? order.length - 1 : ia) - (ib < 0 ? order.length - 1 : ib);
+  });
+  return labels.map((label) => ({ label, items: items.get(label)! }));
+}
