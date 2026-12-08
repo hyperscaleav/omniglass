@@ -1325,7 +1325,7 @@
    "name": "eval-skipped-count",
    "data_type": "int",
    "label": "Evaluations Skipped",
-   "description": "Rule evaluations the passes passed over over the report window because their inputs read as they did when last evaluated. Per pass, divide by the pass count."
+   "description": "Rule evaluations skipped over the report window because their inputs had not changed since the last evaluation. Per pass, divide by the pass count."
   },
   {
    "name": "calc-served-count",
