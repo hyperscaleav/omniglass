@@ -23,8 +23,9 @@ type Inputs struct {
 	Baselines  []NamedBytes
 }
 
-// evalKinds are the rule kinds the table prices, in order. action_rule has no
-// bench row yet (#3354) and reads missing until it does.
+// evalKinds are the rule kinds the table prices, in order. action_rule is
+// priced per action (#3354): the outbox write of an alarm transition's row and
+// the worker's delivery of it, not per evaluation.
 var evalKinds = []string{"component_event", "system_event", "component_calc", "system_calc", "action_rule"}
 
 // productionCandidate is the candidate whose costs are the table's: the
@@ -252,7 +253,7 @@ func addEval(cs *classes, src NamedBytes) error {
 				best, run = r.Date, s.ID+" "+r.Date+" "+c.Name
 				sums, windows = map[string]*cost{}, map[windowKey]*cost{}
 				for _, k := range c.Costs {
-					if k.Kind == "" || (k.Role != "evaluation" && k.Role != "claim_overhead") {
+					if k.Kind == "" || !countedRole(k.Kind, k.Role) {
 						continue
 					}
 					x := sums[k.Kind]
@@ -262,8 +263,13 @@ func addEval(cs *classes, src NamedBytes) error {
 					}
 					// a kind's evaluations are counted on its evaluation rows
 					// only: the claim overhead rows repeat them as a denominator.
-					if k.Role == "evaluation" {
+					// An action's denominator is the rows its outbox write queued
+					// (the delivery's rows are the webhook ones among them), and its
+					// wall time the delivery's.
+					if k.Role == "evaluation" || k.Role == roleOutboxWrite {
 						x.evals += k.Evaluations
+					}
+					if k.Role == "evaluation" || k.Role == roleDelivery {
 						x.wall += k.WallMs
 					}
 					x.add(k.Statements, k.DBMs, k.WALBytes, k.CPUMs, k.PGCPUMs, k.IOBytes)
@@ -346,6 +352,23 @@ func addEval(cs *classes, src NamedBytes) error {
 	return nil
 }
 
+// The roles of an action rule's cost rows in the bench report. A drain_idle
+// row (the worker's passes outside any delivery) is time-based, not per
+// action, and is never in the table.
+const (
+	roleOutboxWrite = "outbox_write"
+	roleDelivery    = "delivery"
+	actionKind      = "action_rule"
+)
+
+// countedRole is whether a cost row of kind and role is in the kind's price.
+func countedRole(kind, role string) bool {
+	if kind == actionKind {
+		return role == roleOutboxWrite || role == roleDelivery
+	}
+	return role == "evaluation" || role == "claim_overhead"
+}
+
 // windowClasses are the classes of a rule's window the table prices a kind by.
 var windowClasses = []string{"none", "short", "long"}
 
@@ -401,14 +424,17 @@ func operationRow(kind, class string, x *cost, source, run string) capacity.Oper
 		if run == "" {
 			why = "needs a bench run of the production pipeline"
 		}
-		if kind == "action_rule" {
-			why = "action rules are not benched yet (#3354)"
+		if kind == actionKind {
+			why = "no action rows in the bench report; rerun the bench with action rules bound (#3354)"
 		}
 		row.Statements, row.WALBytes, row.DBMs, row.WallMs = missing(why), missing(why), missing(why), missing(why)
 		row.Millicores, row.IOBytes = missing(why), missing(why)
 		return row
 	}
 	row.Statements = calibrated(x.stmts/x.evals, source, run)
+	if kind == actionKind {
+		row.Statements.Note = "per action row queued: the alarm transition's outbox write and, for a row that is delivered by a send (a webhook), the worker's delivery of it; the worker's idle passes are not per action"
+	}
 	row.WALBytes = calibrated(x.wal/x.evals, source, run)
 	row.DBMs = calibrated(x.db/x.evals, source, run)
 	row.WallMs = calibrated(x.wall/x.evals, source, run)

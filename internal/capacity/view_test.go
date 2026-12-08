@@ -64,13 +64,16 @@ func TestSizingFromFileNamesRowsAsTheModelReadsThem(t *testing.T) {
 	na := Figure{State: NotApplicable}
 	f := UnitCostFile{Classes: []ClassCosts{
 		{Host: HostRecord{Name: "a", Cores: 8}, Operations: []OperationRow{
-			{Kind: "component_event", Millicores: cal(2), Statements: cal(1), WALBytes: cal(1), IOBytes: cal(1), DBMs: na, WallMs: na}}},
+			{Kind: "component_event", Millicores: cal(2), Statements: cal(1), WALBytes: cal(1), IOBytes: cal(1), DBMs: na, WallMs: na},
+			{Kind: "action_rule", Millicores: cal(5), Statements: cal(1), WALBytes: cal(1), IOBytes: cal(1), DBMs: na, WallMs: na}}},
 		{Host: HostRecord{Name: "b", Cores: 8}, Operations: []OperationRow{
 			{Kind: "driver_poll/http/30s", Millicores: cal(3), Statements: na, WALBytes: na, IOBytes: na, DBMs: na, WallMs: na}}},
 	}}
 	got := SizingFromFile(f)
-	if len(got.Operations) != 2 || got.Operations[0].Kind != "evaluation:component_event" || got.Operations[1].Kind != "poll" {
-		t.Fatalf("operations = %+v, want evaluation:component_event and poll", got.Operations)
+	// An action row is per action, not per evaluation: it never reads as an
+	// evaluation row, whose mean prices the evaluation queue.
+	if len(got.Operations) != 3 || got.Operations[0].Kind != "evaluation:component_event" || got.Operations[1].Kind != "action_rule" || got.Operations[2].Kind != "poll" {
+		t.Fatalf("operations = %+v, want evaluation:component_event, action_rule and poll", got.Operations)
 	}
 	if got.Database.State != Missing {
 		t.Fatalf("database costs = %+v, want missing", got.Database)

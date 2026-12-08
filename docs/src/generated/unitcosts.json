@@ -569,32 +569,32 @@
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "note": "no action rows in the bench report; rerun the bench with action rules bound (#3354)"
           },
           "statements": {
             "value": 0,
             "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "note": "no action rows in the bench report; rerun the bench with action rules bound (#3354)"
           },
           "wal_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "note": "no action rows in the bench report; rerun the bench with action rules bound (#3354)"
           },
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "note": "no action rows in the bench report; rerun the bench with action rules bound (#3354)"
           },
           "db_ms": {
             "value": 0,
             "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "note": "no action rows in the bench report; rerun the bench with action rules bound (#3354)"
           },
           "wall_ms": {
             "value": 0,
             "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "note": "no action rows in the bench report; rerun the bench with action rules bound (#3354)"
           }
         },
         {

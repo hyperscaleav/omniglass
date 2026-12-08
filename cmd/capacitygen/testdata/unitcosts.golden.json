@@ -582,34 +582,41 @@
         {
           "kind": "action_rule",
           "millicores": {
-            "value": 0,
-            "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "value": 1.2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
           },
           "statements": {
-            "value": 0,
-            "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "value": 14,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production",
+            "note": "per action row queued: the alarm transition's outbox write and, for a row that is delivered by a send (a webhook), the worker's delivery of it; the worker's idle passes are not per action"
           },
           "wal_bytes": {
-            "value": 0,
-            "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "value": 800,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
           },
           "io_bytes": {
-            "value": 0,
-            "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "value": 125,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
           },
           "db_ms": {
-            "value": 0,
-            "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "value": 2.75,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
           },
           "wall_ms": {
-            "value": 0,
-            "state": "missing",
-            "note": "action rules are not benched yet (#3354)"
+            "value": 1.5,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
           }
         },
         {

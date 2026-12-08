@@ -36,6 +36,10 @@ import (
 //     the wall clock it is timing (a run whose first calc tick beats the
 //     first landing writes the fleet's seeded value first, one row more),
 //     not an outcome.
+//   - deliveries: per action rule, owner (a component's or system's name),
+//     transition, channel and status, how many notification rows the action
+//     rules wrote and where each stood at the end. A run that queued a row
+//     the others did not, or left one undelivered, differs.
 //   - component_event_firings and system_event_firings: per rule and owner
 //     (and instance, on a component), the firings held at the end.
 //
@@ -50,7 +54,7 @@ import (
 // DigestVersion is what the digest covers, bumped whenever a section is
 // added or a section's rows change: digests of two versions are never
 // compared.
-const DigestVersion = 3
+const DigestVersion = 4
 
 // calcValueSQL is a calc state's value, rounded to its output metric's
 // precision (six places when the type names none), else its text.
@@ -113,6 +117,9 @@ var digestSections = []struct{ name, sql string }{
 		order by 1, 2`},
 	{"component_calc_output", calcOutputSQL("component_calc_rule", "component", "component_id")},
 	{"system_calc_output", calcOutputSQL("system_calc_rule", "system", "system_id")},
+	{"deliveries", `select n.rule_name, coalesce(c.name, s.name, ''), n.transition, n.channel, n.status, count(*)::text
+		from notification n left join component c on c.id = n.component_id left join system s on s.id = n.system_id
+		group by 1, 2, 3, 4, 5 order by 1, 2, 3, 4, 5`},
 	{"component_event_firings", `select r.name, c.name, f.instance
 		from component_event_rule_firing f join component_event_rule r on r.id = f.rule_id join component c on c.id = f.component_id
 		order by 1, 2, 3`},

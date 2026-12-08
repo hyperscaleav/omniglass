@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/notifier"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -59,6 +60,8 @@ type loop struct {
 	ingestLate []time.Duration
 	aborted    string
 	res        *meter
+	// act is the action rules' state (#3354); nil with actions off.
+	act *actionRun
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -74,11 +77,19 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	defer func() { _ = obs.Close(ctx) }()
+	act, closeAct, err := openActions(ctx, cfg, dsn, obs)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
+	defer closeAct()
 	reps, closeReps, err := openReplicas(ctx, cfg, dsn, name, fleet.RuleClasses)
 	if err != nil {
 		return Candidate{}, 0, err
 	}
 	defer closeReps()
+	if act != nil {
+		act.startWorkers(reps)
+	}
 	// A candidate's startup work (the eval-key map's build) runs on each
 	// replica in turn, before anything else, so the heap it measures is its own:
 	// the garbage the setup left (the connections closed, their finalizers
@@ -98,7 +109,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	stat := statStatementsOn(ctx, obs)
 	l := &loop{cfg: cfg, fleet: fleet, ev: reps[0].ev, obs: obs, out: newOutcomes(), name: name, c: Candidate{Name: name, Replicas: len(reps)},
-		reps: reps, repCalls: make([][nPhases]int, len(reps)), repWall: make([][nPhases]time.Duration, len(reps))}
+		reps: reps, repCalls: make([][nPhases]int, len(reps)), repWall: make([][nPhases]time.Duration, len(reps)), act: act}
 	stream := NewStream(cfg.Stream, fleet.Units, len(fleet.Series))
 
 	// The fleet reports once, and the rules settle on it, unmeasured.
@@ -106,6 +117,9 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	l.primed = statsOf(reps)
+	if err := act.readBase(ctx, obs); err != nil {
+		return Candidate{}, 0, err
+	}
 	if stat {
 		_, _ = obs.Exec(ctx, `select pg_stat_statements_reset()`)
 	}
@@ -197,7 +211,25 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	}
 	jobs := make([]chan job, n)
 	var ingestWG sync.WaitGroup
+	if l.act != nil {
+		sc, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer func() { _ = sc.Close(context.Background()) }()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := l.act.sampler(ctx, sc, stop); err != nil {
+				fail(err)
+			}
+		}()
+	}
 	for r := range n {
+		if l.act != nil {
+			wg.Add(1)
+			go ticker(PhaseDrain, int(notifier.TickEvery.Seconds()), func(ctx context.Context) error { return l.drainPass(ctx, r) })
+		}
 		wg.Add(2)
 		go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context) error { return l.calcPass(ctx, r, conns[r][PhaseCalc]) })
 		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context) error {
@@ -242,6 +274,9 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 				return
 			}
 			now := time.Now().UTC()
+			if l.cfg.Stream.BurstUnits > 0 && sec == l.cfg.Stream.BurstAt {
+				l.act.markBurst()
+			}
 			for _, b := range batches(stream.Step(sec), l.cfg.BatchRows) {
 				jobs[next%n] <- job{sec, now, b}
 				next++
@@ -257,7 +292,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	if l.aborted != "" {
 		limit = 0
 	}
-	for ctx.Err() == nil && l.out.len() > 0 && time.Since(drainStart) < limit {
+	for ctx.Err() == nil && (l.out.len() > 0 || l.act.pending()) && time.Since(drainStart) < limit {
 		time.Sleep(100 * time.Millisecond)
 	}
 	close(stop)
@@ -281,6 +316,9 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 			return err
 		}
 		if samples != nil {
+			if l.cfg.Stream.BurstUnits > 0 && sec == l.cfg.Stream.BurstAt {
+				l.act.markBurst()
+			}
 			if err := l.land(ctx, l.obs, sec, now, samples()); err != nil {
 				return err
 			}
@@ -295,6 +333,16 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 				return err
 			}
 		}
+		if l.act != nil {
+			if sec%int(notifier.TickEvery.Seconds()) == 0 {
+				if err := l.drainPass(ctx, 0); err != nil {
+					return err
+				}
+			}
+			if err := l.act.sample(ctx, l.obs); err != nil {
+				return err
+			}
+		}
 		sec++
 		return nil
 	}
@@ -306,7 +354,7 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 	}
 	wall := time.Since(wallStart)
 	drainStart := time.Now()
-	for extra := 0; extra < l.cfg.DrainLimit && l.out.len() > 0; extra++ {
+	for extra := 0; extra < l.cfg.DrainLimit && (l.out.len() > 0 || l.act.pending()); extra++ {
 		if err := step(false, nil); err != nil {
 			return 0, 0, err
 		}
@@ -511,7 +559,11 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 				c.BehindPhases = map[string]float64{}
 			}
 			c.BehindPhases[p.String()] = round2(b.Seconds())
-			c.BehindMaxS = max(c.BehindMaxS, round2(b.Seconds()))
+			// The outbox worker is not an evaluator: its lateness does not
+			// make an evaluation's outcome later than its hold foresaw.
+			if p != PhaseDrain {
+				c.BehindMaxS = max(c.BehindMaxS, round2(b.Seconds()))
+			}
 		}
 	}
 	unresolved := l.out.unresolved()
@@ -533,7 +585,15 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	}
 	c.IngestStartLag = Summarize(l.ingestLate)
 	c.Aborted = l.aborted
-	runT := runTotals{WAL: c.WALBytes}
+	var queued int64
+	var err error
+	if c.Actions, queued, err = l.act.finish(ctx, l.obs, l.cfg, l.cfg.Clock == ClockWall); err != nil {
+		return err
+	}
+	if c.Actions != nil {
+		c.Actions.Taken = all[PhaseDrain][kindAction].evaluations.Load()
+	}
+	runT := runTotals{WAL: c.WALBytes, Queued: queued}
 	if r := c.Resources; r != nil {
 		runT.CPUMs, runT.PGCPUMs, runT.IOBytes = r.EvaluatorCPUMs, r.PostgresCPUMs, r.IOBytes()
 	}
@@ -548,7 +608,7 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 			// A replica's share of the run's WAL, CPU and I/O is its share of
 			// the statements.
 			share := func(v float64) float64 { return apportion(v, float64(stmts[i]), float64(total)) }
-			rt := runTotals{WAL: int64(share(float64(c.WALBytes))), CPUMs: share(runT.CPUMs)}
+			rt := runTotals{WAL: int64(share(float64(c.WALBytes))), CPUMs: share(runT.CPUMs), Queued: int64(share(float64(queued)))}
 			if runT.PGCPUMs != nil {
 				v := share(*runT.PGCPUMs)
 				rt.PGCPUMs = &v
@@ -587,7 +647,6 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	}
 	c.EvalsPerS = rate(evals, wall)
 	c.Own = ownFigures(statsOf(l.reps), l.primed, c.Batches)
-	var err error
 	if c.Digest, err = readDigest(ctx, l.obs); err != nil {
 		return err
 	}
@@ -647,9 +706,12 @@ func costsOf(b *[nPhases][nKinds]bucket, t runTotals) []KindCost {
 	}
 	var out []KindCost
 	for p := range nPhases {
+		if p == PhaseDrain {
+			continue
+		}
 		evals := map[storage.EvalKind]int64{}
 		var phaseEvals int64
-		for k := 1; k < nKinds; k++ {
+		for k := 1; k < kindAction; k++ {
 			bk := &b[p][k]
 			if bk.statements.Load() == 0 && bk.calls.Load() == 0 {
 				continue
@@ -687,6 +749,42 @@ func costsOf(b *[nPhases][nKinds]bucket, t runTotals) []KindCost {
 			kc.perEvaluation()
 			out = append(out, kc)
 		}
+	}
+	return append(out, actionCosts(b, t, book)...)
+}
+
+// actionCosts are the rows of the action rules (#3354): the outbox write
+// the alarm transitions made, summed over the phases they ran in (Evaluations
+// is the rows queued), the worker's deliveries (the rows it took) and the
+// statements of its passes outside any delivery. The write's statements are
+// booked here, not to the rule kind whose transaction held them.
+func actionCosts(b *[nPhases][nKinds]bucket, t runTotals, book func(*KindCost, float64)) []KindCost {
+	var out []KindCost
+	var w bucket
+	for p := range nPhases {
+		if p != PhaseDrain {
+			w.add(&b[p][kindAction])
+		}
+	}
+	if w.statements.Load() > 0 || t.Queued > 0 {
+		kc := KindCost{Phase: "outbox", Kind: ActionKind, Role: RoleOutboxWrite, Evaluations: t.Queued, Statements: w.statements.Load(),
+			DBMs: millis(time.Duration(w.dbNanos.Load()))}
+		book(&kc, float64(kc.Statements))
+		kc.perEvaluation()
+		out = append(out, kc)
+	}
+	if d := &b[PhaseDrain][kindAction]; d.statements.Load() > 0 || d.calls.Load() > 0 {
+		kc := KindCost{Phase: PhaseDrain.String(), Kind: ActionKind, Role: RoleDelivery, Calls: d.calls.Load(), Evaluations: d.evaluations.Load(),
+			Statements: d.statements.Load(), DBMs: millis(time.Duration(d.dbNanos.Load())), WallMs: millis(time.Duration(d.evalNanos.Load()))}
+		book(&kc, float64(kc.Statements))
+		kc.perEvaluation()
+		out = append(out, kc)
+	}
+	if i := &b[PhaseDrain][0]; i.statements.Load() > 0 {
+		kc := KindCost{Phase: PhaseDrain.String(), Kind: ActionKind, Role: RoleDrainIdle, Statements: i.statements.Load(),
+			DBMs: millis(time.Duration(i.dbNanos.Load()))}
+		book(&kc, float64(kc.Statements))
+		out = append(out, kc)
 	}
 	return out
 }

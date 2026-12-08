@@ -5,7 +5,7 @@
 import facts from '../generated/eval-bench.json';
 
 interface Props {
-  part: 'host' | 'latency' | 'cost' | 'resources' | 'window' | 'entities' | 'capacity' | 'drops' | 'replicas' | 'correctness' | 'notes';
+  part: 'host' | 'latency' | 'cost' | 'resources' | 'window' | 'entities' | 'actions' | 'capacity' | 'drops' | 'replicas' | 'correctness' | 'notes';
 }
 
 const { part } = Astro.props;
@@ -332,6 +332,66 @@ const runLine = (r: Run) =>
                     <td>{Math.round(e.bytes_per_entry)}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()
+  }
+
+  {
+    part === 'actions' &&
+      (() => {
+        const p = latestProduction();
+        const a: Any | undefined = p?.c.actions;
+        if (!a) return <p>{notYet}</p>;
+        const row = (role: string): Any | undefined => (p!.c.costs as Any[]).find((r) => r.kind === 'action_rule' && r.role === role);
+        const write = row('outbox_write');
+        const send = row('delivery');
+        const cost = (r?: Any) =>
+          r && r.evaluations
+            ? `${r.statements_per_evaluation.toFixed(1)} / ${ms(r.db_ms_per_evaluation)} / ${count(r.wal_bytes_per_evaluation)} / ${fixed(r.cpu_ms_per_evaluation, 3)}`
+            : '';
+        // The same run without action rules, when the file holds one: what the
+        // action rules did to the evaluators' own tick lag.
+        const bare = (byId.get('no_actions')?.runs ?? []).flatMap((r: Any) => (r.candidates as Any[]).filter((c) => c.name === 'production')).at(-1);
+        const lag = (c?: Any) => (c ? `${ms(c.calc_tick_lag.p99_ms)} / ${ms(c.sweep_lag.p99_ms)}` : '');
+        const l = a.delivery_latency;
+        const b = a.backlog;
+        return (
+          <div class="eval-bench-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Figure</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Outbox write per action row: statements / database ms / WAL bytes / CPU ms</td>
+                  <td>{cost(write)}</td>
+                </tr>
+                <tr>
+                  <td>Delivery per row sent: statements / database ms / WAL bytes / CPU ms</td>
+                  <td>{cost(send)}</td>
+                </tr>
+                <tr>
+                  <td>Alarm transition to webhook received, p50 / p99 / max ms</td>
+                  <td>{l.n ? `${ms(l.p50_ms)} / ${ms(l.p99_ms)} / ${ms(l.max_ms)}` : ''}</td>
+                </tr>
+                <tr>
+                  <td>Outbox depth after a burst of {count(a.burst_units)} faults, and seconds to empty</td>
+                  <td>{`${count(b.peak_depth)}, ${b.drained ? `${b.drain_s} s` : `not empty after ${b.drain_s} s`}`}</td>
+                </tr>
+                <tr>
+                  <td>Production calc tick / sweep lag p99 in ms, with action rules</td>
+                  <td>{lag(p!.c)}</td>
+                </tr>
+                <tr>
+                  <td>The same, without action rules</td>
+                  <td>{lag(bare)}</td>
+                </tr>
               </tbody>
             </table>
           </div>

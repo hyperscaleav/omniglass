@@ -68,7 +68,13 @@ type Config struct {
 	// purpose, to measure its fallback to the durable marks.
 	DropWakes float64
 	BatchRows int
-	Stream    StreamConfig
+	// Actions binds the action rules (an outbox write per alarm transition,
+	// a webhook delivered to a receiver the bench starts, and a person's
+	// inbox) and drives the outbox worker (#3354). Off, the fleet has no
+	// action rule, for the run that shows the evaluators' figures without
+	// them.
+	Actions bool
+	Stream  StreamConfig
 	// CapacitySteps, when set, runs the capacity mode: the fleet sizes to step
 	// through, ascending, each run on the wall clock until a size does not
 	// hold one tick (Systems is then the first step's).
@@ -101,8 +107,8 @@ type Config struct {
 // production cadence.
 func DefaultConfig() Config {
 	return Config{Systems: 3000, Clock: ClockWall, SimSeconds: 600, BatchRows: 500, DrainLimit: 300,
-		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery, EvalBatch: 200,
-		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600}}
+		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery, EvalBatch: 200, Actions: true,
+		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600, BurstUnits: 200}}
 }
 
 func (c Config) logf(format string, a ...any) {
@@ -121,6 +127,11 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	cfg.Replicas = max(1, cfg.Replicas)
 	if cfg.Replicas > 2 {
 		return Report{}, fmt.Errorf("evalbench: %d replicas: the report holds one or two (the two_replicas section)", cfg.Replicas)
+	}
+	if cfg.Stream.BurstUnits > 0 && cfg.Stream.BurstAt == 0 {
+		// The burst lands mid-stream, a recovery's hold before the end at
+		// the latest, so the queue is seen to empty.
+		cfg.Stream.BurstAt = cfg.SimSeconds / 2
 	}
 	if len(cfg.CapacitySteps) > 0 {
 		if cfg.Clock != ClockWall {
@@ -167,7 +178,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Measurement:   cfg.Clock == ClockWall,
 		DigestVersion: DigestVersion,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
-			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
+			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Actions: cfg.Actions, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
@@ -334,6 +345,8 @@ func notMeasured() []Omission {
 		{"CPU and I/O per evaluation", "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"},
 		{"Cost by window class", "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"},
 		{"Entity RAM", "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"},
+		{"Action rules beyond notify", "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"},
+		{"Delivery latency's start", "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},
 	}
 }
