@@ -98,8 +98,8 @@ func TestEvaluationRowFoldsClaimOverheadAndNamesItsSource(t *testing.T) {
 
 func TestMissingBenchRowIsMissingNotZero(t *testing.T) {
 	c := class(t, build(t, fixture(t)), 8, 16)
-	// the bench has no CPU figure, and no evaluation row for system_event
-	// (its claim overhead row has zero evaluations) or for action rules.
+	// the bench has no evaluation row for system_event (its claim overhead
+	// row has zero evaluations), none for component_calc, or for action rules.
 	for _, kind := range []string{"system_event", "component_calc", "action_rule"} {
 		o, ok := op(c, kind)
 		if !ok {
@@ -109,12 +109,88 @@ func TestMissingBenchRowIsMissingNotZero(t *testing.T) {
 			t.Errorf("%s statements = %+v", kind, o.Statements)
 		}
 	}
-	o, _ := op(c, "system_calc")
-	if o.Millicores.State != capacity.Missing {
-		t.Errorf("the bench has no CPU figure; millicores = %+v", o.Millicores)
+	for _, o := range c.UnitCosts().Operations {
+		if o.Kind == "system_event" && o.WindowClass == "" && o.State != capacity.Missing {
+			t.Errorf("a row with a missing figure must read Missing, got %+v", o)
+		}
 	}
-	if got := c.UnitCosts().Operations[0]; got.State != capacity.Missing {
-		t.Errorf("a row with a missing figure must read Missing, got %+v", got)
+}
+
+// The CPU and I/O rows are the evaluator's and the server's CPU milliseconds an
+// evaluation takes (millicores at one a second) and the database's block bytes,
+// claim overhead folded in as for the other figures.
+func TestCPUAndIOPerEvaluation(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	o, _ := op(c, "system_calc")
+	if o.Millicores.Value != 2 || o.Millicores.State != capacity.Calibrated || o.Millicores.Note != "" {
+		t.Errorf("system_calc millicores = %+v, want (100 + 300) ms over 200 evaluations", o.Millicores)
+	}
+	if o.IOBytes.Value != 250 || o.IOBytes.State != capacity.Calibrated {
+		t.Errorf("system_calc io = %+v, want 50000 bytes over 200 evaluations", o.IOBytes)
+	}
+	e, _ := op(c, "component_event")
+	if e.Millicores.Value != 2 || e.IOBytes.Value != 1000 {
+		t.Errorf("component_event = %+v", e)
+	}
+}
+
+// A bench report from before the CPU and I/O were measured leaves them missing
+// with the reason, never zero.
+func TestNoCPUFiguresIsMissingNotZero(t *testing.T) {
+	in := fixture(t)
+	d := string(in.EvalBench.Data)
+	for _, f := range []string{`,"cpu_ms":50,"pg_cpu_ms":150,"io_bytes":100000`, `,"cpu_ms":80,"pg_cpu_ms":240,"io_bytes":40000`, `,"cpu_ms":20,"pg_cpu_ms":60,"io_bytes":10000`} {
+		d = strings.Replace(d, f, "", 1)
+	}
+	in.EvalBench.Data = []byte(d)
+	c := class(t, build(t, in), 8, 16)
+	for _, kind := range []string{"component_event", "system_calc"} {
+		o, _ := op(c, kind)
+		if o.Millicores.State != capacity.Missing || o.IOBytes.State != capacity.Missing || o.Millicores.Value != 0 {
+			t.Errorf("%s = %+v / %+v, want CPU and I/O missing", kind, o.Millicores, o.IOBytes)
+		}
+		if o.Statements.State != capacity.Calibrated {
+			t.Errorf("%s statements = %+v, still measured", kind, o.Statements)
+		}
+	}
+}
+
+// Each kind has a row per window class: a measured class is priced, the rest
+// say what is absent; a figure the class lacks (the server's CPU) is named.
+func TestWindowClassRows(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	win := func(kind, wc string) capacity.OperationRow {
+		for _, o := range c.Operations {
+			if o.Kind == kind && o.WindowClass == wc {
+				return o
+			}
+		}
+		t.Fatalf("no %s row for window class %q", kind, wc)
+		return capacity.OperationRow{}
+	}
+	if n := win("component_event", "none"); n.Millicores.Value != 2 || n.Statements.Value != 10 || n.Millicores.State != capacity.Calibrated {
+		t.Errorf("component_event none = %+v", n)
+	}
+	l := win("component_event", "long")
+	if l.Millicores.Value != 0.5 || l.Millicores.Note == "" || l.Millicores.State != capacity.Calibrated {
+		t.Errorf("component_event long = %+v, want the evaluator's CPU alone, said so", l.Millicores)
+	}
+	if s := win("component_event", "short"); s.Statements.State != capacity.Missing || s.Statements.Note == "" {
+		t.Errorf("component_event short = %+v, want missing with the reason", s.Statements)
+	}
+	if x := win("system_calc", "long"); x.Millicores.State != capacity.Missing {
+		t.Errorf("system_calc long = %+v", x.Millicores)
+	}
+	// The kind's own row stays first and is the only one the model prices by.
+	var first string
+	for _, o := range c.Operations {
+		if o.Kind == "component_event" {
+			first = o.WindowClass
+			break
+		}
+	}
+	if first != "" {
+		t.Errorf("the first component_event row is window class %q, want the whole-evaluation row", first)
 	}
 }
 
@@ -125,13 +201,12 @@ func TestEntitiesAndRetention(t *testing.T) {
 	for _, e := range c.Entities {
 		ent[e.Entity] = e.RAMBytes
 	}
-	if ent["evaluation_key_map_entry"].Value != 195 || ent["evaluation_key_map_entry"].State != capacity.Calibrated {
+	// the measured entities win over a candidate's own figure.
+	if ent["evaluation_key_map_entry"].Value != 210 || ent["evaluation_key_map_entry"].State != capacity.Calibrated {
 		t.Errorf("evaluation key entry = %+v", ent["evaluation_key_map_entry"])
 	}
-	for _, n := range []string{"binding", "fingerprint"} {
-		if ent[n].State != capacity.Missing {
-			t.Errorf("%s = %+v", n, ent[n])
-		}
+	if ent["fingerprint"].Value != 180 || ent["binding"].Value != 240 || ent["binding"].State != capacity.Calibrated {
+		t.Errorf("fingerprint = %+v, binding = %+v (owner skip 150 + series 90)", ent["fingerprint"], ent["binding"])
 	}
 	var growth capacity.Figure
 	for _, r := range c.Retention {
@@ -195,5 +270,22 @@ func TestProductionRowsIgnoreTheOldEvaluator(t *testing.T) {
 	o, _ := op(c, "system_event")
 	if o.Statements.State != capacity.Missing {
 		t.Errorf("system_event came from another candidate: %+v", o.Statements)
+	}
+}
+
+// A report with no measured entities falls back to the candidate's own key map
+// figure and leaves the others missing.
+func TestEntitiesFallBackToTheCandidateFigure(t *testing.T) {
+	in := fixture(t)
+	d := string(in.EvalBench.Data)
+	i, j := strings.Index(d, `"entity_ram":[`), strings.Index(d, `"candidates":[`)
+	in.EvalBench.Data = []byte(d[:i] + d[j:])
+	c := class(t, build(t, in), 8, 16)
+	ent := map[string]capacity.Figure{}
+	for _, e := range c.Entities {
+		ent[e.Entity] = e.RAMBytes
+	}
+	if ent["evaluation_key_map_entry"].Value != 195 || ent["binding"].State != capacity.Missing || ent["fingerprint"].State != capacity.Missing {
+		t.Errorf("entities = %+v", ent)
 	}
 }

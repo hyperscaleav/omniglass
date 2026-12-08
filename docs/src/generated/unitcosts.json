@@ -13,7 +13,7 @@
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+            "note": "the bench run measured no CPU per evaluation for this kind; rerun the bench (#3353)"
           },
           "statements": {
             "value": 48.37267080745342,
@@ -30,7 +30,7 @@
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+            "note": "the bench run read no pg_stat_io for this kind; rerun the bench (#3353)"
           },
           "db_ms": {
             "value": 19.409710144927534,
@@ -46,11 +46,113 @@
           }
         },
         {
+          "kind": "component_event",
+          "window_class": "none",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          }
+        },
+        {
+          "kind": "component_event",
+          "window_class": "short",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          }
+        },
+        {
+          "kind": "component_event",
+          "window_class": "long",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          }
+        },
+        {
           "kind": "system_event",
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+            "note": "the bench run measured no CPU per evaluation for this kind; rerun the bench (#3353)"
           },
           "statements": {
             "value": 20.19496506598647,
@@ -67,7 +169,7 @@
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+            "note": "the bench run read no pg_stat_io for this kind; rerun the bench (#3353)"
           },
           "db_ms": {
             "value": 4.2904424975047135,
@@ -83,11 +185,113 @@
           }
         },
         {
+          "kind": "system_event",
+          "window_class": "none",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          }
+        },
+        {
+          "kind": "system_event",
+          "window_class": "short",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          }
+        },
+        {
+          "kind": "system_event",
+          "window_class": "long",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          }
+        },
+        {
           "kind": "component_calc",
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+            "note": "the bench run measured no CPU per evaluation for this kind; rerun the bench (#3353)"
           },
           "statements": {
             "value": 18.239467849223946,
@@ -104,7 +308,7 @@
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+            "note": "the bench run read no pg_stat_io for this kind; rerun the bench (#3353)"
           },
           "db_ms": {
             "value": 8.195033259423504,
@@ -120,11 +324,113 @@
           }
         },
         {
+          "kind": "component_calc",
+          "window_class": "none",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          }
+        },
+        {
+          "kind": "component_calc",
+          "window_class": "short",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          }
+        },
+        {
+          "kind": "component_calc",
+          "window_class": "long",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          }
+        },
+        {
           "kind": "system_calc",
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+            "note": "the bench run measured no CPU per evaluation for this kind; rerun the bench (#3353)"
           },
           "statements": {
             "value": 4.159559089266353,
@@ -141,7 +447,7 @@
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+            "note": "the bench run read no pg_stat_io for this kind; rerun the bench (#3353)"
           },
           "db_ms": {
             "value": 1.6590964943982651,
@@ -157,11 +463,113 @@
           }
         },
         {
+          "kind": "system_calc",
+          "window_class": "none",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          }
+        },
+        {
+          "kind": "system_calc",
+          "window_class": "short",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          }
+        },
+        {
+          "kind": "system_calc",
+          "window_class": "long",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          }
+        },
+        {
           "kind": "action_rule",
           "millicores": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure CPU per evaluation yet; a later bench run adds it (#3353)"
+            "note": "action rules are not benched yet (#3354)"
           },
           "statements": {
             "value": 0,
@@ -176,7 +584,7 @@
           "io_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure I/O per evaluation yet; a later bench run adds it (#3353)"
+            "note": "action rules are not benched yet (#3354)"
           },
           "db_ms": {
             "value": 0,
@@ -264,15 +672,16 @@
           "ram_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure a binding's memory (#3353)"
+            "note": "no bench run in the report measured the entities' memory (#3353)"
           }
         },
         {
           "entity": "evaluation_key_map_entry",
           "ram_bytes": {
-            "value": 0,
-            "state": "missing",
-            "note": "no candidate in the bench report holds the evaluation key map"
+            "value": 195.80023832737515,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "two_replicas 2026-12-07 production"
           }
         },
         {
@@ -280,7 +689,7 @@
           "ram_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "the bench does not measure a fingerprint's memory (#3353)"
+            "note": "no bench run in the report measured the entities' memory (#3353)"
           }
         }
       ],

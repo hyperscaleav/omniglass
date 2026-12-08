@@ -313,3 +313,19 @@ func TestSizing230SystemsTenComponentsTwelveSamples30s(t *testing.T) {
 	}
 	t.Logf("queues=%+v roles=%+v bottleneck=%s upper=%.0f/s", f.Queues, f.Roles, f.Bottleneck, f.EvaluationsPerSecondUpperBound)
 }
+
+// A row priced for one window class refines its kind's whole-evaluation row;
+// it is not a second price for the kind, so the model's mean ignores it.
+func TestWindowClassRowIsNotASecondPrice(t *testing.T) {
+	t.Parallel()
+	base := fullCosts()
+	withClass := fullCosts()
+	long := op("evaluation:threshold", 400)
+	long.WindowClass = "long"
+	withClass.Operations = append(withClass.Operations, long)
+	a := Model(vol(230, 10, 12), base, deployment(), nil)
+	b := Model(vol(230, 10, 12), withClass, deployment(), nil)
+	if !reflect.DeepEqual(a, b) {
+		t.Errorf("a window class row moved the forecast:\n%+v\n%+v", a, b)
+	}
+}

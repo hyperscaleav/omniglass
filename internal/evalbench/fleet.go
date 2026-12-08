@@ -64,19 +64,27 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 	if err := seed.Run(ctx, gw); err != nil {
 		return FleetSeed{}, fmt.Errorf("evalbench: boot seed: %w", err)
 	}
-	plan, err := corporatePlan(systems)
-	if err != nil {
-		return FleetSeed{}, err
-	}
 	have, err := countSystems(ctx, dsn)
 	if err != nil {
 		return FleetSeed{}, err
 	}
 	if have >= systems {
+		if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
+			return FleetSeed{}, err
+		}
 		if err := seedProbeLane(ctx, gw, dsn); err != nil {
 			return FleetSeed{}, err
 		}
 		return FleetSeed{Systems: have, Reused: true, Seconds: time.Since(start).Seconds()}, nil
+	}
+	// A fleet already seeded grows by the difference: a plan of the missing
+	// systems under names of their own (growPlan), not a reseed from zero.
+	plan, err := corporatePlan(systems - have)
+	if err != nil {
+		return FleetSeed{}, fmt.Errorf("evalbench: grow the fleet from %d to %d systems: %w", have, systems, err)
+	}
+	if have > 0 {
+		plan = growPlan(plan, fmt.Sprintf("g%d-", have))
 	}
 	res, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{})
 	if err != nil {
@@ -85,10 +93,53 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 	if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
 		return FleetSeed{}, err
 	}
+	if err := seedWindowCalcRules(ctx, gw, dsn); err != nil {
+		return FleetSeed{}, err
+	}
 	if err := seedProbeLane(ctx, gw, dsn); err != nil {
 		return FleetSeed{}, err
 	}
-	return FleetSeed{Systems: res.Systems, Locations: res.Locations, Components: res.Components, Seconds: round2(time.Since(start).Seconds())}, nil
+	total, err := countSystems(ctx, dsn)
+	if err != nil {
+		return FleetSeed{}, err
+	}
+	return FleetSeed{Systems: total, Locations: res.Locations, Components: res.Components, Seconds: round2(time.Since(start).Seconds())}, nil
+}
+
+// growPlan is a copy of p with prefix on every name a location, system,
+// component or pusher is created under, so a second plan seeds beside the
+// first one without meeting its names. A name is a plan's own key (a floor is
+// its building's name and a number), so the prefix is uniform.
+func growPlan(p *scenario.Plan, prefix string) *scenario.Plan {
+	out := *p
+	out.Sites = make([]scenario.SitePlan, len(p.Sites))
+	for i, s := range p.Sites {
+		s.Name = prefix + s.Name
+		s.Buildings = append([]scenario.BuildingPlan(nil), s.Buildings...)
+		for j := range s.Buildings {
+			s.Buildings[j].Name = prefix + s.Buildings[j].Name
+		}
+		s.Systems = append([]scenario.SystemPlan(nil), s.Systems...)
+		for j := range s.Systems {
+			sys := &s.Systems[j]
+			sys.Name, sys.Floor, sys.Room = prefix+sys.Name, prefix+sys.Floor, prefix+sys.Room
+			if sys.Building != "" {
+				sys.Building = prefix + sys.Building
+			}
+		}
+		s.Pushers = append([]scenario.PusherPlan(nil), s.Pushers...)
+		for j := range s.Pushers {
+			ps := &s.Pushers[j]
+			ps.Name = prefix + ps.Name
+			names := make([]string, len(ps.Systems))
+			for k, n := range ps.Systems {
+				names[k] = prefix + n
+			}
+			ps.Systems = names
+		}
+		out.Sites[i] = s
+	}
+	return &out
 }
 
 // probeTransport is the transport of the endpoint a fleet component gets:
@@ -215,6 +266,84 @@ func seedBenchCalcRules(ctx context.Context, gw *storage.PG, dsn string) error {
 				storage.CalcRuleBindingSpec{CalcRulePoint: storage.CalcRulePoint{Product: p}, VariableRead: all}, all, all, all)
 			if err != nil && !errors.Is(err, storage.ErrCalcRuleBindingExists) && !errors.Is(err, storage.ErrCalcRuleBindingUnfit) {
 				return fmt.Errorf("evalbench: bind %s to product %s: %w", name, p, err)
+			}
+		}
+	}
+	return nil
+}
+
+// windowCalcPrefix names the component calc rules that read a window, which
+// the bench adds so the cost of an evaluation can be told by window class
+// (#3353). Their outputs are not scripted: discovery (benchCalcPrefix) does
+// not take them, so they are evaluated and costed, not asserted.
+const windowCalcPrefix = "winbench-"
+
+// windowCalcKeys is how many metric keys get a windowed rule of each class.
+const windowCalcKeys = 2
+
+// windowCalcSpans are the windows the bench's windowed rules read, a short
+// one and the longest a calc input may (rules.MaxCalcWindow), which is the
+// long class.
+var windowCalcSpans = []struct {
+	suffix string
+	window time.Duration
+}{{"5m", 5 * time.Minute}, {"1h", rules.MaxCalcWindow}}
+
+// seedWindowCalcRules adds, for the first windowCalcKeys metric keys the
+// bench's calc rules read, a rule averaging the key over each of the windows
+// of windowCalcSpans, bound to the same products. Idempotent.
+func seedWindowCalcRules(ctx context.Context, gw *storage.PG, dsn string) error {
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	rows, err := conn.Query(ctx, `select r.sample_key, array_agg(distinct b.product_id::text order by b.product_id::text)
+		from component_event_rule r join component_event_rule_binding b on b.rule_id = r.id and coalesce(b.enabled, true)
+		where r.enabled and r.sample_lane = 'metric' and b.product_id is not null
+		group by r.sample_key order by r.sample_key`)
+	if err != nil {
+		return fmt.Errorf("evalbench: read the metric event rules: %w", err)
+	}
+	type keyProducts struct {
+		key      string
+		products []string
+	}
+	var keys []keyProducts
+	for rows.Next() {
+		var k keyProducts
+		if err := rows.Scan(&k.key, &k.products); err != nil {
+			rows.Close()
+			return err
+		}
+		if collected(k.key) && len(keys) < windowCalcKeys {
+			keys = append(keys, k)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	all := scope.Set{All: true}
+	for _, k := range keys {
+		for _, sp := range windowCalcSpans {
+			name := windowCalcPrefix + k.key + "-avg-" + sp.suffix
+			if _, err := gw.CreateMetricType(ctx, "", storage.MetricTypeSpec{Name: name, Label: "Average " + k.key + " over " + sp.suffix + " (eval bench)", DataType: "float"}); err != nil &&
+				!errors.Is(err, storage.ErrMetricTypeExists) {
+				return fmt.Errorf("evalbench: metric type %s: %w", name, err)
+			}
+			if _, err := gw.CreateCalcRule(ctx, "", storage.CalcRuleSpec{Name: name, Label: "Average " + k.key + " over " + sp.suffix + " (eval bench)",
+				Description: "The eval bench's windowed component calc rule: the average of " + k.key + " over " + sp.suffix + ".",
+				OwnerKind:   rules.OwnerComponent, Inputs: []rules.CalcInput{{Alias: "x", Key: k.key, Window: int(sp.window / time.Second)}},
+				Reduce: rules.CalcReduce{Expr: "avg(x)"}, OutputKey: name, ComponentRead: all}, all); err != nil && !errors.Is(err, storage.ErrCalcRuleExists) {
+				return fmt.Errorf("evalbench: calc rule %s: %w", name, err)
+			}
+			for _, p := range k.products {
+				_, err := gw.CreateCalcRuleBinding(ctx, "", rules.OwnerComponent, name,
+					storage.CalcRuleBindingSpec{CalcRulePoint: storage.CalcRulePoint{Product: p}, VariableRead: all}, all, all, all)
+				if err != nil && !errors.Is(err, storage.ErrCalcRuleBindingExists) && !errors.Is(err, storage.ErrCalcRuleBindingUnfit) {
+					return fmt.Errorf("evalbench: bind %s to product %s: %w", name, p, err)
+				}
 			}
 		}
 	}

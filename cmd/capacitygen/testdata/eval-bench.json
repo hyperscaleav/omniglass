@@ -1,12 +1,22 @@
 {"host_class":{"cpu":"Test CPU","cores":8,"memory_gib":15.62,"kind":"VM"},
  "sections":[{"id":"single_replica","measurement":true,"runs":[
-  {"date":"2026-12-07","measurement":true,"candidates":[
+  {"date":"2026-12-07","measurement":true,
+   "entity_ram":[
+    {"entity":"evaluation_key_map_entry","entries":100000,"bytes_per_entry":210},
+    {"entity":"fingerprint","entries":100000,"bytes_per_entry":180},
+    {"entity":"owner_skip_entry","entries":100000,"bytes_per_entry":150},
+    {"entity":"series_entry","entries":100000,"bytes_per_entry":90}],
+   "candidates":[
    {"name":"production","costs":[
-    {"phase":"ingest","kind":"component_event","role":"evaluation","evaluations":100,"statements":1000,"db_ms":200,"wall_ms":210,"wal_bytes":100000},
+    {"phase":"ingest","kind":"component_event","role":"evaluation","evaluations":100,"statements":1000,"db_ms":200,"wall_ms":210,"wal_bytes":100000,"cpu_ms":50,"pg_cpu_ms":150,"io_bytes":100000},
     {"phase":"ingest","kind":"","role":"landing","evaluations":0,"statements":50,"db_ms":9,"wall_ms":0,"wal_bytes":5000},
-    {"phase":"calc_tick","kind":"system_calc","role":"evaluation","evaluations":200,"statements":2000,"db_ms":400,"wall_ms":420,"wal_bytes":200000},
-    {"phase":"calc_tick","kind":"system_calc","role":"claim_overhead","evaluations":200,"statements":200,"db_ms":20,"wall_ms":0,"wal_bytes":20000},
-    {"phase":"sweep","kind":"system_event","role":"claim_overhead","evaluations":0,"statements":0,"db_ms":0,"wall_ms":0,"wal_bytes":0}]},
-   {"name":"per-mark-serial","costs":[{"phase":"calc_tick","kind":"system_event","role":"evaluation","evaluations":10,"statements":9999,"db_ms":1,"wall_ms":1,"wal_bytes":1}]}]}]},
+    {"phase":"calc_tick","kind":"system_calc","role":"evaluation","evaluations":200,"statements":2000,"db_ms":400,"wall_ms":420,"wal_bytes":200000,"cpu_ms":80,"pg_cpu_ms":240,"io_bytes":40000},
+    {"phase":"calc_tick","kind":"system_calc","role":"claim_overhead","evaluations":200,"statements":200,"db_ms":20,"wall_ms":0,"wal_bytes":20000,"cpu_ms":20,"pg_cpu_ms":60,"io_bytes":10000},
+    {"phase":"sweep","kind":"system_event","role":"claim_overhead","evaluations":0,"statements":0,"db_ms":0,"wall_ms":0,"wal_bytes":0}],
+    "window_costs":[
+    {"kind":"component_event","window_class":"none","evaluations":60,"statements":600,"db_ms":120,"wall_ms":126,"wal_bytes":60000,"cpu_ms":30,"pg_cpu_ms":90,"io_bytes":60000},
+    {"kind":"component_event","window_class":"long","evaluations":40,"statements":400,"db_ms":80,"wall_ms":84,"wal_bytes":40000,"cpu_ms":20,"io_bytes":40000},
+    {"kind":"system_calc","window_class":"none","evaluations":200,"statements":2200,"db_ms":420,"wall_ms":420,"wal_bytes":220000,"cpu_ms":100,"pg_cpu_ms":300,"io_bytes":50000}]},
+   {"name":"per-mark-serial","costs":[{"phase":"calc_tick","kind":"system_event","role":"evaluation","evaluations":10,"statements":9999,"db_ms":1,"wall_ms":1,"wal_bytes":1,"cpu_ms":9999}]}]}]},
   {"id":"two_replicas","measurement":true,"runs":[{"date":"2026-12-07","measurement":true,"candidates":[
-   {"name":"owner-map","own":{"owner_map":{"entries":10,"heap_bytes":1950,"bytes_per_entry":195}},"costs":[]}]}]}]}
+   {"name":"owner-map","own":{"eval_key_map":{"entries":10,"heap_bytes":1950,"bytes_per_entry":195}},"costs":[]}]}]}]}

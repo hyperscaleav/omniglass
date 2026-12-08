@@ -27,6 +27,14 @@ func mergeRun(name string, wall bool, rtt float64, more ...string) Report {
 	return r
 }
 
+// capacityRun is a capacity run on the VM class: results, no candidates.
+func capacityRun(rtt float64) Report {
+	r := mergeRun("production", true, rtt)
+	r.Candidates = nil
+	r.Capacity = []CapacityResult{{Candidate: "production", Replicas: 1, LargestHeld: 3000}}
+	return r
+}
+
 // checkOf is the merged digest check of candidate name in section id.
 func checkOf(t *testing.T, m Merged, id, name string) Candidate {
 	t.Helper()
@@ -163,6 +171,7 @@ func TestMergeIsDeterministic(t *testing.T) {
 		{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.35), mergeRun("eval-key-map", true, 2.46)}},
 		{SectionDrops, []Report{mergeRun("wake-carried", true, 2.32)}},
 		{SectionReplicas, []Report{mergeRun("set-batch-skip", true, 2.43)}},
+		{SectionCapacity, []Report{capacityRun(2.3)}},
 		{SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}},
 	}
 	dir := t.TempDir()

@@ -50,6 +50,7 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
               <tr>
                 <td>
                   <code>{o.kind}</code>
+                  {o.window_class ? ` (${o.window_class} window)` : ''}
                 </td>
                 {[o.millicores, o.statements, o.wal_bytes, o.io_bytes].map((f: Fig) => (
                   <td title={title(f)}>{text(f)}</td>

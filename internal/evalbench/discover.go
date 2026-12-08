@@ -48,6 +48,9 @@ type Fleet struct {
 	// LongestSustain is the longest fire or clear sustain, in seconds, of
 	// any driven event rule, a binding's override included.
 	LongestSustain float64
+	// RuleClasses is each rule's window class by rule id (ClassifyWindow), for
+	// the cost of an evaluation by class.
+	RuleClasses map[string]string
 }
 
 // Unit is one thing the script moves. Levels is how many values its series
@@ -140,6 +143,10 @@ func discover(ctx context.Context, conn *pgx.Conn) (*Fleet, error) {
 	for k, v := range f.Driven {
 		slices.Sort(v)
 		f.Driven[k] = slices.Compact(v)
+	}
+	var err error
+	if f.RuleClasses, err = readRuleClasses(ctx, conn); err != nil {
+		return nil, err
 	}
 	sort.Slice(f.Undriven, func(i, j int) bool { return f.Undriven[i].What < f.Undriven[j].What })
 	f.Undriven = slices.CompactFunc(f.Undriven, func(a, b Omission) bool { return a.What == b.What })
