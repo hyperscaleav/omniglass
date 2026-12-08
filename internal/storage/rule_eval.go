@@ -2118,6 +2118,13 @@ func (p *PG) rejudgeSeries(ctx context.Context, c ruleCandidate, releaseEmpty bo
 	if !r.Enabled {
 		return nil
 	}
+	// A release may park the series' marks: they come before the series lock
+	// (lockReleaseDue).
+	if releaseEmpty {
+		if err := lockReleaseDue(ctx, tx, c.component, []EventRule{r}, [][]string{{c.instance}}); err != nil {
+			return err
+		}
+	}
 	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 		return err
 	}

@@ -209,6 +209,35 @@ func lockDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) e
 	return nil
 }
 
+// lockReleaseDue takes, FOR UPDATE in lockDue's order, every due mark on the
+// metric series of the rules given on a component (rs[i] at instances[i]),
+// parked or not: the marks a release parks (parkReleasedSQL). A release takes
+// them after the rules' rows and before the series locks, the order an
+// evaluation takes its marks and its series locks in (lockDue, then prepare),
+// so a release that parks a mark and an evaluation spending it never wait on
+// each other in a cycle. A property rule parks nothing, and takes none.
+func lockReleaseDue(ctx context.Context, q txQuerier, component string, rs []EventRule, instances [][]string) error {
+	var keys, insts []string
+	for i, r := range rs {
+		if r.SampleLane != rules.LaneMetric {
+			continue
+		}
+		for _, in := range instances[i] {
+			keys, insts = append(keys, r.SampleKey), append(insts, in)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	if _, err := q.Exec(ctx, `select 1 from component_event_due p
+		join unnest($2::text[], $3::text[]) as k(k, i) on p.key = k.k and p.instance = k.i
+		where p.component_id = $1::uuid and p.lane = '`+string(rules.LaneMetric)+`'
+		order by `+dueMarkOrderSQL("p")+` for update of p`, component, keys, insts); err != nil {
+		return fmt.Errorf("storage: lock the released series' due marks: %w", err)
+	}
+	return nil
+}
+
 // requeueDue moves the marks of series whose evaluation failed to the back of
 // the backstop's queue: their marked_at becomes now, so they are evaluated again
 // after a tick, behind every mark already waiting. A landing that marks the

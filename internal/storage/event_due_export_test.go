@@ -54,3 +54,19 @@ func ExportWriteDueMarks(ctx context.Context, p *PG, tx pgx.Tx, marks []ExportDu
 	}
 	return got, nil
 }
+
+// ExportLockDue takes due marks in tx as an evaluation does before its series
+// locks (lockDue).
+func ExportLockDue(ctx context.Context, tx pgx.Tx, marks []ExportDueMark) error {
+	lock := map[seriesMark]time.Time{}
+	for _, m := range marks {
+		lock[seriesMark{rules.Lane(m.Lane), m.Component, m.Key, m.Instance, m.Source}] = m.TS
+	}
+	return lockDue(ctx, tx, lock)
+}
+
+// ExportLockRuleSeries takes a rule's series lock on a component's instance in
+// tx, as an evaluation does after its marks.
+func ExportLockRuleSeries(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance string) error {
+	return lockAdvisory(ctx, tx, ruleSeriesLockKey(ruleID, componentID, instance))
+}

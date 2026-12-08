@@ -269,6 +269,10 @@ func (p *PG) releaseSeries(ctx context.Context, actorID string, h ruleHeld, caus
 	if !r.Enabled {
 		return false, nil
 	}
+	// The marks the release may park before the series lock (lockReleaseDue).
+	if err := lockReleaseDue(ctx, tx, h.component, []EventRule{r}, [][]string{{h.instance}}); err != nil {
+		return false, err
+	}
 	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, h.component, h.instance)); err != nil {
 		return false, err
 	}
@@ -290,7 +294,8 @@ func (p *PG) releaseSeries(ctx context.Context, actorID string, h ruleHeld, caus
 
 // heldOn is the rules (enabled, locked FOR UPDATE in id order) holding a
 // firing or an open alarm on the component, with each instance they hold
-// it at, every series lock taken in order, and the component's health
+// it at, the due marks a release of theirs may park (lockReleaseDue), every
+// series lock taken in order, and the component's health
 // lock after them: the lock order every rule path takes, entered before the
 // endpoint delete that removes an observer (DeleteEndpoint), so the delete
 // never holds the endpoint's row while waiting on a lock an ingest holding
@@ -341,6 +346,10 @@ func (p *PG) heldOn(ctx context.Context, tx pgx.Tx, componentID string) ([]Event
 				insts[i] = append(insts[i], h.instance)
 			}
 		}
+	}
+	// The marks a release may park, before the series locks (lockReleaseDue).
+	if err := lockReleaseDue(ctx, tx, componentID, rs, insts); err != nil {
+		return nil, nil, err
 	}
 	keys := []string{}
 	for i, r := range rs {
