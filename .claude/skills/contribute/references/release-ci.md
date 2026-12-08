@@ -16,9 +16,16 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
 - **`test.yml`** (the test gate) runs the parts of `make test`, the target contributors run
   locally, as parallel jobs, so the CI gate cannot drift from the local one (#214) and its wall
   time is the slowest part rather than the sum (#1536): the SPA typecheck and vitest suite
-  (`test-web`), the Go tier as three shards (`test-go-storage` and `test-go-devseed`, the two
-  slowest packages, and `test-go-rest`, every other package), and the NET_ADMIN tier in its
-  container (`test-netadmin`). The rest shard's package list is derived from `go list ./...`
+  (`test-web`), the Go tier as four shards (`test-go-storage`, `test-go-devseed` and
+  `test-go-bus`, the slowest packages, and `test-go-rest`, every other package), and the NET_ADMIN
+  tier in its container (`test-netadmin`). CI runs `test-go-storage` as three parts and
+  `test-go-bus` as two, each on its own runner (`GO_TEST_PARTS`, `GO_TEST_PART`; `cmd/testpart`
+  deals a package's tests out by name, so a new test joins a part on its own, and
+  `scripts/test_parts_test.go` fails a job whose matrix skips a part); both packages are bound by a
+  4-core runner's CPU with their tests already parallel, so more runners is what shortens the wait
+  (#3374). `test-go-rest` and `test-netadmin` run in two parts too, by whole packages dealt out in
+  sorted order (`go_pkgs_part`); `test-netadmin`'s image is pinned to go.mod's Go and it mounts the
+  runner's Go module and build caches, so it does not compile cold. The rest shard's package list is derived from `go list ./...`
   minus the named shards, and `make test-go-shards-check` fails if a package is in no shard or in
   two. The jobs run on runners with a Docker daemon, so the testcontainers-backed integration and
   e2e tiers actually execute; only `test-go-rest` widens `net.ipv4.ping_group_range` (the
@@ -57,8 +64,8 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
 More PR workflows: **`image.yml`** publishes the multi-arch container image on `main`
 pushes (see [Container image](https://docs.omniglass.hyperscaleav.com/deployment/container-image/) and [Fast iteration](#fast-iteration-on-a-pr) below), **`preview-comment.yml`** reacts to the
 `run:preview` label (see [PR previews](https://docs.omniglass.hyperscaleav.com/developer/contributing/pr-previews/)). **`pr-body.yml`** lints the PR body on every PR: a short plain summary, the story clip or
-`story: none (<reason>)`, Needs you and Risk lines, the rest folded (#3360); nothing records a
-demo in CI, a story is recorded locally ([demos](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md#a-prs-story)). **`regression-test.yml`** fails a PR that closes a bug or flaky-test
+`story: none (<reason>)`, Needs you and Risk lines, the rest folded (#3360); no CI job records a
+demo or a story: a person records a story locally, an agent in its own run (#3369) ([demos](https://github.com/hyperscaleav/omniglass/blob/main/.claude/skills/ship-slice/references/demos.md#a-prs-story)). **`regression-test.yml`** fails a PR that closes a bug or flaky-test
 issue (label or Bug type) without changing a test or carrying a reasoned `regression-test: none (<reason>)` line.
 **`demo-prune.yml`** deletes an evidence ref 30 days after its
 PR closes.
