@@ -101,7 +101,7 @@ describe("Outposts page", () => {
     window.history.pushState({}, "", "/outposts?n=edge-east");
     mount(owner);
     const blade = await screen.findByRole("dialog");
-    expect(within(blade).getByText("upgrade the outpost to v0.4.0")).toBeTruthy();
+    expect(within(blade).getByText("Upgrade the outpost to v0.4.0")).toBeTruthy();
   });
 
   it("hides the create affordance without outpost:create, shows it with", () => {

@@ -38,6 +38,12 @@ export function outpostLabel(n: Outpost): string {
   return entityLabel(n);
 }
 
+// releaseNotice is the server's reason as the page shows it: the server writes
+// it in lower case, as it does for its logs.
+export function releaseNotice(refusal: string): string {
+  return refusal.charAt(0).toUpperCase() + refusal.slice(1);
+}
+
 // The once-shown enrollment token exchange result. It is deliberately NOT stored
 // in the query cache: enrollOutpost returns it to the caller, which reveals it once
 // and drops it.

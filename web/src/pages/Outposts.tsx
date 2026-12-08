@@ -16,6 +16,7 @@ import TagAdder from "../components/TagAdder";
 import TagPills from "../components/TagPills";
 import { tagFilterKeys } from "../lib/predicate";
 import {
+  releaseNotice,
   type Outpost,
   type EnrollOutput,
   type OutpostStatus,
@@ -86,7 +87,7 @@ const columns: FlatColumn<Outpost>[] = [
       <span class="flex items-center gap-2">
         <span class={n.release_version ? "font-data text-muted" : "text-faint"}>{n.release_version ?? "-"}</span>
         <Show when={n.release_refusal}>
-          <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-warning" content={n.release_refusal}>out of date</Tooltip>
+          <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-warning" content={releaseNotice(n.release_refusal!)}>out of date</Tooltip>
         </Show>
       </span>
     ),
@@ -281,7 +282,7 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <Show when={outpost().release_refusal}>
-            <div role="alert" class="alert alert-warning alert-soft text-sm"><span>{outpost().release_refusal}</span></div>
+            <div role="alert" class="alert alert-warning alert-soft text-sm"><span>{releaseNotice(outpost().release_refusal!)}</span></div>
           </Show>
 
           <div class="grid grid-cols-2 gap-4">
