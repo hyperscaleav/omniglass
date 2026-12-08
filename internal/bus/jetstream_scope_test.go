@@ -127,29 +127,37 @@ func TestAClusteredMemberRunsNoJetStreamAndWarnsOverAnEmptyOldStream(t *testing.
 	slog.SetDefault(slog.New(slog.NewTextHandler(sink, nil)))
 	defer slog.SetDefault(prior)
 
-	ports := routePorts(t, 2)
-	routes := []string{fmt.Sprintf("127.0.0.1:%d", ports[0]), fmt.Sprintf("127.0.0.1:%d", ports[1])}
-	srvs := make([]*bus.Server, 2)
-	errs := make([]error, 2)
-	var wg sync.WaitGroup
-	for i := range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			store := t.TempDir()
-			if i == 0 {
-				store = dir
-			}
-			srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: store, NodeName: fmt.Sprintf("node-%d", i),
-				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, r.gw)
-		}()
-	}
-	wg.Wait()
-	for i, err := range errs {
-		if err != nil {
-			t.Fatalf("start member %d: %v", i, err)
+	var srvs []*bus.Server
+	onFreshPorts(t, 2, func(ports []int) error {
+		routes := []string{fmt.Sprintf("127.0.0.1:%d", ports[0]), fmt.Sprintf("127.0.0.1:%d", ports[1])}
+		srvs = make([]*bus.Server, 2)
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i := range 2 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				store := t.TempDir()
+				if i == 0 {
+					store = dir
+				}
+				srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: store, NodeName: fmt.Sprintf("node-%d", i),
+					Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, r.gw)
+			}()
 		}
-	}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				for _, s := range srvs {
+					if s != nil {
+						s.Shutdown()
+					}
+				}
+				return fmt.Errorf("start member %d: %w", i, err)
+			}
+		}
+		return nil
+	})
 	defer func() {
 		for _, s := range srvs {
 			s.Shutdown()
