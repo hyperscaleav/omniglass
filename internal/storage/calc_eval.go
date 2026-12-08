@@ -758,24 +758,60 @@ type calcOutcome struct {
 	// capturedAt is the newest input sample's time the reduce read (#3363);
 	// zero when it read none.
 	capturedAt time.Time
+	// inputsPrint is a hash of each input series' newest sample time the
+	// reduce read (inputTimes.print); empty when it read none.
+	inputsPrint string
 }
 
-// inputTimes collects the newest input sample time a reduce reads (#3363): the
-// readers observe each row they take, and the reduce records it on its outcome
-// as the state row's inputs_captured_at.
-type inputTimes struct{ newest time.Time }
+// inputTimes collects the input sample times a reduce reads (#3363): the
+// readers observe each row they take, by the series it is of, and the reduce
+// records the newest as the state row's inputs_captured_at and a print of
+// each series' newest as its inputs_print, so a late, older sample on one
+// input still reads as a change.
+type inputTimes struct {
+	newest time.Time
+	series map[string]time.Time
+}
 
 type inputTimesKey struct{}
 
-func (t *inputTimes) observe(ts time.Time) {
-	if t != nil && ts.After(t.newest) {
+func (t *inputTimes) observe(series string, ts time.Time) {
+	if t == nil {
+		return
+	}
+	if ts.After(t.newest) {
 		t.newest = ts
+	}
+	if t.series == nil {
+		t.series = map[string]time.Time{}
+	}
+	if have, ok := t.series[series]; !ok || ts.After(have) {
+		t.series[series] = ts
 	}
 }
 
-func observeInput(ctx context.Context, ts time.Time) {
+// print is a hash of each series' newest time, "" when none was observed.
+func (t *inputTimes) print() string {
+	if len(t.series) == 0 {
+		return ""
+	}
+	ids := make([]string, 0, len(t.series))
+	for id := range t.series {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	var b strings.Builder
+	for _, id := range ids {
+		fmt.Fprintf(&b, "%s=%d;", id, t.series[id].UnixNano())
+	}
+	return ownerPrint(b.String())
+}
+
+// observeInput notes a row a reduce read: series names the input and the
+// series it is of (the input, the owner or member, the instance), ts its time.
+func observeInput(ctx context.Context, series string, ts time.Time) {
 	if t, ok := ctx.Value(inputTimesKey{}).(*inputTimes); ok {
-		t.observe(ts)
+		t.observe(series, ts)
 	}
 }
 
@@ -888,7 +924,7 @@ func (p *PG) reduceCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, plan calcPlan) (calcOutcome, error) {
 	seen := &inputTimes{}
 	out, err := p.reduceRead(context.WithValue(ctx, inputTimesKey{}, seen), tx, r, owner, plan)
-	out.capturedAt = seen.newest
+	out.capturedAt, out.inputsPrint = seen.newest, seen.print()
 	return out, err
 }
 
@@ -945,7 +981,7 @@ func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			if out.span == nil {
 				out.span = &fold.span
 			}
-			observeInput(ctx, fold.span.CoveredThrough)
+			observeInput(ctx, "fold/"+in.Alias, fold.span.CoveredThrough)
 			if fold.due != nil && (out.windowDue == nil || fold.due.Before(*out.windowDue)) {
 				out.windowDue = fold.due
 			}
@@ -1165,7 +1201,7 @@ func readCalcWindow(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Ty
 			d := x.ts.Add(time.Duration(in.Window) * time.Second)
 			due = &d
 		}
-		observeInput(ctx, x.ts)
+		observeInput(ctx, "window/"+in.Alias+"/"+owner.id+"/"+x.instance, x.ts)
 		samples = append(samples, rules.CalcSample{Value: v, At: x.ts, Instance: x.instance})
 	}
 	return samples, due, nil
@@ -1254,7 +1290,7 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 	}
 	if !aggregateOnly {
 		for _, x := range got {
-			observeInput(ctx, x.ts)
+			observeInput(ctx, "point/"+in.Alias+"/"+owner.id+"/"+x.instance, x.ts)
 		}
 	}
 	read := func(raw string) (any, error) {
@@ -1443,9 +1479,9 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 	}
 	t := calcTierOf(r.OwnerKind)
 	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
 		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, $10::timestamptz,
-			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz
+			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz, nullif($16, '')
 		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
@@ -1453,10 +1489,11 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
 			inputs_captured_at = excluded.inputs_captured_at,
-			inputs_changed_at = `+inputsChangedSQL(t.state)+`
+			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
+			inputs_print = excluded.inputs_print
 		`,
 		r.ID, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
-		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt))
+		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint)
 	if err != nil {
 		return false, fmt.Errorf("storage: record calc state: %w", err)
 	}
@@ -1689,6 +1726,21 @@ func calcInputHeldSQL(rule, component string) string {
 func inputsChangedSQL(table string) string {
 	return `case when excluded.inputs_captured_at is not null and (` + table + `.inputs_captured_at is null
 				or excluded.inputs_captured_at > ` + table + `.inputs_captured_at) then excluded.inputs_captured_at
+			else ` + table + `.inputs_changed_at end`
+}
+
+// calcInputsChangedSQL is inputsChangedSQL for a calc state row, which also
+// keeps its inputs' print: an input whose newest sample is newer than any
+// before moves it to that sample's time, as inputsChangedSQL does; a print
+// that differs with no newer sample (a late, older sample on one input) moves
+// it to the computation's time, when the change was found. A row with no
+// print yet (written before the print was kept) moves only on a newer sample.
+func calcInputsChangedSQL(table string) string {
+	return `case when excluded.inputs_captured_at is null then ` + table + `.inputs_changed_at
+			when ` + table + `.inputs_captured_at is null or excluded.inputs_captured_at > ` + table + `.inputs_captured_at
+				then excluded.inputs_captured_at
+			when ` + table + `.inputs_print is not null and excluded.inputs_print is distinct from ` + table + `.inputs_print
+				then now()
 			else ` + table + `.inputs_changed_at end`
 }
 

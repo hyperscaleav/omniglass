@@ -2138,7 +2138,7 @@
             "type": "string"
           },
           "inputs_changed_at": {
-            "description": "When an input last moved: the time of the newest input sample when the computation found one newer than the one before it. A computation the skip passed over writes nothing, so this stays put while the inputs do",
+            "description": "When an input last moved: the time of the newest input sample when the computation found one newer than the one before it, or the computation's own time when an input's newest sample changed with no newer one (a late, older sample on one input). A computation the skip passed over writes nothing, so this stays put while the inputs do",
             "format": "date-time",
             "type": "string"
           },

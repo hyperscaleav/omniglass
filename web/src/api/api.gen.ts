@@ -1664,7 +1664,7 @@ export type CalcOwnerStateBody = {
   error?: string;
   /** The time of the newest input sample the last computation read; absent before the first computation */
   inputs_captured_at?: string;
-  /** When an input last moved: the time of the newest input sample when the computation found one newer than the one before it. A computation the skip passed over writes nothing, so this stays put while the inputs do */
+  /** When an input last moved: the time of the newest input sample when the computation found one newer than the one before it, or the computation's own time when an input's newest sample changed with no newer one (a late, older sample on one input). A computation the skip passed over writes nothing, so this stays put while the inputs do */
   inputs_changed_at?: string;
   /**
      * The input keys no value was found for (nothing was written)
