@@ -10,6 +10,7 @@ import (
 // poll, and the shortest wins; a spec with none (a reachability task) has no
 // cadence.
 func TestShortestPollEvery(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		spec string
 		want time.Duration
