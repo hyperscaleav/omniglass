@@ -46,7 +46,8 @@ another member when one is lost ([a clustered bus](/developer/architecture/messa
 Core NATS needs no quorum, so two servers suffice. Give each server a unique `OMNIGLASS_SERVER_NAME`,
 point `OMNIGLASS_BUS_CLUSTER_ADDR` and `OMNIGLASS_BUS_ROUTES` at each other, and share one
 `OMNIGLASS_BUS_CLUSTER_SECRET`. Keep the route network private: routes carry the secret but are not
-encrypted yet (#3293). The Helm chart does not do this yet (#3274), and several servers are not
+encrypted yet (#3293). If another process already holds a server's bus port or cluster address, that server stops at
+once and its error names the address and says it is in use. The Helm chart does not do this yet (#3274), and several servers are not
 supported until the [high-availability epic](https://github.com/hyperscaleav/omniglass/issues/3218) lands.
 
 ## Upgrades and rollback

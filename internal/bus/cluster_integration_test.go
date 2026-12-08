@@ -3,6 +3,7 @@ package bus_test
 import (
 	"fmt"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -44,7 +45,40 @@ func startCluster(t *testing.T, store bus.Store, n int) []*bus.Server {
 // as its client address.
 func startClusterAdvertising(t *testing.T, store bus.Store, n int, advertise string) []*bus.Server {
 	t.Helper()
-	ports := routePorts(t, n)
+	var srvs []*bus.Server
+	onFreshPorts(t, n, func(ports []int) (err error) {
+		srvs, err = startClusterOnce(t, store, advertise, ports)
+		return err
+	})
+	settleRoutes(t, srvs)
+	return srvs
+}
+
+// onFreshPorts runs start on n freshly picked ports. The ports are picked free
+// and then handed to the nodes, so another process (a test container
+// publishing a port, on a busy runner) can take one in between (#3372); a node
+// then fails at once saying the address is in use, and start runs again on
+// fresh ports. Any other failure is the test's.
+func onFreshPorts(t *testing.T, n int, start func(ports []int) error) {
+	t.Helper()
+	const attempts = 3
+	for attempt := 1; ; attempt++ {
+		err := start(routePorts(t, n))
+		if err == nil {
+			return
+		}
+		if attempt == attempts || !strings.Contains(err.Error(), "address already in use") {
+			t.Fatal(err)
+		}
+		t.Logf("attempt %d: %v; starting again on fresh ports", attempt, err)
+	}
+}
+
+// startClusterOnce starts a node on each of ports, all at once, and shuts every
+// started node down if any fails.
+func startClusterOnce(t *testing.T, store bus.Store, advertise string, ports []int) ([]*bus.Server, error) {
+	t.Helper()
+	n := len(ports)
 	var routes []string
 	for _, p := range ports {
 		routes = append(routes, fmt.Sprintf("127.0.0.1:%d", p))
@@ -69,11 +103,10 @@ func startClusterAdvertising(t *testing.T, store bus.Store, n int, advertise str
 					s.Shutdown()
 				}
 			}
-			t.Fatalf("start node %d: %v", i, err)
+			return nil, fmt.Errorf("start node %d: %w", i, err)
 		}
 	}
-	settleRoutes(t, srvs)
-	return srvs
+	return srvs, nil
 }
 
 // settleRoutes waits until every node holds routes to its peers and the count
@@ -175,9 +208,10 @@ func TestANodeWithoutTheSecretCannotJoin(t *testing.T) {
 		}
 	}
 
-	port := routePorts(t, 1)[0]
+	// Its own cluster port is the server's pick (-1), so none can be lost
+	// between picking and binding (#3372).
 	rogue, err := server.NewServer(&server.Options{ServerName: "rogue", Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true,
-		Cluster: server.ClusterOpts{Name: "og-test", Host: "127.0.0.1", Port: port},
+		Cluster: server.ClusterOpts{Name: "og-test", Host: "127.0.0.1", Port: -1},
 		Routes:  server.RoutesFromStr(fmt.Sprintf("nats-route://omniglass-route:wrong@%s", srvs[0].RouteAddr()))})
 	if err != nil {
 		t.Fatal(err)
@@ -247,5 +281,34 @@ func TestANodeAdvertisingNoneGossipsNoAddresses(t *testing.T) {
 	time.Sleep(time.Second)
 	if got := nc.DiscoveredServers(); len(got) != 0 {
 		t.Fatalf("outpost discovered %v with advertising off, want none", got)
+	}
+}
+
+// A node whose cluster port is already taken fails at once, naming the port,
+// rather than waiting out the readiness window and saying only that the server
+// was not ready (#3372): a port lost between picking and binding is what made
+// the cluster tests flake on a busy runner, and a port another process holds is
+// the same failure in production.
+func TestANodeWhoseClusterPortIsTakenFailsNamingThePort(t *testing.T) {
+	r := newLedgerRig(t)
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	port := held.Addr().(*net.TCPAddr).Port
+	start := time.Now()
+	s, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(), NodeName: "node-0",
+		Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: port,
+			Routes: []string{fmt.Sprintf("127.0.0.1:%d", port)}, Secret: clusterSecret}}, r.gw)
+	if err == nil {
+		s.Shutdown()
+		t.Fatal("a node started on a cluster port another listener holds")
+	}
+	if took := time.Since(start); took > 3*time.Second {
+		t.Errorf("the failure took %s; a taken port is known at once", took)
+	}
+	if want := fmt.Sprintf("127.0.0.1:%d", port); !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "in use") {
+		t.Errorf("error %q does not say the cluster port %s is in use", err, want)
 	}
 }
