@@ -36,12 +36,12 @@ func TestLoadProfileSeedsItsRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = admin.Close(ctx) }()
-	fleetDB := fleetDBFor(20, "")
+	fleetDB := fleetDBFor(20, fleetOf{})
 	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
 		t.Fatal(err)
 	}
 	fleetDSN, _ := withDatabase(db.dsn, fleetDB)
-	if _, err := prepare(ctx, fleetDSN, 20, ""); err != nil {
+	if _, err := prepare(ctx, fleetDSN, 20, fleetOf{}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := DefaultConfig()
@@ -213,9 +213,11 @@ func TestCapacityDialStepsTheLoad(t *testing.T) {
 }
 
 // TestFleetOfOneStandard runs every candidate over a fleet made of one lab
-// reference standard on the simulated clock: every system is that standard,
-// each holds the products and the system event rules its estimate is read
-// from (labload.Shape), and every candidate's digest matches per-mark-serial's.
+// reference standard on the simulated clock: the university's large
+// classroom, named as the classroom's variant (classroom/large, #3391). Every
+// system is that variant, each holds the products, as many of each as its
+// slots take, and the system event rules its estimate is read from
+// (labload.Shape), and every candidate's digest matches per-mark-serial's.
 func TestFleetOfOneStandard(t *testing.T) {
 	// Serial: one container running every candidate in turn.
 	if testing.Short() {
@@ -228,9 +230,9 @@ func TestFleetOfOneStandard(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.stop()
-	const standard = "mr65"
+	const ref, standard = "classroom/large", "large-classroom"
 	cfg := DefaultConfig()
-	cfg.Clock, cfg.Standard, cfg.PrimaryDSN = ClockSim, standard, db.dsn
+	cfg.Clock, cfg.Scenario, cfg.Standard, cfg.PrimaryDSN = ClockSim, "university", ref, db.dsn
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 60, 60
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 30
@@ -239,8 +241,8 @@ func TestFleetOfOneStandard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep.Settings.Standard != standard || rep.Fleet.Seed.Systems != 20 {
-		t.Fatalf("settings %+v, fleet %+v; want 20 systems of %s", rep.Settings, rep.Fleet.Seed, standard)
+	if rep.Settings.Scenario != "university" || rep.Settings.Standard != standard || rep.Fleet.Seed.Systems != 20 {
+		t.Fatalf("settings %+v, fleet %+v; want 20 university systems of %s", rep.Settings, rep.Fleet.Seed, standard)
 	}
 	first := rep.Candidates[0]
 	for _, c := range rep.Candidates {
@@ -253,7 +255,7 @@ func TestFleetOfOneStandard(t *testing.T) {
 			t.Errorf("%s: digest check %+v", c.Name, c.DigestCheck)
 		}
 	}
-	shape, err := labload.Shape(standard)
+	shape, err := labload.Shape(ref)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +265,7 @@ func TestFleetOfOneStandard(t *testing.T) {
 			sysEvent++
 		}
 	}
-	dsn, _ := withDatabase(db.dsn, fleetDBFor(20, standard))
+	dsn, _ := withDatabase(db.dsn, fleetDBFor(20, fleetOf{Scenario: "university", Standard: standard}))
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)

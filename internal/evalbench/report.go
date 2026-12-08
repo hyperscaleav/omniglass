@@ -69,8 +69,11 @@ type Settings struct {
 	CalcEvery       int          `json:"calc_tick_every_s"`
 	SweepEvery      int          `json:"sweep_every_s"`
 	Stream          StreamConfig `json:"stream"`
+	// Scenario is the shipped scenario the fleet was resolved from; a run
+	// that names none ran the corporate one (#3391).
+	Scenario string `json:"scenario,omitempty"`
 	// Standard is the one standard every system of the fleet was made of,
-	// empty for the corporate mix (#3391).
+	// empty for the scenario's mix (#3391).
 	Standard string `json:"standard,omitempty"`
 	// Load is the run's load profile (#3391), every dial, on every run.
 	Load        LoadProfile `json:"load_profile"`

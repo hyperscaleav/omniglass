@@ -20,9 +20,45 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
-// Scenario is the shipped scenario the fleet is resolved from: the corporate
-// shapes, as the scale lab seeds them.
+// Scenario is the shipped scenario the fleet is resolved from by default:
+// the corporate shapes, as the scale lab seeds them. A run may name another
+// (Config.Scenario), the university whose standards are the reference set
+// (#3391).
 const Scenario = "corporate"
+
+// fleetOf is what a fleet is made of: the scenario it is resolved from, and
+// the one standard every system is made, when set.
+type fleetOf struct {
+	Scenario string
+	Standard string
+}
+
+// fleetOf is the fleet c names: its scenario (Scenario when unset) and its
+// standard resolved against the scenario's manifest, named alone or as a
+// variant of its parent (classroom/large is the university's
+// large-classroom). An unknown scenario or a standard it does not build is
+// refused.
+func (c Config) fleetOf() (fleetOf, error) {
+	f := fleetOf{Scenario: c.Scenario}
+	if f.Scenario == "" {
+		f.Scenario = Scenario
+	}
+	m, err := scenario.Shipped(f.Scenario)
+	if err != nil {
+		return fleetOf{}, fmt.Errorf("evalbench: %w", err)
+	}
+	if c.Standard == "" {
+		return f, nil
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		return fleetOf{}, err
+	}
+	if f.Standard, err = m.StandardRef(cat, c.Standard); err != nil {
+		return fleetOf{}, fmt.Errorf("evalbench: -standard: %w", err)
+	}
+	return f, nil
+}
 
 // secretOption is the static key the bench's gateways seal with; the fleet
 // holds no secret a run reads back, so any fixed key does.
@@ -41,7 +77,7 @@ type FleetSeed struct {
 	Reused bool `json:"reused"`
 }
 
-// prepare migrates the database, runs the boot seed and seeds the corporate
+// prepare migrates the database, runs the boot seed and seeds the scenario's
 // plan at systems systems, unless the database already holds a fleet of
 // that size (the VM run seeds once and snapshots). The plan seeds the lab's
 // catalog, its standards (whose rules are the system event rules), the room
@@ -49,10 +85,10 @@ type FleetSeed struct {
 // event rules bind to the lab's products; the bench adds its component calc
 // rules (seedBenchCalcRules).
 //
-// With standard set, every system of the plan is one of that standard
+// With a standard set, every system of the plan is one of that standard
 // (oneStandard): a fleet of one standard, to read how many of it one server
 // holds (#3391).
-func prepare(ctx context.Context, dsn string, systems int, standard string) (FleetSeed, error) {
+func prepare(ctx context.Context, dsn string, systems int, fleet fleetOf) (FleetSeed, error) {
 	start := time.Now()
 	if err := migrate.Run(dsn); err != nil {
 		return FleetSeed{}, fmt.Errorf("evalbench: migrate: %w", err)
@@ -87,12 +123,12 @@ func prepare(ctx context.Context, dsn string, systems int, standard string) (Fle
 	// difference grows in chunks, each under its own prefix.
 	var locations, components int
 	for _, n := range growChunks(systems-have, scenarioMax) {
-		plan, err := corporatePlan(n)
+		plan, err := scenarioPlan(fleet.Scenario, n)
 		if err != nil {
 			return FleetSeed{}, fmt.Errorf("evalbench: grow the fleet from %d to %d systems: %w", have, systems, err)
 		}
-		if standard != "" {
-			if plan, err = oneStandard(plan, standard); err != nil {
+		if fleet.Standard != "" {
+			if plan, err = oneStandard(plan, fleet.Standard); err != nil {
 				return FleetSeed{}, err
 			}
 		}
@@ -159,7 +195,7 @@ func oneStandard(p *scenario.Plan, standard string) (*scenario.Plan, error) {
 		}
 	}
 	if model == nil {
-		return nil, fmt.Errorf("evalbench: the %s plan at %d systems holds no system of standard %q to make a fleet of", Scenario, p.Size, standard)
+		return nil, fmt.Errorf("evalbench: the %s plan at %d systems holds no system of standard %q to make a fleet of", p.Scenario, p.Size, standard)
 	}
 	m := *model
 	out := *p
@@ -420,9 +456,13 @@ func countSystems(ctx context.Context, dsn string) (int, error) {
 	return n, err
 }
 
-// corporatePlan resolves the corporate scenario at systems systems.
-func corporatePlan(systems int) (*scenario.Plan, error) {
-	m, err := scenario.Shipped(Scenario)
+// scenarioPlan resolves the shipped scenario name (Scenario when empty) at
+// systems systems.
+func scenarioPlan(name string, systems int) (*scenario.Plan, error) {
+	if name == "" {
+		name = Scenario
+	}
+	m, err := scenario.Shipped(name)
 	if err != nil {
 		return nil, err
 	}

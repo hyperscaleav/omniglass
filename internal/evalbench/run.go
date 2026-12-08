@@ -47,8 +47,14 @@ const (
 // Config is one run's knobs.
 type Config struct {
 	Systems int
+	// Scenario is the shipped scenario the fleet is resolved from; empty is
+	// Scenario (corporate). The university's standards are the reference set
+	// (#3391).
+	Scenario string
 	// Standard, when set, makes every system of the fleet one of this
-	// corporate standard (#3391): how many of it one server holds.
+	// standard of the scenario (#3391): how many of it one server holds. It
+	// names the standard alone or as a variant of its parent
+	// (classroom/large); Run sets it to the standard it resolves to.
 	Standard string
 	// Clock is ClockWall or ClockSim.
 	Clock string
@@ -117,6 +123,9 @@ func DefaultConfig() Config {
 		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600}}
 }
 
+// fleet is the fleet c names once Run has resolved it (fleetOf).
+func (c Config) fleet() fleetOf { return fleetOf{Scenario: c.Scenario, Standard: c.Standard} }
+
 func (c Config) logf(format string, a ...any) {
 	if c.Log != nil {
 		fmt.Fprintf(c.Log, format+"\n", a...)
@@ -158,6 +167,11 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
 		return Report{}, fmt.Errorf("evalbench: %d replicas need the wall clock", cfg.Replicas)
 	}
+	named, err := cfg.fleetOf()
+	if err != nil {
+		return Report{}, err
+	}
+	cfg.Scenario, cfg.Standard = named.Scenario, named.Standard
 	switch cfg.Clock {
 	case ClockWall:
 		cfg.Speed = 1
@@ -192,7 +206,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		DigestVersion: DigestVersion,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
 			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
-			DrainLimitS: cfg.DrainLimit, Load: cfg.Load, Standard: cfg.Standard},
+			DrainLimitS: cfg.DrainLimit, Load: cfg.Load, Scenario: cfg.Scenario, Standard: cfg.Standard},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
 	}
@@ -213,7 +227,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if len(cfg.CapacitySteps) > 0 || cfg.CapacityDial != "" {
 		return runCapacity(ctx, cfg, rep, db, admin, names)
 	}
-	fleetDB := fleetDBFor(cfg.Systems, cfg.Standard)
+	fleetDB := fleetDBFor(cfg.Systems, cfg.fleet())
 	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
 		return Report{}, err
 	}
@@ -221,8 +235,8 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	cfg.logf("fleet: %d corporate systems in %s (standard %s)", cfg.Systems, fleetDB, orNone(cfg.Standard))
-	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, cfg.Systems, cfg.Standard); err != nil {
+	cfg.logf("fleet: %d %s systems in %s (standard %s)", cfg.Systems, cfg.Scenario, fleetDB, orNone(cfg.Standard))
+	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, cfg.Systems, cfg.fleet()); err != nil {
 		return Report{}, err
 	}
 	cfg.logf("fleet: ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)

@@ -565,7 +565,7 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 		if held != st.Held {
 			t.Errorf("step %d held %v, but its p99s say %v", i, st.Held, held)
 		}
-		conn, err := pgx.Connect(ctx, strings.Replace(db.dsn, "/evalbench?", "/"+fleetDBFor(size, "")+"?", 1))
+		conn, err := pgx.Connect(ctx, strings.Replace(db.dsn, "/evalbench?", "/"+fleetDBFor(size, fleetOf{})+"?", 1))
 		if err != nil {
 			t.Fatal(err)
 		}

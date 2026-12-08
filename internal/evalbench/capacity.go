@@ -221,13 +221,18 @@ func validSteps(steps []int) error {
 	return nil
 }
 
-// fleetDBFor is the database holding the fleet of size systems, of one
-// standard when standard is set.
-func fleetDBFor(systems int, standard string) string {
-	if standard == "" {
-		return fmt.Sprintf("evalbench_fleet_%d", systems)
+// fleetDBFor is the database holding the fleet of size systems of fleet's
+// scenario, of one standard when it names one. The corporate scenario's
+// keep the names they had before a run could name another.
+func fleetDBFor(systems int, fleet fleetOf) string {
+	name := fmt.Sprintf("evalbench_fleet_%d", systems)
+	if fleet.Scenario != "" && fleet.Scenario != Scenario {
+		name = fmt.Sprintf("evalbench_fleet_%s_%d", strings.ReplaceAll(fleet.Scenario, "-", "_"), systems)
 	}
-	return fmt.Sprintf("evalbench_fleet_%d_%s", systems, strings.ReplaceAll(standard, "-", "_"))
+	if fleet.Standard == "" {
+		return name
+	}
+	return name + "_" + strings.ReplaceAll(fleet.Standard, "-", "_")
 }
 
 // capStep is one step of a capacity run: the fleet size and the profile it
@@ -324,7 +329,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 			break
 		}
 		size := step.systems
-		fleetDB := fleetDBFor(size, cfg.Standard)
+		fleetDB := fleetDBFor(size, cfg.fleet())
 		if fleetDB != prev {
 			have, err := databaseSystems(ctx, admin, db, fleetDB)
 			if err != nil {
@@ -345,7 +350,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 				return fail(step, -1, err)
 			}
 			cfg.logf("capacity: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
-			if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size, cfg.Standard); err != nil {
+			if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size, cfg.fleet()); err != nil {
 				return fail(step, -1, err)
 			}
 			if rep.Fleet.Seed.Systems != size {

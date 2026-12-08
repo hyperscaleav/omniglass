@@ -333,7 +333,7 @@ func TestFailedStepIsNotABottleneck(t *testing.T) {
 // name a location, system, component or pusher is created under is shared.
 func TestGrowPlanNamesNothingTheFirstPlanDid(t *testing.T) {
 	t.Parallel()
-	a, err := corporatePlan(40)
+	a, err := scenarioPlan("", 40)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +416,7 @@ func TestMergeTakesACapacitySection(t *testing.T) {
 // one of the standard, with that standard's slots and components.
 func TestOneStandardMakesEverySystemOne(t *testing.T) {
 	t.Parallel()
-	p, err := corporatePlan(40)
+	p, err := scenarioPlan("", 40)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,5 +445,64 @@ func TestOneStandardMakesEverySystemOne(t *testing.T) {
 	}
 	if _, err := oneStandard(p, "no-such-standard"); err == nil {
 		t.Error("a standard the plan does not hold was taken")
+	}
+}
+
+// A fleet names its scenario and its standard (#3391): the corporate mix
+// keeps the database it always had, and a standard of another scenario, named
+// as a variant of its parent, is the standard it resolves to, in a database of
+// its own.
+func TestFleetOfNamesItsScenarioAndStandard(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		cfg  Config
+		want fleetOf
+		db   string
+	}{
+		{Config{}, fleetOf{Scenario: "corporate"}, "evalbench_fleet_300"},
+		{Config{Standard: "mr65"}, fleetOf{Scenario: "corporate", Standard: "mr65"}, "evalbench_fleet_300_mr65"},
+		{Config{Scenario: "university", Standard: "classroom/small"}, fleetOf{Scenario: "university", Standard: "small-classroom"}, "evalbench_fleet_university_300_small_classroom"},
+		{Config{Scenario: "university"}, fleetOf{Scenario: "university"}, "evalbench_fleet_university_300"},
+	} {
+		got, err := c.cfg.fleetOf()
+		if err != nil || got != c.want {
+			t.Errorf("%+v names the fleet %+v (%v), want %+v", c.cfg, got, err, c.want)
+			continue
+		}
+		if db := fleetDBFor(300, got); db != c.db {
+			t.Errorf("%+v is held in %s, want %s", got, db, c.db)
+		}
+	}
+	for _, cfg := range []Config{{Scenario: "university", Standard: "classroom/huge"}, {Scenario: "no-such-scenario"}, {Standard: "classroom/small"}} {
+		if got, err := cfg.fleetOf(); err == nil {
+			t.Errorf("%+v names the fleet %+v, want it refused", cfg, got)
+		}
+	}
+}
+
+// A fleet of one university variant is every system made that variant,
+// with the slots, as many of each as it takes, of its first system.
+func TestOneStandardMakesEverySystemAUniversityVariant(t *testing.T) {
+	t.Parallel()
+	p, err := scenarioPlan("university", 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := oneStandard(p, "large-classroom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range q.Sites {
+		for _, sys := range s.Systems {
+			speakers := 0
+			for _, f := range sys.Slots {
+				if f.Slot == "speakers" {
+					speakers = f.Count
+				}
+			}
+			if sys.Standard != "large-classroom" || speakers != 4 {
+				t.Fatalf("system %s is %s with %d speakers, want a large classroom with 4", sys.Name, sys.Standard, speakers)
+			}
+		}
 	}
 }
