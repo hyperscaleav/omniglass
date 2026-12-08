@@ -169,3 +169,44 @@ func TestHeavyProfileMatchesTheBaseline(t *testing.T) {
 		}
 	}
 }
+
+// TestCapacityDialStepsTheLoad runs the capacity mode over a dial on the wall
+// clock at a small fleet: each step is the one fleet at the dial's value,
+// carries its profile and its rates, and the result names the dial.
+func TestCapacityDialStepsTheLoad(t *testing.T) {
+	// Serial: a container and two wall-clock runs.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 15, 20
+	cfg.CapacityDial, cfg.CapacityDialSteps = DialRulesPerKey, []float64{1, 2}
+	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Capacity) != 1 || rep.Settings.CapacityDial != DialRulesPerKey {
+		t.Fatalf("%d results, settings %+v", len(rep.Capacity), rep.Settings)
+	}
+	res := rep.Capacity[0]
+	if res.Dial != DialRulesPerKey || len(res.Steps) == 0 {
+		t.Fatalf("result %+v, want the dial named and its steps", res)
+	}
+	for i, st := range res.Steps {
+		if st.Systems != 20 || st.Value != cfg.CapacityDialSteps[i] || st.Load.RulesPerKey != int(st.Value) || st.EvalsPerS <= 0 || st.ChangesPerS <= 0 {
+			t.Errorf("step %d: %+v, want 20 systems at rules per key %v with its rates", i, st, cfg.CapacityDialSteps[i])
+		}
+	}
+	if len(res.Steps) == 2 && res.Steps[1].Units != res.Steps[0].Units {
+		t.Errorf("units %d then %d: copies of a rule ride their key, so the units stay", res.Steps[0].Units, res.Steps[1].Units)
+	}
+	if res.Steps[0].Held && (res.HeldValue == nil || *res.HeldValue < 1) {
+		t.Errorf("the first step held but the held value is %v", res.HeldValue)
+	}
+}

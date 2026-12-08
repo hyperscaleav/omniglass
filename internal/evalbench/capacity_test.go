@@ -211,20 +211,20 @@ func TestStepsAndTheBottleneck(t *testing.T) {
 		t.Errorf("lagged step = %+v, want the calc tick named", b)
 	}
 	res := &CapacityResult{Candidate: "production", Replicas: 1, Steps: []CapacityStep{g, b}}
-	finishCapacity(res, cfg, map[int]Candidate{3000: good, 6000: bad})
+	finishCapacity(res, cfg, map[int]Candidate{0: good, 1: bad})
 	if res.LargestHeld != 3000 || res.Next == nil || res.Next.Systems != 6000 || res.Next.Phase != "calc_tick" || res.Next.LagRatio != 1.8 ||
 		res.Next.PhaseDBMsPerS != 500 || res.Next.TotalDBMsPerS != 560 || res.Next.EvaluatorMillicores != 100 {
 		t.Errorf("result = %+v next %+v, want 3,000 held, the calc tick at 1.8 ticks and 500 of 560 database ms/s at 6,000", res, res.Next)
 	}
 	// Every step held: the ceiling is above the steps, there is no bottleneck.
 	all := &CapacityResult{Steps: []CapacityStep{g}}
-	finishCapacity(all, cfg, map[int]Candidate{3000: good})
+	finishCapacity(all, cfg, map[int]Candidate{0: good})
 	if all.LargestHeld != 3000 || all.Next != nil {
 		t.Errorf("all held = %+v next %+v", all, all.Next)
 	}
 	// The first step failing: nothing held.
 	none := &CapacityResult{Steps: []CapacityStep{b}}
-	finishCapacity(none, cfg, map[int]Candidate{6000: bad})
+	finishCapacity(none, cfg, map[int]Candidate{0: bad})
 	if none.LargestHeld != 0 || none.Next == nil || none.Next.Systems != 6000 {
 		t.Errorf("none held = %+v next %+v", none, none.Next)
 	}

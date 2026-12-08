@@ -73,6 +73,11 @@ type Config struct {
 	// are the stream's (settle): zero takes Stream's, set overrides them.
 	// The zero profile is BaseProfile with the stream's times.
 	Load LoadProfile
+	// CapacityDial, with CapacityDialSteps, runs the capacity mode over a
+	// dial (#3391): the fleet held at Systems, the dial stepped through its
+	// values with the others at Load's, until a step does not hold one tick.
+	CapacityDial      string
+	CapacityDialSteps []float64
 	// CapacitySteps, when set, runs the capacity mode: the fleet sizes to step
 	// through, ascending, each run on the wall clock until a size does not
 	// hold one tick (Systems is then the first step's).
@@ -126,6 +131,17 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	cfg.Load, cfg.Stream = settle(cfg.Load, cfg.Stream, cfg.SimSeconds)
 	if err := cfg.Load.Validate(); err != nil {
 		return Report{}, err
+	}
+	if cfg.CapacityDial != "" {
+		if len(cfg.CapacitySteps) > 0 {
+			return Report{}, errors.New("evalbench: step the fleet size or a dial, not both")
+		}
+		if cfg.Clock != ClockWall {
+			return Report{}, errors.New("evalbench: the capacity mode needs the wall clock")
+		}
+		if err := validDialSteps(cfg.CapacityDial, cfg.CapacityDialSteps); err != nil {
+			return Report{}, err
+		}
 	}
 	if len(cfg.CapacitySteps) > 0 {
 		if cfg.Clock != ClockWall {
@@ -191,7 +207,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 	}
 
-	if len(cfg.CapacitySteps) > 0 {
+	if len(cfg.CapacitySteps) > 0 || cfg.CapacityDial != "" {
 		return runCapacity(ctx, cfg, rep, db, admin, names)
 	}
 	fleetDB := fleetDBFor(cfg.Systems)

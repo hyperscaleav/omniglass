@@ -189,3 +189,38 @@ func TestEventLinesLandTheirRate(t *testing.T) {
 		}
 	}
 }
+
+// A run over a dial holds the fleet and steps the one dial, the others at
+// the run's profile; a run over sizes steps the fleet at the run's profile.
+func TestCapacityPlanStepsOneDial(t *testing.T) {
+	t.Parallel()
+	cfg := DefaultConfig()
+	cfg.Load = BaseProfile()
+	cfg.Load.EventsPerMinute = 2
+	cfg.CapacityDial, cfg.CapacityDialSteps = DialRulesPerKey, []float64{1, 2, 4}
+	plan, err := capacityPlan(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 3 {
+		t.Fatalf("%d steps, want 3", len(plan))
+	}
+	for i, st := range plan {
+		if st.systems != 3000 || st.value != cfg.CapacityDialSteps[i] || st.load.RulesPerKey != int(st.value) || st.load.EventsPerMinute != 2 || st.load.ChangeEvery != 600 {
+			t.Errorf("step %d: %+v, want 3,000 systems, rules per key %v, the rest at the run's profile", i, st, st.value)
+		}
+	}
+	cfg.CapacityDial, cfg.CapacityDialSteps = "", nil
+	cfg.CapacitySteps = []int{3000, 6000}
+	plan, err = capacityPlan(cfg)
+	if err != nil || len(plan) != 2 || plan[1].systems != 6000 || plan[1].load != cfg.Load {
+		t.Fatalf("plan over sizes: %+v %v", plan, err)
+	}
+	// Over a dial, the held value is the heaviest step that held before the
+	// first that did not.
+	res := &CapacityResult{Dial: DialEvents, Steps: []CapacityStep{{Value: 0, Held: true}, {Value: 60, Held: true}, {Value: 600, Verdict: "sweep lagged"}}}
+	finishCapacity(res, cfg, map[int]Candidate{})
+	if res.HeldValue == nil || *res.HeldValue != 60 || res.Next == nil || res.Next.Value != 600 {
+		t.Errorf("held %v, bottleneck %+v; want 60 held and the bottleneck at 600", res.HeldValue, res.Next)
+	}
+}

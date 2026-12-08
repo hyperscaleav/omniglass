@@ -21,11 +21,16 @@ const serverIngestEvery = 1
 // already and would only run on.
 const defaultAbortLate = 30 * time.Second
 
-// CapacityStep is one fleet size one candidate ran at.
+// CapacityStep is one fleet size, or one value of a dial, one candidate ran
+// at.
 type CapacityStep struct {
 	Systems int `json:"systems"`
-	Units   int `json:"units"`
-	Series  int `json:"series"`
+	// Value is the dial's value at this step, on a run over a dial (#3391).
+	Value float64 `json:"value,omitempty"`
+	// Load is the step's load profile.
+	Load   LoadProfile `json:"load_profile"`
+	Units  int         `json:"units"`
+	Series int         `json:"series"`
 	// Held is true when no phase's p99 lag passed its tick and the stream
 	// was not cut short.
 	Held bool `json:"held"`
@@ -38,7 +43,14 @@ type CapacityStep struct {
 	BehindMaxS     float64 `json:"behind_max_s"`
 	SamplesPerS    float64 `json:"samples_per_s"`
 	EvalsPerS      float64 `json:"evaluations_per_s"`
-	Unresolved     int     `json:"unresolved_outcomes"`
+	// ChangesPerS, WindowEvalsPerS and EventLinesPerS are the step's rates of
+	// the other kinds of work (#3391), the rates a dial's unit cost is the
+	// slope against.
+	ChangesPerS     float64       `json:"changes_per_s"`
+	WindowEvalsPerS float64       `json:"window_evaluations_per_s"`
+	EventLinesPerS  float64       `json:"event_lines_per_s,omitempty"`
+	Burst           *BurstFigures `json:"burst,omitempty"`
+	Unresolved      int           `json:"unresolved_outcomes"`
 	// DBMsPerS is each phase's database time per second of the run: how many
 	// connections' worth of Postgres each phase keeps busy.
 	DBMsPerS map[string]float64 `json:"db_ms_per_s"`
@@ -54,9 +66,11 @@ type CapacityStep struct {
 	Failed string `json:"failed,omitempty"`
 }
 
-// Bottleneck is the first size that did not hold, and what gave out.
+// Bottleneck is the first size, or dial value, that did not hold, and what
+// gave out.
 type Bottleneck struct {
-	Systems int `json:"systems"`
+	Systems int     `json:"systems"`
+	Value   float64 `json:"value,omitempty"`
 	// Phase is the phase furthest past its tick: calc_tick, sweep or ingest.
 	Phase string `json:"phase"`
 	// LagRatio is the phase's p99 lag over its tick.
@@ -73,11 +87,17 @@ type Bottleneck struct {
 
 // CapacityResult is one candidate's steps on one replica count.
 type CapacityResult struct {
-	Candidate string         `json:"candidate"`
-	Replicas  int            `json:"replicas"`
-	Steps     []CapacityStep `json:"steps"`
+	Candidate string `json:"candidate"`
+	Replicas  int    `json:"replicas"`
+	// Dial is the dial a run over a dial stepped (#3391); empty for a run
+	// over fleet sizes.
+	Dial  string         `json:"dial,omitempty"`
+	Steps []CapacityStep `json:"steps"`
 	// LargestHeld is the largest step that held, 0 when the first did not.
 	LargestHeld int `json:"largest_held_systems"`
+	// HeldValue is, over a dial, the value of the heaviest step that held;
+	// nil when the first did not.
+	HeldValue *float64 `json:"held_value,omitempty"`
 	// Next is the step after the largest held that did not hold, nil when
 	// every step held (the ceiling is above the steps given).
 	Next *Bottleneck `json:"bottleneck,omitempty"`
@@ -119,9 +139,10 @@ func lagsOf(c Candidate, cfg Config) []phaseLag {
 // stepOf is c, a candidate's run at systems systems, as a capacity step.
 func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
 	held, worst := stepHeld(lagsOf(c, cfg), c.Aborted)
-	st := CapacityStep{Systems: systems, Units: len(fleet.Units), Series: len(fleet.Series), Held: held, Verdict: "held",
+	st := CapacityStep{Systems: systems, Load: cfg.Load, Units: len(fleet.Units), Series: len(fleet.Series), Held: held, Verdict: "held",
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: c.SweepLag, IngestStartLag: c.IngestStartLag,
-		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{}}
+		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{},
+		ChangesPerS: c.ChangesPerS, WindowEvalsPerS: c.WindowEvalsPerS, EventLinesPerS: c.EventLinesPerS, Burst: c.Burst}
 	for _, o := range c.Outcome {
 		st.Unresolved += o.Unresolved
 	}
@@ -159,24 +180,29 @@ func bottleneckOf(st CapacityStep, cfg Config, c Candidate) *Bottleneck {
 	for _, v := range st.DBMsPerS {
 		total += v
 	}
-	return &Bottleneck{Systems: st.Systems, Phase: phase, LagRatio: ratio, Reason: st.Verdict,
+	return &Bottleneck{Systems: st.Systems, Value: st.Value, Phase: phase, LagRatio: ratio, Reason: st.Verdict,
 		PhaseDBMsPerS: st.DBMsPerS[phase], TotalDBMsPerS: round2(total), DBMsPerS: st.DBMsPerS,
 		EvaluatorMillicores: st.EvaluatorMillicores, PostgresMillicores: st.PostgresMillicores}
 }
 
-// finishCapacity sets a result's largest held size and its bottleneck from
-// its steps and the candidate runs they came from (byStep, by size).
+// finishCapacity sets a result's largest held size (over a dial, the value
+// of the heaviest step held) and its bottleneck from its steps and the
+// candidate runs they came from, by the step's place in Steps.
 func finishCapacity(res *CapacityResult, cfg Config, runs map[int]Candidate) {
-	for _, st := range res.Steps {
+	for i, st := range res.Steps {
 		if st.Failed != "" {
 			continue
 		}
 		if st.Held {
 			res.LargestHeld = max(res.LargestHeld, st.Systems)
+			if res.Dial != "" && res.Next == nil {
+				v := st.Value
+				res.HeldValue = &v
+			}
 			continue
 		}
 		if res.Next == nil {
-			res.Next = bottleneckOf(st, cfg, runs[st.Systems])
+			res.Next = bottleneckOf(st, cfg, runs[i])
 		}
 	}
 }
@@ -197,25 +223,71 @@ func validSteps(steps []int) error {
 // fleetDBFor is the database holding the fleet of size systems.
 func fleetDBFor(systems int) string { return fmt.Sprintf("evalbench_fleet_%d", systems) }
 
-// runCapacity steps through cfg.CapacitySteps. Each size's fleet is the
-// previous size's fleet copied and grown by the difference (prepare), never
-// reseeded from zero, and a size already seeded by an earlier run is reused.
-// Every candidate that held the size before runs the next; a candidate that
-// did not hold a size stops there.
+// capStep is one step of a capacity run: the fleet size and the profile it
+// runs at, and the dial's value when the run steps a dial.
+type capStep struct {
+	systems int
+	load    LoadProfile
+	value   float64
+}
+
+// capacityPlan is a capacity run's steps: cfg.CapacitySteps' sizes at
+// cfg.Load, or cfg.Systems at each of the dial's values, the other dials at
+// cfg.Load's.
+func capacityPlan(cfg Config) ([]capStep, error) {
+	if cfg.CapacityDial == "" {
+		if err := validSteps(cfg.CapacitySteps); err != nil {
+			return nil, err
+		}
+		var out []capStep
+		for _, n := range cfg.CapacitySteps {
+			out = append(out, capStep{systems: n, load: cfg.Load})
+		}
+		return out, nil
+	}
+	if err := validDialSteps(cfg.CapacityDial, cfg.CapacityDialSteps); err != nil {
+		return nil, err
+	}
+	var out []capStep
+	for _, v := range cfg.CapacityDialSteps {
+		p, err := cfg.Load.With(cfg.CapacityDial, v)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, capStep{systems: cfg.Systems, load: p, value: v})
+	}
+	return out, nil
+}
+
+// stepName is how the log and the report name a step.
+func stepName(cfg Config, st capStep) string {
+	if cfg.CapacityDial != "" {
+		return fmt.Sprintf("%s %v at %d systems", cfg.CapacityDial, st.value, st.systems)
+	}
+	return fmt.Sprintf("%d systems", st.systems)
+}
+
+// runCapacity steps through the capacity plan (capacityPlan). Each size's
+// fleet is the previous size's fleet copied and grown by the difference
+// (prepare), never reseeded from zero, and a size already seeded by an
+// earlier run is reused; a step whose profile seeds rows runs on a copy with
+// them (withProfile). Every candidate that held the step before runs the
+// next; a candidate that did not hold a step stops there.
 func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admin *pgx.Conn, names []string) (Report, error) {
-	steps := cfg.CapacitySteps
-	if err := validSteps(steps); err != nil {
+	plan, err := capacityPlan(cfg)
+	if err != nil {
 		return Report{}, err
 	}
 	if cfg.AbortLate <= 0 {
 		cfg.AbortLate = defaultAbortLate
 	}
-	rep.Settings.CapacitySteps = steps
+	rep.Settings.CapacitySteps = cfg.CapacitySteps
+	rep.Settings.CapacityDial, rep.Settings.CapacityDialSteps = cfg.CapacityDial, cfg.CapacityDialSteps
 	results := make([]*CapacityResult, len(names))
 	runs := make([]map[int]Candidate, len(names))
 	active := make([]bool, len(names))
 	for i, n := range names {
-		results[i] = &CapacityResult{Candidate: n, Replicas: cfg.Replicas}
+		results[i] = &CapacityResult{Candidate: n, Replicas: cfg.Replicas, Dial: cfg.CapacityDial}
 		runs[i] = map[int]Candidate{}
 		active[i] = true
 	}
@@ -229,85 +301,103 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 		}
 		return rep
 	}
-	fail := func(size, only int, err error) (Report, error) {
+	fail := func(st capStep, only int, err error) (Report, error) {
 		for i, r := range results {
 			if (only >= 0 && i != only) || (only < 0 && !active[i]) {
 				continue
 			}
-			r.Steps = append(r.Steps, CapacityStep{Systems: size, Verdict: "failed", Failed: err.Error()})
+			r.Steps = append(r.Steps, CapacityStep{Systems: st.systems, Value: st.value, Load: st.load, Verdict: "failed", Failed: err.Error()})
 		}
-		rep.NotMeasured = append([]Omission{{fmt.Sprintf("The step at %d systems and every step after it", size), "the run failed at this step: " + err.Error()}}, rep.NotMeasured...)
+		rep.NotMeasured = append([]Omission{{fmt.Sprintf("The step at %s and every step after it", stepName(cfg, st)), "the run failed at this step: " + err.Error()}}, rep.NotMeasured...)
 		return finish(), err
 	}
 	prev := ""
-	for _, size := range steps {
+	for _, step := range plan {
 		if !slices.Contains(active, true) {
 			break
 		}
+		size := step.systems
 		fleetDB := fleetDBFor(size)
-		have, err := databaseSystems(ctx, admin, db, fleetDB)
-		if err != nil {
-			return fail(size, -1, err)
-		}
-		if have == 0 {
-			if prev != "" {
-				err = ensureDatabase(ctx, admin, fleetDB, prev)
-			} else {
-				err = ensureDatabase(ctx, admin, fleetDB, "")
-			}
+		if fleetDB != prev {
+			have, err := databaseSystems(ctx, admin, db, fleetDB)
 			if err != nil {
-				return fail(size, -1, err)
+				return fail(step, -1, err)
 			}
-		}
-		fleetDSN, err := withDatabase(db.dsn, fleetDB)
-		if err != nil {
-			return fail(size, -1, err)
-		}
-		cfg.logf("capacity: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
-		if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size); err != nil {
-			return fail(size, -1, err)
-		}
-		if rep.Fleet.Seed.Systems != size {
-			return fail(size, -1, fmt.Errorf("evalbench: %s holds %d systems, not %d: drop it so the step grows from the one before", fleetDB, rep.Fleet.Seed.Systems, size))
-		}
-		cfg.logf("capacity: fleet ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
-		prev = fleetDB
-		fleet, err := discoverAt(ctx, fleetDSN)
-		if err != nil {
-			return fail(size, -1, err)
+			if have == 0 {
+				if prev != "" {
+					err = ensureDatabase(ctx, admin, fleetDB, prev)
+				} else {
+					err = ensureDatabase(ctx, admin, fleetDB, "")
+				}
+				if err != nil {
+					return fail(step, -1, err)
+				}
+			}
+			fleetDSN, err := withDatabase(db.dsn, fleetDB)
+			if err != nil {
+				return fail(step, -1, err)
+			}
+			cfg.logf("capacity: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
+			if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size); err != nil {
+				return fail(step, -1, err)
+			}
+			if rep.Fleet.Seed.Systems != size {
+				return fail(step, -1, fmt.Errorf("evalbench: %s holds %d systems, not %d: drop it so the step grows from the one before", fleetDB, rep.Fleet.Seed.Systems, size))
+			}
+			cfg.logf("capacity: fleet ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
+			prev = fleetDB
 		}
 		stepCfg := cfg
 		stepCfg.Systems = size
-		stepCfg.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, cfg.Stream.Cadence)
+		stepCfg.Load, stepCfg.Stream = settle(step.load, cfg.Stream, cfg.SimSeconds)
+		stepDB, err := withProfile(ctx, stepCfg, admin, db, fleetDB)
+		if err != nil {
+			return fail(step, -1, err)
+		}
+		stepDSN, err := withDatabase(db.dsn, stepDB)
+		if err != nil {
+			return fail(step, -1, err)
+		}
+		if cfg.sustainCap > 0 {
+			if err := capSustains(ctx, stepDSN, cfg.sustainCap); err != nil {
+				return fail(step, -1, err)
+			}
+		}
+		fleet, err := discoverAt(ctx, stepDSN)
+		if err != nil {
+			return fail(step, -1, err)
+		}
+		stepCfg.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, stepCfg.Stream.Cadence)
 		stepCfg.DrainLimit = max(cfg.DrainLimit, 2*stepCfg.Stream.FaultHold)
 		rep.Settings.Systems, rep.Settings.Stream, rep.Settings.DrainLimitS = size, stepCfg.Stream, stepCfg.DrainLimit
 		rep.Settings.LongestSustainS = fleet.LongestSustain
-		rep.Fleet.Units, rep.Fleet.Series = len(fleet.Units), len(fleet.Series)
+		rep.Fleet.Units, rep.Fleet.Series, rep.Fleet.Devices = len(fleet.Units), len(fleet.Series), len(fleet.Devices)
 		rep.Fleet.BoundOwners, rep.Fleet.Driven, rep.Fleet.Undriven = fleet.BoundOwners, fleet.Driven, fleet.Undriven
 		for i, name := range names {
 			if !active[i] {
 				continue
 			}
 			runDB := "evalbench_run"
-			if err := ensureDatabase(ctx, admin, runDB, fleetDB); err != nil {
-				return fail(size, -1, err)
+			if err := ensureDatabase(ctx, admin, runDB, stepDB); err != nil {
+				return fail(step, -1, err)
 			}
 			runDSN, err := withDatabase(db.dsn, runDB)
 			if err != nil {
-				return fail(size, -1, err)
+				return fail(step, -1, err)
 			}
-			cfg.logf("capacity: candidate %s on %d replica(s) at %d systems for %d s", name, cfg.Replicas, size, stepCfg.SimSeconds)
+			cfg.logf("capacity: candidate %s on %d replica(s) at %s for %d s", name, cfg.Replicas, stepName(cfg, step), stepCfg.SimSeconds)
 			c, rtt, err := runCandidate(ctx, stepCfg, fleet, runDSN, name)
 			if err != nil {
-				return fail(size, i, fmt.Errorf("evalbench: candidate %s at %d systems: %w", name, size, err))
+				return fail(step, i, fmt.Errorf("evalbench: candidate %s at %s: %w", name, stepName(cfg, step), err))
 			}
 			if rep.Host.CommitRoundTripMs == 0 {
 				rep.Host.CommitRoundTripMs = rtt
 			}
 			st := stepOf(size, fleet, c, stepCfg)
-			cfg.logf("capacity: %s at %d systems: %s", name, size, st.Verdict)
+			st.Value = step.value
+			cfg.logf("capacity: %s at %s: %s", name, stepName(cfg, step), st.Verdict)
+			runs[i][len(results[i].Steps)] = c
 			results[i].Steps = append(results[i].Steps, st)
-			runs[i][size] = c
 			active[i] = st.Held
 		}
 	}

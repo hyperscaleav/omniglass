@@ -79,6 +79,10 @@ type Settings struct {
 	DrainLimitS int         `json:"drain_limit_s"`
 	// CapacitySteps are the fleet sizes a capacity run stepped through.
 	CapacitySteps []int `json:"capacity_steps,omitempty"`
+	// CapacityDial and CapacityDialSteps are the dial a capacity run stepped
+	// and its values (#3391).
+	CapacityDial      string    `json:"capacity_dial,omitempty"`
+	CapacityDialSteps []float64 `json:"capacity_dial_steps,omitempty"`
 }
 
 // FleetReport is the fleet the run seeded and what it drives.
