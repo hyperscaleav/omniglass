@@ -566,7 +566,8 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 			t.Fatal(err)
 		}
 		var systems, dup int
-		if err := conn.QueryRow(ctx, `select (select count(*) from system), (select count(*) from (select name from component group by name having count(*) > 1) d),
+		if err := conn.QueryRow(ctx, `select (select count(*) from system s left join system_type st on st.id = s.system_type_id
+			where not (st.namespace is not distinct from 'builtin' and st.name is not distinct from 'platform')), (select count(*) from (select name from component group by name having count(*) > 1) d),
 			(select count(*) from component)`).Scan(&systems, &dup, &comps[i]); err != nil {
 			t.Fatal(err)
 		}
