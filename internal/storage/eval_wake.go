@@ -68,8 +68,12 @@ func (e *batchEvaluator) receive(w wake) {
 	e.inbox[w.mark] = mergeSamples(have, w.s)
 }
 
+// compareMarks orders marks as the due table's primary key does, byte by byte
+// (dueMarkOrderSQL): every statement that takes due marks (a landing's upsert,
+// an evaluation's spend, a move's re-key) takes them in this one order, so two
+// of them never wait on each other in a cycle.
 func compareMarks(a, b seriesMark) int {
-	for _, c := range [][2]string{{a.component, b.component}, {a.key, b.key}, {a.instance, b.instance}, {a.source, b.source}, {string(a.lane), string(b.lane)}} {
+	for _, c := range [][2]string{{a.component, b.component}, {string(a.lane), string(b.lane)}, {a.key, b.key}, {a.instance, b.instance}, {a.source, b.source}} {
 		if n := strings.Compare(c[0], c[1]); n != 0 {
 			return n
 		}
@@ -114,14 +118,17 @@ func markColumns(marks []seriesMark, ts func(seriesMark) time.Time) (comps, lane
 
 // dueMarkInsertSQL upserts due marks ($1 components, $2 lanes, $3 keys, $4
 // instances, $5 sources, $6 the newest sample time landed), keeping the newest
-// time and the evaluation key the component resolves to now. A component deleted
-// since the landing resolved it has no mark.
+// time and the evaluation key the component resolves to now. A mark already
+// there keeps its marked_at, so a series landing faster than a tick while its
+// wakes are lost still ages into the backstop (and a mark a failed evaluation
+// pushed back stays back). A component deleted since the landing resolved it
+// has no mark.
 var dueMarkInsertSQL = `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
 		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
 		from unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
 		where exists (select 1 from component x where x.id = k.c)
 		on conflict (component_id, lane, key, instance, source) do update
-			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, eval_key = excluded.eval_key`
+			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key`
 
 // spendDue deletes the marks of the series given whose newest sample is no
 // newer than the one evaluated (a mark a later landing moved stays).
@@ -135,11 +142,40 @@ func spendDue(ctx context.Context, q txQuerier, spend map[seriesMark]time.Time) 
 	}
 	slices.SortFunc(marks, compareMarks)
 	comps, lanes, keys, insts, srcs, tss := markColumns(marks, func(m seriesMark) time.Time { return spend[m] })
+	// The marks are locked in compareMarks' order before the delete, which would
+	// otherwise take them in whatever order its join reads them.
 	if _, err := q.Exec(ctx, `delete from component_event_due d
-		using unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
-		where d.component_id = k.c and d.lane = k.l and d.key = k.k and d.instance = k.i and d.source = k.s and d.ts <= k.t`,
+		using (select p.component_id, p.lane, p.key, p.instance, p.source from component_event_due p
+			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[], $6::timestamptz[]) as k(c, l, k, i, s, t)
+				on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s and p.ts <= k.t
+			order by `+dueMarkOrderSQL("p")+` for update of p) x
+		where d.component_id = x.component_id and d.lane = x.lane and d.key = x.key and d.instance = x.instance and d.source = x.source`,
 		comps, lanes, keys, insts, srcs, tss); err != nil {
 		return fmt.Errorf("storage: spend due marks: %w", err)
+	}
+	return nil
+}
+
+// requeueDue moves the marks of series whose evaluation failed to the back of
+// the backstop's queue: their marked_at becomes now, so they are evaluated again
+// after a tick, behind every mark already waiting. A landing that marks the
+// series again keeps that time (dueMarkInsertSQL), and a wake still evaluates it
+// at once.
+func requeueDue(ctx context.Context, q txQuerier, marks []seriesMark) error {
+	if len(marks) == 0 {
+		return nil
+	}
+	marks = slices.Clone(marks)
+	slices.SortFunc(marks, compareMarks)
+	comps, lanes, keys, insts, srcs, _ := markColumns(marks, func(seriesMark) time.Time { return time.Time{} })
+	if _, err := q.Exec(ctx, `update component_event_due d set marked_at = greatest(d.marked_at, now())
+		from (select p.component_id, p.lane, p.key, p.instance, p.source from component_event_due p
+			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[]) as k(c, l, k, i, s)
+				on p.component_id = k.c and p.lane = k.l and p.key = k.k and p.instance = k.i and p.source = k.s
+			order by `+dueMarkOrderSQL("p")+` for update of p) x
+		where d.component_id = x.component_id and d.lane = x.lane and d.key = x.key and d.instance = x.instance and d.source = x.source`,
+		comps, lanes, keys, insts, srcs); err != nil {
+		return fmt.Errorf("storage: requeue due marks: %w", err)
 	}
 	return nil
 }
@@ -324,8 +360,14 @@ func (e *batchEvaluator) evaluateFallback(ctx context.Context) error {
 	return e.evaluateAll(ctx, mine2, evaluateOpts{spend: spend, prints: true})
 }
 
+// dueMarkOrderSQL is compareMarks' order over the due table aliased t: its
+// primary key, the text columns compared byte by byte as Go compares them.
+func dueMarkOrderSQL(t string) string {
+	return t + `.component_id, ` + t + `.lane collate "C", ` + t + `.key collate "C", ` + t + `.instance collate "C", ` + t + `.source collate "C"`
+}
+
 // rekeyDueMarks sets the evaluation key of the due marks of comps to the one their
-// components resolve to now, in the marks' primary key order (#3322's pattern
+// components resolve to now, in compareMarks' order (#3322's pattern
 // for a calc mark): a move changes the key, and the move's transaction re-keys
 // the marks it knows of.
 func rekeyDueMarks(ctx context.Context, q txQuerier, comps []string) error {
@@ -335,7 +377,7 @@ func rekeyDueMarks(ctx context.Context, q txQuerier, comps []string) error {
 	key := evalKeySQL("'component'", "p.component_id", "null::uuid", "null::uuid")
 	if _, err := q.Exec(ctx, `update component_event_due m set eval_key = k.eval_key
 		from (select p.component_id, p.lane, p.key, p.instance, p.source, `+key+` as eval_key from component_event_due p
-			where p.component_id = any($1::uuid[]) order by p.component_id, p.lane, p.key, p.instance, p.source for update of p) k
+			where p.component_id = any($1::uuid[]) order by `+dueMarkOrderSQL("p")+` for update of p) k
 		where m.component_id = k.component_id and m.lane = k.lane and m.key = k.key and m.instance = k.instance and m.source = k.source
 			and m.eval_key is distinct from k.eval_key`, comps); err != nil {
 		return fmt.Errorf("storage: rekey due marks: %w", err)
@@ -395,6 +437,13 @@ func (o *ownerPrints) remember(m seriesMark, value string, settled bool) {
 		o.by[m.component] = map[seriesMark]seriesPrint{}
 	}
 	o.by[m.component][m] = seriesPrint{value, settled}
+}
+
+// forget drops what a series was last evaluated at.
+func (o *ownerPrints) forget(m seriesMark) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.by[m.component], m)
 }
 
 // moved forgets what a move reached: the components it names, or every

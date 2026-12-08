@@ -81,11 +81,6 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 	if len(mine) == 0 {
 		return nil
 	}
-	// This evaluation spends the systems' durable marks; it commits with them,
-	// so a failure leaves the marks for the next tick.
-	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = any($1::uuid[])`, mine); err != nil {
-		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
-	}
 	b := &systemBatch{}
 	var err error
 	if b.standards, err = systemStandards(ctx, tx, mine); err != nil {
@@ -97,14 +92,25 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 			live = append(live, id) // a system gone since it was marked has nothing to evaluate
 		}
 	}
+	// Level 3: the rules' shared locks, before the marks are spent, as
+	// evaluateSystemRulesIn takes them. A binding write holds its rule
+	// exclusive and then marks the systems it reaches due; a mark spent first
+	// would hold that write's insert while the batch waits on its rule.
+	var unlocked []string
+	if len(live) > 0 {
+		if unlocked, err = p.lockBatchRules(ctx, tx, live, b); err != nil {
+			return err
+		}
+	}
+	// This evaluation spends the systems' durable marks; it commits with them,
+	// so a failure leaves the marks for the next tick.
+	if _, err := tx.Exec(ctx, `delete from system_event_rule_due where system_id = any($1::uuid[])`, mine); err != nil {
+		return fmt.Errorf("storage: spend the standard rule marks: %w", err)
+	}
 	if len(live) == 0 {
 		return nil
 	}
 	standardRuleEvaluations.Add(int64(len(live)))
-	unlocked, err := p.lockBatchRules(ctx, tx, live, b)
-	if err != nil {
-		return err
-	}
 	if len(unlocked) > 0 {
 		// A rule a binding added after the locks were taken is not evaluated
 		// here; its system stays due, so the next tick evaluates it.

@@ -73,12 +73,15 @@ person to; a docs lint catches a label a page quotes, this catches the terms a p
 
 The PR body is the template filled in, never a free-form one: `gh` ignores the template when it
 is given a body, so the agent copies `.github/pull_request_template.md` to `body.md`, fills it
-in the house shape (a plain summary, `story: none (agent-built; the story is recorded before merge)`
-where the clip goes, Needs you, Risk, the rest folded under details), runs the body lint on it
-(`PR_BODY="$(cat body.md)" node web/e2e/story.mjs lint`) and opens the PR with
-`--body-file`. The workflow-written bodies carry a `story: none (<reason>)` line too: the rescue
-body says the agent stopped before finishing. A maintainer records the story on their machine
-before merge (`make story`, `make story-publish`).
+in the house shape (a plain summary, the empty clip block, Needs you, Risk, the rest folded under
+details) and opens the draft PR with `--body-file`. Then it records the PR's story in its own run
+(#3369): it writes `web/e2e/stories/issue-<n>.yaml`, runs `make story`, reads the stills, and runs
+`make story-publish`, which pushes the evidence through the checkout's token-wired `origin` and
+writes the clip. Last it runs the body lint on the live body. A change with nothing to see writes
+`story: none (<reason>)`, and a run whose token expired before publishing says so in that line.
+agent-fix records again when its fix changes what the story shows, starting from the script on
+the PR's evidence ref. The workflow-written bodies carry a `story: none (<reason>)` line too: the
+rescue body says the agent stopped before finishing.
 
 The App's token lasts an hour, and a build can run longer. When the agent's push or `gh` call
 fails for that, it leaves the branch name, and the PR's title and body if none is open yet, in

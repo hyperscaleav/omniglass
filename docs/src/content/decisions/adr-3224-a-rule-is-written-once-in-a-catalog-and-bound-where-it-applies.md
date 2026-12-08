@@ -64,6 +64,10 @@ refs: [3224, 3251, 3252, 3253, 3254, 3255, 3256, 3257, 3258, 3311, 3249, 3309, 2
       change. The component tier's routes keep the spellings `/event-rules` and `/calc-rules` beside
       `/system-event-rules` and `/system-calc-rules`, a divergence from the definition's
       `/component-event-rules` and `/component-calc-rules`.
+- **Amended (#3356, #3249):** points 8 and 9 name a system event rule sweep. System event rules now run in
+  the pipeline's `SystemTick` inside the 1 s tick, beside the calc evaluation and the component event rules,
+  so one tick serves every rule kind ([ADR-3359](/developer/architecture/decisions/adr-3359/)). Read "the
+  sweep, the calc drain" as that one tick.
 - **Context:** selectors, standard-owned rules and per-kind special paths had grown three ways to say
   where a rule applies, each with its own reach, permissions and console. A selector matched fleet-wide
   and could not be overridden on one owner; a standard's rule could not be shared by two standards; a

@@ -3,7 +3,7 @@
 # #1193). Production deploy is BYO Postgres; tests use ephemeral testcontainer
 # Postgres.
 
-.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish
+.PHONY: preflight all lab test-lab test-lab-image scale-lab scale-measure perf-check perf-baseline footprint lab-footprint compress-bench state-bench eval-bench eval-bench-merge build build-web web image gen gen-twice gen-proto gen-web adr-renumber migration migration-check test test-web test-short test-go test-go-storage test-go-devseed test-go-rest test-go-shards-check test-e2e bench clean-testcontainers tidy dev release-snapshot docs-shots docs-shots-check docs-shots-verify docs-walkthroughs bench-sim test-netadmin walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo test-demos probe probe-replay story story-publish test-go-bus
 
 # The bare `make` (#1196) needs only Docker. From one Dockerfile and one tree
 # it builds the image and exports this machine's own binary to
@@ -291,17 +291,19 @@ test:
 	$(MAKE) test-go
 	$(MAKE) test-netadmin
 
-# Every Go package, as three shards (#1536). CI runs each shard as its own job
-# so the two slowest packages (internal/storage and internal/devseed, each
-# minutes of Postgres-backed tests) do not queue behind everything else, and
+# Every Go package, as four shards (#1536, #3374). CI runs each shard as its own
+# job so the slowest packages (internal/storage, internal/devseed and
+# internal/bus, each minutes of Postgres-backed tests) do not queue behind
+# everything else, and
 # the required `test` check is the roll-up of those jobs; this target runs them
 # one after another, so the local gate covers exactly what CI does (#214).
 # The shards run serially even under make -j: TEST_PARALLEL bounds the
-# containers and link jobs of one go test, and three of them at once would
+# containers and link jobs of one go test, and several of them at once would
 # multiply it.
 test-go:
 	$(MAKE) test-go-storage
 	$(MAKE) test-go-devseed
+	$(MAKE) test-go-bus
 	$(MAKE) test-go-rest
 
 # The two named shards are packages (with any sub-packages, so a helper
@@ -310,7 +312,8 @@ test-go:
 # only for a target that reads it, not on every make invocation.
 GO_PKGS_STORAGE = $(shell go list ./internal/storage/...)
 GO_PKGS_DEVSEED = $(shell go list ./internal/devseed/...)
-GO_PKGS_REST = $(filter-out $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED),$(shell go list ./...))
+GO_PKGS_BUS = $(shell go list ./internal/bus/...)
+GO_PKGS_REST = $(filter-out $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS),$(shell go list ./...))
 
 # Each shard runs under cmd/gotestreport: go test -json, printed as go test
 # prints it, then the 20 slowest tests and every package's wall time at the end
@@ -332,14 +335,41 @@ GO_TEST_SHARD = go run ./cmd/gotestreport -n 20 -- -count=1 -p $(TEST_PARALLEL) 
 # The storage shard runs under a non-UTC zone (#2313): a path that reads the
 # host's local zone, or a test that assumes UTC, fails here and not only on a
 # contributor's machine. Postgres stays UTC; only the Go process's zone moves.
+# A slow package can run as GO_TEST_PARTS parts on as many runners (#3374):
+# part GO_TEST_PART runs every GO_TEST_PARTS-th of its tests, sorted by name
+# (cmd/testpart reads go test -list, so a new test joins a part on its own),
+# and part 1 also runs the shard's other packages. One part, the default, runs
+# the whole shard as one go test, as make test does. CI runs internal/storage as
+# three parts and internal/bus as two: each is bound by a 4-core runner's CPU,
+# with its tests already parallel, so more runners is what makes it faster.
+GO_TEST_PARTS ?= 1
+GO_TEST_PART ?= 1
+
+# $(call go_pkgs_part,<packages>): this part's share of whole packages, for a
+# shard that is many packages rather than one slow one (test-go-rest, the
+# NET_ADMIN tier): dealt out in turn in the order given (go list's sorted order
+# for the rest shard), so a new package joins a part on its own. The order is
+# kept, not re-sorted: the NET_ADMIN packages run one after another in one
+# network namespace, and sim/impair must still run before internal/e2e (#3381).
+# With one part, every package.
+go_pkgs_part = $(if $(filter 1,$(GO_TEST_PARTS)),$(1),$(shell printf '%s\n' $(1) | awk -v n=$(GO_TEST_PARTS) -v k=$(GO_TEST_PART) '(NR-1)%n==k-1'))
+
+# $(call go_test_parts,<env>,<split package>,<every package of the shard>)
+define go_test_parts
+$(if $(filter 1,$(GO_TEST_PARTS)),$(1) $(GO_TEST_SHARD) $(3),run=$$(go test -list '.*' $(2) | go run ./cmd/testpart $(GO_TEST_PART) $(GO_TEST_PARTS)) && $(1) $(GO_TEST_SHARD) -run "$$run" $(2)$(if $(and $(filter 1,$(GO_TEST_PART)),$(filter-out $(2),$(3))), && $(1) $(GO_TEST_SHARD) $(filter-out $(2),$(3))))
+endef
+
 test-go-storage: test-go-shards-check
-	TZ=America/Denver TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(GO_PKGS_STORAGE)
+	$(call go_test_parts,TZ=America/Denver TESTCONTAINERS_RYUK_DISABLED=true,github.com/hyperscaleav/omniglass/internal/storage,$(GO_PKGS_STORAGE))
 
 test-go-devseed: test-go-shards-check
 	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(GO_PKGS_DEVSEED)
 
+test-go-bus: test-go-shards-check
+	$(call go_test_parts,TESTCONTAINERS_RYUK_DISABLED=true,github.com/hyperscaleav/omniglass/internal/bus,$(GO_PKGS_BUS))
+
 test-go-rest: test-go-shards-check
-	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(GO_PKGS_REST)
+	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(call go_pkgs_part,$(GO_PKGS_REST))
 
 # Fails if any package go list reports is in no shard or in two. The rest is
 # derived, so this guards the day someone hand-lists it or names a shard that
@@ -347,7 +377,7 @@ test-go-rest: test-go-shards-check
 test-go-shards-check:
 	@d=$$(mktemp -d); trap 'rm -rf $$d' EXIT; \
 	go list ./... | sort > $$d/all; \
-	printf '%s\n' $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_REST) | sort > $$d/sharded; \
+	printf '%s\n' $(GO_PKGS_STORAGE) $(GO_PKGS_DEVSEED) $(GO_PKGS_BUS) $(GO_PKGS_REST) | sort > $$d/sharded; \
 	uniq -d $$d/sharded > $$d/twice; comm -23 $$d/all $$d/sharded > $$d/none; \
 	if [ -s $$d/twice ] || [ -s $$d/none ]; then \
 		[ ! -s $$d/twice ] || { echo "in more than one Go test shard:"; sed 's/^/  /' $$d/twice; }; \
@@ -486,9 +516,18 @@ eval-bench-merge:
 # the test container is waited on in the background so a signal is handled at
 # once rather than after the tests finish. The two module/build cache volumes
 # are shared across runs on purpose.
-NETADMIN_IMG ?= golang:1.26
+# The image's Go is go.mod's own, so the build cache CI restores (setup-go, for
+# the same version) is one this container can use; a floating tag compiled
+# everything cold (#3374).
+NETADMIN_IMG ?= golang:$(shell bash scripts/go-version.sh)
 NETADMIN_PKGS ?= ./sim/impair/ ./sim/simoutpost/ ./internal/outpost/ ./internal/e2e/
 NETADMIN_RUN ?= Netlink|Impair|Validate|PlanFor
+# Where the container keeps Go's module and build caches: named volumes by
+# default, so a local run reuses them; CI passes the runner's own cache
+# directories (setup-go restores them), so a fresh runner does not download
+# and compile everything again (#3374).
+NETADMIN_GOMOD ?= omniglass-netadmin-gomod
+NETADMIN_GOCACHE ?= omniglass-netadmin-gocache
 test-netadmin:
 	@set -e; net=omniglass-netadmin-$$$$; pg=$$net-pg; go=$$net-go; \
 	trap 'docker stop $$go $$pg >/dev/null 2>&1 || :; n=0; until docker network rm $$net >/dev/null 2>&1; do \
@@ -499,9 +538,9 @@ test-netadmin:
 	n=0; until docker exec $$pg pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do \
 		n=$$((n+1)); [ $$n -lt 60 ] || { echo "postgres did not come up"; exit 1; }; sleep 1; done; \
 	docker run --rm --name $$go --network $$net --cap-add NET_ADMIN --sysctl net.ipv4.ping_group_range="0 65535" \
-		-v "$(CURDIR):/w" -w /w -v omniglass-netadmin-gomod:/go/pkg/mod -v omniglass-netadmin-gocache:/root/.cache/go-build \
+		-v "$(CURDIR):/w" -w /w -v "$(NETADMIN_GOMOD):/go/pkg/mod" -v "$(NETADMIN_GOCACHE):/root/.cache/go-build" \
 		-e GOFLAGS=-buildvcs=false -e OMNIGLASS_NETADMIN=1 -e OMNIGLASS_TEST_ADMIN_DSN="postgres://postgres:netadmin@$$pg:5432/postgres?sslmode=disable" \
-		$(NETADMIN_IMG) go test -tags netadmin -p 1 -count=1 -run '$(NETADMIN_RUN)' $(NETADMIN_PKGS) & wait $$!
+		$(NETADMIN_IMG) go test -tags netadmin -p 1 -count=1 -run '$(NETADMIN_RUN)' $(call go_pkgs_part,$(NETADMIN_PKGS)) & wait $$!
 
 # One simulator process serving a 1,000-device fleet: startup time, goroutines
 # and heap while serving, and goroutines left behind after it stops.
@@ -569,7 +608,8 @@ demo: all
 # web/e2e/stories/out/<id>/, and make story-publish PR=<n> ID=<id> commits the
 # recording and its script to the PR's evidence ref and writes its clip into the
 # PR body. N=<issue> in place of PR= publishes a bug's repro video to the issue
-# instead. Nothing records in CI.
+# instead. A person records on their machine; an agent records in its own run
+# (#3369). No CI job records stories.
 story: all
 	bash web/e2e/story.sh record $(ID)
 

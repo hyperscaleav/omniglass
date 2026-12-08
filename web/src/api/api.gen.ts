@@ -831,7 +831,7 @@ export type AlarmTimelineEntryBody = {
   target?: string;
   /** The alarm edge a notification is about: raised or cleared */
   transition?: string;
-  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, resume when it returned, or promote when a consequence whose root cleared was still failing and became a root of its own), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
+  /** The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
   what: string;
 };
 
@@ -16476,7 +16476,7 @@ export const getGetComponentAlarmTimelineUrl = (name: string,
 }
 
 /**
- * The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, a hold when the instance a rule's alarm is about went missing and a resume when it returned, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+ * The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (what people did: a hand raise, each acknowledgement, a hand clear, each snooze and unsnooze, and a rule edit that opened or resolved it, naming the editor; plus a hold when the instance a rule's alarm is about went missing and a resume when it returned). A rule's own raise and clear, the end of a snooze and a promotion write no audit row: the events and the alarm row record them and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
  * @summary Read an alarm's timeline
  */
 export const getComponentAlarmTimeline = async (name: string,

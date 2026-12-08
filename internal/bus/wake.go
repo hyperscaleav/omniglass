@@ -16,7 +16,13 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
-// The cross-server wake (#3249). A landing that wrote due marks hands the
+// The cross-server wake (#3249). In plain words: every component and system
+// has an evaluation key, the keys are split into 64 groups called partitions,
+// and the one server that evaluates a partition's rules is its holder (the
+// glossary defines all three). A wake is a short message that tells that
+// server "new samples landed for you, check them now".
+//
+// A landing that wrote due marks hands the
 // samples it carried, after its commit, to the node that holds their
 // evaluation key's partition, so the holder evaluates them at once instead of at
 // its backstop's next read of the marks. The wake is a core NATS publish, fire

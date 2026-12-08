@@ -106,7 +106,7 @@ simulated component ([simulate a fleet](/user-guide/platform/simulation/#break-i
 its endpoint has read `down` for the rule's fire sustain (above), the rule's row on the Event rules page
 shows **1 open**, its blade lists the component and the endpoint, and the component and its system
 carry an alarm at the rule's severity with its label as the message. The sustain is timed from the
-server's receipt of the first `down` sample, and judged on the server's 5s sweep tick, so the alarm
+server's clock when it evaluates the first `down` sample, and a waiting sustain is picked up by the server's 5s sweep tick, so the alarm
 opens up to a tick after the sustain runs out. Opened from its system, the component's blade names the
 rule beside the alarm (**by rule** `reachability-lost`), so an alarm a rule raised is never mistaken
 for one a person raised. Plug it back in and the next `up` reading clears it.
@@ -204,8 +204,8 @@ sits.
   and its blade says which criteria, where, and why; it judges nothing until they are rewritten.
 - **For at least**: the **fire sustain**, a duration (`30s`, `2m`). The value has to keep meeting the
   criteria this long before the alarm opens; one sample that does not starts the wait over. The
-  sustain is timed from the server's receipt of the first sample that meets the criteria and judged
-  on the server's 5s sweep tick. Blank acts at once.
+  sustain is timed from the server's clock when it evaluates the first sample that meets the criteria, and a waiting
+  sustain is picked up by the server's 5s sweep tick. Blank acts at once.
 - **Clears**: on the opposite of the fire criteria, or on criteria of their own (then **Clears when
   it reads** asks for them). A rule that fires above 40 and clears below 35 does not flap at 39.9. The clear criteria take a comparison or an expression the same way.
 - **Clears after at least**: the **clear sustain**, set independently: a long clear sustain holds an

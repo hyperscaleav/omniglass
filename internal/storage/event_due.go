@@ -292,19 +292,26 @@ func sortedKeys(m map[string]bool) []string {
 // resolveEvalKeys names each wake's evaluation key from the pipeline's
 // component map, a read of the database only for a component it has not seen.
 // A key that cannot be read leaves the wake without one, and its due mark
-// carries it.
+// carries it. The landing has committed, so its deadline no longer applies;
+// the lookups get a bound of their own, so a database gone silent cannot hold
+// the landing's lane.
 func (p *PG) resolveEvalKeys(ctx context.Context, wakes []Wake) {
 	keyMap := p.eventPipeline().e.keyMap
 	if keyMap == nil {
 		return
 	}
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), evalKeyLookupBound)
+	defer cancel()
 	for i := range wakes {
 		if k, err := keyMap.key(ctx, p.pool, wakes[i].Component); err == nil {
 			wakes[i].EvalKey = k
 		}
 	}
 }
+
+// evalKeyLookupBound is how long a committed landing's eval-key lookups may
+// take, as a worklist change's post-commit read is bounded.
+const evalKeyLookupBound = time.Second
 
 // eventKeysRead is the enabled component event rules' sample keys among keys,
 // each with whether a sample of it that did not change moves nothing: no rule
@@ -346,7 +353,8 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 // rule on it holds a streak on, and one a rule or binding was written after
 // its earlier sample landed (so no evaluation of it stood under the rules as
 // they are) is marked; the rest is unchanged, and evaluating it again would find
-// what the last evaluation did. It returns the marks it wrote.
+// what the last evaluation did. A mark already there keeps its marked_at
+// (dueMarkInsertSQL). It returns the marks it wrote.
 func dueMarkOnChangeSQL(days string) string {
 	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
 		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
@@ -364,7 +372,7 @@ func dueMarkOnChangeSQL(days string) string {
 				or exists (select 1 from component_event_rule_binding b join component_event_rule r on r.id = b.rule_id
 					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts))
 		on conflict (component_id, lane, key, instance, source) do update
-			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, eval_key = excluded.eval_key
+			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key
 		returning component_id, lane, key, instance, source`
 }
 
