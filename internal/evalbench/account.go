@@ -1,0 +1,148 @@
+package evalbench
+
+import (
+	"context"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// The accounting: what each phase of the loop and each rule kind cost,
+// aggregated in memory (atomic counters, fixed buckets), never written per
+// evaluation. The query tracer attributes every statement the gateway's pool
+// issues to the phase the bench ran it under and, inside an evaluation, to
+// the evaluation's rule kind (storage.EvalKindOf); the account takes each
+// evaluation's own report (storage.EvalAccount).
+
+// Phase is one step of the bench loop.
+type Phase int
+
+const (
+	PhaseIngest Phase = iota // landing a batch, with what is evaluated at ingest
+	PhaseCalc                // one calc tick
+	PhaseSweep               // one rule sweep
+	nPhases
+)
+
+func (p Phase) String() string {
+	return [...]string{"ingest", "calc_tick", "sweep"}[p]
+}
+
+// kindIndex is a statement's bucket: 0 for none (the phase's own work, a
+// landing's writes or a tick's claims), else the rule kind's.
+func kindIndex(k storage.EvalKind) int {
+	for i, kk := range storage.EvalKinds() {
+		if kk == k {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+const nKinds = 5
+
+type phaseKey struct{}
+
+type queryStart struct{}
+
+// bucket is one phase and kind's totals.
+type bucket struct {
+	statements, dbNanos             atomic.Int64
+	calls, evaluations, transitions atomic.Int64
+	skips                           atomic.Int64
+	evalNanos                       atomic.Int64
+}
+
+// add adds o's totals to b.
+func (b *bucket) add(o *bucket) {
+	b.statements.Add(o.statements.Load())
+	b.dbNanos.Add(o.dbNanos.Load())
+	b.calls.Add(o.calls.Load())
+	b.evaluations.Add(o.evaluations.Load())
+	b.transitions.Add(o.transitions.Load())
+	b.skips.Add(o.skips.Load())
+	b.evalNanos.Add(o.evalNanos.Load())
+}
+
+// ledger is a run's accounting: a tracer for the gateway's pool and an
+// account per phase.
+type ledger struct {
+	b [nPhases][nKinds]bucket
+}
+
+// on puts phase and its account on ctx.
+func (l *ledger) on(ctx context.Context, p Phase) context.Context {
+	ctx = context.WithValue(ctx, phaseKey{}, p)
+	return storage.WithEvalAccount(ctx, phaseAccount{l, p})
+}
+
+func phaseOf(ctx context.Context) (Phase, bool) {
+	p, ok := ctx.Value(phaseKey{}).(Phase)
+	return p, ok
+}
+
+// TraceQueryStart stamps the statement's start on its context.
+func (l *ledger) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	if _, ok := phaseOf(ctx); !ok {
+		return ctx
+	}
+	return context.WithValue(ctx, queryStart{}, time.Now())
+}
+
+// TraceQueryEnd counts the statement and its time in its bucket.
+func (l *ledger) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	p, ok := phaseOf(ctx)
+	if !ok {
+		return
+	}
+	k, _ := storage.EvalKindOf(ctx)
+	b := &l.b[p][kindIndex(k)]
+	b.statements.Add(1)
+	if t, ok := ctx.Value(queryStart{}).(time.Time); ok {
+		b.dbNanos.Add(int64(time.Since(t)))
+	}
+}
+
+type phaseAccount struct {
+	l *ledger
+	p Phase
+}
+
+// Evaluated adds one evaluation's report to its phase and kind.
+func (a phaseAccount) Evaluated(c storage.EvalCost) {
+	b := &a.l.b[a.p][kindIndex(c.Kind)]
+	b.calls.Add(1)
+	b.evaluations.Add(int64(c.Evaluations))
+	b.transitions.Add(int64(c.Transitions))
+	b.skips.Add(int64(c.Skips))
+	b.evalNanos.Add(int64(c.Took))
+}
+
+// Overhead is what the accounting itself costs, measured in process: one
+// evaluation's report and one statement's count.
+type Overhead struct {
+	NanosPerEvaluation float64 `json:"ns_per_evaluation"`
+	NanosPerStatement  float64 `json:"ns_per_statement"`
+}
+
+// measureOverhead times n reports and n statement counts on a scratch
+// ledger.
+func measureOverhead(n int) Overhead {
+	var l ledger
+	acc := phaseAccount{&l, PhaseCalc}
+	start := time.Now()
+	for range n {
+		acc.Evaluated(storage.EvalCost{Kind: storage.EvalSystemCalc, Evaluations: 1, Took: time.Microsecond})
+	}
+	perEval := time.Since(start)
+	ctx := l.on(context.Background(), PhaseCalc)
+	start = time.Now()
+	for range n {
+		l.TraceQueryEnd(l.TraceQueryStart(ctx, nil, pgx.TraceQueryStartData{}), nil, pgx.TraceQueryEndData{})
+	}
+	perStmt := time.Since(start)
+	return Overhead{NanosPerEvaluation: round2(float64(perEval) / float64(n)), NanosPerStatement: round2(float64(perStmt) / float64(n))}
+}

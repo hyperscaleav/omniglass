@@ -1,0 +1,396 @@
+// Package evalbench is `make eval-bench` (#3340, under #3249): it seeds a
+// synthetic corporate fleet, drives a deterministic sample stream at the
+// production cadence through the real ingest path, runs each evaluation
+// candidate (storage.Evaluator) the way the server drives today's evaluators
+// (a calc tick every second, a rule sweep every five), and reports each
+// candidate's commit-to-outcome latency, tick lag, throughput, ingest
+// latency and cost per evaluation by rule kind, with a digest of what the
+// rules left behind that every candidate must match. A diagnostic, never a
+// gate (ADR-0094): nothing asserts a duration.
+package evalbench
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hyperscaleav/omniglass/internal/statebench"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// The server's cadences (internal/bus/server.go), in seconds: the calc tick
+// every calcTickEvery, the settlement and rule sweep every
+// settlementSweepEvery.
+const (
+	serverCalcEvery  = 1
+	serverSweepEvery = 5
+)
+
+// The clocks a run can read.
+const (
+	// ClockWall is the real clock at the real cadence: the database
+	// untouched, every figure a measurement. The default.
+	ClockWall = "wall"
+	// ClockSim is a simulated clock the run's database reads in place of
+	// its own (installClock), moved a second per loop step, for the
+	// package's own tests and a quick look in development. It changes what
+	// it measures (every now() is a table read), so its report is not a
+	// measurement.
+	ClockSim = "sim"
+)
+
+// Config is one run's knobs.
+type Config struct {
+	Systems int
+	// Clock is ClockWall or ClockSim.
+	Clock string
+	// SimSeconds is how long the measured stream runs, in seconds of the
+	// run's clock.
+	SimSeconds int
+	// Speed is, on ClockSim, simulated seconds per wall second; 0 runs as
+	// fast as the database allows. ClockWall runs at 1.
+	Speed float64
+	// CalcEvery and SweepEvery are the evaluators' tick cadences in
+	// seconds, the server's by default.
+	CalcEvery, SweepEvery int
+	// Workers is the parallel candidate's workers; EvalBatch the set-based
+	// candidates' marks or owners a batch. Zero takes storage's default.
+	Workers, EvalBatch int
+	// Replicas is how many evaluators run, holding disjoint owner keys by a
+	// static hash (more than one needs the wall clock).
+	Replicas int
+	// DropWakes is the percent of wake-ups the wake candidate loses on
+	// purpose, to measure its fallback to the durable marks.
+	DropWakes float64
+	BatchRows int
+	Stream    StreamConfig
+	// Candidates are storage.EvaluatorNames to run; empty runs them all.
+	Candidates []string
+	// PrimaryDSN names the server to run on (the VM run); empty starts a
+	// throwaway Postgres 18 container. StandbyDSN, optional, is its standby.
+	PrimaryDSN, StandbyDSN string
+	// DrainLimit is the most seconds, on the run's clock, of ticks with no
+	// new samples the run waits after the stream for the awaited outcomes.
+	DrainLimit int
+	Now        time.Time
+	Log        io.Writer
+	// sustainCap, when set, caps every event rule's sustains (and its
+	// bindings') in the seeded fleet: the package's wall-clock test, which
+	// cannot wait out the shipped 15 s.
+	sustainCap time.Duration
+	// slowSweep, when set, makes every candidate's sweep take at least that
+	// long on the wall: the package's test that a slow evaluator on the
+	// simulated clock loses nothing.
+	slowSweep time.Duration
+}
+
+// DefaultConfig is make eval-bench's: the 3,000-system goal at the 30 s
+// production cadence.
+func DefaultConfig() Config {
+	return Config{Systems: 3000, Clock: ClockWall, SimSeconds: 600, BatchRows: 500, DrainLimit: 300,
+		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery, Workers: 8, EvalBatch: 200,
+		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600}}
+}
+
+func (c Config) logf(format string, a ...any) {
+	if c.Log != nil {
+		fmt.Fprintf(c.Log, format+"\n", a...)
+	}
+}
+
+// Run seeds (or finds) the fleet, then runs each candidate on a fresh copy
+// of it, and returns the report.
+func Run(ctx context.Context, cfg Config) (Report, error) {
+	if cfg.Systems < 1 || cfg.SimSeconds < 1 || cfg.BatchRows < 1 || cfg.Stream.Cadence < 1 || cfg.Speed < 0 || cfg.CalcEvery < 1 || cfg.SweepEvery < 1 ||
+		cfg.DropWakes < 0 || cfg.DropWakes > 100 {
+		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, a speed of 0 or more, and wakes dropped between 0 and 100 percent", cfg)
+	}
+	cfg.Replicas = max(1, cfg.Replicas)
+	if cfg.Replicas > 2 {
+		return Report{}, fmt.Errorf("evalbench: %d replicas: the report holds one or two (the two_replicas section)", cfg.Replicas)
+	}
+	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
+		return Report{}, fmt.Errorf("evalbench: %d replicas need the wall clock", cfg.Replicas)
+	}
+	switch cfg.Clock {
+	case ClockWall:
+		cfg.Speed = 1
+	case ClockSim:
+	default:
+		return Report{}, fmt.Errorf("evalbench: clock %q: want %s or %s", cfg.Clock, ClockWall, ClockSim)
+	}
+	names := cfg.Candidates
+	if len(names) == 0 {
+		names = storage.EvaluatorNames()
+	}
+	conn := "container"
+	db := &database{dsn: cfg.PrimaryDSN}
+	if cfg.PrimaryDSN == "" {
+		cfg.logf("postgres: starting %s", PostgresImage)
+		var err error
+		if db, err = startContainer(ctx); err != nil {
+			return Report{}, err
+		}
+		defer db.stop()
+	} else {
+		conn = "dsn"
+		if cfg.StandbyDSN != "" {
+			conn = "dsn with standby"
+		}
+	}
+	rep := Report{
+		GeneratedBy:   "make eval-bench (internal/evalbench)",
+		Date:          cfg.Now.UTC().Format("2006-01-02"),
+		Host:          Host{Host: statebench.ReadHost()},
+		Measurement:   cfg.Clock == ClockWall,
+		DigestVersion: DigestVersion,
+		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
+			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, Workers: cfg.Workers, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
+			DrainLimitS: cfg.DrainLimit},
+		Accounting:  measureOverhead(100000),
+		NotMeasured: notMeasured(),
+	}
+	admin, err := pgx.Connect(ctx, db.dsn)
+	if err != nil {
+		return Report{}, fmt.Errorf("evalbench: connect: %w", err)
+	}
+	defer func() { _ = admin.Close(ctx) }()
+	if rep.Host.Postgres, rep.Host.PostgresSettings, err = serverFacts(ctx, admin); err != nil {
+		return Report{}, err
+	}
+	if cfg.StandbyDSN != "" {
+		if rep.Host.Standby, err = readStandby(ctx, cfg.StandbyDSN); err != nil {
+			return Report{}, err
+		}
+	}
+
+	fleetDB := fmt.Sprintf("evalbench_fleet_%d", cfg.Systems)
+	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
+		return Report{}, err
+	}
+	fleetDSN, err := withDatabase(db.dsn, fleetDB)
+	if err != nil {
+		return Report{}, err
+	}
+	cfg.logf("fleet: %d corporate systems in %s", cfg.Systems, fleetDB)
+	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, cfg.Systems); err != nil {
+		return Report{}, err
+	}
+	cfg.logf("fleet: ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
+	if cfg.sustainCap > 0 {
+		if err := capSustains(ctx, fleetDSN, cfg.sustainCap); err != nil {
+			return Report{}, err
+		}
+	}
+	fleet, err := discoverAt(ctx, fleetDSN)
+	if err != nil {
+		return Report{}, err
+	}
+	// The hold every fault and recovery needs, from the rules driven.
+	cfg.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, cfg.Stream.Cadence)
+	cfg.DrainLimit = max(cfg.DrainLimit, 2*cfg.Stream.FaultHold)
+	rep.Settings.Stream, rep.Settings.DrainLimitS = cfg.Stream, cfg.DrainLimit
+	rep.Settings.LongestSustainS = fleet.LongestSustain
+	if !rep.Measurement {
+		rep.NotMeasured = append([]Omission{{"Anything, on this report", "it ran on the simulated clock (-clock sim), which shadows the database's time functions and so changes what it measures; only a wall-clock report is a measurement, and the docs refuse to render this one"}}, rep.NotMeasured...)
+	}
+	rep.Fleet.Units, rep.Fleet.Series = len(fleet.Units), len(fleet.Series)
+	rep.Fleet.BoundOwners, rep.Fleet.Driven, rep.Fleet.Undriven = fleet.BoundOwners, fleet.Driven, fleet.Undriven
+	cfg.logf("fleet: %d units, %d series; bound owners %v; fault hold %d s (longest sustain %.0f s)",
+		len(fleet.Units), len(fleet.Series), fleet.BoundOwners, cfg.Stream.FaultHold, fleet.LongestSustain)
+
+	for i, name := range names {
+		runDB := "evalbench_run"
+		if err := ensureDatabase(ctx, admin, runDB, fleetDB); err != nil {
+			return Report{}, err
+		}
+		runDSN, err := withDatabase(db.dsn, runDB)
+		if err != nil {
+			return Report{}, err
+		}
+		cfg.logf("candidate %s: running %d s on the %s clock", name, cfg.SimSeconds, cfg.Clock)
+		c, rtt, err := runCandidate(ctx, cfg, fleet, runDSN, name)
+		if err != nil {
+			return Report{}, fmt.Errorf("evalbench: candidate %s: %w", name, err)
+		}
+		if i == 0 {
+			rep.Host.CommitRoundTripMs = rtt
+			c.DigestCheck = DigestCheck{Result: DigestBaseline}
+		} else {
+			c.DigestCheck = digestCheck(rep.Candidates[0], c, cfg.Clock, holdMargin(cfg.CalcEvery, cfg.SweepEvery))
+		}
+		cfg.logf("candidate %s: %.1f s wall, %d samples, digest %s", name, c.WallSeconds, c.Samples, c.Digest.SHA256[:12])
+		rep.Candidates = append(rep.Candidates, c)
+	}
+	return rep, nil
+}
+
+// The results of a candidate's digest check against candidate 1's.
+const (
+	DigestBaseline = "baseline" // candidate 1, the digest the others are held to
+	DigestMatch    = "match"
+	DigestMismatch = "mismatch"
+	DigestVoid     = "void"
+)
+
+// DigestCheck is a candidate's digest held to candidate 1's: match,
+// mismatch, or void with the reason the comparison does not hold.
+type DigestCheck struct {
+	Result string `json:"result"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// holdMargin is the margin the fault hold keeps beyond the sustains and the
+// ticks (faultHold): a run that fell further behind its schedule than this
+// may land an outcome the stream's hold did not foresee.
+func holdMargin(calcEvery, sweepEvery int) time.Duration {
+	return time.Duration(2*max(calcEvery, sweepEvery)) * time.Second
+}
+
+// digestCheck holds c's digest to first's, both from one run on clock. On
+// the wall clock the comparison is void (lagged), not a mismatch, when
+// either run fell behind its schedule by more than the hold's margin: its
+// outcomes then turn on timing the hold does not cover. On the simulated
+// clock lag is no condition (a second waits for its work), so the
+// comparison always holds: that is the correctness check every candidate
+// runs.
+func digestCheck(first, c Candidate, clock string, margin time.Duration) DigestCheck {
+	return holdDigest(digestSide{first, first.Name, clock, margin}, digestSide{c, c.Name, clock, margin})
+}
+
+// digestSide is one candidate of a digest comparison, with the clock and
+// hold margin of the run it came from, and the name a void reason gives it.
+type digestSide struct {
+	c      Candidate
+	name   string
+	clock  string
+	margin time.Duration
+}
+
+// holdDigest holds c's digest to base's, each side held to its own run:
+// a side from a wall-clock run that fell behind past its run's hold margin
+// voids the comparison; a side from a simulated-clock run never does.
+func holdDigest(base, c digestSide) DigestCheck {
+	for _, r := range []digestSide{base, c} {
+		if r.clock == ClockSim {
+			continue
+		}
+		if lag := time.Duration(r.c.BehindMaxS * float64(time.Second)); lag > r.margin {
+			return DigestCheck{Result: DigestVoid, Reason: fmt.Sprintf("lagged: %s fell %.2f s behind its schedule, past the hold's %s margin", r.name, r.c.BehindMaxS, r.margin)}
+		}
+	}
+	if c.c.Digest.SHA256 == base.c.Digest.SHA256 {
+		return DigestCheck{Result: DigestMatch}
+	}
+	return DigestCheck{Result: DigestMismatch}
+}
+
+// notMeasured is what this run does not measure yet, and why.
+func notMeasured() []Omission {
+	return []Omission{
+		{"Placement", "two replicas (-replicas 2) split the owner keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"},
+		{"Owner keys at ingest", "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key, and set-batch, set-batch-skip, set-batch-async and owner-map evaluate them on the landing replica's tick; wake-carried hands each landed series to the replica holding its owner key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"},
+		{"The owner map on one replica", "a replica holding every key filters nothing, so owner-map's statements on one replica are set-batch-skip's; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no owner key and is not heard by the map; a component made since the build costs one read, counted as a miss"},
+		{"The wake-up's transport", "the wake bus is in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"},
+		{"The owner skip's blind spots", "wake-carried passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"},
+		{"Crash recovery", "each durable work record's behavior after a crash is named in its candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"},
+		{"The watermark's reach", "the watermark reads from the tick before's position, so a landing that commits more than a tick after a later row was read is missed until its series lands again; on two replicas each scans every row landed past its position for the rule keys and keeps its own in Go; its position is not persisted"},
+		{"What a wake carries", "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate, and the wake candidate's due mark table is made by the candidate when it starts (the pipeline would add it by migration, #3304)"},
+		{"Set-based event writes beyond the streaks", "the set-based candidates batch each batch's event rule streak writes (one upsert and one delete per table) and read each rule's calc bindings for the batch in one statement, but start and end firings, write their events and raise and clear their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"},
+		{"Outcomes the digest leaves out", "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"},
+		{"WAL per phase", "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"},
+		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},
+	}
+}
+
+// discoverAt discovers the fleet in the database at dsn.
+func discoverAt(ctx context.Context, dsn string) (*Fleet, error) {
+	c, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = c.Close(ctx) }()
+	return discover(ctx, c)
+}
+
+// withDatabase is dsn naming database db.
+func withDatabase(dsn, db string) (string, error) {
+	u, err := url.Parse(dsn)
+	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		return "", errors.New("evalbench: the DSN must be a postgres:// URL")
+	}
+	u.Path = "/" + db
+	return u.String(), nil
+}
+
+// ensureDatabase makes db when it is missing; with a template, it is made
+// afresh from the template every time (dropped first), the template's
+// sessions ended so the copy can start.
+func ensureDatabase(ctx context.Context, admin *pgx.Conn, db, template string) error {
+	end := `select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()`
+	if template == "" {
+		var have bool
+		if err := admin.QueryRow(ctx, `select exists (select 1 from pg_database where datname = $1)`, db).Scan(&have); err != nil {
+			return err
+		}
+		if have {
+			return nil
+		}
+		_, err := admin.Exec(ctx, `create database `+pgx.Identifier{db}.Sanitize())
+		return err
+	}
+	for _, d := range []string{db, template} {
+		if _, err := admin.Exec(ctx, end, d); err != nil {
+			return err
+		}
+	}
+	if _, err := admin.Exec(ctx, `drop database if exists `+pgx.Identifier{db}.Sanitize()); err != nil {
+		return err
+	}
+	if _, err := admin.Exec(ctx, `create database `+pgx.Identifier{db}.Sanitize()+` template `+pgx.Identifier{template}.Sanitize()); err != nil {
+		return fmt.Errorf("evalbench: copy %s: %w", template, err)
+	}
+	return nil
+}
+
+// capSustains caps every event rule's sustains, and its bindings', at cap:
+// a test's fleet only (Config.sustainCap).
+func capSustains(ctx context.Context, dsn string, cap time.Duration) error {
+	c, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = c.Close(ctx) }()
+	for _, t := range []string{"component_event_rule", "component_event_rule_binding", "system_event_rule", "system_event_rule_binding"} {
+		if _, err := c.Exec(ctx, `update `+t+` set fire_sustain = case when fire_sustain > $1 then $1 else fire_sustain end,
+			clear_sustain = case when clear_sustain > $1 then $1 else clear_sustain end`, cap); err != nil {
+			return fmt.Errorf("evalbench: cap the sustains of %s: %w", t, err)
+		}
+	}
+	return nil
+}
+
+// readStandby reads the standby's round trip and that it is one.
+func readStandby(ctx context.Context, dsn string) (*Standby, error) {
+	c, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("evalbench: connect to the standby: %w", err)
+	}
+	defer func() { _ = c.Close(ctx) }()
+	var s Standby
+	var trips []time.Duration
+	for range 20 {
+		t := time.Now()
+		if err := c.QueryRow(ctx, `select pg_is_in_recovery()`).Scan(&s.InRecovery); err != nil {
+			return nil, err
+		}
+		trips = append(trips, time.Since(t))
+	}
+	s.RoundTripMs = Summarize(trips).P50Ms
+	return &s, nil
+}

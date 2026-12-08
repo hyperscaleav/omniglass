@@ -1,0 +1,226 @@
+package evalbench
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+
+	"github.com/hyperscaleav/omniglass/internal/statebench"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// Report is the whole run as the docs page reads it
+// (docs/src/generated/eval-bench.json).
+type Report struct {
+	GeneratedBy string `json:"generated_by"`
+	Date        string `json:"date"`
+	// Measurement is true only for a run on the wall clock: a report from
+	// the simulated clock is a development look, and the docs page refuses
+	// to render it.
+	Measurement bool `json:"measurement"`
+	// DigestVersion is what the candidates' digests cover (DigestVersion);
+	// digests of two versions are never compared.
+	DigestVersion int         `json:"digest_version"`
+	Host          Host        `json:"host"`
+	Settings      Settings    `json:"settings"`
+	Fleet         FleetReport `json:"fleet"`
+	Candidates    []Candidate `json:"candidates"`
+	Accounting    Overhead    `json:"accounting_overhead"`
+	NotMeasured   []Omission  `json:"not_measured"`
+}
+
+// Host is the hardware class the figures came from: a cost is exact only
+// per class.
+type Host struct {
+	statebench.Host
+	Postgres         string            `json:"postgres"`
+	PostgresSettings map[string]string `json:"postgres_settings"`
+	// CommitRoundTripMs is one single-row autocommit write's round trip
+	// (p50): with a synchronous standby, the replication round trip is in it.
+	CommitRoundTripMs float64 `json:"commit_round_trip_ms"`
+	// Standby is set when the run named a standby.
+	Standby *Standby `json:"standby,omitempty"`
+}
+
+// Standby is the standby as the run read it.
+type Standby struct {
+	RoundTripMs float64 `json:"round_trip_ms"`
+	InRecovery  bool    `json:"in_recovery"`
+}
+
+// Settings are the knobs one run used.
+type Settings struct {
+	Systems int `json:"systems"`
+	// Clock is wall or sim (ClockWall, ClockSim).
+	Clock string `json:"clock"`
+	// SimSeconds is how long the stream ran, in seconds of the run's clock.
+	SimSeconds int `json:"stream_seconds"`
+	// LongestSustainS is the longest sustain among the driven rules, which
+	// the stream's fault hold is derived from.
+	LongestSustainS float64      `json:"longest_sustain_s"`
+	Speed           float64      `json:"speed"`
+	BatchRows       int          `json:"batch_rows"`
+	CalcEvery       int          `json:"calc_tick_every_s"`
+	SweepEvery      int          `json:"sweep_every_s"`
+	Stream          StreamConfig `json:"stream"`
+	Replicas        int          `json:"replicas"`
+	Workers         int          `json:"workers"`
+	EvalBatch       int          `json:"eval_batch"`
+	DropWakes       float64      `json:"drop_wakes_percent"`
+	Connection      string       `json:"connection"`
+	Candidates      []string     `json:"candidates"`
+	DrainLimitS     int          `json:"drain_limit_s"`
+}
+
+// FleetReport is the fleet the run seeded and what it drives.
+type FleetReport struct {
+	Seed        FleetSeed                     `json:"seed"`
+	Units       int                           `json:"units"`
+	Series      int                           `json:"series"`
+	BoundOwners map[storage.EvalKind]int      `json:"bound_owners"`
+	Driven      map[storage.EvalKind][]string `json:"driven_rules"`
+	Undriven    []Omission                    `json:"undriven_rules"`
+}
+
+// Candidate is one evaluator's run.
+type Candidate struct {
+	Name        string  `json:"name"`
+	Replicas    int     `json:"replicas"`
+	WallSeconds float64 `json:"wall_seconds"`
+	// DrainSeconds is the wall time the ticks ran on after the stream,
+	// waiting for the awaited outcomes.
+	DrainSeconds float64 `json:"drain_seconds"`
+	// SimulatedSeconds is, on the simulated clock, how many simulated
+	// seconds the stream and the drain spanned: one a loop step, however
+	// long the step took on the wall.
+	SimulatedSeconds float64 `json:"simulated_seconds,omitempty"`
+	// BehindPhases is, for each phase that started late, the furthest
+	// behind its own schedule it started: ingest against its second, a tick
+	// against its ticker's tick. BehindMaxS is the largest of them.
+	BehindMaxS   float64            `json:"behind_max_s"`
+	BehindPhases map[string]float64 `json:"behind_phases_s,omitempty"`
+	Samples      int64              `json:"samples"`
+	Batches      int                `json:"batches"`
+	Refused      int                `json:"refused_groups"`
+	SamplesPerS  float64            `json:"samples_per_s"`
+	EvalsPerS    float64            `json:"evaluations_per_s"`
+	Ingest       Latency            `json:"ingest_latency"`
+	CalcTickLag  Latency            `json:"calc_tick_lag"`
+	SweepLag     Latency            `json:"sweep_lag"`
+	// OverBudget and SweepOverBudget are the calc and sweep passes that took
+	// longer than their cadence.
+	OverBudget      int `json:"ticks_over_budget"`
+	SweepOverBudget int `json:"sweeps_over_budget"`
+	// WALBytes is the WAL the whole run wrote, from the stream's start to the
+	// drain's end, by the insert position's delta.
+	WALBytes     int64 `json:"wal_bytes"`
+	CalcDepthMax int   `json:"calc_pending_depth_max"`
+	// Outcome is sample commit to rule outcome, per kind.
+	Outcome []KindOutcome `json:"outcome_latency"`
+	// Costs are per phase and rule kind: what one evaluation cost.
+	Costs  []KindCost  `json:"costs"`
+	Phases []PhaseCost `json:"phases"`
+	Digest Digest      `json:"digest"`
+	// PerReplica are each replica's own figures on a run of more than one;
+	// the candidate's figures are the replicas' combined.
+	PerReplica []ReplicaFigures `json:"per_replica,omitempty"`
+	// Own is the candidate's own figures beyond its costs (the owner map,
+	// the wake-ups, the watermark), its replicas' combined; nil when it has
+	// none.
+	Own *OwnFigures `json:"own,omitempty"`
+	// DigestCheck is the digest held to the baseline's: the run's first
+	// candidate in a run's report (digestCheck), per-mark-serial in a merged
+	// file (holdBaselines, which recomputes it).
+	DigestCheck DigestCheck      `json:"digest_check"`
+	Replication []map[string]any `json:"replication,omitempty"`
+	StatStmts   *StatStatements  `json:"pg_stat_statements,omitempty"`
+}
+
+// KindOutcome is one kind's commit-to-outcome latency and the outcomes
+// that never came (Unresolved) or were overtaken by a later change first.
+type KindOutcome struct {
+	Kind       storage.EvalKind `json:"kind"`
+	Latency    Latency          `json:"latency"`
+	Unresolved int              `json:"unresolved"`
+	Superseded int              `json:"superseded"`
+}
+
+// KindCost is one rule kind's evaluations in one phase, or the overhead a
+// phase spends claiming for a kind, or a batch's landing: totals and the
+// cost of one evaluation (one rule at one owner). WAL is the run's,
+// apportioned to the rows by their share of the run's statements.
+type KindCost struct {
+	Phase string           `json:"phase"`
+	Kind  storage.EvalKind `json:"kind"`
+	// Role is RoleEvaluation, RoleClaimOverhead (Evaluations is then the
+	// kind's evaluations in the phase, the denominator of the per-evaluation
+	// figures) or RoleLanding (no kind: the samples' own writes).
+	Role        string `json:"role"`
+	Calls       int64  `json:"calls"`
+	Evaluations int64  `json:"evaluations"`
+	Transitions int64  `json:"transitions"`
+	// Skips are the evaluations the fingerprint skip passed over (not in
+	// Evaluations).
+	Skips         int64   `json:"skips"`
+	Statements    int64   `json:"statements"`
+	DBMs          float64 `json:"db_ms"`
+	WallMs        float64 `json:"wall_ms"`
+	WALBytes      float64 `json:"wal_bytes"`
+	WallMsPerEval float64 `json:"wall_ms_per_evaluation"`
+	DBMsPerEval   float64 `json:"db_ms_per_evaluation"`
+	StmtsPerEval  float64 `json:"statements_per_evaluation"`
+	WALPerEval    float64 `json:"wal_bytes_per_evaluation"`
+}
+
+// PhaseCost is one phase of the loop in total.
+type PhaseCost struct {
+	Phase      string  `json:"phase"`
+	Calls      int     `json:"calls"`
+	WallMs     float64 `json:"wall_ms"`
+	Statements int64   `json:"statements"`
+	DBMs       float64 `json:"db_ms"`
+}
+
+// StatStatements is pg_stat_statements over the candidate's database, when
+// the server has it.
+type StatStatements struct {
+	Calls    int64   `json:"calls"`
+	ExecMs   float64 `json:"exec_ms"`
+	WALBytes int64   `json:"wal_bytes"`
+}
+
+// WriteJSON writes r to path, indented, with a trailing newline.
+func WriteJSON(path string, r Report) error {
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+// ReplicaFigures are one replica's costs and phases on a run of more than
+// one, with how many owner keys it held.
+type ReplicaFigures struct {
+	Replica  int         `json:"replica"`
+	HeldKeys int         `json:"held_keys"`
+	Costs    []KindCost  `json:"costs"`
+	Phases   []PhaseCost `json:"phases"`
+}
+
+// OwnFigures are a candidate's own figures (storage.EvaluatorStats), its
+// replicas' combined: the owner map's are the first replica's (every replica
+// builds the whole map), the wake counts are summed. DurableWritesPerLanding
+// is the due mark rows the landings wrote, per landing: the durable writes a
+// candidate adds to the hot path.
+type OwnFigures struct {
+	OwnerMap                *storage.OwnerMapStats  `json:"owner_map,omitempty"`
+	Wakes                   *storage.WakeStats      `json:"wakes,omitempty"`
+	Watermark               *storage.WatermarkStats `json:"watermark,omitempty"`
+	DurableWritesPerLanding float64                 `json:"durable_writes_per_landing"`
+	// Recovery is what the candidate's durable work record for component
+	// event rules does after a crash, when it has one of its own.
+	Recovery string `json:"crash_recovery,omitempty"`
+}

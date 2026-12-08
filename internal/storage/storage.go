@@ -1588,6 +1588,9 @@ type PG struct {
 	standardDue  dueSet
 	standardKeys keySet
 	owner        EvaluationOwner
+	// evalWatch is the evaluators listening for the writes that move what
+	// they hold in memory (eval_moves.go, #3340).
+	evalWatch evalWatch
 	// standardWatermark is how far the reconcile has read the property lane
 	// (#3207): a mark lost to a crash is caught on the next tick.
 	standardWatermark atomic.Int64

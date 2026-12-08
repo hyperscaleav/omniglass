@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"strings"
 	"time"
 
@@ -138,9 +139,26 @@ func (p *PG) ownsOwner(ctx context.Context, q querier, kind, id string) (bool, e
 }
 
 // heldKeys is what this process holds, as a claim in SQL filters on it.
+// keep, when set (an owner-map candidate on a replica holding some keys,
+// #3340), filters owners in Go instead: where is then empty, and a reader
+// of the rows asks keep of each owner.
 type heldKeys struct {
 	all  bool
 	keys []string
+	keep func(kind, id string) bool
+}
+
+// kept is whether the owner of kind and id passes the Go filter (every owner
+// does when there is none).
+func (h heldKeys) kept(kind, id string) bool {
+	return h.keep == nil || h.keep(kind, id)
+}
+
+// inSQL is h with the filter in SQL, for a path that claims with a lock and
+// cannot pass over a row it has taken.
+func (h heldKeys) inSQL() heldKeys {
+	h.keep = nil
+	return h
 }
 
 // heldNow is the keys the process's owner holds now.
@@ -158,8 +176,65 @@ func (p *PG) heldNow() heldKeys {
 // Holding every key, it is empty: the claim is the statement it was before
 // ownership was partitioned.
 func (h heldKeys) where(keySQL string, n int) (string, []any) {
-	if h.all {
+	if h.all || h.keep != nil {
 		return "", nil
 	}
 	return fmt.Sprintf(" and %s = any($%d::text[])", keySQL, n), []any{h.keys}
+}
+
+// WithEvaluationOwner sets who this process's evaluators hold the owner
+// keys of, in place of soleOwner: the evaluation bench's static split
+// between two replicas (#3340), until the placement leader (#3269) hands
+// keys out.
+func WithEvaluationOwner(o EvaluationOwner) Option {
+	return func(p *PG) { p.owner = o }
+}
+
+// hashOwner holds the owner keys whose hash, mod n, is i: a static split of
+// keys among n replicas, fixed for the process's life.
+type hashOwner struct {
+	i, n  int
+	epoch uint64
+	held  []OwnerKey
+}
+
+// HashOwner is replica i of n holding every key of keys whose FNV-1a hash
+// mod n is i (and any other key so hashing, for Owns).
+func HashOwner(i, n int, keys []OwnerKey) EvaluationOwner {
+	o := hashOwner{i: i, n: n, epoch: processEpoch}
+	for _, k := range keys {
+		if o.mine(k) {
+			o.held = append(o.held, k)
+		}
+	}
+	return o
+}
+
+func (o hashOwner) mine(k OwnerKey) bool {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(k.String()))
+	return int(h.Sum32()%uint32(o.n)) == o.i
+}
+
+func (o hashOwner) Owns(k OwnerKey) (uint64, bool) { return o.epoch, o.mine(k) }
+
+func (o hashOwner) Held() ([]OwnerKey, bool) { return o.held, false }
+
+// OwnerKeys are every owner key the fleet has now: each system's, each
+// location's, and the fleet's.
+func (p *PG) OwnerKeys(ctx context.Context) ([]OwnerKey, error) {
+	rows, err := p.pool.Query(ctx, `select 'system', id::text from system union all select 'location', id::text from location order by 1, 2`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: owner keys: %w", err)
+	}
+	defer rows.Close()
+	out := []OwnerKey{FleetKey()}
+	for rows.Next() {
+		var k OwnerKey
+		if err := rows.Scan(&k.Kind, &k.ID); err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
 }

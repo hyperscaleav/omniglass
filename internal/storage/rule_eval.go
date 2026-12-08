@@ -108,6 +108,9 @@ type ruleOwner struct {
 // before any lane wrote (lockGroups), so a lane judges by those rows rather
 // than reading them again (#1928).
 func (p *PG) newRuleEvaluator(ctx context.Context, tx pgx.Tx, keys []string) (*ruleEvaluator, error) {
+	if evalOffIngest(ctx) {
+		return nil, nil
+	}
 	byKey, held := map[string][]EventRule(nil), false
 	if b, ok := tx.(*batchTx); ok {
 		byKey, held = b.heldRules(keys)
@@ -290,6 +293,8 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	if e == nil || ownerKind != "component" || len(e.byKey[key]) == 0 {
 		return nil
 	}
+	ctx, done := beginEval(ctx, EvalComponentEvent)
+	defer done()
 	sp, err := tx.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: rule savepoint: %w", err)
@@ -379,6 +384,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		if !on {
 			continue
 		}
+		evalCounted(ctx)
 		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
 		if err != nil {
 			return nil, err
@@ -467,6 +473,7 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 			next, effect = rules.Continued(prev, action, now), rules.Hold
 		}
 	}
+	stepRecorded(ctx, next)
 	if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
 		if err := saveStreak(ctx, tx, r.ID, comp.ID, instance, next); err != nil {
 			return err
@@ -837,6 +844,7 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
+	evalTransitioned(ctx)
 	alarmID, err := p.raiseRuleAlarm(ctx, tx, "", r, comp, instance)
 	if err != nil {
 		return err
@@ -877,6 +885,9 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 	alarmID, err := p.clearRuleAlarmTx(ctx, tx, actorID, r, comp, instance, cause)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s clear on %s: %w", r.Name, comp.Name, err)
+	}
+	if tag.RowsAffected() > 0 {
+		evalTransitioned(ctx)
 	}
 	if tag.RowsAffected() == 0 || r.ClearEventType == "" {
 		return nil
@@ -930,6 +941,9 @@ func pendingWord(a rules.Action) string {
 }
 
 func loadStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance string) (rules.Streak, error) {
+	if s, ok := streakWritesFrom(ctx).read(streakComponent, ruleID, componentID, instance); ok {
+		return s, nil
+	}
 	var pending string
 	var since time.Time
 	err := tx.QueryRow(ctx, `select pending, since from component_event_rule_state
@@ -949,6 +963,10 @@ func loadStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance st
 
 // saveStreak writes a pending streak, or removes the row when none is.
 func saveStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance string, s rules.Streak) error {
+	if w := streakWritesFrom(ctx); w != nil {
+		w.put(streakComponent, ruleID, componentID, instance, s)
+		return nil
+	}
 	if s.Pending == rules.Hold {
 		_, err := tx.Exec(ctx, `delete from component_event_rule_state where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 			ruleID, componentID, instance)
@@ -972,13 +990,57 @@ func saveStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance st
 // ingest judging by the rule holds its row, so the disable waits for that
 // batch's streaks to land before deleting them (newRuleEvaluator).
 func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
+	return p.sweepEventRulesWith(ctx, now, p.sweepStreaksSerially, p.evaluateSystemsSerially)
+}
+
+// sweepEventRulesWith is the sweep with its two evaluations given: acting on
+// the due streaks, and evaluating the systems whose standard rules are due.
+// SweepEventRules gives today's, one transaction each in order; an
+// evaluation strategy (#3340) gives its own.
+func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks func(context.Context, []dueStreak), systems func(context.Context, []string, time.Time)) error {
+	dues, err := p.dueStreaks(ctx, now)
+	if err != nil {
+		return err
+	}
+	streaks(ctx, dues)
+	// The order of resolution (#3101): consequences whose root cleared and
+	// which are still failing past their sustain become roots. Then the
+	// health of components a correlation marked (#3102).
+	if err := p.promoteDue(ctx, now); err != nil {
+		return err
+	}
+	if err := p.recomputeHealthDue(ctx); err != nil {
+		return err
+	}
+	// The same tick evaluates the systems whose standard rules a write moved
+	// (#3207), and those whose streak's sustain has run.
+	return p.sweepStandardRulesWith(ctx, now, systems)
+}
+
+// sweepStreaksSerially acts on each due streak in a transaction of its own,
+// in order; a failure costs that streak, retried on the next tick.
+func (p *PG) sweepStreaksSerially(ctx context.Context, dues []dueStreak) {
+	for _, d := range dues {
+		if err := p.sweepStreak(ctx, d); err != nil {
+			p.streakSweepFailed(d, err)
+		}
+	}
+}
+
+// streakSweepFailed logs a streak the sweep could not act on.
+func (p *PG) streakSweepFailed(d dueStreak, err error) {
+	slog.Warn("event rule sweep could not act on a streak", "facility", "rules", "rule", d.rule.Name, "component", d.component, "error", err.Error())
+}
+
+// dueStreaks are the pending streaks held past their sustain at now.
+func (p *PG) dueStreaks(ctx context.Context, now time.Time) ([]dueStreak, error) {
 	// Each streak is due by its effective sustains: an override on a binding
 	// reaching the component holds it to its own (#3252).
 	rows, err := p.pool.Query(ctx, `select s.component_id::text, s.instance, s.pending, s.since, `+componentBindingsSQL("s.component_id", "r.id")+`, `+ruleCols("r.")+`
 		from component_event_rule_state s join component_event_rule r on r.id = s.rule_id
 		where r.enabled order by s.component_id, s.rule_id, s.instance`)
 	if err != nil {
-		return fmt.Errorf("storage: rule sweep: %w", err)
+		return nil, fmt.Errorf("storage: rule sweep: %w", err)
 	}
 	var dues []dueStreak
 	for rows.Next() {
@@ -989,12 +1051,12 @@ func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
 		rule, err := scanEventRuleAfter(rows, &d.component, &d.instance, &pending, &since, &bound)
 		if err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		bs, err := decodeBindings(bound)
 		if err != nil {
 			rows.Close()
-			return err
+			return nil, err
 		}
 		r, _ := effectiveRule(rule, levelsFor(bs, rule, d.instance))
 		d.rule, d.now = rule, now
@@ -1008,25 +1070,9 @@ func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	for _, d := range dues {
-		if err := p.sweepStreak(ctx, d); err != nil {
-			slog.Warn("event rule sweep could not act on a streak", "facility", "rules", "rule", d.rule.Name, "component", d.component, "error", err.Error())
-		}
-	}
-	// The order of resolution (#3101): consequences whose root cleared and
-	// which are still failing past their sustain become roots. Then the
-	// health of components a correlation marked (#3102).
-	if err := p.promoteDue(ctx, now); err != nil {
-		return err
-	}
-	if err := p.recomputeHealthDue(ctx); err != nil {
-		return err
-	}
-	// The same tick evaluates the systems whose standard rules a write moved
-	// (#3207), and those whose streak's sustain has run.
-	return p.SweepStandardRules(ctx, now)
+	return dues, nil
 }
 
 // dueStreak is a streak the sweep found held past its sustain.
@@ -1049,11 +1095,24 @@ type dueStreak struct {
 // a planned disruption holds back (#2927) is not claimed: its streak stays,
 // due, for the first sweep after the hold ends.
 func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
+	ctx, done := beginEval(ctx, EvalComponentEvent)
+	defer done()
+	evalCounted(ctx)
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin rule sweep: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := p.sweepStreakIn(ctx, tx, d); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// sweepStreakIn is sweepStreak's work in the caller's transaction, which
+// commits it: a streak no longer due, or one a disruption holds, writes
+// nothing.
+func (p *PG) sweepStreakIn(ctx context.Context, tx pgx.Tx, d dueStreak) error {
 	r, err := scanEventRule(tx.QueryRow(ctx, `select `+eventRuleCols+` from component_event_rule where id = $1 for share`, d.rule.ID))
 	live := err == nil && r.Enabled
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -1081,7 +1140,7 @@ func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 		return fmt.Errorf("storage: claim rule streak: %w", err)
 	}
 	if !live {
-		return tx.Commit(ctx)
+		return nil
 	}
 	act, comp, value, err := p.streakStillHolds(ctx, tx, r, d)
 	if err != nil {
@@ -1092,7 +1151,7 @@ func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 // streakStillHolds re-reads what a claimed streak's act depends on, judged
