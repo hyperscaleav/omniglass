@@ -354,8 +354,8 @@ on an all-scope grant, since its bindings may reach every component. A version b
 
 A rule's **live state** is a read, not a column: `GET /event-rules/{namespace}/{name}/state` returns its
 firings, its open alarms and its streaks waiting out a sustain, and the list carries the same as counts
-(`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, with `last_judged_at` (#929). An
-ingest batch stamps that at most once every 5 s, in its own `component_event_rule_live` row, never on the rule
+(`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, with `last_judged_at` (#929). The
+pass that evaluates the rule stamps that, at most once every 5 s and only when it evaluates a sample, in its own `component_event_rule_live` row, never on the rule
 row. The state names components, so it covers only those the caller's component read scope admits.
 How the console reads these is on [rules](/admin-guide/automation/rules/#read-the-list).
 

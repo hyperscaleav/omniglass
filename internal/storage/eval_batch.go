@@ -135,11 +135,14 @@ func (e *batchEvaluator) Stats() EvaluatorStats {
 //
 // prior is the samples of the series before it that one landing batch carried
 // (a port down then up in one batch), oldest first, for the tick to evaluate in
-// order before it (#3309); empty for a sample read from Postgres.
+// order before it (#3309); empty for a sample read from Postgres. unparked is
+// whether the landing found the series' mark parked (Wake.Unparked), which the
+// owner skip never passes over.
 type newestSample struct {
-	ts    time.Time
-	value any
-	prior []newestSample
+	ts       time.Time
+	value    any
+	prior    []newestSample
+	unparked bool
 }
 
 // all is the series' carried samples in timestamp order, the newest last.
@@ -156,6 +159,7 @@ func mergeSamples(a, b newestSample) newestSample {
 	slices.SortStableFunc(all, func(x, y newestSample) int { return x.ts.Compare(y.ts) })
 	last := all[len(all)-1]
 	last.prior = all[:len(all)-1]
+	last.unparked = a.unparked || b.unparked
 	return last
 }
 
@@ -188,7 +192,10 @@ func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o 
 }
 
 // newestOf reads the newest stored sample of every series in marks: one
-// statement per lane.
+// statement per lane. Only the provenances a landing marks are read (observed,
+// and a calc rule's calculated output), as the calc reads take them: an
+// operator's declared or intended value is not a reading, even when it is the
+// newest row under the series' source.
 func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []seriesMark) (map[seriesMark]newestSample, error) {
 	out := map[seriesMark]newestSample{}
 	for _, lane := range []rules.Lane{rules.LaneMetric, rules.LaneProperty} {
@@ -211,6 +218,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join metric_type_in_effect() t on t.name = k.key
 				join metric_series s on s.owner_id = k.c and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = k.inst and s.source = k.src
+					and s.provenance in ('observed', 'calculated')
 				cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				order by s.owner_id, t.name, s.instance, s.source, n.ts desc`
 		} else {
@@ -218,6 +226,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join property_type_in_effect() t on t.name = k.key
 				join property s on s.component_id = k.c and s.property_type_id = t.id and s.instance = k.inst and s.source = k.src
+					and s.provenance in ('observed', 'calculated')
 				order by s.component_id, t.name, s.instance, s.source, s.ts desc, s.id desc`
 		}
 		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
@@ -1177,10 +1186,10 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 	missing, stale, skipped := make([]string, n), make([]string, n), make([]string, n)
 	noMembers := make([]bool, n)
 	windowDue, start, end, from, through := make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n)
-	captured := make([]*time.Time, n)
+	captured, prints := make([]*time.Time, n), make([]string, n)
 	for i, s := range states {
 		out := s.out
-		captured[i] = zeroNil(out.capturedAt)
+		captured[i], prints[i] = zeroNil(out.capturedAt), out.inputsPrint
 		owners[i], versions[i], errs[i], noMembers[i], windowDue[i] = s.owner, s.e.Version, out.err, out.noMembers, out.windowDue
 		if out.value != nil {
 			b, _ := json.Marshal(out.value)
@@ -1196,12 +1205,12 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 		}
 	}
 	rows, err := tx.Query(ctx, `insert into `+t.state+` (rule_id, `+t.ownerCol+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
 		select $1::uuid, k.o, now(), k.ver, k.v::jsonb, k.m::jsonb, k.st::jsonb, k.sk::jsonb, k.e, case when k.nm then now() end, k.wd,
-			k.ws, k.we, k.cf, k.ct, k.ic, k.ic
+			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, '')
 		from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[],
-			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[])
-			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic)
+			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[])
+			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip)
 		join `+string(t.ownerTable)+` o on o.id = k.o
 		where `+t.boundSQL("$1::uuid", "o")+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
@@ -1210,9 +1219,10 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
 			inputs_captured_at = excluded.inputs_captured_at,
-			inputs_changed_at = `+inputsChangedSQL(t.state)+`
+			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
+			inputs_print = excluded.inputs_print
 		returning `+t.ownerCol+`::text`,
-		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured)
+		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints)
 	if err != nil {
 		return nil, fmt.Errorf("storage: record calc states: %w", err)
 	}

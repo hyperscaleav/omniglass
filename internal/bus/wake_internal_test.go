@@ -34,6 +34,7 @@ func wakeOf(key storage.EvalKey, value any) storage.Wake {
 func TestAWakeSurvivesTheWire(t *testing.T) {
 	in := wakeOf(storage.SystemKey("s1"), 35.5)
 	in.Prior = []storage.WakeSample{{TS: in.TS.Add(-time.Second), Value: 20.0}}
+	in.Unparked = true
 	b, fits, err := encodeWakes([]storage.Wake{in})
 	if err != nil || !fits {
 		t.Fatalf("encode: fits %v, err %v", fits, err)
@@ -45,6 +46,9 @@ func TestAWakeSurvivesTheWire(t *testing.T) {
 	got := out[0]
 	if got.Component != in.Component || got.Key != in.Key || got.Lane != in.Lane || !got.TS.Equal(in.TS) || got.Value != 35.5 {
 		t.Errorf("decoded %+v, want %+v", got, in)
+	}
+	if !got.Unparked {
+		t.Errorf("decoded a wake that unparked its mark as one that did not: %+v", got)
 	}
 	if len(got.Prior) != 1 || !got.Prior[0].TS.Equal(in.Prior[0].TS) || got.Prior[0].Value != 20.0 {
 		t.Errorf("prior %+v, want %+v", got.Prior, in.Prior)

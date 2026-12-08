@@ -279,6 +279,11 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 		http.Redirect(w, req, "/web/", http.StatusMovedPermanently)
 	})
 	r.Handle("/web/*", spa)
+	// The bare address opens the console (#3386): it is the URL a person types.
+	// A 302, so a later landing page can take / without a cached permanent redirect.
+	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "/web/", http.StatusFound)
+	})
 
 	// The MCP server (#1162, ADR-1162) at /mcp, beside the API rather than in it:
 	// a protocol endpoint, not an operation. Every tool call is dispatched back

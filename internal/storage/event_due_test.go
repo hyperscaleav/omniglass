@@ -449,3 +449,41 @@ func TestAMoveAndABatchTakeTheMarksBeforeTheHealthLock(t *testing.T) {
 		t.Fatalf("the tick left %d alarms and %d marks, want 1 and none", n, dueMarks(t, f))
 	}
 }
+
+// The backstop evaluates the newest sample a landing could have marked, never
+// an operator's declared value (#3249): a declared row newer than the observed
+// sample its mark names is not the reading, as it never was at ingest.
+func TestTheBackstopEvaluatesTheObservedValueNotADeclaredOne(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx := context.Background()
+	if _, err := f.gw.CreateEventRule(ctx, "", storage.EventRuleSpec{FireEventType: "rule-fired", Name: "fw-down",
+		SampleKey: "firmware-version", Fire: criteria("eq", "down"), Severity: "warning", Message: "firmware down"}, scope.Set{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	bindComponents(t, f.gw, "fw-down", "bar-1")
+	waker := &dropWaker{}
+	gw, err := storage.NewPG(ctx, f.dsn, storage.WithWaker(waker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	if err := insertProperties(ctx, gw, []storage.PropertySampleWrite{{OwnerKind: "component", OwnerID: "bar-1", Key: "firmware-version",
+		Value: "down", TS: time.Now().Add(-time.Minute)}}); err != nil {
+		t.Fatal(err)
+	}
+	all := scope.Set{All: true}
+	if _, err := f.gw.SetProperty(ctx, "", "component", "bar-1", "firmware-version", "", []byte(`"up"`), all, all); err != nil {
+		t.Fatalf("declare: %v", err)
+	}
+	if n := dueMarks(t, f); n != 1 {
+		t.Fatalf("%d due marks after the landing, want 1", n)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if err := gw.EventTick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := openAlarms(t, f, "bar-1"); n != 1 {
+		t.Fatalf("the backstop left %d alarms on an observed down, want the rule's one", n)
+	}
+}

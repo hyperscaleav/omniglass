@@ -39,3 +39,7 @@ refs: [3359, 3249, 3340, 3341, 3309, 3356]
   candidates under one load, each matching today's evaluator's outcome digest. Rejected: parallel workers
   cost the same per evaluation and make ingest 2.5x slower; async commit gains under 10% for a durability
   cost; the watermark costs the same as due marks and loses work on a restart.
+
+- **Amendment:** the figures above for the removed candidates (7.8 ms and 0.13 ms among them) are in the
+  #3361 bench report, kept in git history (PR #3361). The scaling page now compares `production` with the
+  per-mark-serial reference only.

@@ -22,6 +22,10 @@ type evalMove struct {
 	// variables is a variable a rule reads, written: every owner may evaluate
 	// differently under it.
 	variables bool
+	// released is the series whose rule let go of what it held outside an
+	// evaluation (an ended instance, a deleted endpoint), every source of each:
+	// what they were last evaluated at no longer stands.
+	released []seriesMark
 }
 
 // evalWatch is the listeners on a PG's moves.

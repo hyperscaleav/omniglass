@@ -330,8 +330,9 @@ func instancePresence(rows []string) string {
 // history the raw and property windows have already outlived. It never
 // drops a row while another table of the same endpoint still holds the
 // instance unended. It drops the row's observed property rows and their
-// observed stamps (#3091), its metric series, and the row, and returns the
-// rows dropped.
+// observed stamps (#3091), its metric series, the due marks of its series
+// (a released firing parks one, #3249), and the row, and returns the rows
+// dropped.
 func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit int) (int64, error) {
 	if limit <= 0 {
 		return 0, fmt.Errorf("storage: prune ended instances: limit %d, want at least 1", limit)
@@ -361,7 +362,10 @@ func (p *PG) PruneEndedInstances(ctx context.Context, before time.Time, limit in
 			where o.component_id = g.component and o.instance = g.instance and o.observer = g.source and o.provenance = 'observed'),
 		series as (
 			delete from metric_series s using gone g
-			where s.owner_id = g.component and s.instance = g.instance and s.source = g.source and s.provenance = 'observed')
+			where s.owner_id = g.component and s.instance = g.instance and s.source = g.source and s.provenance = 'observed'),
+		due as (
+			delete from component_event_due d using gone g
+			where d.component_id = g.component and d.instance = g.instance and d.source = g.source)
 		delete from table_instance ti using gone g
 		where ti.endpoint_id = g.endpoint_id and ti.function_name = g.function_name and ti.instance = g.instance`, before, limit)
 	if err != nil {
@@ -403,7 +407,8 @@ func recordDeletedEndpointInstances(ctx context.Context, tx pgx.Tx, endpointID s
 // pruneDeletedEndpointInstances is PruneEndedInstances' other half (#2903):
 // the instances a deleted endpoint read, ended at its delete, go the way an
 // ended instance does, once the raw samples of their series are gone and the
-// end is before the cutoff, with their observed properties and series.
+// end is before the cutoff, with their observed properties, series and due
+// marks.
 // An instance a same-named endpoint recreated on the component reads live
 // has taken its series up again, so the record waits (the new endpoint's
 // own rows end it); one it never reads stays a record and ages out.
@@ -429,7 +434,10 @@ func pruneDeletedEndpointInstances(ctx context.Context, tx pgx.Tx, before time.T
 			where o.component_id = g.component_id and o.instance = g.instance and o.observer = g.source and o.provenance = 'observed'),
 		series as (
 			delete from metric_series s using gone g
-			where s.owner_id = g.component_id and s.instance = g.instance and s.source = g.source and s.provenance = 'observed')
+			where s.owner_id = g.component_id and s.instance = g.instance and s.source = g.source and s.provenance = 'observed'),
+		due as (
+			delete from component_event_due d using gone g
+			where d.component_id = g.component_id and d.instance = g.instance and d.source = g.source)
 		delete from deleted_endpoint_instance d using gone g
 		where d.component_id = g.component_id and d.instance = g.instance and d.source = g.source`, before, limit)
 	if err != nil {

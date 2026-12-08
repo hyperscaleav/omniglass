@@ -183,9 +183,7 @@ The bench keeps two candidates:
 Eight other candidates were measured and removed ([ADR-3359](/developer/architecture/decisions/adr-3359/)):
 `per-mark-parallel` (eight workers), `set-batch`, `set-batch-skip`, `set-batch-async` (`synchronous_commit`
 off), `eval-key-map`, `wake-carried`, `due-marks` and `watermark`. `production` is the best mix of
-their measured parts. The tables below hold the earlier nine-candidate comparison until the next bench
-run regenerates them; a row for a removed candidate is a measurement of code that is no longer in the
-tree.
+their measured parts. The tables below compare `production` with the `per-mark-serial` reference.
 
 <EvalBench part="host" />
 

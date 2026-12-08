@@ -90,7 +90,7 @@ func (p *PG) OldestDueMarkAges(ctx context.Context) (map[string]time.Duration, e
 	if err := p.pool.QueryRow(ctx, `select
 		(select extract(epoch from now() - min(marked_at)) from component_calc_rule_pending),
 		(select extract(epoch from now() - min(marked_at)) from system_calc_rule_pending),
-		(select extract(epoch from now() - min(marked_at)) from component_event_due),
+		(select extract(epoch from now() - min(marked_at)) from component_event_due where marked_at < 'infinity'),
 		(select extract(epoch from now() - min(marked_at)) from system_event_rule_due)`).Scan(&comp, &sys, &ev, &sysEv); err != nil {
 		return nil, fmt.Errorf("storage: oldest due mark: %w", err)
 	}

@@ -236,20 +236,20 @@ describe("Rules page", () => {
     expect(within(b).queryByTestId("rule-criteria-error")).toBeNull();
   });
 
-  // When it last judged a sample rides the Live cell's (i), a keyboard-reachable
+  // When it last evaluated a sample rides the Live cell's (i), a keyboard-reachable
   // tooltip like every hint (design system: a hover-only mark is not reachable),
   // and opening it does not open the row.
-  it("says on the Live cell when a rule last judged a sample, or that it has not", async () => {
+  it("says on the Live cell when a rule last evaluated a sample, or that it has not", async () => {
     mount();
-    const tip = screen.getByRole("button", { name: "More about when reachability-lost last judged a sample" });
+    const tip = screen.getByRole("button", { name: "More about when reachability-lost last evaluated a sample" });
     fireEvent.keyDown(document.body, { key: "Tab" });
     tip.focus();
-    expect(await screen.findByText(/^Last judged a sample 3\ds ago \(to within 5s\)$/)).toBeTruthy();
+    expect(await screen.findByText(/^Last evaluated a sample 3\ds ago \(to within 5s\)$/)).toBeTruthy();
     fireEvent.click(tip);
     expect(asides()).toHaveLength(0);
-    const never = screen.getByRole("button", { name: "More about when too-hot last judged a sample" });
+    const never = screen.getByRole("button", { name: "More about when too-hot last evaluated a sample" });
     never.focus();
-    expect(await screen.findByText("Has not judged a sample yet")).toBeTruthy();
+    expect(await screen.findByText("Has not evaluated a sample yet")).toBeTruthy();
   });
 
   it("shows a rule's open alarms, linked to their components by id, and its pending streaks", async () => {
@@ -265,7 +265,7 @@ describe("Rules page", () => {
     expect(within(pending).getByText("to fire")).toBeTruthy();
     expect(within(pending).getByText(/^held \d+s$/)).toBeTruthy();
     expect(within(b).getByTestId("rule-fire").textContent).toBe("reads down for 15s");
-    // The state's own stamp (polled faster than the list) says when it last judged.
+    // The state's own stamp (polled faster than the list) says when it last evaluated.
     // (fixtures are stamped at load, so the age is matched, not pinned)
     expect(within(b).getByTestId("rule-judged").textContent).toMatch(/^1\ds ago$/);
     // The level it raises at links to the severity catalog beside the rules.
@@ -296,7 +296,7 @@ describe("Rules page", () => {
     expect(items[1]).toContain("raised");
   });
 
-  it("says a rule that has judged nothing so on its blade", async () => {
+  it("says a rule that has evaluated nothing so on its blade", async () => {
     mount();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();

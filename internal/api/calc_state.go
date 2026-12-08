@@ -45,7 +45,7 @@ type calcOwnerStateBody struct {
 	CoveredFrom      *time.Time       `json:"covered_from,omitempty" required:"false" doc:"Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition (a property) or first sample (a metric) in it (an owner created mid-window covers less); absent when the fold found no value"`
 	CoveredThrough   *time.Time       `json:"covered_through,omitempty" required:"false" doc:"Where the covered part ends: the sooner of the span's end and now; absent when the fold found no value"`
 	InputsCapturedAt *time.Time       `json:"inputs_captured_at,omitempty" required:"false" doc:"The time of the newest input sample the last computation read; absent before the first computation"`
-	InputsChangedAt  *time.Time       `json:"inputs_changed_at,omitempty" required:"false" doc:"When an input last moved: the time of the newest input sample when the computation found one newer than the one before it. A computation the skip passed over writes nothing, so this stays put while the inputs do"`
+	InputsChangedAt  *time.Time       `json:"inputs_changed_at,omitempty" required:"false" doc:"When an input last moved: the time of the newest input sample when the computation found one newer than the one before it, or the computation's own time when an input's newest sample changed with no newer one (a late, older sample on one input). A computation the skip passed over writes nothing, so this stays put while the inputs do"`
 }
 
 type calcRuleStateInput struct {
