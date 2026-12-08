@@ -103,6 +103,7 @@ refs: [2895, 3099, 3100, 3101, 3102, 3108, 2607, 1648, 1652, 2875, 1318, 2927]
      while its hold stands
      ([ADR-2927](/developer/architecture/decisions/adr-2927/)),
      so it never roots one.
+- **Amended (#3357):** a promotion is the platform's act with an empty actor, so it writes no audit row and is no longer "audited as `promote`" ([ADR-3357](/developer/architecture/decisions/adr-3357/)). The alarm's `promoted_at` and its notification record it. Old rows stay.
 - **Divergences and follow-ups:** discovery proposes `path` edges only
   ([ADR-2875](/developer/architecture/decisions/adr-2875/));
   proposing `signal` edges from routing data (a decoder's subscribed stream, a DSP's channel map)

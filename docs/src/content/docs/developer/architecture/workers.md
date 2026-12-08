@@ -44,10 +44,10 @@ server running it, so it runs on every server by design.
 
 | Tick | Every | Kind | What it does |
 | --- | --- | --- | --- |
-| calc | 1 s | queue tick | drains up to 500 pending calc marks a pass, each in its own transaction, oldest first ([ADR-0148](/developer/architecture/decisions/adr-0148/)) |
+| rule evaluation | 1 s | queue tick | one pass of the [evaluation pipeline](/developer/architecture/decisions/adr-3359/): the component event rules whose series are due, then up to 500 pending calc marks, then the system event rules whose systems are due, each in set-based batches, one transaction a batch, passing over an owner whose inputs have not changed; a landing that wrote due marks runs the component event pass at once instead of waiting for the tick ([ADR-0148](/developer/architecture/decisions/adr-0148/), [ADR-3359](/developer/architecture/decisions/adr-3359/)) |
 | notification | 2 s | queue tick | sends the queued `notification` rows an alarm transition wrote, and ends the snoozes past their deadline ([ADR-0618](/developer/architecture/decisions/adr-0618/)) |
 | table row expiry | 1 min | queue tick | ends the missing table rows past their table's expiry |
-| settlement | 5 s | per-server loop | settles commands past their settle window, then acts on event rule streaks held for their sustain ([ADR-0144](/developer/architecture/decisions/adr-0144/)); its stamp is the server's own ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself)) |
+| settlement | 5 s | per-server loop | settles commands past their settle window, then acts on the component event rule streaks held for their sustain (a system event rule's hold is timed on the rule evaluation tick instead; [ADR-0144](/developer/architecture/decisions/adr-0144/)); its stamp is the server's own ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-the-servers-account-of-itself)) |
 | sweep ages | 10 s | per-server loop | writes each server's own `rule-sweep-age` |
 | orphan flush | 1 min | per-server loop | writes the orphaned-batch counts this server saw on each outpost row |
 | rule reconcile | 1 min | clock | event rule state against the newest samples, healing a rare race, read from marks kept in Postgres so a survivor resumes where the holder stopped, reading at most a fixed span of ids a pass and catching up over several; it runs when due, not at every boot |
@@ -81,6 +81,15 @@ The axis that decides how a piece of work is written:
   and the write is a guarded upsert with a partial unique index as the backstop: `alarm_open_identity_key`
   allows one open alarm per component and `dedup_key`.
 
+A pipeline batch decides its transitions (a rule firing or ending) in memory and writes them together, so
+the rows a transition writes cost the batch one statement a table, not a handful a transition: its firings,
+its alarms with their slots (a raise that lands on an open alarm of its key writes nothing, as before), its
+events, then health once for each owner it moved, and a notification only where an action rule watches the
+transition. The evaluator's own transitions write no audit row. On the bench's transition-heavy batches the
+statements that write transitions stay at about five a tier however many there are, and a transition costs
+four to nine statements in all (the per-owner health and the reads that decide it among them) where it cost fifteen to twenty
+([scaling](/developer/architecture/scaling/#limits-today)).
+
 Every derived sample carries its lineage on the row: `provenance` says where it came from (observed,
 calculated, intended or declared), and a calculated row names its `source_rule` and the rule's id, so its
 history outlives the rule ([metrics and properties](/concepts/telemetry/properties/)).
@@ -93,7 +102,7 @@ report window (#1628), beside the pipeline figures
 attempts, so a loss reads as a ratio where 0 is healthy.
 
 - **Calc**: `calc-pending-depth` is the deepest the pending set stood at any pass in the window,
-  counting the marks of the owner keys the server holds (today every key) and marks still waiting out
+  counting the marks of the evaluation keys the server holds (today every key) and marks still waiting out
   their debounce; `calc-served-count` the marks the window's passes
   computed; `calc-pass-duration` a pass's mean milliseconds. Healthy is a depth that falls back toward
   0 between bursts and a pass well under its second. The windowed folds' cost sits beside them
@@ -108,6 +117,26 @@ attempts, so a loss reads as a ratio where 0 is healthy.
 - **Settlement**: `sweep-duration`, `sweep-count` and `sweep-failure-count`, each at two instances,
   `command-settlement` and `event-rule`. A pass that succeeds writes its failure count as 0, so
   [Platform health](/user-guide/platform/platform-health/) reads each sweep's failures against its passes.
+- **Rule evaluations**: `rule-evaluation-failure-count` is the component event rule evaluations that failed
+  in the window (a deadlock, a recompute fault). The sample landed and its due mark stays, so the next
+  pass of the evaluation pipeline evaluates the series again; `rule-evaluation-mark-failure-count` is those whose
+  retry could not be recorded either, which only a later sample or the reconcile pass picks up. Both stay
+  0 when healthy.
+- **Evaluation wakes**: `eval-wake-publish-count` is the wakes this server published to the server
+  holding their partition in the window, and `eval-wake-publish-failure-count` the ones NATS refused;
+  `eval-wake-over-cap-count` the wakes too large to publish, which the due mark carries; and
+  `eval-wake-received-count` the wakes this server received for the partitions it holds. A refused or
+  over-cap wake costs latency, never an evaluation. Failures and over-cap stay 0 when healthy
+  ([the wake](/developer/architecture/messaging/#the-evaluation-wake)).
+- **Evaluation lag** (#3363): `eval-mark-oldest-age` is how long the oldest unspent due mark of each
+  kind (`calc-component`, `calc-system`, `component-event`, `system-event`) has waited, by kind, 0 when
+  a kind has none; it grows when the evaluator is stopped or behind. `eval-pass-lag` is how long ago a
+  holder last completed a pass over each partition, by partition: the holder stamps its last pass per
+  partition it holds at most once every five seconds, and a pass that only skipped stamps too, so
+  freshness is shown without a write per skipped evaluation. `eval-pass-count`, `eval-evaluated-count`
+  and `eval-skipped-count` are the window's passes, the rule evaluations they ran and those the
+  fingerprint skip passed over, so evaluations per pass is the second over the first. The capacity
+  model reads them.
 
 These read the server's clock against its own database, so unlike ingest lag no outpost clock is in
 them ([ADR-1628](/developer/architecture/decisions/adr-1628/)).

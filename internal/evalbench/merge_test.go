@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/statebench"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // mergeRun is a run report on the VM class, with the commit round trip rtt,
@@ -51,7 +52,7 @@ func checkOf(t *testing.T, m Merged, id, name string) Candidate {
 // differs reads mismatch, a stored void on one that matches reads match.
 func TestMergeRecomputesTheDigestCheck(t *testing.T) {
 	t.Parallel()
-	run := mergeRun("set-batch", true, 2.3, "per-mark-serial", "owner-map", "due-marks")
+	run := mergeRun("set-batch", true, 2.3, "per-mark-serial", "eval-key-map", "due-marks")
 	run.Candidates[0].DigestCheck = DigestCheck{Result: DigestBaseline}
 	run.Candidates[1].DigestCheck = DigestCheck{Result: DigestMatch}
 	run.Candidates[2].Digest.SHA256 = "different"
@@ -62,7 +63,7 @@ func TestMergeRecomputesTheDigestCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"per-mark-serial": DigestBaseline, "set-batch": DigestMatch, "owner-map": DigestMismatch, "due-marks": DigestMatch} {
+	for name, want := range map[string]string{"per-mark-serial": DigestBaseline, "set-batch": DigestMatch, "eval-key-map": DigestMismatch, "due-marks": DigestMatch} {
 		if got := checkOf(t, m, SectionSingle, name).DigestCheck; got.Result != want || got.Reason != "" {
 			t.Errorf("%s: check %+v, want %s", name, got, want)
 		}
@@ -79,7 +80,7 @@ func TestMergeRecomputesTheDigestCheck(t *testing.T) {
 // hold margin, whichever side lagged.
 func TestMergeVoidsOnlyAWallRunLaggingPastTheMargin(t *testing.T) {
 	t.Parallel()
-	wall := mergeRun("per-mark-serial", true, 2.3, "set-batch", "owner-map")
+	wall := mergeRun("per-mark-serial", true, 2.3, "set-batch", "eval-key-map")
 	wall.Candidates[0].BehindMaxS = 9.5 // inside the 10 s margin
 	wall.Candidates[2].BehindMaxS = 16.8
 	sim := mergeRun("per-mark-serial", false, 2.1, "set-batch")
@@ -91,7 +92,7 @@ func TestMergeVoidsOnlyAWallRunLaggingPastTheMargin(t *testing.T) {
 	if got := checkOf(t, m, SectionSingle, "set-batch").DigestCheck; got.Result != DigestMatch {
 		t.Errorf("a baseline 9.5 s behind with a 10 s margin: %+v, want match", got)
 	}
-	if got := checkOf(t, m, SectionSingle, "owner-map").DigestCheck; got.Result != DigestVoid || !strings.Contains(got.Reason, "owner-map fell 16.80 s") {
+	if got := checkOf(t, m, SectionSingle, "eval-key-map").DigestCheck; got.Result != DigestVoid || !strings.Contains(got.Reason, "eval-key-map fell 16.80 s") {
 		t.Errorf("a candidate 16.8 s behind on the wall clock: %+v, want void naming it", got)
 	}
 	if got := checkOf(t, m, SectionCorrectness, "set-batch").DigestCheck; got.Result != DigestMatch {
@@ -104,7 +105,7 @@ func TestMergeVoidsOnlyAWallRunLaggingPastTheMargin(t *testing.T) {
 // never borrowed, and with none to borrow the merge refuses.
 func TestMergeBorrowsAWallBaselineForASectionWithout(t *testing.T) {
 	t.Parallel()
-	later := mergeRun("owner-map", true, 2.4, "wake-carried")
+	later := mergeRun("eval-key-map", true, 2.4, "wake-carried")
 	later.Candidates[1].Digest.SHA256 = "different"
 	in := []SectionInput{
 		{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.3, "set-batch"), later}},
@@ -115,8 +116,8 @@ func TestMergeBorrowsAWallBaselineForASectionWithout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := checkOf(t, m, SectionSingle, "owner-map").DigestCheck; got.Result != DigestMatch {
-		t.Errorf("owner-map, a second run of the section: %+v, want match against the section's per-mark-serial", got)
+	if got := checkOf(t, m, SectionSingle, "eval-key-map").DigestCheck; got.Result != DigestMatch {
+		t.Errorf("eval-key-map, a second run of the section: %+v, want match against the section's per-mark-serial", got)
 	}
 	if got := checkOf(t, m, SectionSingle, "wake-carried").DigestCheck; got.Result != DigestMismatch {
 		t.Errorf("wake-carried with a digest of its own: %+v, want mismatch", got)
@@ -160,7 +161,7 @@ func TestMergeRefusesToCompareDigestVersions(t *testing.T) {
 func TestMergeIsDeterministic(t *testing.T) {
 	t.Parallel()
 	in := []SectionInput{
-		{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.35), mergeRun("owner-map", true, 2.46)}},
+		{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.35), mergeRun("eval-key-map", true, 2.46)}},
 		{SectionDrops, []Report{mergeRun("wake-carried", true, 2.32)}},
 		{SectionReplicas, []Report{mergeRun("set-batch-skip", true, 2.43)}},
 		{SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}},
@@ -213,5 +214,16 @@ func TestMergeRefusesAMixedHostClass(t *testing.T) {
 	}
 	if _, err := Merge([]SectionInput{{SectionSingle, nil}}, "", ""); err == nil {
 		t.Fatal("a section with no run was merged")
+	}
+}
+
+func TestMergeNamesTheCandidatesInCode(t *testing.T) {
+	t.Parallel()
+	m, err := Merge([]SectionInput{{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.3)}}}, "VM", "a second VM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(m.CandidatesInCode, ","), strings.Join(storage.EvaluatorNames(), ","); got != want || want == "" {
+		t.Fatalf("candidates_in_code %q, want storage.EvaluatorNames %q", got, want)
 	}
 }

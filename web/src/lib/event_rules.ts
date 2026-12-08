@@ -51,11 +51,13 @@ export async function getRuleState(ref: CatalogNameRef): Promise<{ firings: Rule
   return { firings: data?.firings ?? [], open: data?.open ?? [], pending: data?.pending ?? [], last_judged_at: data?.last_judged_at };
 }
 
-// judgedWords says when a rule last judged an arriving sample (#929): the
-// server stamps it at most once per rule every 5s, so the words carry that
-// bound. A rule that has judged nothing says so.
+// judgedWords says when a rule last evaluated a sample (#929). The time moves
+// only when the rule evaluates: a changed value, or a streak, window, age or
+// variable. It is not when the key last arrived. The server stamps it at most
+// once per rule every 5s, so the words carry that bound. A rule that has
+// evaluated nothing says so.
 export function judgedWords(at: string | undefined): string {
-  return at ? `Last judged a sample ${rel(at)} (to within 5s)` : "Has not judged a sample yet";
+  return at ? `Last evaluated a sample ${rel(at)} (to within 5s)` : "Has not evaluated a sample yet";
 }
 
 export async function createEventRule(body: CreateEventRule): Promise<EventRule> {

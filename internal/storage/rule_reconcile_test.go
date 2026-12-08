@@ -99,8 +99,11 @@ func TestReconcileHealsEnableDuringBatch(t *testing.T) {
 	}
 	_ = stall.Rollback(ctx)
 	wg.Wait()
-	if n := openRuleAlarms(t, f, "late-on"); n != 0 {
-		t.Fatalf("setup: the enable judged the in-flight sample (%d alarms); the window was not reproduced", n)
+	// The landing no longer evaluates inside its transaction (#3309): the pass that
+	// evaluates it reads the rules when it runs, so a rule enabled meanwhile reads
+	// the sample and the window the reconcile pass healed is closed.
+	if n := openRuleAlarms(t, f, "late-on"); n != 1 {
+		t.Fatalf("the enable landed while the sample waited for its evaluation, yet the rule holds %d alarms, want 1", n)
 	}
 	reconcile(t, f, nil)
 	if n := openRuleAlarms(t, f, "late-on"); n != 1 {
@@ -167,8 +170,10 @@ func TestReconcileHealsDeadlockAbort(t *testing.T) {
 	if landed != 1 {
 		t.Fatalf("setup: icmp's hdmi1 did not land (%d rows)", landed)
 	}
-	if n := openRuleAlarms(t, f, "dl"); n != 1 {
-		t.Fatalf("setup: after the deadlock the rule holds %d alarms, want tcp's alone; the window was not reproduced", n)
+	// A landing no longer evaluates inside its transaction (#3309), so a deadlock
+	// among the evaluation's locks leaves its mark and costs no evaluation.
+	if n := openRuleAlarms(t, f, "dl"); n != 2 {
+		t.Fatalf("both series read hdmi1; the rule holds %d alarms, want 2", n)
 	}
 	reconcile(t, f, nil)
 	if n := openRuleAlarms(t, f, "dl"); n != 2 {

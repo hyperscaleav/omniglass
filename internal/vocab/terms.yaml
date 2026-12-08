@@ -374,6 +374,25 @@ terms:
     audience: admin
     collection: system-calc-rules
     permission: rule
+  - word: evaluation key
+    plural: evaluation keys
+    definition: The system, location or fleet whose rules a component's readings are evaluated under, which decides the partition that evaluates them.
+    audience: admin
+    retired:
+      # "Owner" already means the owner role and what a reading or alarm belongs
+      # to; where a server evaluates a rule is placement, not ownership.
+      - word: owner key
+        pattern: '(?i)\bowner keys?\b|\bevaluation owners?\b'
+        origin: "#3249"
+        replacement: evaluation key (what a rule is evaluated under), or holder (the server node evaluating a partition)
+  - word: partition
+    plural: partitions
+    definition: A fixed set of buckets that evaluation keys hash into. Each partition is evaluated by its holder.
+    audience: admin
+  - word: holder
+    plural: holders
+    definition: The server node that evaluates a partition's rules. Today each server holds every partition.
+    audience: admin
   - word: action rule
     plural: action rules
     definition: A rule that decides when a notification about an alarm is sent, and to which targets.

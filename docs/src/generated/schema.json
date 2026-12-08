@@ -4808,6 +4808,11 @@
       "nullable": true,
       "fk": true,
       "fk_target": "system_event_rule.id"
+     },
+     {
+      "name": "cleared_reason",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -5770,6 +5775,11 @@
       "type": "timestamp with time zone",
       "nullable": false,
       "default": "now()"
+     },
+     {
+      "name": "eval_key",
+      "type": "text",
+      "nullable": false
      }
     ],
     "checks": [
@@ -5876,6 +5886,21 @@
       "name": "covered_through",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "inputs_captured_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "inputs_changed_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "inputs_print",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -5917,6 +5942,57 @@
      {
       "name": "component_calc_rule_variable_read_entry_key",
       "definition": "CREATE UNIQUE INDEX component_calc_rule_variable_read_entry_key ON public.component_calc_rule_variable_read USING btree (rule_id, binding_id, variable_name) NULLS NOT DISTINCT"
+     }
+    ]
+   },
+   "component_event_due": {
+    "columns": [
+     {
+      "name": "component_id",
+      "type": "uuid",
+      "nullable": false,
+      "pk": true,
+      "fk": true,
+      "fk_target": "component.id"
+     },
+     {
+      "name": "lane",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "key",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "instance",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "source",
+      "type": "text",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "ts",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "marked_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     },
+     {
+      "name": "eval_key",
+      "type": "text",
+      "nullable": false
      }
     ]
    },
@@ -6275,6 +6351,16 @@
       "name": "since",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "inputs_captured_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "inputs_changed_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [
@@ -6310,6 +6396,27 @@
      {
       "name": "component_event_rule_variable_read_entry_key",
       "definition": "CREATE UNIQUE INDEX component_event_rule_variable_read_entry_key ON public.component_event_rule_variable_read USING btree (rule_id, binding_id, variable_name) NULLS NOT DISTINCT"
+     }
+    ]
+   },
+   "evaluation_partition_pass": {
+    "columns": [
+     {
+      "name": "partition",
+      "type": "integer",
+      "nullable": false,
+      "pk": true
+     },
+     {
+      "name": "passed_at",
+      "type": "timestamp with time zone",
+      "nullable": false
+     }
+    ],
+    "checks": [
+     {
+      "name": "evaluation_partition_pass_partition_check",
+      "expr": "CHECK ((partition \u003e= 0))"
      }
     ]
    },
@@ -8645,6 +8752,21 @@
       "name": "covered_through",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "inputs_captured_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "inputs_changed_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "inputs_print",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -9065,6 +9187,21 @@
       "name": "since",
       "type": "timestamp with time zone",
       "nullable": false
+     },
+     {
+      "name": "due_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "inputs_captured_at",
+      "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "inputs_changed_at",
+      "type": "timestamp with time zone",
+      "nullable": true
      }
     ],
     "checks": [

@@ -52,6 +52,9 @@ type SystemRuleStreak struct {
 	MembersHidden        int
 	Pending              string // fire, clear
 	Since                time.Time
+	// InputsCapturedAt is the time of the newest member sample the streak was
+	// written on, and InputsChangedAt when an input last moved (#3363).
+	InputsCapturedAt, InputsChangedAt *time.Time
 }
 
 // SystemEventRuleLive is a system event rule's live state.
@@ -116,11 +119,11 @@ func (p *PG) SystemEventRuleState(ctx context.Context, ref string, visible, comp
 	}); err != nil {
 		return nil, err
 	}
-	if err := read(`select x.system_id::text, s.name, x.identity, x.pending, x.since from system_event_rule_state x join system s on s.id = x.system_id
+	if err := read(`select x.system_id::text, s.name, x.identity, x.pending, x.since, x.inputs_captured_at, x.inputs_changed_at from system_event_rule_state x join system s on s.id = x.system_id
 		where x.rule_id = $1::uuid and `+f.Pred("x.system_id")+` order by x.since, s.name, x.identity`, "streaks", func(row pgx.Row) error {
 		var k SystemRuleStreak
 		var identity string
-		if err := row.Scan(&k.SystemID, &k.SystemName, &identity, &k.Pending, &k.Since); err != nil {
+		if err := row.Scan(&k.SystemID, &k.SystemName, &identity, &k.Pending, &k.Since, &k.InputsCapturedAt, &k.InputsChangedAt); err != nil {
 			return err
 		}
 		k.Members, k.MembersHidden = members.add(identity)

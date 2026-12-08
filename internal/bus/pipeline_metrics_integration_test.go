@@ -283,8 +283,8 @@ func TestCalcPendingDepthMatchesTheQueue(t *testing.T) {
 	if _, err := r.conn.Exec(r.ctx, `delete from component_calc_rule_pending`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id, marked_at)
-		select (select id from component_calc_rule where name = 'avg-room'), id, now() + interval '1 hour'
+	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id, marked_at, eval_key)
+		select (select id from component_calc_rule where name = 'avg-room'), id, now() + interval '1 hour', 'fleet'
 		from component where name in ('bar-1', 'bar-2', 'bar-3')`); err != nil {
 		t.Fatalf("leave marks pending: %v", err)
 	}
@@ -398,7 +398,7 @@ func TestAPushLandsItsTurnOnTheServerComponent(t *testing.T) {
 // ran out of its pass's deadline.
 type deadlineDrain struct{ *storage.PG }
 
-func (deadlineDrain) DrainCalcPending(context.Context, int) (storage.CalcDrain, error) {
+func (deadlineDrain) CalcTick(context.Context) (storage.CalcDrain, error) {
 	return storage.CalcDrain{Served: 3, Folds: storage.FoldCost{Folds: 3, Rows: 120, Time: 30 * time.Millisecond}}, context.DeadlineExceeded
 }
 
@@ -418,5 +418,62 @@ func TestCalcFoldCostLandsFromAPassThatHitItsDeadline(t *testing.T) {
 	}
 	if ms := r.latest(t, writerclass.CalcFoldDuration, ""); ms != 10 {
 		t.Errorf("calc-fold-duration = %v ms, want 10, a fold's mean", ms)
+	}
+}
+
+// evaluationCounts is a store whose failed rule evaluation totals are fixed, as
+// the gateway keeps them.
+type evaluationCounts struct {
+	*storage.PG
+	evaluated, marked int64
+}
+
+func (j evaluationCounts) RuleEvaluationFailures() (int64, int64) { return j.evaluated, j.marked }
+
+// TestRuleEvaluationFailuresReportAsPlatformMetrics: the failed evaluations the
+// store has counted land on the server component as the window's counts
+// (#3341).
+func TestRuleEvaluationFailuresReportAsPlatformMetrics(t *testing.T) {
+	r := newPipelineRig(t)
+	srv := r.start(t, evaluationCounts{PG: r.gw, evaluated: 3, marked: 1})
+	srv.RuleSweepTickNow(r.ctx)
+	r.report(t, srv)
+	if got := r.latest(t, writerclass.RuleEvaluationFailureCount, ""); got != 3 {
+		t.Fatalf("rule-evaluation-failure-count = %v, want 3", got)
+	}
+	if got := r.latest(t, writerclass.RuleEvaluationMarkFailureCount, ""); got != 1 {
+		t.Fatalf("rule-evaluation-mark-failure-count = %v, want 1", got)
+	}
+}
+
+// evalLagFixed is a store whose evaluation lag is fixed.
+type evalLagFixed struct{ *storage.PG }
+
+func (evalLagFixed) OldestDueMarkAges(context.Context) (map[string]time.Duration, error) {
+	return map[string]time.Duration{storage.MarkKindCalcComponent: 42 * time.Second, storage.MarkKindSystemEvent: 7 * time.Second}, nil
+}
+
+func (evalLagFixed) PartitionPassLags(context.Context) (map[int]time.Duration, error) {
+	return map[int]time.Duration{3: 2 * time.Second, 9: 11 * time.Second}, nil
+}
+
+// TestEvaluationLagReportsAsPlatformMetrics: the oldest due mark of each kind
+// and each partition's pass lag land as the window's gauges by their instance,
+// and a pass counts toward the window's passes (#3363).
+func TestEvaluationLagReportsAsPlatformMetrics(t *testing.T) {
+	r := newPipelineRig(t)
+	srv := r.start(t, evalLagFixed{r.gw})
+	srv.CalcPassNow(r.ctx)
+	r.report(t, srv)
+	for kind, want := range map[string]float64{storage.MarkKindCalcComponent: 42, storage.MarkKindSystemEvent: 7, storage.MarkKindCalcSystem: 0} {
+		if got := r.latest(t, writerclass.EvalMarkOldestAge, kind); got != want {
+			t.Errorf("eval-mark-oldest-age %s = %v, want %v", kind, got, want)
+		}
+	}
+	if got := r.latest(t, writerclass.EvalPassLag, "9"); got != 11 {
+		t.Errorf("eval-pass-lag 9 = %v, want 11", got)
+	}
+	if got := r.latest(t, writerclass.EvalPassCount, ""); got != 1 {
+		t.Errorf("eval-pass-count = %v, want the 1 pass", got)
 	}
 }

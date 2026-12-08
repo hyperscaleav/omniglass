@@ -273,7 +273,7 @@ func alarmSnooze(ctx context.Context, q txQuerier, alarmID string, lock bool) (s
 // and its end re-sends only a transition the platform already announced.
 func endSnoozeTx(ctx context.Context, p *PG, tx pgx.Tx, actorID, verb, auditAlarmID string, component snoozeOwner, key string, until time.Time) error {
 	if auditAlarmID != "" {
-		if err := writeAuditRes(ctx, tx, actorID, verb, "alarm", auditAlarmID,
+		if err := writeAlarmAudit(ctx, tx, actorID, verb, auditAlarmID,
 			map[string]any{"snoozed_until": until}, map[string]any{component.kind: component.name, "dedup_key": key, "snoozed_until": nil}); err != nil {
 			return err
 		}
@@ -291,8 +291,8 @@ func endSnoozeTx(ctx context.Context, p *PG, tx pgx.Tx, actorID, verb, auditAlar
 }
 
 // endExpiredTx ends the alarm's snooze if it is past its deadline, as
-// the sweep does: deleted, snooze-end audited from the platform on the
-// dedup key's latest row, and a still-raised alarm announced again. A
+// the sweep does: deleted, a still-raised alarm announced again, and no
+// audit row (the platform's snooze-end has an empty actor, ADR-3357). A
 // verb calls it first under the alarm's snooze lock, so a snooze whose deadline
 // passed is never swallowed by a later act (an unsnooze or a re-snooze in
 // the moments before the sweep reaches it) without the announcement it owes.
@@ -319,8 +319,8 @@ func endExpiredTx(ctx context.Context, p *PG, tx pgx.Tx, component snoozeOwner, 
 // notifier's tick until the time primitive (#419) exists: it ends up to max
 // snoozes past their deadline, each in its own transaction, taken FOR UPDATE
 // SKIP LOCKED (a snooze another replica holds is skipped, not waited on) and
-// deleted in the same transaction that audits snooze-end from the platform on
-// the dedup key's latest row and announces a still-raised alarm again.
+// deleted in the same transaction that announces a still-raised alarm
+// again. The platform's snooze-end writes no audit row (ADR-3357).
 // Two replicas therefore never end one snooze twice, and a restart loses
 // nothing. An alarm whose snooze lock is held (a verb or a transition of it in
 // flight) is skipped for the rest of the pass, so it never holds up the

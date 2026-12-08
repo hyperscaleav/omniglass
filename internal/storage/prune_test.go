@@ -330,7 +330,7 @@ func TestPruneSamplesReachesAnIndexOnEveryArc(t *testing.T) {
 	want := map[string]map[string]string{
 		"property": {"component": "property_series_idx", "system": "property_system_owner_idx", "location": "property_location_owner_idx"},
 	}
-	// The series indexes that end in ts DESC; the property owner indexes for a
+	// The series indexes that end in ts DESC; the property evaluation-key indexes for a
 	// system or a location are ordered by id instead.
 	tsOrdered := map[string]bool{"property_series_idx": true}
 	for lane, arcs := range want {

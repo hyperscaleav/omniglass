@@ -2,39 +2,17 @@ package storage
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
 
-func TestEachOnRunsEveryItemOnce(t *testing.T) {
-	t.Parallel()
-	var mu sync.Mutex
-	seen := map[int]int{}
-	items := make([]int, 100)
-	for i := range items {
-		items[i] = i
-	}
-	eachOn(8, items, func(i int) {
-		mu.Lock()
-		defer mu.Unlock()
-		seen[i]++
-	})
-	for _, i := range items {
-		if seen[i] != 1 {
-			t.Fatalf("item %d ran %d times, want once", i, seen[i])
-		}
-	}
-	eachOn(8, []int(nil), func(int) { t.Fatal("ran on no items") })
-}
-
 // A fingerprint is remembered once its batch commits, matches only the same
 // inputs, and is forgotten by an evaluation that took none.
 func TestFingerprintsAreRememberedAndForgotten(t *testing.T) {
 	t.Parallel()
-	e := newBatchEvaluator(&PG{}, "set-batch-skip", EvaluatorOptions{}.withDefaults(), batchMode{skip: true})
+	e := newBatchEvaluator(&PG{}, EvaluatorOptions{}.withDefaults())
 	if e.unchanged("calc", "r", "o", "a") {
 		t.Fatal("an owner never evaluated read as unchanged")
 	}
@@ -120,13 +98,13 @@ func TestSetReduceCoversOnlyPlainMetricRules(t *testing.T) {
 	}
 }
 
-func TestALandingOffIngestSaysSo(t *testing.T) {
+func TestALandingEvaluatesAtIngestOnlyWhenAsked(t *testing.T) {
 	t.Parallel()
-	if evalOffIngest(context.Background()) {
-		t.Fatal("a plain landing read as evaluated off ingest")
+	if got := ingestEventsOf(context.Background()); got != eventsDue {
+		t.Fatalf("a plain landing is %v, want its marks written and nothing evaluated", got)
 	}
-	if !evalOffIngest(context.WithValue(context.Background(), evalOffIngestKey{}, true)) {
-		t.Fatal("a landing off ingest did not say so")
+	if got := ingestEventsOf(withIngestEvents(context.Background(), eventsEvaluated)); got != eventsEvaluated {
+		t.Fatalf("the reference landing is %v, want evaluated at ingest", got)
 	}
 }
 
@@ -150,5 +128,48 @@ func TestHeldStreakWritesReadAsWritten(t *testing.T) {
 	w.put(streakComponent, "r", "c", "", rules.Streak{Pending: rules.Hold})
 	if s, ok := w.read(streakComponent, "r", "c", ""); !ok || s != (rules.Streak{}) || len(w.order) != 1 {
 		t.Fatalf("a held delete read %+v, %v with %d writes held; want none, once", s, ok, len(w.order))
+	}
+}
+
+// A remembered fingerprint expires about an hour on, jittered per owner, so
+// a skipped owner is evaluated again and its calc output refresh can run
+// (calcOutputRefresh is twelve hours): never sooner than three quarters of an
+// hour, always by an hour and a quarter, and not the same moment for every
+// owner.
+func TestFingerprintsExpire(t *testing.T) {
+	t.Parallel()
+	clock := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	e := newBatchEvaluator(&PG{}, EvaluatorOptions{Now: func() time.Time { return clock }}.withDefaults())
+	owners := map[string]string{}
+	for i := range 200 {
+		owners[string(rune('a'+i%26))+string(rune('a'+i/26))] = "fp"
+	}
+	e.remember("calc", "r", owners)
+	for o := range owners {
+		if !e.unchanged("calc", "r", o, "fp") {
+			t.Fatalf("owner %s's fingerprint was forgotten at once", o)
+		}
+	}
+	clock = clock.Add(44 * time.Minute)
+	for o := range owners {
+		if !e.unchanged("calc", "r", o, "fp") {
+			t.Fatalf("owner %s's fingerprint expired after 44 minutes, want at least 45", o)
+		}
+	}
+	clock = clock.Add(11 * time.Minute) // 55 minutes in: some expired, some not
+	held := 0
+	for o := range owners {
+		if e.unchanged("calc", "r", o, "fp") {
+			held++
+		}
+	}
+	if held == 0 || held == len(owners) {
+		t.Fatalf("%d of %d fingerprints held at 55 minutes, want the expiry jittered per owner", held, len(owners))
+	}
+	clock = clock.Add(20 * time.Minute) // 75 minutes in
+	for o := range owners {
+		if e.unchanged("calc", "r", o, "fp") {
+			t.Fatalf("owner %s's fingerprint still held after 75 minutes", o)
+		}
 	}
 }

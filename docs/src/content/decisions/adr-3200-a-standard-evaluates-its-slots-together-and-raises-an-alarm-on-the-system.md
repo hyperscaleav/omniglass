@@ -49,12 +49,12 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
      systems held in memory until the batch commits. Raise and clear are conditional writes (one open
      alarm per identity; a clear only of an open alarm), so two overlapping evaluates never double-raise or
      lose a clear; a mark lost to a crash is caught by the tick's reconcile, which re-evaluates the systems
-     whose members' read keys changed since its watermark. Evaluating is owned per system behind
-     `EvaluationOwner` (today this process owns every system, its epoch fixed at start). Multi-replica
+     whose members' read keys changed since its watermark. Evaluating is held per system behind
+     `EvaluationHolder` (today this process holds every system, its epoch fixed at start). Multi-replica
      evaluating is the high-availability epic that absorbs #2617 and #419 under ADR-3216: it plugs
-     JetStream marks and KV ownership in behind `EvaluationOwner`, and this epic builds no JetStream seam
+     JetStream marks and KV leases in behind `EvaluationHolder`, and this epic builds no JetStream seam
      (Fred, 2026-12-05). A cache may only save work: correctness is the persisted state (open alarms,
-     streaks) plus ownership. A config change (a rule, a slot declaration, a membership) marks its
+     streaks) plus the holder. A config change (a rule, a slot declaration, a membership) marks its
      systems in Postgres (`standard_rule_due`), atomic with the write: the ADR-0148 exception
      ADR-3216 names. A process learns another's rule keys on its next tick, and a key it gained marks
      every system whose rules read it, so a sample landed meanwhile is evaluated anyway.
@@ -101,3 +101,6 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
   catalog entry bound to standards and systems, writing system-owned events and opening the system's
   alarm only when it carries a severity; `/standards/{namespace}/{id}/rules` is retired into
   `/system-event-rules` and its bindings ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
+- **Amended (#3356):** point 8 says each due system is evaluated once per sweep tick. Systems are now
+  evaluated on the pipeline's 1 s tick, and a pending streak's `due_at` makes a system due
+  ([ADR-3359](/developer/architecture/decisions/adr-3359/)).

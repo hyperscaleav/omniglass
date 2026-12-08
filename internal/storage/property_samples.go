@@ -106,6 +106,12 @@ var propertyOwnerKinds = []string{"component", "system", "location", "outpost"}
 // the statements of one; a series it carries more than once lands one row at
 // a time, in order, so each row's guard reads the row before it.
 func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySet, transitionOnly bool) (coalesced int, err error) {
+	ctx, finishDue := p.collectDue(ctx, tx)
+	defer func() {
+		if err == nil {
+			err = finishDue()
+		}
+	}()
 	w, err := sharedWriter(writeProperty, sets, func(s propertySet) KeyWriter { return s.w })
 	if err != nil {
 		return 0, err
@@ -165,7 +171,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 	}
 	// The event rules reading this batch's keys judge each sample as it lands
 	// (#919), in this transaction.
-	eval, err := p.newRuleEvaluator(ctx, tx, sampleKeys(bareWrites(evs), func(e PropertySampleWrite) string { return e.Key }))
+	eval, err := p.ingestRuleEvaluator(ctx, tx, sampleKeys(bareWrites(evs), func(e PropertySampleWrite) string { return e.Key }))
 	if err != nil {
 		return 0, err
 	}
@@ -339,6 +345,7 @@ func (p *PG) writePropertySets(ctx context.Context, tx pgx.Tx, sets []propertySe
 		// A qualified row is one no rule and no command type addresses: each
 		// reads the key by its bare name, which reaches another row (#1433).
 		if ev.judgedBare() {
+			noteDue(ctx, rules.LaneProperty, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, stamps[i], ev.Value)
 			if err := eval.observe(ctx, tx, rules.LaneProperty, ev.OwnerKind, arcs[i], ev.Key, ev.Instance, ev.Source, stamps[i], ev.Value); err != nil {
 				return 0, err
 			}

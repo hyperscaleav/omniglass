@@ -630,6 +630,9 @@ type Gateway interface {
 	// DrainCalcPending serves up to limit pending calc rule marks (#996):
 	// reduce each rule's inputs on its owner and write the output.
 	DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
+	// CalcTick is one pass of the evaluation pipeline's calc tick (#3249):
+	// the server's tick calls it where it called DrainCalcPending.
+	CalcTick(ctx context.Context) (CalcDrain, error)
 	// CalcRuleCounts counts every calc rule's live state over the owners the
 	// read scopes admit (#999), keyed by rule id.
 	CalcRuleCounts(ctx context.Context, components, systems scope.Set) (map[string]CalcCounts, error)
@@ -1542,6 +1545,26 @@ type Gateway interface {
 
 // PG is the Postgres-backed Gateway implementation over a pgx connection pool.
 type PG struct {
+	// pipeline is the evaluation pipeline the server's tick runs (CalcTick,
+	// EventTick), built on first use; a pipeline built for the gateway
+	// (NewPipeline) takes its place, so the wakes reach the one that evaluates.
+	pipeline   *Pipeline
+	pipelineMu sync.Mutex
+
+	// waker carries a landing's wakes to the holder's evaluator, the in-process
+	// one when nil (WithWaker). eventKick asks the server's tick for an event
+	// pass at once; eventsDriven says a caller asked for it, so a landing does
+	// not evaluate what it woke itself. dueRows counts the due mark rows landings
+	// wrote.
+	waker        atomic.Pointer[Waker]
+	eventKick    chan struct{}
+	eventsDriven atomic.Bool
+	dueRows      atomic.Int64
+
+	// evaluateFailed and markFailed count event rule evaluations that failed at
+	// ingest, and those whose retry mark could not be written (#3341).
+	evaluateFailed, markFailed atomic.Int64
+
 	pool   *pgxpool.Pool
 	secret secret.Provider
 	blob   blob.Store
@@ -1583,11 +1606,11 @@ type PG struct {
 	// transaction that noted them commits (#2731).
 	changes *changeTracer
 	// The standard rule evaluator's process state (#3207): the systems this
-	// process marked due, the keys any rule reads, who owns a system's
-	// evaluation (nil: this process, soleOwner).
+	// process marked due, the keys any rule reads, who holds a system's
+	// evaluation (nil: this process, soleHolder).
 	standardDue  dueSet
 	standardKeys keySet
-	owner        EvaluationOwner
+	holder       EvaluationHolder
 	// evalWatch is the evaluators listening for the writes that move what
 	// they hold in memory (eval_moves.go, #3340).
 	evalWatch evalWatch
@@ -1603,6 +1626,10 @@ type PG struct {
 	// evaluation takes its rules' locks (lockSystemRulesShared): round counts
 	// from 1.
 	ruleLockRoundHook func(systemID string, round int)
+	// batchHook is a test seam on the pipeline's batches: it is called as a
+	// series batch ("series") and a calc batch ("calc") begins, and an error
+	// fails the batch (eval_fallback_forget_export_test.go).
+	batchHook func(stage string) error
 }
 
 // Option configures a PG at construction. The secret provider is optional so
@@ -1678,7 +1705,7 @@ func WithQueryTracer(tracer pgx.QueryTracer) Option {
 // the pool-derived default (the pgblobs store) is filled in afterwards only
 // where WithBlobStore left none.
 func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
-	p := &PG{tail: tail.New(tailCommits, tailBytes, tail.MaxAge(tailMaxAge))}
+	p := &PG{tail: tail.New(tailCommits, tailBytes, tail.MaxAge(tailMaxAge)), eventKick: make(chan struct{}, 1)}
 	for _, opt := range opts {
 		opt(p)
 	}

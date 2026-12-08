@@ -340,11 +340,12 @@ func TestNotificationReadsAreScopedByTheAlarmsComponent(t *testing.T) {
 func TestANotificationJoinsItsAlarmsTimelineAfterTheEdge(t *testing.T) {
 	t.Parallel()
 	f := newNotifyFixture(t)
-	a, err := f.gw.RaiseAlarm(f.ctx, "", "display-1", storage.AlarmSpec{Severity: "high", Message: "no video"})
+	person := ackActor(t, f.dsn, "timeline-person")
+	a, err := f.gw.RaiseAlarm(f.ctx, person, "display-1", storage.AlarmSpec{Severity: "high", Message: "no video"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.gw.ClearAlarm(f.ctx, "", "display-1", a.ID); err != nil {
+	if err := f.gw.ClearAlarm(f.ctx, person, "display-1", a.ID); err != nil {
 		t.Fatal(err)
 	}
 	tl, err := f.gw.AlarmTimeline(f.ctx, a.ComponentID, a.ID, storage.RecipientView{All: true})

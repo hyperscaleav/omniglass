@@ -120,6 +120,11 @@ func OutpostWriter(component, endpoint string) KeyWriter {
 // PushWriter is the telemetry push lane's writer.
 func PushWriter() KeyWriter { return KeyWriter{Kind: writerclass.Push} }
 
+// ProcessWriter is the Omniglass process's own writer: the platform class's
+// one writer, which lands the platform keys (the health rollup, the server's
+// own measures).
+func ProcessWriter() KeyWriter { return gatewayWriter(writerclass.Process) }
+
 // gatewayWriter is one of the gateway's own writers.
 func gatewayWriter(kind writerclass.Writer) KeyWriter { return KeyWriter{Kind: kind} }
 
@@ -365,8 +370,8 @@ func outpostBinding(ctx context.Context, q querier, w KeyWriter) (string, error)
 	return id, nil
 }
 
-// fanOwnerKey is one owner of a fan-out writer's set: its kind and id.
-func fanOwnerKey(kind, id string) string { return kind + "\x00" + id }
+// fanEvalKey is one owner of a fan-out writer's set: its kind and id.
+func fanEvalKey(kind, id string) string { return kind + "\x00" + id }
 
 // fanBinding reads, in one statement, which of the rows' owners the conduit
 // has bound: the fan-out writer's fence, re-read in the write's own
@@ -397,7 +402,7 @@ func fanBinding(ctx context.Context, q querier, conduit string, rows []keyedWrit
 		if err := got.Scan(&kind, &id); err != nil {
 			return nil, fmt.Errorf("storage: read the conduit's bindings: %w", err)
 		}
-		owners[fanOwnerKey(kind, id)] = true
+		owners[fanEvalKey(kind, id)] = true
 	}
 	return owners, got.Err()
 }
@@ -425,7 +430,7 @@ func admitWrite(kw keyWriterOf, w KeyWriter, r keyedWrite) error {
 		refuse.Owner, refuse.Component, refuse.self = r.owner, w.Component, true
 		return refuse
 	}
-	if w.Kind == writerclass.Fanout && !w.fanOwners[fanOwnerKey(r.ownerKind, r.owner)] {
+	if w.Kind == writerclass.Fanout && !w.fanOwners[fanEvalKey(r.ownerKind, r.owner)] {
 		refuse.Owner, refuse.Component, refuse.fanned = r.owner, w.Component, true
 		return refuse
 	}

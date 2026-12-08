@@ -226,7 +226,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "get-component-alarm-timeline",
 		Title:       "Read an alarm's timeline",
-		Description: "The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, a hold when the instance a rule's alarm is about went missing and a resume when it returned, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
+		Description: "The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (what people did: a hand raise, each acknowledgement, a hand clear, each snooze and unsnooze, and a rule edit that opened or resolved it, naming the editor; plus a hold when the instance a rule's alarm is about went missing and a resume when it returned). A rule's own raise and clear, the end of a snooze and a promotion write no audit row: the events and the alarm row record them and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.",
 		Method:      "GET",
 		Path:        "/components/{name}/alarms/{id}:timeline",
 		Permission:  "alarm:read",
@@ -804,7 +804,7 @@ var catalog = []tooldef.Def{
 	{
 		Name:        "get-event-rule-state",
 		Title:       "Get an event rule's live state",
-		Description: "What a rule holds right now: its firings (one per component and instance, whether or not it raises an alarm), the alarms it raised that are still open, each on a component and instance, its streaks waiting out a sustain, and when it last judged an ingested sample. Only firings, alarms and streaks on components the caller may read are listed. Gated by rule:read.",
+		Description: "What a rule holds right now: its firings (one per component and instance, whether or not it raises an alarm), the alarms it raised that are still open, each on a component and instance, its streaks waiting out a sustain, and when it last evaluated a sample. Only firings, alarms and streaks on components the caller may read are listed. Gated by rule:read.",
 		Method:      "GET",
 		Path:        "/event-rules/{namespace}/{name}/state",
 		Permission:  "rule:read",

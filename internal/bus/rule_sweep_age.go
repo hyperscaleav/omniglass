@@ -99,6 +99,29 @@ func (s *Server) ruleSweepTick(ctx context.Context) {
 		return
 	}
 	s.stampRuleSweep(ctx, time.Now())
+	s.recordRuleEvaluationFailures()
+}
+
+// ruleEvaluationCounter is the store's running totals of failed event rule
+// evaluations (#3341), read when the store keeps them.
+type ruleEvaluationCounter interface {
+	RuleEvaluationFailures() (evaluated, marked int64)
+}
+
+// recordRuleEvaluationFailures reports the failures since the last sweep tick
+// as the window's counts.
+func (s *Server) recordRuleEvaluationFailures() {
+	c, ok := s.store.(ruleEvaluationCounter)
+	if !ok {
+		return
+	}
+	evaluated, marked := c.RuleEvaluationFailures()
+	s.evaluateSeen.Lock()
+	dj, dm := evaluated-s.evaluateSeen.evaluated, marked-s.evaluateSeen.marked
+	s.evaluateSeen.evaluated, s.evaluateSeen.marked = evaluated, marked
+	s.evaluateSeen.Unlock()
+	s.metrics.count(writerclass.RuleEvaluationFailureCount, "", float64(dj))
+	s.metrics.count(writerclass.RuleEvaluationMarkFailureCount, "", float64(dm))
 }
 
 // stampRuleSweep records a completed sweep: on the clock this server reports

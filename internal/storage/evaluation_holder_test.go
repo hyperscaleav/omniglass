@@ -9,24 +9,24 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// keyOwner is an EvaluationOwner holding only the keys it is given, as one
+// keyHolder is an EvaluationHolder holding only the keys it is given, as one
 // replica of several would (#3311). handOff, when set, is called on each
-// Owns, before it answers.
-type keyOwner struct {
+// Holds, before it answers.
+type keyHolder struct {
 	mu      sync.Mutex
-	keys    map[storage.OwnerKey]bool
-	handOff func(o *keyOwner, k storage.OwnerKey)
+	keys    map[storage.EvalKey]bool
+	handOff func(o *keyHolder, k storage.EvalKey)
 }
 
-func holding(keys ...storage.OwnerKey) *keyOwner {
-	o := &keyOwner{keys: map[storage.OwnerKey]bool{}}
+func holding(keys ...storage.EvalKey) *keyHolder {
+	o := &keyHolder{keys: map[storage.EvalKey]bool{}}
 	for _, k := range keys {
 		o.keys[k] = true
 	}
 	return o
 }
 
-func (o *keyOwner) Owns(k storage.OwnerKey) (uint64, bool) {
+func (o *keyHolder) Holds(k storage.EvalKey) (uint64, bool) {
 	if o.handOff != nil {
 		o.handOff(o, k)
 	}
@@ -35,17 +35,17 @@ func (o *keyOwner) Owns(k storage.OwnerKey) (uint64, bool) {
 	return 1, o.keys[k]
 }
 
-func (o *keyOwner) Held() ([]storage.OwnerKey, bool) {
+func (o *keyHolder) Held() ([]storage.EvalKey, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	out := make([]storage.OwnerKey, 0, len(o.keys))
+	out := make([]storage.EvalKey, 0, len(o.keys))
 	for k := range o.keys {
 		out = append(out, k)
 	}
 	return out, false
 }
 
-func (o *keyOwner) drop(k storage.OwnerKey) {
+func (o *keyHolder) drop(k storage.EvalKey) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	delete(o.keys, k)
@@ -62,31 +62,31 @@ func TestTheCalcDrainServesOnlyTheSystemsItOwns(t *testing.T) {
 	r.systemRule("kind-mean", []string{"sys-1", "sys-2"}, rules.CalcReduce{Expr: "avg(t)"})
 	r.temp("m1", "", 20)
 	r.temp("m2", "", 30)
-	r.gw.ExportSetEvaluationOwner(holding(storage.SystemKey(r.ids["sys-1"])))
+	r.gw.ExportSetEvaluationHolder(holding(storage.SystemKey(r.ids["sys-1"])))
 	r.drain()
 	if got := r.systemOutput("sys-1"); got != "20 kind-mean 1 system" {
-		t.Fatalf("sys-1 output %q, want 20 from its owner's drain", got)
+		t.Fatalf("sys-1 output %q, want 20 from its holder's drain", got)
 	}
 	if got := r.systemOutput("sys-2"); got != "" {
 		t.Fatalf("sys-2 output %q from a replica that does not own it, want none", got)
 	}
 	if n := count(t, r.conn, `select count(*) from system_calc_rule_pending where system_id = '`+r.ids["sys-2"]+`'`); n != 1 {
-		t.Fatalf("sys-2 has %d marks after the other owner's drain, want its one left", n)
+		t.Fatalf("sys-2 has %d marks after the other holder's drain, want its one left", n)
 	}
-	r.gw.ExportSetEvaluationOwner(holding(storage.SystemKey(r.ids["sys-2"])))
+	r.gw.ExportSetEvaluationHolder(holding(storage.SystemKey(r.ids["sys-2"])))
 	r.drain()
 	if got := r.systemOutput("sys-2"); got != "30 kind-mean 1 system" {
-		t.Fatalf("sys-2 output %q, want 30 from its owner's drain", got)
+		t.Fatalf("sys-2 output %q, want 30 from its holder's drain", got)
 	}
 	if n := r.pending(); n != 0 {
 		t.Fatalf("%d marks left, want none", n)
 	}
 }
 
-// A component calc rule's mark is drained only by the owner of the
+// A component calc rule's mark is drained only by the holder of the
 // component's primary system, else of its location, else of the fleet
 // (#3218 decision 26, #3311).
-func TestAComponentCalcMarkIsDrainedByItsOwnerKey(t *testing.T) {
+func TestAComponentCalcMarkIsDrainedByItsEvalKey(t *testing.T) {
 	t.Parallel()
 	r := newSystemRig(t)
 	loc, err := r.gw.CreateLocation(r.ctx, "", storage.LocationSpec{Name: "east", LocationType: "campus"}, r.all, r.all)
@@ -121,7 +121,7 @@ func TestAComponentCalcMarkIsDrainedByItsOwnerKey(t *testing.T) {
 		return count(t, r.conn, `select count(*) from component_calc_rule_state where component_id = '`+r.ids[comp]+`'`) == 1
 	}
 	steps := []struct {
-		key  storage.OwnerKey
+		key  storage.EvalKey
 		comp string
 	}{
 		{storage.LocationKey(loc.ID), "in-place"},
@@ -131,10 +131,10 @@ func TestAComponentCalcMarkIsDrainedByItsOwnerKey(t *testing.T) {
 	done := map[string]bool{}
 	for _, s := range steps {
 		// The resolution an evaluator calls agrees with the claim's.
-		if k, err := r.gw.ExportOwnerKeyOf(r.ctx, rules.OwnerComponent, r.ids[s.comp]); err != nil || k != s.key {
-			t.Fatalf("owner key of %s = %v (%v), want %v", s.comp, k, err, s.key)
+		if k, err := r.gw.ExportEvalKeyOf(r.ctx, rules.OwnerComponent, r.ids[s.comp]); err != nil || k != s.key {
+			t.Fatalf("evaluation key of %s = %v (%v), want %v", s.comp, k, err, s.key)
 		}
-		r.gw.ExportSetEvaluationOwner(holding(s.key))
+		r.gw.ExportSetEvaluationHolder(holding(s.key))
 		r.drain()
 		done[s.comp] = true
 		for _, c := range []string{"in-system", "in-place", "nowhere"} {
@@ -149,9 +149,9 @@ func TestAComponentCalcMarkIsDrainedByItsOwnerKey(t *testing.T) {
 }
 
 // A system handed off between the sweep's read and its evaluation is not
-// evaluated by the old owner: its evaluation re-checks ownership, and leaves
-// the system marked due for its new owner, who evaluates it (#3311).
-func TestASystemHandedOffAfterTheSweepReadIsLeftToItsNewOwner(t *testing.T) {
+// evaluated by the old holder: its evaluation re-checks holding, and leaves
+// the system marked due for its new holder, who evaluates it (#3311).
+func TestASystemHandedOffAfterTheSweepReadIsLeftToItsNewHolder(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
@@ -160,9 +160,9 @@ func TestASystemHandedOffAfterTheSweepReadIsLeftToItsNewOwner(t *testing.T) {
 	sys := storage.SystemKey(f.sysID)
 	o := holding(sys)
 	asked := 0
-	// The sweep's own check answers owned; the key moves away before the
+	// The sweep's own check answers held; the key moves away before the
 	// evaluation's re-check.
-	o.handOff = func(o *keyOwner, k storage.OwnerKey) {
+	o.handOff = func(o *keyHolder, k storage.EvalKey) {
 		if k == sys {
 			asked++
 			if asked == 2 {
@@ -170,25 +170,25 @@ func TestASystemHandedOffAfterTheSweepReadIsLeftToItsNewOwner(t *testing.T) {
 			}
 		}
 	}
-	f.gw.ExportSetEvaluationOwner(o)
+	f.gw.ExportSetEvaluationHolder(o)
 	f.sweep(t)
 	if asked < 2 {
-		t.Fatalf("ownership asked %d times, want the sweep's check and the evaluation's re-check", asked)
+		t.Fatalf("holding asked %d times, want the sweep's check and the evaluation's re-check", asked)
 	}
 	if n := len(f.open(t)); n != 0 {
-		t.Fatalf("the old owner raised %d alarms on a system handed off before its evaluation, want none", n)
+		t.Fatalf("the old holder raised %d alarms on a system handed off before its evaluation, want none", n)
 	}
-	f.gw.ExportSetEvaluationOwner(holding(sys))
+	f.gw.ExportSetEvaluationHolder(holding(sys))
 	f.sweep(t)
 	if n := len(f.open(t)); n != 1 {
-		t.Fatalf("the new owner's sweep left %d alarms open, want the one the sample raises", n)
+		t.Fatalf("the new holder's sweep left %d alarms open, want the one the sample raises", n)
 	}
 }
 
-// The owner key an evaluator resolves in Go (ownerKeyOf) and the one a claim
-// filters on in SQL (ownerKeySQL) agree for every kind of owner, so what an
-// owner Holds and what it Owns never differ (#3311).
-func TestTheOwnerKeyAgreesInGoAndSQL(t *testing.T) {
+// The evaluation key an evaluator resolves in Go (evalKeyOf) and the one a claim
+// filters on in SQL (evalKeySQL) agree for every kind of owner, so what an
+// owner Holds and what it Holds never differ (#3311).
+func TestTheEvalKeyAgreesInGoAndSQL(t *testing.T) {
 	t.Parallel()
 	r := newSystemRig(t)
 	loc, err := r.gw.CreateLocation(r.ctx, "", storage.LocationSpec{Name: "east", LocationType: "campus"}, r.all, r.all)
@@ -211,7 +211,7 @@ func TestTheOwnerKeyAgreesInGoAndSQL(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name, kind, id, comp, sys, loc string
-		want                           storage.OwnerKey
+		want                           storage.EvalKey
 	}{
 		{"system", "system", r.ids["sys-2"], "", r.ids["sys-2"], "", storage.SystemKey(r.ids["sys-2"])},
 		{"component in a primary system", "component", r.ids["in-system"], r.ids["in-system"], "", "", storage.SystemKey(r.ids["sys-1"])},
@@ -219,11 +219,11 @@ func TestTheOwnerKeyAgreesInGoAndSQL(t *testing.T) {
 		{"component nowhere", "component", r.ids["nowhere"], r.ids["nowhere"], "", "", storage.FleetKey()},
 		{"location", "location", loc.ID, "", "", loc.ID, storage.LocationKey(loc.ID)},
 	} {
-		inGo, err := r.gw.ExportOwnerKeyOf(r.ctx, c.kind, c.id)
+		inGo, err := r.gw.ExportEvalKeyOf(r.ctx, c.kind, c.id)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		inSQL, err := r.gw.ExportOwnerKeySQL(r.ctx, c.kind, c.comp, c.sys, c.loc)
+		inSQL, err := r.gw.ExportEvalKeySQL(r.ctx, c.kind, c.comp, c.sys, c.loc)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -235,7 +235,7 @@ func TestTheOwnerKeyAgreesInGoAndSQL(t *testing.T) {
 
 // A pass reports the depth of the marks it may serve: those of the owner
 // keys this replica holds, not another replica's (#3311).
-func TestTheCalcDrainDepthCountsOnlyOwnedMarks(t *testing.T) {
+func TestTheCalcDrainDepthCountsOnlyHeldMarks(t *testing.T) {
 	t.Parallel()
 	r := newSystemRig(t)
 	r.assign("sys-1", "left", "m1")
@@ -243,8 +243,8 @@ func TestTheCalcDrainDepthCountsOnlyOwnedMarks(t *testing.T) {
 	r.systemRule("kind-mean", []string{"sys-1", "sys-2"}, rules.CalcReduce{Expr: "avg(t)"})
 	r.temp("m1", "", 20)
 	r.temp("m2", "", 30)
-	r.gw.ExportSetEvaluationOwner(holding(storage.SystemKey(r.ids["sys-1"])))
-	// Holding sys-1 alone: its mark is served, sys-2's waits for its owner
+	r.gw.ExportSetEvaluationHolder(holding(storage.SystemKey(r.ids["sys-1"])))
+	// Holding sys-1 alone: its mark is served, sys-2's waits for its holder
 	// and is not this replica's depth.
 	d, err := r.gw.DrainCalcPending(r.ctx, 100)
 	if err != nil {
@@ -253,7 +253,7 @@ func TestTheCalcDrainDepthCountsOnlyOwnedMarks(t *testing.T) {
 	if d.Served != 1 || d.Depth != 0 {
 		t.Fatalf("pass served %d with depth %d, want 1 served and depth 0 (sys-2's mark is not held)", d.Served, d.Depth)
 	}
-	r.gw.ExportSetEvaluationOwner(holding(storage.SystemKey(r.ids["sys-1"]), storage.SystemKey(r.ids["sys-2"])))
+	r.gw.ExportSetEvaluationHolder(holding(storage.SystemKey(r.ids["sys-1"]), storage.SystemKey(r.ids["sys-2"])))
 	d, err = r.gw.DrainCalcPending(r.ctx, 0)
 	if err != nil {
 		t.Fatal(err)

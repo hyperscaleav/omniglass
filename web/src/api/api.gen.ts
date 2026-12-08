@@ -815,7 +815,7 @@ export type AlarmTimelineEntryBody = {
   target?: string;
   /** The alarm edge a notification is about: raised or cleared */
   transition?: string;
-  /** The event's type (e.g. rule-fired), the audit action (raise, acknowledge, clear, snooze, unsnooze, snooze-end when a snooze reached its deadline, hold when the instance a rule's alarm is about went missing, resume when it returned, or promote when a consequence whose root cleared was still failing and became a root of its own), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
+  /** The event's type (e.g. rule-fired), the audit action (raise or clear when a person or a rule edit did it, acknowledge, snooze, unsnooze, hold when the instance a rule's alarm is about went missing, or resume when it returned; snooze-end and promote appear only on rows written before the platform's own acts stopped being audited), or a notification's status as it stands (queued, sent, failed, or suppressed when its alarm was snoozed or is a consequence of an upstream outage) */
   what: string;
 };
 
@@ -1662,6 +1662,10 @@ export type CalcOwnerStateBody = {
   due_at?: string;
   /** Why the rule could not compute (a run-time failure, a reduce that no longer compiles, a database fault it is backing off from) */
   error?: string;
+  /** The time of the newest input sample the last computation read; absent before the first computation */
+  inputs_captured_at?: string;
+  /** When an input last moved: the time of the newest input sample when the computation found one newer than the one before it, or the computation's own time when an input's newest sample changed with no newer one (a late, older sample on one input). A computation the skip passed over writes nothing, so this stays put while the inputs do */
+  inputs_changed_at?: string;
   /**
      * The input keys no value was found for (nothing was written)
      * @nullable
@@ -5098,7 +5102,7 @@ export type EventRuleBody = {
   /** The rule's uuid, the stable form of name */
   id: string;
   label?: string;
-  /** When an ingested sample was last judged by the rule, to within 5s; absent when it never has been. A fleet-wide fact about the rule, naming no component */
+  /** When the rule last evaluated a sample, to within 5s; absent when it never has. It moves only when the rule evaluates a sample: a value that changed, or one a streak, a window, an age or a variable makes it evaluate. A key that keeps arriving at the same value leaves it where it was, so it is not when the key last arrived. A fleet-wide fact about the rule, naming no component */
   last_judged_at?: string;
   /** The alarm's message; empty uses the rule's label or name */
   message?: string;
@@ -5167,6 +5171,10 @@ export type RuleStreakBody = {
   component: string;
   /** The component's uuid */
   component_id: string;
+  /** The time of the newest sample the streak was last written on; absent on a streak written before it was kept */
+  inputs_captured_at?: string;
+  /** When an input last moved: the time of the newest sample when it was newer than the one before it */
+  inputs_changed_at?: string;
   instance?: string;
   /** The action the rule's samples point at, waiting out its sustain */
   pending: RuleStreakBodyPending;
@@ -5184,7 +5192,7 @@ export type EventRuleStateOutputBody = {
      * @nullable
      */
   firings: RuleFiringBody[] | null;
-  /** When an ingested sample was last judged by the rule, to within 5s; absent when it never has been */
+  /** When the rule last evaluated a sample, to within 5s; absent when it never has. It moves only when the rule evaluates a sample: a value that changed, or one a streak, a window, an age or a variable makes it evaluate. A key that keeps arriving at the same value leaves it where it was, so it is not when the key last arrived */
   last_judged_at?: string;
   /**
      * The alarms the rule raised that are still open
@@ -10506,6 +10514,10 @@ export const SystemRuleStreakBodyPending = {
 } as const;
 
 export type SystemRuleStreakBody = {
+  /** The time of the newest member sample the streak was last written on; absent on a streak written before it was kept */
+  inputs_captured_at?: string;
+  /** When an input last moved: the time of the newest member sample when it was newer than the one before it */
+  inputs_changed_at?: string;
   /**
      * The fill: each read slot's member
      * @nullable
@@ -16171,7 +16183,7 @@ export const getGetComponentAlarmTimelineUrl = (name: string,
 }
 
 /**
- * The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (the raise, each acknowledgement, the clear, each snooze, unsnooze and snooze-end, a hold when the instance a rule's alarm is about went missing and a resume when it returned, and a rule edit that opened or resolved it, naming the editor) and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
+ * The alarm's history in one list, oldest first: the events that carry it (an event rule's fire event, which opened it, and its clear event, which resolved it) merged by time with its audit rows (what people did: a hand raise, each acknowledgement, a hand clear, each snooze and unsnooze, and a rule edit that opened or resolved it, naming the editor; plus a hold when the instance a rule's alarm is about went missing and a resume when it returned). A rule's own raise and clear, the end of a snooze and a promotion write no audit row: the events and the alarm row record them and the notifications its transitions queued, each at the moment it was queued with its status as it stands (#618). At one instant an event comes before the audit row it caused, and that before a notification. Gated by alarm:read; a component outside the caller's component read scope, and an alarm not on the component, are a non-disclosing 404.
  * @summary Read an alarm's timeline
  */
 export const getComponentAlarmTimeline = async (name: string,
@@ -19567,7 +19579,7 @@ export const getGetEventRuleStateUrl = (namespace: string,
 }
 
 /**
- * What a rule holds right now: its firings (one per component and instance, whether or not it raises an alarm), the alarms it raised that are still open, each on a component and instance, its streaks waiting out a sustain, and when it last judged an ingested sample. Only firings, alarms and streaks on components the caller may read are listed. Gated by rule:read.
+ * What a rule holds right now: its firings (one per component and instance, whether or not it raises an alarm), the alarms it raised that are still open, each on a component and instance, its streaks waiting out a sustain, and when it last evaluated a sample. Only firings, alarms and streaks on components the caller may read are listed. Gated by rule:read.
  * @summary Get an event rule's live state
  */
 export const getEventRuleState = async (namespace: string,
@@ -27237,7 +27249,7 @@ export const getCreateSystemEventRuleBindingUrl = (namespace: string,
 }
 
 /**
- * Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next sweep, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.
+ * Binds a rule to exactly one point: a standard (every system built to it) or a system, with any overrides of its enabled, severity, criteria and sustains there. The rule must fit the point: the standard (a system's own standard) must declare every slot the criteria in force there read, else a 422 naming the slot. A second binding of the rule to one point is a 409. Every system the binding reaches is evaluated on the next tick, so a condition that already holds fires without waiting for a sample; a system reached through its standard and its own binding evaluates the rule once. An official rule takes bindings and overrides; it is never edited. Audited. Gated by rule:read plus standard:update for a standard or system:update (scoped to the system) for a system; a standard binding also takes system:update on an all-scope grant, since it reaches systems past any one scope. An overriding criteria is an evaluation over the members it reads, so it also takes component:read over them, else a 403: on a system binding over every member filling a slot it reads, on a standard binding (every member of every system built to it, now and later) an all-scope grant.
  * @summary Bind a system event rule
  */
 export const createSystemEventRuleBinding = async (namespace: string,

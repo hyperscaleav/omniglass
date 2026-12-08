@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,8 +38,8 @@ import (
 // are taken by nothing else, so they add no edge to the order. The
 // tick takes a mark first (FOR UPDATE SKIP LOCKED, deleting it), then the
 // calc rule's row FOR SHARE SKIP LOCKED, then, in its output write, the
-// order above. It takes only a mark of an owner key its replica holds
-// (#3311, EvaluationOwner): the claim reads the mark's owner key in its own
+// order above. It takes only a mark of an evaluation key its replica holds
+// (#3311, EvaluationHolder): the claim reads the mark's evaluation key in its own
 // statement, from the owner's primary membership and component row,
 // unlocked, so ownership adds no lock to this order, and the marks a pass
 // spends, its fold reads and its due-window marks are all of owners whose
@@ -82,13 +83,49 @@ import (
 // components' samples, which mark component rules and the system rules of
 // the systems a component staffs, and systems' own samples, which mark the
 // system rules folding the key on that system (#3171).
+//
+// A component's metric sample also records its series and value (addSeries),
+// so a rule is marked only when the value moved (#3358): series is each
+// series the write carries, forced the lane:name input keys a landing marks
+// whatever the value (a property's sample, a series the batch carries at two
+// values).
 type calcMarks struct {
 	keys    map[string]map[string]bool // component id -> lane:name
 	systems map[string]map[string]bool // system id -> lane:name
+	series  map[string]*markSeries
+}
+
+// markSeries is one component metric series a write carries: the value of its
+// samples, which the marking statement compares with the series' newest stored
+// one, and the time of its first.
+type markSeries struct {
+	component, key, instance, source string
+	value                            float64
+	ts                               time.Time
+	mixed                            bool // the write carries it at two values
 }
 
 func newCalcMarks() *calcMarks {
-	return &calcMarks{keys: map[string]map[string]bool{}, systems: map[string]map[string]bool{}}
+	return &calcMarks{keys: map[string]map[string]bool{}, systems: map[string]map[string]bool{},
+		series: map[string]*markSeries{}}
+}
+
+// addSeries records a component's metric sample for the comparison of its
+// value with the series' previous one. Any other sample is add: it marks
+// whatever it carries.
+func (m *calcMarks) addSeries(ownerKind, ownerID, key, instance, source string, ts time.Time, value float64) {
+	m.add(ownerKind, ownerID, rules.LaneMetric, key)
+	if ownerKind != rules.OwnerComponent {
+		return
+	}
+	id := strings.Join([]string{ownerID, key, instance, source}, "\x00")
+	have, ok := m.series[id]
+	switch {
+	case !ok:
+		m.series[id] = &markSeries{component: ownerID, key: key, instance: instance, source: source, value: value, ts: ts}
+	case have.value != value:
+		have.mixed = true
+	}
 }
 
 // add records a sample: a component's, or a system's own. A system's own
@@ -109,6 +146,58 @@ func (m *calcMarks) add(ownerKind, ownerID string, lane rules.Lane, key string) 
 		set[ownerID] = map[string]bool{}
 	}
 	set[ownerID][string(lane)+":"+key] = true
+}
+
+// movedSQL is the CTE that says, for each series a write carries, whether it
+// moved: a series with no sample stored, one whose newest stored value
+// differs, one whose newest stored sample is older than CalcStaleAfter (the
+// rule left it out of its list; this sample brings it back), and any series
+// the write forces. Its arguments, from first: the series' component, lane,
+// key, instance, source, value, first time and force flag, then the
+// staleness bound.
+func movedSQL(first int, days string) string {
+	n := func(i int) string { return "$" + strconv.Itoa(first+i) }
+	return `moved(component_id, lane, key, moved) as (
+			select s.c, s.l, s.k, s.force or p.ts is null or p.value is distinct from s.v or p.ts < s.t - ` + n(8) + `::interval
+			from unnest(` + n(0) + `::uuid[], ` + n(1) + `::text[], ` + n(2) + `::text[], ` + n(3) + `::text[], ` + n(4) + `::text[], ` + n(5) + `::float8[], ` + n(6) + `::timestamptz[], ` + n(7) + `::bool[])
+				as s(c, l, k, i, src, v, t, force)
+			left join lateral (select x.ts, x.value from metric_series ms cross join lateral (` + metricNewestSQL("ms.id", days) + `) x
+				where s.l = 'metric' and ms.owner_id = s.c and ms.instance = s.i and ms.source = s.src
+					and ms.metric_type_id = (select mt.id from metric_type_in_effect() mt where mt.name = s.k)
+				order by x.ts desc limit 1) p on true)`
+}
+
+// seriesArgs is movedSQL's series arguments for a write's marks: each series
+// it carries, and a forced row for each input key a landing marks no matter its
+// value (a property's sample, a series the batch carries at two values, a
+// system's own).
+func (m *calcMarks) seriesArgs() []any {
+	var comps, lanes, keys, insts, srcs []string
+	var vals []float64
+	var tss []time.Time
+	var force []bool
+	add := func(c, l, k, i, s string, v float64, t time.Time, f bool) {
+		comps, lanes, keys, insts, srcs = append(comps, c), append(lanes, l), append(keys, k), append(insts, i), append(srcs, s)
+		vals, tss, force = append(vals, v), append(tss, t), append(force, f)
+	}
+	have := map[string]map[string]bool{}
+	for _, s := range slices.SortedFunc(maps.Values(m.series), func(a, b *markSeries) int {
+		return strings.Compare(a.component+"\x00"+a.key+"\x00"+a.instance+"\x00"+a.source, b.component+"\x00"+b.key+"\x00"+b.instance+"\x00"+b.source)
+	}) {
+		add(s.component, "metric", s.key, s.instance, s.source, s.value, s.ts, s.mixed)
+		if have[s.component] == nil {
+			have[s.component] = map[string]bool{}
+		}
+		have[s.component]["metric:"+s.key] = true
+	}
+	for _, comp := range slices.Sorted(maps.Keys(m.keys)) {
+		for _, lk := range slices.Sorted(maps.Keys(m.keys[comp])) {
+			if lane, key, _ := strings.Cut(lk, ":"); !have[comp][lk] {
+				add(comp, lane, key, "", "", 0, time.Time{}, true)
+			}
+		}
+	}
+	return []any{comps, lanes, keys, insts, srcs, vals, tss, force}
 }
 
 func (m *calcMarks) allKeys() []string {
@@ -164,8 +253,8 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	lanes, names := calcProbeArgs(keys)
 	var systemRules []string
 	type candidate struct {
-		id     string
-		inputs map[string]bool
+		id             string
+		inputs, exempt map[string]bool
 	}
 	var found []candidate
 	rows, err := tx.Query(ctx, calcProbeSQL, lanes, names, exceptRule)
@@ -175,8 +264,8 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	for rows.Next() {
 		var c candidate
 		var kind string
-		var ins []string
-		if err := rows.Scan(&kind, &c.id, &ins); err != nil {
+		var ins, exempt []string
+		if err := rows.Scan(&kind, &c.id, &ins, &exempt); err != nil {
 			rows.Close()
 			return fmt.Errorf("storage: find calc rules to mark: %w", err)
 		}
@@ -188,6 +277,10 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 		for _, in := range ins {
 			c.inputs[in] = true
 		}
+		c.exempt = map[string]bool{}
+		for _, in := range exempt {
+			c.exempt[in] = true
+		}
 		found = append(found, c)
 	}
 	rows.Close()
@@ -195,7 +288,7 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 		return err
 	}
 	if len(systemRules) > 0 {
-		if err := markSystemRulesBySamples(ctx, tx, systemRules, marks); err != nil {
+		if err := p.markSystemRulesBySamples(ctx, tx, systemRules, marks); err != nil {
 			return err
 		}
 	}
@@ -207,14 +300,13 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 		owners = append(owners, id)
 	}
 	slices.Sort(owners)
-	var ruleIDs, compIDs []string
+	var ruleIDs, compIDs, laneKeys []string
+	var always []bool
 	for _, c := range found {
 		for _, owner := range owners {
 			for k := range marks.keys[owner] {
 				if c.inputs[k] {
-					ruleIDs = append(ruleIDs, c.id)
-					compIDs = append(compIDs, owner)
-					break
+					ruleIDs, compIDs, laneKeys, always = append(ruleIDs, c.id), append(compIDs, owner), append(laneKeys, k), append(always, c.exempt[k])
 				}
 			}
 		}
@@ -222,11 +314,26 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 	if len(ruleIDs) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into component_calc_rule_pending (rule_id, component_id)
-		select m.r, m.c from unnest($1::uuid[], $2::uuid[]) as m(r, c) join component o on o.id = m.c
+	// A rule is marked on an owner when a sample of one of its inputs moved
+	// (movedSQL), or when the input reads time as well as the value. One
+	// statement however many series the write carries (#3358).
+	days, err := p.metricLaneOf(ctx, tx)
+	if err != nil {
+		return err
+	}
+	_, keyVal := componentCalc.markKey("m.c")
+	args := append([]any{ruleIDs, compIDs, laneKeys, always}, marks.seriesArgs()...)
+	args = append(args, CalcStaleAfter, calcMarkRecheck)
+	if _, err := tx.Exec(ctx, `with `+movedSQL(5, days)+`
+		insert into component_calc_rule_pending (rule_id, component_id, eval_key)
+		select m.r, m.c`+keyVal+` from (
+			select distinct x.r, x.c from unnest($1::uuid[], $2::uuid[], $3::text[], $4::bool[]) as x(r, c, lk, always)
+			where x.always or exists (select 1 from moved d where d.component_id = x.c and d.lane || ':' || d.key = x.lk and d.moved)
+				or not exists (select 1 from component_calc_rule_state st where st.rule_id = x.r and st.component_id = x.c and st.computed_at > now() - $14::interval)) m
+		join component o on o.id = m.c
 		where `+componentCalc.boundSQL("m.r", "o")+` order by m.r, m.c
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at where false`,
-		ruleIDs, compIDs); err != nil {
+		args...); err != nil {
 		return fmt.Errorf("storage: mark calc rules pending: %w", err)
 	}
 	return nil
@@ -238,13 +345,21 @@ func (p *PG) markCalcPending(ctx context.Context, tx pgx.Tx, marks *calcMarks, e
 // as stale.
 const CalcStaleAfter = time.Hour
 
+// calcMarkRecheck is how long a rule may go without computing on an owner
+// before a landing marks it again though the value did not change (#3358):
+// a steady owner is computed again about this often, after its remembered
+// fingerprint has expired (fingerprintTTL), so a metric output the skip would
+// leave stale is rewritten at calcOutputRefresh and a rule's state does not
+// outlive a change nothing marked.
+const calcMarkRecheck = 2 * fingerprintTTL
+
 // calcRetryBackoff is how far a mark whose computation failed (a database
 // fault) is pushed back, so one bad mark cannot hold the head of the queue.
 const calcRetryBackoff = 30 * time.Second
 
 // CalcDrain is one drain pass: the marks it served, the marks it deferred
 // after a failure, and the depth after it of the queue it serves (the marks
-// of the owner keys its replica holds).
+// of the evaluation keys its replica holds).
 type CalcDrain struct {
 	Served   int
 	Deferred int
@@ -254,7 +369,7 @@ type CalcDrain struct {
 }
 
 // DrainCalcPending serves up to limit due marks, oldest first, each in its
-// own transaction. It serves only the marks of owner keys this replica
+// own transaction. It serves only the marks of evaluation keys this replica
 // holds (#3311), so no replica claims another's; a mark is taken FOR UPDATE
 // SKIP LOCKED, so this replica's workers draining at once never serve one
 // mark twice, and deleted in the
@@ -270,17 +385,17 @@ func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error)
 }
 
 // drainCalcWith is a drain pass with its serving given: up to limit due
-// marks of the owner keys owned, reporting how many it served and deferred.
+// marks of the evaluation keys held, reporting how many it served and deferred.
 // DrainCalcPending serves one mark a transaction, in order; an evaluation
 // strategy (#3340) serves its own way.
 func (p *PG) drainCalcWith(ctx context.Context, limit int, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
-	return p.drainCalcOwned(ctx, limit, p.heldNow, serve)
+	return p.drainCalcHeld(ctx, limit, p.heldNow, serve)
 }
 
-// drainCalcOwned is drainCalcWith with the pass's owned keys given: an
-// owner-map candidate's filter in Go (#3340). The depth it reports with a Go
+// drainCalcHeld is drainCalcWith with the pass's held keys given: the
+// pipeline's filter in Go (#3340). The depth it reports with a Go
 // filter is the whole queue's, which only SQL could split by owner.
-func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
+func (p *PG) drainCalcHeld(ctx context.Context, limit int, held func() heldKeys, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
 	// The folds' marks move first, so the pass keeps the hour that just
 	// closed (#3103). A drain that times out on a long insert is not the
 	// pass's failure: the hour stays unkept, read whole, until a later tick
@@ -294,19 +409,25 @@ func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys
 	}
 	ctx, stats := withFoldStats(ctx)
 	defer func() { d.Folds = stats.cost() }()
-	// The owner keys this replica holds, read once for the pass (#3311): the
+	// The evaluation keys this replica holds, read once for the pass (#3311): the
 	// pass marks, claims and computes only theirs.
-	owned := held()
-	if err := p.markCalcWindowsDue(ctx, owned, limit); err != nil {
+	holding := held()
+	if err := p.markCalcWindowsDue(ctx, holding, limit); err != nil {
 		return d, err
 	}
-	if d.Served, d.Deferred, err = serve(ctx, owned, limit); err != nil {
+	if d.Served, d.Deferred, err = serve(ctx, holding, limit); err != nil {
 		return d, err
+	}
+	// The outputs the pass wrote are evaluated by the event rules like any
+	// other sample, off the drain's transactions: a gateway nobody drives
+	// evaluates them here, the server's tick on the kick the outputs' wakes sent.
+	if d.Served > 0 && ingestEventsOf(ctx) == eventsDue {
+		p.settleEvents(ctx)
 	}
 	// The depth of the marks this replica may serve: those of the keys it
 	// holds (#3311), the whole queue while it holds every key.
-	depthC, depthArgs := owned.where(calcOwnerKeySQL(componentCalc, componentCalc.pending), 1)
-	depthS, _ := owned.where(calcOwnerKeySQL(systemCalc, systemCalc.pending), 1)
+	depthC, depthArgs := holding.where(pendingKeySQL(componentCalc, componentCalc.pending), 1)
+	depthS, _ := holding.where(pendingKeySQL(systemCalc, systemCalc.pending), 1)
 	if depthC != "" {
 		depthC, depthS = " where true"+depthC, " where true"+depthS
 	}
@@ -316,13 +437,13 @@ func (p *PG) drainCalcOwned(ctx context.Context, limit int, held func() heldKeys
 	return d, nil
 }
 
-// serveMarksSerially serves up to limit due marks of owned, one transaction
+// serveMarksSerially serves up to limit due marks of holding, one transaction
 // each, oldest first (serveCalcMark), passing over the marks of a rule a
 // rule write holds.
-func (p *PG) serveMarksSerially(ctx context.Context, owned heldKeys, limit int) (served, deferred int, err error) {
+func (p *PG) serveMarksSerially(ctx context.Context, holding heldKeys, limit int) (served, deferred int, err error) {
 	held := []string{}
 	for served+deferred < limit {
-		res, err := p.serveCalcMark(ctx, owned, held)
+		res, err := p.serveCalcMark(ctx, holding, held)
 		if err != nil {
 			return served, deferred, err
 		}
@@ -354,9 +475,9 @@ func (p *PG) serveMarksSerially(ctx context.Context, owned heldKeys, limit int) 
 // the write's reset waits on the mark. A due time stays set until the
 // recompute replaces it, so a mark passed over or lost to a crash is made
 // again on the next tick.
-func (p *PG) markCalcWindowsDue(ctx context.Context, owned heldKeys, limit int) error {
+func (p *PG) markCalcWindowsDue(ctx context.Context, holding heldKeys, limit int) error {
 	for _, t := range calcTiers {
-		if err := p.markTierWindowsDue(ctx, t, owned, limit); err != nil {
+		if err := p.markTierWindowsDue(ctx, t, holding, limit); err != nil {
 			return err
 		}
 	}
@@ -364,8 +485,8 @@ func (p *PG) markCalcWindowsDue(ctx context.Context, owned heldKeys, limit int) 
 }
 
 // markTierWindowsDue is markCalcWindowsDue over one tier.
-func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys, limit int) error {
-	mine, args := owned.where(calcOwnerKeySQL(t, t.state), 2)
+func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, holding heldKeys, limit int) error {
+	mine, args := holding.where(calcEvalKeySQL(t, t.state), 2)
 	rows, err := p.pool.Query(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.state+`
 		where window_due_at <= now() and computed_at < window_due_at and (component_id is not null or system_id is not null)`+mine+`
 		order by window_due_at, rule_id limit $1`, append([]any{limit}, args...)...)
@@ -383,7 +504,7 @@ func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys,
 			rows.Close()
 			return fmt.Errorf("storage: find due calc windows: %w", err)
 		}
-		if owned.kept(t.kind, x.owner.id) {
+		if holding.kept(t.kind, x.owner.id) {
 			found = append(found, x)
 		}
 	}
@@ -392,8 +513,9 @@ func (p *PG) markTierWindowsDue(ctx context.Context, t calcTier, owned heldKeys,
 		return err
 	}
 	for _, x := range found {
-		if _, err := p.pool.Exec(ctx, `insert into `+t.pending+` (rule_id, `+x.owner.col()+`)
-			select r.id, $2::uuid from `+t.rule+` r where r.id = $1::uuid and r.enabled for share skip locked
+		keyCol, keyVal := t.markKey("$2::uuid")
+		if _, err := p.pool.Exec(ctx, `insert into `+t.pending+` (rule_id, `+x.owner.col()+keyCol+`)
+			select r.id, $2::uuid`+keyVal+` from `+t.rule+` r where r.id = $1::uuid and r.enabled for share skip locked
 			on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`, x.rule, x.owner.id); err != nil {
 			return fmt.Errorf("storage: mark a due calc window: %w", err)
 		}
@@ -418,10 +540,10 @@ type markResult struct {
 // serveCalcMark serves the oldest due mark it can lock whose rule is not in
 // held, from the tier whose oldest due mark is older (the other when that
 // tier has none it can take).
-func (p *PG) serveCalcMark(ctx context.Context, owned heldKeys, held []string) (markResult, error) {
+func (p *PG) serveCalcMark(ctx context.Context, holding heldKeys, held []string) (markResult, error) {
 	var heads [2]*time.Time
-	mineC, args := owned.where(calcOwnerKeySQL(componentCalc, componentCalc.pending), 2)
-	mineS, _ := owned.where(calcOwnerKeySQL(systemCalc, systemCalc.pending), 2)
+	mineC, args := holding.where(pendingKeySQL(componentCalc, componentCalc.pending), 2)
+	mineS, _ := holding.where(pendingKeySQL(systemCalc, systemCalc.pending), 2)
 	if err := p.pool.QueryRow(ctx, `select (select min(marked_at) from component_calc_rule_pending where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mineC+`),
 		(select min(marked_at) from system_calc_rule_pending where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mineS+`)`, append([]any{held}, args...)...).
 		Scan(&heads[0], &heads[1]); err != nil {
@@ -432,7 +554,7 @@ func (p *PG) serveCalcMark(ctx context.Context, owned heldKeys, held []string) (
 		order = []calcTier{systemCalc, componentCalc}
 	}
 	for _, t := range order {
-		res, err := p.serveTierMark(ctx, t, owned, held)
+		res, err := p.serveTierMark(ctx, t, holding, held)
 		if err != nil || res.outcome != markNone {
 			return res, err
 		}
@@ -441,7 +563,7 @@ func (p *PG) serveCalcMark(ctx context.Context, owned heldKeys, held []string) (
 }
 
 // serveTierMark is serveCalcMark over one tier.
-func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held []string) (markResult, error) {
+func (p *PG) serveTierMark(ctx context.Context, t calcTier, holding heldKeys, held []string) (markResult, error) {
 	kind := EvalComponentCalc
 	if t.kind == systemCalc.kind {
 		kind = EvalSystemCalc
@@ -460,18 +582,27 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 	defer func() { _ = tx.Rollback(ctx) }()
 	var ruleID string
 	owner := calcOwner{kind: t.kind}
-	// Only a mark of an owner key this replica holds (#3311): another
+	// Only a mark of an evaluation key this replica holds (#3311): another
 	// replica's marks are never locked here, so the SKIP LOCKED below is
 	// contention among this replica's own workers alone.
-	mine, args := owned.where(calcOwnerKeySQL(t, t.pending), 2)
-	err = tx.QueryRow(ctx, `select rule_id::text, coalesce(component_id, system_id)::text from `+t.pending+`
-		where marked_at <= now() and not (rule_id = any($1::uuid[]))`+mine+`
-		order by marked_at, rule_id for update skip locked limit 1`, append([]any{held}, args...)...).Scan(&ruleID, &owner.id)
+	sql, args := markClaimSQL(t, holding, held)
+	err = tx.QueryRow(ctx, sql, args...).Scan(&ruleID, &owner.id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return markResult{outcome: markNone}, nil
 	}
 	if err != nil {
 		return markResult{}, fmt.Errorf("storage: take a calc mark: %w", err)
+	}
+	// A mark whose carried key a move left behind is re-keyed and released
+	// (dropStaleKeyed), then the claim is made again: the mark is no longer
+	// this replica's, so it does not come back.
+	if kept, _, err := dropStaleKeyed(ctx, tx, t, holding, []calcClaim{{rule: ruleID, owner: owner.id}}); err != nil {
+		return markResult{}, err
+	} else if len(kept) == 0 {
+		if err := tx.Commit(ctx); err != nil {
+			return markResult{}, fmt.Errorf("storage: commit a re-keyed calc mark: %w", err)
+		}
+		return p.serveTierMark(ctx, t, holding, held)
 	}
 	// The rule's row FOR SHARE, SKIP LOCKED: a rule write holding it FOR
 	// UPDATE (and about to reset this rule's marks) is not waited on while
@@ -504,11 +635,23 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, owned heldKeys, held
 	return markResult{outcome: markServed, ruleID: ruleID}, nil
 }
 
-// calcOwnerKeySQL is the owner key (ownerKeySQL) of a row of a calc tier's
+// markClaimSQL is the claim of one due mark of a tier's pending table, the
+// oldest whose rule is not in held and whose evaluation key this replica holds,
+// locked SKIP LOCKED, with its arguments. On the component tier the key is
+// the mark's own indexed column (#3322): a peer's marks at the head of the
+// queue are not visited.
+func markClaimSQL(t calcTier, holding heldKeys, held []string) (string, []any) {
+	mine, args := holding.where(pendingKeySQL(t, t.pending), 2)
+	return `select rule_id::text, coalesce(component_id, system_id)::text from ` + t.pending + `
+		where marked_at <= now() and not (rule_id = any($1::uuid[]))` + mine + `
+		order by marked_at, rule_id for update skip locked limit 1`, append([]any{held}, args...)
+}
+
+// calcEvalKeySQL is the evaluation key (evalKeySQL) of a row of a calc tier's
 // table with the owner arc (its pending marks or its state), named by table.
 // The tier says what the owner is: its tables carry no owner kind (#3329).
-func calcOwnerKeySQL(t calcTier, table string) string {
-	return ownerKeySQL("'"+t.kind+"'", table+".component_id", table+".system_id", "null::uuid")
+func calcEvalKeySQL(t calcTier, table string) string {
+	return evalKeySQL("'"+t.kind+"'", table+".component_id", table+".system_id", "null::uuid")
 }
 
 // calcOwner is the owner a mark, a computation or a state row is about: a
@@ -581,8 +724,9 @@ func (p *PG) deferCalcMark(ctx context.Context, r CalcRule, owner calcOwner, cau
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	t := calcTierOf(r.OwnerKind)
-	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+owner.col()+`, marked_at)
-		select $1::uuid, $2::uuid, now() + make_interval(secs => $3)
+	keyCol, keyVal := t.markKey("$2::uuid")
+	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+owner.col()+`, marked_at`+keyCol+`)
+		select $1::uuid, $2::uuid, now() + make_interval(secs => $3)`+keyVal+`
 		where exists (select 1 from `+t.rule+` where id = $1::uuid)
 		on conflict on constraint `+t.pending+`_key do update set marked_at = greatest(`+t.pending+`.marked_at, excluded.marked_at)`,
 		r.ID, owner.id, calcRetryBackoff.Seconds()); err != nil {
@@ -611,6 +755,64 @@ type calcOutcome struct {
 	// resolved span and the part recorded data covers; nil when the rule
 	// reads no fold.
 	span *calcFoldSpan
+	// capturedAt is the newest input sample's time the reduce read (#3363);
+	// zero when it read none.
+	capturedAt time.Time
+	// inputsPrint is a hash of each input series' newest sample time the
+	// reduce read (inputTimes.print); empty when it read none.
+	inputsPrint string
+}
+
+// inputTimes collects the input sample times a reduce reads (#3363): the
+// readers observe each row they take, by the series it is of, and the reduce
+// records the newest as the state row's inputs_captured_at and a print of
+// each series' newest as its inputs_print, so a late, older sample on one
+// input still reads as a change.
+type inputTimes struct {
+	newest time.Time
+	series map[string]time.Time
+}
+
+type inputTimesKey struct{}
+
+func (t *inputTimes) observe(series string, ts time.Time) {
+	if t == nil {
+		return
+	}
+	if ts.After(t.newest) {
+		t.newest = ts
+	}
+	if t.series == nil {
+		t.series = map[string]time.Time{}
+	}
+	if have, ok := t.series[series]; !ok || ts.After(have) {
+		t.series[series] = ts
+	}
+}
+
+// print is a hash of each series' newest time, "" when none was observed.
+func (t *inputTimes) print() string {
+	if len(t.series) == 0 {
+		return ""
+	}
+	ids := make([]string, 0, len(t.series))
+	for id := range t.series {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	var b strings.Builder
+	for _, id := range ids {
+		fmt.Fprintf(&b, "%s=%d;", id, t.series[id].UnixNano())
+	}
+	return ownerPrint(b.String())
+}
+
+// observeInput notes a row a reduce read: series names the input and the
+// series it is of (the input, the owner or member, the instance), ts its time.
+func observeInput(ctx context.Context, series string, ts time.Time) {
+	if t, ok := ctx.Value(inputTimesKey{}).(*inputTimes); ok {
+		t.observe(series, ts)
+	}
 }
 
 // staleInstance is an instance an input's list left out as stale: the component
@@ -720,6 +922,13 @@ func (p *PG) reduceCalc(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 
 // reduceWith reads a rule's inputs on one owner and reduces them by a plan.
 func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, plan calcPlan) (calcOutcome, error) {
+	seen := &inputTimes{}
+	out, err := p.reduceRead(context.WithValue(ctx, inputTimesKey{}, seen), tx, r, owner, plan)
+	out.capturedAt, out.inputsPrint = seen.newest, seen.print()
+	return out, err
+}
+
+func (p *PG) reduceRead(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner, plan calcPlan) (calcOutcome, error) {
 	typed, prog := plan.typed, plan.prog
 	var err error
 	members := []calcMember{{id: owner.id}}
@@ -772,6 +981,7 @@ func (p *PG) reduceWith(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOw
 			if out.span == nil {
 				out.span = &fold.span
 			}
+			observeInput(ctx, "fold/"+in.Alias, fold.span.CoveredThrough)
 			if fold.due != nil && (out.windowDue == nil || fold.due.Before(*out.windowDue)) {
 				out.windowDue = fold.due
 			}
@@ -991,6 +1201,7 @@ func readCalcWindow(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Ty
 			d := x.ts.Add(time.Duration(in.Window) * time.Second)
 			due = &d
 		}
+		observeInput(ctx, "window/"+in.Alias+"/"+owner.id+"/"+x.instance, x.ts)
 		samples = append(samples, rules.CalcSample{Value: v, At: x.ts, Instance: x.instance})
 	}
 	return samples, due, nil
@@ -1075,6 +1286,11 @@ func readCalcInput(ctx context.Context, tx pgx.Tx, owner calcOwner, in rules.Typ
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, nil, nil, err
+		}
+	}
+	if !aggregateOnly {
+		for _, x := range got {
+			observeInput(ctx, "point/"+in.Alias+"/"+owner.id+"/"+x.instance, x.ts)
 		}
 	}
 	read := func(raw string) (any, error) {
@@ -1263,17 +1479,21 @@ func recordCalcState(ctx context.Context, tx pgx.Tx, r CalcRule, owner calcOwner
 	}
 	t := calcTierOf(r.OwnerKind)
 	tag, err := tx.Exec(ctx, `insert into `+t.state+` (rule_id, `+owner.col()+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
 		select $1::uuid, $2::uuid, now(), $3, $4::jsonb, $5::jsonb, $6::jsonb, $7::jsonb, $8, case when $9::bool then now() end, $10::timestamptz,
-			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz
+			$11::timestamptz, $12::timestamptz, $13::timestamptz, $14::timestamptz, $15::timestamptz, $15::timestamptz, nullif($16, '')
 		from `+string(t.ownerTable)+` o where o.id = $2::uuid and `+t.boundSQL("$1::uuid", "o")+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
 			value = excluded.value, missing = excluded.missing, stale = excluded.stale, skipped = excluded.skipped, error = excluded.error,
 			no_members_since = case when $9::bool then coalesce(`+t.state+`.no_members_since, excluded.no_members_since) end,
 			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
-			covered_from = excluded.covered_from, covered_through = excluded.covered_through`,
+			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
+			inputs_captured_at = excluded.inputs_captured_at,
+			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
+			inputs_print = excluded.inputs_print
+		`,
 		r.ID, owner.id, r.Version, value, jsonList(out.missing, len(out.missing)), jsonList(out.stale, len(out.stale)),
-		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough)
+		jsonList(out.skipped, len(out.skipped)), out.err, out.noMembers, out.windowDue, spanStart, spanEnd, coveredFrom, coveredThrough, zeroNil(out.capturedAt), out.inputsPrint)
 	if err != nil {
 		return false, fmt.Errorf("storage: record calc state: %w", err)
 	}
@@ -1324,8 +1544,9 @@ func markCalcRuleOwners(ctx context.Context, tx pgx.Tx, r CalcRule, owners []str
 		held = `(` + metricHeldSQL("o.id", "any($3::uuid[])") + `
 				or exists (select 1 from property x where x.component_id = o.id and x.property_type_id = any($4::uuid[])))`
 	}
-	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+`)
-		select $1::uuid, o.id from `+string(t.ownerTable)+` o
+	keyCol, keyVal := t.markKey("o.id")
+	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+keyCol+`)
+		select $1::uuid, o.id`+keyVal+` from `+string(t.ownerTable)+` o
 		where ($2::uuid[] is null or o.id = any($2::uuid[])) and `+t.boundSQL("$1::uuid", "o")+` and `+held+`
 		order by o.id
 		on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`,
@@ -1340,12 +1561,18 @@ func markCalcRuleOwners(ctx context.Context, tx pgx.Tx, r CalcRule, owners []str
 // write's own rule, each with its tier and its input keys as lane:name: one
 // statement, an index probe of each tier's inputs by key id
 // (TestCalcProbeUsesTheInputIndexes), so a write no rule reads pays for
-// nothing more and a landing batch probes once (#1928).
+// nothing more and a landing batch probes once (#1928). Each rule comes with
+// its inputs and, apart, the keys of those that read time as well as the
+// value, a window of samples or a fold, which a landing marks whatever the
+// value (#3358).
 var calcProbeSQL = func() string {
 	parts := make([]string, len(calcTiers))
 	for i, t := range calcTiers {
 		parts[i] = `(select '` + t.kind + `', r.id::text,
 		(select array_agg(i.lane || ':' || coalesce(ipt.name, imt.name)) from ` + t.input + ` i
+			left join property_type ipt on ipt.id = i.property_type_id left join metric_type imt on imt.id = i.metric_type_id
+			where i.rule_id = r.id),
+		(select coalesce(array_agg(i.lane || ':' || coalesce(ipt.name, imt.name)) filter (where i.fold is not null or i.window_seconds is not null), '{}') from ` + t.input + ` i
 			left join property_type ipt on ipt.id = i.property_type_id left join metric_type imt on imt.id = i.metric_type_id
 			where i.rule_id = r.id)
 	from ` + t.rule + ` r join (select i.rule_id from ` + t.input + ` i join pk on i.property_type_id = pk.id
@@ -1367,14 +1594,7 @@ var calcProbeSQL = func() string {
 // in (rule, system) order across them, as markCalcPending's component insert
 // does. health is not written through here (the rollup records it under its
 // own lock), so a fold of a system's health is moved by its due time.
-func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, marks *calcMarks) error {
-	var comps, lanes, keys []string
-	for comp, ks := range marks.keys {
-		for k := range ks {
-			lane, name, _ := strings.Cut(k, ":")
-			comps, lanes, keys = append(comps, comp), append(lanes, lane), append(keys, name)
-		}
-	}
+func (p *PG) markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, marks *calcMarks) error {
 	var systems, sysLanes, sysKeys []string
 	for sys, ks := range marks.systems {
 		for k := range ks {
@@ -1382,22 +1602,28 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 			systems, sysLanes, sysKeys = append(systems, sys), append(sysLanes, lane), append(sysKeys, name)
 		}
 	}
-	if len(comps) == 0 && len(systems) == 0 {
+	if len(marks.keys) == 0 && len(systems) == 0 {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `with samples(component_id, lane, key) as (select * from unnest($2::uuid[], $3::text[], $4::text[])),
-		own(system_id, lane, key) as (select * from unnest($5::uuid[], $6::text[], $7::text[])),
+	days, err := p.metricLaneOf(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `with `+movedSQL(2, days)+`,
+		own(system_id, lane, key) as (select * from unnest($12::uuid[], $13::text[], $14::text[])),
 		hits as (
 			select r.id as rule_id, s.id as system_id
 			from system_calc_rule r
 			join system_calc_rule_input i on i.rule_id = r.id and i.fold is null
 			left join property_type ipt on ipt.id = i.property_type_id
 			left join metric_type imt on imt.id = i.metric_type_id
-			join samples x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name)
+			join moved x on x.lane = i.lane and x.key = coalesce(ipt.name, imt.name)
 			join system_slot_assignment ra on ra.component_id = x.component_id
 			join system s on s.id = ra.system_id
 			join system_slot sr on sr.id = ra.slot_id and `+slotOfSystemSQL("sr", "s")+`
 			where r.id = any($1::uuid[]) and `+systemCalc.boundSQL("r.id", "s")+`
+				and (x.moved or i.window_seconds is not null
+					or not exists (select 1 from system_calc_rule_state st where st.rule_id = r.id and st.system_id = s.id and st.computed_at > now() - $11::interval))
 			union
 			select r.id, s.id
 			from system_calc_rule r
@@ -1411,7 +1637,7 @@ func markSystemRulesBySamples(ctx context.Context, tx pgx.Tx, ruleIDs []string, 
 		insert into system_calc_rule_pending (rule_id, system_id)
 		select rule_id, system_id from hits order by rule_id, system_id
 		on conflict on constraint system_calc_rule_pending_key do update set marked_at = system_calc_rule_pending.marked_at`,
-		ruleIDs, comps, lanes, keys, systems, sysLanes, sysKeys); err != nil {
+		append(append([]any{ruleIDs}, append(marks.seriesArgs(), CalcStaleAfter, calcMarkRecheck)...), systems, sysLanes, sysKeys)...); err != nil {
 		return fmt.Errorf("storage: mark system calc rules: %w", err)
 	}
 	return nil
@@ -1457,8 +1683,9 @@ func settleCalcOwnersOf(ctx context.Context, tx pgx.Tx, t calcTier, owners []str
 	if t.kind == rules.OwnerComponent {
 		held = `(` + calcInputHeldSQL("r.id", "o.id") + ` or exists (select 1 from ` + t.state + ` st where st.rule_id = r.id and st.component_id = o.id))`
 	}
-	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+`)
-		select r.id, o.id from `+t.rule+` r, `+string(t.ownerTable)+` o
+	keyCol, keyVal := t.markKey("o.id")
+	if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+keyCol+`)
+		select r.id, o.id`+keyVal+` from `+t.rule+` r, `+string(t.ownerTable)+` o
 		where r.enabled and ($2 = '' or r.id::text = $2) and o.id = any($1::uuid[]) and `+t.boundSQL("r.id", "o")+` and `+held+`
 		order by r.id, o.id
 		on conflict on constraint `+t.pending+`_key do update set marked_at = `+t.pending+`.marked_at`, owners, rule); err != nil {
@@ -1490,4 +1717,37 @@ func calcInputHeldSQL(rule, component string) string {
 	return `exists (select 1 from component_calc_rule_input i where i.rule_id = ` + rule + ` and (
 			` + metricHeldSQL(component, "i.metric_type_id") + `
 			or exists (select 1 from property x where x.component_id = ` + component + ` and x.property_type_id = i.property_type_id)))`
+}
+
+// inputsChangedSQL is the upsert's value for inputs_changed_at (#3363): the
+// time of the newest input sample when it is newer than the one the row last
+// saw (an input moved), else what the row held. An evaluation that read no
+// input leaves it alone.
+func inputsChangedSQL(table string) string {
+	return `case when excluded.inputs_captured_at is not null and (` + table + `.inputs_captured_at is null
+				or excluded.inputs_captured_at > ` + table + `.inputs_captured_at) then excluded.inputs_captured_at
+			else ` + table + `.inputs_changed_at end`
+}
+
+// calcInputsChangedSQL is inputsChangedSQL for a calc state row, which also
+// keeps its inputs' print: an input whose newest sample is newer than any
+// before moves it to that sample's time, as inputsChangedSQL does; a print
+// that differs with no newer sample (a late, older sample on one input) moves
+// it to the computation's time, when the change was found. A row with no
+// print yet (written before the print was kept) moves only on a newer sample.
+func calcInputsChangedSQL(table string) string {
+	return `case when excluded.inputs_captured_at is null then ` + table + `.inputs_changed_at
+			when ` + table + `.inputs_captured_at is null or excluded.inputs_captured_at > ` + table + `.inputs_captured_at
+				then excluded.inputs_captured_at
+			when ` + table + `.inputs_print is not null and excluded.inputs_print is distinct from ` + table + `.inputs_print
+				then now()
+			else ` + table + `.inputs_changed_at end`
+}
+
+// zeroNil is nil for the zero time, so a column reads null rather than year 1.
+func zeroNil(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
 }

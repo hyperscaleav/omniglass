@@ -15,9 +15,11 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage/storagetest"
 )
 
+// sweep is one tick of the pipeline's system event pass (#3356), the way the
+// server evaluates the rules.
 func (f *sysAlarmFixture) sweep(t *testing.T) {
 	t.Helper()
-	if err := f.gw.SweepStandardRules(f.ctx, time.Now()); err != nil {
+	if _, err := f.gw.CalcTick(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -55,8 +57,11 @@ func clearReason(t *testing.T, ctx context.Context, dsn, alarmID string) string 
 	}
 	defer conn.Close(ctx)
 	var reason string
-	if err := conn.QueryRow(ctx, `select coalesce(new->>'reason', '') from audit_log where resource = 'alarm' and resource_id = $1
-		and old ? 'cleared_at' order by ts desc limit 1`, alarmID).Scan(&reason); err != nil {
+	// The evaluator's clear writes no audit row (#3357); the rule's clear
+	// event carries the reason, and none means the condition resolved.
+	if err := conn.QueryRow(ctx, `select coalesce(nullif(e.attributes->>'reason', ''), 'resolved') from event e
+		join event_type ty on ty.id = e.event_type_id
+		where e.alarm_id = $1::uuid and e.system_id is not null and ty.name = 'rule-cleared'`, alarmID).Scan(&reason); err != nil {
 		t.Fatal(err)
 	}
 	return reason
@@ -270,6 +275,7 @@ func intp(n int) *int { return &n }
 func TestALostMarkIsCaughtByTheReconcile(t *testing.T) {
 	t.Parallel()
 	f := newRuleFixture(t)
+	f.gw.ExportSetHousekeepingEvery(0)
 	f.rule(t, "no-picture", noPictureFire, noPictureClear)
 	f.sweep(t)
 	f.gw.ExportDropStandardMarks(true)
@@ -497,9 +503,11 @@ func TestALeafStaysUnderAnOpenRootWhenTheChainsRootClears(t *testing.T) {
 func TestAFailedEvaluationIsEvaluatedAgainOnTheNextTick(t *testing.T) {
 	t.Parallel()
 	failOnce := func(f *sysAlarmFixture) {
-		var failed atomic.Bool
+		// The batch fails, and so does the per-system retry it falls back to:
+		// the system is left for the next tick.
+		var calls atomic.Int32
 		f.gw.ExportSetEvaluationHook(func(string) error {
-			if failed.CompareAndSwap(false, true) {
+			if calls.Add(1) <= 2 {
 				return errors.New("injected evaluation failure")
 			}
 			return nil

@@ -69,8 +69,8 @@ func TestABindAndABatchJudgingByItsRuleNeverDeadlock(t *testing.T) {
 		bound <- r.f.gw.AddMember(r.ctx, "", "hq-huddle", "w-1", r.f.all, r.f.all, r.f.all, r.f.all)
 	}()
 	waitFor(1, "the bind")
-	_, berr := batch.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id)
-		values ($1::uuid, $2::uuid)
+	_, berr := batch.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id, eval_key)
+		values ($1::uuid, $2::uuid, 'fleet')
 		on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at`,
 		calc.ID, w1.ID)
 	if berr == nil {
@@ -250,8 +250,8 @@ func TestAReEvaluationTakesItsMarksBeforeItsPrime(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = sample.Rollback(r.ctx) }()
-			if _, err := sample.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id)
-				values ($1::uuid, $2::uuid)
+			if _, err := sample.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id, eval_key)
+				values ($1::uuid, $2::uuid, 'fleet')
 				on conflict on constraint component_calc_rule_pending_key do update set marked_at = component_calc_rule_pending.marked_at`,
 				calc.ID, w1.ID); err != nil {
 				t.Fatal(err)

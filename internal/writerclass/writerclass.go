@@ -201,28 +201,42 @@ const (
 // of sweep-count, a push lane refusal of push-lane-publish-count, so each loss
 // reads as a ratio where zero is healthy.
 const (
-	IngestLag                   = "ingest-lag"
-	IngestLagMax                = "ingest-lag-max"
-	IngestBatchCount            = "ingest-batch-count"
-	IngestSampleCount           = "ingest-sample-count"
-	IngestLaneBusy              = "ingest-lane-busy"
-	IngestBusyReplyCount        = "ingest-busy-reply-count"
-	BusTelemetryAckFailureCount = "bus-telemetry-ack-failure-count"
-	BusWorklistPullCount        = "bus-worklist-pull-count"
-	BusWorklistReplyBytesMax    = "bus-worklist-reply-bytes-max"
-	BusRequestCount             = "bus-request-count"
-	BusRequestFailureCount      = "bus-request-failure-count"
-	CalcPendingDepth            = "calc-pending-depth"
-	CalcServedCount             = "calc-served-count"
-	CalcPassDuration            = "calc-pass-duration"
-	CalcFoldCount               = "calc-fold-count"
-	CalcFoldRows                = "calc-fold-rows"
-	CalcFoldDuration            = "calc-fold-duration"
-	OutboxQueuedDepth           = "outbox-queued-depth"
-	OutboxDueAge                = "outbox-due-age"
-	SweepDuration               = "sweep-duration"
-	SweepCount                  = "sweep-count"
-	SweepFailureCount           = "sweep-failure-count"
+	IngestLag                      = "ingest-lag"
+	IngestLagMax                   = "ingest-lag-max"
+	IngestBatchCount               = "ingest-batch-count"
+	IngestSampleCount              = "ingest-sample-count"
+	IngestLaneBusy                 = "ingest-lane-busy"
+	IngestBusyReplyCount           = "ingest-busy-reply-count"
+	BusTelemetryAckFailureCount    = "bus-telemetry-ack-failure-count"
+	BusWorklistPullCount           = "bus-worklist-pull-count"
+	BusWorklistReplyBytesMax       = "bus-worklist-reply-bytes-max"
+	BusRequestCount                = "bus-request-count"
+	BusRequestFailureCount         = "bus-request-failure-count"
+	CalcPendingDepth               = "calc-pending-depth"
+	CalcServedCount                = "calc-served-count"
+	CalcPassDuration               = "calc-pass-duration"
+	CalcFoldCount                  = "calc-fold-count"
+	CalcFoldRows                   = "calc-fold-rows"
+	CalcFoldDuration               = "calc-fold-duration"
+	OutboxQueuedDepth              = "outbox-queued-depth"
+	OutboxDueAge                   = "outbox-due-age"
+	SweepDuration                  = "sweep-duration"
+	SweepCount                     = "sweep-count"
+	SweepFailureCount              = "sweep-failure-count"
+	RuleEvaluationFailureCount     = "rule-evaluation-failure-count"
+	RuleEvaluationMarkFailureCount = "rule-evaluation-mark-failure-count"
+	EvalWakePublishCount           = "eval-wake-publish-count"
+	EvalWakePublishFailureCount    = "eval-wake-publish-failure-count"
+	EvalWakeOverCapCount           = "eval-wake-over-cap-count"
+	EvalWakeReceivedCount          = "eval-wake-received-count"
+	// The evaluation pipeline's lag (#3363): the oldest unspent due mark by
+	// kind, the pass lag by partition, and what each pass evaluated and
+	// skipped.
+	EvalMarkOldestAge  = "eval-mark-oldest-age"
+	EvalPassLag        = "eval-pass-lag"
+	EvalPassCount      = "eval-pass-count"
+	EvalEvaluatedCount = "eval-evaluated-count"
+	EvalSkippedCount   = "eval-skipped-count"
 	// The push lane's one publisher (#1746): every caller that waited for
 	// the publish turn, those whose wait ran out (answered 503, minting
 	// nothing), and the wait itself, its p99 and its largest.
@@ -379,32 +393,43 @@ var platform = map[string]string{
 	DBTransactionOldestAge:             serverSelfWriter,
 
 	// The server's pipeline (#1628).
-	IngestLag:                   serverPipelineWriter,
-	IngestLagMax:                serverPipelineWriter,
-	IngestBatchCount:            serverPipelineWriter,
-	IngestSampleCount:           serverPipelineWriter,
-	IngestLaneBusy:              serverPipelineWriter,
-	IngestBusyReplyCount:        serverPipelineWriter,
-	BusTelemetryAckFailureCount: serverPipelineWriter,
-	BusWorklistPullCount:        serverPipelineWriter,
-	BusWorklistReplyBytesMax:    serverPipelineWriter,
-	BusRequestCount:             serverPipelineWriter,
-	BusRequestFailureCount:      serverPipelineWriter,
-	CalcPendingDepth:            serverPipelineWriter,
-	CalcServedCount:             serverPipelineWriter,
-	CalcPassDuration:            serverPipelineWriter,
-	CalcFoldCount:               serverPipelineWriter,
-	CalcFoldRows:                serverPipelineWriter,
-	CalcFoldDuration:            serverPipelineWriter,
-	OutboxQueuedDepth:           serverPipelineWriter,
-	OutboxDueAge:                serverPipelineWriter,
-	SweepDuration:               serverPipelineWriter,
-	SweepCount:                  serverPipelineWriter,
-	SweepFailureCount:           serverPipelineWriter,
-	PushLanePublishCount:        serverPipelineWriter,
-	PushLaneRefusalCount:        serverPipelineWriter,
-	PushLaneTurnWaitP99:         serverPipelineWriter,
-	PushLaneTurnWaitMax:         serverPipelineWriter,
+	IngestLag:                      serverPipelineWriter,
+	IngestLagMax:                   serverPipelineWriter,
+	IngestBatchCount:               serverPipelineWriter,
+	IngestSampleCount:              serverPipelineWriter,
+	IngestLaneBusy:                 serverPipelineWriter,
+	IngestBusyReplyCount:           serverPipelineWriter,
+	BusTelemetryAckFailureCount:    serverPipelineWriter,
+	BusWorklistPullCount:           serverPipelineWriter,
+	BusWorklistReplyBytesMax:       serverPipelineWriter,
+	BusRequestCount:                serverPipelineWriter,
+	BusRequestFailureCount:         serverPipelineWriter,
+	CalcPendingDepth:               serverPipelineWriter,
+	CalcServedCount:                serverPipelineWriter,
+	CalcPassDuration:               serverPipelineWriter,
+	CalcFoldCount:                  serverPipelineWriter,
+	CalcFoldRows:                   serverPipelineWriter,
+	CalcFoldDuration:               serverPipelineWriter,
+	OutboxQueuedDepth:              serverPipelineWriter,
+	OutboxDueAge:                   serverPipelineWriter,
+	SweepDuration:                  serverPipelineWriter,
+	SweepCount:                     serverPipelineWriter,
+	SweepFailureCount:              serverPipelineWriter,
+	RuleEvaluationFailureCount:     serverPipelineWriter,
+	RuleEvaluationMarkFailureCount: serverPipelineWriter,
+	EvalWakePublishCount:           serverPipelineWriter,
+	EvalWakePublishFailureCount:    serverPipelineWriter,
+	EvalWakeOverCapCount:           serverPipelineWriter,
+	EvalWakeReceivedCount:          serverPipelineWriter,
+	EvalMarkOldestAge:              serverPipelineWriter,
+	EvalPassLag:                    serverPipelineWriter,
+	EvalPassCount:                  serverPipelineWriter,
+	EvalEvaluatedCount:             serverPipelineWriter,
+	EvalSkippedCount:               serverPipelineWriter,
+	PushLanePublishCount:           serverPipelineWriter,
+	PushLaneRefusalCount:           serverPipelineWriter,
+	PushLaneTurnWaitP99:            serverPipelineWriter,
+	PushLaneTurnWaitMax:            serverPipelineWriter,
 
 	// The server's identity (#1644).
 	ServerVersion:   serverBootWriter,

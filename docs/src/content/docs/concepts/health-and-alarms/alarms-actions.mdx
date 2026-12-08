@@ -52,6 +52,13 @@ transition as a calculated `property` sample (`source_rule='health-rollup'`). An
 component by the effect its level declares; only an `outage` component stops filling its
 [slots](/concepts/fleet/core-entities/#system-slots-what-a-system-needs-filled).
 
+**The audit log records people, not the evaluator**
+([ADR-3357](/developer/architecture/decisions/adr-3357/)). A raise or clear the rule evaluator makes on its
+own writes the alarm row and its fired and cleared events and no audit row, since those already record it
+(nor do the platform's own transitions, a snooze ending at its deadline or a consequence promoted; their
+notifications mark them on the timeline). A clear's cause rides the alarm row (`cleared_reason`). Every change a person or their token makes writes one naming them: an acknowledge, a snooze, a
+hand-raised alarm, a manual clear, and an open or clear a rule edit causes (its actor is the editor).
+
 **An alarm's audit rows outlive it.** Every row other than the raise carries the field it moved in both
 images (`cleared_at`, `acknowledged_at` or `snoozed_until`) and names the alarm, the component and the
 dedup key, so the row says on its own what was done. Removing an alarm (deleting its component does
@@ -62,11 +69,14 @@ today, and retention will, #1339) never touches `audit_log`
 
 An alarm's history is one read (#950), `GET /components/{name}/alarms/{id}:timeline`, gated
 `alarm:read`; how it reads is on [alarms](/user-guide/daily-work/alarms/#reading-an-alarms-timeline). It merges,
-oldest first, the **events that carry the alarm** (`event.alarm_id`), its **audit rows** (beside the
-operator acts, the clear with its reason when the alarm's instance ended, a hold and a resume as its
-instance went missing and returned, and a rule edit that turned a severity on or off, naming the
-editor) and the **notifications** it caused, each after the edge that queued it. At one instant an
-event sorts before the audit row it caused, since both share the transaction's clock. The read is two
+oldest first, the **events that carry the alarm** (`event.alarm_id`): the evaluator's own raise and
+clear read from its fired and cleared events, the clear carrying its reason and sentence when the
+alarm's instance ended (a rule with no clear event type reads its clear from the alarm row's
+`cleared_reason` instead); its **audit rows**, which are people's acts (an acknowledge, snooze or
+manual clear, a hand raise, a rule edit that turned a severity on or off, naming the editor) and the
+platform's hold and resume as its instance went missing and returned; and the **notifications** it
+caused, each after the edge that queued it. At one instant an event sorts before the audit row it
+caused, since both share the transaction's clock. The read is two
 bounded statements over the component the route already resolved, never a read per entry; a component
 outside the caller's read scope is the same non-disclosing 404 an unknown one is.
 
@@ -225,7 +235,7 @@ judged by its next sample as any is.
 
 **When the instance ends, its alarm clears with the reason.** Its table's expiry passing, an
 operator's remove (`DELETE /components/{name}/instances/{instance}`), or its driver no longer reading the table ends the instance, and the sweep that
-ends rows each minute also ends the rule's firing there and clears the alarm, its clear's audit row
+ends rows each minute also ends the rule's firing there and clears the alarm, its clear event
 carrying the reason (`expired`, `operator`, `table_gone`) and the timeline the sentence ("instance 7
 expired"). An operator's end releases its instance at once, the clear audited as the operator, and
 only on the keys the table it names emits
@@ -249,9 +259,17 @@ Disabling, deleting or narrowing a rule ends its firings through the same clear 
 
 ### Judged as samples land
 
-The evaluator judges each sample **in the ingest transaction**, through the same guarded write, audit
-row and health recompute a hand-raised alarm uses, acting as the system actor. A repeated or redelivered
-sample changes nothing.
+A landing evaluates nothing. It writes a durable **due mark** for each series a component event rule reads whose
+value changed (in its own transaction, so a sample and its mark commit together or not at all), and once it commits it
+hands the samples to the holder of the component's evaluation key: the server whose evaluation pipeline
+evaluates that partition. There it evaluates what landed since its last pass, in batches, within about a second of the
+commit, through the same guarded write and health recompute a hand-raised alarm uses (with no audit row: ADR-3357), acting as
+the system actor. A wake-up that is lost costs only time: a backstop on the holder reads the marks that are
+more than a second old and evaluates them, and an evaluation that fails leaves its mark, so the next pass
+evaluates it again. Samples of one series that a single landing carried are evaluated in order, each against the
+streak the one before left, so a port down then up in one batch writes its fire and its clear. A repeated or
+redelivered sample changes nothing, and writes no mark unless a rule on its key reads a window, an age or
+a variable, or holds a streak on the series; a sample older than its series' newest is history and decides nothing.
 
 **Sustains** hold an edge until it has lasted: `fire_sustain` before firing, `clear_sustain` before
 clearing, both defaulting to `0s` and set independently. A sample pointing at an action starts or continues a
@@ -259,7 +277,7 @@ clearing, both defaulting to `0s` and set independently. A sample pointing at an
 sample pointing nowhere, at an action already taken, or that the rule cannot evaluate breaks it. Once a
 streak has held for its sustain, the action takes effect on a later sample or on the server's **sweep**
 (every 5 s), which is what lets a sustain work on an input that reports only on change. The sweep
-re-judges the series' newest sample first. Sustains are timed by the **server's receipt** of each
+re-evaluates the series' newest sample first. Sustains are timed by the **server's clock** when it evaluates a
 sample, never the sample's own timestamp, so an outpost whose clock lags neither skips nor stretches one.
 
 **A planned disruption holds a reachability fire.** A disruptive command (a reboot, an outlet cut)
@@ -336,8 +354,8 @@ on an all-scope grant, since its bindings may reach every component. A version b
 
 A rule's **live state** is a read, not a column: `GET /event-rules/{namespace}/{name}/state` returns its
 firings, its open alarms and its streaks waiting out a sustain, and the list carries the same as counts
-(`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, with `last_judged_at` (#929). An
-ingest batch stamps that at most once every 5 s, in its own `component_event_rule_live` row, never on the rule
+(`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, with `last_judged_at` (#929). The
+pass that evaluates the rule stamps that, at most once every 5 s and only when it evaluates a sample, in its own `component_event_rule_live` row, never on the rule
 row. The state names components, so it covers only those the caller's component read scope admits.
 How the console reads these is on [rules](/admin-guide/automation/rules/#read-the-list).
 
@@ -396,8 +414,11 @@ the model: a namespaced catalog entry, bound where it applies, overridden per bi
   severity writes its events alone.
 - **When it is evaluated.** A member's sample of a key a bound rule reads marks the system due through
   the read index (`system_event_rule_read`, a rule's own reads and an overriding binding's), as do a
-  membership, declaration or standard change and every rule or binding write; the rule sweep evaluates
-  each marked system once per tick.
+  membership, declaration or standard change and every rule or binding write; the evaluation tick
+  (every second) evaluates the marked systems in batches, each once however many samples marked it. A
+  streak waiting out its sustain carries the time it runs out, so a hold that ends with no further
+  sample fires on the first tick after it: the outcome lands within the hold plus one tick, and a system
+  whose members read as they did while its streak waits is passed over until then.
 
 Writing one, binding it and overriding it is on [standards](/admin-guide/catalog/standards/#system-event-rules).
 
@@ -741,6 +762,7 @@ not mutually exclusive.
     promoted_at: 'When a consequence whose root cleared, still failing past its rule\'s fire sustain, became a root of its own (#3101)',
     raised_at: 'When the alarm was raised',
     cleared_at: 'NULL while open; the one-open index keys on it',
+    cleared_reason: 'Why the evaluator cleared it when it had a cause (expired, operator, table_gone, endpoint_gone, or a system rule\'s resolved, replaced or rule); NULL on a plain clear, a person\'s (their audit row names them) and any alarm cleared before #3357',
     owner_kind: 'component or system: which of component_id and system_id the alarm is about (ADR-3200)',
     component_id: 'The component the alarm is about; NULL on a system\'s own alarm',
     system_id: 'The system a system event rule raised the alarm on, about its slots together (ADR-3200); NULL on a component\'s alarm',
@@ -803,7 +825,7 @@ catalog is `severity_level`.
   table="component_event_rule_state"
   notes={{
     pending: 'fire or clear: the action the samples point at',
-    since: 'The server receipt time the streak began; the sustain is measured from here',
+    since: 'The server clock when the streak began; the sustain is measured from here',
   }}
 />
 
@@ -816,8 +838,8 @@ catalog is `severity_level`.
 
 The system tier's rule is `system_event_rule`, its bindings `system_event_rule_binding`, the keys it
 reads on each slot `system_event_rule_read`, the streak it holds per system and fill while it waits out a
-sustain `system_event_rule_state`, the firing it holds `system_event_rule_firing`, and the systems a write
-marked for the sweep `system_event_rule_due`.
+sustain `system_event_rule_state` (with the time the sustain runs out), the firing it holds
+`system_event_rule_firing`, and the systems a write marked for the tick `system_event_rule_due`.
 
 <SchemaTable
   table="system_event_rule"

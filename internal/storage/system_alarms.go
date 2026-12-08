@@ -98,7 +98,7 @@ func (p *PG) raiseSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 		return nil, false, fmt.Errorf("storage: read raised system alarm %s: %w", id, err)
 	}
 	a.Slots = append([]AlarmSlot(nil), spec.Slots...)
-	if err := writeAuditRes(ctx, tx, actorID, "create", "alarm", a.ID, nil, a); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "create", a.ID, nil, a); err != nil {
 		return nil, false, err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil); err != nil {
@@ -118,9 +118,9 @@ func (p *PG) clearSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 	var cleared time.Time
 	var dedupKey, root string
 	err := tx.QueryRow(ctx, `
-		update alarm set cleared_at = now(), updated_at = now()
+		update alarm set cleared_at = now(), updated_at = now(), cleared_reason = nullif($3, '')
 		where id = $1::uuid and system_id = $2::uuid and cleared_at is null
-		returning cleared_at, dedup_key, `+consequenceRootSQL, alarmID, sys.ID).Scan(&cleared, &dedupKey, &root)
+		returning cleared_at, dedup_key, `+consequenceRootSQL, alarmID, sys.ID, reason).Scan(&cleared, &dedupKey, &root)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -134,7 +134,7 @@ func (p *PG) clearSystemAlarmTx(ctx context.Context, tx pgx.Tx, actorID string, 
 	if root != "" {
 		image["root_alarm_id"] = root
 	}
-	if err := writeAuditRes(ctx, tx, actorID, "update", "alarm", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
+	if err := writeAlarmAudit(ctx, tx, actorID, "update", alarmID, map[string]any{"cleared_at": nil}, image); err != nil {
 		return false, err
 	}
 	if err := p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil); err != nil {

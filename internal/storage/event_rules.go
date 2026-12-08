@@ -56,9 +56,11 @@ type EventRule struct {
 	// Firing counts the firings the rule holds
 	// (#951), informational or not.
 	Firing int `json:"-"`
-	// LastJudgedAt is when an ingest batch last judged a sample by the rule,
-	// to within liveStampEvery; nil when it never has. A fact about the
-	// rule, naming no component.
+	// LastJudgedAt is when the rule last evaluated a sample, to within
+	// liveStampEvery; nil when it never has. It moves only when the rule
+	// evaluates a sample (a changed value, or a streak, a window, an age or a
+	// variable it reads), so a key that keeps arriving at the same value
+	// leaves it. A fact about the rule, naming no component.
 	LastJudgedAt *time.Time `json:"-"`
 	// CriteriaError is why the rule's stored criteria do not compile (a
 	// property's data type changed under them, a row the backfill left in

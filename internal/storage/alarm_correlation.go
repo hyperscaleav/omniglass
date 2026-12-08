@@ -347,7 +347,7 @@ func (p *PG) promoteOne(ctx context.Context, alarmID string, now time.Time) erro
 	} else if err != nil {
 		return fmt.Errorf("storage: promote alarm %s: %w", alarmID, err)
 	}
-	if err := writeAuditRes(ctx, tx, "", "promote", "alarm", alarmID, map[string]any{"promoted_at": nil, "root_alarm_id": root},
+	if err := writeAlarmAudit(ctx, tx, "", "promote", alarmID, map[string]any{"promoted_at": nil, "root_alarm_id": root},
 		map[string]any{"component": compName, "dedup_key": dedup, "promoted_at": promoted, "root_alarm_id": root, "Message": ConsequencePromoted}); err != nil {
 		return err
 	}

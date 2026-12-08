@@ -188,18 +188,34 @@ in `calc_warnings` and never refuses a save.
 A rule runs where samples are written, on a durable pending set and a server tick
 ([ADR-0148](/developer/architecture/decisions/adr-0148/)):
 
-- **Marking.** The sample-write transaction, the same one in which event rules judge each sample, inserts
+- **Marking.** The sample-write transaction inserts
   a mark in the tier's pending table for every enabled rule that reads one of the batch's keys on an
   owner a binding reaches. An index probe of the rule inputs finds them, so a batch no rule reads pays nothing more. A
-  mark already present keeps its time, so a burst is one computation. Creating a binding, and enabling or editing
+  mark already present keeps its time, so a burst is one computation. A metric sample marks only when its value
+  differs from the series' previous one, and a property sample marks every time (a series with no earlier sample, or an earlier one older than
+  an hour, counts as different), so a steady reading writes no mark, except that an owner the rule has not
+  computed on for two hours is marked again so a steady output is refreshed; a rule over a window of samples or a
+  fold is marked by every sample, since each one changes what it reads. Creating a binding, and enabling or editing
   a rule, marks every owner it reaches that already holds one of its inputs, so a rule over stable values
   computes at once. A product edit or reclassification that moves a component's type marks the rules it
   came into and drops the state of those it left.
-- **The tick.** Every server drains due marks once a second, oldest first, up to 500 a pass under a 10 s
-  deadline, each mark in its own transaction taken `FOR UPDATE SKIP LOCKED`. A server takes only the
-  marks of the owner keys it holds: a system rule's mark belongs to its system's key, and a component
-  rule's to the component's primary system's key, else its location's, else the fleet's. Today one
-  server holds every key. No mark is computed twice, and a mark is deleted only by the transaction that
+- **The tick.** Every server serves due marks once a second, oldest first, up to 500 a pass under a 10 s
+  deadline, in set-based batches: it claims a batch of marks `FOR UPDATE SKIP LOCKED`, and per rule reads
+  every claimed owner's inputs together, computes each owner in memory, and writes the batch's state and
+  outputs in a statement each, in one transaction committed before the pass moves on. A batch that fails
+  is rolled back whole and its marks served one at a time. An owner whose inputs read as they did when
+  its rule last ran on it is passed over, its mark spent with nothing computed or written; a server
+  remembers that for about an hour (a little more or less for each owner, so owners do not come due
+  together), after which the owner is computed again, and forgets it on a restart. A server takes only the
+  marks of the evaluation keys it holds: a system rule's mark belongs to its system's key, and a component
+  rule's to the component's primary system's key, else its location's, else the fleet's. A component
+  rule's mark carries that key in an indexed column, written with the mark and changed in the same
+  transaction as the move (a primary system, a location) that changes it, so a server's claim searches
+  its own keys' marks by index and does not walk past another server's. A claim also checks the
+  claimed marks' keys against their components' current ones, so a mark written while a move was in flight
+  is re-keyed and left for its new holder, not computed by the old one. A server holds each component's
+  evaluation key in memory, built when it starts and kept current by the writes that move a component, so
+  it filters a claim without a lookup per mark. Today one server holds every key. No mark is computed twice, and a mark is deleted only by the transaction that
   computes it, so a restart loses nothing. A mark whose computation fails is recorded and pushed back
   30 s. Latency is up to one tick.
 - **Reducing.** The rule reads each input's current values on the owner, never intended values (a rule
@@ -211,7 +227,8 @@ A rule runs where samples are written, on a durable pending set and a server tic
   **calculated** sample naming the rule and its version (`source_rule`, `source_rule_version`), so event
   rules judge it and downstream calc rules are marked in turn. An unchanged result writes no row, except
   that a metric output whose newest row is over 12 hours old is written again, so a steady value always
-  has a row inside the metric lane's retention.
+  has a row inside the metric lane's retention: the hour an owner's inputs may go unevaluated ends well
+  before that, so the rewrite is reached however steady the inputs.
 - **The value check.** A property output passes the same check ingest applies to the key (its data type,
   enum, pattern or JSON schema). A result it cannot hold is not retried: nothing is written, and the
   rule's state names the key, the value and the reason. The metric lane needs no check.
@@ -598,8 +615,21 @@ pins a rule version is a later additive widening.
     window_end: 'The span the first fold input resolved its window to, until',
     covered_from: 'Where recorded data began covering that span',
     covered_through: 'Where the covered part ends: the span\'s end or now, the sooner',
+    inputs_captured_at: 'The time of the newest input sample the last computation read',
+    inputs_changed_at: 'When an input last moved: the newest input sample\'s time when it was newer than the one the row last saw',
   }}
 />
+
+## When the inputs were read
+
+A computation's state names two input times beside `computed_at`: `inputs_captured_at`, the time of the
+newest input sample it read, and `inputs_changed_at`, when an input last moved. Both are written in the
+statement that writes the row. The pipeline passes over an owner whose inputs read as they did, and a
+skipped computation writes no row, so these two stay put while the inputs do. That the evaluator is
+still passing over the owner is read from the partition's last pass, which the holder stamps at most
+every five seconds ([Workers](/developer/architecture/workers/)), and the oldest unspent due mark's age
+per kind is a platform metric. The calc state read returns both times as `inputs_captured_at` and
+`inputs_changed_at`; a pending streak of an event rule carries the same two.
 
 ## Limits today
 

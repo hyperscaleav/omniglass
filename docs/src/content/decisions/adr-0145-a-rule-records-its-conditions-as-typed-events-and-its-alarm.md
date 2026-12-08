@@ -43,3 +43,4 @@ summary: "An event rule's alarm is optional (an informational rule raises none);
   severity toggle was built first and dropped in review: it put a second start or end into an episode
   whose condition had not moved. Hand-raised alarms write no events (audit rows only), a thin cut of the
   epic.
+- **Amended (#3357):** the audit rows of an alarm record people only. An open or clear the evaluator makes on its own writes none, since the alarm row and its events record it ([ADR-3357](/developer/architecture/decisions/adr-3357/)).

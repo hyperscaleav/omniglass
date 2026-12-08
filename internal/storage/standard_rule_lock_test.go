@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -408,5 +409,197 @@ func TestANewcomerBelowAHeldRuleIsNeverWaitedOn(t *testing.T) {
 	f.sweep(t)
 	if got := strings.Join(f.openOn(t, "room-101"), ","); got != "high high,low high" {
 		t.Fatalf("open = %s, want both rules' alarms once a sweep evaluated low", got)
+	}
+}
+
+// A set-based system batch and a binding write on one of its rules never
+// deadlock (#3375 review): the batch takes the rules' shared locks before it
+// spends the systems' due marks, as the serial evaluation does. A binding
+// write holds its rule's lock exclusive and then marks the systems it reaches
+// due; were the batch to delete a system's mark first and then wait on the
+// rule, that mark would wait on the batch and the two would deadlock.
+//
+// The writer here does what the binding write does, in its order: the rule's
+// lock, then the due mark, the batch started in between.
+func TestASystemBatchAndABindingWriteNeverDeadlock(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "a-raise", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
+	f.report(t, f.projectorN, "signal-state", "absent")
+	r, err := f.gw.GetSystemEventRule(f.ctx, "a-raise")
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close(f.ctx)
+	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID); err != nil {
+		t.Fatal(err)
+	}
+	deadlocks := func() int64 {
+		t.Helper()
+		var n int64
+		if err := probe.QueryRow(f.ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := deadlocks()
+
+	writer, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close(f.ctx)
+	wtx, err := writer.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = wtx.Rollback(f.ctx) }()
+	if _, err := wtx.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSystemRuleLockKey(r.ID)); err != nil {
+		t.Fatal(err)
+	}
+	evaluated := make(chan error, 1)
+	go func() { evaluated <- f.gw.ExportEvaluateSystemBatch(f.ctx, []string{f.sysID}, time.Now()) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var n int
+		if err := probe.QueryRow(f.ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the batch never waited on the rule's lock")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	marked := make(chan error, 1)
+	go func() {
+		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID)
+		if err == nil {
+			err = wtx.Commit(f.ctx)
+		}
+		marked <- err
+	}()
+	for what, ch := range map[string]chan error{"the binding write": marked, "the batch": evaluated} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("%s failed: %v", what, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s never finished", what)
+		}
+	}
+	if n := deadlocks() - before; n != 0 {
+		t.Fatalf("the database counted %d deadlocks", n)
+	}
+}
+
+// A system handed off mid-batch is marked due for its new holder, and that
+// mark is written only after the batch has taken its rules' shared locks. A
+// binding write holds its rule exclusive and then marks the systems it
+// reaches due; a batch that wrote the handed-off system's mark first would
+// hold that row while it waited on the rule, and the two would deadlock, the
+// binding write failing with nothing to retry it (#3375 review, catalog-5).
+func TestASystemBatchMarksAHandedOffSystemAfterItsRuleLocks(t *testing.T) {
+	t.Parallel()
+	f := newRuleFixture(t)
+	f.rule(t, "a-raise", `slot.projection["signal-state"] == "absent"`, `slot.projection["signal-state"] == "present"`)
+	f.report(t, f.projectorN, "signal-state", "absent")
+	r, err := f.gw.GetSystemEventRule(f.ctx, "a-raise")
+	if err != nil {
+		t.Fatal(err)
+	}
+	std := "classroom-std"
+	other, err := f.gw.CreateSystem(f.ctx, "", storage.SystemSpec{Name: "room-102", StandardID: &std, LocationName: strptr("hq")}, f.all, f.all, f.all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This process holds room-101 only: room-102 was handed off.
+	f.gw.ExportSetEvaluationHolder(holding(storage.SystemKey(f.sysID)))
+	probe, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close(f.ctx)
+	if _, err := probe.Exec(f.ctx, `delete from system_event_rule_due where system_id = $1::uuid`, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := probe.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, f.sysID); err != nil {
+		t.Fatal(err)
+	}
+	deadlocks := func() int64 {
+		t.Helper()
+		var n int64
+		if err := probe.QueryRow(f.ctx, `select deadlocks from pg_stat_database where datname = current_database()`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := deadlocks()
+
+	writer, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close(f.ctx)
+	wtx, err := writer.Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = wtx.Rollback(f.ctx) }()
+	if _, err := wtx.Exec(f.ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, storage.ExportSystemRuleLockKey(r.ID)); err != nil {
+		t.Fatal(err)
+	}
+	batch := []string{f.sysID, other.ID}
+	slices.Sort(batch)
+	evaluated := make(chan error, 1)
+	go func() { evaluated <- f.gw.ExportEvaluateSystemBatch(f.ctx, batch, time.Now()) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var n int
+		if err := probe.QueryRow(f.ctx, `select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the batch never waited on the rule's lock")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	marked := make(chan error, 1)
+	go func() {
+		_, err := wtx.Exec(f.ctx, `insert into system_event_rule_due (system_id) values ($1::uuid) on conflict (system_id) do nothing`, other.ID)
+		if err == nil {
+			err = wtx.Commit(f.ctx)
+		}
+		marked <- err
+	}()
+	for what, ch := range map[string]chan error{"the binding write": marked, "the batch": evaluated} {
+		select {
+		case err := <-ch:
+			if err != nil {
+				t.Fatalf("%s failed: %v", what, err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("%s never finished", what)
+		}
+	}
+	if n := deadlocks() - before; n != 0 {
+		t.Fatalf("the database counted %d deadlocks", n)
+	}
+	var due bool
+	if err := probe.QueryRow(f.ctx, `select exists (select 1 from system_event_rule_due where system_id = $1::uuid)`, other.ID).Scan(&due); err != nil {
+		t.Fatal(err)
+	}
+	if !due {
+		t.Fatal("the handed-off system is not due for its new holder")
 	}
 }

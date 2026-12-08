@@ -3,6 +3,7 @@ package bus
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"sync"
 	"time"
 
@@ -325,11 +326,13 @@ func poolBusy(prev, cur LaneTally, slots int, wall time.Duration) float64 {
 func (s *Server) Sampler() platformmetric.Sampler {
 	worklist := worklistSampler(s.WorklistCounts)
 	busy := busySampler(s.IngestBusy)
+	wake := wakeSampler(s.WakeCounts)
 	prevPool, prevAt := s.landBusy.read(), time.Now()
 	return func(ctx context.Context, r *platformmetric.Recorder) {
 		m := pipelineMetrics{r}
 		worklist(m)
 		busy(m)
+		wake(m)
 		now := time.Now()
 		pool := s.landBusy.read()
 		m.gauge(writerclass.IngestLaneBusy, "", poolBusy(prevPool, pool, s.IngestSlots(), now.Sub(prevAt)))
@@ -338,8 +341,75 @@ func (s *Server) Sampler() platformmetric.Sampler {
 			m.max(writerclass.BusWorklistReplyBytesMax, "", float64(b))
 		}
 		m.gauge(writerclass.RuleSweepAge, "", s.sweepClock.Age(now).Seconds())
+		evalLagSample(ctx, s.store, m)
 		for _, rd := range s.flow.Take().Readings() {
 			m.gauge(rd.Key, rd.Instance, rd.Value)
 		}
 	}
+}
+
+// passAccount sums what one pass of the evaluation pipeline evaluated and
+// passed over (#3363). It is the pass's storage.EvalAccount; evaluations run
+// on the pass's goroutine, but a mutex keeps it honest for any that do not.
+type passAccount struct {
+	mu                 sync.Mutex
+	evaluated, skipped int
+}
+
+func (a *passAccount) Evaluated(c storage.EvalCost) {
+	a.mu.Lock()
+	a.evaluated += c.Evaluations
+	a.skipped += c.Skips
+	a.mu.Unlock()
+}
+
+// record counts a completed pass and its evaluations and skips toward the
+// window. The pass counts even when it did nothing, so a window's passes read
+// as the denominator of the other two.
+func (a *passAccount) record(m pipelineMetrics) {
+	a.mu.Lock()
+	ev, sk := a.evaluated, a.skipped
+	a.mu.Unlock()
+	m.count(writerclass.EvalPassCount, "", 1)
+	m.count(writerclass.EvalEvaluatedCount, "", float64(ev))
+	m.count(writerclass.EvalSkippedCount, "", float64(sk))
+}
+
+// evalLagStore is the store's reads of the evaluation pipeline's lag.
+type evalLagStore interface {
+	OldestDueMarkAges(ctx context.Context) (map[string]time.Duration, error)
+	PartitionPassLags(ctx context.Context) (map[int]time.Duration, error)
+}
+
+// evalLagReadTimeout bounds each evaluation-lag read, as the server's other
+// samplers bound theirs, so a database that stops answering costs only that
+// read's gauges for the window and never stalls the reporter.
+const evalLagReadTimeout = 5 * time.Second
+
+// evalLagSample gauges, at a window's close, the age of the oldest unspent due
+// mark of each kind and each partition's pass lag (#3363). A read that fails
+// says nothing that window: a database that cannot answer must not read as a
+// caught-up evaluator.
+func evalLagSample(ctx context.Context, store any, m pipelineMetrics) {
+	st, ok := store.(evalLagStore)
+	if !ok {
+		return
+	}
+	if ages, err := boundedLagRead(ctx, st.OldestDueMarkAges); err == nil {
+		for _, kind := range storage.MarkKinds() {
+			m.gauge(writerclass.EvalMarkOldestAge, kind, ages[kind].Seconds())
+		}
+	}
+	if lags, err := boundedLagRead(ctx, st.PartitionPassLags); err == nil {
+		for part, lag := range lags {
+			m.gauge(writerclass.EvalPassLag, strconv.Itoa(part), lag.Seconds())
+		}
+	}
+}
+
+// boundedLagRead runs one evaluation-lag read under evalLagReadTimeout.
+func boundedLagRead[T any](ctx context.Context, read func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, evalLagReadTimeout)
+	defer cancel()
+	return read(ctx)
 }

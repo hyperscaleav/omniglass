@@ -10,6 +10,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -36,6 +37,9 @@ type ruleEvaluator struct {
 	// days is the metric lane's days (metricLane), read once a batch, on
 	// the first metric sample it judges.
 	days string
+	// newestKnown is set by a batch that has checked each sample it evaluates
+	// against its series' newest already (the tick's, one statement a lane).
+	newestKnown bool
 }
 
 // ruleLive is a rule's coalesced last-judged stamp (#929). A batch judges only
@@ -63,7 +67,9 @@ type ruleOwner struct {
 }
 
 // newRuleEvaluator loads the enabled rules reading any of keys; nil when no
-// rule reads them, so the caller skips evaluation entirely.
+// rule reads them, so the caller skips evaluation entirely. The tick's batch
+// calls it (evaluateBatch); a landing does not (ingestRuleEvaluator), except the
+// bench's reference that evaluates at ingest (#3309).
 //
 // It loads them FOR SHARE, holding each rule's row for the rest of the
 // ingest transaction, so a rule write (which takes the row FOR UPDATE)
@@ -108,9 +114,6 @@ type ruleOwner struct {
 // before any lane wrote (lockGroups), so a lane judges by those rows rather
 // than reading them again (#1928).
 func (p *PG) newRuleEvaluator(ctx context.Context, tx pgx.Tx, keys []string) (*ruleEvaluator, error) {
-	if evalOffIngest(ctx) {
-		return nil, nil
-	}
 	byKey, held := map[string][]EventRule(nil), false
 	if b, ok := tx.(*batchTx); ok {
 		byKey, held = b.heldRules(keys)
@@ -299,11 +302,15 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	if err != nil {
 		return fmt.Errorf("storage: rule savepoint: %w", err)
 	}
-	judged, err := e.judge(ctx, sp, lane, ownerID, key, instance, source, ts, value)
+	judged, err := e.evaluateOrFault(ctx, sp, lane, ownerID, key, instance, source, ts, value)
 	if err != nil {
 		_ = sp.Rollback(ctx)
-		slog.Warn("event rule evaluation failed; the sample landed, the rule did not act", "facility", "rules",
+		slog.Warn("event rule evaluation failed; the sample landed, the rule will be evaluated again by the next sweep", "facility", "rules",
 			"component", ownerID, "key", key, "instance", instance, "error", err.Error())
+		e.p.evaluateFailed.Add(1)
+		// The mark is written here, on tx, after the rollback: inside the
+		// savepoint it would be rolled back with the evaluation it stands for.
+		e.markForReevaluate(ctx, tx, lane, ownerID, key, instance, source, ts, value)
 		return nil
 	}
 	if err := sp.Commit(ctx); err != nil {
@@ -311,6 +318,82 @@ func (e *ruleEvaluator) observe(ctx context.Context, tx pgx.Tx, lane rules.Lane,
 	}
 	for _, id := range judged {
 		e.judged[id] = true
+	}
+	return nil
+}
+
+// evaluateFault, when set, is asked before each evaluation and fails it with the
+// error it returns: a test's way to make an evaluation fail the way a deadlock
+// would. Nil in production.
+var evaluateFault atomic.Pointer[func(key, instance string) error]
+
+func (e *ruleEvaluator) evaluateOrFault(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) ([]string, error) {
+	return e.judge(ctx, tx, lane, ownerID, key, instance, source, ts, value)
+}
+
+// markForReevaluate leaves, for each rule the failed evaluation would have
+// stepped, a pending streak on the series holding the action the sample
+// decides, so the sweep (dueStreaks) acts on it once due and
+// streakStillHolds confirms it against the series' newest sample: a failed
+// evaluation is retried, not dropped, even when no later sample arrives. It is
+// the reconcile path's drift read made durable per series; it adds no table.
+//
+// It runs on the batch's transaction, not the evaluation's savepoint, because a
+// failed savepoint is rolled back whole and a mark written inside it would go
+// with it. It runs under a savepoint of its own so a failure here (the same
+// deadlock again) costs the mark and never the batch; the sample has landed
+// either way and the loss is logged and counted (RuleEvaluationFailures).
+func (e *ruleEvaluator) markForReevaluate(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) {
+	lost := func(err error) {
+		e.p.markFailed.Add(1)
+		slog.Error("event rule evaluation failed and could not be marked for a retry", "facility", "rules", "component", ownerID, "key", key, "instance", instance, "error", err.Error())
+	}
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		lost(err)
+		return
+	}
+	if err := e.mark(ctx, sp, ownerID, key, instance, source, ts, value); err != nil {
+		_ = sp.Rollback(ctx)
+		lost(err)
+		return
+	}
+	if err := sp.Commit(ctx); err != nil {
+		lost(err)
+	}
+}
+
+func (e *ruleEvaluator) mark(ctx context.Context, tx pgx.Tx, ownerID, key, instance, source string, ts time.Time, value any) error {
+	o, err := e.ownerFacts(ctx, tx, ownerID)
+	if err != nil {
+		return err
+	}
+	for _, rule := range e.byKey[key] {
+		r, on := e.bound(rule, o, instance)
+		if !on {
+			continue
+		}
+		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
+		if err != nil {
+			return err
+		}
+		action, ok := e.p.decide(r, o, instance, source, value, history)
+		if !ok || action == rules.Hold {
+			continue
+		}
+		if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, ownerID, instance)); err != nil {
+			return err
+		}
+		prev, err := loadStreak(ctx, tx, r.ID, ownerID, instance)
+		if err != nil {
+			return err
+		}
+		if prev.Pending == action {
+			continue
+		}
+		if err := saveStreak(ctx, tx, r.ID, ownerID, instance, rules.Streak{Pending: action, Since: ts}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -348,31 +431,40 @@ func (e *ruleEvaluator) stampJudged(ctx context.Context, tx pgx.Tx) error {
 //
 // It returns the ids of the rules that judged the sample.
 func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, ownerID, key, instance, source string, ts time.Time, value any) ([]string, error) {
-	newer := `select exists (select 1 from property s join property_type_in_effect() t on t.id = s.property_type_id
-		where s.component_id = $1::uuid and t.name = $2 and s.instance = $3 and s.source = $5 and s.ts > $4)`
-	if lane == rules.LaneMetric {
-		// The metric lane's samples are its hot tier: a command's intended
-		// row (the declared tier) is not an observation and judges nothing
-		// (#1275).
-		// Newest is the series read's current value (ADR-1530), so a
-		// series whose newest day is folded still knows its newest sample.
-		if e.days == "" {
-			days, err := e.p.metricLane(ctx, tx)
-			if err != nil {
-				return nil, err
-			}
-			e.days = days
+	if f := evaluateFault.Load(); f != nil {
+		if err := (*f)(key, instance); err != nil {
+			return nil, err
 		}
-		newer = `select exists (select 1 from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
+	}
+	// The tick's batch has checked every sample it evaluates against the newest
+	// in one statement (newestKnown), so it asks no more per sample.
+	if !e.newestKnown {
+		newer := `select exists (select 1 from property s join property_type_in_effect() t on t.id = s.property_type_id
+		where s.component_id = $1::uuid and t.name = $2 and s.instance = $3 and s.source = $5 and s.ts > $4)`
+		if lane == rules.LaneMetric {
+			// The metric lane's samples are its hot tier: a command's intended
+			// row (the declared tier) is not an observation and evaluates nothing
+			// (#1275).
+			// Newest is the series read's current value (ADR-1530), so a
+			// series whose newest day is folded still knows its newest sample.
+			if e.days == "" {
+				days, err := e.p.metricLane(ctx, tx)
+				if err != nil {
+					return nil, err
+				}
+				e.days = days
+			}
+			newer = `select exists (select 1 from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 			cross join lateral (` + metricNewestSQL("s.id", e.days) + `) n
 			where s.owner_id = $1::uuid and s.owner_kind = 'component' and t.name = $2 and s.instance = $3 and s.source = $5 and n.ts > $4)`
-	}
-	var stale bool
-	if err := tx.QueryRow(ctx, newer, ownerID, key, instance, ts, source).Scan(&stale); err != nil {
-		return nil, fmt.Errorf("storage: rule newest check: %w", err)
-	}
-	if stale {
-		return nil, nil
+		}
+		var stale bool
+		if err := tx.QueryRow(ctx, newer, ownerID, key, instance, ts, source).Scan(&stale); err != nil {
+			return nil, fmt.Errorf("storage: rule newest check: %w", err)
+		}
+		if stale {
+			return nil, nil
+		}
 	}
 	o, err := e.ownerFacts(ctx, tx, ownerID)
 	if err != nil {
@@ -440,10 +532,13 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 // (or holds), and the worse of the two acts. Nil when action already
 // reduces every observer (decideObservers).
 func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, action rules.Action, now time.Time, s edgeSample, others func() (rules.Action, error)) error {
-	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, comp.ID, instance)); err != nil {
-		return err
+	lock := ruleSeriesLockKey(r.ID, comp.ID, instance)
+	if w := streakWritesFrom(ctx); w == nil || !w.locked[lock] {
+		if err := lockAdvisory(ctx, tx, lock); err != nil {
+			return err
+		}
 	}
-	inForce, err := firingInForce(ctx, tx, r, comp.ID, instance)
+	inForce, err := firingRead(ctx, tx, r, comp.ID, instance)
 	if err != nil {
 		return err
 	}
@@ -479,7 +574,29 @@ func (p *PG) stepRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compone
 			return err
 		}
 	}
+	if effect != rules.Hold {
+		// The firing moves with the effect: what the batch read of it is
+		// read again, should another source of the instance evaluate after.
+		if transitionsFrom(ctx) != nil {
+			// A buffered transition is not in the database yet: the batch's
+			// own view of the series' firing moves with it.
+			streakWritesFrom(ctx).setFiring(r.ID, comp.ID, instance, effect == rules.Fire)
+		} else {
+			streakWritesFrom(ctx).forgetFiring(r.ID, comp.ID, instance)
+		}
+	}
 	return p.applyRule(ctx, tx, r, comp, instance, effect, s)
+}
+
+// firingRead is firingInForce, from what the tick's batch read of it when it
+// has read it.
+func firingRead(ctx context.Context, tx pgx.Tx, r EventRule, componentID, instance string) (bool, error) {
+	if w := streakWritesFrom(ctx); w != nil {
+		if v, ok := w.firing[streakWriteKey{streakComponent, r.ID, componentID, instance}]; ok {
+			return v, nil
+		}
+	}
+	return firingInForce(ctx, tx, r, componentID, instance)
 }
 
 // ruleSeriesLockKey is the advisory-lock key one rule's series on one
@@ -836,6 +953,10 @@ func (p *PG) applyRule(ctx context.Context, tx pgx.Tx, r EventRule, comp *Compon
 // firing already there writes nothing, so an edge writes its event
 // once whatever path reaches it.
 func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Component, instance string, s edgeSample) error {
+	if tb := transitionsFrom(ctx); tb != nil {
+		tb.comp = append(tb.comp, compEdge{fire: true, r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s})
+		return nil
+	}
 	tag, err := tx.Exec(ctx, `insert into component_event_rule_firing (rule_id, component_id, instance, since)
 		values ($1::uuid, $2::uuid, $3, now()) on conflict (rule_id, component_id, instance) do nothing`, r.ID, comp.ID, instance)
 	if err != nil {
@@ -849,7 +970,7 @@ func (p *PG) startFiring(ctx context.Context, tx pgx.Tx, r EventRule, comp *Comp
 	if err != nil {
 		return err
 	}
-	return writeRuleEvent(ctx, tx, r, r.FireEventType, comp, instance, alarmID, s)
+	return writeRuleEvent(ctx, tx, r, r.FireEventType, comp, instance, alarmID, s, clearCause{})
 }
 
 // raiseRuleAlarm opens a rule's alarm on a component and instance, audited
@@ -877,6 +998,10 @@ func (p *PG) raiseRuleAlarm(ctx context.Context, tx pgx.Tx, actorID string, r Ev
 // no fire event either; firingInForce counts it as in force) is resolved
 // with no event, so its episode never has an end without a start.
 func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRule, comp *Component, instance string, s edgeSample, cause clearCause) error {
+	if tb := transitionsFrom(ctx); tb != nil && actorID == "" {
+		tb.comp = append(tb.comp, compEdge{r: r, compID: comp.ID, name: comp.Name, instance: instance, s: s, cause: cause})
+		return nil
+	}
 	tag, err := tx.Exec(ctx, `delete from component_event_rule_firing where rule_id = $1::uuid and component_id = $2::uuid and instance = $3`,
 		r.ID, comp.ID, instance)
 	if err != nil {
@@ -892,7 +1017,7 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 	if tag.RowsAffected() == 0 || r.ClearEventType == "" {
 		return nil
 	}
-	err = writeRuleEvent(ctx, tx, r, r.ClearEventType, comp, instance, alarmID, s)
+	err = writeRuleEvent(ctx, tx, r, r.ClearEventType, comp, instance, alarmID, s, cause)
 	if errors.Is(err, ErrKeyWriterRefused) {
 		// A rule stored with a clear event type the writer ruling now
 		// refuses (ADR-1100) still lets its firing go: the firing
@@ -907,8 +1032,11 @@ func (p *PG) endFiring(ctx context.Context, tx pgx.Tx, actorID string, r EventRu
 // naming the rule (by id, and by name and version, which outlive it), on the
 // series' component and instance, carrying the alarm the same transaction
 // opened or resolved ("" for none), with the rule's message and the sample's
-// key and value as attributes.
-func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s edgeSample) error {
+// key and value as attributes. A clear with a cause (an instance that ended,
+// #2888) carries the cause's reason as an attribute and its sentence as the
+// message: the evaluator's clear writes no audit row (#3357), so the event is
+// where the alarm's timeline reads why it ended.
+func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType string, comp *Component, instance, alarmID string, s edgeSample, cause clearCause) error {
 	// An event rule's event, held to the event type's writer class
 	// (ADR-0161): a rule stored before its fire type was refused at write
 	// still cannot write an outpost's collection-failed.
@@ -919,6 +1047,10 @@ func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType strin
 	if s.ok {
 		attrs["value"] = s.value
 	}
+	message := ruleMessage(r)
+	if cause.reason != "" {
+		attrs["reason"], message = cause.reason, cause.message
+	}
 	b, err := json.Marshal(attrs)
 	if err != nil {
 		return fmt.Errorf("storage: rule %s event attributes: %w", r.Name, err)
@@ -927,7 +1059,7 @@ func writeRuleEvent(ctx context.Context, tx pgx.Tx, r EventRule, eventType strin
 			provenance, source, source_rule, source_rule_version, derived_by_rule_id, alarm_id)
 		values ('component', $1::uuid, (select id from event_type_in_effect() event_type where name = $2), $3, 'derived', $4, $5::jsonb,
 			'observed', 'rule', $6, $7, $8::uuid, $9::uuid)`,
-		comp.ID, eventType, instance, ruleMessage(r), string(b), r.Name, r.Version, r.ID, nullIfEmpty(alarmID)); err != nil {
+		comp.ID, eventType, instance, message, string(b), r.Name, r.Version, r.ID, nullIfEmpty(alarmID)); err != nil {
 		return fmt.Errorf("storage: rule %s event %s on %s: %w", r.Name, eventType, comp.Name, err)
 	}
 	return nil
@@ -989,7 +1121,20 @@ func saveStreak(ctx context.Context, tx pgx.Tx, ruleID, componentID, instance st
 // A disabled rule has no streaks to sweep: its disable deletes them, and an
 // ingest judging by the rule holds its row, so the disable waits for that
 // batch's streaks to land before deleting them (newRuleEvaluator).
+//
+// It does not evaluate system event rules: the server evaluates them on the
+// pipeline's one-second tick (Pipeline.SystemTick, #3356), where a due system
+// is read and evaluated in batches and a streak whose sustain has run comes
+// due by its stored time. sweepEventRulesAndSystems is the sweep that also
+// evaluates them, the per-mark-serial reference's.
 func (p *PG) SweepEventRules(ctx context.Context, now time.Time) error {
+	return p.sweepEventRulesWith(ctx, now, p.sweepStreaksSerially, nil)
+}
+
+// sweepEventRulesAndSystems is the sweep as it was before the system event
+// rules moved onto the pipeline: the due streaks, then the systems whose
+// rules are due, each in a transaction of its own.
+func (p *PG) sweepEventRulesAndSystems(ctx context.Context, now time.Time) error {
 	return p.sweepEventRulesWith(ctx, now, p.sweepStreaksSerially, p.evaluateSystemsSerially)
 }
 
@@ -1013,7 +1158,11 @@ func (p *PG) sweepEventRulesWith(ctx context.Context, now time.Time, streaks fun
 		return err
 	}
 	// The same tick evaluates the systems whose standard rules a write moved
-	// (#3207), and those whose streak's sustain has run.
+	// (#3207), and those whose streak's sustain has run, where the sweep
+	// evaluates them at all (nil: the pipeline's tick does).
+	if systems == nil {
+		return nil
+	}
 	return p.sweepStandardRulesWith(ctx, now, systems)
 }
 
@@ -1407,6 +1556,10 @@ type RuleStreak struct {
 	Instance      string
 	Pending       string // fire, clear
 	Since         time.Time
+	// InputsCapturedAt is the time of the newest sample the streak was written
+	// on, and InputsChangedAt when an input last moved (#3363); nil on a
+	// streak written before they were kept or by the per-sample path.
+	InputsCapturedAt, InputsChangedAt *time.Time
 }
 
 // RuleFiring is one place a rule is firing: one component and
@@ -1424,8 +1577,8 @@ type EventRuleLive struct {
 	Firings []RuleFiring
 	Open    []RuleOpenAlarm
 	Pending []RuleStreak
-	// LastJudgedAt is when the rule last judged a sample, to within
-	// liveStampEvery; nil when it never has.
+	// LastJudgedAt is when the rule last evaluated a sample, to within
+	// liveStampEvery; nil when it never has (EventRule.LastJudgedAt).
 	LastJudgedAt *time.Time
 	// CriteriaError is why the rule's criteria do not compile; nil when
 	// they do.
@@ -1482,7 +1635,7 @@ func (p *PG) EventRuleState(ctx context.Context, name string, visible scope.Set)
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = p.pool.Query(ctx, f.With+`select s.component_id::text, c.name, s.instance, s.pending, s.since
+	rows, err = p.pool.Query(ctx, f.With+`select s.component_id::text, c.name, s.instance, s.pending, s.since, s.inputs_captured_at, s.inputs_changed_at
 		from component_event_rule_state s join component c on c.id = s.component_id
 		where s.rule_id = $1 and `+f.Pred("s.component_id")+` order by s.since`, args...)
 	if err != nil {
@@ -1491,7 +1644,7 @@ func (p *PG) EventRuleState(ctx context.Context, name string, visible scope.Set)
 	defer rows.Close()
 	for rows.Next() {
 		var s RuleStreak
-		if err := rows.Scan(&s.ComponentID, &s.ComponentName, &s.Instance, &s.Pending, &s.Since); err != nil {
+		if err := rows.Scan(&s.ComponentID, &s.ComponentName, &s.Instance, &s.Pending, &s.Since, &s.InputsCapturedAt, &s.InputsChangedAt); err != nil {
 			return nil, err
 		}
 		out.Pending = append(out.Pending, s)
@@ -1965,6 +2118,13 @@ func (p *PG) rejudgeSeries(ctx context.Context, c ruleCandidate, releaseEmpty bo
 	if !r.Enabled {
 		return nil
 	}
+	// A release may park the series' marks: they come before the series lock
+	// (lockReleaseDue).
+	if releaseEmpty {
+		if err := lockReleaseDue(ctx, tx, c.component, []EventRule{r}, [][]string{{c.instance}}); err != nil {
+			return err
+		}
+	}
 	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 		return err
 	}
@@ -2006,6 +2166,16 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		if held, err := instanceHeld(ctx, tx, o.comp.ID, instance, r.SampleKey); err != nil || held {
 			return false, err
 		}
+		// The series' stored value outlives what the rule held on it: park a
+		// due mark so the next landing evaluates it whatever its value, and
+		// forget what the skip remembers of it. The mark before the
+		// firing's end, whose health lock comes after the marks.
+		if r.SampleLane == rules.LaneMetric {
+			if _, err := tx.Exec(ctx, parkReleasedSQL, o.comp.ID, instance, r.SampleKey); err != nil {
+				return false, fmt.Errorf("storage: rule %s park the released series on %s: %w", r.Name, o.comp.Name, err)
+			}
+		}
+		p.evalMoved(tx, evalMove{released: []seriesMark{{lane: r.SampleLane, component: o.comp.ID, key: r.SampleKey, instance: instance}}})
 		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {
 			return false, err
 		}
@@ -2025,4 +2195,11 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		return false, err
 	}
 	return false, p.stepRule(ctx, tx, r, &o.comp, instance, action, now, sampled(value), nil)
+}
+
+// RuleEvaluationFailures are the running totals of event rule evaluations that
+// failed at ingest and of those whose retry mark could not be written
+// either (#3341); the server reports each window's difference.
+func (p *PG) RuleEvaluationFailures() (evaluated, marked int64) {
+	return p.evaluateFailed.Load(), p.markFailed.Load()
 }

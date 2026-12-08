@@ -40,7 +40,7 @@ type eventRuleBody struct {
 	Official       bool    `json:"official"`
 	OpenAlarms     *int    `json:"open_alarms"`
 	Pending        *int    `json:"pending_streaks"`
-	// LastJudged is when the rule last judged an ingested sample (#929).
+	// LastJudged is when the rule last evaluated a sample (#929).
 	LastJudged *time.Time `json:"last_judged_at"`
 }
 
@@ -567,8 +567,10 @@ func TestAlarmTimelineAPI(t *testing.T) {
 		}
 		got = append(got, e.Kind+" "+e.What+" by "+who)
 	}
-	want := []string{"event rule-fired by rule tl-watch", "audit raise by rule tl-watch", "audit acknowledge by root",
-		"event rule-cleared by rule tl-watch", "audit clear by rule tl-watch"}
+	// The evaluator's own raise and clear write no audit row (#3357): its
+	// events are its timeline lines, and the person's acknowledge is the one audit line.
+	want := []string{"event rule-fired by rule tl-watch", "audit acknowledge by root",
+		"event rule-cleared by rule tl-watch"}
 	if tl.AlarmID != alarm || strings.Join(got, "; ") != strings.Join(want, "; ") {
 		t.Fatalf("timeline of %s = %q, want %q", tl.AlarmID, got, want)
 	}

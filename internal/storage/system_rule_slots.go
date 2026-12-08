@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/rules"
 )
@@ -34,44 +35,75 @@ type ruleSlot struct {
 // with the system's override of its expected input, its members and their
 // routes, and whether it is active (the choice not taken is not).
 func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) (map[string]*ruleSlot, error) {
+	many, choices, err := systemRuleSlotsMany(ctx, q, []string{systemID})
+	if err != nil {
+		return nil, err
+	}
+	out := many[systemID]
+	if out == nil {
+		out = map[string]*ruleSlot{}
+	}
+	if choices[systemID] {
+		if err := p.applyChoiceActivity(ctx, q, systemID, out); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// systemRuleSlotsMany is systemRuleSlots for a batch of systems in one
+// statement, before the choice a slot may sit on is applied: choices names
+// the systems with a slot on a choice's alternate, whose slots
+// applyChoiceActivity then marks active or not (a system with none has every
+// slot active, so the health fold that decides it is not read for it).
+func systemRuleSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (map[string]map[string]*ruleSlot, map[string]bool, error) {
 	rows, err := q.Query(ctx, `
-		select r.name, coalesce(o.expected_input, r.expected_input, ''),
+		select s.id::text, r.name, coalesce(o.expected_input, r.expected_input, ''),
 			coalesce(array_agg(c.id::text order by ra.position) filter (where c.id is not null), '{}'),
 			coalesce(array_agg(c.name order by ra.position) filter (where c.id is not null), '{}'),
-			coalesce(array_agg(coalesce(ra.route_instance, '') order by ra.position) filter (where c.id is not null), '{}')
+			coalesce(array_agg(coalesce(ra.route_instance, '') order by ra.position) filter (where c.id is not null), '{}'),
+			exists (select 1 from system_slot x where `+slotOfSystemSQL("x", "s")+` and x.alternate_id is not null)
 		from system s
 		join system_slot r on r.owner_kind = 'standard' and r.standard_id = s.standard_id
 		left join system_slot_override o on o.system_id = s.id and o.slot_id = r.id
 		left join system_slot_assignment ra on ra.system_id = s.id and ra.slot_id = r.id
 		left join component c on c.id = ra.component_id
-		where s.id = $1::uuid
-		group by r.id, r.name, o.expected_input, r.expected_input`, systemID)
+		where s.id = any($1::uuid[])
+		group by s.id, r.id, r.name, o.expected_input, r.expected_input`, systemIDs)
 	if err != nil {
-		return nil, fmt.Errorf("storage: rule slots of %s: %w", systemID, err)
+		return nil, nil, fmt.Errorf("storage: rule slots of %d systems: %w", len(systemIDs), err)
 	}
-	out := map[string]*ruleSlot{}
+	defer rows.Close()
+	out := map[string]map[string]*ruleSlot{}
+	choices := map[string]bool{}
 	for rows.Next() {
+		var sys string
 		var s ruleSlot
 		var ids, names, routes []string
-		if err := rows.Scan(&s.name, &s.expected, &ids, &names, &routes); err != nil {
-			rows.Close()
-			return nil, fmt.Errorf("storage: scan rule slot: %w", err)
+		var choice bool
+		if err := rows.Scan(&sys, &s.name, &s.expected, &ids, &names, &routes, &choice); err != nil {
+			return nil, nil, fmt.Errorf("storage: scan rule slot: %w", err)
 		}
 		for i := range ids {
 			s.members = append(s.members, ruleMember{componentID: ids[i], name: names[i], route: routes[i]})
 		}
 		s.active = true
-		out[s.name] = &s
+		if out[sys] == nil {
+			out[sys] = map[string]*ruleSlot{}
+		}
+		out[sys][s.name] = &s
+		choices[sys] = choices[sys] || choice
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	// A slot on the choice not taken does not count (#626): the same fold
-	// the system's health makes decides which alternate is active.
+	return out, choices, rows.Err()
+}
+
+// applyChoiceActivity marks inactive each slot on the choice not taken
+// (#626): the same fold the system's health makes decides which alternate is
+// active.
+func (p *PG) applyChoiceActivity(ctx context.Context, q txQuerier, systemID string, out map[string]*ruleSlot) error {
 	resolved, err := p.resolveHealthSlots(ctx, q, systemID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	_, _, byID := splitHealthSlots(resolved)
 	active := map[string]string{}
@@ -88,7 +120,7 @@ func (p *PG) systemRuleSlots(ctx context.Context, q txQuerier, systemID string) 
 			s.active = false
 		}
 	}
-	return out, nil
+	return nil
 }
 
 // memberValues reads members' current values of the keys a rule reads:
@@ -104,6 +136,12 @@ func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []strin
 			props = append(props, r.Key)
 		}
 	}
+	return p.memberValuesOf(ctx, q, componentIDs, props, metrics)
+}
+
+// memberValuesOf is memberValues for the property keys and metric keys given,
+// so a batch reads every rule's keys of every member in one statement each.
+func (p *PG) memberValuesOf(ctx context.Context, q txQuerier, componentIDs, props, metrics []string) (map[string]map[string]map[string]string, error) {
 	out, err := propertyMemberValues(ctx, q, componentIDs, props)
 	if err != nil || len(metrics) == 0 || len(componentIDs) == 0 {
 		return out, err
@@ -113,7 +151,7 @@ func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []strin
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text
+		select distinct on (s.owner_id, t.name, s.instance) s.owner_id::text, t.name, s.instance, n.value::text, n.ts
 		from metric_series s join metric_type_in_effect() t on t.id = s.metric_type_id
 		cross join lateral (`+metricNewestSQL("s.id", days)+`) n
 		where s.owner_kind = 'component' and s.owner_id = any($1::uuid[]) and t.name = any($2::text[])
@@ -125,9 +163,11 @@ func (p *PG) memberValues(ctx context.Context, q txQuerier, componentIDs []strin
 	defer rows.Close()
 	for rows.Next() {
 		var comp, key, inst, v string
-		if err := rows.Scan(&comp, &key, &inst, &v); err != nil {
+		var at time.Time
+		if err := rows.Scan(&comp, &key, &inst, &v, &at); err != nil {
 			return nil, fmt.Errorf("storage: scan member metric value: %w", err)
 		}
+		streakWritesFrom(ctx).noteMember(comp, at)
 		if out[comp] == nil {
 			out[comp] = map[string]map[string]string{}
 		}
@@ -145,7 +185,7 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 		return out, nil
 	}
 	rows, err := q.Query(ctx, `
-		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}'
+		select distinct on (p.component_id, t.name, p.instance) p.component_id::text, t.name, p.instance, p.value #>> '{}', p.ts
 		from property p join property_type_in_effect() t on t.id = p.property_type_id
 		where p.component_id = any($1::uuid[]) and t.name = any($2::text[]) and p.provenance in ('observed', 'calculated')
 		  -- a live observer and instance only (ADR-2877): a retired endpoint's
@@ -159,9 +199,11 @@ func propertyMemberValues(ctx context.Context, q txQuerier, componentIDs, keys [
 	for rows.Next() {
 		var comp, key, inst string
 		var v *string
-		if err := rows.Scan(&comp, &key, &inst, &v); err != nil {
+		var at time.Time
+		if err := rows.Scan(&comp, &key, &inst, &v, &at); err != nil {
 			return nil, fmt.Errorf("storage: scan member value: %w", err)
 		}
+		streakWritesFrom(ctx).noteMember(comp, at)
 		if v == nil {
 			continue
 		}

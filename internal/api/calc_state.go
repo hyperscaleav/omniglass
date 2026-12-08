@@ -26,24 +26,26 @@ type calcStaleBody struct {
 }
 
 type calcOwnerStateBody struct {
-	Owner          string           `json:"owner" doc:"The owner, by name, resolved now"`
-	OwnerID        string           `json:"owner_id" doc:"The owner's uuid"`
-	Value          json.RawMessage  `json:"value,omitempty" required:"false" doc:"The value the rule last computed on the owner; absent when it could not compute"`
-	ComputedAt     *time.Time       `json:"computed_at,omitempty" required:"false" doc:"When the rule last computed on the owner; absent when it has not yet"`
-	RuleVersion    int              `json:"rule_version,omitempty" required:"false" doc:"The rule version that computed it"`
-	Missing        []string         `json:"missing" doc:"The input keys no value was found for (nothing was written)"`
-	Skipped        []calcMemberBody `json:"skipped" doc:"A system rule's members that held no value of an input, those the caller may read"`
-	SkippedHidden  int              `json:"skipped_hidden" doc:"How many more skipped members the caller may not read (counted, never named)"`
-	Stale          []calcStaleBody  `json:"stale" doc:"The instances an input's list left out as stale, on components the caller may read"`
-	StaleHidden    int              `json:"stale_hidden" doc:"How many more stale instances are on components the caller may not read"`
-	Error          string           `json:"error,omitempty" required:"false" doc:"Why the rule could not compute (a run-time failure, a reduce that no longer compiles, a database fault it is backing off from)"`
-	NoMembersSince *time.Time       `json:"no_members_since,omitempty" required:"false" doc:"A system with no slot-bound members since then: the rule writes nothing and its last value stands, unsupported"`
-	Pending        bool             `json:"pending" doc:"The owner is marked for the next tick"`
-	DueAt          *time.Time       `json:"due_at,omitempty" required:"false" doc:"When a deferred mark (a failed computation backing off) is due"`
-	WindowStart    *time.Time       `json:"window_start,omitempty" required:"false" doc:"Where the span of the rule's first fold input began when it last computed: its window resolved at the database clock's now; absent when the rule reads no fold"`
-	WindowEnd      *time.Time       `json:"window_end,omitempty" required:"false" doc:"Where that span ends (a calendar period's end, past now while the period runs); absent when the rule reads no fold"`
-	CoveredFrom    *time.Time       `json:"covered_from,omitempty" required:"false" doc:"Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition (a property) or first sample (a metric) in it (an owner created mid-window covers less); absent when the fold found no value"`
-	CoveredThrough *time.Time       `json:"covered_through,omitempty" required:"false" doc:"Where the covered part ends: the sooner of the span's end and now; absent when the fold found no value"`
+	Owner            string           `json:"owner" doc:"The owner, by name, resolved now"`
+	OwnerID          string           `json:"owner_id" doc:"The owner's uuid"`
+	Value            json.RawMessage  `json:"value,omitempty" required:"false" doc:"The value the rule last computed on the owner; absent when it could not compute"`
+	ComputedAt       *time.Time       `json:"computed_at,omitempty" required:"false" doc:"When the rule last computed on the owner; absent when it has not yet"`
+	RuleVersion      int              `json:"rule_version,omitempty" required:"false" doc:"The rule version that computed it"`
+	Missing          []string         `json:"missing" doc:"The input keys no value was found for (nothing was written)"`
+	Skipped          []calcMemberBody `json:"skipped" doc:"A system rule's members that held no value of an input, those the caller may read"`
+	SkippedHidden    int              `json:"skipped_hidden" doc:"How many more skipped members the caller may not read (counted, never named)"`
+	Stale            []calcStaleBody  `json:"stale" doc:"The instances an input's list left out as stale, on components the caller may read"`
+	StaleHidden      int              `json:"stale_hidden" doc:"How many more stale instances are on components the caller may not read"`
+	Error            string           `json:"error,omitempty" required:"false" doc:"Why the rule could not compute (a run-time failure, a reduce that no longer compiles, a database fault it is backing off from)"`
+	NoMembersSince   *time.Time       `json:"no_members_since,omitempty" required:"false" doc:"A system with no slot-bound members since then: the rule writes nothing and its last value stands, unsupported"`
+	Pending          bool             `json:"pending" doc:"The owner is marked for the next tick"`
+	DueAt            *time.Time       `json:"due_at,omitempty" required:"false" doc:"When a deferred mark (a failed computation backing off) is due"`
+	WindowStart      *time.Time       `json:"window_start,omitempty" required:"false" doc:"Where the span of the rule's first fold input began when it last computed: its window resolved at the database clock's now; absent when the rule reads no fold"`
+	WindowEnd        *time.Time       `json:"window_end,omitempty" required:"false" doc:"Where that span ends (a calendar period's end, past now while the period runs); absent when the rule reads no fold"`
+	CoveredFrom      *time.Time       `json:"covered_from,omitempty" required:"false" doc:"Where the part of the span recorded data covers began: the span's start when a value was carried into it, else the key's first transition (a property) or first sample (a metric) in it (an owner created mid-window covers less); absent when the fold found no value"`
+	CoveredThrough   *time.Time       `json:"covered_through,omitempty" required:"false" doc:"Where the covered part ends: the sooner of the span's end and now; absent when the fold found no value"`
+	InputsCapturedAt *time.Time       `json:"inputs_captured_at,omitempty" required:"false" doc:"The time of the newest input sample the last computation read; absent before the first computation"`
+	InputsChangedAt  *time.Time       `json:"inputs_changed_at,omitempty" required:"false" doc:"When an input last moved: the time of the newest input sample when the computation found one newer than the one before it, or the computation's own time when an input's newest sample changed with no newer one (a late, older sample on one input). A computation the skip passed over writes nothing, so this stays put while the inputs do"`
 }
 
 type calcRuleStateInput struct {
@@ -161,7 +163,8 @@ func (c calcCatalog) registerState(api huma.API, a *authenticator, gw storage.Ga
 				Value: o.Value, ComputedAt: o.ComputedAt, RuleVersion: o.RuleVersion, Missing: missing,
 				Skipped: toMemberBodies(o.Skipped), SkippedHidden: o.SkippedHidden, Stale: toStaleBodies(o.Stale), StaleHidden: o.StaleHidden,
 				Error: o.Error, NoMembersSince: o.NoMembersSince, Pending: o.Pending, DueAt: o.DueAt,
-				WindowStart: o.WindowStart, WindowEnd: o.WindowEnd, CoveredFrom: o.CoveredFrom, CoveredThrough: o.CoveredThrough})
+				WindowStart: o.WindowStart, WindowEnd: o.WindowEnd, CoveredFrom: o.CoveredFrom, CoveredThrough: o.CoveredThrough,
+				InputsCapturedAt: o.InputsCapturedAt, InputsChangedAt: o.InputsChangedAt})
 		}
 		return out, nil
 	})

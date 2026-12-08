@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 	ogv1 "github.com/hyperscaleav/omniglass/proto/og/v1"
+	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -60,9 +62,10 @@ func (s *Server) MaxPayload() int64 { return s.nc.MaxPayload() }
 // task's rows in the tick's one group.
 func AsTick(ev *ogv1.TelemetryBatch) *ogv1.TelemetryBatch { return asTick(ev) }
 
-// CalcPassNow runs one calc drain now, as the calc tick does each
+// CalcPassNow runs one calc pass now, as the calc tick does each
 // calcTickEvery, so a test reads the pass's figures without waiting on it.
-func (s *Server) CalcPassNow(ctx context.Context) { s.calcPass(ctx) }
+func (s *Server) CalcPassNow(ctx context.Context)      { s.calcPass(ctx) }
+func (s *Server) RuleSweepTickNow(ctx context.Context) { s.ruleSweepTick(ctx) }
 
 // HeartbeatFailLog is the warning a run of failed heartbeat writes logs once.
 const HeartbeatFailLog = heartbeatFailLog
@@ -200,4 +203,37 @@ func SetCallbackDeadlines(callback, auth time.Duration) (restore func()) {
 	pc, pa := callbackDeadline, authDeadline
 	callbackDeadline, authDeadline = callback, auth
 	return func() { callbackDeadline, authDeadline = pc, pa }
+}
+
+// ReconcileWakes subscribes to the partitions the store holds now, as the wake
+// hub does each second, so a test reads the result without waiting on it.
+func (s *Server) ReconcileWakes() { s.wake.reconcile() }
+
+// WakeInterest is whether a subscriber of partition's wake subject is known to
+// this node's bus member: a request on it that times out has a subscriber that
+// does not reply, one that fails at once has none.
+func (s *Server) WakeInterest(partition int) bool {
+	_, err := s.nc.Request(WakeSubject(partition), []byte("[]"), 200*time.Millisecond)
+	return errors.Is(err, nats.ErrTimeout)
+}
+
+// DropWakeReceive throws away every wake this node's subscriptions deliver,
+// the wake lost on its way in.
+func (s *Server) DropWakeReceive(drop bool) { s.wake.dropReceive.Store(drop) }
+
+// FailWakePublish makes every wake this node publishes fail with err; nil
+// restores the publish.
+func (s *Server) FailWakePublish(err error) {
+	if err == nil {
+		s.wake.publishErr.Store(nil)
+		return
+	}
+	s.wake.publishErr.Store(&err)
+}
+
+// WireRoundTrip is a wake's value as the holder decodes it.
+func WireRoundTrip(v any) any {
+	b, _, _ := encodeWakes([]storage.Wake{{Value: v}})
+	out, _ := decodeWakes(b)
+	return out[0].Value
 }

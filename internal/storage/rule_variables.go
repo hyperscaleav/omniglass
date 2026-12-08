@@ -433,8 +433,9 @@ func markCalcVariableReaders(ctx context.Context, tx pgx.Tx, name, comps string,
 		if t.kind == rules.OwnerSystem {
 			alias, where, args = "s", systems, sysArgs
 		}
-		if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+`)
-			select distinct r.id, `+alias+`.id from `+t.rule+` r, `+string(t.ownerTable)+` `+alias+`
+		keyCol, keyVal := t.markKey(alias + ".id")
+		if _, err := tx.Exec(ctx, `insert into `+t.pending+` (rule_id, `+t.ownerCol+keyCol+`)
+			select distinct r.id, `+alias+`.id`+keyVal+` from `+t.rule+` r, `+string(t.ownerTable)+` `+alias+`
 			where r.enabled and r.id in (select rule_id from `+t.varRead+` where $1 = '' or variable_name = $1)
 			  and `+where+` and `+t.boundSQL("r.id", alias)+`
 			order by 1, 2
@@ -728,11 +729,17 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 	}
 	p.evalMoved(tx, evalMove{comps: movedComps, systems: movedSystems})
 	// The event rule rows first (FOR UPDATE, in reprimeReaders), then the
-	// systems' due marks and the calc marks, then the primes' series and
-	// health locks: variableWritten's order, and a sample batch's (the rule
-	// FOR SHARE, then its marks, then its health), so a move never closes a
-	// cycle with either (#3329, #3333).
+	// marks (the calc marks, the components' event due marks, the systems'
+	// due marks), then the primes' series and health locks, and a caller's
+	// health recompute after: variableWritten's order, a sample batch's (the
+	// rule FOR SHARE, then its marks, then its health) and the event
+	// pipeline's (the rules FOR SHARE, then the due marks it spends, locked
+	// before any transition: lockDue, then its health), so a move never
+	// closes a cycle with any of them (#3329, #3333, #3249).
 	marks := func() error {
+		if err := rekeyComponentMarks(ctx, tx, movedComps); err != nil {
+			return err
+		}
 		if len(movedSystems) > 0 {
 			srows, err := tx.Query(ctx, `select distinct s.id::text from system s
 				join system_event_rule_binding b on b.system_id = s.id or b.standard_id = s.standard_id
@@ -762,6 +769,29 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 		}
 		return scanNames(rows, "moved components")
 	}, marks)
+}
+
+// rekeyComponentMarks sets the evaluation key of the pending calc marks of the
+// moved components to the one they resolve now (#3322): the marks carry it in
+// a column a claim searches by index, and a move is what changes it. It runs
+// in the moving write's transaction, after the moved rows and the rule rows
+// and before any mark of the move's own, locking the marks it changes in
+// (rule, component) order, the order every statement that makes marks takes
+// them in. A mark a serve holds is waited on: the serve either spends it or
+// puts it back keyed as the component resolves by then.
+func rekeyComponentMarks(ctx context.Context, tx pgx.Tx, comps []string) error {
+	if len(comps) == 0 {
+		return nil
+	}
+	key := evalKeySQL("'"+componentCalc.kind+"'", "p.component_id", "null::uuid", "null::uuid")
+	if _, err := tx.Exec(ctx, `update component_calc_rule_pending m set eval_key = k.eval_key
+		from (select p.rule_id, p.component_id, `+key+` as eval_key from component_calc_rule_pending p
+			where p.component_id = any($1::uuid[]) order by p.rule_id, p.component_id for update of p) k
+		where m.rule_id = k.rule_id and m.component_id = k.component_id and m.eval_key is distinct from k.eval_key`, comps); err != nil {
+		return fmt.Errorf("storage: rekey moved components' calc marks: %w", err)
+	}
+	// The due marks of their event rules carry the key too (#3309).
+	return rekeyDueMarks(ctx, tx, comps)
 }
 
 // ownOverrideVariables is the variables a system binding's own overriding
@@ -882,4 +912,117 @@ func lockVariableOwner(ctx context.Context, tx pgx.Tx, kind string, id *string) 
 		return fmt.Errorf("storage: lock variable owner: %w", err)
 	}
 	return nil
+}
+
+// ownersVariablesSQL resolves the variables of names for many owners at once,
+// down the same cascade as variableCascadeCTE does for one: components $1 and
+// systems $2, each seeding the system and location trees as the single-owner
+// form does. It returns each owner's winner of each name, with its type.
+const ownersVariablesSQL = `
+with recursive
+tgt as (
+    select c.id as owner, c.id as comp_id, null::uuid as sys_id, c.location_id from component c where c.id = any($1::uuid[])
+    union all
+    select s.id, null::uuid, s.id, s.location_id from system s where s.id = any($2::uuid[])
+),
+seed_sys as (
+    select t.owner, m.system_id as id from tgt t join system_member m on m.component_id = t.comp_id where m.is_primary
+    union all
+    select owner, sys_id from tgt where sys_id is not null
+),
+comp_chain(owner, id, depth) as (
+    select owner, comp_id, 0 from tgt where comp_id is not null
+    union all
+    select cc.owner, c.parent_id, cc.depth + 1 from component c join comp_chain cc on c.id = cc.id where c.parent_id is not null
+) cycle id set comp_cyc using comp_path,
+sys_chain(owner, id, depth) as (
+    select owner, id, 0 from seed_sys
+    union all
+    select sc.owner, s.parent_id, sc.depth + 1 from system s join sys_chain sc on s.id = sc.id where s.parent_id is not null
+) cycle id set sys_cyc using sys_path,
+loc_chain(owner, id, depth) as (
+    select owner, location_id, 0 from tgt where location_id is not null
+    union all
+    select lc.owner, l.parent_id, lc.depth + 1 from location l join loc_chain lc on l.id = lc.id where l.parent_id is not null
+) cycle id set loc_cyc using loc_path,
+owners(owner, owner_kind, owner_id, band, depth) as (
+                select owner, 'platform', null::uuid, 0, 0 from tgt
+    union all   select owner, 'location', id, 1, depth from loc_chain
+    union all   select owner, 'system', id, 2, depth from sys_chain
+    union all   select owner, 'component', id, 3, depth from comp_chain
+),
+ranked as (
+    select o.owner, v.name, v.value_type, coalesce(v.value::text, '') as value,
+           row_number() over (partition by o.owner, v.name order by o.band desc, o.depth asc) as rnk
+    from variable v
+    join owners o
+      on o.owner_kind = v.owner_kind
+     and o.owner_id is not distinct from coalesce(v.component_id, v.system_id, v.location_id)
+    where v.name = any($3::text[])
+)
+select owner::text, name, value_type, value from ranked where rnk = 1 order by owner, name`
+
+// resolvedVariable is one owner's winner of one variable name.
+type resolvedVariable struct{ owner, name, typ, value string }
+
+// resolveVariables is each owner's (a component of comps or a system of
+// systems) winner of each of names down its cascade, in one statement.
+func resolveVariables(ctx context.Context, q querier, comps, systems, names []string) ([]resolvedVariable, error) {
+	if len(names) == 0 || len(comps)+len(systems) == 0 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, ownersVariablesSQL, comps, systems, names)
+	if err != nil {
+		return nil, fmt.Errorf("storage: resolve variables of %d owners: %w", len(comps)+len(systems), err)
+	}
+	defer rows.Close()
+	var out []resolvedVariable
+	for rows.Next() {
+		var r resolvedVariable
+		if err := rows.Scan(&r.owner, &r.name, &r.typ, &r.value); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// variablePrints is, for each owner, a string of the winners of names
+// resolved down its cascade, for a fingerprint to hold: an owner none of them
+// resolves on reads "". One statement for the batch, and none at all when no
+// rule reads a variable.
+func variablePrints(ctx context.Context, q querier, comps, systems, names []string) (map[string]string, error) {
+	rows, err := resolveVariables(ctx, q, comps, systems, names)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		out[r.owner] += r.name + "=" + r.typ + ":" + r.value + ";"
+	}
+	return out, nil
+}
+
+// systemsNumberVariables is ownerVariables for a batch of systems: each
+// one's number variables by name, in one statement.
+func systemsNumberVariables(ctx context.Context, q querier, systems, names []string) (map[string]map[string]float64, error) {
+	rows, err := resolveVariables(ctx, q, nil, systems, names)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string]float64{}
+	for _, r := range rows {
+		if r.typ != "int" && r.typ != "float" {
+			continue
+		}
+		var f float64
+		if err := json.Unmarshal([]byte(r.value), &f); err != nil {
+			continue
+		}
+		if out[r.owner] == nil {
+			out[r.owner] = map[string]float64{}
+		}
+		out[r.owner][r.name] = f
+	}
+	return out, nil
 }

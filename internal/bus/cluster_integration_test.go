@@ -45,9 +45,20 @@ func startCluster(t *testing.T, store bus.Store, n int) []*bus.Server {
 // as its client address.
 func startClusterAdvertising(t *testing.T, store bus.Store, n int, advertise string) []*bus.Server {
 	t.Helper()
+	stores := make([]bus.Store, n)
+	for i := range stores {
+		stores[i] = store
+	}
+	return startClusterOf(t, stores, advertise)
+}
+
+// startClusterOf is startClusterAdvertising with a store of each node's own.
+func startClusterOf(t *testing.T, stores []bus.Store, advertise string) []*bus.Server {
+	t.Helper()
+	n := len(stores)
 	var srvs []*bus.Server
 	onFreshPorts(t, n, func(ports []int) (err error) {
-		srvs, err = startClusterOnce(t, store, advertise, ports)
+		srvs, err = startClusterOnce(t, stores, advertise, ports)
 		return err
 	})
 	settleRoutes(t, srvs)
@@ -74,9 +85,9 @@ func onFreshPorts(t *testing.T, n int, start func(ports []int) error) {
 	}
 }
 
-// startClusterOnce starts a node on each of ports, all at once, and shuts every
-// started node down if any fails.
-func startClusterOnce(t *testing.T, store bus.Store, advertise string, ports []int) ([]*bus.Server, error) {
+// startClusterOnce starts a node on each of ports, each over its own store,
+// all at once, and shuts every started node down if any fails.
+func startClusterOnce(t *testing.T, stores []bus.Store, advertise string, ports []int) ([]*bus.Server, error) {
 	t.Helper()
 	n := len(ports)
 	var routes []string
@@ -92,7 +103,7 @@ func startClusterOnce(t *testing.T, store bus.Store, advertise string, ports []i
 			defer wg.Done()
 			srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
 				NodeName: fmt.Sprintf("node-%d", i), ClientAdvertise: advertise,
-				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, store)
+				Cluster: bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret}}, stores[i])
 		}()
 	}
 	wg.Wait()

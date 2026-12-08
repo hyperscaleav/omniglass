@@ -272,8 +272,8 @@ func TestCalcChainAndNoSelfMark(t *testing.T) {
 		`values (now(), 'component', $1::uuid, (select id from metric_type where name = 'temp-sum'), '', 1, 'observed', 'test')`), r.comp); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id)
-		values ((select id from component_calc_rule where name = 'self'), $1::uuid)`, r.comp); err != nil {
+	if _, err := r.conn.Exec(r.ctx, `insert into component_calc_rule_pending (rule_id, component_id, eval_key)
+		values ((select id from component_calc_rule where name = 'self'), $1::uuid, 'fleet')`, r.comp); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.pending(); n != 1 {

@@ -163,7 +163,7 @@ func (f *fanIngest) webhookLane(ev *ogv1.TelemetryBatch) (string, *ogv1.Telemetr
 	return collection.APITelemetrySubject, ev
 }
 
-// landed is every observed row on a system, as owner key value instance
+// landed is every observed row on a system, as evaluation key value instance
 // source, sorted.
 func (f *fanIngest) landed(t *testing.T) []string {
 	t.Helper()

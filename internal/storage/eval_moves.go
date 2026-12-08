@@ -8,7 +8,7 @@ import (
 )
 
 // The writes that move what an evaluator holds in memory (#3340): an
-// evaluation candidate that keeps a component's owner key (the owner map) or
+// evaluation candidate that keeps a component's evaluation key (the eval-key map) or
 // what an owner was last evaluated at (the owner skip) in memory listens for
 // them here. ownersMoved reports the components and systems a move reached
 // (a new location, parent or primary system), variableWritten that a variable
@@ -22,6 +22,10 @@ type evalMove struct {
 	// variables is a variable a rule reads, written: every owner may evaluate
 	// differently under it.
 	variables bool
+	// released is the series whose rule let go of what it held outside an
+	// evaluation (an ended instance, a deleted endpoint), every source of each:
+	// what they were last evaluated at no longer stands.
+	released []seriesMark
 }
 
 // evalWatch is the listeners on a PG's moves.

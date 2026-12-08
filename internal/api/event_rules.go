@@ -53,7 +53,7 @@ type eventRuleBody struct {
 	OpenAlarms       int                 `json:"open_alarms" doc:"How many alarms the rule raised are still open right now (its live state; GET /event-rules/{namespace}/{name}/state lists them)"`
 	PendingStreaks   int                 `json:"pending_streaks" doc:"How many of the rule's streaks are waiting out a sustain right now"`
 	Firing           int                 `json:"firing" doc:"How many firings the rule holds right now, one per component and instance, whether or not it raises an alarm (GET /event-rules/{namespace}/{name}/state lists them)"`
-	LastJudgedAt     *time.Time          `json:"last_judged_at,omitempty" required:"false" doc:"When an ingested sample was last judged by the rule, to within 5s; absent when it never has been. A fleet-wide fact about the rule, naming no component"`
+	LastJudgedAt     *time.Time          `json:"last_judged_at,omitempty" required:"false" doc:"When the rule last evaluated a sample, to within 5s; absent when it never has. It moves only when the rule evaluates a sample: a value that changed, or one a streak, a window, an age or a variable makes it evaluate. A key that keeps arriving at the same value leaves it where it was, so it is not when the key last arrived. A fleet-wide fact about the rule, naming no component"`
 	CriteriaError    *criteriaErrorBody  `json:"criteria_error,omitempty" required:"false" doc:"Why the rule's stored criteria do not compile (its key's data type changed under them, a row the backfill left in short form, or an expression a newer diagnostic refuses); absent when they compile. While present the rule holds: it judges nothing"`
 	CriteriaWarnings []criteriaErrorBody `json:"criteria_warnings,omitempty" required:"false" doc:"The warnings the stored criteria compile with (a likely mistake, such as == against a decimal), each with its code; notes only, never a fault: the rule judges all the same"`
 	Variables        []string            `json:"variables" doc:"The variables the criteria read by name (var[\"<name>\"]), sorted, each resolved for the component evaluated; a write of one evaluates again the components under it"`
@@ -383,11 +383,13 @@ type ruleOpenAlarmBody struct {
 }
 
 type ruleStreakBody struct {
-	Component   string    `json:"component" doc:"The component, by name"`
-	ComponentID string    `json:"component_id" doc:"The component's uuid"`
-	Instance    string    `json:"instance,omitempty"`
-	Pending     string    `json:"pending" enum:"fire,clear" doc:"The action the rule's samples point at, waiting out its sustain"`
-	Since       time.Time `json:"since" doc:"When the streak began"`
+	Component        string     `json:"component" doc:"The component, by name"`
+	ComponentID      string     `json:"component_id" doc:"The component's uuid"`
+	Instance         string     `json:"instance,omitempty"`
+	Pending          string     `json:"pending" enum:"fire,clear" doc:"The action the rule's samples point at, waiting out its sustain"`
+	Since            time.Time  `json:"since" doc:"When the streak began"`
+	InputsCapturedAt *time.Time `json:"inputs_captured_at,omitempty" required:"false" doc:"The time of the newest sample the streak was last written on; absent on a streak written before it was kept"`
+	InputsChangedAt  *time.Time `json:"inputs_changed_at,omitempty" required:"false" doc:"When an input last moved: the time of the newest sample when it was newer than the one before it"`
 }
 
 type ruleFiringBody struct {
@@ -403,7 +405,7 @@ type eventRuleStateOutput struct {
 		Open    []ruleOpenAlarmBody `json:"open" doc:"The alarms the rule raised that are still open"`
 		Pending []ruleStreakBody    `json:"pending" doc:"The rule's streaks waiting out a sustain"`
 		// LastJudgedAt names no component, so it is not fenced by the read scope.
-		LastJudgedAt *time.Time `json:"last_judged_at,omitempty" required:"false" doc:"When an ingested sample was last judged by the rule, to within 5s; absent when it never has been"`
+		LastJudgedAt *time.Time `json:"last_judged_at,omitempty" required:"false" doc:"When the rule last evaluated a sample, to within 5s; absent when it never has. It moves only when the rule evaluates a sample: a value that changed, or one a streak, a window, an age or a variable makes it evaluate. A key that keeps arriving at the same value leaves it where it was, so it is not when the key last arrived"`
 		// CriteriaError names no component either.
 		CriteriaError *criteriaErrorBody `json:"criteria_error,omitempty" required:"false" doc:"Why the rule's stored criteria do not compile; absent when they compile. While present the rule holds"`
 	}
@@ -416,7 +418,7 @@ func registerEventRuleStateRoute(api huma.API, a *authenticator, gw storage.Gate
 		Method:      http.MethodGet,
 		Path:        "/event-rules/{namespace}/{name}/state",
 		Summary:     "Get an event rule's live state",
-		Description: "What a rule holds right now: its firings (one per component and instance, whether or not it raises an alarm), the alarms it raised that are still open, each on a component and instance, its streaks waiting out a sustain, and when it last judged an ingested sample. Only firings, alarms and streaks on components the caller may read are listed. Gated by rule:read.",
+		Description: "What a rule holds right now: its firings (one per component and instance, whether or not it raises an alarm), the alarms it raised that are still open, each on a component and instance, its streaks waiting out a sustain, and when it last evaluated a sample. Only firings, alarms and streaks on components the caller may read are listed. Gated by rule:read.",
 	}, "rule", "read"), func(ctx context.Context, in *eventRuleNameInput) (*eventRuleStateOutput, error) {
 		st, err := gw.EventRuleState(ctx, in.Name, a.scopeFor(ctx, "component", "read"))
 		if err != nil {
@@ -438,7 +440,8 @@ func registerEventRuleStateRoute(api huma.API, a *authenticator, gw storage.Gate
 		out.Body.Pending = make([]ruleStreakBody, 0, len(st.Pending))
 		for _, s := range st.Pending {
 			out.Body.Pending = append(out.Body.Pending, ruleStreakBody{Component: s.ComponentName, ComponentID: s.ComponentID,
-				Instance: s.Instance, Pending: s.Pending, Since: s.Since})
+				Instance: s.Instance, Pending: s.Pending, Since: s.Since,
+				InputsCapturedAt: s.InputsCapturedAt, InputsChangedAt: s.InputsChangedAt})
 		}
 		return out, nil
 	})

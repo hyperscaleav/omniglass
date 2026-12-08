@@ -1260,6 +1260,74 @@
    "description": "The deepest the queue of calculated metrics waiting to be computed stood over the report window."
   },
   {
+   "name": "rule-evaluation-failure-count",
+   "data_type": "int",
+   "label": "Rule Evaluations Failed",
+   "description": "Event rule evaluations that failed over the report window (a deadlock, a recompute fault); the series keeps its due mark and is evaluated again on a later tick."
+  },
+  {
+   "name": "rule-evaluation-mark-failure-count",
+   "data_type": "int",
+   "label": "Rule Retries Lost",
+   "description": "Failed event rule evaluations over the report window whose due mark could not be kept either; only a later sample or the reconcile pass evaluates those series again."
+  },
+  {
+   "name": "eval-wake-publish-count",
+   "data_type": "int",
+   "label": "Wakes Published",
+   "description": "Rule evaluation wakes this server published to the server holding their partition over the report window, those that failed included."
+  },
+  {
+   "name": "eval-wake-publish-failure-count",
+   "data_type": "int",
+   "label": "Wakes Failed",
+   "description": "Rule evaluation wakes this server could not publish over the report window; the landing succeeded and the due mark has the holder evaluate the series on its next backstop pass."
+  },
+  {
+   "name": "eval-wake-over-cap-count",
+   "data_type": "int",
+   "label": "Wakes Over Cap",
+   "description": "Rule evaluation wakes too large to publish over the report window; nothing was published and the due mark carries them."
+  },
+  {
+   "name": "eval-wake-received-count",
+   "data_type": "int",
+   "label": "Wakes Received",
+   "description": "Rule evaluation wakes this server received for the partitions it holds over the report window."
+  },
+  {
+   "name": "eval-mark-oldest-age",
+   "data_type": "float",
+   "unit": "s",
+   "label": "Oldest Due Mark",
+   "description": "How long the oldest unspent due mark of each kind (calc on components, calc on systems, component event rules, system event rules) has waited, at the end of the report window, by kind; zero when a kind has none. It grows when the evaluator is stopped or behind."
+  },
+  {
+   "name": "eval-pass-lag",
+   "data_type": "float",
+   "unit": "s",
+   "label": "Partition Pass Lag",
+   "description": "How long ago a holder last completed an evaluation pass over each partition, at the end of the report window, by partition. A pass that only skipped counts."
+  },
+  {
+   "name": "eval-pass-count",
+   "data_type": "int",
+   "label": "Evaluation Passes",
+   "description": "Evaluation passes this server completed over the report window."
+  },
+  {
+   "name": "eval-evaluated-count",
+   "data_type": "int",
+   "label": "Evaluations",
+   "description": "Rule evaluations the passes ran over the report window, as the pipeline evaluates a rule on an evaluation key. Per pass, divide by the pass count."
+  },
+  {
+   "name": "eval-skipped-count",
+   "data_type": "int",
+   "label": "Evaluations Skipped",
+   "description": "Rule evaluations skipped over the report window because their inputs had not changed since the last evaluation. Per pass, divide by the pass count."
+  },
+  {
    "name": "calc-served-count",
    "data_type": "int",
    "label": "Calcs Served",
@@ -6269,6 +6337,56 @@
    "rules": [
     "rule-sweep-stalled"
    ]
+  },
+  {
+   "key": "rule-evaluation-failure-count",
+   "group": "Queues",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "rule-evaluation-mark-failure-count",
+   "group": "Queues",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "eval-wake-publish-failure-count",
+   "group": "Queues",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "eval-wake-over-cap-count",
+   "group": "Queues",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "eval-wake-received-count",
+   "group": "Queues",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "eval-mark-oldest-age",
+   "group": "Queues",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "eval-pass-lag",
+   "group": "Queues",
+   "exemption": "no rule yet, #1982"
+  },
+  {
+   "key": "eval-pass-count",
+   "group": "Queues",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "eval-evaluated-count",
+   "group": "Queues",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "eval-skipped-count",
+   "group": "Queues",
+   "exemption": "a throughput count: its rate is load, not health"
   },
   {
    "key": "retention-behind",

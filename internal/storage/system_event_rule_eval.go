@@ -64,8 +64,8 @@ func (p *PG) markStandardRulesDue(ctx context.Context, q txQuerier, systemIDs ..
 // batch with no key any standard rule reads (the process's key set,
 // standardKeys) costs no statement at all, and one with such a key costs one
 // read, the dispatch index probed per (component, key), the systems it
-// finds held in memory until the commit and evaluated on the next sweep tick,
-// once however many samples land. A system another process owns (#2617) is
+// finds held in memory until the commit and evaluated on the next tick,
+// once however many samples land. A system another process holds (#2617) is
 // marked durably for its owner instead.
 func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys []string) error {
 	if len(componentIDs) == 0 {
@@ -107,7 +107,7 @@ func (p *PG) noteSampledDue(ctx context.Context, q txQuerier, componentIDs, keys
 	}
 	var owned, elsewhere []string
 	for _, id := range systems {
-		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); ok {
+		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
 			owned = append(owned, id)
 		} else {
 			elsewhere = append(elsewhere, id)
@@ -170,7 +170,16 @@ func (d *dueSet) drain() []string {
 type keySet struct {
 	mu     sync.RWMutex
 	keys   map[string]bool
+	vars   []string // the variables any rule's criteria read (sorted)
 	loaded bool
+}
+
+// variables is the names of the variables the standard rules read, which the
+// fingerprint skip resolves for the systems it passes over.
+func (k *keySet) variables() []string {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	return k.vars
 }
 
 func (k *keySet) reads() map[string]bool {
@@ -184,8 +193,10 @@ func (k *keySet) reads() map[string]bool {
 
 // refreshStandardKeys reloads the key set, returning the keys it gained.
 func (p *PG) refreshStandardKeys(ctx context.Context, q querier) ([]string, error) {
-	var keys []string
-	if err := q.QueryRow(ctx, `select coalesce(array_agg(distinct key), '{}') from system_event_rule_read`).Scan(&keys); err != nil {
+	var keys, vars []string
+	if err := q.QueryRow(ctx, `select coalesce(array_agg(distinct key), '{}'),
+			(select coalesce(array_agg(distinct variable_name order by variable_name), '{}') from system_event_rule_variable_read)
+		from system_event_rule_read`).Scan(&keys, &vars); err != nil {
 		return nil, fmt.Errorf("storage: standard rule keys: %w", err)
 	}
 	next := make(map[string]bool, len(keys))
@@ -201,7 +212,7 @@ func (p *PG) refreshStandardKeys(ctx context.Context, q querier) ([]string, erro
 			}
 		}
 	}
-	p.standardKeys.keys, p.standardKeys.loaded = next, true
+	p.standardKeys.keys, p.standardKeys.vars, p.standardKeys.loaded = next, vars, true
 	p.standardKeys.mu.Unlock()
 	return gained, nil
 }
@@ -278,54 +289,68 @@ func fillNames(identity, componentID string) bool {
 // SweepStandardRules evaluates every system marked due, and every system whose
 // pending streak's sustain has run by now, each in a transaction of its own.
 // A system that fails to evaluate is logged and evaluated again when next marked.
+// The server evaluates them on the pipeline's tick (Pipeline.SystemTick), not
+// here; this is the per-system reference the bench's per-mark-serial candidate
+// and the gateway's own tests drive.
 func (p *PG) SweepStandardRules(ctx context.Context, now time.Time) error {
 	return p.sweepStandardRulesWith(ctx, now, p.evaluateSystemsSerially)
 }
 
 // sweepStandardRulesWith is SweepStandardRules with the evaluation of the
-// due systems this process owns given (sweepEventRulesWith).
+// due systems this process holds given (sweepEventRulesWith).
 func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate func(context.Context, []string, time.Time)) error {
-	// The key set first: a key a rule gained elsewhere marks the systems
-	// whose rules read it.
-	gained, err := p.refreshStandardKeys(ctx, p.pool)
+	owned, err := p.dueStandardSystems(ctx, now, true)
 	if err != nil {
 		return err
 	}
-	if len(gained) > 0 {
-		if _, err := p.pool.Exec(ctx, `insert into system_event_rule_due (system_id)
-			select distinct s.id from system_event_rule_read rr
-			join system_event_rule_binding b on b.rule_id = rr.rule_id and (rr.binding_id is null or rr.binding_id = b.id)
-			join system s on s.id = b.system_id or s.standard_id = b.standard_id
-			where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
-			return fmt.Errorf("storage: mark systems for gained keys: %w", err)
+	evaluate(ctx, owned, now)
+	return nil
+}
+
+// dueStandardSystems is the systems this process holds whose rules are to be
+// evaluated at now: the durable marks, the streaks whose sustain has run, and
+// the marks held in memory (drained here). housekeeping also reloads the keys
+// the rules read and reconciles the marks a lost write left (the pipeline's
+// tick does it every standardHousekeepingEvery, not every second).
+func (p *PG) dueStandardSystems(ctx context.Context, now time.Time, housekeeping bool) ([]string, error) {
+	if housekeeping {
+		// The key set first: a key a rule gained elsewhere marks the systems
+		// whose rules read it.
+		gained, err := p.refreshStandardKeys(ctx, p.pool)
+		if err != nil {
+			return nil, err
 		}
-	}
-	// The reconcile: a mark lost between a sample's commit and this process
-	// noting it (a crash, a dropped hook) costs a tick, never an alarm. The
-	// systems whose members' read keys changed since the watermark are evaluated
-	// again; one read over the property rows landed since the last tick.
-	if err := p.reconcileStandardMarks(ctx); err != nil {
-		return err
+		if len(gained) > 0 {
+			if _, err := p.pool.Exec(ctx, `insert into system_event_rule_due (system_id)
+				select distinct s.id from system_event_rule_read rr
+				join system_event_rule_binding b on b.rule_id = rr.rule_id and (rr.binding_id is null or rr.binding_id = b.id)
+				join system s on s.id = b.system_id or s.standard_id = b.standard_id
+				where rr.key = any($1::text[]) on conflict (system_id) do nothing`, gained); err != nil {
+				return nil, fmt.Errorf("storage: mark systems for gained keys: %w", err)
+			}
+		}
+		// The reconcile: a mark lost between a sample's commit and this process
+		// noting it (a crash, a dropped hook) costs a tick, never an alarm. The
+		// systems whose members' read keys changed since the watermark are
+		// evaluated again; one read over the property rows landed since the last
+		// tick.
+		if err := p.reconcileStandardMarks(ctx); err != nil {
+			return nil, err
+		}
 	}
 	// The durable marks are read here and spent by the evaluation that
 	// commits (evaluateSystemRules deletes its own), so a failed evaluation,
-	// or a system another process owns, keeps its mark for a later tick.
+	// or a system another process holds, keeps its mark for a later tick.
 	rows, err := p.pool.Query(ctx, `
 		select system_id::text from system_event_rule_due
 		union
-		select distinct st.system_id::text from system_event_rule_state st join system_event_rule r on r.id = st.rule_id
-		join system s on s.id = st.system_id
-		left join system_event_rule_binding bs on bs.rule_id = r.id and bs.system_id = s.id
-		left join system_event_rule_binding bd on bd.rule_id = r.id and bd.standard_id = s.standard_id
-		where r.enabled and st.since + case when st.pending = 'fire'
-			then coalesce(bs.fire_sustain, bd.fire_sustain, r.fire_sustain)
-			else coalesce(bs.clear_sustain, bd.clear_sustain, r.clear_sustain) end <= $1`, now)
+		select system_id::text from system_event_rule_state where due_at is null or due_at <= $1`, now)
 	if err != nil {
-		return fmt.Errorf("storage: standard rule sweep: %w", err)
+		return nil, fmt.Errorf("storage: standard rule sweep: %w", err)
 	}
 	ids, err := scanNames(rows, "standard rule sweep")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	seen := map[string]bool{}
 	for _, id := range ids {
@@ -338,12 +363,11 @@ func (p *PG) sweepStandardRulesWith(ctx context.Context, now time.Time, evaluate
 	}
 	var owned []string
 	for _, id := range ids {
-		if _, ok := p.evaluationOwner().Owns(SystemKey(id)); ok {
+		if _, ok := p.evaluationHolder().Holds(SystemKey(id)); ok {
 			owned = append(owned, id)
 		}
 	}
-	evaluate(ctx, owned, now)
-	return nil
+	return owned, nil
 }
 
 // evaluateSystemsSerially evaluates each system in a transaction of its own,
@@ -566,11 +590,11 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 	if err := lockAdvisory(ctx, tx, standardRulesSystemLockKey(systemID)); err != nil {
 		return false, err
 	}
-	// Ownership again, under the system's lock (#3311): a system handed off
-	// since the sweep read it is its new owner's to evaluate. It is marked
-	// due for that owner, durably (the sweep drained this process's
+	// The holder again, under the system's lock (#3311): a system handed off
+	// since the sweep read it is its new holder's to evaluate. It is marked
+	// due for that holder, durably (the sweep drained this process's
 	// in-memory mark), and nothing else is read or written.
-	owned, err := p.ownsOwner(ctx, tx, rules.OwnerSystem, systemID)
+	owned, err := p.holdsKey(ctx, tx, rules.OwnerSystem, systemID)
 	if err != nil {
 		return false, err
 	}
@@ -775,6 +799,15 @@ func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardI
 	if err != nil {
 		return nil, false, err
 	}
+	out, err := compileBound(ctx, tx, systemID, standardID, by, rs)
+	return out, unlocked, err
+}
+
+// compileBound merges each rule with the bindings reaching the system (by,
+// boundOn decides whether it evaluates there) and compiles it against the
+// system's standard, once per rule, binding and standard version; rs is in
+// the order the rules evaluate.
+func compileBound(ctx context.Context, tx pgx.Tx, systemID, standardID string, by map[string][]systemBindingRow, rs []SystemEventRule) ([]evaluatedRule, error) {
 	var spec *rules.StandardEnvSpec
 	var out []evaluatedRule
 	for _, r := range rs {
@@ -790,7 +823,7 @@ func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardI
 		if spec == nil {
 			s, err := standardEnvSpec(ctx, tx, standardID)
 			if err != nil {
-				return nil, false, err
+				return nil, err
 			}
 			spec = &s
 		}
@@ -803,7 +836,7 @@ func (p *PG) boundEvaluators(ctx context.Context, tx pgx.Tx, systemID, standardI
 		standardEvaluators.Store(cacheKey, j)
 		out = append(out, evaluatedRule{e, j})
 	}
-	return out, unlocked, nil
+	return out, nil
 }
 
 // stepStandardRule advances one fill's streak by a decision and applies
@@ -813,16 +846,20 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	var prev rules.Streak
 	var pending string
 	var since time.Time
+	var prevDue *time.Time
 	writes := streakWritesFrom(ctx)
 	buffered, inBuffer := writes.read(streakSystem, r.ID, sys.ID, identity)
 	var err error
 	if !inBuffer {
-		err = tx.QueryRow(ctx, `select pending, since from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
-			r.ID, sys.ID, identity).Scan(&pending, &since)
+		err = tx.QueryRow(ctx, `select pending, since, due_at from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
+			r.ID, sys.ID, identity).Scan(&pending, &since, &prevDue)
 	}
 	switch {
 	case inBuffer:
 		prev = buffered
+		if d, ok := writes.dueOf(streakSystem, r.ID, sys.ID, identity); ok {
+			prevDue = &d
+		}
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return fmt.Errorf("storage: read standard rule streak: %w", err)
@@ -839,18 +876,29 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 		action = rules.Hold
 	}
 	next, effect := rules.Step(prev, action, now, r.FireSustain, r.ClearSustain)
-	if writes != nil && (next.Pending != prev.Pending || !next.Since.Equal(prev.Since)) {
-		writes.put(streakSystem, r.ID, sys.ID, identity, next)
-	} else if next.Pending != prev.Pending || !next.Since.Equal(prev.Since) {
+	// The streak is written when it moved, or when the time it comes due moved
+	// (its sustain was edited): the tick reads that time.
+	due := streakDueAt(next, r.FireSustain, r.ClearSustain)
+	moved := next.Pending != prev.Pending || !next.Since.Equal(prev.Since) ||
+		(next.Pending != rules.Hold && (prevDue == nil || !prevDue.Equal(due)))
+	switch {
+	case writes != nil && moved:
+		comps := make([]string, 0, len(b.members))
+		for _, m := range b.members {
+			comps = append(comps, m.componentID)
+		}
+		writes.inputAt = writes.newestOf(comps)
+		writes.putDue(streakSystem, r.ID, sys.ID, identity, next, due)
+	case moved:
 		if next.Pending == rules.Hold {
 			if _, err := tx.Exec(ctx, `delete from system_event_rule_state where rule_id = $1::uuid and system_id = $2::uuid and identity = $3`,
 				r.ID, sys.ID, identity); err != nil {
 				return fmt.Errorf("storage: end standard rule streak: %w", err)
 			}
-		} else if _, err := tx.Exec(ctx, `insert into system_event_rule_state (rule_id, system_id, identity, pending, since)
-			values ($1::uuid, $2::uuid, $3, $4, $5)
-			on conflict (rule_id, system_id, identity) do update set pending = excluded.pending, since = excluded.since`,
-			r.ID, sys.ID, identity, pendingWord(next.Pending), next.Since); err != nil {
+		} else if _, err := tx.Exec(ctx, `insert into system_event_rule_state (rule_id, system_id, identity, pending, since, due_at)
+			values ($1::uuid, $2::uuid, $3, $4, $5, $6)
+			on conflict (rule_id, system_id, identity) do update set pending = excluded.pending, since = excluded.since, due_at = excluded.due_at`,
+			r.ID, sys.ID, identity, pendingWord(next.Pending), next.Since, due); err != nil {
 			return fmt.Errorf("storage: save standard rule streak: %w", err)
 		}
 	}
@@ -867,10 +915,27 @@ func (p *PG) stepStandardRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r ev
 	return nil
 }
 
+// streakDueAt is when a pending streak's sustain runs out: its start plus the
+// sustain it holds for (the fire sustain of a fire streak, the clear sustain
+// of a clear one). Zero for no streak.
+func streakDueAt(s rules.Streak, fireSustain, clearSustain time.Duration) time.Time {
+	switch s.Pending {
+	case rules.Fire:
+		return s.Since.Add(fireSustain)
+	case rules.Clear:
+		return s.Since.Add(clearSustain)
+	}
+	return time.Time{}
+}
+
 // fireSystemRule fires a rule on one fill of a system: its firing recorded,
 // the system's alarm opened when the rule (as it applies there) carries a
 // severity, and its fire event written owned by the system, naming the alarm.
 func (p *PG) fireSystemRule(ctx context.Context, tx pgx.Tx, sys ownerRef, r *SystemEventRule, identity string, slots []AlarmSlot, b slotFill) error {
+	if tb := transitionsFrom(ctx); tb != nil {
+		tb.sys = append(tb.sys, sysEdge{fire: true, r: r, sys: sys.ID, identity: identity, slots: slots, members: memberNames(&b)})
+		return nil
+	}
 	tag, err := tx.Exec(ctx, `insert into system_event_rule_firing (rule_id, system_id, identity) values ($1::uuid, $2::uuid, $3)
 		on conflict do nothing`, r.ID, sys.ID, identity)
 	if err != nil {
@@ -917,6 +982,10 @@ func admittedEvent(err error) error {
 // event, so its episode never has an end without a start. b
 // is the fill the clear read, nil for a release.
 func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *SystemEventRule, sys ownerRef, identity, alarmID string, firing bool, b *slotFill, reason, why string) error {
+	if tb := transitionsFrom(ctx); tb != nil && actorID == "" {
+		tb.sys = append(tb.sys, sysEdge{r: r, sys: sys.ID, identity: identity, alarmID: alarmID, firing: firing, reason: reason, why: why, members: memberNames(b)})
+		return nil
+	}
 	if firing {
 		// A firing the upgrade recorded from an alarm open before rules wrote
 		// events (from_alarm) had no fire event, so it ends with no clear one.
@@ -943,6 +1012,18 @@ func (p *PG) endSystemFiring(ctx context.Context, tx pgx.Tx, actorID string, r *
 		reason = ""
 	}
 	return admittedEvent(writeSystemRuleEvent(ctx, tx, r, r.ClearEventType, sys.ID, alarmID, b, reason))
+}
+
+// memberNames is a fill's member names by slot, nil for no fill (a release).
+func memberNames(b *slotFill) map[string]string {
+	if b == nil {
+		return nil
+	}
+	out := make(map[string]string, len(b.members))
+	for s, m := range b.members {
+		out[s] = m.name
+	}
+	return out
 }
 
 // writeSystemRuleEvent records one of a rule's edges as an event owned by the
@@ -1067,28 +1148,36 @@ func explainingRoot(ctx context.Context, q querier, systemID, rule string, slots
 // root of its own, audited and announced as raised. Health is recomputed when
 // a cause moved.
 func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef) error {
-	rows, err := tx.Query(ctx, `select a.id::text, sr.name, coalesce(r.cleared_at is not null, false), a.root_alarm_id is not null,
+	return p.correlateSystemAlarmsMany(ctx, tx, []string{sys.ID})
+}
+
+// correlateSystemAlarmsMany is correlateSystemAlarms for a batch of systems:
+// the alarms to correlate are read in one statement, the chains lifted in one
+// per round, and the health of every system a cause moved recomputed in one
+// call.
+func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems []string) error {
+	rows, err := tx.Query(ctx, `select a.system_id::text, a.id::text, sr.name, coalesce(r.cleared_at is not null, false), a.root_alarm_id is not null,
 			coalesce(array_agg(x.slot_name) filter (where x.slot_name is not null), '{}'),
 			coalesce(array_agg(coalesce(x.component_id::text, '')) filter (where x.slot_name is not null), '{}')
 		from alarm a join system_event_rule sr on sr.id = a.system_event_rule_id
 		left join alarm r on r.id = a.root_alarm_id
 		left join alarm_slot x on x.alarm_id = a.id
-		where a.system_id = $1::uuid and a.cleared_at is null and a.promoted_at is null
-		group by a.id, sr.name, r.cleared_at
-		order by a.raised_at, a.id`, sys.ID)
+		where a.system_id = any($1::uuid[]) and a.cleared_at is null and a.promoted_at is null
+		group by a.system_id, a.id, sr.name, r.cleared_at
+		order by a.system_id, a.raised_at, a.id`, systems)
 	if err != nil {
 		return fmt.Errorf("storage: system alarms to correlate: %w", err)
 	}
 	type cand struct {
-		id, rule     string
-		rootCleared  bool
-		rooted       bool
-		slots, comps []string
+		system, id, rule string
+		rootCleared      bool
+		rooted           bool
+		slots, comps     []string
 	}
 	var cs []cand
 	for rows.Next() {
 		var c cand
-		if err := rows.Scan(&c.id, &c.rule, &c.rootCleared, &c.rooted, &c.slots, &c.comps); err != nil {
+		if err := rows.Scan(&c.system, &c.id, &c.rule, &c.rootCleared, &c.rooted, &c.slots, &c.comps); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1098,16 +1187,31 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	moved := false
+	moved := map[string]bool{}
+	// A rule no other rule explains has no root to find: the names rules
+	// explain are read once for the batch, so an alarm of one asks nothing.
+	var explained map[string]bool
 	for _, c := range cs {
 		if c.rooted && !c.rootCleared {
 			continue
+		}
+		if !c.rooted {
+			if explained == nil {
+				names, err := explainedRuleNames(ctx, tx)
+				if err != nil {
+					return err
+				}
+				explained = names
+			}
+			if !explained[c.rule] {
+				continue
+			}
 		}
 		slots := make([]AlarmSlot, len(c.slots))
 		for i := range c.slots {
 			slots[i] = AlarmSlot{Slot: c.slots[i], ComponentID: c.comps[i]}
 		}
-		root, err := explainingRoot(ctx, tx, sys.ID, c.rule, slots)
+		root, err := explainingRoot(ctx, tx, c.system, c.rule, slots)
 		if err != nil {
 			return err
 		}
@@ -1119,21 +1223,21 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 			if _, err := tx.Exec(ctx, `update alarm set root_alarm_id = $2::uuid, updated_at = now() where id = $1::uuid`, c.id, root); err != nil {
 				return fmt.Errorf("storage: root system alarm %s: %w", c.id, err)
 			}
-			moved = true
+			moved[c.system] = true
 		case c.rooted:
 			// Its root cleared and nothing else explains it: a root of its own.
 			if _, err := tx.Exec(ctx, `update alarm set promoted_at = now(), updated_at = now() where id = $1::uuid`, c.id); err != nil {
 				return fmt.Errorf("storage: promote system alarm %s: %w", c.id, err)
 			}
 			alarmID := c.id
-			if err := writeAuditRes(ctx, tx, "", "promote", "alarm", alarmID, map[string]any{"promoted_at": nil},
-				map[string]any{"system": sys.ID, "Message": ConsequencePromoted}); err != nil {
+			if err := writeAlarmAudit(ctx, tx, "", "promote", alarmID, map[string]any{"promoted_at": nil},
+				map[string]any{"system": c.system, "Message": ConsequencePromoted}); err != nil {
 				return err
 			}
-			if err := p.queueSystemNotificationsTx(ctx, tx, sys.ID, c.id, TransitionRaised); err != nil {
+			if err := p.queueSystemNotificationsTx(ctx, tx, c.system, c.id, TransitionRaised); err != nil {
 				return err
 			}
-			moved = true
+			moved[c.system] = true
 		}
 	}
 	// A mid rule evaluated before its own explainer raised unrooted and its
@@ -1141,20 +1245,48 @@ func (p *PG) correlateSystemAlarms(ctx context.Context, tx pgx.Tx, sys ownerRef)
 	// levels deep. Lift each onto its root's root until none is (a root is
 	// never itself rooted, so a chain lifts in as many passes as it is long).
 	for range 8 {
-		tag, err := tx.Exec(ctx, `update alarm c set root_alarm_id = r.root_alarm_id, updated_at = now()
+		rows, err := tx.Query(ctx, `update alarm c set root_alarm_id = r.root_alarm_id, updated_at = now()
 			from alarm r join alarm rr on rr.id = r.root_alarm_id and rr.cleared_at is null
 			where c.root_alarm_id = r.id and r.promoted_at is null
-			and c.system_id = $1::uuid and c.cleared_at is null and c.promoted_at is null and r.root_alarm_id <> c.id`, sys.ID)
+			and c.system_id = any($1::uuid[]) and c.cleared_at is null and c.promoted_at is null and r.root_alarm_id <> c.id
+			returning c.system_id::text`, systems)
 		if err != nil {
 			return fmt.Errorf("storage: lift chained system alarms: %w", err)
 		}
-		if tag.RowsAffected() == 0 {
+		lifted, err := scanNames(rows, "lifted system alarms")
+		if err != nil {
+			return err
+		}
+		if len(lifted) == 0 {
 			break
 		}
-		moved = true
+		for _, id := range lifted {
+			moved[id] = true
+		}
 	}
-	if moved {
-		return p.recomputeChain(ctx, tx, nil, []ownerRef{sys}, nil)
+	if len(moved) == 0 {
+		return nil
 	}
-	return nil
+	refs := make([]ownerRef, 0, len(moved))
+	for _, id := range sortedKeys(moved) {
+		refs = append(refs, ownerRef{ID: id})
+	}
+	return p.recomputeChain(ctx, tx, nil, refs, nil)
+}
+
+// explainedRuleNames is the names some system event rule explains.
+func explainedRuleNames(ctx context.Context, tx pgx.Tx) (map[string]bool, error) {
+	rows, err := tx.Query(ctx, `select distinct unnest(explains) from system_event_rule`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: rule names explained: %w", err)
+	}
+	names, err := scanNames(rows, "explained rule names")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		out[n] = true
+	}
+	return out, nil
 }

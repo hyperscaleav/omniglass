@@ -15,10 +15,13 @@ import (
 // expiry, an operator's end, its table gone, or its endpoint deleted).
 
 // hot is the rig's rule: a fan over 1300 rpm raises an alarm on its row.
-func (r *tableRig) hot(t *testing.T) {
+func (r *tableRig) hot(t *testing.T) { r.hotClearing(t, "rule-cleared") }
+
+// hotClearing is hot with the rule's clear event type named, "" for none.
+func (r *tableRig) hotClearing(t *testing.T, clearType string) {
 	t.Helper()
 	if _, err := r.gw.CreateEventRule(r.ctx, "", storage.EventRuleSpec{Name: "fan-hot", SampleKey: "fan-speed",
-		Fire: criteria("gt", 1300), Severity: "high", FireEventType: "rule-fired", ClearEventType: "rule-cleared"},
+		Fire: criteria("gt", 1300), Severity: "high", FireEventType: "rule-fired", ClearEventType: clearType},
 		scope.Set{All: true}); err != nil {
 		t.Fatalf("create the fan-hot rule: %v", err)
 	}
@@ -52,15 +55,21 @@ func (r *tableRig) firing(t *testing.T, instance string) bool {
 // actor, failing when the alarm has no clear row.
 func (r *tableRig) clearAudit(t *testing.T, alarmID string) (reason string, actor *string) {
 	t.Helper()
+	// The evaluator's clear writes no audit row (#3357): its cause rides the
+	// rule's clear event, which the alarm's timeline reads.
+	var n int
+	if err := r.conn.QueryRow(r.ctx, `select count(*) from audit_log where resource = 'alarm' and resource_id = $1 and verb in ('create', 'update')`, alarmID).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("the evaluator's clear wrote %d audit rows (%v), want none", n, err)
+	}
 	var raw []byte
-	if err := r.conn.QueryRow(r.ctx, `select new, actor_user_id::text from audit_log
-		where resource = 'alarm' and resource_id = $1 and verb = 'update' order by seq desc limit 1`, alarmID).Scan(&raw, &actor); err != nil {
-		t.Fatalf("the alarm's clear audit row: %v", err)
+	if err := r.conn.QueryRow(r.ctx, `select e.attributes from event e join event_type ty on ty.id = e.event_type_id
+		where ty.name = 'rule-cleared' and e.alarm_id = $1::uuid order by e.id desc limit 1`, alarmID).Scan(&raw); err != nil {
+		t.Fatalf("the alarm's clear event: %v", err)
 	}
 	var img map[string]any
 	_ = json.Unmarshal(raw, &img)
 	reason, _ = img["reason"].(string)
-	return reason, actor
+	return reason, nil
 }
 
 // timeline is the alarm's timeline lines as what plus message.

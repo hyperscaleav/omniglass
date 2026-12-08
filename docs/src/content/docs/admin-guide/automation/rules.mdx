@@ -97,7 +97,7 @@ simulated component ([simulate a fleet](/user-guide/platform/simulation/#break-i
 its endpoint has read `down` for the rule's fire sustain (above), the rule's row on the Event rules page
 shows **1 open**, its blade lists the component and the endpoint, and the component and its system
 carry an alarm at the rule's severity with its label as the message. The sustain is timed from the
-server's receipt of the first `down` sample, and judged on the server's 5s sweep tick, so the alarm
+server's clock when it evaluates the first `down` sample, and a waiting sustain is picked up by the server's 5s sweep tick, so the alarm
 opens up to a tick after the sustain runs out. Opened from its system, the component's blade names the
 rule beside the alarm (**by rule** `reachability-lost`), so an alarm a rule raised is never mistaken
 for one a person raised. Plug it back in and the next `up` reading clears it.
@@ -141,15 +141,18 @@ components:
 - **disabled**: the rule evaluates nothing, and holds nothing open (disabling cleared it).
 - **clear**: enabled, and holding nothing right now.
 
-The **(i)** at the end of a component rule's live cell says when the rule **last judged a sample** ("Last judged a
-sample 12s ago (to within 5s)"), or that it has not judged one yet ("Has not judged a sample yet"). That is what tells a quiet rule from a deaf one: a rule reading
-**clear** that judged a sample seconds ago is watching a healthy fleet, while one that has not judged
-anything for an hour reads a key that has stopped arriving (a probe removed, a collector down) and
-would not notice a fault. The time is to within 5 seconds, since the server writes it at most once
-per rule every 5 seconds rather than on every sample.
+The **(i)** at the end of a component rule's live cell says when the rule **last evaluated a sample** ("Last evaluated a
+sample 12s ago (to within 5s)"), or that it has not evaluated one yet ("Has not evaluated a sample yet"). The time
+is when the rule last evaluated a sample, not when its key last arrived. A sample is evaluated when its
+value differs from the one before it, or when the rule has a streak waiting out a sustain, or reads a
+window, an age or a variable. So a rule on a metric that keeps arriving at the same value (an error
+counter that stays at 0) shows an old time while its key still arrives and the fleet is healthy. An
+old time on its own does not mean the key stopped: to tell a quiet rule from a deaf one, look at the
+key's newest sample on a component the rule is bound to. The time is to within 5 seconds, since the
+server writes it at most once per rule every 5 seconds rather than on every evaluation.
 
 Pick a row to open its blade: the criteria, what it reads, when it last evaluated a sample (the
-**Last judged** fact), and the two live lists, each component linked to its own page with where it
+**Last evaluated** fact), and the two live lists, each component linked to its own page with where it
 sits.
 
 ## Write a rule
@@ -195,8 +198,8 @@ sits.
   and its blade says which criteria, where, and why; it judges nothing until they are rewritten.
 - **For at least**: the **fire sustain**, a duration (`30s`, `2m`). The value has to keep meeting the
   criteria this long before the alarm opens; one sample that does not starts the wait over. The
-  sustain is timed from the server's receipt of the first sample that meets the criteria and judged
-  on the server's 5s sweep tick. Blank acts at once.
+  sustain is timed from the server's clock when it evaluates the first sample that meets the criteria, and a waiting
+  sustain is picked up by the server's 5s sweep tick. Blank acts at once.
 - **Clears**: on the opposite of the fire criteria, or on criteria of their own (then **Clears when
   it reads** asks for them). A rule that fires above 40 and clears below 35 does not flap at 39.9. The clear criteria take a comparison or an expression the same way.
 - **Clears after at least**: the **clear sustain**, set independently: a long clear sustain holds an
@@ -395,7 +398,8 @@ still turns it off everywhere. A component bound through its product and directl
 evaluation and raises one alarm. Criteria that read a variable, the rule's or an override's, take
 `variable:read` over the component a binding reaches (all-scope for a product or transport binding). A binding made, changed or removed evaluates the components it reaches
 at once: a condition that already holds opens without waiting for a reading, and one the rule no
-longer evaluates ends there, its alarm cleared.
+longer evaluates ends there, its alarm cleared. An endpoint added to a component does the same for
+the rules bound to its transport.
 
 The shipped rules come bound: each to the shipped products that report its key, the platform's rules
 to the server and outpost products, and `reachability-lost` to every transport whose probe reports

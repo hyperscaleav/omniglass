@@ -48,7 +48,7 @@ goes to the server component's log lines, not an event row.
 |---|---|---|---|
 | event rule sweep, with command settlement | 5 s | each server | fires or clears a rule whose [sustain](/concepts/health-and-alarms/alarms-actions/#judged-as-samples-land) has run out on an input that reports only on change; settles or times out [commands](/concepts/telemetry/commands/) |
 | rule reconcile | 1 min | the clock | re-judges each rule's newest sample, and every trend rule's window, healing a missed decision; reads only the samples past marks stored in Postgres |
-| calc tick | 1 s | queue | drains pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out or whose fold is due: a [calendar window's rollover](#calendar-rollover) and a growing span, at least each minute; once an hour, five minutes after the hour ends, it announces the hour closed to the folds' kept hours ([ADR-3103](/developer/architecture/decisions/adr-3103/)), retried a minute on if its drain times out |
+| calc tick | 1 s | queue | evaluates the [system event rules](/concepts/health-and-alarms/alarms-actions/#the-system_event_rule) that are due, a streak whose sustain has run out included, and serves pending [calc rule](/concepts/rules/calculations/#how-a-calc-rule-runs) marks, and marks owners whose windowed input has aged out or whose fold is due: a [calendar window's rollover](#calendar-rollover) and a growing span, at least each minute; once an hour, five minutes after the hour ends, it announces the hour closed to the folds' kept hours ([ADR-3103](/developer/architecture/decisions/adr-3103/)), retried a minute on if its drain times out |
 | notification tick | 2 s | queue | sends due [notifications](/concepts/health-and-alarms/alarms-actions/#delivery-the-notification-row) and their retries, and ends expired [snoozes](/concepts/health-and-alarms/alarms-actions/#snooze-silencing-an-alarm-for-a-while), announcing an alarm still raised |
 | outpost check-in age | 15 s | the clock | writes each claimed outpost's `checkin-age`, which `outpost-silent` reads |
 | command queue health | 15 s | the clock | writes each outpost's command queue health on its platform component |
@@ -66,14 +66,14 @@ ordinary event rule fires when the age passes a line. `outpost-silent` (a check-
 `rule-sweep-stalled` (a sweep older than 30 s) are built that way, so silence raises an alarm through
 the same machinery as any other signal.
 
-**A sustain is timed by the server's receipt of each sample**, never by the sample's own timestamp, so
+**A sustain is timed by the server's clock when it evaluates a sample**, never by the sample's own timestamp, so
 an outpost whose clock runs behind neither skips nor stretches a sustain. Which sample is newest is still
 decided by its timestamp.
 
 ## Instants and timezones
 
 Every stored instant is a `timestamptz`: UTC, aware of its zone. A sample's `ts` is the producer's
-clock; the server stamps its own receipt where that matters (a sustain, a batch receipt).
+clock; the server stamps its own clock where that matters (a sustain, a batch receipt).
 
 ### A metric's timestamp is whole milliseconds
 

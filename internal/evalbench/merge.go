@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // The merged report: several runs of make eval-bench (each a Report) put
@@ -39,6 +41,10 @@ type Merged struct {
 	GeneratedBy string    `json:"generated_by"`
 	HostClass   HostClass `json:"host_class"`
 	Sections    []Section `json:"sections"`
+	// CandidatesInCode are the candidates the code holds
+	// (storage.EvaluatorNames), so the page can tell a run of one that has
+	// since been removed.
+	CandidatesInCode []string `json:"candidates_in_code"`
 	// Notes are the causes behind figures a reader would ask about, found by
 	// reading the code and small local runs.
 	Notes []Omission `json:"notes"`
@@ -89,7 +95,7 @@ type SectionInput struct {
 // which no run can read. Every candidate's digest check is computed afresh
 // against per-mark-serial (holdBaselines), never copied from its run.
 func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
-	m := Merged{GeneratedBy: "evalbench merge (cmd/evalbench)", Notes: mergeNotes()}
+	m := Merged{GeneratedBy: "evalbench merge (cmd/evalbench)", CandidatesInCode: storage.EvaluatorNames(), Notes: mergeNotes()}
 	var first *Report
 	var rtt []float64
 	sync := true
@@ -291,6 +297,6 @@ func mergeNotes() []Omission {
 	return []Omission{
 		{"A calc outcome's p50 is one tick or none", "ingest lands each second's samples on the second, and every calc tick fires on the same second, so a landing's calc marks are served by the tick that fires with it only when that tick claims them after the landing commits, and otherwise by the next one: a calc outcome takes tens of milliseconds or about a tick, and little between. Where the two are near even, the p50 falls between them and moves far on a small change in how long a tick works before it claims, so read the p99, which the tick sets"},
 		{"Calc outcomes on two replicas", "the same split: each replica's tick holds half the keys and often has nothing to serve, so it claims sooner and more landings commit after it, which moves the p50 to the next tick. Each claims with skip locked, so no claim waits on the other replica, and which replica lands a batch does not decide which serves its marks"},
-		{"Component event outcomes near a second", "the set-based candidates evaluate component event rules on the calc tick, which reads the marks before the landing that fires with it commits, so the outcome comes on the next tick; per-mark-serial evaluates them in the landing's own transaction, which times as zero"},
+		{"Component event outcomes near a second", "the pipeline evaluates component event rules on the calc tick, which reads the marks before the landing that fires with it commits, so the outcome comes on the next tick; per-mark-serial evaluates them in the landing's own transaction, which times as zero"},
 	}
 }

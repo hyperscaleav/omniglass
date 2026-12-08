@@ -84,6 +84,12 @@ type Config struct {
 
 // Server is the embedded NATS server plus the server-side control-plane handlers.
 type Server struct {
+	// evaluateSeen is the failed rule evaluation totals the last sweep tick reported (#3341).
+	evaluateSeen struct {
+		sync.Mutex
+		evaluated, marked int64
+	}
+	wake            *wakeHub
 	ns              *server.Server
 	nc              *nats.Conn
 	store           Store
@@ -381,6 +387,7 @@ func (s *Server) subscribe() error {
 		return err
 	}
 	s.subs = append(s.subs, ts)
+	s.startWake()
 	if err := s.startClock(); err != nil {
 		return err
 	}
@@ -492,6 +499,9 @@ func (s *Server) Shutdown() {
 		// The sweep has stopped for good: release its stamp, so a peer does
 		// not alarm on a server that was told to stop (#1986).
 		s.releaseRuleSweep()
+	}
+	if s.wake != nil {
+		s.wake.close()
 	}
 	s.closeLandings()
 	for _, sub := range s.subs {
@@ -985,17 +995,17 @@ func (s *Server) startDiscovery() error {
 	}})
 }
 
-// The calc tick (#996, ADR-0148): how often the server drains pending calc
-// rule marks, the most marks one pass serves (each its own transaction),
-// and the deadline on a pass, short of the next tick's work piling up. A
-// backlog larger than one pass drains over successive ticks, oldest first.
+// The calc tick (#996, ADR-0148, #3249): how often the server runs a pass of
+// the evaluation pipeline over the pending calc rule marks, and the deadline
+// on a pass, short of the next tick's work piling up. A pass serves a bounded
+// number of marks in set-based batches (storage.Pipeline); a backlog larger
+// than one pass drains over successive ticks, oldest first.
 const (
 	calcTickEvery   = time.Second
-	calcTickBatch   = 500
 	calcTickTimeout = 10 * time.Second
 )
 
-// startCalcTick drains pending calc marks on a goroutine of its own, so a
+// startCalcTick runs the calc tick on a goroutine of its own, so a
 // slow pass never delays the sweep or the reconcile: every calcTickEvery,
 // each pass under calcTickTimeout. Marks are rows, so replicas drain one
 // queue (SKIP LOCKED) and a restart resumes where the last pass stopped.
@@ -1009,11 +1019,22 @@ func (s *Server) startCalcTick() {
 		defer s.sweepDone.Done()
 		t := time.NewTicker(calcTickEvery)
 		defer t.Stop()
+		// A landing that woke an evaluator asks for the component event pass at
+		// once (#3309), not at the next tick; a store with no event pass has no
+		// kicks, and a nil channel never fires.
+		var kicks <-chan struct{}
+		et, hasEvents := s.store.(eventTicker)
+		if hasEvents {
+			kicks = et.EventKicks()
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+			case <-kicks:
+				s.eventPass(ctx, et)
+				continue
 			}
 			s.calcPass(ctx)
 		}
@@ -1056,7 +1077,29 @@ const busRoundTripWait = 5 * time.Second
 // backoff is not.
 const calcBacklogInfo = 1000
 
-// calcPass runs one drain under its deadline. A panic in it is recovered
+// eventTicker is a store whose component event rules are evaluated by an event
+// pass the server runs when a landing kicks it (storage.PG).
+type eventTicker interface {
+	EventKicks() <-chan struct{}
+	EventTick(ctx context.Context) error
+}
+
+// eventPass runs one event pass under the calc tick's deadline. A failed pass
+// leaves its marks, which the next kick or tick reads; a panic is recovered.
+func (s *Server) eventPass(ctx context.Context, et eventTicker) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("event pass panicked", "facility", "rules", "panic", fmt.Sprint(r))
+		}
+	}()
+	pass, done := context.WithTimeout(ctx, calcTickTimeout)
+	defer done()
+	if err := et.EventTick(pass); err != nil && ctx.Err() == nil {
+		slog.Warn("event pass failed", "facility", "rules", "error", err.Error())
+	}
+}
+
+// calcPass runs one pass of the pipeline's calc tick under its deadline. A panic in it is recovered
 // and logged, so one bad pass never ends the tick. A pass that served marks,
 // or saw a backlog of calcBacklogInfo or more, logs at Info what it did and
 // the queue's depth (there is no metrics surface yet, so the log is the
@@ -1071,7 +1114,8 @@ func (s *Server) calcPass(ctx context.Context) {
 	pass, done := context.WithTimeout(ctx, calcTickTimeout)
 	defer done()
 	start := time.Now()
-	d, err := s.store.DrainCalcPending(pass, calcTickBatch)
+	acct := &passAccount{}
+	d, err := s.store.CalcTick(storage.WithEvalAccount(pass, acct))
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("calc tick failed", "facility", "rules", "error", err.Error())
 	}
@@ -1079,6 +1123,7 @@ func (s *Server) calcPass(ctx context.Context) {
 		s.metrics.max(writerclass.CalcPendingDepth, "", float64(d.Depth))
 		s.metrics.count(writerclass.CalcServedCount, "", float64(d.Served))
 		s.metrics.mean(writerclass.CalcPassDuration, "", float64(time.Since(start))/float64(time.Millisecond))
+		acct.record(s.metrics)
 	}
 	// What the pass's folds cost (#3103), even when it ended on its deadline,
 	// which is when the drain is saturated: rows over folds is one fold's
