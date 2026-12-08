@@ -31,7 +31,7 @@
   },
   "devDependencies": {
     "@ag-ui/core": "1.0.5",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@solidjs/testing-library": "^0.8.10",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/jest-dom": "^7.0.1",
@@ -48,7 +48,7 @@
     "pngjs": "^7.0.0",
     "tailwindcss": "^4.1.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.0",
+    "vite": "^8.4.1",
     "vite-plugin-solid": "^2.11.17",
     "vitest": "^5.1.2"
   }
