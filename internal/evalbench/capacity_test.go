@@ -2,6 +2,7 @@ package evalbench
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -290,6 +291,41 @@ func TestResourcesMillicores(t *testing.T) {
 	}
 	if millicores(10, 0) != 0 {
 		t.Error("CPU over no time is not zero")
+	}
+}
+
+// A growth past the scenario's per-plan maximum is split into the fewest
+// even chunks, each within it, together the whole difference.
+func TestGrowChunksStayWithinTheMaximum(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		diff, limit int
+		want        []int
+	}{
+		{12000, 10000, []int{6000, 6000}},
+		{24000, 10000, []int{8000, 8000, 8000}},
+		{10000, 10000, []int{10000}},
+		{25, 10, []int{9, 8, 8}},
+		{5, 10, []int{5}},
+	} {
+		got := growChunks(c.diff, c.limit)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("growChunks(%d, %d) = %v, want %v", c.diff, c.limit, got, c.want)
+		}
+	}
+	if scenarioMax != scenario.MaxSystems {
+		t.Errorf("the bound is %d, not the scenario's %d", scenarioMax, scenario.MaxSystems)
+	}
+}
+
+// A step that did not run is not a bottleneck: it carries its error and the
+// result's largest held and bottleneck come from the steps that ran.
+func TestFailedStepIsNotABottleneck(t *testing.T) {
+	t.Parallel()
+	res := &CapacityResult{Steps: []CapacityStep{{Systems: 3000, Held: true}, {Systems: 6000, Verdict: "failed", Failed: "boom"}}}
+	finishCapacity(res, Config{}, nil)
+	if res.LargestHeld != 3000 || res.Next != nil {
+		t.Errorf("largest %d, bottleneck %+v, want 3000 and none", res.LargestHeld, res.Next)
 	}
 }
 

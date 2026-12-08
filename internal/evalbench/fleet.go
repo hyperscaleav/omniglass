@@ -77,18 +77,26 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 		}
 		return FleetSeed{Systems: have, Reused: true, Seconds: time.Since(start).Seconds()}, nil
 	}
-	// A fleet already seeded grows by the difference: a plan of the missing
-	// systems under names of their own (growPlan), not a reseed from zero.
-	plan, err := corporatePlan(systems - have)
-	if err != nil {
-		return FleetSeed{}, fmt.Errorf("evalbench: grow the fleet from %d to %d systems: %w", have, systems, err)
-	}
-	if have > 0 {
-		plan = growPlan(plan, fmt.Sprintf("g%d-", have))
-	}
-	res, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{})
-	if err != nil {
-		return FleetSeed{}, fmt.Errorf("evalbench: seed the plan: %w", err)
+	// A fleet already seeded grows by the difference: plans of the missing
+	// systems under names of their own (growPlan), not a reseed from zero. The
+	// scenario resolves at most scenarioMax systems at a time, so a larger
+	// difference grows in chunks, each under its own prefix.
+	var locations, components int
+	for _, n := range growChunks(systems-have, scenarioMax) {
+		plan, err := corporatePlan(n)
+		if err != nil {
+			return FleetSeed{}, fmt.Errorf("evalbench: grow the fleet from %d to %d systems: %w", have, systems, err)
+		}
+		if have > 0 {
+			plan = growPlan(plan, fmt.Sprintf("g%d-", have))
+		}
+		res, err := devseed.SeedPlan(ctx, gw, "", plan, devseed.PlanOptions{})
+		if err != nil {
+			return FleetSeed{}, fmt.Errorf("evalbench: seed the plan: %w", err)
+		}
+		locations += res.Locations
+		components += res.Components
+		have += n
 	}
 	if err := seedBenchCalcRules(ctx, gw, dsn); err != nil {
 		return FleetSeed{}, err
@@ -103,7 +111,29 @@ func prepare(ctx context.Context, dsn string, systems int) (FleetSeed, error) {
 	if err != nil {
 		return FleetSeed{}, err
 	}
-	return FleetSeed{Systems: total, Locations: res.Locations, Components: res.Components, Seconds: round2(time.Since(start).Seconds())}, nil
+	return FleetSeed{Systems: total, Locations: locations, Components: components, Seconds: round2(time.Since(start).Seconds())}, nil
+}
+
+// scenarioMax is the most systems the scenario resolves in one plan; a test
+// lowers it to grow past it cheaply.
+var scenarioMax = scenario.MaxSystems
+
+// growChunks splits diff systems into the fewest chunks of at most limit, as
+// even as can be (a chunk too small for the scenario is its own error at
+// resolve). A diff within limit is one chunk.
+func growChunks(diff, limit int) []int {
+	if limit < 1 || diff <= limit {
+		return []int{diff}
+	}
+	n := (diff + limit - 1) / limit
+	out := make([]int, n)
+	for i := range out {
+		out[i] = diff / n
+		if i < diff%n {
+			out[i]++
+		}
+	}
+	return out
 }
 
 // growPlan is a copy of p with prefix on every name a location, system,

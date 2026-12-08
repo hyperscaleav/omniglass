@@ -48,6 +48,10 @@ type CapacityStep struct {
 	EvaluatorMillicores float64  `json:"evaluator_millicores"`
 	PostgresMillicores  *float64 `json:"postgres_millicores,omitempty"`
 	Aborted             string   `json:"aborted,omitempty"`
+	// Failed is the error that stopped the run at this size, when the step
+	// could not be run at all (the fleet would not grow, the candidate
+	// errored): the step carries no figures and did not hold.
+	Failed string `json:"failed,omitempty"`
 }
 
 // Bottleneck is the first size that did not hold, and what gave out.
@@ -164,6 +168,9 @@ func bottleneckOf(st CapacityStep, cfg Config, c Candidate) *Bottleneck {
 // its steps and the candidate runs they came from (byStep, by size).
 func finishCapacity(res *CapacityResult, cfg Config, runs map[int]Candidate) {
 	for _, st := range res.Steps {
+		if st.Failed != "" {
+			continue
+		}
 		if st.Held {
 			res.LargestHeld = max(res.LargestHeld, st.Systems)
 			continue
@@ -212,6 +219,26 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 		runs[i] = map[int]Candidate{}
 		active[i] = true
 	}
+	// A step that cannot run ends the run, but not its report: the steps that
+	// finished stay, the failed one carries its error, and the caller writes
+	// the report before it exits non-zero.
+	finish := func() Report {
+		for i, r := range results {
+			finishCapacity(r, cfg, runs[i])
+			rep.Capacity = append(rep.Capacity, *r)
+		}
+		return rep
+	}
+	fail := func(size, only int, err error) (Report, error) {
+		for i, r := range results {
+			if (only >= 0 && i != only) || (only < 0 && !active[i]) {
+				continue
+			}
+			r.Steps = append(r.Steps, CapacityStep{Systems: size, Verdict: "failed", Failed: err.Error()})
+		}
+		rep.NotMeasured = append([]Omission{{fmt.Sprintf("The step at %d systems and every step after it", size), "the run failed at this step: " + err.Error()}}, rep.NotMeasured...)
+		return finish(), err
+	}
 	prev := ""
 	for _, size := range steps {
 		if !slices.Contains(active, true) {
@@ -220,7 +247,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 		fleetDB := fleetDBFor(size)
 		have, err := databaseSystems(ctx, admin, db, fleetDB)
 		if err != nil {
-			return Report{}, err
+			return fail(size, -1, err)
 		}
 		if have == 0 {
 			if prev != "" {
@@ -229,25 +256,25 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 				err = ensureDatabase(ctx, admin, fleetDB, "")
 			}
 			if err != nil {
-				return Report{}, err
+				return fail(size, -1, err)
 			}
 		}
 		fleetDSN, err := withDatabase(db.dsn, fleetDB)
 		if err != nil {
-			return Report{}, err
+			return fail(size, -1, err)
 		}
 		cfg.logf("capacity: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
 		if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size); err != nil {
-			return Report{}, err
+			return fail(size, -1, err)
 		}
 		if rep.Fleet.Seed.Systems != size {
-			return Report{}, fmt.Errorf("evalbench: %s holds %d systems, not %d: drop it so the step grows from the one before", fleetDB, rep.Fleet.Seed.Systems, size)
+			return fail(size, -1, fmt.Errorf("evalbench: %s holds %d systems, not %d: drop it so the step grows from the one before", fleetDB, rep.Fleet.Seed.Systems, size))
 		}
 		cfg.logf("capacity: fleet ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
 		prev = fleetDB
 		fleet, err := discoverAt(ctx, fleetDSN)
 		if err != nil {
-			return Report{}, err
+			return fail(size, -1, err)
 		}
 		stepCfg := cfg
 		stepCfg.Systems = size
@@ -263,16 +290,16 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 			}
 			runDB := "evalbench_run"
 			if err := ensureDatabase(ctx, admin, runDB, fleetDB); err != nil {
-				return Report{}, err
+				return fail(size, -1, err)
 			}
 			runDSN, err := withDatabase(db.dsn, runDB)
 			if err != nil {
-				return Report{}, err
+				return fail(size, -1, err)
 			}
 			cfg.logf("capacity: candidate %s on %d replica(s) at %d systems for %d s", name, cfg.Replicas, size, stepCfg.SimSeconds)
 			c, rtt, err := runCandidate(ctx, stepCfg, fleet, runDSN, name)
 			if err != nil {
-				return Report{}, fmt.Errorf("evalbench: candidate %s at %d systems: %w", name, size, err)
+				return fail(size, i, fmt.Errorf("evalbench: candidate %s at %d systems: %w", name, size, err))
 			}
 			if rep.Host.CommitRoundTripMs == 0 {
 				rep.Host.CommitRoundTripMs = rtt
@@ -284,11 +311,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 			active[i] = st.Held
 		}
 	}
-	for i, r := range results {
-		finishCapacity(r, cfg, runs[i])
-		rep.Capacity = append(rep.Capacity, *r)
-	}
-	return rep, nil
+	return finish(), nil
 }
 
 func orNone(s string) string {

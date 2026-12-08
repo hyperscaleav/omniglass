@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -73,9 +74,9 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	rep, err := evalbench.Run(ctx, cfg)
-	if err != nil {
-		return err
+	rep, runErr := evalbench.Run(ctx, cfg)
+	if runErr != nil && len(rep.Capacity) == 0 {
+		return runErr
 	}
 	if !rep.Measurement {
 		fmt.Println("simulated clock: this report is not a measurement")
@@ -83,6 +84,10 @@ func run() error {
 	for _, r := range rep.Capacity {
 		fmt.Printf("%s on %d replica(s): largest fleet that held one tick: %d systems\n", r.Candidate, r.Replicas, r.LargestHeld)
 		for _, st := range r.Steps {
+			if st.Failed != "" {
+				fmt.Printf("  %6d systems: failed: %s\n", st.Systems, st.Failed)
+				continue
+			}
 			fmt.Printf("  %6d systems: %s; calc p99 %.0f ms, sweep p99 %.0f ms, ingest start p99 %.0f ms, %.0f evaluations/s, evaluator %.0f millicores\n",
 				st.Systems, st.Verdict, st.CalcTickLag.P99Ms, st.SweepLag.P99Ms, st.IngestStartLag.P99Ms, st.EvalsPerS, st.EvaluatorMillicores)
 		}
@@ -124,7 +129,12 @@ func run() error {
 	for _, e := range rep.EntityRAM {
 		fmt.Printf("entity RAM %-26s %6.0f B each over %d entries\n", e.Entity, e.BytesPerEntry, e.Entries)
 	}
-	return evalbench.WriteJSON(*out, rep)
+	// A capacity run that failed at a step still writes what finished, then
+	// exits non-zero with the failure.
+	if err := evalbench.WriteJSON(*out, rep); err != nil {
+		return errors.Join(runErr, err)
+	}
+	return runErr
 }
 
 // merge is `evalbench merge`: it puts run reports into the one file the

@@ -536,6 +536,10 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	// The scenario resolves 15 systems at most, so both fleets (20, then 20
+	// more) grow past it in two chunks each, the second under its own prefix.
+	defer func(old int) { scenarioMax = old }(scenarioMax)
+	scenarioMax = 15
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
 	rep, err := Run(ctx, cfg)
 	if err != nil {
@@ -612,5 +616,42 @@ func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
 	}
 	if b := res.Next; b == nil || b.Systems != 20 || b.Phase != "sweep" || b.LagRatio <= 1 || b.PhaseDBMsPerS < 0 {
 		t.Fatalf("bottleneck %+v, want the sweep at 20 systems past its tick", res.Next)
+	}
+}
+
+// TestCapacityStepThatFailsKeepsTheStepsBefore grows the fleet by one system
+// after a first step that held: the scenario cannot resolve one system, so the
+// second step fails, and the report still carries the first step, the failed
+// one with its error, and the omission, alongside the error.
+func TestCapacityStepThatFailsKeepsTheStepsBefore(t *testing.T) {
+	// Serial: a container and a wall-clock run.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 12, 20
+	cfg.CapacitySteps = []int{20, 21}
+	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err == nil || !strings.Contains(err.Error(), "out of range") {
+		t.Fatalf("error %v, want the scenario's out of range", err)
+	}
+	if len(rep.Capacity) != 1 {
+		t.Fatalf("%d capacity results, want the one that ran", len(rep.Capacity))
+	}
+	steps := rep.Capacity[0].Steps
+	if len(steps) != 2 || steps[0].Systems != 20 || steps[0].Failed != "" || steps[0].CalcTickLag.N == 0 {
+		t.Fatalf("steps %+v, want the finished 20-system step first", steps)
+	}
+	if f := steps[1]; f.Systems != 21 || f.Held || !strings.Contains(f.Failed, "out of range") {
+		t.Fatalf("failed step %+v, want 21 systems, not held, with its error", f)
+	}
+	if len(rep.NotMeasured) == 0 || !strings.Contains(rep.NotMeasured[0].What, "21 systems") {
+		t.Errorf("not_measured %+v, want the failed step first", rep.NotMeasured)
 	}
 }
