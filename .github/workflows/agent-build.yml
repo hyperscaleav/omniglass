@@ -249,7 +249,9 @@ jobs:
             migration check) and fails if the branch commits the agents' own config.
 
             Open the draft PR once, at the end, after the last push. Until then push to the
-            branch only. gh ignores .github/pull_request_template.md when it is given a
+            branch only. Its title is "<type>: " and then, in plain words, what someone can
+            now do or what is fixed, with no code names (the /ship-slice skill has examples).
+            gh ignores .github/pull_request_template.md when it is given a
             body, so build the body yourself: copy the template to body.md (outside the
             repo) and fill it in its shape: two to four plain sentences a newcomer
             understands (what changed, for whom, why it matters; no code names), a Needs
