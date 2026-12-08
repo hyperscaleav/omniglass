@@ -680,7 +680,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 	return locIDs, sysIDs, compIDs, created, nil
 }
 
-// roomRules are the calc rules that carry a member's reading up to its room
+// RoomRules are the calc rules that carry a member's reading up to its room
 // (#2757): a standard declares a metric on the system, a device reports it on
 // its component, and a rule reads it from every member the system's slots hold
 // and writes one value as the room's own. Seeded with the plan, as the plan's
@@ -688,7 +688,7 @@ func seedRows(ctx context.Context, gw storage.Gateway, actorID string, rows plan
 // in a room with no such member.
 // It is a function, not a shared value: creating a rule writes the resolved
 // key ids back into its inputs, which would carry one database's ids to the next.
-func roomRules() []storage.CalcRuleSpec {
+func RoomRules() []storage.CalcRuleSpec {
 	return []storage.CalcRuleSpec{
 		{
 			Name: "room-occupancy", Label: "Room occupancy",
@@ -709,10 +709,10 @@ func roomRules() []storage.CalcRuleSpec {
 	}
 }
 
-// seedRoomRules seeds each of roomRules once; a plan seeded again finds them
+// seedRoomRules seeds each of RoomRules once; a plan seeded again finds them
 // and leaves them as they are.
 func seedRoomRules(ctx context.Context, gw storage.Gateway, actorID string) error {
-	for _, spec := range roomRules() {
+	for _, spec := range RoomRules() {
 		if _, err := gw.GetCalcRule(ctx, spec.OwnerKind, spec.Name); err == nil {
 			continue
 		} else if !errors.Is(err, storage.ErrCalcRuleNotFound) {

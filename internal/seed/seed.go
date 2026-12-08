@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"io"
+	"regexp"
 	"time"
 
 	"github.com/google/uuid"
@@ -982,4 +983,38 @@ func seedLocationTypes(ctx context.Context, gw storage.Gateway) error {
 		}
 	}
 	return nil
+}
+
+// OfficialRuleKey is one official component event rule as a load estimate
+// reads it (#3391): the key it reads, and whether it reads a window or the
+// series' age, which no evaluation can skip.
+type OfficialRuleKey struct {
+	Name   string
+	Key    string
+	Window bool
+}
+
+// readsWindowOrAge matches criteria that read the window or the age binding.
+var readsWindowOrAge = regexp.MustCompile(`\b(window|age)\b`)
+
+// OfficialEventRuleKeys are the enabled official component event rules, in
+// event_rules.yaml order. A parse failure is a build-time bug in an embedded
+// asset, so it panics.
+func OfficialEventRuleKeys() []OfficialRuleKey {
+	doc, err := parseEventRules(eventRulesYAML)
+	if err != nil {
+		panic(err)
+	}
+	var out []OfficialRuleKey
+	for _, r := range doc.Rules {
+		if r.Enabled != nil && !*r.Enabled {
+			continue
+		}
+		window := r.SampleWindow != "" || readsWindowOrAge.MatchString(r.FireCriteria.Expr)
+		if r.ClearCriteria != nil && readsWindowOrAge.MatchString(r.ClearCriteria.Expr) {
+			window = true
+		}
+		out = append(out, OfficialRuleKey{Name: r.Name, Key: r.SampleKey, Window: window})
+	}
+	return out
 }
