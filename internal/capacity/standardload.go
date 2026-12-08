@@ -15,6 +15,10 @@ const StandardLoadsGeneratedBy = "make gen (cmd/capacitygen)"
 // (EstimateStandard), as the sizing reads it by the standard's name.
 type StandardLoad struct {
 	Name string `json:"name"`
+	// Variant names a standard that is a size of another as the variant it
+	// is, parent/size (classroom/small for small-classroom, #3391); empty
+	// for a standard of no parent.
+	Variant string `json:"variant,omitempty"`
 	// Reference is true for a standard the bench runs a fleet of.
 	Reference bool `json:"reference,omitempty"`
 	// Slots is how many slots of the standard the estimate fills.

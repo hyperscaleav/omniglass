@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -669,23 +670,22 @@ func meanFigure(fs []capacity.Figure) capacity.Figure {
 }
 
 // GenerateStandardLoads builds standardloads.json: each standard's estimated
-// load (capacity.EstimateStandard), the references marked. The same shapes
-// give the same bytes.
-func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, references []string) ([]byte, error) {
+// load (capacity.EstimateStandard), named as the variant variants says it is,
+// the references marked. A reference names a standard or its variant. The
+// same shapes give the same bytes.
+func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, variants map[string]string, references []string) ([]byte, error) {
 	f := capacity.StandardLoadFile{GeneratedBy: capacity.StandardLoadsGeneratedBy, Scenario: scenario, Standards: []capacity.StandardLoad{}}
+	names := func(s capacity.StandardLoad) []string { return []string{s.Name, s.Variant} }
 	for _, s := range shapes {
-		ref := false
-		for _, r := range references {
-			ref = ref || r == s.Name
+		l := capacity.StandardLoad{Name: s.Name, Slots: len(s.Slots), Load: roundLoad(capacity.EstimateStandard(s))}
+		if v := variants[s.Name]; v != s.Name {
+			l.Variant = v
 		}
-		f.Standards = append(f.Standards, capacity.StandardLoad{Name: s.Name, Reference: ref, Slots: len(s.Slots), Load: roundLoad(capacity.EstimateStandard(s))})
+		l.Reference = slices.ContainsFunc(references, func(r string) bool { return r != "" && slices.Contains(names(l), r) })
+		f.Standards = append(f.Standards, l)
 	}
 	for _, r := range references {
-		found := false
-		for _, s := range f.Standards {
-			found = found || s.Name == r
-		}
-		if !found {
+		if !slices.ContainsFunc(f.Standards, func(s capacity.StandardLoad) bool { return slices.Contains(names(s), r) }) {
 			return nil, fmt.Errorf("capacitygen: reference standard %q has no shape", r)
 		}
 	}

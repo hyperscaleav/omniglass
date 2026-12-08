@@ -372,7 +372,8 @@ func TestStandardLoadsMarkTheReferences(t *testing.T) {
 		{Name: "a", Slots: []capacity.SlotFill{{Slot: "x", Product: capacity.ProductLoad{Keys: []capacity.KeyRate{{Key: "k", SamplesPerS: 1.0 / 30, ChangesPerS: 1.0 / 60}}}, Rules: []capacity.KeyRule{{Key: "k"}}}}},
 		{Name: "b"},
 	}
-	b, err := GenerateStandardLoads("s", shapes, []string{"a"})
+	variants := map[string]string{"a": "p/a", "b": "b"}
+	b, err := GenerateStandardLoads("s", shapes, variants, []string{"p/a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,10 +384,15 @@ func TestStandardLoadsMarkTheReferences(t *testing.T) {
 	if len(f.Standards) != 2 || !f.Standards[0].Reference || f.Standards[1].Reference || f.Standards[0].Load.SamplesPerS != 0.033333 || f.Standards[0].Load.EventRuleEvalsPerS != 0.016667 {
 		t.Fatalf("file %+v", f)
 	}
-	if again, _ := GenerateStandardLoads("s", shapes, []string{"a"}); string(again) != string(b) {
+	// A variant of a parent standard is listed under its name and named as
+	// the variant it is; a standard of no parent is its name alone.
+	if f.Standards[0].Name != "a" || f.Standards[0].Variant != "p/a" || f.Standards[1].Variant != "" {
+		t.Errorf("variants %q and %q, want p/a and none", f.Standards[0].Variant, f.Standards[1].Variant)
+	}
+	if again, _ := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}); string(again) != string(b) {
 		t.Error("the same shapes gave other bytes")
 	}
-	if _, err := GenerateStandardLoads("s", shapes, []string{"missing"}); err == nil {
+	if _, err := GenerateStandardLoads("s", shapes, variants, []string{"missing"}); err == nil {
 		t.Error("a reference with no shape was taken")
 	}
 }

@@ -1,10 +1,91 @@
 {
   "generated_by": "make gen (cmd/capacitygen)",
-  "scenario": "corporate",
+  "scenario": "university",
   "standards": [
     {
-      "name": "huddle-room",
+      "name": "lecture-hall",
+      "variant": "auditorium/lecture-hall",
       "reference": true,
+      "slots": 21,
+      "load": {
+        "samples_per_s": 2.873333,
+        "changes_per_s": 2.61,
+        "event_rule_evaluations_per_s": 0.61104,
+        "calc_evaluations_per_s": 0.033333,
+        "window_evaluations_per_s": 0,
+        "event_lines_per_s": 0
+      }
+    },
+    {
+      "name": "small-classroom",
+      "variant": "classroom/small",
+      "reference": true,
+      "slots": 4,
+      "load": {
+        "samples_per_s": 0.653333,
+        "changes_per_s": 0.54,
+        "event_rule_evaluations_per_s": 0.159048,
+        "calc_evaluations_per_s": 0,
+        "window_evaluations_per_s": 0,
+        "event_lines_per_s": 0
+      }
+    },
+    {
+      "name": "medium-classroom",
+      "variant": "classroom/medium",
+      "reference": true,
+      "slots": 11,
+      "load": {
+        "samples_per_s": 1.553333,
+        "changes_per_s": 1.346667,
+        "event_rule_evaluations_per_s": 0.274258,
+        "calc_evaluations_per_s": 0.033333,
+        "window_evaluations_per_s": 0,
+        "event_lines_per_s": 0
+      }
+    },
+    {
+      "name": "large-classroom",
+      "variant": "classroom/large",
+      "reference": true,
+      "slots": 14,
+      "load": {
+        "samples_per_s": 1.696667,
+        "changes_per_s": 1.49,
+        "event_rule_evaluations_per_s": 0.307591,
+        "calc_evaluations_per_s": 0.033333,
+        "window_evaluations_per_s": 0,
+        "event_lines_per_s": 0
+      }
+    },
+    {
+      "name": "training-room",
+      "reference": true,
+      "slots": 21,
+      "load": {
+        "samples_per_s": 2.213333,
+        "changes_per_s": 2.06,
+        "event_rule_evaluations_per_s": 0.320202,
+        "calc_evaluations_per_s": 0.033333,
+        "window_evaluations_per_s": 0,
+        "event_lines_per_s": 0
+      }
+    },
+    {
+      "name": "mr75",
+      "variant": "meeting-room/mr75",
+      "slots": 4,
+      "load": {
+        "samples_per_s": 0.97,
+        "changes_per_s": 0.97,
+        "event_rule_evaluations_per_s": 0.1,
+        "calc_evaluations_per_s": 0.033333,
+        "window_evaluations_per_s": 0,
+        "event_lines_per_s": 0.051111
+      }
+    },
+    {
+      "name": "huddle-room",
       "slots": 2,
       "load": {
         "samples_per_s": 0.87,
@@ -16,49 +97,11 @@
       }
     },
     {
-      "name": "mr65",
-      "reference": true,
-      "slots": 4,
-      "load": {
-        "samples_per_s": 0.97,
-        "changes_per_s": 0.97,
-        "event_rule_evaluations_per_s": 0.1,
-        "calc_evaluations_per_s": 0.033333,
-        "window_evaluations_per_s": 0,
-        "event_lines_per_s": 0.051111
-      }
-    },
-    {
-      "name": "mr75",
-      "slots": 4,
-      "load": {
-        "samples_per_s": 0.97,
-        "changes_per_s": 0.97,
-        "event_rule_evaluations_per_s": 0.1,
-        "calc_evaluations_per_s": 0.033333,
-        "window_evaluations_per_s": 0,
-        "event_lines_per_s": 0.051111
-      }
-    },
-    {
-      "name": "mr86",
-      "slots": 4,
-      "load": {
-        "samples_per_s": 0.97,
-        "changes_per_s": 0.97,
-        "event_rule_evaluations_per_s": 0.1,
-        "calc_evaluations_per_s": 0.033333,
-        "window_evaluations_per_s": 0,
-        "event_lines_per_s": 0.051111
-      }
-    },
-    {
       "name": "divisible-conference",
-      "reference": true,
-      "slots": 17,
+      "slots": 19,
       "load": {
-        "samples_per_s": 3.396667,
-        "changes_per_s": 3.226667,
+        "samples_per_s": 3.646667,
+        "changes_per_s": 3.476667,
         "event_rule_evaluations_per_s": 0.525311,
         "calc_evaluations_per_s": 0.066667,
         "window_evaluations_per_s": 0,
@@ -67,6 +110,8 @@
     },
     {
       "name": "ds55",
+      "variant": "digital-sign/ds55",
+      "reference": true,
       "slots": 2,
       "load": {
         "samples_per_s": 0.223333,
@@ -75,55 +120,6 @@
         "calc_evaluations_per_s": 0,
         "window_evaluations_per_s": 0,
         "event_lines_per_s": 0
-      }
-    },
-    {
-      "name": "auditorium",
-      "slots": 11,
-      "load": {
-        "samples_per_s": 1.716667,
-        "changes_per_s": 1.623333,
-        "event_rule_evaluations_per_s": 0.481877,
-        "calc_evaluations_per_s": 0.033333,
-        "window_evaluations_per_s": 0,
-        "event_lines_per_s": 0
-      }
-    },
-    {
-      "name": "training-room",
-      "reference": true,
-      "slots": 14,
-      "load": {
-        "samples_per_s": 1.673333,
-        "changes_per_s": 1.596667,
-        "event_rule_evaluations_per_s": 0.310101,
-        "calc_evaluations_per_s": 0.033333,
-        "window_evaluations_per_s": 0,
-        "event_lines_per_s": 0
-      }
-    },
-    {
-      "name": "classroom",
-      "slots": 3,
-      "load": {
-        "samples_per_s": 0.35,
-        "changes_per_s": 0.35,
-        "event_rule_evaluations_per_s": 0.166667,
-        "calc_evaluations_per_s": 0,
-        "window_evaluations_per_s": 0,
-        "event_lines_per_s": 0
-      }
-    },
-    {
-      "name": "mr55",
-      "slots": 4,
-      "load": {
-        "samples_per_s": 0.97,
-        "changes_per_s": 0.97,
-        "event_rule_evaluations_per_s": 0.1,
-        "calc_evaluations_per_s": 0.033333,
-        "window_evaluations_per_s": 0,
-        "event_lines_per_s": 0.051111
       }
     }
   ]

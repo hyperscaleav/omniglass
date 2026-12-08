@@ -1,5 +1,5 @@
 // Package labload estimates the load of the lab's standards (#3391): for a
-// standard of the corporate scenario, what one of its systems reports and
+// standard of the university scenario, what one of its systems reports and
 // evaluates each second, read from the lab's own catalog (the products in its
 // slots, their drivers' polls and the simulators' behaviors) and the rules it
 // binds (the official component event rules on the keys its products report,
@@ -18,22 +18,24 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/lab/scenario"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
 	"github.com/hyperscaleav/omniglass/internal/seed"
-	"github.com/hyperscaleav/omniglass/internal/template"
 	"github.com/hyperscaleav/omniglass/sim/component"
 )
 
-// Scenario is the scenario whose standards the lab's load is read from.
-const Scenario = "corporate"
+// Scenario is the scenario whose standards the lab's load is read from: the
+// university, whose standards the reference set is drawn from (#3391).
+const Scenario = "university"
 
 // References are the lab standards that span the typical system sizes, the
-// ones the bench runs a fleet of: from a single display and a bar, through a
-// four-device system with control and scheduling, to a fourteen-device
-// system and a seventeen-device divisible one with its own audio, video
-// switching and power. They are the corporate scenario's own standards, so
-// every one is already seeded, simulated and placed by the lab.
-var References = []string{"huddle-room", "mr65", "training-room", "divisible-conference"}
+// ones the bench runs a fleet of, smallest first: the digital sign (a panel
+// and a player), the classroom in its three sizes (small, medium and large,
+// variants of one standard that differ in their numbers), the
+// active-learning room and the lecture hall. They are the university
+// scenario's own standards, so every one is already seeded, simulated and
+// placed by the lab. A reference names a standard as the variant it is
+// (scenario.VariantRef).
+var References = []string{"digital-sign/ds55", "classroom/small", "classroom/medium", "classroom/large", "training-room", "auditorium/lecture-hall"}
 
-// Shapes are the shapes of every standard of the corporate scenario, in
+// Shapes are the shapes of every standard of the university scenario, in
 // manifest order.
 func Shapes() ([]capacity.StandardShape, error) {
 	m, err := scenario.Shipped(Scenario)
@@ -51,25 +53,59 @@ func Shapes() ([]capacity.StandardShape, error) {
 	return out, nil
 }
 
-// Shape is the corporate standard name's shape: its facts read from the
-// lab catalog, shaped by capacity.ShapeOf as the server shapes a standard in
-// its database.
-func Shape(name string) (capacity.StandardShape, error) {
-	f, err := Facts(name)
+// Variants names each standard of the scenario as the variant it is
+// (scenario.VariantRef): small-classroom is classroom/small, a standard of
+// no parent its own name.
+func Variants() (map[string]string, error) {
+	m, cat, err := shipped()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, st := range m.Standards {
+		out[st.Name.Name] = scenario.VariantRef(cat, st.Name.Name)
+	}
+	return out, nil
+}
+
+// Shape is the shape of the standard ref names (a standard of the scenario,
+// or parent/variant): its facts read from the lab catalog, shaped by
+// capacity.ShapeOf as the server shapes a standard in its database. Its name
+// is the standard's own.
+func Shape(ref string) (capacity.StandardShape, error) {
+	f, err := Facts(ref)
 	if err != nil {
 		return capacity.StandardShape{}, err
 	}
 	return capacity.ShapeOf(f), nil
 }
 
-// Facts are the corporate standard name's facts: each slot's product (its
-// driver's polls, its simulator's changes and event lines) and the official
-// rules on the keys it reports, the standard template's system event rules
-// and the plan's calc rules.
-func Facts(name string) (capacity.StandardFacts, error) {
+// shipped is the scenario's manifest and the catalog it resolves against.
+func shipped() (*scenario.Manifest, scenario.Catalog, error) {
 	m, err := scenario.Shipped(Scenario)
 	if err != nil {
+		return nil, scenario.Catalog{}, err
+	}
+	cat, err := scenario.ShippedCatalog()
+	if err != nil {
+		return nil, scenario.Catalog{}, err
+	}
+	return m, cat, nil
+}
+
+// Facts are the facts of the standard ref names: each slot's product (its
+// driver's polls, its simulator's changes and event lines), filled as many
+// times as the standard's slot takes (its quorum), and the official rules on
+// the keys it reports, the standard template's system event rules and the
+// plan's calc rules.
+func Facts(ref string) (capacity.StandardFacts, error) {
+	m, cat, err := shipped()
+	if err != nil {
 		return capacity.StandardFacts{}, err
+	}
+	name, err := m.StandardRef(cat, ref)
+	if err != nil {
+		return capacity.StandardFacts{}, fmt.Errorf("labload: %w", err)
 	}
 	var std *scenario.Standard
 	for i := range m.Standards {
@@ -77,8 +113,12 @@ func Facts(name string) (capacity.StandardFacts, error) {
 			std = &m.Standards[i]
 		}
 	}
-	if std == nil {
-		return capacity.StandardFacts{}, fmt.Errorf("labload: the %s scenario has no standard %q", Scenario, name)
+	tmpl, _ := cat.Standard(name)
+	quorum := map[string]int{}
+	if tmpl != nil {
+		for _, r := range tmpl.Slots {
+			quorum[r.Name] = r.Quorate()
+		}
 	}
 	products, err := productFacts()
 	if err != nil {
@@ -97,15 +137,15 @@ func Facts(name string) (capacity.StandardFacts, error) {
 	for _, slot := range slots {
 		p := products[std.Products[slot].Name]
 		p.Product = std.Products[slot].Name
-		fill := capacity.SlotFacts{Slot: slot, Product: p, Count: 1}
+		fill := capacity.SlotFacts{Slot: slot, Product: p, Count: max(quorum[slot], 1)}
 		// An official rule is bound to every product that reports its key.
 		for _, k := range capacity.KeysFromPolls(p.Polls) {
 			fill.Rules = append(fill.Rules, rulesByKey[k.Key]...)
 		}
 		out.Slots = append(out.Slots, fill)
 	}
-	if t, err := labcatalog.Templates().GetKind(name, template.KindStandard); err == nil && t.Standard != nil {
-		for _, r := range t.Standard.Rules {
+	if tmpl != nil {
+		for _, r := range tmpl.Rules {
 			exprs := []string{r.FireCriteria.Expr}
 			if r.ClearCriteria != nil {
 				exprs = append(exprs, r.ClearCriteria.Expr)

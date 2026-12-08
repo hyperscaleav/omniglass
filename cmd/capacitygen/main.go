@@ -61,7 +61,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("capacitygen: %v", err)
 	}
-	loads, err := GenerateStandardLoads(labload.Scenario, shapes, labload.References)
+	variants, err := labload.Variants()
+	if err != nil {
+		log.Fatalf("capacitygen: %v", err)
+	}
+	loads, err := GenerateStandardLoads(labload.Scenario, shapes, variants, labload.References)
 	if err != nil {
 		log.Fatalf("capacitygen: %v", err)
 	}

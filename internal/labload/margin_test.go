@@ -14,9 +14,10 @@ import (
 const estimateMargin = 0.25
 
 // benchStandardRuns are the measured capacity runs over a fleet of one
-// standard in eval-bench.json: per standard, the production candidate's CPU
-// per system (evaluator and server millicores) at its largest step that held,
-// on one replica.
+// standard of the scenario in eval-bench.json: per standard, the production
+// candidate's CPU per system (evaluator and server millicores) at its largest
+// step that held, on one replica. A run that names no scenario ran the
+// corporate one.
 func benchStandardRuns(t *testing.T, path string) map[string]float64 {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -29,6 +30,7 @@ func benchStandardRuns(t *testing.T, path string) map[string]float64 {
 			Runs        []struct {
 				Measurement bool `json:"measurement"`
 				Settings    struct {
+					Scenario string `json:"scenario"`
 					Standard string `json:"standard"`
 				} `json:"settings"`
 				Capacity []struct {
@@ -51,7 +53,11 @@ func benchStandardRuns(t *testing.T, path string) map[string]float64 {
 	out := map[string]float64{}
 	for _, s := range eb.Sections {
 		for _, r := range s.Runs {
-			if !s.Measurement || !r.Measurement || r.Settings.Standard == "" {
+			scen := r.Settings.Scenario
+			if scen == "" {
+				scen = "corporate"
+			}
+			if !s.Measurement || !r.Measurement || r.Settings.Standard == "" || scen != Scenario {
 				continue
 			}
 			for _, c := range r.Capacity {
@@ -97,14 +103,14 @@ func TestReferenceEstimatesMatchTheBench(t *testing.T) {
 	}
 	costs := capacity.SizingFromFile(f).Work
 	for _, name := range References {
-		got, ok := measured[name]
-		if !ok {
-			t.Errorf("reference standard %s has no measured run in eval-bench.json", name)
-			continue
-		}
 		s, err := Shape(name)
 		if err != nil {
 			t.Fatal(err)
+		}
+		got, ok := measured[s.Name]
+		if !ok {
+			t.Errorf("reference standard %s (%s) has no measured run in eval-bench.json", name, s.Name)
+			continue
 		}
 		cores, _, miss := capacity.LoadCost(capacity.EstimateStandard(s), costs)
 		if len(miss) > 0 {
@@ -117,17 +123,20 @@ func TestReferenceEstimatesMatchTheBench(t *testing.T) {
 }
 
 // The scaffold reads a fleet-of-one-standard run's CPU per system at its
-// largest step that held, and leaves out dials, two replicas and simulated
-// runs.
+// largest step that held, and leaves out dials, two replicas, simulated runs
+// and runs of another scenario.
 func TestBenchStandardRunsReadsCPUPerSystem(t *testing.T) {
 	t.Parallel()
 	step := func(systems int, held bool, mc, pg float64) map[string]any {
 		return map[string]any{"systems": systems, "held": held, "evaluator_millicores": mc, "postgres_millicores": pg}
 	}
 	run := func(measured bool, standard string, caps ...map[string]any) map[string]any {
-		return map[string]any{"measurement": measured, "settings": map[string]any{"standard": standard}, "capacity": caps}
+		return map[string]any{"measurement": measured, "settings": map[string]any{"scenario": Scenario, "standard": standard}, "capacity": caps}
 	}
+	corporate := run(true, "small-classroom", map[string]any{"candidate": "production", "replicas": 1, "steps": []any{step(1000, true, 9, 9)}})
+	corporate["settings"] = map[string]any{"standard": "small-classroom"}
 	file := map[string]any{"sections": []any{map[string]any{"measurement": true, "runs": []any{
+		corporate,
 		run(true, "mr65", map[string]any{"candidate": "production", "replicas": 1, "steps": []any{step(1000, true, 300, 100), step(2000, true, 500, 300), step(4000, false, 9000, 9000)}},
 			map[string]any{"candidate": "production", "replicas": 2, "steps": []any{step(1000, true, 1, 1)}}),
 		run(false, "huddle-room", map[string]any{"candidate": "production", "replicas": 1, "steps": []any{step(1000, true, 1, 1)}}),
