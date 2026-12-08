@@ -2070,9 +2070,49 @@ export type CapacitySettings = {
 };
 
 /**
+ * Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads
+ */
+export type CapacitySizeInputBodySystemsByStandard = {[key: string]: number};
+
+/**
  * Systems to size for, by system type name
  */
 export type CapacitySizeInputBodySystemsByType = {[key: string]: number};
+
+export type CapacityStandardLoadInput = {
+  /**
+     * Calc rule evaluations a second the changes set off
+     * @minimum 0
+     */
+  calc_evaluations_per_s: number;
+  /**
+     * Of those, the samples that carry a new value
+     * @minimum 0
+     */
+  changes_per_s: number;
+  /**
+     * Samples one system's devices report a second
+     * @minimum 0
+     */
+  datapoints_per_s: number;
+  /**
+     * Event lines a second one system's devices land
+     * @minimum 0
+     */
+  event_lines_per_s: number;
+  /**
+     * Event rule evaluations a second the changes set off
+     * @minimum 0
+     */
+  event_rule_evaluations_per_s: number;
+  /** The standard's name, as systems_by_standard names it */
+  standard: string;
+  /**
+     * Evaluations a second of rules that read a window or an age, which no change skips
+     * @minimum 0
+     */
+  window_evaluations_per_s: number;
+};
 
 export type CapacitySizeInputBody = {
   /** A URL to the JSON Schema for this object. */
@@ -2090,10 +2130,17 @@ export type CapacitySizeInputBody = {
      */
   polls?: CapacityPollInput[] | null;
   /**
+     * Your own estimate of a standard's work per system, for a standard with no shipped estimate; it replaces a shipped one of the same name
+     * @nullable
+     */
+  standard_loads?: CapacityStandardLoadInput[] | null;
+  /**
      * Standards bound to each system
      * @minimum 0
      */
   standards?: number;
+  /** Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads */
+  systems_by_standard?: CapacitySizeInputBodySystemsByStandard;
   /** Systems to size for, by system type name */
   systems_by_type?: CapacitySizeInputBodySystemsByType;
 };
@@ -23987,7 +24034,7 @@ export const getSizePlatformCapacityUrl = () => {
 }
 
 /**
- * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.
+ * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work; a standard with no estimate is refused with 422. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.
  * @summary Size a deployment for volumes you name
  */
 export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<CapacitySizeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<sizePlatformCapacityResponse> => {

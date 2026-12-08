@@ -667,3 +667,35 @@ func meanFigure(fs []capacity.Figure) capacity.Figure {
 	out := calibrated(sum/float64(len(fs)), fs[0].Source, fs[0].Run+" component_calc and system_calc, per evaluation")
 	return out
 }
+
+// GenerateStandardLoads builds standardloads.json: each standard's estimated
+// load (capacity.EstimateStandard), the references marked. The same shapes
+// give the same bytes.
+func GenerateStandardLoads(scenario string, shapes []capacity.StandardShape, references []string) ([]byte, error) {
+	f := capacity.StandardLoadFile{GeneratedBy: capacity.StandardLoadsGeneratedBy, Scenario: scenario, Standards: []capacity.StandardLoad{}}
+	for _, s := range shapes {
+		ref := false
+		for _, r := range references {
+			ref = ref || r == s.Name
+		}
+		f.Standards = append(f.Standards, capacity.StandardLoad{Name: s.Name, Reference: ref, Slots: len(s.Slots), Load: roundLoad(capacity.EstimateStandard(s))})
+	}
+	for _, r := range references {
+		found := false
+		for _, s := range f.Standards {
+			found = found || s.Name == r
+		}
+		if !found {
+			return nil, fmt.Errorf("capacitygen: reference standard %q has no shape", r)
+		}
+	}
+	return f.JSON()
+}
+
+// roundLoad rounds each rate to a millionth, so the file does not carry the
+// float noise of summing thirtieths.
+func roundLoad(l capacity.SystemLoad) capacity.SystemLoad {
+	r := func(v float64) float64 { return math.Round(v*1e6) / 1e6 }
+	return capacity.SystemLoad{DatapointsPerS: r(l.DatapointsPerS), ChangesPerS: r(l.ChangesPerS), EventRuleEvalsPerS: r(l.EventRuleEvalsPerS),
+		CalcEvalsPerS: r(l.CalcEvalsPerS), WindowEvalsPerS: r(l.WindowEvalsPerS), EventLinesPerS: r(l.EventLinesPerS)}
+}

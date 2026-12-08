@@ -1,6 +1,7 @@
 package capacity
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -68,22 +69,48 @@ func TestLoadCostPricesEachKindAndNamesTheMissing(t *testing.T) {
 	}
 }
 
-func TestSystemsOfSumsAMix(t *testing.T) {
+func TestMixLoadSumsAMix(t *testing.T) {
 	t.Parallel()
 	one := EstimateStandard(twoSlotStandard())
-	other := StandardShape{Name: "bare", Slots: []SlotFill{{Slot: "x", Product: ProductLoad{Keys: []KeyRate{{Key: "k", DatapointsPerS: 1}}}}}}
-	got, n, err := SystemsOf(map[string]int{"two-slot": 200, "bare": 30}, []StandardShape{twoSlotStandard(), other})
+	known := []StandardLoad{{Name: "two-slot", Load: one}, {Name: "bare", Load: SystemLoad{DatapointsPerS: 9}}}
+	own := []StandardLoad{{Name: "bare", Load: SystemLoad{DatapointsPerS: 1}}}
+	got, n, err := MixLoad(map[string]int{"two-slot": 200, "bare": 30}, known, own)
 	if err != nil || n != 230 {
 		t.Fatalf("%d systems, %v", n, err)
 	}
+	// The operator's own estimate of bare wins over the shipped one.
 	if want := one.Scale(200).Add(SystemLoad{DatapointsPerS: 30}); !near(got.DatapointsPerS, want.DatapointsPerS) || !near(got.ChangesPerS, want.ChangesPerS) {
 		t.Errorf("mix %+v, want %+v", got, want)
 	}
-	if _, _, err := SystemsOf(map[string]int{"nope": 1}, nil); err == nil || !strings.Contains(err.Error(), "nope") {
+	if _, _, err := MixLoad(map[string]int{"nope": 1}, known, nil); !errors.Is(err, ErrUnknownStandard) || !strings.Contains(err.Error(), "nope") {
 		t.Errorf("an unknown standard: %v", err)
 	}
-	if _, _, err := SystemsOf(map[string]int{"bare": -1}, []StandardShape{other}); err == nil {
+	if _, _, err := MixLoad(map[string]int{"bare": -1}, known, nil); err == nil {
 		t.Error("a negative count was taken")
+	}
+	if _, _, err := MixLoad(map[string]int{"x": 1}, nil, []StandardLoad{{Name: "x", Load: SystemLoad{ChangesPerS: -1}}}); err == nil {
+		t.Error("a negative rate was taken")
+	}
+}
+
+func TestParseStandardLoads(t *testing.T) {
+	t.Parallel()
+	f := StandardLoadFile{GeneratedBy: StandardLoadsGeneratedBy, Scenario: "s", Standards: []StandardLoad{{Name: "a", Reference: true, Slots: 2, Load: SystemLoad{DatapointsPerS: 1}}}}
+	b, err := f.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseStandardLoads(b)
+	if err != nil || len(got.Standards) != 1 || got.Standards[0].Load.DatapointsPerS != 1 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	f.Standards = append(f.Standards, f.Standards[0])
+	b, _ = f.JSON()
+	if _, err := ParseStandardLoads(b); err == nil {
+		t.Error("a standard named twice parsed")
+	}
+	if _, err := ParseStandardLoads([]byte(`{"standards":[],"extra":1}`)); err == nil {
+		t.Error("an unknown field parsed")
 	}
 }
 

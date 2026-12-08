@@ -7470,12 +7470,14 @@ func generatedCommands() []*cobra.Command {
 					var fDeployment string
 					var fDrivers int
 					var fPolls string
+					var fStandardLoads string
 					var fStandards int
+					var fSystemsByStandard string
 					var fSystemsByType string
 					cmd := &cobra.Command{
 						Use:     "size",
 						Short:   "Size a deployment for volumes you name",
-						Long:    "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
+						Long:    "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work; a standard with no estimate is refused with 422. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
 						Example: "  omniglass platform capacity size",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -7490,8 +7492,14 @@ func generatedCommands() []*cobra.Command {
 							if cmd.Flags().Changed("polls") {
 								body["polls"] = jsonOrString(fPolls)
 							}
+							if cmd.Flags().Changed("standard-loads") {
+								body["standard_loads"] = jsonOrString(fStandardLoads)
+							}
 							if cmd.Flags().Changed("standards") {
 								body["standards"] = fStandards
+							}
+							if cmd.Flags().Changed("systems-by-standard") {
+								body["systems_by_standard"] = jsonOrString(fSystemsByStandard)
 							}
 							if cmd.Flags().Changed("systems-by-type") {
 								body["systems_by_type"] = jsonOrString(fSystemsByType)
@@ -7502,7 +7510,9 @@ func generatedCommands() []*cobra.Command {
 					cmd.Flags().StringVar(&fDeployment, "deployment", "", "Overrides of the deployment the model sizes; a field left out keeps the running server's")
 					cmd.Flags().IntVar(&fDrivers, "drivers", 0, "Drivers in use")
 					cmd.Flags().StringVar(&fPolls, "polls", "", "Driver tasks to size for, each with its samples per poll and polls a second")
+					cmd.Flags().StringVar(&fStandardLoads, "standard-loads", "", "Your own estimate of a standard's work per system, for a standard with no shipped estimate; it replaces a shipped one of the same name")
 					cmd.Flags().IntVar(&fStandards, "standards", 0, "Standards bound to each system")
+					cmd.Flags().StringVar(&fSystemsByStandard, "systems-by-standard", "", "Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads")
 					cmd.Flags().StringVar(&fSystemsByType, "systems-by-type", "", "Systems to size for, by system type name")
 					return cmd
 				}()

@@ -3081,11 +3081,29 @@
               "null"
             ]
           },
+          "standard_loads": {
+            "description": "Your own estimate of a standard's work per system, for a standard with no shipped estimate; it replaces a shipped one of the same name",
+            "items": {
+              "$ref": "#/components/schemas/CapacityStandardLoadInput"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "standards": {
             "description": "Standards bound to each system",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "systems_by_standard": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads",
+            "type": "object"
           },
           "systems_by_type": {
             "additionalProperties": {
@@ -3096,6 +3114,64 @@
             "type": "object"
           }
         },
+        "type": "object"
+      },
+      "CapacityStandardLoadInput": {
+        "additionalProperties": false,
+        "properties": {
+          "calc_evaluations_per_s": {
+            "description": "Calc rule evaluations a second the changes set off",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "changes_per_s": {
+            "description": "Of those, the samples that carry a new value",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "datapoints_per_s": {
+            "description": "Samples one system's devices report a second",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "event_lines_per_s": {
+            "description": "Event lines a second one system's devices land",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "event_rule_evaluations_per_s": {
+            "description": "Event rule evaluations a second the changes set off",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "standard": {
+            "description": "The standard's name, as systems_by_standard names it",
+            "examples": [
+              "lobby-display"
+            ],
+            "type": "string"
+          },
+          "window_evaluations_per_s": {
+            "description": "Evaluations a second of rules that read a window or an age, which no change skips",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "standard",
+          "datapoints_per_s",
+          "changes_per_s",
+          "event_rule_evaluations_per_s",
+          "calc_evaluations_per_s",
+          "window_evaluations_per_s",
+          "event_lines_per_s"
+        ],
         "type": "object"
       },
       "CapacityWarningBody": {
@@ -38330,7 +38406,7 @@
     },
     "/platform/capacity:size": {
       "post": {
-        "description": "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
+        "description": "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work; a standard with no estimate is refused with 422. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
         "operationId": "size-platform-capacity",
         "requestBody": {
           "content": {

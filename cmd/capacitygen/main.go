@@ -5,6 +5,8 @@
 // (internal/labfootprint/baseline). Nothing in the table is hand-written, and
 // any figure the sources lack is written as missing with the reason, never as
 // a guess or a zero, so the docs read "not yet calibrated" for it (#3281).
+// It also renders each lab standard's estimated load
+// (docs/src/generated/standardloads.json) from the lab catalog (#3391).
 package main
 
 import (
@@ -14,6 +16,7 @@ import (
 	"sort"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/labload"
 )
 
 const (
@@ -21,6 +24,7 @@ const (
 	driverCostSrc = "docs/src/generated/drivercost.json"
 	baselineGlob  = "internal/labfootprint/baseline/*.json"
 	dst           = "docs/src/generated/unitcosts.json"
+	loadsDst      = "docs/src/generated/standardloads.json"
 )
 
 func main() {
@@ -53,6 +57,18 @@ func main() {
 	}
 	f, _ := capacity.ParseUnitCosts(out)
 	log.Printf("wrote the unit-cost table (%d host classes) to %s", len(f.Classes), dst)
+	shapes, err := labload.Shapes()
+	if err != nil {
+		log.Fatalf("capacitygen: %v", err)
+	}
+	loads, err := GenerateStandardLoads(labload.Scenario, shapes, labload.References)
+	if err != nil {
+		log.Fatalf("capacitygen: %v", err)
+	}
+	if err := os.WriteFile(loadsDst, loads, 0o644); err != nil {
+		log.Fatalf("capacitygen: write %s: %v", loadsDst, err)
+	}
+	log.Printf("wrote %d standards' estimated loads to %s", len(shapes), loadsDst)
 }
 
 func readNamed(path string) (NamedBytes, error) {

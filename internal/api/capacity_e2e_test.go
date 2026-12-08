@@ -209,3 +209,53 @@ func TestCapacityListsATaskNeverPolledAsNotForecastYet(t *testing.T) {
 		t.Errorf("not_forecast_yet = %v, want only the never-polled task %q", w.NotForecastYet, "/"+never)
 	}
 }
+
+// TestCapacitySizeTakesAMixOfStandards: the what-if sizes a mix of standards
+// from each one's estimated work: a shipped lab estimate by name, and an
+// operator's own standard by the estimate in the body. More systems of a
+// standard load the evaluation queue more; a standard with no estimate is
+// refused.
+func TestCapacitySizeTakesAMixOfStandards(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newPlatformViewRig(t)
+	pg, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pg.Close)
+	costs := capacity.SizingCosts{Database: capacity.DatabaseCosts{State: capacity.Missing}}
+	for _, k := range capacity.WorkKinds() {
+		costs.Work = append(costs.Work, capacity.WorkCost{Kind: k, Millicores: 1, DBMs: 0.1, State: capacity.Calibrated})
+	}
+	srv := httptest.NewServer(api.NewHandler(pg, api.WithCapacityCosts(costs)))
+	t.Cleanup(srv.Close)
+	c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
+	eval := func(body map[string]any) float64 {
+		t.Helper()
+		var w capacityWire
+		if err := json.Unmarshal(c.do(r.owner, http.MethodPost, "/platform/capacity:size", body, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range w.Queues {
+			if q.Queue == "evaluation" {
+				if !q.Calibrated || q.ForecastUtilization == nil {
+					t.Fatalf("evaluation %+v, want a forecast from the work costs", q)
+				}
+				return *q.ForecastUtilization
+			}
+		}
+		t.Fatal("no evaluation queue")
+		return 0
+	}
+	own := []map[string]any{{"standard": "lobby-display", "datapoints_per_s": 0.2, "changes_per_s": 0.1, "event_rule_evaluations_per_s": 0.1,
+		"calc_evaluations_per_s": 0, "window_evaluations_per_s": 0, "event_lines_per_s": 0}}
+	small := eval(map[string]any{"systems_by_standard": map[string]int{"mr65": 200, "lobby-display": 30}, "standard_loads": own})
+	large := eval(map[string]any{"systems_by_standard": map[string]int{"mr65": 400, "lobby-display": 30}, "standard_loads": own})
+	if small <= 0 || large <= small {
+		t.Errorf("evaluation forecast %v at 200 and %v at 400; want it to grow with the mix", small, large)
+	}
+	c.do(r.owner, http.MethodPost, "/platform/capacity:size", map[string]any{"systems_by_standard": map[string]int{"no-such-standard": 1}}, http.StatusUnprocessableEntity)
+}

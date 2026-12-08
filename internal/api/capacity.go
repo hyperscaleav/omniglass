@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/hyperscaleav/omniglass/docs/src/generated"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/notifier"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -206,13 +207,27 @@ type capacityDeploymentInput struct {
 	CalcRulesPerSystem   *float64       `json:"calc_rules_per_system,omitempty" minimum:"0" doc:"Calc rules bound to each system"`
 }
 
+// capacityStandardLoadInput is one standard's estimated work per system, for
+// a standard with no shipped estimate (an operator's own) or to replace one.
+type capacityStandardLoadInput struct {
+	Standard           string  `json:"standard" doc:"The standard's name, as systems_by_standard names it" example:"lobby-display"`
+	DatapointsPerS     float64 `json:"datapoints_per_s" minimum:"0" doc:"Samples one system's devices report a second"`
+	ChangesPerS        float64 `json:"changes_per_s" minimum:"0" doc:"Of those, the samples that carry a new value"`
+	EventRuleEvalsPerS float64 `json:"event_rule_evaluations_per_s" minimum:"0" doc:"Event rule evaluations a second the changes set off"`
+	CalcEvalsPerS      float64 `json:"calc_evaluations_per_s" minimum:"0" doc:"Calc rule evaluations a second the changes set off"`
+	WindowEvalsPerS    float64 `json:"window_evaluations_per_s" minimum:"0" doc:"Evaluations a second of rules that read a window or an age, which no change skips"`
+	EventLinesPerS     float64 `json:"event_lines_per_s" minimum:"0" doc:"Event lines a second one system's devices land"`
+}
+
 type capacitySizeInput struct {
 	Body struct {
-		SystemsByType map[string]int           `json:"systems_by_type,omitempty" doc:"Systems to size for, by system type name"`
-		Standards     int                      `json:"standards,omitempty" minimum:"0" doc:"Standards bound to each system"`
-		Drivers       int                      `json:"drivers,omitempty" minimum:"0" doc:"Drivers in use"`
-		Polls         []capacityPollInput      `json:"polls,omitempty" doc:"Driver tasks to size for, each with its samples per poll and polls a second"`
-		Deployment    *capacityDeploymentInput `json:"deployment,omitempty" doc:"Overrides of the deployment the model sizes; a field left out keeps the running server's"`
+		SystemsByType     map[string]int              `json:"systems_by_type,omitempty" doc:"Systems to size for, by system type name"`
+		SystemsByStandard map[string]int              `json:"systems_by_standard,omitempty" doc:"Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads"`
+		StandardLoads     []capacityStandardLoadInput `json:"standard_loads,omitempty" doc:"Your own estimate of a standard's work per system, for a standard with no shipped estimate; it replaces a shipped one of the same name"`
+		Standards         int                         `json:"standards,omitempty" minimum:"0" doc:"Standards bound to each system"`
+		Drivers           int                         `json:"drivers,omitempty" minimum:"0" doc:"Drivers in use"`
+		Polls             []capacityPollInput         `json:"polls,omitempty" doc:"Driver tasks to size for, each with its samples per poll and polls a second"`
+		Deployment        *capacityDeploymentInput    `json:"deployment,omitempty" doc:"Overrides of the deployment the model sizes; a field left out keeps the running server's"`
 	}
 }
 
@@ -246,6 +261,12 @@ func applyDeployment(d capacity.Deployment, o *capacityDeploymentInput) capacity
 	d.RetentionDaysByLane = merge(d.RetentionDaysByLane, o.RetentionDaysByLane)
 	return d
 }
+
+// standardLoads are the shipped estimates of the lab's standards
+// (standardloads.json), which a sizing's mix of standards reads by name. A
+// file that does not parse is a build bug the package's test catches; the
+// route then knows no standard and refuses a mix naming one.
+var standardLoads, _ = capacity.ParseStandardLoads(generated.StandardLoadsJSON)
 
 // registerCapacityRoutes wires the capacity view and the what-if.
 func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, adm *admission, log *slog.Logger) {
@@ -284,7 +305,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPost,
 		Path:        "/platform/capacity:size",
 		Summary:     "Size a deployment for volumes you name",
-		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
+		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work; a standard with no estimate is refused with 422. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
 	}, "platform", "read"), func(ctx context.Context, in *capacitySizeInput) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
@@ -294,6 +315,18 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return nil, huma.Error500InternalServerError("size capacity")
 		}
 		vol := capacity.Volume{SystemsByType: in.Body.SystemsByType, Standards: in.Body.Standards, Drivers: in.Body.Drivers}
+		if len(in.Body.SystemsByStandard) > 0 {
+			own := make([]capacity.StandardLoad, 0, len(in.Body.StandardLoads))
+			for _, l := range in.Body.StandardLoads {
+				own = append(own, capacity.StandardLoad{Name: l.Standard, Load: capacity.SystemLoad{DatapointsPerS: l.DatapointsPerS, ChangesPerS: l.ChangesPerS,
+					EventRuleEvalsPerS: l.EventRuleEvalsPerS, CalcEvalsPerS: l.CalcEvalsPerS, WindowEvalsPerS: l.WindowEvalsPerS, EventLinesPerS: l.EventLinesPerS}})
+			}
+			load, _, err := capacity.MixLoad(in.Body.SystemsByStandard, standardLoads.Standards, own)
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity(err.Error())
+			}
+			vol.Load = &load
+		}
 		for _, p := range in.Body.Polls {
 			vol.Polls = append(vol.Polls, capacity.PollVolume{Driver: p.Driver, Task: p.Task,
 				SamplesPerPoll: p.SamplesPerPoll, PollsPerSecond: p.PollsPerSecond, State: capacity.PollObserved})

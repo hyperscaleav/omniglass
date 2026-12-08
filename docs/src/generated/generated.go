@@ -9,3 +9,10 @@ import _ "embed"
 //
 //go:embed unitcosts.json
 var UnitCostsJSON []byte
+
+// StandardLoadsJSON is standardloads.json, each lab standard's estimated
+// load per system, which the sizing route reads a mix of standards by
+// (cmd/capacitygen).
+//
+//go:embed standardloads.json
+var StandardLoadsJSON []byte

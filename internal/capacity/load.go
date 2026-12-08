@@ -1,10 +1,6 @@
 package capacity
 
-import (
-	"fmt"
-	"math"
-	"sort"
-)
+import "math"
 
 // Load from rates (#3391): what one system of a standard makes each second,
 // estimated from the products in its slots and the rules it binds, priced by
@@ -204,35 +200,6 @@ func LoadCost(load SystemLoad, costs []WorkCost) (serverCores, databaseSeconds f
 		databaseSeconds += r * c.DBMs / 1000
 	}
 	return serverCores, databaseSeconds, missing
-}
-
-// SystemsOf is a mix of standards' load: each standard's estimate times
-// its count, summed. A standard the shapes do not hold is an error naming it.
-func SystemsOf(mix map[string]int, shapes []StandardShape) (SystemLoad, int, error) {
-	by := map[string]StandardShape{}
-	for _, s := range shapes {
-		by[s.Name] = s
-	}
-	names := make([]string, 0, len(mix))
-	for n := range mix {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	var out SystemLoad
-	systems := 0
-	for _, n := range names {
-		c := mix[n]
-		if c < 0 {
-			return SystemLoad{}, 0, fmt.Errorf("capacity: standard %q: %d systems, want 0 or more", n, c)
-		}
-		s, ok := by[n]
-		if !ok {
-			return SystemLoad{}, 0, fmt.Errorf("capacity: no standard %q to estimate", n)
-		}
-		out = out.Add(EstimateStandard(s).Scale(float64(c)))
-		systems += c
-	}
-	return out, systems, nil
 }
 
 // Within is whether estimate is within margin (a share, 0.25 for 25

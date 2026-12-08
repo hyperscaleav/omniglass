@@ -39,14 +39,16 @@ Size a deployment for volumes you name
 omniglass platform capacity size [flags]
 ```
 
-The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.
+The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work; a standard with no estimate is refused with 422. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--deployment` | string | (none) | Overrides of the deployment the model sizes; a field left out keeps the running server's |
 | `--drivers` | int | `0` | Drivers in use |
 | `--polls` | string | (none) | Driver tasks to size for, each with its samples per poll and polls a second |
+| `--standard-loads` | string | (none) | Your own estimate of a standard's work per system, for a standard with no shipped estimate; it replaces a shipped one of the same name |
 | `--standards` | int | `0` | Standards bound to each system |
+| `--systems-by-standard` | string | (none) | Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads |
 | `--systems-by-type` | string | (none) | Systems to size for, by system type name |
 
 Example:

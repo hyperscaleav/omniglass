@@ -365,3 +365,28 @@ func TestWorkCostIsTheSlopeOfADialsSteps(t *testing.T) {
 		t.Error("a kind with no dial run took a cost")
 	}
 }
+
+func TestStandardLoadsMarkTheReferences(t *testing.T) {
+	t.Parallel()
+	shapes := []capacity.StandardShape{
+		{Name: "a", Slots: []capacity.SlotFill{{Slot: "x", Product: capacity.ProductLoad{Keys: []capacity.KeyRate{{Key: "k", DatapointsPerS: 1.0 / 30, ChangesPerS: 1.0 / 60}}}, Rules: []capacity.KeyRule{{Key: "k"}}}}},
+		{Name: "b"},
+	}
+	b, err := GenerateStandardLoads("s", shapes, []string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := capacity.ParseStandardLoads(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Standards) != 2 || !f.Standards[0].Reference || f.Standards[1].Reference || f.Standards[0].Load.DatapointsPerS != 0.033333 || f.Standards[0].Load.EventRuleEvalsPerS != 0.016667 {
+		t.Fatalf("file %+v", f)
+	}
+	if again, _ := GenerateStandardLoads("s", shapes, []string{"a"}); string(again) != string(b) {
+		t.Error("the same shapes gave other bytes")
+	}
+	if _, err := GenerateStandardLoads("s", shapes, []string{"missing"}); err == nil {
+		t.Error("a reference with no shape was taken")
+	}
+}
