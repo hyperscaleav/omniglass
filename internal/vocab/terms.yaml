@@ -661,6 +661,13 @@ terms:
 
 # Collections and console entries that name no product noun: a page, a mechanism
 # or a stub, each with why. The coverage guards accept these and nothing else.
+  - word: capacity
+    plural: capacity
+    definition: How much more load the deployment can take before a queue falls behind, read from each queue's measured load and the costs measured on a test machine.
+    audience: admin
+    nav: /platform/capacity
+    nav_label: Capacity
+
 not_terms:
   - collection: auth
     reason: sign-in and tokens, a mechanism rather than a thing an operator manages
