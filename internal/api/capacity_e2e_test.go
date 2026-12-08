@@ -24,6 +24,12 @@ type capacityWire struct {
 		Calibrated          bool     `json:"calibrated"`
 		ScaleAction         string   `json:"scale_action"`
 	} `json:"queues"`
+	Roles []struct {
+		Role       string `json:"role"`
+		CoresState string `json:"cores_state"`
+		RAMState   string `json:"ram_state"`
+		DiskState  string `json:"disk_state"`
+	} `json:"roles"`
 	NotMeasured               []string `json:"not_measured"`
 	NotYetCalibrated          []string `json:"not_yet_calibrated"`
 	NotForecastYet            []string `json:"not_forecast_yet"`
@@ -152,6 +158,17 @@ func TestCapacitySizeIsPure(t *testing.T) {
 	}
 	if len(a.Queues) == 0 || len(a.Queues) != len(b.Queues) {
 		t.Fatalf("queues = %d then %d, want the same non-empty set", len(a.Queues), len(b.Queues))
+	}
+	// Every role carries a state per figure, one of the three the API names.
+	if len(a.Roles) != 3 {
+		t.Fatalf("roles = %d, want 3", len(a.Roles))
+	}
+	for _, ro := range a.Roles {
+		for _, st := range []string{ro.CoresState, ro.RAMState, ro.DiskState} {
+			if st != "calibrated" && st != "not_yet_calibrated" && st != "not_used" {
+				t.Errorf("%s has figure state %q", ro.Role, st)
+			}
+		}
 	}
 	for _, q := range a.Queues {
 		if q.ActualUtilization != nil {

@@ -3007,19 +3007,46 @@
         "additionalProperties": false,
         "properties": {
           "cores": {
-            "description": "Cores to run the forecast load at 70 percent utilization",
+            "description": "Cores to run the forecast load at 70 percent utilization; read it only when cores_state is calibrated",
             "format": "int64",
             "type": "integer"
+          },
+          "cores_state": {
+            "description": "calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it",
+            "enum": [
+              "calibrated",
+              "not_yet_calibrated",
+              "not_used"
+            ],
+            "type": "string"
           },
           "disk_bytes": {
-            "description": "Disk in bytes: the role's base footprint plus retained samples, when both are calibrated",
+            "description": "Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated",
             "format": "int64",
             "type": "integer"
           },
+          "disk_state": {
+            "description": "calibrated, not_yet_calibrated or not_used, as cores_state",
+            "enum": [
+              "calibrated",
+              "not_yet_calibrated",
+              "not_used"
+            ],
+            "type": "string"
+          },
           "ram_bytes": {
-            "description": "Memory in bytes: the role's base footprint plus the entities held, when both are calibrated",
+            "description": "Memory in bytes: the role's base footprint plus the entities held; read it only when ram_state is calibrated",
             "format": "int64",
             "type": "integer"
+          },
+          "ram_state": {
+            "description": "calibrated, not_yet_calibrated or not_used, as cores_state",
+            "enum": [
+              "calibrated",
+              "not_yet_calibrated",
+              "not_used"
+            ],
+            "type": "string"
           },
           "role": {
             "description": "The role sized",
@@ -3034,8 +3061,11 @@
         "required": [
           "role",
           "cores",
+          "cores_state",
           "ram_bytes",
-          "disk_bytes"
+          "ram_state",
+          "disk_bytes",
+          "disk_state"
         ],
         "type": "object"
       },

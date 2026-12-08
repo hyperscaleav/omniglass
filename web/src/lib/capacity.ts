@@ -111,31 +111,6 @@ export function queueName(queue: string): string {
   return QUEUE_NAME[queue] ?? queue;
 }
 
-export type RoleFigure = "cores" | "ram" | "disk";
-
-const ROLE_QUEUES: Record<string, readonly string[]> = {
-  server: ["ingest", "evaluation", "calc_tick"],
-  database: ["database_pool"],
-};
-
-// uncalibratedFigures says which of a role's figures lean on a missing unit
-// cost, read from the server's not-yet-calibrated names: "<role>:ram...",
-// "<role>:disk...", "<role>:cores", "<role>:base" (which feeds memory and disk),
-// and the queue names that drive the server and database cores.
-export function uncalibratedFigures(role: string, missing: readonly string[] | null | undefined): Set<RoleFigure> {
-  const out = new Set<RoleFigure>();
-  for (const n of missing ?? []) {
-    if (n === `${role}:cores` || ROLE_QUEUES[role]?.includes(n)) out.add("cores");
-    else if (n.startsWith(`${role}:ram`)) out.add("ram");
-    else if (n.startsWith(`${role}:disk`)) out.add("disk");
-    else if (n === `${role}:base`) {
-      out.add("ram");
-      out.add("disk");
-    }
-  }
-  return out;
-}
-
 const QUEUE_TIP: Record<string, string> = {
   ingest: "Counts samples landing in storage; bounded by the ingest slots and the database's write rate.",
   evaluation: "Counts rule evaluations run on new samples; bounded by the evaluator workers and the server's cores.",

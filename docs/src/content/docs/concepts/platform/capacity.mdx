@@ -100,6 +100,11 @@ From the forecast the model gives each role (server, database, outpost) the core
 run the load at 70 percent utilization. The same model answers a what-if over volumes you name,
 without changing anything.
 
+Each figure (cores, memory, disk) carries its own state. *Calibrated* means the number is a size: every cost
+it leans on is measured. *Not yet calibrated* means a cost it leans on has no measurement, so the number is
+not a size and the console shows those words in its place. *Not used* means the role never needs that
+figure, for example disk on the server, and the console leaves it blank.
+
 The memory a binding, an evaluation key and a fingerprint hold, and the retention cost, come from the
 same generated tables:
 

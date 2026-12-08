@@ -33,13 +33,30 @@ type QueueResult struct {
 	Calibrated bool
 }
 
-// RoleSize is the host a role needs.
+// FigureState says whether a sizing figure can be read as a measurement.
+type FigureState string
+
+const (
+	// FigureCalibrated: every cost the figure leans on is measured.
+	FigureCalibrated FigureState = "calibrated"
+	// FigureNotYetCalibrated: a cost it leans on has no measurement, so the
+	// number beside it is not a size.
+	FigureNotYetCalibrated FigureState = "not_yet_calibrated"
+	// FigureNotUsed: the role never needs this figure (its base is zero and
+	// nothing the model counts lands on it).
+	FigureNotUsed FigureState = "not_used"
+)
+
+// RoleSize is the host a role needs, with the state of each figure.
 type RoleSize struct {
 	// Role is the deployment role, for example server or database.
-	Role      string
-	Cores     int
-	RAMBytes  int64
-	DiskBytes int64
+	Role       string
+	Cores      int
+	RAMBytes   int64
+	DiskBytes  int64
+	CoresState FigureState
+	RAMState   FigureState
+	DiskState  FigureState
 }
 
 // Result is what the capacity model returns for one Volume.

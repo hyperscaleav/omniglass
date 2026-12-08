@@ -59,10 +59,13 @@ type capacityQueueBody struct {
 }
 
 type capacityRoleBody struct {
-	Role      string `json:"role" enum:"server,database,outpost" doc:"The role sized"`
-	Cores     int    `json:"cores" doc:"Cores to run the forecast load at 70 percent utilization"`
-	RAMBytes  int64  `json:"ram_bytes" doc:"Memory in bytes: the role's base footprint plus the entities held, when both are calibrated"`
-	DiskBytes int64  `json:"disk_bytes" doc:"Disk in bytes: the role's base footprint plus retained samples, when both are calibrated"`
+	Role       string `json:"role" enum:"server,database,outpost" doc:"The role sized"`
+	Cores      int    `json:"cores" doc:"Cores to run the forecast load at 70 percent utilization; read it only when cores_state is calibrated"`
+	CoresState string `json:"cores_state" enum:"calibrated,not_yet_calibrated,not_used" doc:"calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it"`
+	RAMBytes   int64  `json:"ram_bytes" doc:"Memory in bytes: the role's base footprint plus the entities held; read it only when ram_state is calibrated"`
+	RAMState   string `json:"ram_state" enum:"calibrated,not_yet_calibrated,not_used" doc:"calibrated, not_yet_calibrated or not_used, as cores_state"`
+	DiskBytes  int64  `json:"disk_bytes" doc:"Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated"`
+	DiskState  string `json:"disk_state" enum:"calibrated,not_yet_calibrated,not_used" doc:"calibrated, not_yet_calibrated or not_used, as cores_state"`
 }
 
 type capacityCeilingBody struct {
@@ -113,7 +116,7 @@ func toCapacityBody(v capacity.View, at time.Time) capacityBody {
 		b.Queues = append(b.Queues, out)
 	}
 	for _, r := range v.Roles {
-		b.Roles = append(b.Roles, capacityRoleBody{Role: r.Role, Cores: r.Cores, RAMBytes: r.RAMBytes, DiskBytes: r.DiskBytes})
+		b.Roles = append(b.Roles, capacityRoleBody{Role: r.Role, Cores: r.Cores, CoresState: string(r.CoresState), RAMBytes: r.RAMBytes, RAMState: string(r.RAMState), DiskBytes: r.DiskBytes, DiskState: string(r.DiskState)})
 	}
 	c := v.Ceiling
 	b.Ceiling = capacityCeilingBody{Bottleneck: string(c.Bottleneck), Withheld: c.Withheld, Message: c.Message}

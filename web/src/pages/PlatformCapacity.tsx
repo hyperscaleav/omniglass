@@ -27,7 +27,6 @@ import {
   retryCapacity,
   sizeCapacity,
   toneOf,
-  uncalibratedFigures,
   whatIfBody,
   whatIfErrors,
   whatIfProblems,
@@ -229,11 +228,14 @@ function Bar(props: { label: string; ratio?: number; testid: string }) {
   );
 }
 
-function Figure(props: { missing: boolean; children: JSX.Element }) {
+// One sizing figure, by the server's state for it: a number when calibrated, a
+// plain note when not yet, and nothing when the role never needs it.
+function Figure(props: { state: string; children: JSX.Element }) {
   return (
     <td class="text-right font-data tnum">
-      <Show when={!props.missing} fallback={<span class="font-sans text-faint" data-testid="role-uncalibrated">Not yet calibrated</span>}>
-        {props.children}
+      <Show when={props.state === "calibrated"}>{props.children}</Show>
+      <Show when={props.state === "not_yet_calibrated"}>
+        <span class="font-sans text-faint" data-testid="role-uncalibrated">Not yet calibrated</span>
       </Show>
     </td>
   );
@@ -253,17 +255,14 @@ function Roles(props: { body: Capacity }) {
         </thead>
         <tbody>
           <For each={props.body.roles ?? []}>
-            {(r) => {
-              const gaps = () => uncalibratedFigures(r.role, props.body.not_yet_calibrated);
-              return (
-                <tr data-testid="role" data-role={r.role}>
-                  <td>{r.role}</td>
-                  <Figure missing={gaps().has("cores")}>{fmtRate(r.cores)}</Figure>
-                  <Figure missing={gaps().has("ram")}>{fmtBytes(r.ram_bytes)}</Figure>
-                  <Figure missing={gaps().has("disk")}>{fmtBytes(r.disk_bytes)}</Figure>
-                </tr>
-              );
-            }}
+            {(r) => (
+              <tr data-testid="role" data-role={r.role}>
+                <td>{r.role}</td>
+                <Figure state={r.cores_state}>{fmtRate(r.cores)}</Figure>
+                <Figure state={r.ram_state}>{fmtBytes(r.ram_bytes)}</Figure>
+                <Figure state={r.disk_state}>{fmtBytes(r.disk_bytes)}</Figure>
+              </tr>
+            )}
           </For>
         </tbody>
       </table>

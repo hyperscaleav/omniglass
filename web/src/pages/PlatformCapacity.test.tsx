@@ -147,7 +147,7 @@ describe("PlatformCapacity page", () => {
     const result: Capacity = {
       ...live,
       queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out" }],
-      roles: [{ role: "server", cores: 4, ram_bytes: 2 * 1024 ** 3, disk_bytes: 10 * 1024 ** 3 }],
+      roles: [{ role: "server", cores: 4, cores_state: "calibrated", ram_bytes: 2 * 1024 ** 3, ram_state: "calibrated", disk_bytes: 0, disk_state: "not_used" }],
     };
     const fetchSpy = vi.fn((req: Request) => {
       void req;
@@ -173,12 +173,10 @@ describe("PlatformCapacity page", () => {
   it("reads an uncalibrated sizing figure as not yet calibrated, never a number", async () => {
     const result: Capacity = {
       ...live,
-      not_yet_calibrated: ["server:ram", "database:disk", "database:base", "outpost:cores"],
       queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out" }],
       roles: [
-        { role: "server", cores: 4, ram_bytes: 0, disk_bytes: 0 },
-        { role: "database", cores: 1, ram_bytes: 0, disk_bytes: 0 },
-        { role: "outpost", cores: 1, ram_bytes: 0, disk_bytes: 0 },
+        { role: "server", cores: 4, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_yet_calibrated", disk_bytes: 0, disk_state: "not_used" },
+        { role: "database", cores: 1, cores_state: "not_yet_calibrated", ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_yet_calibrated" },
       ],
     };
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } }))));
@@ -189,15 +187,11 @@ describe("PlatformCapacity page", () => {
     fireEvent.input(within(dialog).getByLabelText("Count"), { target: { value: "2" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
     const out = await within(dialog).findByTestId("whatif-result");
-    const server = within(out).getAllByTestId("role").find((r) => r.dataset.role === "server")!;
-    expect(server).toHaveTextContent("4.00");
-    expect(within(server).getAllByTestId("role-uncalibrated")).toHaveLength(1);
-    const outpost = within(out).getAllByTestId("role").find((r) => r.dataset.role === "outpost")!;
-    expect(outpost).not.toHaveTextContent("1.00");
-    expect(within(outpost).getAllByTestId("role-uncalibrated")).toHaveLength(1);
-    const db = within(out).getAllByTestId("role").find((r) => r.dataset.role === "database")!;
-    expect(db).toHaveTextContent("1.00");
-    expect(within(db).getAllByTestId("role-uncalibrated")).toHaveLength(2);
+    const cell = (role: string) => within(within(out).getAllByTestId("role").find((r) => r.dataset.role === role)!);
+    const server = cell("server");
+    expect(server.getAllByRole("cell").map((c) => c.textContent)).toEqual(["server", "4.00", "Not yet calibrated", ""]);
+    expect(cell("database").getAllByRole("cell").map((c) => c.textContent)).toEqual(["database", "Not yet calibrated", "", "Not yet calibrated"]);
+    expect(out).not.toHaveTextContent("0 B");
     expect(within(dialog).getAllByPlaceholderText("Same as now")).toHaveLength(2);
   });
 

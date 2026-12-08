@@ -147,18 +147,22 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int
 
 	// Server RAM: per-entity costs times the entities held.
 	ram := int64(0)
+	ramGap, diskGap := false, false
 	if len(costs.Entities) == 0 {
 		missing(RoleServer + ":ram")
+		ramGap = true
 	}
 	for _, e := range costs.Entities {
 		switch {
 		case e.State != Calibrated:
 			missing(RoleServer + ":ram:" + e.Entity)
+			ramGap = true
 		case e.Entity == "binding" || e.Entity == "fingerprint" || e.Entity == "evaluation_key":
 			ram += int64(math.Ceil(e.RAMBytes * bindings))
 		default:
 			// A count the Volume does not carry (series, ...).
 			missing(RoleServer + ":ram:" + e.Entity)
+			ramGap = true
 		}
 	}
 
@@ -167,11 +171,13 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int
 	disk := int64(0)
 	if len(costs.Retention) == 0 {
 		missing(RoleDatabase + ":disk")
+		diskGap = true
 	}
 	for _, r := range costs.Retention {
 		days := dep.RetentionDaysByLane[r.Kind]
 		if r.State != Calibrated || days <= 0 {
 			missing(RoleDatabase + ":disk:" + r.Kind)
+			diskGap = true
 			continue
 		}
 		disk += int64(math.Ceil(r.BytesPerDay * samples * 86400 * float64(days)))
@@ -186,19 +192,38 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int
 		missing(RoleOutpost + ":cores")
 	}
 
+	state := func(ok bool) FigureState {
+		if ok {
+			return FigureCalibrated
+		}
+		return FigureNotYetCalibrated
+	}
+	has := func(qs ...Queue) bool {
+		for _, q := range qs {
+			if _, ok := busy[q]; !ok {
+				return false
+			}
+		}
+		return true
+	}
 	out := []RoleSize{
-		{Role: RoleServer, Cores: coresFor(busy[QueueIngest] + busy[QueueEvaluation] + busy[QueueCalcTick]), RAMBytes: ram},
-		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), DiskBytes: disk},
-		{Role: RoleOutpost, Cores: coresFor(outpostBusy)},
+		{Role: RoleServer, Cores: coresFor(busy[QueueIngest] + busy[QueueEvaluation] + busy[QueueCalcTick]), RAMBytes: ram, CoresState: state(has(QueueIngest, QueueEvaluation, QueueCalcTick))},
+		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), DiskBytes: disk, CoresState: state(has(QueueDatabasePool))},
+		{Role: RoleOutpost, Cores: coresFor(outpostBusy), CoresState: state(outpostOK)},
 	}
 	for i := range out {
-		base, ok := costs.Base[out[i].Role]
+		r := &out[i]
+		base, ok := costs.Base[r.Role]
 		if !ok {
-			missing(out[i].Role + ":base")
-			continue
+			missing(r.Role + ":base")
 		}
-		out[i].RAMBytes += base.RAMBytes
-		out[i].DiskBytes += base.DiskBytes
+		r.RAMBytes += base.RAMBytes
+		r.DiskBytes += base.DiskBytes
+		// A figure a role carries per entity (server memory, database disk)
+		// is calibrated when those costs and the base are; any other is the
+		// base alone, which is not used when it is zero.
+		r.RAMState = figureState(ok, r.Role == RoleServer, ramGap, base.RAMBytes)
+		r.DiskState = figureState(ok, r.Role == RoleDatabase, diskGap, base.DiskBytes)
 	}
 	return out
 }
@@ -256,4 +281,18 @@ func AddVolumes(a, b Volume) Volume {
 	}
 	out.Polls = append(append([]PollVolume{}, a.Polls...), b.Polls...)
 	return out
+}
+
+// figureState reads one memory or disk figure: baseOK is whether the role has
+// a measured base, counted whether the role carries the figure per entity,
+// gap whether one of those costs is missing, and base the base's own figure.
+func figureState(baseOK, counted, gap bool, base int64) FigureState {
+	switch {
+	case !baseOK || (counted && gap):
+		return FigureNotYetCalibrated
+	case counted || base > 0:
+		return FigureCalibrated
+	default:
+		return FigureNotUsed
+	}
 }

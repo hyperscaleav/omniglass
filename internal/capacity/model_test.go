@@ -329,3 +329,47 @@ func TestWindowClassRowIsNotASecondPrice(t *testing.T) {
 		t.Errorf("a window class row moved the forecast:\n%+v\n%+v", a, b)
 	}
 }
+
+func roleOf(f Forecast, role string) RoleSize {
+	for _, r := range f.Roles {
+		if r.Role == role {
+			return r
+		}
+	}
+	return RoleSize{}
+}
+
+// Each figure says whether it is a measurement: the per-entity figures
+// (server memory, database disk) and cores calibrated with their costs, a
+// figure the role never needs not used, and a missing cost not yet calibrated.
+func TestRoleFigureStates(t *testing.T) {
+	f := Model(vol(230, 10, 12), fullCosts(), deployment(), nil)
+	want := map[string][3]FigureState{
+		RoleServer:   {FigureCalibrated, FigureCalibrated, FigureNotUsed},
+		RoleDatabase: {FigureCalibrated, FigureCalibrated, FigureCalibrated},
+		RoleOutpost:  {FigureCalibrated, FigureCalibrated, FigureNotUsed},
+	}
+	for role, w := range want {
+		r := roleOf(f, role)
+		if got := [3]FigureState{r.CoresState, r.RAMState, r.DiskState}; got != w {
+			t.Errorf("%s states = %v, want %v", role, got, w)
+		}
+	}
+
+	c := fullCosts()
+	c.Operations[0].State = Missing // ingest: server cores lean on it
+	c.Operations[0].Millicores = 0
+	c.Entities[0].State = Missing // server memory
+	c.Database.State = Missing    // database cores
+	delete(c.Base, RoleOutpost)   // outpost base: every outpost figure
+	g := Model(vol(230, 10, 12), c, deployment(), nil)
+	if r := roleOf(g, RoleServer); r.CoresState != FigureNotYetCalibrated || r.RAMState != FigureNotYetCalibrated || r.DiskState != FigureNotUsed {
+		t.Errorf("server = %+v", r)
+	}
+	if r := roleOf(g, RoleDatabase); r.CoresState != FigureNotYetCalibrated || r.DiskState != FigureCalibrated {
+		t.Errorf("database = %+v", r)
+	}
+	if r := roleOf(g, RoleOutpost); r.RAMState != FigureNotYetCalibrated || r.DiskState != FigureNotYetCalibrated {
+		t.Errorf("outpost = %+v", r)
+	}
+}

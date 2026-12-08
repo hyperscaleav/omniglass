@@ -1928,6 +1928,42 @@ export type CapacityQueueBody = {
 };
 
 /**
+ * calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it
+ */
+export type CapacityRoleBodyCoresState = typeof CapacityRoleBodyCoresState[keyof typeof CapacityRoleBodyCoresState];
+
+
+export const CapacityRoleBodyCoresState = {
+  calibrated: 'calibrated',
+  not_yet_calibrated: 'not_yet_calibrated',
+  not_used: 'not_used',
+} as const;
+
+/**
+ * calibrated, not_yet_calibrated or not_used, as cores_state
+ */
+export type CapacityRoleBodyDiskState = typeof CapacityRoleBodyDiskState[keyof typeof CapacityRoleBodyDiskState];
+
+
+export const CapacityRoleBodyDiskState = {
+  calibrated: 'calibrated',
+  not_yet_calibrated: 'not_yet_calibrated',
+  not_used: 'not_used',
+} as const;
+
+/**
+ * calibrated, not_yet_calibrated or not_used, as cores_state
+ */
+export type CapacityRoleBodyRamState = typeof CapacityRoleBodyRamState[keyof typeof CapacityRoleBodyRamState];
+
+
+export const CapacityRoleBodyRamState = {
+  calibrated: 'calibrated',
+  not_yet_calibrated: 'not_yet_calibrated',
+  not_used: 'not_used',
+} as const;
+
+/**
  * The role sized
  */
 export type CapacityRoleBodyRole = typeof CapacityRoleBodyRole[keyof typeof CapacityRoleBodyRole];
@@ -1940,12 +1976,18 @@ export const CapacityRoleBodyRole = {
 } as const;
 
 export type CapacityRoleBody = {
-  /** Cores to run the forecast load at 70 percent utilization */
+  /** Cores to run the forecast load at 70 percent utilization; read it only when cores_state is calibrated */
   cores: number;
-  /** Disk in bytes: the role's base footprint plus retained samples, when both are calibrated */
+  /** calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it */
+  cores_state: CapacityRoleBodyCoresState;
+  /** Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated */
   disk_bytes: number;
-  /** Memory in bytes: the role's base footprint plus the entities held, when both are calibrated */
+  /** calibrated, not_yet_calibrated or not_used, as cores_state */
+  disk_state: CapacityRoleBodyDiskState;
+  /** Memory in bytes: the role's base footprint plus the entities held; read it only when ram_state is calibrated */
   ram_bytes: number;
+  /** calibrated, not_yet_calibrated or not_used, as cores_state */
+  ram_state: CapacityRoleBodyRamState;
   /** The role sized */
   role: CapacityRoleBodyRole;
 };
