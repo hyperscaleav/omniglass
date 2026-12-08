@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // The merged report: several runs of make eval-bench (each a Report) put
@@ -39,6 +41,10 @@ type Merged struct {
 	GeneratedBy string    `json:"generated_by"`
 	HostClass   HostClass `json:"host_class"`
 	Sections    []Section `json:"sections"`
+	// CandidatesInCode are the candidates the code holds
+	// (storage.EvaluatorNames), so the page can tell a run of one that has
+	// since been removed.
+	CandidatesInCode []string `json:"candidates_in_code"`
 	// Notes are the causes behind figures a reader would ask about, found by
 	// reading the code and small local runs.
 	Notes []Omission `json:"notes"`
@@ -89,7 +95,7 @@ type SectionInput struct {
 // which no run can read. Every candidate's digest check is computed afresh
 // against per-mark-serial (holdBaselines), never copied from its run.
 func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
-	m := Merged{GeneratedBy: "evalbench merge (cmd/evalbench)", Notes: mergeNotes()}
+	m := Merged{GeneratedBy: "evalbench merge (cmd/evalbench)", CandidatesInCode: storage.EvaluatorNames(), Notes: mergeNotes()}
 	var first *Report
 	var rtt []float64
 	sync := true

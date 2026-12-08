@@ -3759,6 +3759,10 @@
       ]
     }
   ],
+  "candidates_in_code": [
+    "per-mark-serial",
+    "production"
+  ],
   "notes": [
     {
       "what": "A calc outcome's p50 is one tick or none",
