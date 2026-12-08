@@ -430,6 +430,7 @@ func TestProbeAndPlatformRulesFireAndClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close(ctx) }()
+	checkDigestRows(t, ctx, conn)
 	for _, rule := range []string{"reachability-lost", "outpost-silent", "worklist-stale", "disk-nearly-full"} {
 		if !driven[rule] {
 			t.Errorf("%s is not driven; driven %v, undriven %+v", rule, rep.Fleet.Driven[storage.EvalComponentEvent], rep.Fleet.Undriven)
@@ -442,6 +443,36 @@ func TestProbeAndPlatformRulesFireAndClear(t *testing.T) {
 		}
 		if fired == 0 || cleared == 0 {
 			t.Errorf("%s: %d fire and %d clear events; want it fired and cleared", rule, fired, cleared)
+		}
+	}
+}
+
+// checkDigestRows holds the digest's sections, read on the run's database
+// conn, to what they leave out (#3354): the windowed calc rules are costed,
+// not asserted, so neither calc section of a component holds one.
+func checkDigestRows(t *testing.T, ctx context.Context, conn *pgx.Conn) {
+	t.Helper()
+	var windowed int
+	if err := conn.QueryRow(ctx, `select count(*) from component_calc_rule_state st join component_calc_rule r on r.id = st.rule_id
+		where r.name like $1`, windowCalcPrefix+"%").Scan(&windowed); err != nil {
+		t.Fatal(err)
+	}
+	if windowed == 0 {
+		t.Fatal("no windowed calc state; want some to leave out")
+	}
+	for _, sec := range digestSections {
+		lines, err := readSection(ctx, conn, sec.sql)
+		if err != nil {
+			t.Fatalf("%s: %v", sec.name, err)
+		}
+		for _, line := range lines {
+			f := strings.Split(line, "\t")
+			switch sec.name {
+			case "component_calc", "component_calc_output":
+				if strings.HasPrefix(f[0], windowCalcPrefix) {
+					t.Errorf("%s holds the windowed rule %q, which is costed, not asserted", sec.name, line)
+				}
+			}
 		}
 	}
 }
