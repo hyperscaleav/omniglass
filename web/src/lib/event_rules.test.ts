@@ -76,11 +76,11 @@ describe("reading a rule in words", () => {
   });
 });
 
-describe("when a rule last judged a sample", () => {
-  it("says a rule that has judged nothing so, and otherwise how long ago, with the bound", () => {
-    expect(judgedWords(undefined)).toBe("Has not judged a sample yet");
+describe("when a rule last evaluated a sample", () => {
+  it("says a rule that has evaluated nothing so, and otherwise how long ago, with the bound", () => {
+    expect(judgedWords(undefined)).toBe("Has not evaluated a sample yet");
     const ago = new Date(Date.now() - 12_000).toISOString();
-    expect(judgedWords(ago)).toBe("Last judged a sample 12s ago (to within 5s)");
+    expect(judgedWords(ago)).toBe("Last evaluated a sample 12s ago (to within 5s)");
   });
 });
 

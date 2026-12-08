@@ -141,8 +141,8 @@ components:
 - **disabled**: the rule evaluates nothing, and holds nothing open (disabling cleared it).
 - **clear**: enabled, and holding nothing right now.
 
-The **(i)** at the end of a component rule's live cell says when the rule **last judged a sample** ("Last judged a
-sample 12s ago (to within 5s)"), or that it has not judged one yet ("Has not judged a sample yet"). The time
+The **(i)** at the end of a component rule's live cell says when the rule **last evaluated a sample** ("Last evaluated a
+sample 12s ago (to within 5s)"), or that it has not evaluated one yet ("Has not evaluated a sample yet"). The time
 is when the rule last evaluated a sample, not when its key last arrived. A sample is evaluated when its
 value differs from the one before it, or when the rule has a streak waiting out a sustain, or reads a
 window, an age or a variable. So a rule on a metric that keeps arriving at the same value (an error
@@ -152,7 +152,7 @@ key's newest sample on a component the rule is bound to. The time is to within 5
 server writes it at most once per rule every 5 seconds rather than on every evaluation.
 
 Pick a row to open its blade: the criteria, what it reads, when it last evaluated a sample (the
-**Last judged** fact), and the two live lists, each component linked to its own page with where it
+**Last evaluated** fact), and the two live lists, each component linked to its own page with where it
 sits.
 
 ## Write a rule

@@ -151,7 +151,7 @@ export const RULE_HINTS = {
   pending:
     "A streak is a component waiting out a sustain: its samples point at fire or clear, and once the streak has held for the sustain the alarm opens or clears.",
   judged:
-    "When the rule last judged a sample of its key arriving from a component it watches, to within 5s. A rule whose key has stopped arriving goes quiet here while its alarms stay as they were; a disabled rule judges nothing.",
+    "When the rule last evaluated a sample, to within 5s. It moves when a value changes, or when a streak, a window, an age or a variable makes the rule evaluate. A key that keeps arriving at the same value leaves it where it was, so an old time does not mean the key stopped. A disabled rule evaluates nothing.",
   applies:
     "Where the rule applies once saved: on this component alone, or on every component of its product. Saving binds it there in the same write; a rule bound nowhere evaluates nothing. Bind it elsewhere from its blade.",
   official: "Official rules ship with Omniglass and update with it, so they are read-only. Author your own beside them.",
@@ -211,8 +211,9 @@ function severityCell(severity: string | undefined): JSX.Element {
 // tier's row (one rendering, #3329): firings in the info hue, open alarms in
 // the error hue, streaks in the warning hue, and a quiet "clear" when the
 // rule holds nothing right now. A disabled rule says so first (disabling
-// ended what it held). A component rule's (i) says when it last judged a
-// sample, which tells a quiet rule from one whose key has stopped arriving;
+// ended what it held). A component rule's (i) says when it last evaluated a
+// sample. That moves only on a changed value (or a streak, window, age or variable),
+// so an old time is not proof the key stopped arriving;
 // the (i) stops its click so opening the hint does not open the row.
 function RuleLive(p: { rule: Row }): JSX.Element {
   const open = () => p.rule.open_alarms ?? 0;
@@ -238,7 +239,7 @@ function RuleLive(p: { rule: Row }): JSX.Element {
       <Show when={p.rule.tier === "component" ? p.rule : undefined}>
         {(c) => (
           <span class="inline-flex" onClick={(e) => e.stopPropagation()}>
-            <InfoTip label={`when ${c().name} last judged a sample`} text={judgedWords(c().last_judged_at)} />
+            <InfoTip label={`when ${c().name} last evaluated a sample`} text={judgedWords(c().last_judged_at)} />
           </span>
         )}
       </Show>
@@ -690,7 +691,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
               }
             />
             <KVStacked
-              label="Last judged"
+              label="Last evaluated"
               value={
                 <span class="inline-flex items-center gap-1.5">
                   <Show
@@ -699,7 +700,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
                   >
                     {(at) => <Tooltip as="span" tabIndex={0} class="tabular-nums" data-testid="rule-judged" content={fmtTime(at())}>{rel(at())}</Tooltip>}
                   </Show>
-                  <InfoTip label="last judged" text={RULE_HINTS.judged} />
+                  <InfoTip label="last evaluated" text={RULE_HINTS.judged} />
                 </span>
               }
             />
