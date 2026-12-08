@@ -385,20 +385,18 @@ func dueMarkOnChangeSQL(days string) string {
 				marked_at = ` + unparkedAtSQL
 }
 
-// unparkedReturning is a due mark upsert ($1 to $5 the marks' columns) that
-// returns each mark it wrote, with whether the mark was parked before it
-// (parkReleasedSQL): the parked marks are read in the statement's snapshot,
-// before the upsert makes them ordinary.
+// unparkedReturning is a due mark upsert that returns each mark it wrote, with
+// whether the mark was parked before it (parkReleasedSQL). The park state is
+// the old row's (RETURNING old, Postgres 18): the version the upsert locked
+// and wrote over, not the one its snapshot read. A park that commits while
+// the upsert waits on its row is the parked row the upsert unparks, so it
+// reports it; a snapshot read would see the ordinary mark from before the
+// wait, report nothing, and the holder would pass the series over as
+// unchanged though the release left it to be evaluated again. A mark the
+// upsert inserts has no old row and was not parked.
 func unparkedReturning(upsert string) string {
-	return `with parked as (select p.component_id, p.lane, p.key, p.instance, p.source from component_event_due p
-			join unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::text[]) as u(c, l, k, i, s)
-				on p.component_id = u.c and p.lane = u.l and p.key = u.k and p.instance = u.i and p.source = u.s
-			where p.marked_at = 'infinity'),
-		written as (` + upsert + `
-			returning component_id, lane, key, instance, source)
-		select w.component_id, w.lane, w.key, w.instance, w.source, exists (select 1 from parked x
-			where x.component_id = w.component_id and x.lane = w.lane and x.key = w.key and x.instance = w.instance and x.source = w.source)
-		from written w`
+	return upsert + `
+			returning component_id, lane, key, instance, source, coalesce(old.marked_at = 'infinity', false)`
 }
 
 // writeDueMarksOnChange upserts a due mark for each wake whose series needs
