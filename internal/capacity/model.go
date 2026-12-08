@@ -100,12 +100,14 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	}
 
 	// A load from rates (#3391) prices the evaluation and database queues by
-	// the unit cost of each kind of work it makes; its datapoints arrive at
-	// ingest beside the polls'.
-	var workCores, workDB float64
+	// the unit cost of each kind of work it makes. Beside it, SampleShare of
+	// the polls' samples (the systems the load does not cover) is priced per
+	// sample as before; the rest of the polls are the load's own datapoints.
+	var workCores, workDB, perSample float64
 	workOK := false
 	if l := volumes.Load; l != nil {
-		samples += nonNegative(l.DatapointsPerS)
+		perSample = samples * min(max(volumes.SampleShare, 0), 1)
+		samples = perSample + nonNegative(l.DatapointsPerS)
 		var miss []string
 		workCores, workDB, miss = LoadCost(*l, costs.Work)
 		workOK = len(miss) == 0
@@ -114,7 +116,8 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	ingest := rows(costs.UnitCosts, exact("ingest"))
 	add(QueueIngest, len(ingest) > 0 && dep.IngestSlots > 0, samples, service(ingest, QueueIngest), dep.IngestSlots)
 	if volumes.Load != nil {
-		add(QueueEvaluation, workOK && dep.EvaluatorConcurrency > 0, 1, workCores*factorFor(calibration, QueueEvaluation), dep.EvaluatorConcurrency)
+		busyCores := (workCores + perSample*service(evalRows, QueueEvaluation)) * factorFor(calibration, QueueEvaluation)
+		add(QueueEvaluation, workOK && (perSample == 0 || len(evalRows) > 0) && dep.EvaluatorConcurrency > 0, 1, busyCores, dep.EvaluatorConcurrency)
 	} else {
 		add(QueueEvaluation, len(evalRows) > 0 && dep.EvaluatorConcurrency > 0, samples, service(evalRows, QueueEvaluation), dep.EvaluatorConcurrency)
 	}
@@ -128,7 +131,8 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	dbWorkers := min(dep.CoresByRole[RoleDatabase], dep.DatabasePoolMax)
 	dbSeconds := (samples*costs.Database.LandingDBMs + samples*costs.Database.EvaluationDBMs) / 1000 * factorFor(calibration, QueueDatabasePool)
 	if volumes.Load != nil {
-		dbSeconds, dbCalibrated = workDB*factorFor(calibration, QueueDatabasePool), workOK
+		dbSeconds = (workDB + perSample*(costs.Database.LandingDBMs+costs.Database.EvaluationDBMs)/1000) * factorFor(calibration, QueueDatabasePool)
+		dbCalibrated = workOK && (perSample == 0 || dbCalibrated)
 	}
 	add(QueueDatabasePool, dbCalibrated && dbWorkers > 0, dbSeconds, 1, dbWorkers)
 
@@ -274,6 +278,7 @@ func AddVolumes(a, b Volume) Volume {
 		out.SystemsByType[k] += n
 	}
 	out.Polls = append(append([]PollVolume{}, a.Polls...), b.Polls...)
+	out.SampleShare = max(a.SampleShare, b.SampleShare)
 	if a.Load != nil || b.Load != nil {
 		var l SystemLoad
 		for _, x := range []*SystemLoad{a.Load, b.Load} {

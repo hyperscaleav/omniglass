@@ -86,6 +86,8 @@ type capacityBody struct {
 	EvaluationsPerSecond      float64             `json:"evaluations_per_second" doc:"The evaluation rate at the bottleneck's saturation, 0 when there is no calibrated bottleneck"`
 	EvaluationsPerSecondLabel string              `json:"evaluations_per_second_label" doc:"Reads upper bound: the figure assumes every sample is evaluated once and no rule is skipped"`
 	Ceiling                   capacityCeilingBody `json:"ceiling" doc:"How much more load the bottleneck takes, from its live utilization"`
+	SystemsPricedByStandard   int                 `json:"systems_priced_by_standard" doc:"Systems whose evaluation and database load is priced by their standard's estimated work and the unit cost of each kind of work"`
+	SystemsPricedPerSample    int                 `json:"systems_priced_per_sample" doc:"Systems priced as before, by the samples their polls land: a system with no standard, and every system while a kind of work its standard makes has no unit cost yet"`
 }
 
 type capacityOutput struct{ Body capacityBody }
@@ -268,6 +270,68 @@ func applyDeployment(d capacity.Deployment, o *capacityDeploymentInput) capacity
 // route then knows no standard and refuses a mix naming one.
 var standardLoads, _ = capacity.ParseStandardLoads(generated.StandardLoadsJSON)
 
+// knownStandardLoads are the estimates of the standards a mix names: each
+// standard the database holds, shaped from its facts (storage.StandardFacts,
+// capacity.ShapeOf), and for a name it does not hold, the lab's shipped
+// estimate. A name in neither is left for MixLoad to refuse.
+func knownStandardLoads(ctx context.Context, gw storage.Gateway, mix map[string]int) ([]capacity.StandardLoad, error) {
+	names := make([]string, 0, len(mix))
+	for n := range mix {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	facts, err := gw.StandardFacts(ctx, names)
+	if err != nil {
+		return nil, err
+	}
+	var out []capacity.StandardLoad
+	for _, n := range names {
+		if f, ok := facts[n]; ok {
+			out = append(out, capacity.LoadOf(capacity.ShapeOf(f)))
+			continue
+		}
+		for _, s := range standardLoads.Standards {
+			if s.Name == n {
+				out = append(out, s)
+			}
+		}
+	}
+	return out, nil
+}
+
+// priceByStandard sets the live volume's load from each system's standard:
+// every standard's estimate (knownStandardLoads) times its systems, the
+// systems with no standard (or with no estimate) left to be priced per
+// sample by their share of the fleet. While a kind of work the load makes
+// has no unit cost, nothing is priced by standard. It returns how many
+// systems were priced each way.
+func priceByStandard(ctx context.Context, gw storage.Gateway, vol *capacity.Volume, costs capacity.SizingCosts, in *storage.CapacityInputs) (byStandard, perSample int, err error) {
+	total := in.SystemsWithoutStandard
+	for _, n := range in.SystemsByStandard {
+		total += n
+	}
+	if len(in.SystemsByStandard) == 0 {
+		return 0, total, nil
+	}
+	known, err := knownStandardLoads(ctx, gw, in.SystemsByStandard)
+	if err != nil {
+		return 0, 0, err
+	}
+	mix := map[string]int{}
+	for _, s := range known {
+		mix[s.Name] = in.SystemsByStandard[s.Name]
+	}
+	load, n, err := capacity.MixLoad(mix, known, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	if _, _, miss := capacity.LoadCost(load, costs.Work); len(miss) > 0 || n == 0 {
+		return 0, total, nil
+	}
+	vol.Load, vol.SampleShare = &load, float64(total-n)/float64(total)
+	return n, total - n, nil
+}
+
 // registerCapacityRoutes wires the capacity view and the what-if.
 func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, adm *admission, log *slog.Logger) {
 	costs, costErr, dep := adm.costs, adm.costErr, adm.dep
@@ -282,7 +346,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodGet,
 		Path:        "/platform/capacity",
 		Summary:     "Read how much load Omniglass has and how much it can take",
-		Description: "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
+		Description: "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. Systems built to a standard are priced by their standard's estimated work (its slots' products, their drivers' polls and the rules it binds) and the unit cost of each kind of work, once every kind it makes has one; the rest are priced by the samples their polls land; the response counts the systems priced each way. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
 	}, "platform", "read"), func(ctx context.Context, _ *struct{}) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
@@ -298,14 +362,21 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		}
 		readings, polls := liveReadings(in)
 		vol := capacity.Volume{SystemsByType: in.SystemsByType, Standards: in.Standards, Drivers: in.Drivers, Polls: polls}
-		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(readings, vol, costs, deploymentFor(dep, in)), time.Now().UTC())}, nil
+		byStandard, perSample, err := priceByStandard(ctx, gw, &vol, costs, in)
+		if err != nil {
+			log.ErrorContext(ctx, "read capacity standards", "error", err)
+			return nil, huma.Error500InternalServerError("read capacity")
+		}
+		body := toCapacityBody(capacity.BuildView(readings, vol, costs, deploymentFor(dep, in)), time.Now().UTC())
+		body.SystemsPricedByStandard, body.SystemsPricedPerSample = byStandard, perSample
+		return &capacityOutput{Body: body}, nil
 	})
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "size-platform-capacity",
 		Method:      http.MethodPost,
 		Path:        "/platform/capacity:size",
 		Summary:     "Size a deployment for volumes you name",
-		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work; a standard with no estimate is refused with 422. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
+		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work: a standard in the database is estimated from its slots' products, their drivers' polls and the rules it binds (every sample taken as a change, an upper bound), standard_loads overrides it, and a name the database does not hold takes the lab's shipped estimate; a standard with none is refused with 422. It reads nothing from the database but the standards a mix names, and writes nothing. Gated by platform:read, fleet-wide.",
 	}, "platform", "read"), func(ctx context.Context, in *capacitySizeInput) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
@@ -315,24 +386,36 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return nil, huma.Error500InternalServerError("size capacity")
 		}
 		vol := capacity.Volume{SystemsByType: in.Body.SystemsByType, Standards: in.Body.Standards, Drivers: in.Body.Drivers}
+		byStandard, perSample := 0, 0
+		for _, n := range in.Body.SystemsByType {
+			perSample += max(n, 0)
+		}
 		if len(in.Body.SystemsByStandard) > 0 {
 			own := make([]capacity.StandardLoad, 0, len(in.Body.StandardLoads))
 			for _, l := range in.Body.StandardLoads {
 				own = append(own, capacity.StandardLoad{Name: l.Standard, Load: capacity.SystemLoad{DatapointsPerS: l.DatapointsPerS, ChangesPerS: l.ChangesPerS,
 					EventRuleEvalsPerS: l.EventRuleEvalsPerS, CalcEvalsPerS: l.CalcEvalsPerS, WindowEvalsPerS: l.WindowEvalsPerS, EventLinesPerS: l.EventLinesPerS}})
 			}
-			load, _, err := capacity.MixLoad(in.Body.SystemsByStandard, standardLoads.Standards, own)
+			known, err := knownStandardLoads(ctx, gw, in.Body.SystemsByStandard)
+			if err != nil {
+				log.ErrorContext(ctx, "read capacity standards", "error", err)
+				return nil, huma.Error500InternalServerError("size capacity")
+			}
+			load, n, err := capacity.MixLoad(in.Body.SystemsByStandard, known, own)
 			if err != nil {
 				return nil, huma.Error422UnprocessableEntity(err.Error())
 			}
-			vol.Load = &load
+			// The polls in the body are volume beside the mix, priced per sample.
+			vol.Load, vol.SampleShare, byStandard = &load, 1, n
 		}
 		for _, p := range in.Body.Polls {
 			vol.Polls = append(vol.Polls, capacity.PollVolume{Driver: p.Driver, Task: p.Task,
 				SamplesPerPoll: p.SamplesPerPoll, PollsPerSecond: p.PollsPerSecond, State: capacity.PollObserved})
 		}
 		d := applyDeployment(dep, in.Body.Deployment)
-		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(nil, vol, costs, d), time.Now().UTC())}, nil
+		body := toCapacityBody(capacity.BuildView(nil, vol, costs, d), time.Now().UTC())
+		body.SystemsPricedByStandard, body.SystemsPricedPerSample = byStandard, perSample
+		return &capacityOutput{Body: body}, nil
 	})
 }
 

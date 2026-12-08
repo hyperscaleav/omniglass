@@ -2095,6 +2095,14 @@ components:
           type:
             - array
             - "null"
+        systems_priced_by_standard:
+          description: Systems whose evaluation and database load is priced by their standard's estimated work and the unit cost of each kind of work
+          format: int64
+          type: integer
+        systems_priced_per_sample:
+          description: "Systems priced as before, by the samples their polls land: a system with no standard, and every system while a kind of work its standard makes has no unit cost yet"
+          format: int64
+          type: integer
       required:
         - read_at
         - queues
@@ -2105,6 +2113,8 @@ components:
         - evaluations_per_second
         - evaluations_per_second_label
         - ceiling
+        - systems_priced_by_standard
+        - systems_priced_per_sample
       type: object
     CapacityCeilingBody:
       additionalProperties: false
@@ -27436,7 +27446,7 @@ paths:
       x-omniglass-plaintext: true
   /platform/capacity:
     get:
-      description: Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+      description: Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. Systems built to a standard are priced by their standard's estimated work (its slots' products, their drivers' polls and the rules it binds) and the unit cost of each kind of work, once every kind it makes has one; the rest are priced by the samples their polls land; the response counts the systems priced each way. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
       operationId: get-platform-capacity
       responses:
         "200":
@@ -27455,7 +27465,7 @@ paths:
       x-omniglass-permission: platform:read
   /platform/capacity:size:
     post:
-      description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work; a standard with no estimate is refused with 422. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide."
+      description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work: a standard in the database is estimated from its slots' products, their drivers' polls and the rules it binds (every sample taken as a change, an upper bound), standard_loads overrides it, and a name the database does not hold takes the lab's shipped estimate; a standard with none is refused with 422. It reads nothing from the database but the standards a mix names, and writes nothing. Gated by platform:read, fleet-wide."
       operationId: size-platform-capacity
       requestBody:
         content:

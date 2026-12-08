@@ -184,3 +184,23 @@ func TestWorkCostsFromTheFile(t *testing.T) {
 		t.Errorf("sizing costs carry %d work rows, want 2", len(s.Work))
 	}
 }
+
+// Beside a load, the share of the polls' samples the load does not cover is
+// priced per sample, as the model prices samples with no load.
+func TestModelPricesTheSystemsALoadDoesNotCover(t *testing.T) {
+	t.Parallel()
+	costs := fullCosts()
+	costs.Work = []WorkCost{{Kind: WorkChange, Millicores: 4, DBMs: 2, State: Calibrated}}
+	load := SystemLoad{ChangesPerS: 500}
+	// 8000 samples a second from the polls; half of them priced per sample at
+	// 0.5 millicores each (the mean evaluation row): 2 cores, plus the load's
+	// 2 cores, over 8 evaluators.
+	v := Volume{Polls: []PollVolume{{Driver: "d", Task: "t", SamplesPerPoll: 80, PollsPerSecond: 100, State: PollObserved}}, Load: &load, SampleShare: 0.5}
+	if e := q(Model(v, costs, deployment(), nil), QueueEvaluation); !e.Calibrated || !near(e.Forecast, 0.5) {
+		t.Errorf("evaluation %+v, want (2 + 2) / 8 = 0.5", e)
+	}
+	v.SampleShare = 0
+	if e := q(Model(v, costs, deployment(), nil), QueueEvaluation); !near(e.Forecast, 0.25) {
+		t.Errorf("evaluation %+v with the load covering every system, want 0.25", e)
+	}
+}

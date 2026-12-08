@@ -28,6 +28,8 @@ type capacityWire struct {
 	NotYetCalibrated          []string `json:"not_yet_calibrated"`
 	NotForecastYet            []string `json:"not_forecast_yet"`
 	EvaluationsPerSecondLabel string   `json:"evaluations_per_second_label"`
+	SystemsPricedByStandard   int      `json:"systems_priced_by_standard"`
+	SystemsPricedPerSample    int      `json:"systems_priced_per_sample"`
 	Ceiling                   struct {
 		Withheld bool   `json:"withheld"`
 		Message  string `json:"message"`
@@ -259,3 +261,127 @@ func TestCapacitySizeTakesAMixOfStandards(t *testing.T) {
 	}
 	c.do(r.owner, http.MethodPost, "/platform/capacity:size", map[string]any{"systems_by_standard": map[string]int{"no-such-standard": 1}}, http.StatusUnprocessableEntity)
 }
+
+// seedOwnStandard writes, as an operator would, a driver polling two keys
+// every 30 s, a product on it and a standard of two slots pinned to it.
+func seedOwnStandard(t *testing.T, ctx context.Context, gw *storage.PG) {
+	t.Helper()
+	spec := []byte(`{"version": 1, "transport": "snmp",
+		"inputs": [{"name": "host", "kind": "string", "required": true}, {"name": "community", "kind": "secret", "secret_type": "snmp-community", "required": true}],
+		"polls": [{"name": "scalars", "schedule": {"every": "30s"}, "request": {"get": ["1.3.6.1.2.1.1.1.0", "1.3.6.1.2.1.1.3.0"]},
+			"emits": [{"name": "model-number", "extract": {"oid": "1.3.6.1.2.1.1.1.0"}}, {"name": "uptime", "extract": {"oid": "1.3.6.1.2.1.1.3.0"}}]}]}`)
+	drv, err := gw.CreateDriver(ctx, "", storage.Driver{Name: "own-driver", Label: "Own driver", Version: "1.0.0", Spec: spec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateProduct(ctx, "", storage.Product{Name: "own-box", Label: "Own box", DriverID: &drv.ID, Kind: "device"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gw.CreateStandard(ctx, "", storage.Standard{Name: "own-standard", Label: "Own standard"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"head", "tail"} {
+		if _, err := gw.SetSystemSlot(ctx, "", "standard", "own-standard", storage.SystemSlotSpec{Name: s, Quorum: 1, PinnedProducts: []string{"own-box"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// workCosts prices every kind of work, so a load from rates is calibrated.
+func workCosts() capacity.SizingCosts {
+	costs := capacity.SizingCosts{Database: capacity.DatabaseCosts{State: capacity.Missing}}
+	for _, k := range capacity.WorkKinds() {
+		costs.Work = append(costs.Work, capacity.WorkCost{Kind: k, Millicores: 1, DBMs: 0.1, State: capacity.Calibrated})
+	}
+	return costs
+}
+
+// TestCapacitySizeEstimatesAStandardInTheDatabase: a mix naming a standard
+// the database holds, with no standard_loads, is sized from the standard's
+// own slots, products and rules; the response counts those systems as
+// priced by their standard.
+func TestCapacitySizeEstimatesAStandardInTheDatabase(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newPlatformViewRig(t)
+	pg, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pg.Close)
+	seedOwnStandard(t, r.ctx, pg)
+	srv := httptest.NewServer(api.NewHandler(pg, api.WithCapacityCosts(workCosts())))
+	t.Cleanup(srv.Close)
+	c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
+	size := func(n int) capacityWire {
+		t.Helper()
+		var w capacityWire
+		if err := json.Unmarshal(c.do(r.owner, http.MethodPost, "/platform/capacity:size", map[string]any{"systems_by_standard": map[string]int{"own-standard": n}}, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	eval := func(w capacityWire) float64 {
+		for _, q := range w.Queues {
+			if q.Queue == "evaluation" && q.Calibrated && q.ForecastUtilization != nil {
+				return *q.ForecastUtilization
+			}
+		}
+		t.Fatalf("no calibrated evaluation queue in %+v", w.Queues)
+		return 0
+	}
+	a, b := size(1000), size(2000)
+	if a.SystemsPricedByStandard != 1000 || eval(a) <= 0 || !near(eval(b), 2*eval(a)) {
+		t.Errorf("1000 systems: priced by standard %d, evaluation %v; 2000: %v; want the forecast from the standard, doubling", a.SystemsPricedByStandard, eval(a), eval(b))
+	}
+}
+
+// TestCapacityPricesTheLiveFleetByStandard: the live view prices a system
+// built to a standard by its standard's estimate and a system with none per
+// sample, and says how many it priced each way.
+func TestCapacityPricesTheLiveFleetByStandard(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newPlatformViewRig(t)
+	pg, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pg.Close)
+	seedOwnStandard(t, r.ctx, pg)
+	all := scope.Set{All: true}
+	std := "own-standard"
+	for _, n := range []string{"built-1", "built-2"} {
+		if _, err := pg.CreateSystem(r.ctx, "", storage.SystemSpec{Name: n, StandardID: &std}, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pg.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "loose"}, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	read := func(gw storage.Gateway, opts ...api.Option) capacityWire {
+		t.Helper()
+		srv := httptest.NewServer(api.NewHandler(gw, opts...))
+		defer srv.Close()
+		c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
+		var w capacityWire
+		if err := json.Unmarshal(c.do(r.owner, http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	w := read(pg, api.WithCapacityCosts(workCosts()))
+	if w.SystemsPricedByStandard != 2 || w.SystemsPricedPerSample != 1 {
+		t.Errorf("priced by standard %d, per sample %d; want 2 and 1", w.SystemsPricedByStandard, w.SystemsPricedPerSample)
+	}
+	// With no unit cost of work yet, every system is priced per sample.
+	if w := read(pg); w.SystemsPricedByStandard != 0 || w.SystemsPricedPerSample != 3 {
+		t.Errorf("uncalibrated: priced by standard %d, per sample %d; want 0 and 3", w.SystemsPricedByStandard, w.SystemsPricedPerSample)
+	}
+}
+
+func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }

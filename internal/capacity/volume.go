@@ -25,6 +25,10 @@ type Volume struct {
 	// then prices the evaluation and database queues by the unit cost of each
 	// kind of work, not by the samples alone.
 	Load *SystemLoad
+	// SampleShare is, beside a Load, the share (0 to 1) of the polls' samples
+	// still priced per sample: the systems the Load does not cover. The rest
+	// of the polls are the Load's own datapoints. Zero prices the Load alone.
+	SampleShare float64
 }
 
 // PollState says whether a poll task's samples per poll is known.
