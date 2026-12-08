@@ -128,6 +128,7 @@ type Server struct {
 	flow            delivery.Flow      // the server hop's delivery, per window (#1659)
 	jetStream       bool               // whether the member runs JetStream: only to drain an earlier release's stream (#3302)
 	heartbeatFail   failOnce           // the outposts whose heartbeat write is failing, warned once a run
+	protocolRefused failOnce           // the outposts refused for their protocol, warned once a run
 	landSlots       chan struct{}      // the landing pool: one slot per batch being landed (#3300)
 	landWG          sync.WaitGroup     // the landings in flight, waited for at shutdown
 	landBusy        laneTally          // the landing pool's batches and busy time (#3300)
@@ -302,7 +303,8 @@ func (s *Server) subscribe() error {
 		// so the extracted name is trusted.
 		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
 		defer cancel()
-		s.recordHeartbeat(ctx, outpost)
+		version, protocol := collection.DecodeHeartbeat(msg.Data)
+		s.recordHeartbeat(ctx, outpost, version, protocol)
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe heartbeat: %w", err)
@@ -318,7 +320,7 @@ func (s *Server) subscribe() error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
 		defer cancel()
-		s.answerCommands(ctx, outpost, msg.Respond)
+		s.answerCommands(ctx, outpost, collection.ParseProtocolHeader(msg.Header.Get(collection.ProtocolHeader)), msg.Respond)
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe command queue: %w", err)
@@ -1148,7 +1150,19 @@ func (s *Server) calcPass(ctx context.Context) {
 // fails to reach the outpost is logged at WARN with the outpost and the error
 // (#1630): the outpost re-pulls next tick, but a pull that keeps failing is a
 // fleet whose commands time out, and the operator needs to see why.
-func (s *Server) answerCommands(ctx context.Context, outpost string, respond func([]byte) error) {
+func (s *Server) answerCommands(ctx context.Context, outpost string, protocol int, respond func([]byte) error) {
+	if reason := collection.ProtocolRefusal(protocol); reason != "" {
+		// Refused before the queue is read: the read marks commands dispatched.
+		s.warnProtocol(outpost, reason)
+		b, err := json.Marshal(collection.CommandPullReply{Refused: reason})
+		if err == nil {
+			err = respond(b)
+		}
+		if err != nil {
+			slog.Warn("command pull refusal could not be sent", "facility", "command", "outpost", outpost, "error", err.Error())
+		}
+		return
+	}
 	pending, err := s.store.PendingOutpostCommands(ctx, outpost)
 	s.request(requestCommandPull, err)
 	if err != nil {

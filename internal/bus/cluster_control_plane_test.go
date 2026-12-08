@@ -33,9 +33,9 @@ type countingStore struct {
 	heartbeats atomic.Int64
 }
 
-func (c *countingStore) RecordHeartbeat(ctx context.Context, name string) error {
+func (c *countingStore) RecordHeartbeat(ctx context.Context, name, version string, protocol int) error {
 	c.heartbeats.Add(1)
-	return c.PG.RecordHeartbeat(ctx, name)
+	return c.PG.RecordHeartbeat(ctx, name, version, protocol)
 }
 
 // replies publishes a request on subject from nc and returns every reply that

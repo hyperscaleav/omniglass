@@ -55,7 +55,7 @@ func (f fakeStore) OutpostSimWebhooks(context.Context, string) (map[string]stora
 func (f fakeStore) OutpostWorklist(context.Context, string) (storage.Worklist, error) {
 	return storage.Worklist{}, nil
 }
-func (f fakeStore) RecordHeartbeat(context.Context, string) error { return nil }
+func (f fakeStore) RecordHeartbeat(context.Context, string, string, int) error { return nil }
 func (f fakeStore) OutpostCheckins(context.Context) ([]storage.OutpostCheckin, error) {
 	return nil, nil
 }

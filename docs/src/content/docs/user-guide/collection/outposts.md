@@ -19,7 +19,9 @@ fleet-wide, so a location-scoped operator cannot list outposts) is the collectio
 list. Each row reads the way every list in the console reads: the outpost's **label** on the
 first line and its **name** beneath it (shown only when the two differ), then a **liveness pill** (up,
 down, or never, derived from its last heartbeat against the server's down window), the relative
-last-heartbeat time, and its tags. A row opens the outpost's detail.
+last-heartbeat time, the **version** it runs, and its tags. An **unsupported** mark beside the version
+means the server will not send that outpost work or commands, usually because the outpost is newer than
+the server ([versions](/concepts/collection/outposts/#versions)). A row opens the outpost's detail.
 
 - With `outpost:create` and `outpost:enroll`, **New outpost** registers an outpost (the name is its
   fleet address) and mints its **enrollment token**. The form also takes an optional
@@ -37,7 +39,7 @@ last-heartbeat time, and its tags. A row opens the outpost's detail.
 - With `outpost:delete`, **Delete** (the destructive action, left of the footer) **decommissions** the outpost after a confirm: its endpoints, derived tasks, tags, and enrollment are removed. The telemetry it collected for components stays.
 - **Enroll** (or **Re-enroll**, if it is already enrolled) is a secondary action in the detail's
   kebab: it re-mints the token, invalidating the previous one.
-- The detail also shows whether the outpost is enrolled and when it last sent a heartbeat.
+- The detail also shows whether the outpost is enrolled, when it last sent a heartbeat and its version.
 
 The outpost detail also carries a read-only **Self-logs** panel (backed by `GET /outposts/{name}/logs`,
 gated by `outpost:read`): the outpost's own recent operational log lines, newest first, over the last

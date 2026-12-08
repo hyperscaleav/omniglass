@@ -9,6 +9,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/hyperscaleav/omniglass/internal/auth"
+	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -21,13 +22,21 @@ type outpostBody struct {
 	Enrolled        bool              `json:"enrolled"`
 	LastHeartbeatAt *time.Time        `json:"last_heartbeat_at,omitempty"`
 	EnrolledAt      *time.Time        `json:"enrolled_at,omitempty"`
+	ReleaseVersion  *string           `json:"release_version,omitempty" doc:"The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say"`
+	ProtocolVersion *int              `json:"protocol_version,omitempty" doc:"The outpost-server protocol number the outpost speaks; absent before its first heartbeat"`
+	ProtocolRefusal string            `json:"protocol_refusal,omitempty" doc:"Why the server will not send this outpost work or commands; absent when it speaks a supported protocol"`
 	OrphanedBatches int64             `json:"orphaned_batches" doc:"How many of this outpost's telemetry batches the server dropped because their task is not placed on this outpost (moved to another outpost, or unknown): the confinement fence, counted rather than silent. A rising count means the outpost is collecting for a task it no longer holds"`
 	LastOrphanedAt  *time.Time        `json:"last_orphaned_at,omitempty" doc:"When the newest orphaned batch arrived"`
 	EffectiveTags   map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) on this outpost: its direct bindings plus propagating platform tags. For the Tags column and the blade pills."`
 }
 
 func toOutpostBody(n *storage.Outpost) outpostBody {
+	var refusal string
+	if n.ProtocolVersion != nil {
+		refusal = collection.ProtocolRefusal(*n.ProtocolVersion)
+	}
 	return outpostBody{
+		ReleaseVersion: n.ReleaseVersion, ProtocolVersion: n.ProtocolVersion, ProtocolRefusal: refusal,
 		Name: n.Name, Label: n.Label, Description: n.Description, Location: n.LocationName, LocationID: n.LocationID,
 		Enrolled: n.Enrolled, LastHeartbeatAt: n.LastHeartbeatAt, EnrolledAt: n.EnrolledAt,
 		OrphanedBatches: n.OrphanedBatches, LastOrphanedAt: n.LastOrphanedAt,

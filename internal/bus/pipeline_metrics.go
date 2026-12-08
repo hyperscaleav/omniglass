@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/platformmetric"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -234,9 +235,22 @@ func (f *failOnce) ok(key string) {
 // per run of failures.
 const heartbeatFailLog = "heartbeat not recorded, the outpost may read as silent"
 
+// warnProtocol says why outpost is refused, once until it speaks a supported
+// number again.
+func (s *Server) warnProtocol(outpost, reason string) {
+	if s.protocolRefused.failed(outpost) {
+		slog.Warn("outpost refused", "facility", "bus", "outpost", outpost, "reason", reason)
+	}
+}
+
 // recordHeartbeat records outpost's heartbeat, counting it and its failure.
-func (s *Server) recordHeartbeat(ctx context.Context, outpost string) {
-	err := s.store.RecordHeartbeat(ctx, outpost)
+func (s *Server) recordHeartbeat(ctx context.Context, outpost, version string, protocol int) {
+	if reason := collection.ProtocolRefusal(protocol); reason != "" {
+		s.warnProtocol(outpost, reason)
+	} else {
+		s.protocolRefused.ok(outpost)
+	}
+	err := s.store.RecordHeartbeat(ctx, outpost, version, protocol)
 	s.request(requestHeartbeat, err)
 	if err != nil {
 		if s.heartbeatFail.failed(outpost) {

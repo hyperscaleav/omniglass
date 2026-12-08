@@ -76,11 +76,13 @@ func newCommandState() *commandState {
 // dispatcher (watch, nil for none), so the poll that emits its target reads
 // fast while it is unsettled; the outpost learns nothing of settlement, so
 // each watch reads for the window it carries, counted on this outpost's clock.
-func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collection.Runner, sessions *sessionManager, pool *lanePool, st *commandState, self *outpostReport,
+func runCommands(ctx context.Context, nc *nats.Conn, name string, protocol int, runner *collection.Runner, sessions *sessionManager, pool *lanePool, st *commandState, self *outpostReport,
 	watch func(w collection.SettleWatch)) {
 	now := time.Now()
 	pruneCommandMemory(st.executed, now)
-	msg, err := nc.Request(collection.CommandSubject(name), nil, worklistTimeout)
+	req := nats.NewMsg(collection.CommandSubject(name))
+	req.Header.Set(collection.ProtocolHeader, strconv.Itoa(protocol))
+	msg, err := nc.RequestMsg(req, worklistTimeout)
 	if err != nil {
 		self.commandPullFailed()
 		if !st.pullFailing {
@@ -89,15 +91,23 @@ func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collec
 		st.pullFailing = true
 		return
 	}
-	if st.pullFailing {
-		slog.Info("command pull recovered", "facility", "command", "outpost", name)
-		st.pullFailing = false
-	}
 	var reply collection.CommandPullReply
 	if err := json.Unmarshal(msg.Data, &reply); err != nil {
 		self.commandPullFailed()
 		slog.Warn("command pull reply could not be parsed", "facility", "command", "outpost", name, "error", err.Error())
 		return
+	}
+	if reply.Refused != "" {
+		self.commandPullFailed()
+		if !st.pullFailing {
+			slog.Warn("command pull refused", "facility", "command", "outpost", name, "reason", reply.Refused)
+		}
+		st.pullFailing = true
+		return
+	}
+	if st.pullFailing {
+		slog.Info("command pull recovered", "facility", "command", "outpost", name)
+		st.pullFailing = false
 	}
 	for _, d := range reply.Commands {
 		if commandWaits(d, sessions) {

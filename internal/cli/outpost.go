@@ -25,7 +25,7 @@ import (
 // group and swallowed every outpost API command: `omniglass outpost list` resolved to
 // the daemon and failed asking for --token. A mode reads as a verb anyway,
 // beside `outpost list` and `outpost enroll`.
-func newOutpostRunCmd() *cobra.Command {
+func newOutpostRunCmd(version string) *cobra.Command {
 	var (
 		serverURL  string
 		name       string
@@ -91,7 +91,7 @@ func newOutpostRunCmd() *cobra.Command {
 				return err
 			}
 			outpostCfg := outpost.Config{
-				ServerURL: serverURL, Name: name, Token: token,
+				ServerURL: serverURL, Name: name, Token: token, Version: version,
 				HeartbeatEvery: heartbeat, ProbeEvery: probeEvery, LaneWorkers: lanes, WorklistEvery: worklistEvery,
 				SessionDials: dials, Once: once,
 			}

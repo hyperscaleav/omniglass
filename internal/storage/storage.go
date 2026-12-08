@@ -892,7 +892,7 @@ type Gateway interface {
 	SetEnrollmentToken(ctx context.Context, actorID, name, tokenHashHex string, action scope.Set) (*Outpost, error)
 	ClaimOutpost(ctx context.Context, name, tokenHashHex string) (*Outpost, error)
 	AuthenticateOutpost(ctx context.Context, name, tokenHashHex string) (bool, error)
-	RecordHeartbeat(ctx context.Context, name string) error
+	RecordHeartbeat(ctx context.Context, name, version string, protocol int) error
 	// RecordOrphanedBatches counts an outpost's batches the confinement fence
 	// orphaned (#1200), once per flush rather than per batch.
 	RecordOrphanedBatches(ctx context.Context, name string, batches int64, at time.Time) error

@@ -131,11 +131,22 @@ subject carrying its own name, which its credential alone is permitted:
 |---|---|---|
 | `og.v1.worklist.<outpost>` | request-reply | the worklist pull |
 | `og.v1.worklist-changed.<outpost>` | server to outpost | the change nudge |
-| `og.v1.heartbeat.<outpost>` | outpost to server | liveness; the server stamps `last_heartbeat_at` |
+| `og.v1.heartbeat.<outpost>` | outpost to server | liveness, the outpost's release version and its protocol number; the server stamps `last_heartbeat_at` |
 | `og.v1.telemetry.<outpost>` | request-reply | telemetry batches, answered after the commit, [below](#delivery-a-batch-lands-once) |
 | `og.v1.command.<outpost>` | request-reply | the command queue pull |
 | `og.v1.commandstatus.<outpost>` | request-reply | a command's outcome, answered once the server has recorded it |
 | `og.v1.run.<outpost>` | server to outpost, request-reply | an on-demand run, [below](#on-demand-runs-asked-answered-once) |
+
+### Versions
+
+An outpost's release does not have to match the server's. What has to match is the **protocol number**,
+which goes up only when the messages stop being compatible
+([ADR-3403](/developer/architecture/decisions/adr-3403/)). An outpost sends it on its heartbeat and with
+each worklist and command pull. An outpost from before the number sends none and counts as 1.
+
+A server refuses a number it does not speak: it sends no worklist and no commands, both sides log why,
+and the outpost shows as **unsupported** in the console. Telemetry it already collects still lands, so
+nothing is thrown away.
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
 The decentralized nkey and JWT model is deferred

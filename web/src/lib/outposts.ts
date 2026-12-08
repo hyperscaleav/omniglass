@@ -15,6 +15,10 @@ export type Outpost = {
   enrolled: boolean;
   enrolled_at?: string;
   last_heartbeat_at?: string;
+  // The release its last heartbeat named, and why the server will not send it
+  // work when it speaks a protocol the server does not (#3403).
+  release_version?: string;
+  protocol_refusal?: string;
   // Batches the server dropped because no task owned them (#1200), and when the
   // last one arrived.
   orphaned_batches?: number;

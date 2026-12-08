@@ -38,6 +38,11 @@ type Outpost struct {
 	LocationName    *string
 	LocationID      *string
 	LastHeartbeatAt *time.Time
+	// ReleaseVersion and ProtocolVersion are what the outpost's last heartbeat
+	// said it runs and speaks (#3403): nil before the first, and the version
+	// nil for an outpost from before it was sent.
+	ReleaseVersion  *string
+	ProtocolVersion *int
 	EnrolledAt      *time.Time
 	Enrolled        bool
 	// OrphanedBatches is how many of this outpost's telemetry batches the
@@ -158,11 +163,12 @@ type Worklist struct {
 // list alike, so the insert and update paths need no join.
 const outpostCols = `user_id, name, coalesce(label, ''), description,
 	(select l.name from location l where l.id = outpost.location_id) as location_name, location_id,
-	last_heartbeat_at, enrolled_at, orphaned_batches, last_orphaned_at, platform_component_id, created_at, updated_at`
+	last_heartbeat_at, enrolled_at, orphaned_batches, last_orphaned_at, platform_component_id, created_at, updated_at,
+	release_version, protocol_version`
 
 func scanOutpost(row pgx.Row) (*Outpost, error) {
 	var n Outpost
-	if err := row.Scan(&n.UserID, &n.Name, &n.Label, &n.Description, &n.LocationName, &n.LocationID, &n.LastHeartbeatAt, &n.EnrolledAt, &n.OrphanedBatches, &n.LastOrphanedAt, &n.PlatformComponentID, &n.CreatedAt, &n.UpdatedAt); err != nil {
+	if err := row.Scan(&n.UserID, &n.Name, &n.Label, &n.Description, &n.LocationName, &n.LocationID, &n.LastHeartbeatAt, &n.EnrolledAt, &n.OrphanedBatches, &n.LastOrphanedAt, &n.PlatformComponentID, &n.CreatedAt, &n.UpdatedAt, &n.ReleaseVersion, &n.ProtocolVersion); err != nil {
 		return nil, err
 	}
 	n.Enrolled = n.EnrolledAt != nil
@@ -454,8 +460,9 @@ func (p *PG) authenticateOutpostCredential(ctx context.Context, name, tokenHashH
 // RecordHeartbeat stamps the outpost's last_heartbeat_at. Keyed by the outpost name the
 // server extracts from the heartbeat subject (subject permissions guarantee a
 // outpost can only publish to its own subject), so this trusts the name.
-func (p *PG) RecordHeartbeat(ctx context.Context, name string) error {
-	tag, err := p.pool.Exec(ctx, `update outpost set last_heartbeat_at = now() where name = $1`, name)
+func (p *PG) RecordHeartbeat(ctx context.Context, name, version string, protocol int) error {
+	tag, err := p.pool.Exec(ctx, `update outpost set last_heartbeat_at = now(),
+		release_version = nullif($2, ''), protocol_version = $3 where name = $1`, name, version, protocol)
 	if err != nil {
 		return fmt.Errorf("storage: record heartbeat %q: %w", name, err)
 	}

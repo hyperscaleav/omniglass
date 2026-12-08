@@ -554,7 +554,7 @@ func (UnimplementedGateway) ClaimOutpost(context.Context, string, string) (*Outp
 func (UnimplementedGateway) AuthenticateOutpost(context.Context, string, string) (bool, error) {
 	return false, nil
 }
-func (UnimplementedGateway) RecordHeartbeat(context.Context, string) error { return nil }
+func (UnimplementedGateway) RecordHeartbeat(context.Context, string, string, int) error { return nil }
 func (UnimplementedGateway) RecordOrphanedBatches(context.Context, string, int64, time.Time) error {
 	return nil
 }

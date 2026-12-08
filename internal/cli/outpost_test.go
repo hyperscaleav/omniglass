@@ -47,7 +47,7 @@ func TestOutpostRunSessionDials(t *testing.T) {
 // The flag is registered with the outpost's default, and the env reference
 // states that same default.
 func TestOutpostRunSessionDialsFlagDefault(t *testing.T) {
-	f := newOutpostRunCmd().Flags().Lookup("session-dials")
+	f := newOutpostRunCmd("test").Flags().Lookup("session-dials")
 	if f == nil || f.DefValue != strconv.Itoa(outpost.DefaultSessionDials) {
 		t.Fatalf("session-dials flag = %+v, want one defaulting to %d", f, outpost.DefaultSessionDials)
 	}

@@ -10241,6 +10241,16 @@ components:
           description: "How many of this outpost's telemetry batches the server dropped because their task is not placed on this outpost (moved to another outpost, or unknown): the confinement fence, counted rather than silent. A rising count means the outpost is collecting for a task it no longer holds"
           format: int64
           type: integer
+        protocol_refusal:
+          description: Why the server will not send this outpost work or commands; absent when it speaks a supported protocol
+          type: string
+        protocol_version:
+          description: The outpost-server protocol number the outpost speaks; absent before its first heartbeat
+          format: int64
+          type: integer
+        release_version:
+          description: The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say
+          type: string
       required:
         - name
         - enrolled
