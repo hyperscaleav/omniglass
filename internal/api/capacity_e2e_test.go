@@ -33,6 +33,7 @@ type capacityWire struct {
 	NotMeasured               []string `json:"not_measured"`
 	NotYetCalibrated          []string `json:"not_yet_calibrated"`
 	NotForecastYet            []string `json:"not_forecast_yet"`
+	EvaluationsPerSecond      float64  `json:"evaluations_per_second"`
 	EvaluationsPerSecondLabel string   `json:"evaluations_per_second_label"`
 	Ceiling                   struct {
 		Withheld bool   `json:"withheld"`
@@ -124,9 +125,9 @@ func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
 	}
 }
 
-// TestCapacitySizeIsPure: the what-if answers from the body alone. It reads
-// nothing from the database through the capacity read, and two calls with the
-// same body answer the same.
+// TestCapacitySizeIsPure: a what-if that names every figure answers from the
+// body alone. It reads nothing from the database through the capacity read,
+// and two calls with the same body answer the same.
 func TestCapacitySizeIsPure(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -143,9 +144,9 @@ func TestCapacitySizeIsPure(t *testing.T) {
 	t.Cleanup(srv.Close)
 	c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
 	body := map[string]any{
-		"systems_by_type": map[string]int{"meeting": 1000}, "standards": 3,
+		"systems_by_type": map[string]int{"meeting": 1000}, "standards": 3, "drivers": 2,
 		"polls":      []map[string]any{{"driver": "d", "task": "t", "samples_per_poll": 20, "polls_per_second": 100}},
-		"deployment": map[string]any{"evaluator_concurrency": 4},
+		"deployment": map[string]any{"evaluator_concurrency": 4, "calc_rules_per_system": 5},
 	}
 	first := c.do(r.owner, http.MethodPost, "/platform/capacity:size", body, http.StatusOK)
 	second := c.do(r.owner, http.MethodPost, "/platform/capacity:size", body, http.StatusOK)
@@ -224,5 +225,87 @@ func TestCapacityListsATaskNeverPolledAsNotForecastYet(t *testing.T) {
 	}
 	if len(w.NotForecastYet) != 1 || w.NotForecastYet[0] != "/"+never {
 		t.Errorf("not_forecast_yet = %v, want only the never-polled task %q", w.NotForecastYet, "/"+never)
+	}
+}
+
+// sizeFleetRig is a fleet of two systems whose two poll tasks have reported
+// what they yield, so the live mix per system is known.
+func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
+	t.Helper()
+	r := newPlatformViewRig(t)
+	gw, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	all := scope.Set{All: true}
+	for _, name := range []string{"room-a", "room-b"} {
+		r.c.do(r.owner, http.MethodPost, "/systems", map[string]any{"name": name}, http.StatusCreated)
+	}
+	for _, name := range []string{"mix-a", "mix-b"} {
+		if _, err := gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+		r.c.do(r.owner, http.MethodPost, "/endpoints", map[string]any{"transport": "icmp", "component": name, "params": map[string]any{"target": "127.0.0.1"}}, http.StatusCreated)
+	}
+	tasks, err := gw.ListTasks(r.ctx, all)
+	if err != nil || len(tasks) != 2 {
+		t.Fatalf("tasks = %+v, %v; want the two endpoints' poll tasks", tasks, err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	var figs []storage.PlatformMetric
+	for _, tk := range tasks {
+		figs = append(figs,
+			storage.PlatformMetric{ComponentID: r.server, Key: writerclass.TaskPollSamples, Instance: tk.ID, Value: 3, TS: now},
+			storage.PlatformMetric{ComponentID: r.server, Key: writerclass.TaskPollCount, Instance: tk.ID, Value: 2, TS: now})
+	}
+	if err := gw.RecordPlatformMetrics(r.ctx, figs); err != nil {
+		t.Fatalf("record task figures: %v", err)
+	}
+	return r, userWithGrants(t, r.ctx, r.dsn, "capacity-size-admin", []grant{{role: "admin", scopeKind: "all"}})
+}
+
+func evaluationForecast(t *testing.T, w capacityWire) float64 {
+	t.Helper()
+	for _, q := range w.Queues {
+		if q.Queue == "evaluation" {
+			if q.ForecastUtilization == nil {
+				t.Fatalf("evaluation has no forecast: %+v", q)
+			}
+			return *q.ForecastUtilization
+		}
+	}
+	t.Fatal("no evaluation queue")
+	return 0
+}
+
+// TestCapacitySizeLeftEmptyUsesTheFleetMix: a what-if that names only systems
+// sizes them at the live fleet's load per system, so "Same as now" is true:
+// the polls the fleet runs now, scaled to the systems asked for. Sizing 500
+// systems is not zero, and 1,000 is twice 500.
+func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r, admin := sizeFleetRig(t)
+	size := func(n int) capacityWire {
+		var w capacityWire
+		body := map[string]any{"systems_by_type": map[string]int{"classroom": n}}
+		if err := json.Unmarshal(r.c.do(admin, http.MethodPost, "/platform/capacity:size", body, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	five, thousand := size(500), size(1000)
+	if five.EvaluationsPerSecond <= 0 {
+		t.Errorf("evaluations a second for 500 systems = %v, want the fleet's mix to price it", five.EvaluationsPerSecond)
+	}
+	f5, f10 := evaluationForecast(t, five), evaluationForecast(t, thousand)
+	if f5 <= 0 {
+		t.Fatalf("evaluation forecast for 500 systems = %v, want above 0", f5)
+	}
+	if f10 < 1.99*f5 || f10 > 2.01*f5 {
+		t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v; want twice", f10, f5)
 	}
 }

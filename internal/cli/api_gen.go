@@ -7475,7 +7475,7 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "size",
 						Short:   "Size a deployment for volumes you name",
-						Long:    "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
+						Long:    "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.",
 						Example: "  omniglass platform capacity size",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
@@ -7500,9 +7500,9 @@ func generatedCommands() []*cobra.Command {
 						},
 					}
 					cmd.Flags().StringVar(&fDeployment, "deployment", "", "Overrides of the deployment the model sizes; a field left out keeps the running server's")
-					cmd.Flags().IntVar(&fDrivers, "drivers", 0, "Drivers in use")
-					cmd.Flags().StringVar(&fPolls, "polls", "", "Driver tasks to size for, each with its samples per poll and polls a second")
-					cmd.Flags().IntVar(&fStandards, "standards", 0, "Standards bound to each system")
+					cmd.Flags().IntVar(&fDrivers, "drivers", 0, "Drivers in use; left out, the fleet's")
+					cmd.Flags().StringVar(&fPolls, "polls", "", "Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for")
+					cmd.Flags().IntVar(&fStandards, "standards", 0, "Standards bound to each system; left out, the fleet's")
 					cmd.Flags().StringVar(&fSystemsByType, "systems-by-type", "", "Systems to size for, by system type name")
 					return cmd
 				}()

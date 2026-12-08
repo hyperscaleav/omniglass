@@ -2122,17 +2122,17 @@ export type CapacitySizeInputBody = {
   /** Overrides of the deployment the model sizes; a field left out keeps the running server's */
   deployment?: CapacityDeploymentInput;
   /**
-     * Drivers in use
+     * Drivers in use; left out, the fleet's
      * @minimum 0
      */
   drivers?: number;
   /**
-     * Driver tasks to size for, each with its samples per poll and polls a second
+     * Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for
      * @nullable
      */
   polls?: CapacityPollInput[] | null;
   /**
-     * Standards bound to each system
+     * Standards bound to each system; left out, the fleet's
      * @minimum 0
      */
   standards?: number;
@@ -24029,7 +24029,7 @@ export const getSizePlatformCapacityUrl = () => {
 }
 
 /**
- * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.
+ * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.
  * @summary Size a deployment for volumes you name
  */
 export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<CapacitySizeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<sizePlatformCapacityResponse> => {

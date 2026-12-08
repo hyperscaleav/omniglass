@@ -212,9 +212,9 @@ type capacityDeploymentInput struct {
 type capacitySizeInput struct {
 	Body struct {
 		SystemsByType map[string]int           `json:"systems_by_type,omitempty" doc:"Systems to size for, by system type name"`
-		Standards     int                      `json:"standards,omitempty" minimum:"0" doc:"Standards bound to each system"`
-		Drivers       int                      `json:"drivers,omitempty" minimum:"0" doc:"Drivers in use"`
-		Polls         []capacityPollInput      `json:"polls,omitempty" doc:"Driver tasks to size for, each with its samples per poll and polls a second"`
+		Standards     int                      `json:"standards,omitempty" minimum:"0" doc:"Standards bound to each system; left out, the fleet's"`
+		Drivers       int                      `json:"drivers,omitempty" minimum:"0" doc:"Drivers in use; left out, the fleet's"`
+		Polls         []capacityPollInput      `json:"polls,omitempty" doc:"Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for"`
 		Deployment    *capacityDeploymentInput `json:"deployment,omitempty" doc:"Overrides of the deployment the model sizes; a field left out keeps the running server's"`
 	}
 }
@@ -287,7 +287,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPost,
 		Path:        "/platform/capacity:size",
 		Summary:     "Size a deployment for volumes you name",
-		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
+		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.",
 	}, "platform", "read"), func(ctx context.Context, in *capacitySizeInput) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
@@ -301,9 +301,29 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			vol.Polls = append(vol.Polls, capacity.PollVolume{Driver: p.Driver, Task: p.Task,
 				SamplesPerPoll: p.SamplesPerPoll, PollsPerSecond: p.PollsPerSecond, State: capacity.PollObserved})
 		}
-		d := applyDeployment(dep, in.Body.Deployment)
+		base := dep
+		if sameAsNow(in) {
+			// A figure left empty is the live fleet's, per system: read it.
+			live, err := gw.CapacityInputs(ctx)
+			if err != nil {
+				log.ErrorContext(ctx, "read capacity inputs", "error", err)
+				return nil, huma.Error500InternalServerError("size capacity")
+			}
+			_, polls := liveReadings(live)
+			vol = capacity.AtFleetMix(capacity.Volume{SystemsByType: live.SystemsByType, Standards: live.Standards, Drivers: live.Drivers, Polls: polls}, vol)
+			base = deploymentFor(dep, live)
+		}
+		d := applyDeployment(base, in.Body.Deployment)
 		return &capacityOutput{Body: toCapacityBody(capacity.BuildView(nil, vol, costs, d), time.Now().UTC())}, nil
 	})
+}
+
+// sameAsNow is whether a what-if leaves a figure to the live fleet: no
+// polls, no standards, no drivers, or no calc rules per system.
+func sameAsNow(in *capacitySizeInput) bool {
+	b := in.Body
+	return len(b.Polls) == 0 || b.Standards == 0 || b.Drivers == 0 ||
+		b.Deployment == nil || b.Deployment.CalcRulesPerSystem == nil
 }
 
 // neverPolled lists each enabled poll task with no figure as a never-polled

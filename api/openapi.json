@@ -3096,13 +3096,13 @@
             "description": "Overrides of the deployment the model sizes; a field left out keeps the running server's"
           },
           "drivers": {
-            "description": "Drivers in use",
+            "description": "Drivers in use; left out, the fleet's",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "polls": {
-            "description": "Driver tasks to size for, each with its samples per poll and polls a second",
+            "description": "Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for",
             "items": {
               "$ref": "#/components/schemas/CapacityPollInput"
             },
@@ -3112,7 +3112,7 @@
             ]
           },
           "standards": {
-            "description": "Standards bound to each system",
+            "description": "Standards bound to each system; left out, the fleet's",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -38360,7 +38360,7 @@
     },
     "/platform/capacity:size": {
       "post": {
-        "description": "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. It reads nothing from the database and writes nothing. Gated by platform:read, fleet-wide.",
+        "description": "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.",
         "operationId": "size-platform-capacity",
         "requestBody": {
           "content": {

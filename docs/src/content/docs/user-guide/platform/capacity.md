@@ -29,7 +29,12 @@ actual above its forecast means load the configuration does not explain.
 ## Ask what if
 
 **What if** opens a drawer. Enter systems by type, standards per system and drivers, then size. The
-result is laid out as the live page is, without actuals, and nothing is changed. From the CLI:
+result is laid out as the live page is, without actuals, and nothing is changed.
+
+A field you leave empty reads *Same as now*, and it is: the systems you enter are sized at the load each
+system carries today. The driver tasks your fleet runs now are scaled to the number of systems you ask
+for, and the standards, drivers and calc rules per system are the fleet's. With no systems in the fleet
+yet there is nothing to scale, so name the polls yourself. From the CLI:
 
 ```sh
 omniglass platform capacity get
