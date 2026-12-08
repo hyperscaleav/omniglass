@@ -42,8 +42,14 @@ jobs:
           && (contains(github.event.comment.body, '@hyperscale-agent') || contains(github.event.comment.body, '@claude')))
         || (github.event_name == 'pull_request_review_comment'
           && (contains(github.event.comment.body, '@hyperscale-agent') || contains(github.event.comment.body, '@claude')))
-        || github.event_name == 'pull_request_review'
+        || (github.event_name == 'pull_request_review'
+          && (github.event.review.state == 'changes_requested'
+            || contains(github.event.review.body, '@hyperscale-agent') || contains(github.event.review.body, '@claude')))
       )
+    # A review starts the job only when scripts/agent-trust.sh fix could run on
+    # it: one that requests changes or mentions either name (#3384). An approval
+    # or a plain comment review, the reviewer's advisory ones included, starts
+    # none and leaves no check on the PR; the trust script still decides who.
     # Job-level, not workflow-level: a workflow-level group queues every
     # event, skipped ones too, and GitHub cancels all but one pending run,
     # leaving cancelled runs (a red X) on the commit they file under.

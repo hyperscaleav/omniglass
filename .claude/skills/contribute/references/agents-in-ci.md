@@ -10,7 +10,7 @@ ruleset, and none can merge ([ADR-2175](https://docs.omniglass.hyperscaleav.com/
 | --- | --- | --- |
 | `agent-build.yml` | `run:dev-gha` on an issue | builds the ticket into a draft PR that closes it, and marks it ready when done |
 | `agent-review.yml` | every same-repo PR that is opened, pushed, reopened, marked ready or labeled, every merge-queue entry, and a manual run | runs the [adversarial review](https://github.com/hyperscaleav/omniglass/tree/main/.claude/skills/adversarial-review) read-only, as one call or as parallel lenses, posts its findings as one review, and passes its check only when it says ship |
-| `agent-fix.yml` | `@hyperscale-agent` (or `@claude`) on a PR, a review that requests changes, or agent-review's own Changes requested | pushes a fix to the PR's branch |
+| `agent-fix.yml` | `@hyperscale-agent` (or `@claude`) on a PR, a review that requests changes or mentions either name, or agent-review's own Changes requested; an approval or a plain comment review starts nothing and leaves no check (#3384) | pushes a fix to the PR's branch |
 
 A fourth, `agent-open-pr.yml`, runs no agent: it opens a PR as the agents' App from a branch a
 Claude session pushed, as described in [PRs from a session](#prs-from-a-session).
