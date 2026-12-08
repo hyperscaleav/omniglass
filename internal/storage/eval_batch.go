@@ -615,6 +615,16 @@ func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now 
 			if ctx.Err() != nil {
 				return
 			}
+			// The serial pass moves each system on (it may clear what the last
+			// batch left standing), so what the batch remembered of them is no
+			// longer what they were last evaluated at.
+			if e.mode.skip {
+				forget := make(map[string]string, len(batch))
+				for _, id := range batch {
+					forget[id] = ""
+				}
+				e.remember("system", "", forget)
+			}
 			e.p.evaluateSystemsSerially(ctx, batch, now)
 		}
 	}
