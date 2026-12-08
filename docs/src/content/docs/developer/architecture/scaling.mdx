@@ -210,9 +210,16 @@ above, for any standard, including one you write. The lab's standards, from `mak
 <StandardLoads />
 
 The four reference standards span the sizes, from a display and a bar to a seventeen-device divisible
-system. `-standard` runs a fleet of any of them. `POST /platform/capacity:size` and
-`omniglass platform capacity size` take a mix of standards (`systems_by_standard`), and
-`standard_loads` gives the work of a standard of your own.
+system. `-standard` runs a fleet of any of them.
+
+The lab and the server shape a standard with the same function. The lab reads its facts from the lab
+catalog, where each simulator says how often its values change. The server reads them from its
+database, where nothing says that, so it counts every sample as a change. `POST /platform/capacity:size`
+and `omniglass platform capacity size` take a mix of standards (`systems_by_standard`): a standard in
+the database is estimated from its own slots, products and rules, `standard_loads` gives your own
+figures instead, and a name the database does not hold takes the lab's estimate above. The live view
+prices each system by its standard's estimate, and a system with no standard by its samples
+([pricing by standard](/concepts/platform/capacity/#pricing-by-standard)).
 
 The bench keeps two candidates:
 
@@ -329,5 +336,4 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 - **Action rules have no unit cost.** The bench does not yet measure an action rule's cost, so the outbox queue has no forecast and the page lists it as not yet calibrated. Tracked in [#3354](https://github.com/hyperscaleav/omniglass/issues/3354).
 - **No per-replica capacity.** Capacity is read for the deployment as a whole, and the platform health page does not draw the deployment as a graph of its replicas. Tracked in [#3282](https://github.com/hyperscaleav/omniglass/issues/3282).
 - **No dial results yet.** The unit cost of each kind of work reads *not yet calibrated* until the capacity runs over the dials land. The check that a reference standard's estimate is close to what the bench measures for it waits on those costs too. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).
-- **Your own standard's work is typed in.** Sizing estimates the lab's standards from their products. For a standard of your own, you give its work per system in `standard_loads`; the server does not yet read it from the standard's slots and rules, and the live view does not yet price systems by their standard. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).
 - **CPU per evaluation is not calibrated.** The unit-cost table reads *not yet calibrated* for it until the bench run that measures it lands. Tracked in [#3353](https://github.com/hyperscaleav/omniglass/issues/3353).
