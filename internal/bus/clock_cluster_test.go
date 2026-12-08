@@ -74,40 +74,45 @@ type countedCluster struct {
 
 func startCountedCluster(t *testing.T, store bus.Store, n int) *countedCluster {
 	t.Helper()
-	ports := routePorts(t, n)
-	var routes []string
-	for _, p := range ports {
-		routes = append(routes, fmt.Sprintf("127.0.0.1:%d", p))
-	}
-	cc := &countedCluster{srvs: make([]*bus.Server, n), counts: make([]*jobCounts, n), alive: make([]bool, n)}
-	errs := make([]error, n)
-	var wg sync.WaitGroup
-	for i := range n {
-		cc.counts[i] = &jobCounts{}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			cc.srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
-				NodeName: fmt.Sprintf("node-%d", i),
-				Cluster:  bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret},
-				ClockJobs: func(*bus.Server) []clock.Job {
-					return []clock.Job{{Name: "extra-job", Every: time.Second, Run: func(context.Context, clock.Fire) time.Duration {
-						cc.counts[i].extra.Add(1)
-						return 0
-					}}}
-				}}, jobCountingStore{Store: store, n: cc.counts[i]})
-		}()
-	}
-	wg.Wait()
-	for i, err := range errs {
-		if err != nil {
-			for _, s := range cc.srvs {
-				if s != nil {
-					s.Shutdown()
-				}
-			}
-			t.Fatalf("start node %d: %v", i, err)
+	var cc *countedCluster
+	onFreshPorts(t, n, func(ports []int) error {
+		var routes []string
+		for _, p := range ports {
+			routes = append(routes, fmt.Sprintf("127.0.0.1:%d", p))
 		}
+		cc = &countedCluster{srvs: make([]*bus.Server, n), counts: make([]*jobCounts, n), alive: make([]bool, n)}
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			cc.counts[i] = &jobCounts{}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				cc.srvs[i], errs[i] = bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: t.TempDir(),
+					NodeName: fmt.Sprintf("node-%d", i),
+					Cluster:  bus.ClusterConfig{Name: "og-test", Host: "127.0.0.1", Port: ports[i], Routes: routes, Secret: clusterSecret},
+					ClockJobs: func(*bus.Server) []clock.Job {
+						return []clock.Job{{Name: "extra-job", Every: time.Second, Run: func(context.Context, clock.Fire) time.Duration {
+							cc.counts[i].extra.Add(1)
+							return 0
+						}}}
+					}}, jobCountingStore{Store: store, n: cc.counts[i]})
+			}()
+		}
+		wg.Wait()
+		for i, err := range errs {
+			if err != nil {
+				for _, s := range cc.srvs {
+					if s != nil {
+						s.Shutdown()
+					}
+				}
+				return fmt.Errorf("start node %d: %w", i, err)
+			}
+		}
+		return nil
+	})
+	for i := range cc.alive {
 		cc.alive[i] = true
 	}
 	t.Cleanup(func() {

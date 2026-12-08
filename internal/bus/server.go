@@ -223,10 +223,17 @@ func New(cfg Config, store Store) (*Server, error) {
 		return nil, fmt.Errorf("bus: new server: %w", err)
 	}
 	s.ns = ns
+	// The server logs nothing (NoLog), but a listener it cannot open (a client
+	// or cluster port another process holds) is reported to its logger as a
+	// fatal error and nowhere else: without it the boot waited out the whole
+	// window and said only that the server was not ready (#3372). So the boot
+	// keeps that one message and checks for it while it waits.
+	fatal := &fatalLog{}
+	ns.SetLogger(fatal, false, false)
 	ns.Start()
-	if !ns.ReadyForConnections(10 * time.Second) {
+	if err := waitReady(ns, fatal, readyWindow); err != nil {
 		s.Shutdown()
-		return nil, fmt.Errorf("bus: nats-server not ready for connections")
+		return nil, err
 	}
 	if err := s.subscribe(); err != nil {
 		s.Shutdown()
@@ -1217,3 +1224,51 @@ func settleWatches(ws []storage.CommandWatch) []collection.SettleWatch {
 	}
 	return out
 }
+
+// readyWindow is how long a boot waits for the server's listeners to open.
+const readyWindow = 10 * time.Second
+
+// waitReady waits up to window for ns to accept connections, in short steps,
+// returning at once with the server's own words when it reports a fatal error
+// (a port it cannot listen on) instead of waiting out the window.
+func waitReady(ns *server.Server, fatal *fatalLog, window time.Duration) error {
+	deadline := time.Now().Add(window)
+	for {
+		if ns.ReadyForConnections(100 * time.Millisecond) {
+			return nil
+		}
+		if msg := fatal.message(); msg != "" {
+			return fmt.Errorf("bus: nats-server could not start: %s", msg)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("bus: nats-server not ready for connections after %s", window)
+		}
+	}
+}
+
+// fatalLog is the server's logger during a boot: it drops everything but the
+// first fatal error, which waitReady reports.
+type fatalLog struct {
+	mu    sync.Mutex
+	fatal string
+}
+
+func (l *fatalLog) message() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.fatal
+}
+
+func (l *fatalLog) Fatalf(format string, v ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.fatal == "" {
+		l.fatal = fmt.Sprintf(format, v...)
+	}
+}
+
+func (*fatalLog) Noticef(string, ...any) {}
+func (*fatalLog) Warnf(string, ...any)   {}
+func (*fatalLog) Errorf(string, ...any)  {}
+func (*fatalLog) Debugf(string, ...any)  {}
+func (*fatalLog) Tracef(string, ...any)  {}
