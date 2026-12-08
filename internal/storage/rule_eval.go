@@ -2159,6 +2159,16 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		if held, err := instanceHeld(ctx, tx, o.comp.ID, instance, r.SampleKey); err != nil || held {
 			return false, err
 		}
+		// The series' stored value outlives what the rule held on it: park a
+		// due mark so the next landing evaluates it whatever its value, and
+		// forget what the skip remembers of it. The mark before the
+		// firing's end, whose health lock comes after the marks.
+		if r.SampleLane == rules.LaneMetric {
+			if _, err := tx.Exec(ctx, parkReleasedSQL, o.comp.ID, instance, r.SampleKey); err != nil {
+				return false, fmt.Errorf("storage: rule %s park the released series on %s: %w", r.Name, o.comp.Name, err)
+			}
+		}
+		p.evalMoved(tx, evalMove{released: []seriesMark{{lane: r.SampleLane, component: o.comp.ID, key: r.SampleKey, instance: instance}}})
 		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {
 			return false, err
 		}

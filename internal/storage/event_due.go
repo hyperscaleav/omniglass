@@ -352,9 +352,10 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 // no earlier stored sample, one whose earlier sample's value differs, one a
 // rule on it holds a streak on, and one a rule or binding was written after
 // its earlier sample landed (so no evaluation of it stood under the rules as
-// they are) is marked; the rest is unchanged, and evaluating it again would find
-// what the last evaluation did. A mark already there keeps its marked_at
-// (dueMarkInsertSQL). It returns the marks it wrote.
+// they are), and one a release parked a mark on (parkReleasedSQL: what the rule
+// held on it ended outside an evaluation) is marked; the rest is unchanged, and evaluating it again would find
+// what the last evaluation did. A mark already there keeps its marked_at unless
+// it was parked (dueMarkInsertSQL). It returns the marks it wrote.
 func dueMarkOnChangeSQL(days string) string {
 	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
 		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
@@ -370,9 +371,12 @@ func dueMarkOnChangeSQL(days string) string {
 					where st.component_id = k.c and r.enabled and r.sample_key = k.k)
 				or exists (select 1 from component_event_rule r where r.enabled and r.sample_key = k.k and r.updated_at >= p.ts)
 				or exists (select 1 from component_event_rule_binding b join component_event_rule r on r.id = b.rule_id
-					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts))
+					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts)
+				or exists (select 1 from component_event_due pk where pk.component_id = k.c and pk.lane = k.l and pk.key = k.k
+					and pk.instance = k.i and pk.source = k.s and pk.marked_at = 'infinity'))
 		on conflict (component_id, lane, key, instance, source) do update
-			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key
+			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key,
+				marked_at = ` + unparkedAtSQL + `
 		returning component_id, lane, key, instance, source`
 }
 
