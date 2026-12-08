@@ -32,9 +32,13 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	return SizingCosts{UnitCosts: u, Database: DatabaseCosts{State: Missing}}
 }
 
+// isEvaluationKind is the evaluator's four rule kinds. An action rule is priced
+// per action (an outbox write and its delivery, #3354), not per evaluation, so
+// its row stays "action_rule" and never joins the evaluation queue's mean; the
+// outbox queue is not forecast from it yet.
 func isEvaluationKind(k string) bool {
 	switch k {
-	case "component_event", "system_event", "component_calc", "system_calc", "action_rule":
+	case "component_event", "system_event", "component_calc", "system_calc":
 		return true
 	}
 	return false

@@ -171,6 +171,7 @@ renders. `EVAL_BENCH_ARGS` takes:
 
 - `-primary-dsn`, `-standby-dsn`: the database to run on (default a throwaway container).
 - `-candidates`, `-replicas 2`, `-drop-wakes`: what to run.
+- `-actions=false`, `-burst`: leave the action rules out, to read their effect on the evaluators; fault this many units at once, midway through the stream, to fill the outbox.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
 - `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until the p99 of a calc tick or a sweep passes its tick or ingest starts a second behind its schedule. `-capacity-abort-late` cuts a step short when ingest is that far behind.
 
@@ -210,6 +211,13 @@ more or a calendar span), wall and database ms, statements and CPU ms:
 Heap one entry costs the production evaluator, built at the fleet's scale in process:
 
 <EvalBench part="entities" />
+
+Action rules, bound on every alarm transition (a webhook to a receiver in the bench's own process, and a
+person's inbox), with the outbox worker driven on its two-second tick, and a burst of faults at once to
+fill the outbox. The outbox write is priced apart from the evaluation whose transaction holds it, and
+a run with `-actions=false` shows what the evaluators cost without them:
+
+<EvalBench part="actions" />
 
 Largest fleet one evaluator holds to one tick, and what lags at the next step (the phase, its
 database time per second against all phases', and CPU), on one replica and on two:

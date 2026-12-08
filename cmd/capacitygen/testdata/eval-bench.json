@@ -12,7 +12,10 @@
     {"phase":"ingest","kind":"","role":"landing","evaluations":0,"statements":50,"db_ms":9,"wall_ms":0,"wal_bytes":5000},
     {"phase":"calc_tick","kind":"system_calc","role":"evaluation","evaluations":200,"statements":2000,"db_ms":400,"wall_ms":420,"wal_bytes":200000,"cpu_ms":80,"pg_cpu_ms":240,"io_bytes":40000},
     {"phase":"calc_tick","kind":"system_calc","role":"claim_overhead","evaluations":200,"statements":200,"db_ms":20,"wall_ms":0,"wal_bytes":20000,"cpu_ms":20,"pg_cpu_ms":60,"io_bytes":10000},
-    {"phase":"sweep","kind":"system_event","role":"claim_overhead","evaluations":0,"statements":0,"db_ms":0,"wall_ms":0,"wal_bytes":0}],
+    {"phase":"sweep","kind":"system_event","role":"claim_overhead","evaluations":0,"statements":0,"db_ms":0,"wall_ms":0,"wal_bytes":0},
+    {"phase":"outbox","kind":"action_rule","role":"outbox_write","evaluations":200,"statements":2000,"db_ms":400,"wall_ms":0,"wal_bytes":120000,"cpu_ms":40,"pg_cpu_ms":120,"io_bytes":20000},
+    {"phase":"outbox_drain","kind":"action_rule","role":"delivery","evaluations":100,"statements":800,"db_ms":150,"wall_ms":300,"wal_bytes":40000,"cpu_ms":20,"pg_cpu_ms":60,"io_bytes":5000},
+    {"phase":"outbox_drain","kind":"action_rule","role":"drain_idle","evaluations":0,"statements":500,"db_ms":50,"wall_ms":0,"wal_bytes":99999,"cpu_ms":9999,"pg_cpu_ms":9999,"io_bytes":99999}],
     "window_costs":[
     {"kind":"component_event","window_class":"none","evaluations":60,"statements":600,"db_ms":120,"wall_ms":126,"wal_bytes":60000,"cpu_ms":30,"pg_cpu_ms":90,"io_bytes":60000},
     {"kind":"component_event","window_class":"long","evaluations":40,"statements":400,"db_ms":80,"wall_ms":84,"wal_bytes":40000,"cpu_ms":20,"io_bytes":40000},

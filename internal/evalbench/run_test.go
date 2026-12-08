@@ -92,6 +92,7 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 		t.Fatalf("digest = %+v, want alarms and calc outputs hashed", c.Digest)
 	}
 	checkNewFigures(t, rep, c)
+	checkActionFigures(t, c, false)
 
 	second, err := Run(ctx, cfg)
 	if err != nil {
@@ -145,6 +146,7 @@ func TestWallClockRunsMatch(t *testing.T) {
 		if !fired {
 			t.Errorf("no system event rule fired or cleared in %+v", c.Outcome)
 		}
+		checkActionFigures(t, c, true)
 	}
 	if a.Digest.SHA256 != b.Digest.SHA256 {
 		t.Fatalf("two wall-clock runs of seed %d: digests %s %v and %s %v", cfg.Stream.Seed, a.Digest.SHA256, a.Digest.Rows, b.Digest.SHA256, b.Digest.Rows)

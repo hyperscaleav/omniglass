@@ -15,10 +15,13 @@ import (
 
 // The sections a merged report holds, in the page's order.
 const (
-	SectionSingle      = "single_replica"
-	SectionDrops       = "wake_drops"
-	SectionReplicas    = "two_replicas"
-	SectionCapacity    = "capacity"
+	SectionSingle   = "single_replica"
+	SectionDrops    = "wake_drops"
+	SectionReplicas = "two_replicas"
+	SectionCapacity = "capacity"
+	// SectionNoActions is the one-replica run with no action rule bound
+	// (-actions=false): what the evaluators cost without them (#3354).
+	SectionNoActions   = "no_actions"
 	SectionCorrectness = "correctness"
 )
 
@@ -28,12 +31,13 @@ var sectionTitles = map[string]string{
 	SectionDrops:       "Wake-ups dropped",
 	SectionReplicas:    "Two replicas",
 	SectionCapacity:    "Capacity",
+	SectionNoActions:   "Without action rules",
 	SectionCorrectness: "Correctness",
 }
 
 // SectionOrder is the sections in the page's order.
 func SectionOrder() []string {
-	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCapacity, SectionCorrectness}
+	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCapacity, SectionNoActions, SectionCorrectness}
 }
 
 // Merged is the generated file.
@@ -203,6 +207,11 @@ func holdBaselines(secs []Section) error {
 			}
 		}
 		base, own := findBaseline(secs, si, false)
+		if !own && sec.ID == SectionNoActions {
+			// A fleet with no action rule leaves no deliveries, so its digest
+			// is never held to a run that had them.
+			return fmt.Errorf("evalbench merge: section %s ran no %s: a run without action rules is held to a %s of its own, as its digest has no deliveries", sec.ID, baselineName, baselineName)
+		}
 		if !own {
 			found := false
 			for sj := range secs {

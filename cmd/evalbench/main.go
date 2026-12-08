@@ -43,6 +43,8 @@ func run() error {
 		evalBatch  = flag.Int("eval-batch", d.EvalBatch, "the production candidate's marks or owners a batch")
 		replicas   = flag.Int("replicas", 1, "evaluators holding disjoint evaluation keys by a static hash (2 needs the wall clock)")
 		dropWakes  = flag.Float64("drop-wakes", 0, "percent of the production candidate's wake-ups lost on purpose, to measure its fallback to the durable marks")
+		actions    = flag.Bool("actions", d.Actions, "bind the action rules (a webhook to a receiver the bench starts, and a person's inbox) and drive the outbox worker; -actions=false runs the same fleet without them, to read their effect on the evaluators")
+		burst      = flag.Int("burst", d.Stream.BurstUnits, "faultable units the stream faults at once, midway through the stream, to fill the outbox (0: no burst)")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
 		steps      = flag.String("capacity-steps", "", "capacity mode: comma-separated fleet sizes, ascending (3000,6000,12000): each is run on the wall clock until a size does not hold one tick; reports the largest that held and the bottleneck at the next (needs -clock wall)")
 		abortLate  = flag.Duration("capacity-abort-late", 0, "capacity mode: cut a step's stream short when ingest starts this far behind its schedule (default 30s)")
@@ -54,7 +56,8 @@ func run() error {
 	cfg := d
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
-	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds())}
+	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds()), BurstUnits: *burst}
+	cfg.Actions = *actions
 	cfg.PrimaryDSN, cfg.StandbyDSN, cfg.DrainLimit, cfg.Now, cfg.Log = *primary, *standby, int(drain.Seconds()), time.Now(), os.Stderr
 	if *steps != "" {
 		for _, f := range strings.Split(*steps, ",") {
@@ -117,6 +120,13 @@ func run() error {
 			fmt.Printf("  cost %-10s %-16s %7d evals  %6.2f ms wall  %6.2f ms db  %6.1f stmts  %8.0f WAL B  per evaluation\n",
 				k.Phase, k.Kind, k.Evaluations, k.WallMsPerEval, k.DBMsPerEval, k.StmtsPerEval, k.WALPerEval)
 		}
+		if a := c.Actions; a != nil {
+			fmt.Printf("  actions: %d rows queued, %d taken by the worker, %d requests received; webhook latency p50 %.1f ms p99 %.1f ms max %.1f ms (n %d)\n",
+				a.Queued, a.Taken, a.Received, a.Latency.P50Ms, a.Latency.P99Ms, a.Latency.MaxMs, a.Latency.N)
+			b := a.Backlog
+			fmt.Printf("  outbox backlog: steady max %d, peak %d at %.1f s after the burst of %d units, drained %v in %.1f s\n",
+				b.SteadyMax, b.PeakDepth, b.PeakAtS, a.BurstUnits, b.Drained, b.DrainS)
+		}
 		for _, w := range c.WindowCosts {
 			fmt.Printf("  window %-16s %-6s %7d evals  %6.2f ms wall  %6.4f cpu ms  per evaluation\n", w.Kind, w.WindowClass, w.Evaluations, w.WallMsPerEval, w.CPUPerEval)
 		}
@@ -133,7 +143,8 @@ func run() error {
 //	evalbench merge [-out path] [-host-kind what] [-standby-on where] section=report.json[,report.json...] ...
 //
 // The sections are single_replica, wake_drops, two_replicas, capacity (runs
-// of -capacity-steps) and correctness; every run must come from one host class.
+// of -capacity-steps), no_actions (the single-replica run with -actions=false,
+// for the action rules' effect on the evaluators) and correctness; every run must come from one host class.
 func merge(args []string) error {
 	fs := flag.NewFlagSet("merge", flag.ContinueOnError)
 	out := fs.String("out", "docs/src/generated/eval-bench.json", "the merged report's path")

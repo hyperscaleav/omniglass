@@ -464,7 +464,9 @@ state-bench:
 # puts runs into docs/src/generated/eval-bench.json and refuses two host
 # classes: EVAL_BENCH_MERGE_ARGS="-host-kind VM -standby-on 'a second VM'
 # single_replica=a.json,b.json wake_drops=c.json two_replicas=d.json
-# capacity=f.json,g.json correctness=e.json". EVAL_BENCH_ARGS="-capacity-steps
+# capacity=f.json,g.json no_actions=h.json correctness=e.json" (no_actions is the
+# one-replica run with -actions=false, to show the evaluators without the action
+# rules, #3354). EVAL_BENCH_ARGS="-capacity-steps
 # 3000,6000,12000 -candidates production -replicas 2" steps the fleet size on the
 # wall clock until a size does not hold one tick (#3353). Diagnostic, never a gate (ADR-0094), not in make test.
 eval-bench:

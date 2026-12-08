@@ -99,8 +99,8 @@ func TestEvaluationRowFoldsClaimOverheadAndNamesItsSource(t *testing.T) {
 func TestMissingBenchRowIsMissingNotZero(t *testing.T) {
 	c := class(t, build(t, fixture(t)), 8, 16)
 	// the bench has no evaluation row for system_event (its claim overhead
-	// row has zero evaluations), none for component_calc, or for action rules.
-	for _, kind := range []string{"system_event", "component_calc", "action_rule"} {
+	// row has zero evaluations) or for component_calc.
+	for _, kind := range []string{"system_event", "component_calc"} {
 		o, ok := op(c, kind)
 		if !ok {
 			t.Fatalf("no %s row: a kind the bench lacks must still be listed", kind)
@@ -113,6 +113,37 @@ func TestMissingBenchRowIsMissingNotZero(t *testing.T) {
 		if o.Kind == "system_event" && o.WindowClass == "" && o.State != capacity.Missing {
 			t.Errorf("a row with a missing figure must read Missing, got %+v", o)
 		}
+	}
+}
+
+// An action rule is priced per action row queued: the outbox write and the
+// worker's delivery of the rows it took, the idle passes left out (they are
+// time-based), the wall time the delivery's. With no action row in the report
+// the kind reads missing with the reason, never zero.
+func TestActionRuleRowIsPerActionQueued(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	o, ok := op(c, "action_rule")
+	if !ok {
+		t.Fatal("no action_rule row")
+	}
+	// (2000 + 800) statements, (120000 + 40000) WAL bytes, (400 + 150) database
+	// ms and (40 + 120 + 20 + 60) CPU ms over the 200 rows queued.
+	for name, f := range map[string]struct{ got, want float64 }{
+		"statements": {o.Statements.Value, 14}, "wal": {o.WALBytes.Value, 800}, "db_ms": {o.DBMs.Value, 2.75},
+		"wall_ms": {o.WallMs.Value, 1.5}, "millicores": {o.Millicores.Value, 1.2}, "io": {o.IOBytes.Value, 125},
+	} {
+		if f.got != f.want {
+			t.Errorf("action_rule %s = %v, want %v", name, f.got, f.want)
+		}
+	}
+	if o.Statements.State != capacity.Calibrated || o.Statements.Note == "" || !strings.Contains(o.Statements.Run, "production") {
+		t.Errorf("action_rule statements = %+v, want calibrated from the production run, saying per what", o.Statements)
+	}
+	in := fixture(t)
+	in.EvalBench.Data = []byte(strings.NewReplacer(`"role":"outbox_write"`, `"role":"x"`, `"role":"delivery"`, `"role":"y"`).Replace(string(in.EvalBench.Data)))
+	m, _ := op(class(t, build(t, in), 8, 16), "action_rule")
+	if m.Statements.State != capacity.Missing || m.Statements.Value != 0 || !strings.Contains(m.Statements.Note, "#3354") {
+		t.Errorf("action_rule with no action rows = %+v, want missing with its reason", m.Statements)
 	}
 }
 

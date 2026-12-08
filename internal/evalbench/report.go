@@ -72,9 +72,12 @@ type Settings struct {
 	Replicas        int          `json:"replicas"`
 	EvalBatch       int          `json:"eval_batch"`
 	DropWakes       float64      `json:"drop_wakes_percent"`
-	Connection      string       `json:"connection"`
-	Candidates      []string     `json:"candidates"`
-	DrainLimitS     int          `json:"drain_limit_s"`
+	// Actions is whether the action rules were bound and the outbox worker
+	// driven (#3354).
+	Actions     bool     `json:"actions"`
+	Connection  string   `json:"connection"`
+	Candidates  []string `json:"candidates"`
+	DrainLimitS int      `json:"drain_limit_s"`
 	// CapacitySteps are the fleet sizes a capacity run stepped through.
 	CapacitySteps []int `json:"capacity_steps,omitempty"`
 }
@@ -140,6 +143,8 @@ type Candidate struct {
 	// further behind than the abort limit); empty for a run that finished.
 	Aborted string `json:"aborted,omitempty"`
 	Digest  Digest `json:"digest"`
+	// Actions are the action rules' figures, nil with actions off.
+	Actions *ActionReport `json:"actions,omitempty"`
 	// PerReplica are each replica's own figures on a run of more than one;
 	// the candidate's figures are the replicas' combined.
 	PerReplica []ReplicaFigures `json:"per_replica,omitempty"`
