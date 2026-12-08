@@ -32,6 +32,8 @@ const live: Capacity = {
     { queue: "outbox", bottleneck: false, calibrated: false, actual_utilization: 0.01, scale_action: "none" },
   ],
   roles: null,
+  systems_priced_by_standard: 0,
+  systems_priced_per_sample: 0,
 };
 
 const types: SystemType[] = [
