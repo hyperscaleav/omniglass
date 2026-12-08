@@ -114,6 +114,7 @@ func TestACommandPullFailureIsLoggedOnTheTransition(t *testing.T) {
 // A refusal that follows an outage is still logged: the server was down for
 // the upgrade, and the reason it then gives is the news (#3403).
 func TestACommandRefusalAfterAnOutageIsLogged(t *testing.T) {
+	// Serial: it swaps the slog default to count the pull's log lines.
 	ns, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true})
 	if err != nil {
 		t.Fatal(err)
@@ -162,6 +163,7 @@ func TestACommandRefusalAfterAnOutageIsLogged(t *testing.T) {
 // A run the server pushes from another release is answered with the reason
 // and never run (#3403).
 func TestARunFromAnotherReleaseIsRefused(t *testing.T) {
+	t.Parallel()
 	ns, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true})
 	if err != nil {
 		t.Fatal(err)
