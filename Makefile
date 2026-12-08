@@ -344,6 +344,12 @@ GO_TEST_SHARD = go run ./cmd/gotestreport -n 20 -- -count=1 -p $(TEST_PARALLEL) 
 GO_TEST_PARTS ?= 1
 GO_TEST_PART ?= 1
 
+# $(call go_pkgs_part,<packages>): this part's share of whole packages, for a
+# shard that is many packages rather than one slow one (test-go-rest, the
+# NET_ADMIN tier): sorted and dealt out in turn, so a new package joins a part
+# on its own. With one part, every package.
+go_pkgs_part = $(if $(filter 1,$(GO_TEST_PARTS)),$(1),$(shell printf '%s\n' $(1) | sort | awk -v n=$(GO_TEST_PARTS) -v k=$(GO_TEST_PART) '(NR-1)%n==k-1'))
+
 # $(call go_test_parts,<env>,<split package>,<every package of the shard>)
 define go_test_parts
 $(if $(filter 1,$(GO_TEST_PARTS)),$(1) $(GO_TEST_SHARD) $(3),run=$$(go test -list '.*' $(2) | go run ./cmd/testpart $(GO_TEST_PART) $(GO_TEST_PARTS)) && $(1) $(GO_TEST_SHARD) -run "$$run" $(2)$(if $(and $(filter 1,$(GO_TEST_PART)),$(filter-out $(2),$(3))), && $(1) $(GO_TEST_SHARD) $(filter-out $(2),$(3))))
@@ -359,7 +365,7 @@ test-go-bus: test-go-shards-check
 	$(call go_test_parts,TESTCONTAINERS_RYUK_DISABLED=true,github.com/hyperscaleav/omniglass/internal/bus,$(GO_PKGS_BUS))
 
 test-go-rest: test-go-shards-check
-	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(GO_PKGS_REST)
+	TESTCONTAINERS_RYUK_DISABLED=true $(GO_TEST_SHARD) $(call go_pkgs_part,$(GO_PKGS_REST))
 
 # Fails if any package go list reports is in no shard or in two. The rest is
 # derived, so this guards the day someone hand-lists it or names a shard that
@@ -487,7 +493,10 @@ state-bench:
 # the test container is waited on in the background so a signal is handled at
 # once rather than after the tests finish. The two module/build cache volumes
 # are shared across runs on purpose.
-NETADMIN_IMG ?= golang:1.26
+# The image's Go is go.mod's own, so the build cache CI restores (setup-go, for
+# the same version) is one this container can use; a floating tag compiled
+# everything cold (#3374).
+NETADMIN_IMG ?= golang:$(shell bash scripts/go-version.sh)
 NETADMIN_PKGS ?= ./sim/impair/ ./sim/simoutpost/ ./internal/outpost/ ./internal/e2e/
 NETADMIN_RUN ?= Netlink|Impair|Validate|PlanFor
 # Where the container keeps Go's module and build caches: named volumes by
@@ -508,7 +517,7 @@ test-netadmin:
 	docker run --rm --name $$go --network $$net --cap-add NET_ADMIN --sysctl net.ipv4.ping_group_range="0 65535" \
 		-v "$(CURDIR):/w" -w /w -v "$(NETADMIN_GOMOD):/go/pkg/mod" -v "$(NETADMIN_GOCACHE):/root/.cache/go-build" \
 		-e GOFLAGS=-buildvcs=false -e OMNIGLASS_NETADMIN=1 -e OMNIGLASS_TEST_ADMIN_DSN="postgres://postgres:netadmin@$$pg:5432/postgres?sslmode=disable" \
-		$(NETADMIN_IMG) go test -tags netadmin -p 1 -count=1 -run '$(NETADMIN_RUN)' $(NETADMIN_PKGS) & wait $$!
+		$(NETADMIN_IMG) go test -tags netadmin -p 1 -count=1 -run '$(NETADMIN_RUN)' $(call go_pkgs_part,$(NETADMIN_PKGS)) & wait $$!
 
 # One simulator process serving a 1,000-device fleet: startup time, goroutines
 # and heap while serving, and goroutines left behind after it stops.

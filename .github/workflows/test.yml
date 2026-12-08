@@ -130,6 +130,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    name: test-go-rest (${{ matrix.part }}/2)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -152,8 +157,8 @@ jobs:
       - name: Allow unprivileged ICMP (for the icmp capability gate)
         run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
 
-      - name: Test (make test-go-rest)
-        run: make test-go-rest TEST_PARALLEL="$(nproc)"
+      - name: Test (make test-go-rest, part ${{ matrix.part }} of 2)
+        run: make test-go-rest TEST_PARALLEL="$(nproc)" GO_TEST_PARTS=2 GO_TEST_PART=${{ matrix.part }}
 
   # The SPA's typecheck and vitest suite. Needs node and nothing else.
   test-web:
@@ -186,6 +191,13 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    # Its packages run one at a time because they share one network namespace;
+    # two runners are two namespaces, so the tier runs in two parts (#3374).
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    name: test-netadmin (${{ matrix.part }}/2)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -195,7 +207,7 @@ jobs:
           cache: true
 
       - name: Test (make test-netadmin)
-        run: make test-netadmin NETADMIN_GOMOD="$(go env GOMODCACHE)" NETADMIN_GOCACHE="$(go env GOCACHE)"
+        run: make test-netadmin NETADMIN_GOMOD="$(go env GOMODCACHE)" NETADMIN_GOCACHE="$(go env GOCACHE)" GO_TEST_PARTS=2 GO_TEST_PART=${{ matrix.part }}
 
   # The required check. The ruleset requires a check named `test`; this job is
   # that name, and it passes only when the change lookup and every part a push
