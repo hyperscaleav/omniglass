@@ -16,9 +16,16 @@ on GitHub-hosted runners and have a page of their own, [Agents in CI](https://gi
 - **`test.yml`** (the test gate) runs the parts of `make test`, the target contributors run
   locally, as parallel jobs, so the CI gate cannot drift from the local one (#214) and its wall
   time is the slowest part rather than the sum (#1536): the SPA typecheck and vitest suite
-  (`test-web`), the Go tier as three shards (`test-go-storage` and `test-go-devseed`, the two
-  slowest packages, and `test-go-rest`, every other package), and the NET_ADMIN tier in its
-  container (`test-netadmin`). The rest shard's package list is derived from `go list ./...`
+  (`test-web`), the Go tier as four shards (`test-go-storage`, `test-go-devseed` and
+  `test-go-bus`, the slowest packages, and `test-go-rest`, every other package), and the NET_ADMIN
+  tier in its container (`test-netadmin`). CI runs `test-go-storage` as three parts and
+  `test-go-bus` as two, each on its own runner (`GO_TEST_PARTS`, `GO_TEST_PART`; `cmd/testpart`
+  deals a package's tests out by name, so a new test joins a part on its own, and
+  `scripts/test_parts_test.go` fails a job whose matrix skips a part); both packages are bound by a
+  4-core runner's CPU with their tests already parallel, so more runners is what shortens the wait
+  (#3374). `test-go-rest` and `test-netadmin` run in two parts too, by whole packages dealt out in
+  sorted order (`go_pkgs_part`); `test-netadmin`'s image is pinned to go.mod's Go and it mounts the
+  runner's Go module and build caches, so it does not compile cold. The rest shard's package list is derived from `go list ./...`
   minus the named shards, and `make test-go-shards-check` fails if a package is in no shard or in
   two. The jobs run on runners with a Docker daemon, so the testcontainers-backed integration and
   e2e tiers actually execute; only `test-go-rest` widens `net.ipv4.ping_group_range` (the
