@@ -5391,6 +5391,224 @@
   },
   {
    "kind": "standard_template",
+   "name": "large-classroom",
+   "label": "Large Classroom",
+   "description": "The classroom's largest projection tier, about a hundred to two hundred seats: the medium classroom's chain with four ceiling speakers on its amplifier and two wireless microphones, an instructor's and one passed to the room. Create Classroom from its template first.",
+   "standard": {
+    "parent": "classroom",
+    "slots": [
+     {
+      "name": "projection",
+      "label": "Projector",
+      "accepted_types": [
+       "projector"
+      ],
+      "expected_input": "hdmi1"
+     },
+     {
+      "name": "podium-mic",
+      "label": "Lectern Microphone",
+      "accepted_types": [
+       "gooseneck-mic"
+      ]
+     },
+     {
+      "name": "instructor-mic",
+      "label": "Wireless Microphones",
+      "quorum": 2,
+      "accepted_types": [
+       "wireless-mic"
+      ]
+     },
+     {
+      "name": "speakers",
+      "label": "Ceiling Speakers",
+      "quorum": 4,
+      "accepted_types": [
+       "speaker"
+      ],
+      "pinned_products": [
+       "polaris-sky-c6"
+      ]
+     },
+     {
+      "name": "amplifier",
+      "label": "Amplifier",
+      "accepted_types": [
+       "amplifier"
+      ],
+      "pinned_products": [
+       "polaris-amp-4100"
+      ]
+     },
+     {
+      "name": "video-switcher",
+      "label": "Presentation Switcher",
+      "accepted_types": [
+       "presentation-switcher"
+      ]
+     },
+     {
+      "name": "control-system",
+      "label": "Control System",
+      "accepted_types": [
+       "control-processor"
+      ]
+     },
+     {
+      "name": "touch-control",
+      "label": "Touch Control",
+      "accepted_types": [
+       "touch-panel"
+      ]
+     },
+     {
+      "name": "lectern-pc",
+      "label": "Lectern PC",
+      "accepted_types": [
+       "computer"
+      ]
+     },
+     {
+      "name": "document-camera",
+      "label": "Document Camera",
+      "accepted_types": [
+       "document-camera"
+      ]
+     }
+    ],
+    "metrics": [
+     {
+      "name": "room-temperature"
+     },
+     {
+      "name": "occupancy-count"
+     }
+    ],
+    "map": {
+     "aspect": 1.6,
+     "positions": [
+      {
+       "slot": "projection",
+       "position": 1,
+       "x": 0.5,
+       "y": 0.45
+      },
+      {
+       "slot": "podium-mic",
+       "position": 1,
+       "x": 0.2,
+       "y": 0.2
+      },
+      {
+       "slot": "instructor-mic",
+       "position": 1,
+       "x": 0.45,
+       "y": 0.3
+      },
+      {
+       "slot": "instructor-mic",
+       "position": 2,
+       "x": 0.55,
+       "y": 0.3
+      },
+      {
+       "slot": "speakers",
+       "position": 1,
+       "x": 0.25,
+       "y": 0.35
+      },
+      {
+       "slot": "speakers",
+       "position": 2,
+       "x": 0.75,
+       "y": 0.35
+      },
+      {
+       "slot": "speakers",
+       "position": 3,
+       "x": 0.25,
+       "y": 0.7
+      },
+      {
+       "slot": "speakers",
+       "position": 4,
+       "x": 0.75,
+       "y": 0.7
+      },
+      {
+       "slot": "amplifier",
+       "position": 1,
+       "x": 0.86,
+       "y": 0.9
+      },
+      {
+       "slot": "video-switcher",
+       "position": 1,
+       "x": 0.74,
+       "y": 0.9
+      },
+      {
+       "slot": "control-system",
+       "position": 1,
+       "x": 0.62,
+       "y": 0.9
+      },
+      {
+       "slot": "touch-control",
+       "position": 1,
+       "x": 0.14,
+       "y": 0.6
+      },
+      {
+       "slot": "lectern-pc",
+       "position": 1,
+       "x": 0.08,
+       "y": 0.3
+      },
+      {
+       "slot": "document-camera",
+       "position": 1,
+       "x": 0.08,
+       "y": 0.42
+      }
+     ]
+    },
+    "rules": [
+     {
+      "name": "no-picture-projection",
+      "label": "No picture on the Projector",
+      "description": "The projector is on, on the input its slot expects, and shows no picture. Clears only when the picture returns or the input moves, never because the room emptied.",
+      "fire_criteria": {
+       "expr": "slot.projection[\"power-state\"] == \"on\" \u0026\u0026 slot.projection[\"video-input\"] == slot.projection.expected_input \u0026\u0026 slot.projection[\"signal-state\"] == \"absent\""
+      },
+      "clear_criteria": {
+       "expr": "slot.projection[\"signal-state\"] == \"present\" || slot.projection[\"video-input\"] != slot.projection.expected_input"
+      },
+      "fire_sustain": "15s",
+      "severity": "high"
+     },
+     {
+      "name": "routing-projection",
+      "label": "Routing mismatch on the Projector",
+      "description": "The control processor routes one source to the output feeding the projector while it shows another input. Explains the no-picture alarm it causes.",
+      "fire_criteria": {
+       "expr": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] != slot.projection[\"video-input\"]"
+      },
+      "clear_criteria": {
+       "expr": "slot[\"control-system\"][\"selected-source\"][slot.projection.route_instance] == slot.projection[\"video-input\"]"
+      },
+      "fire_sustain": "15s",
+      "severity": "high",
+      "explains": [
+       "no-picture-projection"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "kind": "standard_template",
    "name": "mr55",
    "label": "Meeting Room 55",
    "description": "Meeting Room with its main display pinned to a 55-inch panel. Create Meeting Room from its template first.",
