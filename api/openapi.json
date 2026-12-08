@@ -8157,7 +8157,7 @@
             "type": "string"
           },
           "last_judged_at": {
-            "description": "When an ingested sample was last judged by the rule, to within 5s; absent when it never has been. A fleet-wide fact about the rule, naming no component",
+            "description": "When the rule last evaluated a sample, to within 5s; absent when it never has. It moves only when the rule evaluates a sample: a value that changed, or one a streak, a window, an age or a variable makes it evaluate. A key that keeps arriving at the same value leaves it where it was, so it is not when the key last arrived. A fleet-wide fact about the rule, naming no component",
             "format": "date-time",
             "type": "string"
           },
@@ -8270,7 +8270,7 @@
             ]
           },
           "last_judged_at": {
-            "description": "When an ingested sample was last judged by the rule, to within 5s; absent when it never has been",
+            "description": "When the rule last evaluated a sample, to within 5s; absent when it never has. It moves only when the rule evaluates a sample: a value that changed, or one a streak, a window, an age or a variable makes it evaluate. A key that keeps arriving at the same value leaves it where it was, so it is not when the key last arrived",
             "format": "date-time",
             "type": "string"
           },

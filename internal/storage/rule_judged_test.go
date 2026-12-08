@@ -145,3 +145,54 @@ func sameTime(a, b *time.Time) bool {
 	}
 	return a.Equal(*b)
 }
+
+// With due marks written only on change (#3358), the stamp is when the rule
+// last evaluated a sample, not when its key last arrived: a metric that keeps
+// arriving at the same value is not evaluated again, and leaves the stamp where
+// it was; a changed value moves it. The docs say so (rules.mdx).
+func TestTheStampMovesOnlyWhenTheRuleEvaluatesASample(t *testing.T) {
+	t.Parallel()
+	f := newHealthFixture(t)
+	ctx, all := context.Background(), scope.Set{All: true}
+	dueRule(t, f, storage.EventRuleSpec{FireEventType: "rule-fired", Name: "steady-hot", SampleKey: "room-temperature",
+		Fire: criteria("gt", 30), Severity: "warning", Message: "hot"}, "bar-1")
+	f.gw.EventKicks() // the server drives: a landing evaluates nothing itself
+	stamp := func() *time.Time {
+		t.Helper()
+		r, err := f.gw.GetEventRule(ctx, "steady-hot", all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.LastJudgedAt
+	}
+	land := func(v float64) {
+		t.Helper()
+		if err := insertMetrics(ctx, f.gw, []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: "bar-1", Key: "room-temperature", Value: v, TS: time.Now()}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.gw.EventTick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age := func() *time.Time {
+		t.Helper()
+		if _, err := f.conn.Exec(ctx, `update component_event_rule_live l set last_judged_at = last_judged_at - interval '1 minute'
+			from component_event_rule r where r.id = l.rule_id and r.name = 'steady-hot'`); err != nil {
+			t.Fatal(err)
+		}
+		return stamp()
+	}
+	land(20)
+	if stamp() == nil {
+		t.Fatal("the first sample evaluated left no stamp")
+	}
+	aged := age()
+	land(20)
+	if got := stamp(); !sameTime(got, aged) {
+		t.Fatalf("a steady value moved the stamp from %v to %v, want it left: the rule evaluated nothing", aged, got)
+	}
+	land(21)
+	if got := stamp(); got == nil || !got.After(*aged) {
+		t.Fatalf("a changed value left the stamp at %v, want it moved past %v", got, aged)
+	}
+}

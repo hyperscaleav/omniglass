@@ -5102,7 +5102,7 @@ export type EventRuleBody = {
   /** The rule's uuid, the stable form of name */
   id: string;
   label?: string;
-  /** When an ingested sample was last judged by the rule, to within 5s; absent when it never has been. A fleet-wide fact about the rule, naming no component */
+  /** When the rule last evaluated a sample, to within 5s; absent when it never has. It moves only when the rule evaluates a sample: a value that changed, or one a streak, a window, an age or a variable makes it evaluate. A key that keeps arriving at the same value leaves it where it was, so it is not when the key last arrived. A fleet-wide fact about the rule, naming no component */
   last_judged_at?: string;
   /** The alarm's message; empty uses the rule's label or name */
   message?: string;
@@ -5192,7 +5192,7 @@ export type EventRuleStateOutputBody = {
      * @nullable
      */
   firings: RuleFiringBody[] | null;
-  /** When an ingested sample was last judged by the rule, to within 5s; absent when it never has been */
+  /** When the rule last evaluated a sample, to within 5s; absent when it never has. It moves only when the rule evaluates a sample: a value that changed, or one a streak, a window, an age or a variable makes it evaluate. A key that keeps arriving at the same value leaves it where it was, so it is not when the key last arrived */
   last_judged_at?: string;
   /**
      * The alarms the rule raised that are still open

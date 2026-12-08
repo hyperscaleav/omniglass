@@ -1577,8 +1577,8 @@ type EventRuleLive struct {
 	Firings []RuleFiring
 	Open    []RuleOpenAlarm
 	Pending []RuleStreak
-	// LastJudgedAt is when the rule last judged a sample, to within
-	// liveStampEvery; nil when it never has.
+	// LastJudgedAt is when the rule last evaluated a sample, to within
+	// liveStampEvery; nil when it never has (EventRule.LastJudgedAt).
 	LastJudgedAt *time.Time
 	// CriteriaError is why the rule's criteria do not compile; nil when
 	// they do.
