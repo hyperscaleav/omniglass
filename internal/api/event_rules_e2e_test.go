@@ -40,7 +40,7 @@ type eventRuleBody struct {
 	Official       bool    `json:"official"`
 	OpenAlarms     *int    `json:"open_alarms"`
 	Pending        *int    `json:"pending_streaks"`
-	// LastJudged is when the rule last judged an ingested sample (#929).
+	// LastJudged is when the rule last evaluated a sample (#929).
 	LastJudged *time.Time `json:"last_judged_at"`
 }
 
