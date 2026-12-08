@@ -313,7 +313,7 @@ func (s *failRequests) PendingOutpostCommands(context.Context, string) ([]storag
 	return nil, errors.New("the database blinked")
 }
 
-func (s *failRequests) RecordHeartbeat(context.Context, string, string, int) error {
+func (s *failRequests) RecordHeartbeat(context.Context, string, string) error {
 	if s.beats.Add(1) > 2 {
 		<-s.hold
 	}

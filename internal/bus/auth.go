@@ -25,7 +25,7 @@ type Store interface {
 	// OutpostSimWebhooks reads the webhook subscriptions of the components the
 	// simulator serves (ADR-1370), for its device list alone.
 	OutpostSimWebhooks(ctx context.Context, name string) (map[string]storage.SimWebhook, error)
-	RecordHeartbeat(ctx context.Context, name, version string, protocol int) error
+	RecordHeartbeat(ctx context.Context, name, release string) error
 	// WorklistChanges announces each outpost a committed write changed the
 	// worklist of (#1945), so the bus nudges it to pull now. A nil channel
 	// announces nothing.

@@ -19,9 +19,9 @@ fleet-wide, so a location-scoped operator cannot list outposts) is the collectio
 list. Each row reads the way every list in the console reads: the outpost's **label** on the
 first line and its **name** beneath it (shown only when the two differ), then a **liveness pill** (up,
 down, or never, derived from its last heartbeat against the server's down window), the relative
-last-heartbeat time, the **version** it runs, and its tags. An **unsupported** mark beside the version
-means the server will not send that outpost work or commands, usually because the outpost is newer than
-the server ([versions](/concepts/collection/outposts/#versions)). A row opens the outpost's detail.
+last-heartbeat time, the **version** it runs, and its tags. An **out of date** mark beside the version
+means the outpost runs another release than the server, which sends it no work or commands until you
+upgrade it ([versions](/concepts/collection/outposts/#versions)). A row opens the outpost's detail.
 
 - With `outpost:create` and `outpost:enroll`, **New outpost** registers an outpost (the name is its
   fleet address) and mints its **enrollment token**. The form also takes an optional

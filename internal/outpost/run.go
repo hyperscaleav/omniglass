@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"os"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -77,10 +76,9 @@ type Config struct {
 	// overriding the platform's the worklist carries: a test's, or a lab's.
 	// Zero takes the worklist's.
 	ReportEvery time.Duration
-	// Version is the release this outpost runs, reported on its heartbeat.
+	// Version is the release this outpost runs, sent on its heartbeat and its
+	// pulls. A server on another release sends it no work.
 	Version string
-	// Protocol overrides collection.ProtocolVersion: a test's. Zero speaks it.
-	Protocol int
 	// SessionDials bounds how many held sessions make their first dial and
 	// handshake at once (#1636); a session waiting for a slot reads
 	// establishing, and a redial takes none. Zero takes
@@ -419,7 +417,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// account of itself each tick, as the run loop does after: an outpost the
 	// server refuses reads as alive and refused, not silent (#1882).
 	pull := func(ctx context.Context) (collection.WorklistReply, error) {
-		return pullWorklist(ctx, nc, cfg.Name, cfg.protocol())
+		return pullWorklist(ctx, nc, cfg.Name, cfg.Version)
 	}
 	wl, ok, err := awaitFirstWorklist(heartbeat, func() (collection.WorklistReply, bool, error) {
 		return firstWorklist(ctx, pull, cfg.Once, logger, self)
@@ -466,7 +464,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	if cfg.Once {
 		d.settle()
 	}
-	runCommands(ctx, nc, cfg.Name, cfg.protocol(), runner, sessions, d.pool, executedCommands, self, d.armWatch)
+	runCommands(ctx, nc, cfg.Name, cfg.Version, runner, sessions, d.pool, executedCommands, self, d.armWatch)
 	// A heartbeat the connection cannot take right now (a reconnect in
 	// flight, with no reconnect buffer) is retried next tick, as in the loop
 	// below; it never ends the outpost (#1577).
@@ -490,7 +488,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// lanes (#1249): a run now on its endpoint's, a preview on the lane of
 	// the endpoint it resolves to (off-lane when none), each answered from
 	// the worker that ran it.
-	runSub, err := subscribeRuns(ctx, nc, runRoute{out: spool, outpost: cfg.Name, runner: runner,
+	runSub, err := subscribeRuns(ctx, nc, runRoute{out: spool, outpost: cfg.Name, release: cfg.Version, runner: runner,
 		sessions: sessions, sched: sched, report: report, pool: d.pool})
 	if err != nil {
 		return wl, fmt.Errorf("outpost: subscribe runs: %w", err)
@@ -511,7 +509,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	worklists := make(chan collection.WorklistReply, 1)
 	pctx, stopPulls := context.WithCancel(ctx)
 	var pulls sync.WaitGroup
-	pulls.Go(func() { pullWorklists(pctx, nc, cfg.Name, cfg.protocol(), pullEvery, nudges, logger, self, worklists) })
+	pulls.Go(func() { pullWorklists(pctx, nc, cfg.Name, cfg.Version, pullEvery, nudges, logger, self, worklists) })
 	defer func() { stopPulls(); pulls.Wait() }()
 
 	// Commands are pulled each heartbeat on a goroutine of their own, one
@@ -586,7 +584,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 			if commandsBusy.CompareAndSwap(false, true) {
 				commands.Go(func() {
 					defer commandsBusy.Store(false)
-					runCommands(ctx, nc, cfg.Name, cfg.protocol(), runner, sessions, d.pool, executedCommands, self, d.armWatch)
+					runCommands(ctx, nc, cfg.Name, cfg.Version, runner, sessions, d.pool, executedCommands, self, d.armWatch)
 				})
 			}
 			// The dispatcher's account of the heartbeat window just ended
@@ -701,12 +699,12 @@ func jitteredAckBackoff(attempt int) time.Duration {
 // request states the outpost's budget, so the server drops a pull it reaches only
 // after the outpost stopped waiting (#1577); a reply the server refused is an
 // error, never an empty worklist.
-func pullWorklist(ctx context.Context, nc *nats.Conn, name string, protocol int) (collection.WorklistReply, error) {
+func pullWorklist(ctx context.Context, nc *nats.Conn, name, release string) (collection.WorklistReply, error) {
 	rctx, cancel := context.WithTimeout(ctx, worklistTimeout)
 	defer cancel()
 	req := nats.NewMsg(collection.WorklistSubject(name))
 	req.Header.Set(collection.WorklistTimeoutHeader, worklistTimeout.String())
-	req.Header.Set(collection.ProtocolHeader, strconv.Itoa(protocol))
+	req.Header.Set(collection.ReleaseHeader, release)
 	msg, err := nc.RequestMsgWithContext(rctx, req)
 	if err != nil {
 		return collection.WorklistReply{}, fmt.Errorf("outpost: pull worklist: %w", err)
@@ -800,7 +798,7 @@ func awaitFirstWorklist(every time.Duration, first func() (collection.WorklistRe
 // not cut short; the outpost runs the worklist it has meanwhile (#1577). Each
 // pull, served or refused, is tallied on self toward the window's worklist
 // pull loss (#1868).
-func pullWorklists(ctx context.Context, nc *nats.Conn, name string, protocol int, every time.Duration, nudges <-chan struct{}, logger *slog.Logger, self *outpostReport, out chan collection.WorklistReply) {
+func pullWorklists(ctx context.Context, nc *nats.Conn, name, release string, every time.Duration, nudges <-chan struct{}, logger *slog.Logger, self *outpostReport, out chan collection.WorklistReply) {
 	attempt, failures := 0, 0
 	var earliest time.Time
 	for wait := jitterInterval(every, rand.Float64()); ; {
@@ -812,7 +810,7 @@ func pullWorklists(ctx context.Context, nc *nats.Conn, name string, protocol int
 			return
 		}
 		earliest = time.Now().Add(nudgeGap)
-		next, err := pullWorklist(ctx, nc, name, protocol)
+		next, err := pullWorklist(ctx, nc, name, release)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -928,18 +926,10 @@ func publishSelf(out *telemetrySpool, name string, sink *logSink, self []*ogv1.M
 	_ = out.send(ev)
 }
 
-// protocol is the protocol number this outpost speaks.
-func (c Config) protocol() int {
-	if c.Protocol != 0 {
-		return c.Protocol
-	}
-	return collection.ProtocolVersion
-}
-
 // publishHeartbeat sends one liveness heartbeat on the outpost's own subject.
 func publishHeartbeat(nc *nats.Conn, cfg Config) error {
 	name := cfg.Name
-	b, err := json.Marshal(collection.Heartbeat{Outpost: name, At: time.Now().UTC(), Version: cfg.Version, Protocol: cfg.protocol()})
+	b, err := json.Marshal(collection.Heartbeat{Outpost: name, At: time.Now().UTC(), Version: cfg.Version})
 	if err != nil {
 		return fmt.Errorf("outpost: encode heartbeat: %w", err)
 	}

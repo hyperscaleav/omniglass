@@ -235,22 +235,22 @@ func (f *failOnce) ok(key string) {
 // per run of failures.
 const heartbeatFailLog = "heartbeat not recorded, the outpost may read as silent"
 
-// warnProtocol says why outpost is refused, once until it speaks a supported
-// number again.
-func (s *Server) warnProtocol(outpost, reason string) {
-	if s.protocolRefused.failed(outpost) {
+// warnRelease says why outpost is refused, once until it runs the server's
+// release.
+func (s *Server) warnRelease(outpost, reason string) {
+	if s.releaseRefused.failed(outpost) {
 		slog.Warn("outpost refused", "facility", "bus", "outpost", outpost, "reason", reason)
 	}
 }
 
 // recordHeartbeat records outpost's heartbeat, counting it and its failure.
-func (s *Server) recordHeartbeat(ctx context.Context, outpost, version string, protocol int) {
-	if reason := collection.ProtocolRefusal(protocol); reason != "" {
-		s.warnProtocol(outpost, reason)
+func (s *Server) recordHeartbeat(ctx context.Context, outpost, release string) {
+	if reason := collection.ReleaseRefusal(s.release, release); reason != "" {
+		s.warnRelease(outpost, reason)
 	} else {
-		s.protocolRefused.ok(outpost)
+		s.releaseRefused.ok(outpost)
 	}
-	err := s.store.RecordHeartbeat(ctx, outpost, version, protocol)
+	err := s.store.RecordHeartbeat(ctx, outpost, release)
 	s.request(requestHeartbeat, err)
 	if err != nil {
 		if s.heartbeatFail.failed(outpost) {

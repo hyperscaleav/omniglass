@@ -23,20 +23,23 @@ type outpostBody struct {
 	LastHeartbeatAt *time.Time        `json:"last_heartbeat_at,omitempty"`
 	EnrolledAt      *time.Time        `json:"enrolled_at,omitempty"`
 	ReleaseVersion  *string           `json:"release_version,omitempty" doc:"The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say"`
-	ProtocolVersion *int              `json:"protocol_version,omitempty" doc:"The outpost-server protocol number the outpost speaks; absent before its first heartbeat"`
-	ProtocolRefusal string            `json:"protocol_refusal,omitempty" doc:"Why the server will not send this outpost work or commands; absent when it speaks a supported protocol"`
+	ReleaseRefusal  string            `json:"release_refusal,omitempty" doc:"Why the server sends this outpost no work or commands: it runs another release. Absent when the releases match, or before its first heartbeat"`
 	OrphanedBatches int64             `json:"orphaned_batches" doc:"How many of this outpost's telemetry batches the server dropped because their task is not placed on this outpost (moved to another outpost, or unknown): the confinement fence, counted rather than silent. A rising count means the outpost is collecting for a task it no longer holds"`
 	LastOrphanedAt  *time.Time        `json:"last_orphaned_at,omitempty" doc:"When the newest orphaned batch arrived"`
 	EffectiveTags   map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) on this outpost: its direct bindings plus propagating platform tags. For the Tags column and the blade pills."`
 }
 
-func toOutpostBody(n *storage.Outpost) outpostBody {
+func toOutpostBody(n *storage.Outpost, server string) outpostBody {
 	var refusal string
-	if n.ProtocolVersion != nil {
-		refusal = collection.ProtocolRefusal(*n.ProtocolVersion)
+	if n.LastHeartbeatAt != nil {
+		var release string
+		if n.ReleaseVersion != nil {
+			release = *n.ReleaseVersion
+		}
+		refusal = collection.ReleaseRefusal(server, release)
 	}
 	return outpostBody{
-		ReleaseVersion: n.ReleaseVersion, ProtocolVersion: n.ProtocolVersion, ProtocolRefusal: refusal,
+		ReleaseVersion: n.ReleaseVersion, ReleaseRefusal: refusal,
 		Name: n.Name, Label: n.Label, Description: n.Description, Location: n.LocationName, LocationID: n.LocationID,
 		Enrolled: n.Enrolled, LastHeartbeatAt: n.LastHeartbeatAt, EnrolledAt: n.EnrolledAt,
 		OrphanedBatches: n.OrphanedBatches, LastOrphanedAt: n.LastOrphanedAt,
@@ -103,7 +106,7 @@ type claimOutput struct {
 // the :enroll custom method (mint a token) and the public :claim exchange (an outpost
 // presents its token, gets its NATS credential). natsURL is the address the claim
 // reply hands back so the outpost needs only the server URL.
-func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, natsURL string, hub SimHub) {
+func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, natsURL, version string, hub SimHub) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "list-outposts",
 		Extensions:  mcpExposed(),
@@ -127,7 +130,7 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		out := &listOutpostsOutput{}
 		out.Body.Outposts = make([]outpostBody, 0, len(outposts))
 		for i := range outposts {
-			b := toOutpostBody(&outposts[i])
+			b := toOutpostBody(&outposts[i], version)
 			b.EffectiveTags = effTags[outposts[i].UserID]
 			out.Body.Outposts = append(out.Body.Outposts, b)
 		}
@@ -146,7 +149,7 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		if err != nil {
 			return nil, mapOutpostErr(err)
 		}
-		b := toOutpostBody(n)
+		b := toOutpostBody(n, version)
 		effTags, err := gw.EffectiveTags(ctx, "outpost", []string{n.UserID})
 		if err != nil {
 			return nil, huma.Error500InternalServerError("get outpost")
@@ -169,7 +172,7 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		if err != nil {
 			return nil, mapOutpostErr(err)
 		}
-		return &outpostOutput{Body: toOutpostBody(n)}, nil
+		return &outpostOutput{Body: toOutpostBody(n, version)}, nil
 	})
 
 	huma.Register(api, a.gated(huma.Operation{
@@ -185,7 +188,7 @@ func registerOutpostRoutes(api huma.API, a *authenticator, gw storage.Gateway, n
 		if err != nil {
 			return nil, mapOutpostErr(err)
 		}
-		return &outpostOutput{Body: toOutpostBody(n)}, nil
+		return &outpostOutput{Body: toOutpostBody(n, version)}, nil
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{

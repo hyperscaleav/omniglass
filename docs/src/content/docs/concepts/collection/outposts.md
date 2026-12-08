@@ -131,7 +131,7 @@ subject carrying its own name, which its credential alone is permitted:
 |---|---|---|
 | `og.v1.worklist.<outpost>` | request-reply | the worklist pull |
 | `og.v1.worklist-changed.<outpost>` | server to outpost | the change nudge |
-| `og.v1.heartbeat.<outpost>` | outpost to server | liveness, the outpost's release version and its protocol number; the server stamps `last_heartbeat_at` |
+| `og.v1.heartbeat.<outpost>` | outpost to server | liveness and the outpost's release; the server stamps `last_heartbeat_at` |
 | `og.v1.telemetry.<outpost>` | request-reply | telemetry batches, answered after the commit, [below](#delivery-a-batch-lands-once) |
 | `og.v1.command.<outpost>` | request-reply | the command queue pull |
 | `og.v1.commandstatus.<outpost>` | request-reply | a command's outcome, answered once the server has recorded it |
@@ -139,14 +139,13 @@ subject carrying its own name, which its credential alone is permitted:
 
 ### Versions
 
-An outpost's release does not have to match the server's. What has to match is the **protocol number**,
-which goes up only when the messages stop being compatible
-([ADR-3403](/developer/architecture/decisions/adr-3403/)). An outpost sends it on its heartbeat and with
-each worklist and command pull. An outpost from before the number sends none and counts as 1.
+Keep the server and its outposts on the **same release**. Before 1.0 the messages between them can change
+in any release ([ADR-3403](/developer/architecture/decisions/adr-3403/)). An outpost sends its release on
+its heartbeat and with each worklist and command pull.
 
-A server refuses a number it does not speak: it sends no worklist and no commands, both sides log why,
-and the outpost shows as **unsupported** in the console. Telemetry it already collects still lands, so
-nothing is thrown away.
+An outpost on another release gets no worklist, no commands and no on-demand runs. Both sides log why,
+and the console marks it **out of date**. It keeps collecting what it already had, and that data still
+lands. If it restarts before you upgrade it, it has no worklist and collects nothing.
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
 The decentralized nkey and JWT model is deferred

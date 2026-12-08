@@ -576,7 +576,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	watch.shutdown = o.streams
 	registerViewRunRoutes(api, a, gw, viewLog, watch)
 	registerPlatformSimulationView(api, a, gw, o.ring, viewLog)
-	registerOutpostRoutes(api, a, gw, o.natsURL, o.simHub)
+	registerOutpostRoutes(api, a, gw, o.natsURL, o.version, o.simHub)
 	registerSecretRoutes(api, a, gw)
 	registerVariableRoutes(api, a, gw)
 	registerPropertyRoutes(api, a, gw)

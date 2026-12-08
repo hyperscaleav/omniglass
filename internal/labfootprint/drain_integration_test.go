@@ -109,7 +109,7 @@ func TestIntegrationDrainedQueryWaitsForEveryLiveOutpostsSampleAfterTheTime(t *t
 	// the live window, as an outpost whose next heartbeat is not due yet does;
 	// outpost-silent last spoke longer than the window before it.
 	for _, name := range []string{"outpost-a", "outpost-b"} {
-		if err := gw.RecordHeartbeat(ctx, name, "test", 1); err != nil {
+		if err := gw.RecordHeartbeat(ctx, name, "test"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -239,7 +239,7 @@ func TestIntegrationDrainedQueryPassesOverAOutpostWithNoWorklist(t *testing.T) {
 	collect(busy.UserID, at.Add(-time.Second))
 	collect(waiting.UserID, at.Add(-time.Second))
 	for _, name := range []string{"outpost-busy", "outpost-waiting"} {
-		if err := gw.RecordHeartbeat(ctx, name, "test", 1); err != nil {
+		if err := gw.RecordHeartbeat(ctx, name, "test"); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -59,9 +59,10 @@ pod fails there rather than serve on a schema it does not know ([how it boots](/
 Only `migrate` changes the schema. The server refuses a database that is behind, so an upgrade outside the
 chart is: stop the server, run `migrate` with the new release, start it.
 
-Upgrade the server first, then the outposts. An outpost on an older release keeps working
-([versions](/concepts/collection/outposts/#versions)), and it holds what it collects while the server is
-down. It holds that only in memory, so do not restart an outpost while the server is down.
+Upgrade the server first, then every outpost to the same release. Until an outpost is upgraded it gets
+no new work, though it keeps collecting what it had ([versions](/concepts/collection/outposts/#versions)).
+It holds data it cannot send only in memory, so do not restart an outpost while the server is down.
+Outposts from 0.1.0 cannot deliver to a later server at all: upgrade them in the same window.
 
 Migrations only move forward. Back up the database before an upgrade; a `helm rollback` to an image older
 than the schema stops at `migrate`, so roll back the image only together with that backup, or roll forward.

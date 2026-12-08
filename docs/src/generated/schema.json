@@ -1157,11 +1157,6 @@
       "name": "release_version",
       "type": "text",
       "nullable": true
-     },
-     {
-      "name": "protocol_version",
-      "type": "integer",
-      "nullable": true
      }
     ],
     "uniques": [

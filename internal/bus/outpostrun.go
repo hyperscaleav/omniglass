@@ -76,7 +76,10 @@ func (s *Server) runOnOutpost(ctx context.Context, outpost string, req collectio
 	// that uses its whole budget still gets its answer back.
 	ctx, cancel := context.WithTimeout(ctx, timeout+runReplySlack)
 	defer cancel()
-	msg, err := s.nc.RequestWithContext(ctx, collection.RunSubject(outpost), b)
+	ask := nats.NewMsg(collection.RunSubject(outpost))
+	ask.Data = b
+	ask.Header.Set(collection.ServerReleaseHeader, s.release)
+	msg, err := s.nc.RequestMsgWithContext(ctx, ask)
 	switch {
 	case errors.Is(err, nats.ErrNoResponders):
 		return reply, ErrOutpostAbsent

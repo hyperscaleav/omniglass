@@ -23,7 +23,7 @@ import { answerConfirms } from "../lib/confirm.testkit";
 const now = Date.now();
 const seed: Outpost[] = [
   { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
-  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: new Date(now - 11 * 60_000).toISOString(), release_version: "v9.0.0", protocol_refusal: "outpost protocol 2 is not supported", tags: {} }, // down (stale)
+  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: new Date(now - 11 * 60_000).toISOString(), release_version: "v9.0.0", release_refusal: "upgrade the outpost to v0.4.0", tags: {} }, // down (stale)
   { name: "edge-new", enrolled: false, tags: {} }, // never checked in, no label -> labels by key
 ];
 const locSeed: Location[] = [
@@ -97,11 +97,11 @@ describe("Outposts page", () => {
     const { getByText, getAllByText } = mount(owner);
     expect(getByText("v0.4.0")).toBeTruthy();
     expect(getByText("v9.0.0")).toBeTruthy();
-    expect(getAllByText("unsupported").length).toBe(1);
+    expect(getAllByText("out of date").length).toBe(1);
     window.history.pushState({}, "", "/outposts?n=edge-east");
     mount(owner);
     const blade = await screen.findByRole("dialog");
-    expect(within(blade).getByText("outpost protocol 2 is not supported")).toBeTruthy();
+    expect(within(blade).getByText("upgrade the outpost to v0.4.0")).toBeTruthy();
   });
 
   it("hides the create affordance without outpost:create, shows it with", () => {

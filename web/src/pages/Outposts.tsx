@@ -38,6 +38,7 @@ import { describeError, rel } from "../lib/format";
 import { pushToast } from "../lib/toast";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
+import Tooltip from "../components/ui/Tooltip";
 
 // Outposts: the collection-daemon inventory, a config over the shared FlatList (the
 // flat sibling of the inventory TreeList). A row per outpost with its liveness pill
@@ -84,8 +85,8 @@ const columns: FlatColumn<Outpost>[] = [
     cell: (n) => (
       <span class="flex items-center gap-2">
         <span class={n.release_version ? "font-data text-muted" : "text-faint"}>{n.release_version ?? "-"}</span>
-        <Show when={n.protocol_refusal}>
-          <span class="badge badge-sm badge-soft badge-warning" title={n.protocol_refusal}>unsupported</span>
+        <Show when={n.release_refusal}>
+          <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-warning" content={n.release_refusal}>out of date</Tooltip>
         </Show>
       </span>
     ),
@@ -279,8 +280,8 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
           <Show when={err()}>
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
-          <Show when={outpost().protocol_refusal}>
-            <div role="alert" class="alert alert-warning alert-soft text-sm"><span>{outpost().protocol_refusal}</span></div>
+          <Show when={outpost().release_refusal}>
+            <div role="alert" class="alert alert-warning alert-soft text-sm"><span>{outpost().release_refusal}</span></div>
           </Show>
 
           <div class="grid grid-cols-2 gap-4">

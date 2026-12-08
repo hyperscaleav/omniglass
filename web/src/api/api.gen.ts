@@ -6641,10 +6641,8 @@ export type OutpostBody = {
   name: string;
   /** How many of this outpost's telemetry batches the server dropped because their task is not placed on this outpost (moved to another outpost, or unknown): the confinement fence, counted rather than silent. A rising count means the outpost is collecting for a task it no longer holds */
   orphaned_batches: number;
-  /** Why the server will not send this outpost work or commands; absent when it speaks a supported protocol */
-  protocol_refusal?: string;
-  /** The outpost-server protocol number the outpost speaks; absent before its first heartbeat */
-  protocol_version?: number;
+  /** Why the server sends this outpost no work or commands: it runs another release. Absent when the releases match, or before its first heartbeat */
+  release_refusal?: string;
   /** The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say */
   release_version?: string;
 };

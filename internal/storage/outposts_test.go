@@ -114,7 +114,7 @@ func TestOutpostGateway(t *testing.T) {
 	}
 
 	// Heartbeat updates last_heartbeat_at.
-	if err := gw.RecordHeartbeat(ctx, "outpost-a", "v1.2.3", 1); err != nil {
+	if err := gw.RecordHeartbeat(ctx, "outpost-a", "v1.2.3"); err != nil {
 		t.Fatalf("heartbeat: %v", err)
 	}
 	got, err := gw.GetOutpost(ctx, "outpost-a", all)

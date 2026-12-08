@@ -1,0 +1,44 @@
+package collection
+
+import (
+	"strings"
+	"testing"
+)
+
+// Before 1.0 an outpost gets work only from a server on its own release (#3403).
+func TestReleaseRefusal(t *testing.T) {
+	if r := ReleaseRefusal("v0.2.0", "v0.2.0"); r != "" {
+		t.Errorf("the same release is refused: %s", r)
+	}
+	for _, outpost := range []string{"v0.1.0", "v0.2.1", ""} {
+		r := ReleaseRefusal("v0.2.0", outpost)
+		if !strings.Contains(r, "upgrade the outpost to v0.2.0") {
+			t.Errorf("outpost %q: refusal %q does not say what to upgrade to", outpost, r)
+		}
+		if outpost != "" && !strings.Contains(r, outpost) {
+			t.Errorf("refusal %q does not name %s", r, outpost)
+		}
+	}
+	// A server that was given no release (a test's) checks nothing.
+	if r := ReleaseRefusal("", "v0.1.0"); r != "" {
+		t.Errorf("a server with no release refused: %s", r)
+	}
+}
+
+// What an outpost says about itself is stored and shown, so it is bounded. A
+// heartbeat that says nothing, or cannot be read, is still a sign of life.
+func TestDecodeHeartbeatRelease(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"version":"v1.2.3"}`:     "v1.2.3",
+		`{"outpost":"edge"}`:       "",
+		`{"version":"v1\u0000\n"}`: "v1",
+		"{not json":                "",
+	} {
+		if got := DecodeHeartbeat([]byte(in)); got != want {
+			t.Errorf("DecodeHeartbeat(%s) = %q, want %q", in, got, want)
+		}
+	}
+	if got := CleanRelease(strings.Repeat("x", 500)); len(got) != maxReleaseLength {
+		t.Errorf("a long release kept %d bytes", len(got))
+	}
+}
