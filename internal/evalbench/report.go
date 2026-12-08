@@ -117,6 +117,11 @@ type Candidate struct {
 	Ingest       Latency            `json:"ingest_latency"`
 	CalcTickLag  Latency            `json:"calc_tick_lag"`
 	SweepLag     Latency            `json:"sweep_lag"`
+	// SteadySweepLag is the sweeps outside a scripted burst (from its start
+	// until its queue drained), and SweepBurst the burst's own; both nil
+	// with no burst. The capacity verdict reads the steady state.
+	SteadySweepLag *Latency    `json:"steady_sweep_lag,omitempty"`
+	SweepBurst     *SweepBurst `json:"sweep_burst,omitempty"`
 	// OverBudget and SweepOverBudget are the calc and sweep passes that took
 	// longer than their cadence.
 	OverBudget      int `json:"ticks_over_budget"`

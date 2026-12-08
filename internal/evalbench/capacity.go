@@ -26,19 +26,23 @@ type CapacityStep struct {
 	Systems int `json:"systems"`
 	Units   int `json:"units"`
 	Series  int `json:"series"`
-	// Held is true when no phase's p99 lag passed its tick and the stream
-	// was not cut short.
+	// Held is true when no phase's p99 lag passed its tick, the stream was
+	// not cut short, and a scripted burst's queue drained.
 	Held bool `json:"held"`
 	// Verdict says "held", or which phase lagged and by how much.
-	Verdict        string  `json:"verdict"`
-	WallSeconds    float64 `json:"wall_seconds"`
-	CalcTickLag    Latency `json:"calc_tick_lag"`
-	SweepLag       Latency `json:"sweep_lag"`
-	IngestStartLag Latency `json:"ingest_start_lag"`
-	BehindMaxS     float64 `json:"behind_max_s"`
-	SamplesPerS    float64 `json:"samples_per_s"`
-	EvalsPerS      float64 `json:"evaluations_per_s"`
-	Unresolved     int     `json:"unresolved_outcomes"`
+	Verdict     string  `json:"verdict"`
+	WallSeconds float64 `json:"wall_seconds"`
+	CalcTickLag Latency `json:"calc_tick_lag"`
+	// SweepLag is the steady state's sweeps: a scripted burst's are left
+	// out (Burst has them), so the p99 of a run's sixty-odd sweeps is not
+	// the one sweep that met every sustained fault maturing at once.
+	SweepLag       Latency     `json:"sweep_lag"`
+	Burst          *SweepBurst `json:"burst,omitempty"`
+	IngestStartLag Latency     `json:"ingest_start_lag"`
+	BehindMaxS     float64     `json:"behind_max_s"`
+	SamplesPerS    float64     `json:"samples_per_s"`
+	EvalsPerS      float64     `json:"evaluations_per_s"`
+	Unresolved     int         `json:"unresolved_outcomes"`
 	// DBMsPerS is each phase's database time per second of the run: how many
 	// connections' worth of Postgres each phase keeps busy.
 	DBMsPerS map[string]float64 `json:"db_ms_per_s"`
@@ -83,6 +87,49 @@ type CapacityResult struct {
 	Next *Bottleneck `json:"bottleneck,omitempty"`
 }
 
+// SweepBurst is the sweeps of a run's scripted burst (#3354): those started
+// from the burst's start until its queue drained.
+type SweepBurst struct {
+	Sweeps     int     `json:"sweeps"`
+	SweepMaxMs float64 `json:"sweep_max_ms"`
+	// DrainS is the seconds from the burst's start until its queue was
+	// empty, and Drained whether it was by the run's end (when not, DrainS
+	// runs to the last sample and is a lower bound).
+	DrainS  float64 `json:"drain_s"`
+	Drained bool    `json:"drained"`
+}
+
+// timedPass is one pass of a phase: when it started and how long it took.
+type timedPass struct {
+	at   time.Time
+	took time.Duration
+}
+
+// splitBurst splits a run's sweeps at its burst, which began at burst (zero:
+// none) and whose queue b read: the sweeps started from then until the queue
+// drained (the peak, then its drain; the run's end when it never did) are
+// the burst's, the rest the steady state's.
+func splitBurst(sweeps []timedPass, burst time.Time, b Backlog) ([]time.Duration, *SweepBurst) {
+	var steady, in []time.Duration
+	if burst.IsZero() {
+		for _, s := range sweeps {
+			steady = append(steady, s.took)
+		}
+		return steady, nil
+	}
+	sb := &SweepBurst{DrainS: round2(b.PeakAtS + b.DrainS), Drained: b.Drained}
+	end := burst.Add(time.Duration(sb.DrainS * float64(time.Second)))
+	for _, s := range sweeps {
+		if !s.at.Before(burst) && (!b.Drained || s.at.Before(end)) {
+			in = append(in, s.took)
+			continue
+		}
+		steady = append(steady, s.took)
+	}
+	sb.Sweeps, sb.SweepMaxMs = len(in), Summarize(in).MaxMs
+	return steady, sb
+}
+
 // phaseLag is one phase's p99 lag against its tick.
 type phaseLag struct {
 	phase  string
@@ -94,33 +141,44 @@ func (p phaseLag) ratio() float64 { return float64(p.p99) / float64(p.budget) }
 
 // stepHeld is the stop rule: a step holds when no phase's p99 lag passes its
 // tick (a calc tick or a sweep taking longer than its cadence, ingest starting
-// a second later than its schedule) and the stream was not cut short. When it
-// does not, the phase furthest past its tick (first among equals, in the order
-// given) is the one that lagged first.
-func stepHeld(lags []phaseLag, aborted string) (held bool, worst phaseLag) {
+// a second later than its schedule), the stream was not cut short, and a
+// scripted burst's queue drained (the lags given are the steady state's, the
+// burst left out). When it does not, the phase furthest past its tick (first
+// among equals, in the order given) is the one that lagged first.
+func stepHeld(lags []phaseLag, aborted string, burst *SweepBurst) (held bool, worst phaseLag) {
 	for _, l := range lags {
 		if l.budget > 0 && l.ratio() > 1 && (worst.budget == 0 || l.ratio() > worst.ratio()) {
 			worst = l
 		}
 	}
-	return worst.budget == 0 && aborted == "", worst
+	return worst.budget == 0 && aborted == "" && (burst == nil || burst.Drained), worst
 }
 
-// lagsOf are c's phases' p99 lags against their ticks.
+// lagsOf are c's phases' p99 lags against their ticks, the sweep's its
+// steady state's when it had a burst.
 func lagsOf(c Candidate, cfg Config) []phaseLag {
 	ms := func(v float64) time.Duration { return time.Duration(v * float64(time.Millisecond)) }
 	return []phaseLag{
 		{PhaseCalc.String(), ms(c.CalcTickLag.P99Ms), time.Duration(cfg.CalcEvery) * time.Second},
-		{PhaseSweep.String(), ms(c.SweepLag.P99Ms), time.Duration(cfg.SweepEvery) * time.Second},
+		{PhaseSweep.String(), ms(steadySweepLag(c).P99Ms), time.Duration(cfg.SweepEvery) * time.Second},
 		{PhaseIngest.String(), ms(c.IngestStartLag.P99Ms), serverIngestEvery * time.Second},
 	}
 }
 
+// steadySweepLag is c's sweeps with its burst's left out, all of them when
+// it had none.
+func steadySweepLag(c Candidate) Latency {
+	if c.SteadySweepLag != nil {
+		return *c.SteadySweepLag
+	}
+	return c.SweepLag
+}
+
 // stepOf is c, a candidate's run at systems systems, as a capacity step.
 func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
-	held, worst := stepHeld(lagsOf(c, cfg), c.Aborted)
+	held, worst := stepHeld(lagsOf(c, cfg), c.Aborted, c.SweepBurst)
 	st := CapacityStep{Systems: systems, Units: len(fleet.Units), Series: len(fleet.Series), Held: held, Verdict: "held",
-		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: c.SweepLag, IngestStartLag: c.IngestStartLag,
+		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{}}
 	for _, o := range c.Outcome {
 		st.Unresolved += o.Unresolved
@@ -138,22 +196,28 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
 		switch {
 		case worst.budget > 0:
 			st.Verdict = fmt.Sprintf("%s p99 lag %.0f ms against its %s tick", worst.phase, float64(worst.p99)/float64(time.Millisecond), worst.budget)
-		default:
+		case c.Aborted != "":
 			st.Verdict = c.Aborted
+		default:
+			st.Verdict = fmt.Sprintf("the burst's queue had not drained %.0f s after it began", c.SweepBurst.DrainS)
 		}
 	}
 	return st
 }
 
 // bottleneckOf is what gave out at a step that did not hold. A stream cut
-// short names ingest, which is the phase that fell behind.
+// short names ingest, which is the phase that fell behind; a burst whose
+// queue never drained names the outbox drain.
 func bottleneckOf(st CapacityStep, cfg Config, c Candidate) *Bottleneck {
-	_, worst := stepHeld(lagsOf(c, cfg), c.Aborted)
+	_, worst := stepHeld(lagsOf(c, cfg), c.Aborted, c.SweepBurst)
 	phase, ratio := worst.phase, 0.0
-	if worst.budget > 0 {
+	switch {
+	case worst.budget > 0:
 		ratio = round2(worst.ratio())
-	} else {
+	case c.Aborted != "":
 		phase = PhaseIngest.String()
+	default:
+		phase = PhaseDrain.String()
 	}
 	var total float64
 	for _, v := range st.DBMsPerS {

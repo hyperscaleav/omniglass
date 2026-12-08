@@ -602,7 +602,7 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 		}
 		// The verdict is the rule over the step's own figures.
 		held, _ := stepHeld([]phaseLag{{"calc_tick", ms(st.CalcTickLag.P99Ms), time.Second}, {"sweep", ms(st.SweepLag.P99Ms), time.Second},
-			{"ingest", ms(st.IngestStartLag.P99Ms), time.Second}}, st.Aborted)
+			{"ingest", ms(st.IngestStartLag.P99Ms), time.Second}}, st.Aborted, st.Burst)
 		if held != st.Held {
 			t.Errorf("step %d held %v, but its p99s say %v", i, st.Held, held)
 		}

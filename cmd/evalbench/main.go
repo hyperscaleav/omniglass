@@ -91,8 +91,15 @@ func run() error {
 				fmt.Printf("  %6d systems: failed: %s\n", st.Systems, st.Failed)
 				continue
 			}
-			fmt.Printf("  %6d systems: %s; calc p99 %.0f ms, sweep p99 %.0f ms, ingest start p99 %.0f ms, %.0f evaluations/s, evaluator %.0f millicores\n",
+			fmt.Printf("  %6d systems: %s; calc p99 %.0f ms, steady sweep p99 %.0f ms, ingest start p99 %.0f ms, %.0f evaluations/s, evaluator %.0f millicores\n",
 				st.Systems, st.Verdict, st.CalcTickLag.P99Ms, st.SweepLag.P99Ms, st.IngestStartLag.P99Ms, st.EvalsPerS, st.EvaluatorMillicores)
+			if b := st.Burst; b != nil {
+				drain := fmt.Sprintf("its queue drained in %.0f s", b.DrainS)
+				if !b.Drained {
+					drain = fmt.Sprintf("its queue had not drained after %.0f s", b.DrainS)
+				}
+				fmt.Printf("          burst: %d sweeps, the slowest %.0f ms; %s\n", b.Sweeps, b.SweepMaxMs, drain)
+			}
 		}
 		if b := r.Next; b != nil {
 			fmt.Printf("  bottleneck at %d systems: %s (%.2f of its tick), %.0f of %.0f database ms/s\n", b.Systems, b.Phase, b.LagRatio, b.PhaseDBMsPerS, b.TotalDBMsPerS)

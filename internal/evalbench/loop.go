@@ -44,13 +44,15 @@ type loop struct {
 	mu sync.Mutex
 
 	ingest, calcLag, sweepLag []time.Duration
-	phaseCalls                [nPhases]int
-	phaseWall                 [nPhases]time.Duration
-	repCalls                  [][nPhases]int
-	repWall                   [][nPhases]time.Duration
-	behind                    [nPhases]time.Duration
-	batch                     int
-	calcOver, sweepOver       int
+	// sweeps are the sweeps with when each started, to split at a burst.
+	sweeps              []timedPass
+	phaseCalls          [nPhases]int
+	phaseWall           [nPhases]time.Duration
+	repCalls            [][nPhases]int
+	repWall             [][nPhases]time.Duration
+	behind              [nPhases]time.Duration
+	batch               int
+	calcOver, sweepOver int
 	// primed is the replicas' own figures after the prime, which the
 	// report's are counted from.
 	primed       []storage.EvaluatorStats
@@ -537,6 +539,7 @@ func (l *loop) sweepPass(ctx context.Context, r int, obs *pgx.Conn, now time.Tim
 	took := end.Sub(start)
 	l.mu.Lock()
 	l.sweepLag = append(l.sweepLag, took)
+	l.sweeps = append(l.sweeps, timedPass{start, took})
 	if took > l.budget(l.cfg.SweepEvery) {
 		l.sweepOver++
 	}
@@ -627,6 +630,14 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	}
 	if c.Actions != nil {
 		c.Actions.Taken = all[PhaseDrain][kindAction].evaluations.Load()
+		l.act.mu.Lock()
+		burst := l.act.burstWall
+		l.act.mu.Unlock()
+		if !burst.IsZero() {
+			steady, sb := splitBurst(l.sweeps, burst, c.Actions.Backlog)
+			s := Summarize(steady)
+			c.SteadySweepLag, c.SweepBurst = &s, sb
+		}
 	}
 	runT := runTotals{WAL: c.WALBytes, Queued: queued}
 	if r := c.Resources; r != nil {

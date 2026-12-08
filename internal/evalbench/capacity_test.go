@@ -177,7 +177,7 @@ func TestStepHeldRule(t *testing.T) {
 		{"the furthest past its tick lagged first", []phaseLag{calc(1100), sweep(9000), ingest(1500)}, "", false, "sweep"},
 		{"a stream cut short does not hold", []phaseLag{calc(100), sweep(100), ingest(100)}, "ingest 40 s behind", false, ""},
 	} {
-		held, worst := stepHeld(c.lags, c.aborted)
+		held, worst := stepHeld(c.lags, c.aborted, nil)
 		if held != c.held || worst.phase != c.phase {
 			t.Errorf("%s: held %v, phase %q; want %v, %q", c.name, held, worst.phase, c.held, c.phase)
 		}
@@ -409,5 +409,74 @@ func TestMergeTakesACapacitySection(t *testing.T) {
 	}
 	if m.Sections[0].Runs[1].Capacity[0].Replicas != 2 {
 		t.Error("the capacity results did not survive the merge")
+	}
+}
+
+// The verdict reads the steady state: a burst's sweeps (from its start until
+// its queue drained) are left out of the sweep p99 and reported apart, so one
+// slow sweep as every sustained fault matures at once is not the run's p99.
+// A burst whose queue never drained still does not hold.
+func TestCapacityVerdictLeavesTheBurstOut(t *testing.T) {
+	t.Parallel()
+	burst := t0.Add(60 * time.Second)
+	// Sixty steady sweeps of 430 ms every 5 s, and one of 5,036 ms as the
+	// burst's faults mature, 20 s into it.
+	var sweeps []timedPass
+	for i := range 60 {
+		sweeps = append(sweeps, timedPass{at: t0.Add(time.Duration(i*5) * time.Second), took: ms(430)})
+	}
+	sweeps[16] = timedPass{at: burst.Add(20 * time.Second), took: ms(5036)}
+	drained := Backlog{PeakDepth: 400, PeakAtS: 21, Drained: true, DrainS: 9}
+	steady, sb := splitBurst(sweeps, burst, drained)
+	if sb == nil || sb.Sweeps != 6 || sb.SweepMaxMs != 5036 || sb.DrainS != 30 || !sb.Drained {
+		t.Fatalf("burst = %+v, want the 6 sweeps from its start to 30 s on, their max 5,036 ms, drained in 30 s", sb)
+	}
+	if len(steady) != 54 || Summarize(steady).MaxMs != 430 {
+		t.Fatalf("steady = %d sweeps, max %v ms; want 54 of 430 ms", len(steady), Summarize(steady).MaxMs)
+	}
+	sweepLag := func(d []time.Duration) phaseLag { return phaseLag{"sweep", ms(Summarize(d).P99Ms), 5 * time.Second} }
+	all := make([]time.Duration, len(sweeps))
+	for i, s := range sweeps {
+		all[i] = s.took
+	}
+	if held, _ := stepHeld([]phaseLag{sweepLag(all)}, "", nil); held {
+		t.Fatal("every sweep read together held, want the burst's 5,036 ms sweep to pass the tick")
+	}
+	if held, worst := stepHeld([]phaseLag{sweepLag(steady)}, "", sb); !held {
+		t.Fatalf("the steady sweeps with a drained burst: lagged %+v, want held", worst)
+	}
+	// A burst that never drained runs to the run's end and does not hold.
+	_, open := splitBurst(sweeps, burst, Backlog{PeakDepth: 400, PeakAtS: 21, DrainS: 60})
+	if open.Drained || open.Sweeps != 48 {
+		t.Fatalf("an undrained burst = %+v, want every sweep from its start, not drained", open)
+	}
+	if held, _ := stepHeld([]phaseLag{sweepLag(steady)}, "", open); held {
+		t.Fatal("a burst whose queue never drained held, want not held")
+	}
+	// A slow sweep outside the burst is the steady state's and lags.
+	slow := append([]timedPass{}, sweeps...)
+	slow[2].took = ms(5200)
+	steady, _ = splitBurst(slow, burst, drained)
+	if held, worst := stepHeld([]phaseLag{sweepLag(steady)}, "", sb); held || worst.phase != "sweep" {
+		t.Fatalf("a slow steady sweep: held %v, %+v; want the sweep lagged", held, worst)
+	}
+	// No burst: every sweep is the steady state's.
+	if steady, sb := splitBurst(sweeps, time.Time{}, Backlog{}); sb != nil || len(steady) != 60 {
+		t.Fatalf("no burst: %d steady, burst %+v; want all 60, none", len(steady), sb)
+	}
+	// A step reads its candidate's steady sweeps and carries the burst.
+	cfg, fleet := DefaultConfig(), &Fleet{}
+	steadyLag := Latency{N: 54, P50Ms: 430, P99Ms: 430, MaxMs: 430}
+	c := Candidate{CalcTickLag: Latency{N: 60, P99Ms: 300}, SweepLag: Latency{N: 60, P99Ms: 5036, MaxMs: 5036}, SteadySweepLag: &steadyLag, SweepBurst: sb}
+	if st := stepOf(6000, fleet, c, cfg); !st.Held || st.SweepLag.P99Ms != 430 || st.Burst == nil || st.Burst.SweepMaxMs != 5036 {
+		t.Errorf("a step with a drained burst = %+v burst %+v, want held on the steady 430 ms with the burst apart", st, st.Burst)
+	}
+	c.SweepBurst = open
+	st := stepOf(6000, fleet, c, cfg)
+	if st.Held || !strings.Contains(st.Verdict, "burst") {
+		t.Errorf("a step whose burst never drained = %+v, want not held, the burst named", st)
+	}
+	if bn := bottleneckOf(st, cfg, c); bn.Phase != PhaseDrain.String() {
+		t.Errorf("bottleneck of an undrained burst = %+v, want the outbox drain", bn)
 	}
 }
