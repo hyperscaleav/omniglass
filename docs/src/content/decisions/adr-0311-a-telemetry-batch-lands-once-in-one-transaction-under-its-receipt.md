@@ -52,7 +52,7 @@ refs: [311, 455, 457, 430]
      edit takes the row and then health). And since one refused value fails every row, the gateway
      replaces a NUL in every lane's text and jsonb before the insert, as the log-line lane already
      did.
-     **Amended (#3309, #3359):** the production landing takes no event rule rows and evaluates no rule; it takes the instance-cap lock, the calc and due marks and the property series' transition locks, and the holder's pipeline evaluates the rules on the tick ([ADR-3359](/developer/architecture/decisions/adr-3359/)). Only the bench's per-mark-serial reference takes the rule rows.
+     **Amended (#3309, #3359):** the production landing takes no event rule rows and evaluates no rule; it takes the instance-cap lock, the calc marks, then the property series' transition locks, and the due marks last, in one sorted order just before commit ([storage](/developer/architecture/storage/)), and the holder's pipeline evaluates the rules on the tick ([ADR-3359](/developer/architecture/decisions/adr-3359/)). Only the bench's per-mark-serial reference takes the rule rows.
 - **Context:** The consumer wrote its sinks in separate transactions and acked once, so a failure after
   an earlier sink committed rewrote it on each of up to five redeliveries, and `log_line`, written
   first, multiplied with every one. Two fixes were on the table (#311): one transaction, or
