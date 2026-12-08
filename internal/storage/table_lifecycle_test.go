@@ -411,6 +411,38 @@ func TestRetentionDropsAnEndedInstancesRowsAndKeepsALiveOnes(t *testing.T) {
 	}
 }
 
+// A released firing parks a due mark on its series (#3249), and retention
+// drops the mark with the series it marks: a driver whose instance ids rotate
+// would otherwise leave one mark behind for each ended instance that fired.
+func TestRetentionDropsTheParkedDueMarksOfAnEndedInstance(t *testing.T) {
+	t.Parallel()
+	r := newTableRig(t)
+	r.hot(t)
+	r.read(t, map[string]float64{"f1": 1200, "f2": 1400}, "f1", "f2")
+	if !r.firing(t, "f2") {
+		t.Fatal("f2 at 1400: want the rule firing")
+	}
+	r.read(t, map[string]float64{"f1": 1200}, "f1")
+	if n := r.ends(t, time.Now().Add(8*24*time.Hour)); n.Released != 1 {
+		t.Fatalf("eight days on: want f2's rule released, got %+v", n)
+	}
+	parked := func(in string) int {
+		return r.count(t, `select count(*) from component_event_due where component_id = $1::uuid and instance = '`+in+`'`)
+	}
+	if n := parked("f2"); n != 1 {
+		t.Fatalf("f2 released: want its series' mark parked, got %d marks", n)
+	}
+	if _, err := r.conn.Exec(r.ctx, `delete from metric where series_id in (select id from metric_series where owner_id = $1::uuid)`, r.comp); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := r.gw.PruneEndedInstances(r.ctx, time.Now().Add(30*24*time.Hour), 100); err != nil || n != 1 {
+		t.Fatalf("f2 ended, its samples pruned: want it pruned, got %d (%v)", n, err)
+	}
+	if n := parked("f2"); n != 0 {
+		t.Fatalf("f2 pruned: want its parked mark gone with its series, got %d marks", n)
+	}
+}
+
 // A complete read and a later failed one in one batch (a spooled tick of
 // two runs): the complete read is the table's word, and the failure after
 // it marks the table stale; it does not erase the read.
