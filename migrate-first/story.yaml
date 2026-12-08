@@ -1,0 +1,16 @@
+title: Set up a new database, step by step
+description: The server stops on an empty database until migrate has run.
+steps:
+  - cli:
+      run: OMNIGLASS_DSN='postgres://omniglass:omniglass@db:5432/postgres?sslmode=disable' omniglass server
+      shows: omniglass migrate
+      exits: 1
+    caption: Start the server on an empty database. It stops and says why.
+  - cli:
+      run: OMNIGLASS_DSN='postgres://omniglass:omniglass@db:5432/postgres?sslmode=disable' omniglass migrate
+      shows: migrations applied
+    caption: Set up the database with migrate.
+  - cli:
+      run: OMNIGLASS_DSN='postgres://omniglass:omniglass@db:5432/postgres?sslmode=disable' omniglass bootstrap ops | head -1
+      shows: created
+    caption: Now the rest works. Here we make the first owner.
