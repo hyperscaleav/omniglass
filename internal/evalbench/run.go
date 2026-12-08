@@ -69,6 +69,10 @@ type Config struct {
 	DropWakes float64
 	BatchRows int
 	Stream    StreamConfig
+	// Load is the run's load profile (#3391). Its change and sample times
+	// are the stream's (settle): zero takes Stream's, set overrides them.
+	// The zero profile is BaseProfile with the stream's times.
+	Load LoadProfile
 	// CapacitySteps, when set, runs the capacity mode: the fleet sizes to step
 	// through, ascending, each run on the wall clock until a size does not
 	// hold one tick (Systems is then the first step's).
@@ -119,6 +123,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		return Report{}, fmt.Errorf("evalbench: config %+v: need systems, seconds, batch rows, a cadence and tick cadences of at least 1, a speed of 0 or more, and wakes dropped between 0 and 100 percent", cfg)
 	}
 	cfg.Replicas = max(1, cfg.Replicas)
+	cfg.Load, cfg.Stream = settle(cfg.Load, cfg.Stream, cfg.SimSeconds)
+	if err := cfg.Load.Validate(); err != nil {
+		return Report{}, err
+	}
 	if len(cfg.CapacitySteps) > 0 {
 		if cfg.Clock != ClockWall {
 			return Report{}, errors.New("evalbench: the capacity mode needs the wall clock")
@@ -165,7 +173,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		DigestVersion: DigestVersion,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
 			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
-			DrainLimitS: cfg.DrainLimit},
+			DrainLimitS: cfg.DrainLimit, Load: cfg.Load},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
 	}

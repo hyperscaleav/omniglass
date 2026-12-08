@@ -46,6 +46,11 @@ func run() error {
 		dropWakes  = flag.Float64("drop-wakes", 0, "percent of the production candidate's wake-ups lost on purpose, to measure its fallback to the durable marks")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
 		steps      = flag.String("capacity-steps", "", "capacity mode: comma-separated fleet sizes, ascending (3000,6000,12000): each is run on the wall clock until a size does not hold one tick; reports the largest that held and the bottleneck at the next (needs -clock wall)")
+		rulesKey   = flag.Int("rules-per-key", 1, "load profile: copies of each component event rule and bench calc rule on its key (1 is the seeded rules alone)")
+		winShare   = flag.Float64("window-share", 0, "load profile: share of the bench calc rule keys (0 to 1) that also get a rule averaging the key over a window")
+		sysRules   = flag.Int("system-rules", 0, "load profile: extra system event rules on each system")
+		events     = flag.Int("events", 0, "load profile: event lines each device lands a minute on the events lane")
+		burst      = flag.Float64("burst", 0, "load profile: share of units (0 to 1) that change in one second, halfway through the stream")
 		abortLate  = flag.Duration("capacity-abort-late", 0, "capacity mode: cut a step's stream short when ingest starts this far behind its schedule (default 30s)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
 		standby    = flag.String("standby-dsn", "", "the primary's standby, to read its round trip")
@@ -56,6 +61,7 @@ func run() error {
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
 	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds())}
+	cfg.Load = evalbench.LoadProfile{RulesPerKey: *rulesKey, WindowShare: *winShare, SystemRules: *sysRules, EventsPerMinute: *events, Burst: *burst}
 	cfg.PrimaryDSN, cfg.StandbyDSN, cfg.DrainLimit, cfg.Now, cfg.Log = *primary, *standby, int(drain.Seconds()), time.Now(), os.Stderr
 	if *steps != "" {
 		for _, f := range strings.Split(*steps, ",") {

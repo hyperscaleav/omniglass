@@ -69,6 +69,8 @@ type Settings struct {
 	CalcEvery       int          `json:"calc_tick_every_s"`
 	SweepEvery      int          `json:"sweep_every_s"`
 	Stream          StreamConfig `json:"stream"`
+	// Load is the run's load profile (#3391), every dial, on every run.
+	Load LoadProfile `json:"load_profile"`
 	Replicas        int          `json:"replicas"`
 	EvalBatch       int          `json:"eval_batch"`
 	DropWakes       float64      `json:"drop_wakes_percent"`

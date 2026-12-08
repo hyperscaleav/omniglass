@@ -1,6 +1,9 @@
 package evalbench
 
-import "math/rand/v2"
+import (
+	"math"
+	"math/rand/v2"
+)
 
 // The sample stream (pure): the fleet's units sampled at the production
 // cadence, each unit on a phase of its own within the cadence so the load
@@ -26,6 +29,11 @@ type StreamConfig struct {
 	// FaultHold is how long a faulted unit stays faulted, and how long any
 	// unit holds after a change: a multiple of Cadence.
 	FaultHold int `json:"fault_hold_s"`
+	// Burst is the share of units moved together at second BurstAt, each
+	// that is free to move (not faulted, not holding after a change),
+	// whatever its phase (#3391). Zero is no burst.
+	Burst   float64 `json:"burst_share,omitempty"`
+	BurstAt int     `json:"burst_at_s,omitempty"`
 }
 
 // Sample is one series sampled at one second: its level, and whether that
@@ -76,6 +84,8 @@ func (s *Stream) Prime() []Sample {
 // unit order, a unit's series together.
 func (s *Stream) Step(sec int) []Sample {
 	cadence := max(1, s.cfg.Cadence)
+	burst := s.cfg.Burst > 0 && sec == s.cfg.BurstAt
+	moved := make([]bool, len(s.units))
 	for ui, u := range s.units {
 		if u.Levels < 2 {
 			continue
@@ -83,6 +93,14 @@ func (s *Stream) Step(sec int) []Sample {
 		// One draw per second, used only on the unit's phase second: a draw
 		// there moves it once in ChangeEvery seconds on average.
 		draw := s.rng.IntN(max(1, s.cfg.ChangeEvery/cadence))
+		// A burst unit moves now, off its phase, as a change would, when it
+		// is free to (not faulted, not holding); the draw is spent all the
+		// same. One that is not free goes on as any other second.
+		if burst && inBurst(ui, s.cfg.Burst) && (s.level[ui] == 0 || u.Kind == unitSystemCalc) && sec >= s.next[ui] {
+			s.move(ui, u, sec)
+			moved[ui] = true
+			continue
+		}
 		if ui%cadence != sec%cadence {
 			continue
 		}
@@ -92,19 +110,44 @@ func (s *Stream) Step(sec int) []Sample {
 				s.level[ui], s.until[ui], s.next[ui] = 0, -1, sec+s.cfg.FaultHold
 			}
 		case sec < s.next[ui] || draw != 0:
-		case u.Kind == unitSystemCalc:
-			s.level[ui], s.next[ui] = (s.level[ui]+1)%u.Levels, sec+s.cfg.FaultHold
 		default:
-			s.level[ui], s.until[ui] = 1, sec+s.cfg.FaultHold
+			s.move(ui, u, sec)
 		}
 	}
 	var out []Sample
 	for ui, u := range s.units {
-		if ui%cadence == sec%cadence {
+		if ui%cadence == sec%cadence || moved[ui] {
 			out = s.emit(out, ui, u)
 		}
 	}
 	return out
+}
+
+// move is one scripted change of unit ui at sec: a calc unit to its next
+// level, held FaultHold; any other unit faulted until FaultHold from now.
+func (s *Stream) move(ui int, u Unit, sec int) {
+	if u.Kind == unitSystemCalc {
+		s.level[ui], s.next[ui] = (s.level[ui]+1)%u.Levels, sec+s.cfg.FaultHold
+		return
+	}
+	s.level[ui], s.until[ui] = 1, sec+s.cfg.FaultHold
+}
+
+// inBurst is whether unit ui is one of the share of units a burst moves:
+// spread evenly over the units, round(share x units) of them in all.
+func inBurst(ui int, share float64) bool {
+	return math.Floor(float64(ui+1)*share+0.5) > math.Floor(float64(ui)*share+0.5)
+}
+
+// EventLines is how many event lines device d lands at second sec, at
+// perMinute a minute: exactly perMinute in any 60 seconds, spread over the
+// minute and offset by the device so the fleet's lines do not land together.
+func EventLines(d, sec, perMinute int) int {
+	if perMinute <= 0 {
+		return 0
+	}
+	at := func(t int) int { return t * perMinute / 60 }
+	return at(sec+d+1) - at(sec+d)
 }
 
 // faultHold is the hold the driven rules need: the longest sustain among
