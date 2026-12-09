@@ -57,3 +57,57 @@ func TestPipelineRefreshesASteadyOutputUnderTheSkip(t *testing.T) {
 		t.Fatalf("%d calculated rows after the output aged past its refresh, want 2: the skip held the owner past the refresh", got)
 	}
 }
+
+// A calc tick serves every due mark it can within its time budget, not a fixed
+// count (#3419): 700 due marks, more than a pass once served, are all served by
+// one tick, oldest first, and each owner's output is written.
+func TestACalcTickServesMoreMarksThanTheOldCapWithinItsBudget(t *testing.T) {
+	t.Parallel()
+	r := newEvalRig(t)
+	const owners = 700
+	if _, err := r.conn.Exec(r.ctx, `insert into component (name, product_id)
+		select 'many-' || g, (select id from product where name = 'generic-device') from generate_series(2, $1::int) g`, owners); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{r.comp}
+	rows, err := r.conn.Query(r.ctx, `select id::text from component where name like 'many-%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	now := time.Now()
+	var ws []storage.MetricSampleWrite
+	for i, id := range ids {
+		ws = append(ws, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: id, Key: "room-temperature", Value: float64(i), Source: "test", TS: now})
+	}
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), ws); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.pending(); got != owners {
+		t.Fatalf("%d marks pending after the landing, want %d", got, owners)
+	}
+	// A budget no shared test host runs past, so the count, not the time, is
+	// what the tick is held to.
+	pl := storage.NewPipeline(r.gw, storage.PipelineOptions{CalcBudget: time.Minute})
+	d, err := pl.CalcTick(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Served != owners || d.Depth != 0 {
+		t.Fatalf("one tick served %d and left %d pending, want all %d served", d.Served, d.Depth, owners)
+	}
+	if got := count(t, r.conn, `select count(*) from component_calc_rule_state where error = ''`); got != owners {
+		t.Fatalf("%d owners computed, want %d", got, owners)
+	}
+}

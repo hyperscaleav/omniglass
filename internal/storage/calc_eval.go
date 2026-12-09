@@ -381,21 +381,19 @@ type CalcDrain struct {
 // Whatever ends the pass (its deadline included), it reports what its folds
 // cost so far: a pass cut short is when the figure matters most.
 func (p *PG) DrainCalcPending(ctx context.Context, limit int) (CalcDrain, error) {
-	return p.drainCalcWith(ctx, limit, p.serveMarksSerially)
+	return p.drainCalcHeld(ctx, limit, p.heldNow, func(ctx context.Context, holding heldKeys) (int, int, error) {
+		return p.serveMarksSerially(ctx, holding, limit)
+	})
 }
 
-// drainCalcWith is a drain pass with its serving given: up to limit due
-// marks of the evaluation keys held, reporting how many it served and deferred.
-// DrainCalcPending serves one mark a transaction, in order; an evaluation
-// strategy (#3340) serves its own way.
-func (p *PG) drainCalcWith(ctx context.Context, limit int, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
-	return p.drainCalcHeld(ctx, limit, p.heldNow, serve)
-}
-
-// drainCalcHeld is drainCalcWith with the pass's held keys given: the
-// pipeline's filter in Go (#3340). The depth it reports with a Go
-// filter is the whole queue's, which only SQL could split by owner.
-func (p *PG) drainCalcHeld(ctx context.Context, limit int, held func() heldKeys, serve func(context.Context, heldKeys, int) (int, int, error)) (d CalcDrain, err error) {
+// drainCalcHeld is a drain pass with its held keys and its serving given: it
+// marks up to windows due windows of the keys held, then serves, reporting how
+// many marks it served and deferred. DrainCalcPending serves up to a count of
+// marks one a transaction, in order; the pipeline serves in batches until
+// none is due or its time budget is spent (#3419), with the held keys
+// filtered in Go (#3340). The depth it reports with a Go filter is the whole
+// queue's, which only SQL could split by holder.
+func (p *PG) drainCalcHeld(ctx context.Context, windows int, held func() heldKeys, serve func(context.Context, heldKeys) (int, int, error)) (d CalcDrain, err error) {
 	// The folds' marks move first, so the pass keeps the hour that just
 	// closed (#3103). A drain that times out on a long insert is not the
 	// pass's failure: the hour stays unkept, read whole, until a later tick
@@ -412,10 +410,10 @@ func (p *PG) drainCalcHeld(ctx context.Context, limit int, held func() heldKeys,
 	// The evaluation keys this replica holds, read once for the pass (#3311): the
 	// pass marks, claims and computes only theirs.
 	holding := held()
-	if err := p.markCalcWindowsDue(ctx, holding, limit); err != nil {
+	if err := p.markCalcWindowsDue(ctx, holding, windows); err != nil {
 		return d, err
 	}
-	if d.Served, d.Deferred, err = serve(ctx, holding, limit); err != nil {
+	if d.Served, d.Deferred, err = serve(ctx, holding); err != nil {
 		return d, err
 	}
 	// The outputs the pass wrote are evaluated by the event rules like any

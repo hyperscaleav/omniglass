@@ -401,3 +401,71 @@ func execDirect(t *testing.T, ctx context.Context, dsn, sql string) {
 		t.Fatal(err)
 	}
 }
+
+// A calc drain that spends its time budget does not hold the tick's system
+// event pass back (#3419): with more calc marks due than the budget serves,
+// the tick still evaluates the systems a sample made due, and the marks left
+// are served, none lost, by the ticks after. The component event pass runs
+// before the drain, so no drain can starve it.
+func TestTheSystemEventPassRunsOnATickWhoseCalcDrainSpendsItsBudget(t *testing.T) {
+	t.Parallel()
+	r := newSysTickRig(t, 3, 0)
+	all := scope.Set{All: true}
+	if _, err := r.gw.CreateMetricType(r.ctx, "", storage.MetricTypeSpec{Name: "avg-temp", DataType: "float"}); err != nil {
+		t.Fatal(err)
+	}
+	spec := storage.CalcRuleSpec{ComponentRead: all, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}
+	if _, err := r.gw.CreateCalcRule(r.ctx, "", spec, all); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerComponent, "temp-mean"); err != nil {
+		t.Fatal(err)
+	}
+	// A budget no batch fits in: each tick serves one batch of each tier.
+	pl := storage.NewPipeline(r.cg, storage.PipelineOptions{BatchSize: 2, CalcBudget: time.Nanosecond})
+	var ws []storage.MetricSampleWrite
+	for i, c := range r.projectors {
+		ws = append(ws, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: c, Key: "room-temperature", Value: float64(i), Source: "test", TS: time.Now()})
+	}
+	if err := r.cg.InsertMetricSamples(r.ctx, storage.PushWriter(), ws); err != nil {
+		t.Fatal(err)
+	}
+	r.land(t, "absent")
+	sys := &skipAccount{}
+	ctx := storage.WithEvalAccount(r.ctx, sys)
+	d, err := pl.CalcTick(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Served != 2 || d.Depth != 4 {
+		t.Fatalf("the first tick served %d calc marks and left %d, want 2 and 4: the budget did not end the drain", d.Served, d.Depth)
+	}
+	if got, _ := sys.counts(); got != 6 {
+		t.Fatalf("the tick evaluated %d system fills, want 6: the calc drain held the system event pass back", got)
+	}
+	if got := r.openAlarms(t); got != 6 {
+		t.Fatalf("%d alarms open after the tick, want 6", got)
+	}
+	for _, left := range []int{2, 0} {
+		d, err := pl.CalcTick(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Served != 2 || d.Depth != left {
+			t.Fatalf("a later tick served %d and left %d, want 2 and %d", d.Served, d.Depth, left)
+		}
+	}
+	c, err := pgx.Connect(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close(r.ctx) }()
+	var n int
+	if err := c.QueryRow(r.ctx, `select count(*) from component_calc_rule_state where error = ''`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != len(r.projectors) {
+		t.Fatalf("%d owners computed, want %d", n, len(r.projectors))
+	}
+}

@@ -720,19 +720,17 @@ func (e *batchEvaluator) remember(kind, rule string, prints map[string]string) {
 
 // ---- calc rules ----
 
-// serveBatches serves up to limit due marks of holding, a batch a
-// transaction, the component tier's then the system tier's, until neither
-// has one due.
-func (e *batchEvaluator) serveBatches(ctx context.Context, holding heldKeys, limit int) (served, deferred int, err error) {
+// serveBatches serves the due marks of holding, a batch a transaction, in
+// rounds of a batch of the component tier's then one of the system tier's,
+// until neither has one due or until has passed (#3419). The time is read
+// before each round, so the first round always runs (neither tier waits a
+// tick on the other) and a pass runs past until by at most one round.
+func (e *batchEvaluator) serveBatches(ctx context.Context, holding heldKeys, until time.Time) (served, deferred int, err error) {
 	held := map[calcTier][]string{}
-	for served+deferred < limit {
+	for first := true; first || time.Now().Before(until); first = false {
 		moved := false
 		for _, t := range []calcTier{componentCalc, systemCalc} {
-			n := min(e.opts.BatchSize, limit-served-deferred)
-			if n <= 0 {
-				break
-			}
-			s, d, h, err := e.serveTierBatch(ctx, t, holding, held[t], n)
+			s, d, h, err := e.serveTierBatch(ctx, t, holding, held[t], e.opts.BatchSize)
 			if err != nil {
 				return served, deferred, err
 			}
