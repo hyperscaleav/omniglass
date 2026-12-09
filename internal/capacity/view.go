@@ -51,7 +51,7 @@ type View struct {
 	// (see Forecast.Estimated).
 	Estimated  []string
 	Bottleneck Queue
-	Roles            []RoleSize
+	Roles      []RoleSize
 	// EvaluationsPerSecond is the rule evaluations a second the forecast
 	// counts, labelled EvaluationsLabel by where its rate came from.
 	EvaluationsPerSecond float64

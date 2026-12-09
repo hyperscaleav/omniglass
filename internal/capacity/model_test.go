@@ -96,7 +96,7 @@ func TestModelUtilizationArithmetic(t *testing.T) {
 		queue Queue
 		want  float64
 	}{
-		{QueueIngest, samples * 0.0002 / 4},     // 4 ingest slots
+		{QueueIngest, samples * 0.0002 / 4}, // 4 ingest slots
 		// 8 evaluators, mean 0.5 ms, and the calc tick on the same workers
 		// (counted every sample, it is its own load)
 		{QueueEvaluation, samples*0.0005/8 + 230*5/30.0*0.010/8},

@@ -162,7 +162,9 @@ func TestThePlansGapNamesTheTarget(t *testing.T) {
 // The unit-cost file's queue rows become the model's targets and the bench's
 // maxima (the check); a queue with no measurement stays at its fallback.
 func TestSizingReadsTheQueueRows(t *testing.T) {
-	src := func(v float64) Figure { return Figure{Value: v, State: Calibrated, Source: "eval-bench.json", Run: "capacity x"} }
+	src := func(v float64) Figure {
+		return Figure{Value: v, State: Calibrated, Source: "eval-bench.json", Run: "capacity x"}
+	}
 	f := UnitCostFile{Classes: []ClassCosts{{Host: HostRecord{Name: "h", SpeedLoopNanos: 5e6}, Queues: []QueueRow{
 		{Queue: string(QueueEvaluation), Unit: "evaluations", Max: []MaxRow{{Systems: 3000, PerSecond: src(135), Reached: true}, {Systems: 12000, PerSecond: src(90), Reached: true}},
 			Target: src(0.55), FallbackTarget: FallbackPipelineTarget},
