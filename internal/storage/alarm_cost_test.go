@@ -210,14 +210,15 @@ func TestAlarmRecomputeCostIsFlatInAlarmCount(t *testing.T) {
 // TestAlarmRecomputeCostGrowsWithTheOwnersItTouches PINS A DEFECT, not a target,
 // and the name says so the way #671's pin did.
 //
-// The alarm write path is NOT constant. It costs 15 + 6*S + 4*L statements per
+// The alarm write path is NOT constant. It costs 21 + 4*L statements per
 // raise and the same per clear for the system's own actor (a person's pays
-// one more, its audit row, #3357), where S is the number of slots the component
-// fills and L the number of distinct locations above the systems holding them.
-// Every staffed system pays an advisory lock, a slot resolution, a read of its
-// own open alarms (#3204: a standard rule's alarm moves it beside its slots)
-// and a recorded health state (which re-takes the lock); every ancestor location
-// pays a lock, a health state query and a record.
+// one more, its audit row, #3357), where L is the number of distinct locations
+// above the systems the component's slots are in. The staffed systems are
+// recomputed as one batch (#3447): their locks, their slots, their members'
+// verdicts, their own open alarms (#3204) and their recorded health states are
+// a statement each whatever their number, so the slots the component fills
+// (S, 6 statements each before #3447) no longer move it. Every ancestor
+// location pays a lock, a health state query and a record.
 //
 // Whether that is reducible is deliberately NOT decided here: some of it is
 // genuinely per-owner work, and #674 puts a reduction explicitly out of scope
@@ -238,9 +239,9 @@ func TestAlarmRecomputeCostGrowsWithTheOwnersItTouches(t *testing.T) {
 			// The constant carries #1987's platform flag, read once per
 			// transition so a fleet component skips the shipped rule's facts.
 			// A raise also pays dependency correlation's net two (#3100).
-			want := 15 + 6*tc.staffs + 4*(tc.rooms+2)
+			want := 21 + 4*(tc.rooms+2)
 			if raise != want+2 || clear != want {
-				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear (15 + 6*slots + 4*locations, #674, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, and a net 2 for #3100's correlation on a raise).\n"+
+				t.Errorf("the alarm recompute cost %d statements to raise and %d to clear with %d slots filled over %d ancestor locations, want %d to raise and %d to clear (21 + 4*locations, #674, #3447's batched systems, #3204's system alarm read, #618's savepointed action rule read and #1987's platform flag, and a net 2 for #3100's correlation on a raise).\n"+
 					"If this failed because the write path was REDUCED, that is a fix and this pin should move with it, stating the new equation. If a term grew, the write path got worse in a dimension nothing else measures.",
 					raise, clear, tc.staffs, tc.rooms+2, want+2, want)
 			}

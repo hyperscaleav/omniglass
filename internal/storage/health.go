@@ -12,7 +12,6 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/health"
 	"github.com/hyperscaleav/omniglass/internal/rules"
 	"github.com/hyperscaleav/omniglass/internal/scope"
-	"github.com/hyperscaleav/omniglass/internal/writerclass"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -278,7 +277,11 @@ type ownerRef struct {
 // committed result rather than over the state it is replacing. Owners are visited
 // in a fixed order (components, then systems, then locations, each by id), which
 // is what keeps two recomputes over overlapping chains from deadlocking on each
-// other's locks.
+// other's locks. The components and the systems are each locked in that order in
+// one statement, read once and recorded in one statement (#3447); the locations
+// are taken one at a time, bottom-up, as their rollup reads its children. A
+// recompute runs after the evaluation locks a batch takes (the rules', then the
+// marks'), so health is always the last lock a batch takes.
 //
 // Each owner is recomputed once per call, however many of its descendants the
 // call touches, and from its direct inputs only: a system from its slots, a
@@ -288,19 +291,28 @@ type ownerRef struct {
 func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, systems, locations []ownerRef) error {
 	affected := newRefSet(systems)
 
-	for _, c := range newRefSet(components).sorted() {
-		if err := lockHealthOwner(ctx, q, "component", c.ID); err != nil {
+	// The components, then the systems, each kind as one batch (#3447): its
+	// health locks in id order in one statement, what its verdicts read read
+	// once, and its transitions recorded in one statement.
+	if comps := refIDs(newRefSet(components).sorted()); len(comps) > 0 {
+		if err := lockHealthOwners(ctx, q, "component", comps); err != nil {
 			return err
 		}
-		v, cause, err := p.componentHealthCause(ctx, q, c.ID)
+		values, causes, err := componentHealthCauses(ctx, q, comps)
 		if err != nil {
 			return err
 		}
-		if err := recordHealth(ctx, q, "component", c.ID, v, cause); err != nil {
+		recs := make([]healthRecord, len(comps))
+		for i, id := range comps {
+			recs[i] = healthRecord{id: id, value: values[id], cause: causes[id]}
+		}
+		if err := recordHealthMany(ctx, q, "component", recs); err != nil {
 			return err
 		}
-		p.noteChange(q, "component", c.ID)
-		staffed, err := p.systemsStaffedBy(ctx, q, c.ID)
+		for _, id := range comps {
+			p.noteChange(q, "component", id)
+		}
+		staffed, err := systemsStaffedByMany(ctx, q, comps)
 		if err != nil {
 			return err
 		}
@@ -308,29 +320,35 @@ func (p *PG) recomputeChain(ctx context.Context, q txQuerier, components, system
 	}
 
 	systemRefs := affected.sorted()
-	for _, s := range systemRefs {
-		if err := lockHealthOwner(ctx, q, "system", s.ID); err != nil {
+	if sys := refIDs(systemRefs); len(sys) > 0 {
+		if err := lockHealthOwners(ctx, q, "system", sys); err != nil {
 			return err
 		}
-		slots, err := p.resolveHealthSlots(ctx, q, s.ID)
+		slots, err := p.resolveHealthSlotsMany(ctx, q, sys)
 		if err != nil {
 			return err
 		}
-		unconditional, choices, _ := splitHealthSlots(slots)
-		// The system's own alarms (#3204, ADR-3200) move it beside its
+		// The systems' own alarms (#3204, ADR-3200) move each beside its
 		// slots, worst-wins.
-		own, err := systemAlarmInputs(ctx, q, s.ID)
+		own, err := systemAlarmInputsMany(ctx, q, sys)
 		if err != nil {
 			return err
 		}
-		if err := recordHealth(ctx, q, "system", s.ID, health.SystemValueWithAlarms(unconditional, choices, own),
-			health.SystemCauseWithAlarms(unconditional, choices, own)); err != nil {
+		recs := make([]healthRecord, len(sys))
+		for i, id := range sys {
+			unconditional, choices, _ := splitHealthSlots(slots[id])
+			recs[i] = healthRecord{id: id, value: health.SystemValueWithAlarms(unconditional, choices, own[id]),
+				cause: health.SystemCauseWithAlarms(unconditional, choices, own[id])}
+		}
+		if err := recordHealthMany(ctx, q, "system", recs); err != nil {
 			return err
 		}
 		// Every write that moves a system's health, slots or members
 		// recomputes it here, so the recompute is the system's change
 		// notice, whether or not its verdict moved (#2731).
-		p.noteChange(q, "system", s.ID)
+		for _, id := range sys {
+			p.noteChange(q, "system", id)
+		}
 	}
 
 	// A location's verdict reads its children's RECORDED values: its own
@@ -632,48 +650,7 @@ func (p *PG) recomputeMovedLocation(ctx context.Context, q txQuerier, moved owne
 // own before calling healthTransitions below), a name for an outpost (unchanged;
 // outpost names stay globally unique). See ownerArcExprN.
 func recordHealth(ctx context.Context, q txQuerier, ownerKind, ownerID string, v health.Value, cause health.Cause) error {
-	col, err := ownerColumn(ownerKind)
-	if err != nil {
-		return fmt.Errorf("storage: record health %s/%s: %w", ownerKind, ownerID, err)
-	}
-	// The rollup is health's one writer (ADR-0161): the process itself.
-	if err := admitWrites(ctx, q, writeProperty, gatewayWriter(writerclass.Process), []keyedWrite{{key: healthKey}}); err != nil {
-		return err
-	}
-	if err := lockHealthOwner(ctx, q, ownerKind, ownerID); err != nil {
-		return err
-	}
-	// provenance 'calculated' pins the lineage: source_rule names the producer,
-	// event_id stays null. The CHECK enforces exactly that shape.
-	// The WHERE is the transition rule: no previous row (is distinct from null) or
-	// a different one writes; the same value writes nothing.
-	//
-	// The cause rides the same row (#3102): NULL on a healthy one, else own or
-	// impacted with the root it names, and a change of cause or root at one
-	// value is a transition too, so the series says when an outage stopped
-	// being the switch's and became the room's own.
-	var word, root *string
-	if v != health.Healthy {
-		w := cause.Word()
-		word = &w
-		if cause.Root != "" {
-			root = &cause.Root
-		}
-	}
-	owner := ownerArcExpr(ownerKind)
-	sql := fmt.Sprintf(`insert into property (ts, owner_kind, %[1]s, property_type_id, instance, value, provenance, source_rule, cause, root_alarm_id)
-		select clock_timestamp(), $1::text, %[3]s, (select id from property_type_in_effect() property_type where name = $3::text), '', to_jsonb($4::text), 'calculated', $5::text, $6::text, $7::uuid
-		where not exists (select 1 from (
-			select value #>> '{}' as v, cause as c, root_alarm_id as r from property
-			where %[1]s = %[3]s and property_type_id = (select id from property_type_in_effect() property_type where name = $3::text) and instance = ''
-			  and provenance = 'calculated'
-			order by id desc
-			limit 1) last
-			where (last.v, last.c, last.r) is not distinct from ($4::text, $6::text, $7::uuid))`, col, col, owner)
-	if _, err := q.Exec(ctx, sql, ownerKind, ownerID, healthKey, v.String(), healthRule, word, root); err != nil {
-		return fmt.Errorf("storage: record health %s/%s: %w", ownerKind, ownerID, err)
-	}
-	return nil
+	return recordHealthMany(ctx, q, ownerKind, []healthRecord{{id: ownerID, value: v, cause: cause}})
 }
 
 // ownerArcExpr is the SQL for the value a health owner column stores, given the
@@ -764,36 +741,11 @@ func (p *PG) componentHealth(ctx context.Context, q txQuerier, componentID strin
 // effect, and its root while it is a consequence (named, not promoted), with
 // the root's start.
 func (p *PG) componentHealthCause(ctx context.Context, q txQuerier, componentID string) (health.Value, health.Cause, error) {
-	rows, err := q.Query(ctx, `
-		select l.health_effect, coalesce(case when a.promoted_at is null then a.root_alarm_id::text end, ''), r.raised_at
-		from alarm a join severity_level l on l.name = a.severity
-		left join alarm r on r.id = a.root_alarm_id and a.promoted_at is null
-		where a.component_id = $1::uuid and a.cleared_at is null`, componentID)
+	values, causes, err := componentHealthCauses(ctx, q, []string{componentID})
 	if err != nil {
-		return health.Healthy, health.Cause{}, fmt.Errorf("storage: component cause %q: %w", componentID, err)
+		return health.Healthy, health.Cause{}, err
 	}
-	var effects []string
-	var alarms []health.CauseAlarm
-	for rows.Next() {
-		var a health.CauseAlarm
-		var since *time.Time
-		if err := rows.Scan(&a.Effect, &a.Root, &since); err != nil {
-			rows.Close()
-			return health.Healthy, health.Cause{}, fmt.Errorf("storage: component cause %q: %w", componentID, err)
-		}
-		if since != nil {
-			a.RootSince = *since
-		} else {
-			a.Root = ""
-		}
-		effects = append(effects, a.Effect)
-		alarms = append(alarms, a)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return health.Healthy, health.Cause{}, fmt.Errorf("storage: component cause %q: %w", componentID, err)
-	}
-	return health.ComponentValue(effects), health.ComponentCause(alarms), nil
+	return values[componentID], causes[componentID], nil
 }
 
 // locationHealthCause is locationHealth with its cause (#3102): the same
@@ -875,15 +827,7 @@ func (rep *HealthReport) setCause(ctx context.Context, q querier, v string, c he
 // alongside the name costs nothing and is what lets recomputeChain's caller
 // avoid a second, ambiguity-prone name lookup for every system it just found.
 func (p *PG) systemsStaffedBy(ctx context.Context, q txQuerier, componentID string) ([]ownerRef, error) {
-	rows, err := q.Query(ctx, `
-		select distinct s.id, s.name from system_slot_assignment ra join system s on s.id = ra.system_id
-		where ra.component_id = $1::uuid order by 2`,
-		componentID)
-	if err != nil {
-		return nil, fmt.Errorf("storage: systems staffed by %q: %w", componentID, err)
-	}
-	defer rows.Close()
-	return scanOwnerRefs(rows, "systems staffed by")
+	return systemsStaffedByMany(ctx, q, []string{componentID})
 }
 
 // conformingSystems lists the systems a standard's declaration reaches, each as
@@ -1107,6 +1051,21 @@ func (p *PG) SystemHealths(ctx context.Context, read scope.Set) ([]SystemHealthE
 // verdict: the quorum, the impact, and who occupies the slot today. Takes the
 // system's id directly (see activeAlarmSeverities).
 func (p *PG) resolveHealthSlots(ctx context.Context, q txQuerier, systemID string) ([]resolvedSlot, error) {
+	out, err := p.resolveHealthSlotsMany(ctx, q, []string{systemID})
+	if err != nil {
+		return nil, err
+	}
+	return out[systemID], nil
+}
+
+// resolveHealthSlotsMany is resolveHealthSlots for many systems (#3447): the
+// slots of all of them in one statement, and every assigned component's own
+// verdict in one more.
+func (p *PG) resolveHealthSlotsMany(ctx context.Context, q txQuerier, systemIDs []string) (map[string][]resolvedSlot, error) {
+	out := make(map[string][]resolvedSlot, len(systemIDs))
+	if len(systemIDs) == 0 {
+		return out, nil
+	}
 	// A correlated subquery for assigned, not a GROUP BY: array_agg(distinct
 	// ... order by ra.position) is rejected by Postgres outright (the ORDER
 	// BY expression must appear in the DISTINCT argument list), and this
@@ -1115,89 +1074,73 @@ func (p *PG) resolveHealthSlots(ctx context.Context, q txQuerier, systemID strin
 	// ordered by the occupant's position (#626) rather than alphabetically.
 	rows, err := q.Query(ctx, `
 		with sys as (
-			select id, name, standard_id from system where id = $1::uuid
+			select id, name, standard_id from system where id = any($1::uuid[])
 		),
 		slots as (
 			-- a slot of the system: declared on it or inherited from its
 			-- standard (slotOfSystemSQL, the same fact a system calc rule's
 			-- members read)
-			select r.id, r.name, coalesce(r.label, '') as label, r.quorum, r.impact, r.alternate_id
+			select sys.id as sys_id, r.id, r.name, coalesce(r.label, '') as label, r.quorum, r.impact, r.alternate_id
 			from sys join system_slot r on `+slotOfSystemSQL("r", "sys")+`
 		)
-		select slots.id, slots.name, slots.label, slots.quorum, slots.impact,
+		select slots.sys_id::text, slots.id, slots.name, slots.label, slots.quorum, slots.impact,
 		       -- names for display, ids to look an assignee's own verdict up
 		       -- unambiguously (#627): both come off the same
-		       -- ra.component_id = ac.id join, so carrying the id costs
-		       -- nothing extra here and saves every caller from re-resolving
-		       -- one from a name that might no longer be unique.
+		       -- ra.component_id = ac.id join.
 		       coalesce((select array_agg(ac.name order by ra.position)
 		                   from system_slot_assignment ra join component ac on ac.id = ra.component_id
-		                  where ra.slot_id = slots.id and ra.system_id = sys.id), '{}'),
+		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
 		       coalesce((select array_agg(ac.id order by ra.position)
 		                   from system_slot_assignment ra join component ac on ac.id = ra.component_id
-		                  where ra.slot_id = slots.id and ra.system_id = sys.id), '{}'),
+		                  where ra.slot_id = slots.id and ra.system_id = slots.sys_id), '{}'),
 		       slots.alternate_id, ca.name, ca.position, rc.id, rc.name
-		-- sys first, then slots: a bare comma before a JOIN...ON only puts the
-		-- item immediately to its right in scope for that ON clause, so
-		-- "slots, sys left join choice_alternate" would leave "slots"
-		-- invisible to ca's ON clause. slots must be adjacent to the joins
-		-- that reference it; sys is only needed by the correlated subquery
-		-- above, which (unlike an ON clause) can reach any FROM-list item.
-		from sys, slots
+		from slots
 		left join choice_alternate ca on ca.id = slots.alternate_id
 		left join slot_choice rc on rc.id = ca.choice_id
-		order by slots.name`, systemID)
+		order by slots.sys_id, slots.name`, systemIDs)
 	if err != nil {
-		return nil, fmt.Errorf("storage: resolve health slots %q: %w", systemID, err)
+		return nil, fmt.Errorf("storage: resolve health slots of %d systems: %w", len(systemIDs), err)
 	}
 
 	type rawSlot struct {
 		resolvedSlot
+		system      string
 		assignedTo  []string
 		assignedIDs []string
 	}
 	var raw []rawSlot
+	var assigned []string
 	for rows.Next() {
 		var r rawSlot
-		if err := rows.Scan(&r.ID, &r.Name, &r.Label, &r.Quorum, &r.Impact,
+		if err := rows.Scan(&r.system, &r.ID, &r.Name, &r.Label, &r.Quorum, &r.Impact,
 			&r.assignedTo, &r.assignedIDs, &r.AlternateID, &r.AlternateName, &r.AlternatePos, &r.ChoiceID, &r.ChoiceName); err != nil {
 			rows.Close()
-			return nil, fmt.Errorf("storage: scan health slot %q: %w", systemID, err)
+			return nil, fmt.Errorf("storage: scan health slot: %w", err)
 		}
 		raw = append(raw, r)
+		assigned = append(assigned, r.assignedIDs...)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return nil, fmt.Errorf("storage: iterate health slots %q: %w", systemID, err)
+		return nil, fmt.Errorf("storage: iterate health slots: %w", err)
 	}
 	rows.Close()
 
-	// A component fills at most one slot per system (#626), so an id can no
-	// longer repeat across this system's slot list: the cache below costs
-	// nothing to keep even so, since a miss is just one extra query, not a
-	// wrong answer. Keyed by id, not name: two components could share a name
-	// once #627 lands, and a name-keyed cache would hand one assignee's
-	// verdict to the other.
-	resolved := map[string]health.Component{}
-	out := make([]resolvedSlot, 0, len(raw))
+	// Each assignee's own verdict, read once for every system: keyed by id,
+	// not name, since two components could share a name once #627 lands.
+	values, causes, err := componentHealthCauses(ctx, q, distinctIDs(assigned))
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range raw {
 		slot := r.resolvedSlot
 		slot.Assigned = make([]health.Component, 0, len(r.assignedTo))
 		slot.AssignedIDs = append([]string(nil), r.assignedIDs...)
 		for i, name := range r.assignedTo {
 			id := r.assignedIDs[i]
-			c, ok := resolved[id]
-			if !ok {
-				v, cause, err := p.componentHealthCause(ctx, q, id)
-				if err != nil {
-					return nil, err
-				}
-				c = health.Component{Name: name, Value: v, Cause: cause}
-				resolved[id] = c
-			}
-			slot.Assigned = append(slot.Assigned, c)
+			slot.Assigned = append(slot.Assigned, health.Component{Name: name, Value: values[id], Cause: causes[id]})
 		}
-		out = append(out, slot)
+		out[r.system] = append(out[r.system], slot)
 	}
 	return out, nil
 }
