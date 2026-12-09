@@ -30,6 +30,13 @@ makes the install fail (`ERR_PNPM_IGNORED_BUILDS`) on any install script the fil
 new dependency that has one stops the install until it is listed there as `true` or `false`.
 `scripts/web_pnpm_test.go` fails on any entry that does not also record its answer and the reason.
 
+## Console tests get data from a fake server
+
+A console test says what each API route answers with `serve({...})` from
+`web/src/testing/server.ts`, then `await server.settle()` before it asserts. It does not seed the
+query cache with `setQueryData`: the cache library is leaving, and `web/src/seed-guard.test.ts`
+fails a test file that calls it (#3445). A route the test did not answer fails the test.
+
 ## The spike carve-out
 
 A spike to learn whether something is *possible* may precede tests, but it must be labeled
