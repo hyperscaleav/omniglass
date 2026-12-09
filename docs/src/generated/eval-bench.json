@@ -1,7 +1,7 @@
 {
   "generated_by": "evalbench merge (cmd/evalbench)",
   "host_class": {
-    "summary": "8 cores, 16 GiB VM, Postgres 18.7, a synchronous standby on a second VM, commit round trip 2.5 ms",
+    "summary": "8 cores, 16 GiB VM, Postgres 18.7, a synchronous standby on a second VM, commit round trip 1.9 ms",
     "cpu": "QEMU Virtual CPU version 2.5+",
     "cores": 8,
     "memory_gib": 15.62,
@@ -9,7 +9,8 @@
     "kind": "VM",
     "synchronous_standby": true,
     "standby_on": "a second VM",
-    "commit_round_trip_ms": 2.5
+    "commit_round_trip_ms": 1.9,
+    "speed_loop_ns": 6049982
   },
   "sections": [
     {
@@ -7043,6 +7044,1973 @@
           "accounting_overhead": {
             "ns_per_evaluation": 50.59,
             "ns_per_statement": 153.56
+          },
+          "not_measured": [
+            {
+              "what": "Placement",
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+            },
+            {
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+            },
+            {
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so production's statements on one replica do not change with the map; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+            },
+            {
+              "what": "The wake-up's transport",
+              "why": "a bench wake goes to its replica's pipeline in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"
+            },
+            {
+              "what": "The owner skip's blind spots",
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+            },
+            {
+              "what": "Crash recovery",
+              "why": "a durable work record's behavior after a crash is named in the candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"
+            },
+            {
+              "what": "What a wake carries",
+              "why": "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate"
+            },
+            {
+              "what": "Set-based event writes beyond the streaks",
+              "why": "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"
+            },
+            {
+              "what": "Outcomes the digest leaves out",
+              "why": "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"
+            },
+            {
+              "what": "WAL per phase",
+              "why": "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"
+            },
+            {
+              "what": "CPU and I/O per evaluation",
+              "why": "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"
+            },
+            {
+              "what": "Cost by window class",
+              "why": "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"
+            },
+            {
+              "what": "Entity RAM",
+              "why": "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"
+            },
+            {
+              "what": "Action rules beyond notify",
+              "why": "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"
+            },
+            {
+              "what": "Delivery latency's start",
+              "why": "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"
+            },
+            {
+              "what": "Outpost-probe and platform keys",
+              "why": "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"
+            }
+          ]
+        },
+        {
+          "generated_by": "make eval-bench (internal/evalbench)",
+          "date": "2026-12-09",
+          "measurement": true,
+          "digest_version": 5,
+          "host": {
+            "cpu": "QEMU Virtual CPU version 2.5+",
+            "cores": 8,
+            "memory_gib": 15.62,
+            "kernel": "6.12.116+deb13-cloud-amd64",
+            "go": "go1.26.11",
+            "platform": "linux/amd64",
+            "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
+            "postgres_settings": {
+              "fsync": "on",
+              "full_page_writes": "on",
+              "max_connections": "400",
+              "shared_buffers": "4GB",
+              "synchronous_commit": "on",
+              "synchronous_standby_names": "FIRST 1 (standby1)",
+              "wal_sync_method": "fdatasync"
+            },
+            "commit_round_trip_ms": 0,
+            "standby": {
+              "round_trip_ms": 0.07,
+              "in_recovery": true
+            },
+            "speed_loop_ns": 6049982
+          },
+          "settings": {
+            "systems": 3000,
+            "clock": "wall",
+            "stream_seconds": 600,
+            "longest_sustain_s": 0,
+            "speed": 1,
+            "batch_rows": 500,
+            "calc_tick_every_s": 1,
+            "sweep_every_s": 5,
+            "stream": {
+              "seed": 0,
+              "cadence_s": 0,
+              "change_every_s": 0,
+              "fault_hold_s": 0
+            },
+            "replicas": 1,
+            "eval_batch": 200,
+            "drop_wakes_percent": 0,
+            "actions": true,
+            "connection": "dsn with standby",
+            "candidates": [
+              "production"
+            ],
+            "drain_limit_s": 300,
+            "capacity_steps": [
+              3000
+            ],
+            "saturate_paces": [
+              1,
+              1.5,
+              2,
+              3,
+              4,
+              6,
+              8
+            ],
+            "saturate_seconds": 120
+          },
+          "fleet": {
+            "seed": {
+              "systems": 3000,
+              "locations": 0,
+              "components": 0,
+              "seconds": 1.368302489,
+              "reused": true
+            },
+            "units": 7293,
+            "series": 15991,
+            "bound_owners": null,
+            "driven_rules": null,
+            "undriven_rules": null
+          },
+          "candidates": null,
+          "saturation": [
+            {
+              "candidate": "production",
+              "replicas": 1,
+              "fleets": [
+                {
+                  "systems": 3000,
+                  "levels": [
+                    {
+                      "pace": 1,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 24.9534,
+                          "backlog_per_s": 0.0049,
+                          "backlog_mean": 10.3,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 533.0378,
+                          "backlog_per_s": 0.0049,
+                          "backlog_mean": 533.27,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 0.2531,
+                          "backlog_per_s": 0,
+                          "backlog_mean": 0,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 1.5,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 35.9355,
+                          "backlog_per_s": -0.03,
+                          "backlog_mean": 12.06,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 799.4619,
+                          "backlog_per_s": -0.6902,
+                          "backlog_mean": 753.55,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 0.3441,
+                          "backlog_per_s": -0.0005,
+                          "backlog_mean": 0.01,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 2,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 45.1973,
+                          "backlog_per_s": -0.049,
+                          "backlog_mean": 12.19,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 1066.0791,
+                          "backlog_per_s": -1.4411,
+                          "backlog_mean": 1019.87,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 0.4805,
+                          "backlog_per_s": -0.0005,
+                          "backlog_mean": 0.01,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 3,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 61.058,
+                          "backlog_per_s": 0.0014,
+                          "backlog_mean": 13.46,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 1599.0956,
+                          "backlog_per_s": -5.4198,
+                          "backlog_mean": 1348.03,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 0.6319,
+                          "backlog_per_s": 0,
+                          "backlog_mean": 0,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 4,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 74.6923,
+                          "backlog_per_s": 0.0002,
+                          "backlog_mean": 17.36,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 2132.1551,
+                          "backlog_per_s": -6.911,
+                          "backlog_mean": 1260.66,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 0.8188,
+                          "backlog_per_s": 0,
+                          "backlog_mean": 0,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 6,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 95.122,
+                          "backlog_per_s": 0.0078,
+                          "backlog_mean": 19.41,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 3198.2163,
+                          "backlog_per_s": -14.5469,
+                          "backlog_mean": 1905.88,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 1.1067,
+                          "backlog_per_s": 0,
+                          "backlog_mean": 0,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 8,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 108.4851,
+                          "backlog_per_s": -0.0523,
+                          "backlog_mean": 23.62,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 4264.2761,
+                          "backlog_per_s": -11.9157,
+                          "backlog_mean": 3096.93,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 1.3472,
+                          "backlog_per_s": -0.0003,
+                          "backlog_mean": 0.01,
+                          "bounded": true
+                        }
+                      ]
+                    }
+                  ],
+                  "max": [
+                    {
+                      "queue": "evaluation",
+                      "unit": "evaluations",
+                      "per_s": 108.4851,
+                      "reached": false
+                    },
+                    {
+                      "queue": "ingest",
+                      "unit": "samples",
+                      "per_s": 4264.2761,
+                      "reached": false
+                    },
+                    {
+                      "queue": "database_pool",
+                      "unit": "database seconds",
+                      "per_s": 1.3472,
+                      "reached": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "accounting_overhead": {
+            "ns_per_evaluation": 56.12,
+            "ns_per_statement": 428.51
+          },
+          "not_measured": [
+            {
+              "what": "Placement",
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+            },
+            {
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+            },
+            {
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so production's statements on one replica do not change with the map; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+            },
+            {
+              "what": "The wake-up's transport",
+              "why": "a bench wake goes to its replica's pipeline in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"
+            },
+            {
+              "what": "The owner skip's blind spots",
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+            },
+            {
+              "what": "Crash recovery",
+              "why": "a durable work record's behavior after a crash is named in the candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"
+            },
+            {
+              "what": "What a wake carries",
+              "why": "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate"
+            },
+            {
+              "what": "Set-based event writes beyond the streaks",
+              "why": "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"
+            },
+            {
+              "what": "Outcomes the digest leaves out",
+              "why": "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"
+            },
+            {
+              "what": "WAL per phase",
+              "why": "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"
+            },
+            {
+              "what": "CPU and I/O per evaluation",
+              "why": "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"
+            },
+            {
+              "what": "Cost by window class",
+              "why": "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"
+            },
+            {
+              "what": "Entity RAM",
+              "why": "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"
+            },
+            {
+              "what": "Action rules beyond notify",
+              "why": "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"
+            },
+            {
+              "what": "Delivery latency's start",
+              "why": "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"
+            },
+            {
+              "what": "Outpost-probe and platform keys",
+              "why": "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"
+            }
+          ]
+        },
+        {
+          "generated_by": "make eval-bench (internal/evalbench)",
+          "date": "2026-12-09",
+          "measurement": true,
+          "digest_version": 5,
+          "host": {
+            "cpu": "QEMU Virtual CPU version 2.5+",
+            "cores": 8,
+            "memory_gib": 15.62,
+            "kernel": "6.12.116+deb13-cloud-amd64",
+            "go": "go1.26.11",
+            "platform": "linux/amd64",
+            "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
+            "postgres_settings": {
+              "fsync": "on",
+              "full_page_writes": "on",
+              "max_connections": "400",
+              "shared_buffers": "4GB",
+              "synchronous_commit": "on",
+              "synchronous_standby_names": "FIRST 1 (standby1)",
+              "wal_sync_method": "fdatasync"
+            },
+            "commit_round_trip_ms": 0,
+            "standby": {
+              "round_trip_ms": 0.07,
+              "in_recovery": true
+            },
+            "speed_loop_ns": 7917885
+          },
+          "settings": {
+            "systems": 6000,
+            "clock": "wall",
+            "stream_seconds": 600,
+            "longest_sustain_s": 0,
+            "speed": 1,
+            "batch_rows": 500,
+            "calc_tick_every_s": 1,
+            "sweep_every_s": 5,
+            "stream": {
+              "seed": 0,
+              "cadence_s": 0,
+              "change_every_s": 0,
+              "fault_hold_s": 0
+            },
+            "replicas": 1,
+            "eval_batch": 200,
+            "drop_wakes_percent": 0,
+            "actions": true,
+            "connection": "dsn with standby",
+            "candidates": [
+              "production"
+            ],
+            "drain_limit_s": 300,
+            "capacity_steps": [
+              6000
+            ],
+            "saturate_paces": [
+              1,
+              1.5,
+              2,
+              3,
+              4,
+              6,
+              8
+            ],
+            "saturate_seconds": 120
+          },
+          "fleet": {
+            "seed": {
+              "systems": 6000,
+              "locations": 0,
+              "components": 0,
+              "seconds": 1.402149868,
+              "reused": true
+            },
+            "units": 15394,
+            "series": 32790,
+            "bound_owners": null,
+            "driven_rules": null,
+            "undriven_rules": null
+          },
+          "candidates": null,
+          "saturation": [
+            {
+              "candidate": "production",
+              "replicas": 1,
+              "fleets": [
+                {
+                  "systems": 6000,
+                  "levels": [
+                    {
+                      "pace": 1,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 52.0065,
+                          "backlog_per_s": -0.0383,
+                          "backlog_mean": 15.13,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 1092.9971,
+                          "backlog_per_s": -3.898,
+                          "backlog_mean": 841.42,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 0.489,
+                          "backlog_per_s": 0,
+                          "backlog_mean": 0,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 1.5,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 74.3362,
+                          "backlog_per_s": -0.0245,
+                          "backlog_mean": 19.75,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 1639.3386,
+                          "backlog_per_s": -2.2152,
+                          "backlog_mean": 1324.05,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 0.6677,
+                          "backlog_per_s": 0,
+                          "backlog_mean": 0,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 2,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 94.1219,
+                          "backlog_per_s": -0.0635,
+                          "backlog_mean": 18.56,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 2186.0338,
+                          "backlog_per_s": -8.9197,
+                          "backlog_mean": 1664.18,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 0.862,
+                          "backlog_per_s": 0,
+                          "backlog_mean": 0,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 3,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 127.2275,
+                          "backlog_per_s": -0.0322,
+                          "backlog_mean": 19.54,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 3279.0052,
+                          "backlog_per_s": -12.6039,
+                          "backlog_mean": 1975.18,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 1.2544,
+                          "backlog_per_s": -0.0005,
+                          "backlog_mean": 0.01,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 4,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 154.0868,
+                          "backlog_per_s": -0.0701,
+                          "backlog_mean": 22.05,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 4372.0394,
+                          "backlog_per_s": -13.8876,
+                          "backlog_mean": 2742.73,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 1.6032,
+                          "backlog_per_s": -0.0004,
+                          "backlog_mean": 0.01,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 6,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 195.0149,
+                          "backlog_per_s": -0.11,
+                          "backlog_mean": 31.83,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 6558.0238,
+                          "backlog_per_s": -25.9993,
+                          "backlog_mean": 2528.38,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 2.1299,
+                          "backlog_per_s": -0.0038,
+                          "backlog_mean": 0.11,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 8,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 228.2852,
+                          "backlog_per_s": -2.8821,
+                          "backlog_mean": 116.17,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 8744.0376,
+                          "backlog_per_s": -23.9674,
+                          "backlog_mean": 3868.21,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 2.6232,
+                          "backlog_per_s": 0.0002,
+                          "backlog_mean": 0.17,
+                          "bounded": true
+                        }
+                      ]
+                    }
+                  ],
+                  "max": [
+                    {
+                      "queue": "evaluation",
+                      "unit": "evaluations",
+                      "per_s": 228.2852,
+                      "reached": false
+                    },
+                    {
+                      "queue": "ingest",
+                      "unit": "samples",
+                      "per_s": 8744.0376,
+                      "reached": false
+                    },
+                    {
+                      "queue": "database_pool",
+                      "unit": "database seconds",
+                      "per_s": 2.6232,
+                      "reached": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "accounting_overhead": {
+            "ns_per_evaluation": 37.92,
+            "ns_per_statement": 274.41
+          },
+          "not_measured": [
+            {
+              "what": "Placement",
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+            },
+            {
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+            },
+            {
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so production's statements on one replica do not change with the map; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+            },
+            {
+              "what": "The wake-up's transport",
+              "why": "a bench wake goes to its replica's pipeline in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"
+            },
+            {
+              "what": "The owner skip's blind spots",
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+            },
+            {
+              "what": "Crash recovery",
+              "why": "a durable work record's behavior after a crash is named in the candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"
+            },
+            {
+              "what": "What a wake carries",
+              "why": "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate"
+            },
+            {
+              "what": "Set-based event writes beyond the streaks",
+              "why": "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"
+            },
+            {
+              "what": "Outcomes the digest leaves out",
+              "why": "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"
+            },
+            {
+              "what": "WAL per phase",
+              "why": "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"
+            },
+            {
+              "what": "CPU and I/O per evaluation",
+              "why": "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"
+            },
+            {
+              "what": "Cost by window class",
+              "why": "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"
+            },
+            {
+              "what": "Entity RAM",
+              "why": "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"
+            },
+            {
+              "what": "Action rules beyond notify",
+              "why": "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"
+            },
+            {
+              "what": "Delivery latency's start",
+              "why": "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"
+            },
+            {
+              "what": "Outpost-probe and platform keys",
+              "why": "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"
+            }
+          ]
+        },
+        {
+          "generated_by": "make eval-bench (internal/evalbench)",
+          "date": "2026-12-09",
+          "measurement": true,
+          "digest_version": 5,
+          "host": {
+            "cpu": "QEMU Virtual CPU version 2.5+",
+            "cores": 8,
+            "memory_gib": 15.62,
+            "kernel": "6.12.116+deb13-cloud-amd64",
+            "go": "go1.26.11",
+            "platform": "linux/amd64",
+            "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
+            "postgres_settings": {
+              "fsync": "on",
+              "full_page_writes": "on",
+              "max_connections": "400",
+              "shared_buffers": "4GB",
+              "synchronous_commit": "on",
+              "synchronous_standby_names": "FIRST 1 (standby1)",
+              "wal_sync_method": "fdatasync"
+            },
+            "commit_round_trip_ms": 0,
+            "standby": {
+              "round_trip_ms": 0.11,
+              "in_recovery": true
+            },
+            "speed_loop_ns": 5653496
+          },
+          "settings": {
+            "systems": 12000,
+            "clock": "wall",
+            "stream_seconds": 600,
+            "longest_sustain_s": 0,
+            "speed": 1,
+            "batch_rows": 500,
+            "calc_tick_every_s": 1,
+            "sweep_every_s": 5,
+            "stream": {
+              "seed": 0,
+              "cadence_s": 0,
+              "change_every_s": 0,
+              "fault_hold_s": 0
+            },
+            "replicas": 1,
+            "eval_batch": 200,
+            "drop_wakes_percent": 0,
+            "actions": true,
+            "connection": "dsn with standby",
+            "candidates": [
+              "production"
+            ],
+            "drain_limit_s": 300,
+            "capacity_steps": [
+              12000
+            ],
+            "saturate_paces": [
+              1,
+              1.5,
+              2,
+              3,
+              4,
+              6,
+              8
+            ],
+            "saturate_seconds": 120
+          },
+          "fleet": {
+            "seed": {
+              "systems": 12000,
+              "locations": 0,
+              "components": 0,
+              "seconds": 1.575371724,
+              "reused": true
+            },
+            "units": 30774,
+            "series": 65566,
+            "bound_owners": null,
+            "driven_rules": null,
+            "undriven_rules": null
+          },
+          "candidates": null,
+          "saturation": [
+            {
+              "candidate": "production",
+              "replicas": 1,
+              "fleets": [
+                {
+                  "systems": 12000,
+                  "levels": [
+                    {
+                      "pace": 1,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 100.2236,
+                          "backlog_per_s": -0.0095,
+                          "backlog_mean": 25.59,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 2185.5209,
+                          "backlog_per_s": 1.9714,
+                          "backlog_mean": 441.34,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 0.8531,
+                          "backlog_per_s": 0,
+                          "backlog_mean": 0,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 1.5,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 145.5512,
+                          "backlog_per_s": -0.0812,
+                          "backlog_mean": 38.43,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 3278.0688,
+                          "backlog_per_s": 1.8068,
+                          "backlog_mean": 1428.47,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 1.3156,
+                          "backlog_per_s": -0.0003,
+                          "backlog_mean": 0.01,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 2,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 186.4028,
+                          "backlog_per_s": -0.0526,
+                          "backlog_mean": 32.76,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 4371.0833,
+                          "backlog_per_s": -6.274,
+                          "backlog_mean": 231.61,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 1.6928,
+                          "backlog_per_s": 0.0004,
+                          "backlog_mean": 0.04,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 3,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 257.4685,
+                          "backlog_per_s": -0.4092,
+                          "backlog_mean": 49.41,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 6556.6025,
+                          "backlog_per_s": -4.3816,
+                          "backlog_mean": 1869.74,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 2.6407,
+                          "backlog_per_s": 0.0003,
+                          "backlog_mean": 0.18,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 4,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 316.1319,
+                          "backlog_per_s": -3.2813,
+                          "backlog_mean": 917.88,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 8742.1605,
+                          "backlog_per_s": -9.5136,
+                          "backlog_mean": 2500.31,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 3.0073,
+                          "backlog_per_s": 0.0005,
+                          "backlog_mean": 0.23,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 6,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 186.5965,
+                          "backlog_per_s": 118.4211,
+                          "backlog_mean": 7569.33,
+                          "bounded": false
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 12914.0949,
+                          "backlog_per_s": 194.0371,
+                          "backlog_mean": 8934.66,
+                          "bounded": true
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 3.5458,
+                          "backlog_per_s": -0.0022,
+                          "backlog_mean": 0.07,
+                          "bounded": true
+                        }
+                      ]
+                    },
+                    {
+                      "pace": 8,
+                      "seconds": 120,
+                      "queues": [
+                        {
+                          "queue": "evaluation",
+                          "completed_per_s": 155.8368,
+                          "backlog_per_s": 71.0859,
+                          "backlog_mean": 9838.95,
+                          "bounded": false
+                        },
+                        {
+                          "queue": "ingest",
+                          "completed_per_s": 10584.9604,
+                          "backlog_per_s": 1620.5116,
+                          "backlog_mean": 225590.65,
+                          "bounded": false
+                        },
+                        {
+                          "queue": "database_pool",
+                          "completed_per_s": 3.3374,
+                          "backlog_per_s": -0.0003,
+                          "backlog_mean": 0.04,
+                          "bounded": true
+                        }
+                      ]
+                    }
+                  ],
+                  "max": [
+                    {
+                      "queue": "evaluation",
+                      "unit": "evaluations",
+                      "per_s": 316.1319,
+                      "reached": true
+                    },
+                    {
+                      "queue": "ingest",
+                      "unit": "samples",
+                      "per_s": 12914.0949,
+                      "reached": true
+                    },
+                    {
+                      "queue": "database_pool",
+                      "unit": "database seconds",
+                      "per_s": 3.5458,
+                      "reached": false
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "accounting_overhead": {
+            "ns_per_evaluation": 37.97,
+            "ns_per_statement": 428.97
+          },
+          "not_measured": [
+            {
+              "what": "Placement",
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+            },
+            {
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+            },
+            {
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so production's statements on one replica do not change with the map; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+            },
+            {
+              "what": "The wake-up's transport",
+              "why": "a bench wake goes to its replica's pipeline in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"
+            },
+            {
+              "what": "The owner skip's blind spots",
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+            },
+            {
+              "what": "Crash recovery",
+              "why": "a durable work record's behavior after a crash is named in the candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"
+            },
+            {
+              "what": "What a wake carries",
+              "why": "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate"
+            },
+            {
+              "what": "Set-based event writes beyond the streaks",
+              "why": "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"
+            },
+            {
+              "what": "Outcomes the digest leaves out",
+              "why": "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"
+            },
+            {
+              "what": "WAL per phase",
+              "why": "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"
+            },
+            {
+              "what": "CPU and I/O per evaluation",
+              "why": "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"
+            },
+            {
+              "what": "Cost by window class",
+              "why": "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"
+            },
+            {
+              "what": "Entity RAM",
+              "why": "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"
+            },
+            {
+              "what": "Action rules beyond notify",
+              "why": "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"
+            },
+            {
+              "what": "Delivery latency's start",
+              "why": "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"
+            },
+            {
+              "what": "Outpost-probe and platform keys",
+              "why": "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"
+            }
+          ]
+        },
+        {
+          "generated_by": "make eval-bench (internal/evalbench)",
+          "date": "2026-12-09",
+          "measurement": true,
+          "digest_version": 5,
+          "host": {
+            "cpu": "QEMU Virtual CPU version 2.5+",
+            "cores": 8,
+            "memory_gib": 15.62,
+            "kernel": "6.12.116+deb13-cloud-amd64",
+            "go": "go1.26.11",
+            "platform": "linux/amd64",
+            "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
+            "postgres_settings": {
+              "fsync": "on",
+              "full_page_writes": "on",
+              "max_connections": "400",
+              "shared_buffers": "4GB",
+              "synchronous_commit": "on",
+              "synchronous_standby_names": "FIRST 1 (standby1)",
+              "wal_sync_method": "fdatasync"
+            },
+            "commit_round_trip_ms": 2.07,
+            "standby": {
+              "round_trip_ms": 0.1,
+              "in_recovery": true
+            },
+            "speed_loop_ns": 5612929
+          },
+          "settings": {
+            "systems": 12000,
+            "clock": "wall",
+            "stream_seconds": 600,
+            "longest_sustain_s": 300,
+            "speed": 1,
+            "batch_rows": 500,
+            "calc_tick_every_s": 1,
+            "sweep_every_s": 5,
+            "stream": {
+              "seed": 3340,
+              "cadence_s": 30,
+              "change_every_s": 600,
+              "fault_hold_s": 330,
+              "burst_units": 200,
+              "burst_at_s": 300
+            },
+            "replicas": 1,
+            "eval_batch": 200,
+            "drop_wakes_percent": 0,
+            "actions": true,
+            "connection": "dsn with standby",
+            "candidates": [
+              "production"
+            ],
+            "drain_limit_s": 660,
+            "capacity_steps": [
+              3000,
+              6000,
+              12000
+            ]
+          },
+          "fleet": {
+            "seed": {
+              "systems": 12000,
+              "locations": 0,
+              "components": 0,
+              "seconds": 1.496431383,
+              "reused": true
+            },
+            "units": 30774,
+            "series": 65566,
+            "bound_owners": {
+              "component_calc": 1116,
+              "component_event": 7296,
+              "system_calc": 12000,
+              "system_event": 11096
+            },
+            "driven_rules": {
+              "component_calc": [
+                "evalbench-battery-charge-peak",
+                "evalbench-light-source-life-peak",
+                "evalbench-storage-utilization-peak"
+              ],
+              "component_event": [
+                "battery-low",
+                "disk-nearly-full",
+                "filter-due",
+                "ingest-lag-high",
+                "light-source-worn",
+                "outpost-silent",
+                "reachability-lost",
+                "retention-behind",
+                "rule-sweep-stalled",
+                "storage-full",
+                "worklist-stale"
+              ],
+              "system_calc": [
+                "room-occupancy",
+                "room-temperature"
+              ],
+              "system_event": [
+                "no-picture-class-display",
+                "no-picture-confidence-display",
+                "no-picture-front-display",
+                "no-picture-main-display",
+                "no-picture-projection"
+              ]
+            },
+            "undriven_rules": [
+              {
+                "what": "port-link-down",
+                "why": "no value in the palette fires it"
+              },
+              {
+                "what": "process-goroutines-growing",
+                "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+              },
+              {
+                "what": "process-heap-growing",
+                "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+              },
+              {
+                "what": "queue-forecast-high",
+                "why": "it reads a variable, which a constant stream does not move"
+              },
+              {
+                "what": "queue-saturating",
+                "why": "it reads a variable, which a constant stream does not move"
+              },
+              {
+                "what": "routing-class-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-confidence-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-front-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-main-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-projection",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              }
+            ]
+          },
+          "candidates": null,
+          "capacity": [
+            {
+              "candidate": "production",
+              "replicas": 1,
+              "steps": [
+                {
+                  "systems": 3000,
+                  "units": 7293,
+                  "series": 15991,
+                  "held": true,
+                  "verdict": "held",
+                  "wall_seconds": 599.1,
+                  "calc_tick_lag": {
+                    "n": 616,
+                    "p50_ms": 118.92,
+                    "p99_ms": 313.14,
+                    "max_ms": 356.83
+                  },
+                  "sweep_lag": {
+                    "n": 118,
+                    "p50_ms": 121.85,
+                    "p99_ms": 314.62,
+                    "max_ms": 330.79
+                  },
+                  "burst": {
+                    "sweeps": 5,
+                    "sweep_max_ms": 4225.88,
+                    "drain_s": 24.52,
+                    "drained": true
+                  },
+                  "ingest_start_lag": {
+                    "n": 600,
+                    "p50_ms": 0.72,
+                    "p99_ms": 1.35,
+                    "max_ms": 2.19
+                  },
+                  "behind_max_s": 0.02,
+                  "samples_per_s": 534.15,
+                  "evaluations_per_s": 23.35,
+                  "unresolved_outcomes": 0,
+                  "db_ms_per_s": {
+                    "calc_tick": 114.82,
+                    "ingest": 57.69,
+                    "outbox_drain": 30.16,
+                    "sweep": 33.02
+                  },
+                  "evaluator_millicores": 76.77,
+                  "queues": [
+                    {
+                      "queue": "evaluation",
+                      "arrival_per_s": 23.35,
+                      "phase": "calc_tick",
+                      "delay_p99_ms": 313.14,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.3131,
+                      "met": true
+                    },
+                    {
+                      "queue": "ingest",
+                      "arrival_per_s": 534.15,
+                      "phase": "ingest",
+                      "delay_p99_ms": 1.35,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.0014,
+                      "met": true
+                    }
+                  ]
+                },
+                {
+                  "systems": 6000,
+                  "units": 15394,
+                  "series": 32790,
+                  "held": true,
+                  "verdict": "held",
+                  "wall_seconds": 599.12,
+                  "calc_tick_lag": {
+                    "n": 646,
+                    "p50_ms": 195.92,
+                    "p99_ms": 479.99,
+                    "max_ms": 558.92
+                  },
+                  "sweep_lag": {
+                    "n": 124,
+                    "p50_ms": 362.98,
+                    "p99_ms": 947.25,
+                    "max_ms": 987.25
+                  },
+                  "burst": {
+                    "sweeps": 5,
+                    "sweep_max_ms": 3821.95,
+                    "drain_s": 24.57,
+                    "drained": true
+                  },
+                  "ingest_start_lag": {
+                    "n": 600,
+                    "p50_ms": 0.65,
+                    "p99_ms": 1.28,
+                    "max_ms": 4.04
+                  },
+                  "behind_max_s": 0,
+                  "samples_per_s": 1094.92,
+                  "evaluations_per_s": 48.25,
+                  "unresolved_outcomes": 0,
+                  "db_ms_per_s": {
+                    "calc_tick": 188.53,
+                    "ingest": 95.2,
+                    "outbox_drain": 62.53,
+                    "sweep": 76.85
+                  },
+                  "evaluator_millicores": 138.63,
+                  "queues": [
+                    {
+                      "queue": "evaluation",
+                      "arrival_per_s": 48.25,
+                      "phase": "calc_tick",
+                      "delay_p99_ms": 479.99,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.48,
+                      "met": true
+                    },
+                    {
+                      "queue": "ingest",
+                      "arrival_per_s": 1094.92,
+                      "phase": "ingest",
+                      "delay_p99_ms": 1.28,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.0013,
+                      "met": true
+                    }
+                  ]
+                },
+                {
+                  "systems": 12000,
+                  "units": 30774,
+                  "series": 65566,
+                  "held": true,
+                  "verdict": "held",
+                  "wall_seconds": 599.19,
+                  "calc_tick_lag": {
+                    "n": 1259,
+                    "p50_ms": 42.74,
+                    "p99_ms": 781.24,
+                    "max_ms": 934.69
+                  },
+                  "sweep_lag": {
+                    "n": 245,
+                    "p50_ms": 3.82,
+                    "p99_ms": 1582.13,
+                    "max_ms": 2035.63
+                  },
+                  "burst": {
+                    "sweeps": 6,
+                    "sweep_max_ms": 4642.72,
+                    "drain_s": 28.38,
+                    "drained": true
+                  },
+                  "ingest_start_lag": {
+                    "n": 600,
+                    "p50_ms": 0.54,
+                    "p99_ms": 1.53,
+                    "max_ms": 2.65
+                  },
+                  "behind_max_s": 0,
+                  "samples_per_s": 2188.83,
+                  "evaluations_per_s": 98.14,
+                  "unresolved_outcomes": 1,
+                  "db_ms_per_s": {
+                    "calc_tick": 184.34,
+                    "ingest": 91.5,
+                    "outbox_drain": 65.77,
+                    "sweep": 85.02
+                  },
+                  "evaluator_millicores": 137.76,
+                  "queues": [
+                    {
+                      "queue": "evaluation",
+                      "arrival_per_s": 98.14,
+                      "phase": "calc_tick",
+                      "delay_p99_ms": 781.24,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.7812,
+                      "met": true
+                    },
+                    {
+                      "queue": "ingest",
+                      "arrival_per_s": 2188.83,
+                      "phase": "ingest",
+                      "delay_p99_ms": 1.53,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.0015,
+                      "met": true
+                    }
+                  ]
+                }
+              ],
+              "largest_held_systems": 12000
+            }
+          ],
+          "accounting_overhead": {
+            "ns_per_evaluation": 40.48,
+            "ns_per_statement": 299.23
+          },
+          "not_measured": [
+            {
+              "what": "Placement",
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+            },
+            {
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+            },
+            {
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so production's statements on one replica do not change with the map; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+            },
+            {
+              "what": "The wake-up's transport",
+              "why": "a bench wake goes to its replica's pipeline in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"
+            },
+            {
+              "what": "The owner skip's blind spots",
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+            },
+            {
+              "what": "Crash recovery",
+              "why": "a durable work record's behavior after a crash is named in the candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"
+            },
+            {
+              "what": "What a wake carries",
+              "why": "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate"
+            },
+            {
+              "what": "Set-based event writes beyond the streaks",
+              "why": "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"
+            },
+            {
+              "what": "Outcomes the digest leaves out",
+              "why": "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"
+            },
+            {
+              "what": "WAL per phase",
+              "why": "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"
+            },
+            {
+              "what": "CPU and I/O per evaluation",
+              "why": "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"
+            },
+            {
+              "what": "Cost by window class",
+              "why": "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"
+            },
+            {
+              "what": "Entity RAM",
+              "why": "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"
+            },
+            {
+              "what": "Action rules beyond notify",
+              "why": "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"
+            },
+            {
+              "what": "Delivery latency's start",
+              "why": "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"
+            },
+            {
+              "what": "Outpost-probe and platform keys",
+              "why": "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"
+            }
+          ]
+        },
+        {
+          "generated_by": "make eval-bench (internal/evalbench)",
+          "date": "2026-12-09",
+          "measurement": true,
+          "digest_version": 5,
+          "host": {
+            "cpu": "QEMU Virtual CPU version 2.5+",
+            "cores": 8,
+            "memory_gib": 15.62,
+            "kernel": "6.12.116+deb13-cloud-amd64",
+            "go": "go1.26.11",
+            "platform": "linux/amd64",
+            "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
+            "postgres_settings": {
+              "fsync": "on",
+              "full_page_writes": "on",
+              "max_connections": "400",
+              "shared_buffers": "4GB",
+              "synchronous_commit": "on",
+              "synchronous_standby_names": "FIRST 1 (standby1)",
+              "wal_sync_method": "fdatasync"
+            },
+            "commit_round_trip_ms": 2.29,
+            "standby": {
+              "round_trip_ms": 0.07,
+              "in_recovery": true
+            },
+            "speed_loop_ns": 5163430
+          },
+          "settings": {
+            "systems": 12000,
+            "clock": "wall",
+            "stream_seconds": 600,
+            "longest_sustain_s": 300,
+            "speed": 1,
+            "batch_rows": 500,
+            "calc_tick_every_s": 1,
+            "sweep_every_s": 5,
+            "stream": {
+              "seed": 3340,
+              "cadence_s": 30,
+              "change_every_s": 600,
+              "fault_hold_s": 330,
+              "burst_units": 200,
+              "burst_at_s": 300
+            },
+            "replicas": 2,
+            "eval_batch": 200,
+            "drop_wakes_percent": 0,
+            "actions": true,
+            "connection": "dsn with standby",
+            "candidates": [
+              "production"
+            ],
+            "drain_limit_s": 660,
+            "capacity_steps": [
+              3000,
+              6000,
+              12000
+            ]
+          },
+          "fleet": {
+            "seed": {
+              "systems": 12000,
+              "locations": 0,
+              "components": 0,
+              "seconds": 1.36797177,
+              "reused": true
+            },
+            "units": 30774,
+            "series": 65566,
+            "bound_owners": {
+              "component_calc": 1116,
+              "component_event": 7296,
+              "system_calc": 12000,
+              "system_event": 11096
+            },
+            "driven_rules": {
+              "component_calc": [
+                "evalbench-battery-charge-peak",
+                "evalbench-light-source-life-peak",
+                "evalbench-storage-utilization-peak"
+              ],
+              "component_event": [
+                "battery-low",
+                "disk-nearly-full",
+                "filter-due",
+                "ingest-lag-high",
+                "light-source-worn",
+                "outpost-silent",
+                "reachability-lost",
+                "retention-behind",
+                "rule-sweep-stalled",
+                "storage-full",
+                "worklist-stale"
+              ],
+              "system_calc": [
+                "room-occupancy",
+                "room-temperature"
+              ],
+              "system_event": [
+                "no-picture-class-display",
+                "no-picture-confidence-display",
+                "no-picture-front-display",
+                "no-picture-main-display",
+                "no-picture-projection"
+              ]
+            },
+            "undriven_rules": [
+              {
+                "what": "port-link-down",
+                "why": "no value in the palette fires it"
+              },
+              {
+                "what": "process-goroutines-growing",
+                "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+              },
+              {
+                "what": "process-heap-growing",
+                "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+              },
+              {
+                "what": "queue-forecast-high",
+                "why": "it reads a variable, which a constant stream does not move"
+              },
+              {
+                "what": "queue-saturating",
+                "why": "it reads a variable, which a constant stream does not move"
+              },
+              {
+                "what": "routing-class-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-confidence-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-front-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-main-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-projection",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              }
+            ]
+          },
+          "candidates": null,
+          "capacity": [
+            {
+              "candidate": "production",
+              "replicas": 2,
+              "steps": [
+                {
+                  "systems": 3000,
+                  "units": 7293,
+                  "series": 15991,
+                  "held": true,
+                  "verdict": "held",
+                  "wall_seconds": 599.04,
+                  "calc_tick_lag": {
+                    "n": 1236,
+                    "p50_ms": 74.85,
+                    "p99_ms": 277.39,
+                    "max_ms": 1375.13
+                  },
+                  "sweep_lag": {
+                    "n": 237,
+                    "p50_ms": 125.88,
+                    "p99_ms": 355.35,
+                    "max_ms": 371.85
+                  },
+                  "burst": {
+                    "sweeps": 9,
+                    "sweep_max_ms": 3989.85,
+                    "drain_s": 24.39,
+                    "drained": true
+                  },
+                  "ingest_start_lag": {
+                    "n": 600,
+                    "p50_ms": 0.68,
+                    "p99_ms": 1.63,
+                    "max_ms": 3.97
+                  },
+                  "behind_max_s": 0.38,
+                  "samples_per_s": 534.21,
+                  "evaluations_per_s": 37.43,
+                  "unresolved_outcomes": 0,
+                  "db_ms_per_s": {
+                    "calc_tick": 166.13,
+                    "ingest": 67.08,
+                    "outbox_drain": 34.38,
+                    "sweep": 69.62
+                  },
+                  "evaluator_millicores": 92.49,
+                  "queues": [
+                    {
+                      "queue": "evaluation",
+                      "arrival_per_s": 37.43,
+                      "phase": "calc_tick",
+                      "delay_p99_ms": 277.39,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.2774,
+                      "met": true
+                    },
+                    {
+                      "queue": "ingest",
+                      "arrival_per_s": 534.21,
+                      "phase": "ingest",
+                      "delay_p99_ms": 1.63,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.0016,
+                      "met": true
+                    }
+                  ]
+                },
+                {
+                  "systems": 6000,
+                  "units": 15394,
+                  "series": 32790,
+                  "held": true,
+                  "verdict": "held",
+                  "wall_seconds": 599.1,
+                  "calc_tick_lag": {
+                    "n": 1291,
+                    "p50_ms": 138.75,
+                    "p99_ms": 382.24,
+                    "max_ms": 2113.66
+                  },
+                  "sweep_lag": {
+                    "n": 249,
+                    "p50_ms": 355.1,
+                    "p99_ms": 837.37,
+                    "max_ms": 885.93
+                  },
+                  "burst": {
+                    "sweeps": 9,
+                    "sweep_max_ms": 3422.07,
+                    "drain_s": 24.25,
+                    "drained": true
+                  },
+                  "ingest_start_lag": {
+                    "n": 600,
+                    "p50_ms": 0.52,
+                    "p99_ms": 1.3,
+                    "max_ms": 2.87
+                  },
+                  "behind_max_s": 1.12,
+                  "samples_per_s": 1094.97,
+                  "evaluations_per_s": 79.95,
+                  "unresolved_outcomes": 0,
+                  "db_ms_per_s": {
+                    "calc_tick": 267.91,
+                    "ingest": 112.04,
+                    "outbox_drain": 70.92,
+                    "sweep": 151.01
+                  },
+                  "evaluator_millicores": 164.37,
+                  "queues": [
+                    {
+                      "queue": "evaluation",
+                      "arrival_per_s": 79.95,
+                      "phase": "calc_tick",
+                      "delay_p99_ms": 382.24,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.3822,
+                      "met": true
+                    },
+                    {
+                      "queue": "ingest",
+                      "arrival_per_s": 1094.97,
+                      "phase": "ingest",
+                      "delay_p99_ms": 1.3,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.0013,
+                      "met": true
+                    }
+                  ]
+                },
+                {
+                  "systems": 12000,
+                  "units": 30774,
+                  "series": 65566,
+                  "held": true,
+                  "verdict": "held",
+                  "wall_seconds": 599.11,
+                  "calc_tick_lag": {
+                    "n": 1242,
+                    "p50_ms": 272.07,
+                    "p99_ms": 815.4,
+                    "max_ms": 3762.11
+                  },
+                  "sweep_lag": {
+                    "n": 228,
+                    "p50_ms": 821.15,
+                    "p99_ms": 1581.7,
+                    "max_ms": 1708.61
+                  },
+                  "burst": {
+                    "sweeps": 20,
+                    "sweep_max_ms": 4731.52,
+                    "drain_s": 48.2,
+                    "drained": true
+                  },
+                  "ingest_start_lag": {
+                    "n": 600,
+                    "p50_ms": 0.67,
+                    "p99_ms": 2.23,
+                    "max_ms": 3.47
+                  },
+                  "behind_max_s": 2.77,
+                  "samples_per_s": 2189.12,
+                  "evaluations_per_s": 161.73,
+                  "unresolved_outcomes": 0,
+                  "db_ms_per_s": {
+                    "calc_tick": 534.07,
+                    "ingest": 211.98,
+                    "outbox_drain": 150.94,
+                    "sweep": 346.72
+                  },
+                  "evaluator_millicores": 320.51,
+                  "queues": [
+                    {
+                      "queue": "evaluation",
+                      "arrival_per_s": 161.73,
+                      "phase": "calc_tick",
+                      "delay_p99_ms": 815.4,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.8154,
+                      "met": true
+                    },
+                    {
+                      "queue": "ingest",
+                      "arrival_per_s": 2189.12,
+                      "phase": "ingest",
+                      "delay_p99_ms": 2.23,
+                      "deadline_ms": 1000,
+                      "delay_ratio": 0.0022,
+                      "met": true
+                    }
+                  ]
+                }
+              ],
+              "largest_held_systems": 12000
+            }
+          ],
+          "accounting_overhead": {
+            "ns_per_evaluation": 35.72,
+            "ns_per_statement": 364
           },
           "not_measured": [
             {

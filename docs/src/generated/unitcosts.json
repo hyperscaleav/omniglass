@@ -5,7 +5,8 @@
       "host": {
         "name": "8 cores, 16 GiB, QEMU Virtual CPU version 2.5+",
         "cores": 8,
-        "ram_bytes": 17179869184
+        "ram_bytes": 17179869184,
+        "speed_loop_ns": 6049982
       },
       "operations": [
         {
@@ -844,10 +845,10 @@
             "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
           },
           "wall_ms": {
-            "value": 0.16188833333333333,
+            "value": 0.157875,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-08 production 6000 systems, p99 sweep lag",
+            "run": "capacity 2026-12-09 production 6000 systems, p99 sweep lag",
             "note": "per system per sweep pass: the slowest pass (p99 lag) among the steps that held, over its systems"
           }
         }
@@ -982,28 +983,28 @@
         {
           "kind": "evaluation",
           "per_system_per_second": {
-            "value": 0.00782,
+            "value": 0.007783333333333334,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-08 production 3000 systems"
+            "run": "capacity 2026-12-09 production 3000 systems"
           }
         },
         {
           "kind": "calc_evaluation",
           "per_system_per_second": {
-            "value": 0.0032999628013448746,
+            "value": 0.0032844898299830704,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-08 production 3000 systems, the calc share of the cost run's evaluations"
+            "run": "capacity 2026-12-09 production 3000 systems, the calc share of the cost run's evaluations"
           }
         },
         {
           "kind": "sample",
           "per_system_per_second": {
-            "value": 0.17844333333333334,
+            "value": 0.17804999999999999,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-08 production 3000 systems, the samples it landed a second over its systems"
+            "run": "capacity 2026-12-09 production 3000 systems, the samples it landed a second over its systems"
           }
         }
       ],
@@ -1011,58 +1012,117 @@
         {
           "queue": "evaluation",
           "unit": "evaluations",
-          "max_per_second": [],
+          "max_per_second": [
+            {
+              "systems": 3000,
+              "per_second": {
+                "value": 108.4851,
+                "state": "calibrated",
+                "source": "docs/src/generated/eval-bench.json",
+                "run": "capacity 2026-12-09 production saturation 3000 systems"
+              },
+              "reached": false
+            },
+            {
+              "systems": 6000,
+              "per_second": {
+                "value": 228.2852,
+                "state": "calibrated",
+                "source": "docs/src/generated/eval-bench.json",
+                "run": "capacity 2026-12-09 production saturation 6000 systems"
+              },
+              "reached": false
+            },
+            {
+              "systems": 12000,
+              "per_second": {
+                "value": 316.1319,
+                "state": "calibrated",
+                "source": "docs/src/generated/eval-bench.json",
+                "run": "capacity 2026-12-09 production saturation 12000 systems"
+              },
+              "reached": true
+            }
+          ],
           "steps": [
             {
               "systems": 3000,
-              "utilization": 0.2763,
-              "delay_ratio": 0.2885,
+              "utilization": 0.273,
+              "delay_ratio": 0.3131,
               "met": true
             },
             {
               "systems": 6000,
-              "utilization": 0.5525,
-              "delay_ratio": 0.4118,
+              "utilization": 0.546,
+              "delay_ratio": 0.48,
               "met": true
             },
             {
               "systems": 12000,
-              "utilization": 1.1051,
-              "delay_ratio": 1.0445,
-              "met": false
+              "utilization": 1.0921,
+              "delay_ratio": 0.7812,
+              "met": true
             }
           ],
           "target": {
-            "value": 0.5525,
-            "state": "calibrated",
-            "source": "docs/src/generated/eval-bench.json",
-            "run": "capacity 2026-12-08 production steps",
-            "note": "the busiest step whose p99 delay met its deadline, under every step that did not"
+            "value": 0,
+            "state": "missing",
+            "note": "no capacity step fell late with one that met its deadline under it, so the bench has not found where this queue falls late: the hand-picked fallback of 50 percent stands"
           },
-          "fallback_target": 0.5,
-          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+          "fallback_target": 0.5
         },
         {
           "queue": "ingest",
           "unit": "samples",
-          "max_per_second": [],
+          "max_per_second": [
+            {
+              "systems": 3000,
+              "per_second": {
+                "value": 4264.2761,
+                "state": "calibrated",
+                "source": "docs/src/generated/eval-bench.json",
+                "run": "capacity 2026-12-09 production saturation 3000 systems"
+              },
+              "reached": false
+            },
+            {
+              "systems": 6000,
+              "per_second": {
+                "value": 8744.0376,
+                "state": "calibrated",
+                "source": "docs/src/generated/eval-bench.json",
+                "run": "capacity 2026-12-09 production saturation 6000 systems"
+              },
+              "reached": false
+            },
+            {
+              "systems": 12000,
+              "per_second": {
+                "value": 12914.0949,
+                "state": "calibrated",
+                "source": "docs/src/generated/eval-bench.json",
+                "run": "capacity 2026-12-09 production saturation 12000 systems"
+              },
+              "reached": true
+            }
+          ],
           "steps": [
             {
               "systems": 3000,
-              "utilization": 0.0186,
-              "delay_ratio": 0.0018,
+              "utilization": 0.0185,
+              "delay_ratio": 0.0014,
               "met": true
             },
             {
               "systems": 6000,
-              "utilization": 0.0372,
-              "delay_ratio": 0.0016,
+              "utilization": 0.0371,
+              "delay_ratio": 0.0013,
               "met": true
             },
             {
               "systems": 12000,
-              "utilization": 0.0744,
-              "delay_ratio": 0.0026,
+              "utilization": 0.0742,
+              "delay_ratio": 0.0015,
               "met": true
             }
           ],
@@ -1071,21 +1131,50 @@
             "state": "missing",
             "note": "no capacity step fell late with one that met its deadline under it, so the bench has not found where this queue falls late: the hand-picked fallback of 70 percent stands"
           },
-          "fallback_target": 0.7,
-          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+          "fallback_target": 0.7
         },
         {
           "queue": "database_pool",
           "unit": "database seconds",
-          "max_per_second": [],
+          "max_per_second": [
+            {
+              "systems": 3000,
+              "per_second": {
+                "value": 1.3472,
+                "state": "calibrated",
+                "source": "docs/src/generated/eval-bench.json",
+                "run": "capacity 2026-12-09 production saturation 3000 systems"
+              },
+              "reached": false
+            },
+            {
+              "systems": 6000,
+              "per_second": {
+                "value": 2.6232,
+                "state": "calibrated",
+                "source": "docs/src/generated/eval-bench.json",
+                "run": "capacity 2026-12-09 production saturation 6000 systems"
+              },
+              "reached": false
+            },
+            {
+              "systems": 12000,
+              "per_second": {
+                "value": 3.5458,
+                "state": "calibrated",
+                "source": "docs/src/generated/eval-bench.json",
+                "run": "capacity 2026-12-09 production saturation 12000 systems"
+              },
+              "reached": false
+            }
+          ],
           "steps": [],
           "target": {
             "value": 0,
             "state": "missing",
             "note": "the bench reads no deadline for this queue, so no target is measured: the hand-picked fallback of 70 percent stands"
           },
-          "fallback_target": 0.7,
-          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+          "fallback_target": 0.7
         },
         {
           "queue": "server_cpu",
