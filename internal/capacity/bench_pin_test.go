@@ -10,8 +10,9 @@ import (
 
 // benchFactor is how far the model may stand from what the evaluation bench
 // measured, either way. The bench's own runs of one fleet differ by about
-// this much (two capacity runs on one day measured 23 and 50 evaluations a
-// second at 3,000 systems), so a closer pin would pin the noise.
+// this much (two capacity runs on one day, on one replica and on two,
+// counted 23 and 50 evaluations a second at 3,000 systems), so a closer pin
+// would pin the noise.
 const benchFactor = 2.0
 
 // benchStep is one capacity step of the bench's production candidate.
@@ -26,8 +27,8 @@ type benchStep struct {
 
 // latestCapacitySteps reads the production candidate's steps from the latest
 // capacity run in the committed bench report, the run the generator reads its
-// rate per system from.
-func latestCapacitySteps(t *testing.T) []benchStep {
+// rate per system from, and the replicas that run had.
+func latestCapacitySteps(t *testing.T) ([]benchStep, int) {
 	t.Helper()
 	b, err := os.ReadFile("../../docs/src/generated/eval-bench.json")
 	if err != nil {
@@ -42,6 +43,7 @@ func latestCapacitySteps(t *testing.T) []benchStep {
 				Measurement bool   `json:"measurement"`
 				Capacity    []struct {
 					Candidate string      `json:"candidate"`
+					Replicas  int         `json:"replicas"`
 					Steps     []benchStep `json:"steps"`
 				} `json:"capacity"`
 			} `json:"runs"`
@@ -51,7 +53,7 @@ func latestCapacitySteps(t *testing.T) []benchStep {
 		t.Fatal(err)
 	}
 	var steps []benchStep
-	best := ""
+	best, replicas := "", 0
 	for _, s := range rep.Sections {
 		if !s.Measurement {
 			continue
@@ -62,7 +64,7 @@ func latestCapacitySteps(t *testing.T) []benchStep {
 			}
 			for _, c := range r.Capacity {
 				if c.Candidate == "production" && len(c.Steps) > 0 {
-					best, steps = r.Date, c.Steps
+					best, steps, replicas = r.Date, c.Steps, max(c.Replicas, 1)
 				}
 			}
 		}
@@ -70,7 +72,7 @@ func latestCapacitySteps(t *testing.T) []benchStep {
 	if len(steps) == 0 {
 		t.Fatal("the bench report has no capacity run of the production candidate")
 	}
-	return steps
+	return steps, replicas
 }
 
 func within(t *testing.T, what string, got, want float64) {
@@ -94,14 +96,18 @@ func TestModelHoldsToTheBench(t *testing.T) {
 		t.Fatal(err)
 	}
 	costs := SizingFromFile(file)
-	steps := latestCapacitySteps(t)
+	steps, replicas := latestCapacitySteps(t)
 	first, held := steps[0], 0
-	for _, s := range steps {
+	var broke *benchStep
+	for i, s := range steps {
 		if s.Systems < first.Systems {
 			first = s
 		}
 		if s.Held && s.Systems > held {
 			held = s.Systems
+		}
+		if !s.Held && (broke == nil || s.Systems < broke.Systems) {
+			broke = &steps[i]
 		}
 	}
 
@@ -126,4 +132,16 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	within(t, "server CPU, cores", f.ServerCPUCores, first.EvaluatorMillicores/1000)
 	within(t, "database time, seconds a second", f.DatabaseSecondsPerSecond, db/1000)
 	within(t, "systems one server holds", float64(f.SystemsPerServer), float64(held))
+
+	// The evaluation ceiling: the evaluations a second at which the
+	// evaluation queue is busy all the time. The bench's flat-out figure for
+	// the pipeline is the evaluations a second at the first step it did not
+	// hold, on each replica: there its ticks fell behind.
+	if broke == nil {
+		t.Fatal("the bench's capacity run held every step, so it says no flat-out rate")
+	}
+	if f.Bottleneck != QueueEvaluation {
+		t.Fatalf("bottleneck %q at the bench's first step, want the evaluation queue", f.Bottleneck)
+	}
+	within(t, "evaluations a second at saturation, one server", f.EvaluationsPerSecondCeiling, broke.EvaluationsPerS/float64(replicas))
 }
