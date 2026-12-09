@@ -1,7 +1,7 @@
 /* @refresh reload */
 import { type ParentComponent } from "solid-js";
 import { render } from "solid-js/web";
-import { Router, Route } from "@solidjs/router";
+import { Router } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import "./app.css";
 import { setUnauthorizedHandler, clearToken } from "./api/client";
@@ -11,8 +11,7 @@ import AppRoot from "./components/AppRoot";
 import { AuthGuard } from "./components/AuthGuard";
 import { RouteGuard } from "./components/RouteGuard";
 import CatalogShell from "./components/CatalogShell";
-import { ROUTE_MANIFEST, type RouteEntry } from "./lib/routemanifest";
-import { PAGES } from "./routes";
+import { buildRouteTable } from "./routeTable";
 import { queryRetry } from "./lib/queryDefaults";
 
 const root = document.getElementById("root");
@@ -40,7 +39,7 @@ const ProtectedShell: ParentComponent = (props) => (
   </AuthGuard>
 );
 
-// The router renders FROM the route manifest (#760): every <Route> below is a
+// The router renders FROM the route manifest (#760): every route in the table is a
 // manifest entry resolved through the PAGES registry, so a route cannot be added
 // without the entry the e2e smoke spec drives from. The manifest documents each
 // route's shape (the :id details, the stubs, the catalog layout); the guard test
@@ -48,18 +47,13 @@ const ProtectedShell: ParentComponent = (props) => (
 // The Catalog area stays a layout route: CatalogShell draws the subrail around
 // each catalog's own page while the URL stays canonical (/products, /metrics,
 // ...); each page keeps its own route-guard gate.
-const routesFor = (shell: RouteEntry["shell"]) =>
-  ROUTE_MANIFEST.filter((r) => r.shell === shell).map((r) => <Route path={r.path} component={PAGES[r.page]} />);
+const routes = buildRouteTable({ protectedShell: ProtectedShell, catalogShell: CatalogShell });
 
 render(
   () => (
     <QueryClientProvider client={queryClient}>
       <Router base="/web" root={AppRoot}>
-        {routesFor("public")}
-        <Route path="/" component={ProtectedShell}>
-          {routesFor("protected")}
-          <Route component={CatalogShell}>{routesFor("catalog")}</Route>
-        </Route>
+        {routes}
       </Router>
     </QueryClientProvider>
   ),

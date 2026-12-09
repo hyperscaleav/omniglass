@@ -61,7 +61,7 @@ describe("catalog gates mirror the route guard", () => {
 // CatalogShell. Since #760 the router renders from the route manifest, so the
 // nesting is a DATA fact (shell: "catalog") plus one source-level seam: the
 // manifest's catalog entries must be the ones mounted inside the CatalogShell
-// route block in index.tsx. Both halves are pinned here.
+// route block in routeTable.ts. Both halves are pinned here.
 describe("shell route nesting", () => {
   it("keeps every catalog path on the catalog shell in the manifest", async () => {
     const { ROUTE_MANIFEST } = await import("./routemanifest");
@@ -75,8 +75,8 @@ describe("shell route nesting", () => {
   });
 
   it("mounts the manifest's catalog entries inside the CatalogShell route block", async () => {
-    const src = (await import("../index.tsx?raw")).default as string;
-    expect(src).toContain('<Route component={CatalogShell}>{routesFor("catalog")}</Route>');
+    const src = (await import("../routeTable.ts?raw")).default as string;
+    expect(src).toContain('{ component: shells.catalogShell, children: routesFor("catalog") }');
   });
 });
 
