@@ -55,7 +55,7 @@ export function releaseNotice(n: Outpost): string {
 // mismatchNotice is what an outpost a patch apart from the server shows: it
 // still works, so this is a nudge, not an alarm.
 export function mismatchNotice(n: Outpost): string {
-  return `This outpost runs ${n.release_version ?? "another version"} and the server runs ${n.server_release ?? "another"}. They still work together. Upgrade the outpost when you can.`;
+  return `This outpost runs ${n.release_version ?? "another version"} and the server runs ${n.server_release ?? "another"}. They still work together. Put both on the same version when you can.`;
 }
 
 // UPGRADE_DOC is the docs section on updating the server and its outposts.

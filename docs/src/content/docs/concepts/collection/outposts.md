@@ -154,7 +154,7 @@ batch in its spool rather than dropping it, and sends it once the two run compat
 sides log a warning, and the outpost repeats its own every 15 minutes. Its components stay placed on it.
 
 An outpost only a patch apart from the server (0.2.0 with 0.2.1) works as usual. The console marks its
-version in yellow as a reminder to upgrade it when you can.
+version in yellow as a reminder to put both on the same version when you can.
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
 The decentralized nkey and JWT model is deferred

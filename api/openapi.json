@@ -13752,7 +13752,7 @@
             "type": "integer"
           },
           "release_mismatch": {
-            "description": "The outpost works with the server but runs a different version of it (a patch apart). Nothing is paused; upgrade it when you can",
+            "description": "The outpost works with the server but runs a different version of it (a patch apart). Nothing is paused; put both on the same version when you can",
             "type": "boolean"
           },
           "release_refusal": {

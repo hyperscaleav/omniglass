@@ -10242,7 +10242,7 @@ components:
           format: int64
           type: integer
         release_mismatch:
-          description: The outpost works with the server but runs a different version of it (a patch apart). Nothing is paused; upgrade it when you can
+          description: The outpost works with the server but runs a different version of it (a patch apart). Nothing is paused; put both on the same version when you can
           type: boolean
         release_refusal:
           description: "Why the outpost needs an upgrade: it runs a version the server does not work with, so the server sends it no work or commands and accepts none of its data, which the outpost holds. Absent when the versions work together, or before its first heartbeat"

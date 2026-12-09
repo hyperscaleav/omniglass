@@ -23,7 +23,7 @@ last-heartbeat time, the **version** it runs, and its tags. A red **upgrade requ
 version that does not work with the server's, so its collection is paused: the server accepts none of
 its data, and the outpost keeps collecting and holds it until they run compatible versions
 ([versions](/concepts/collection/outposts/#versions)). Its version shows in a red badge too. A version
-in a yellow badge is only a patch apart from the server's: it still works, and is worth upgrading when
+in a yellow badge is only a patch apart from the server's: it still works, and is worth putting on the same version when
 you can. A row opens the outpost's detail. For either, the detail names both versions and links to the
 server's version to download (a development build has none) and to
 [how to upgrade](/deployment/production/#upgrades-and-rollback). The components of an outpost that

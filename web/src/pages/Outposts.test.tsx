@@ -117,7 +117,7 @@ describe("Outposts page", () => {
     mount(owner);
     const alert = within(await screen.findByRole("dialog")).getByRole("alert");
     expect(alert.className).toContain("alert-warning");
-    expect(alert.textContent).toContain("This outpost runs v0.4.1 and the server runs v0.4.0. They still work together. Upgrade the outpost when you can.");
+    expect(alert.textContent).toContain("This outpost runs v0.4.1 and the server runs v0.4.0. They still work together. Put both on the same version when you can.");
     expect(within(alert).getByRole("link", { name: /How to upgrade/ })).toBeTruthy();
   });
 

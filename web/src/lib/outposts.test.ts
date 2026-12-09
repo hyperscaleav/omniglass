@@ -133,7 +133,7 @@ describe("outposts that need an upgrade", () => {
   it("is still `up` when it is only a patch apart", () => {
     const patch: Outpost = { name: "n", enrolled: true, last_heartbeat_at: recent, release_version: "v0.2.0", release_mismatch: true, server_release: "v0.2.1", tags: {} };
     expect(outpostStatus(patch, now)).toBe("up");
-    expect(mismatchNotice(patch)).toBe("This outpost runs v0.2.0 and the server runs v0.2.1. They still work together. Upgrade the outpost when you can.");
+    expect(mismatchNotice(patch)).toBe("This outpost runs v0.2.0 and the server runs v0.2.1. They still work together. Put both on the same version when you can.");
   });
   it("is `down` when it is silent, whatever its version", () => {
     expect(outpostStatus(old(stale, "v0.1.0"), now)).toBe("down");
