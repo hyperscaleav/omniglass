@@ -258,8 +258,9 @@ type FleetPoint struct {
 }
 
 // FleetFactorAt is the factor at systems systems: straight lines between the
-// fleet sizes measured, held at the nearest end outside them (a cost that
-// fell with the fleet is not assumed to keep falling). 1 with no points.
+// fleet sizes measured, each point raised to the largest factor measured at
+// any larger fleet, held at the nearest end outside them (a cost that fell
+// with the fleet is not assumed to keep falling). 1 with no points.
 func FleetFactorAt(points []FleetPoint, systems int) float64 {
 	var ps []FleetPoint
 	for _, p := range points {
@@ -271,6 +272,12 @@ func FleetFactorAt(points []FleetPoint, systems int) float64 {
 		return 1
 	}
 	sort.Slice(ps, func(i, j int) bool { return ps[i].Systems < ps[j].Systems })
+	// The conservative envelope: a factor is never read below one measured
+	// at a larger fleet, so a single run's dip at one size does not make
+	// the model optimistic there.
+	for i := len(ps) - 2; i >= 0; i-- {
+		ps[i].Value = math.Max(ps[i].Value, ps[i+1].Value)
+	}
 	if systems <= ps[0].Systems {
 		return ps[0].Value
 	}

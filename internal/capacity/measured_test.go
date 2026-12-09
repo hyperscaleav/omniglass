@@ -307,3 +307,21 @@ func TestTheLateCauseIsTheStepThatFellLate(t *testing.T) {
 		t.Errorf("pipeline %+v, want its late cause", r)
 	}
 }
+
+// The model never reads a cost factor below the factor at a larger measured
+// fleet: a single run's dip at one size does not make it optimistic there.
+func TestAFactorIsNeverUnderOneMeasuredAtALargerFleet(t *testing.T) {
+	pts := []FleetPoint{{Systems: 3000, Value: 1.07}, {Systems: 6000, Value: 0.96}, {Systems: 12000, Value: 0.49}, {Systems: 18000, Value: 0.96}}
+	if got := FleetFactorAt(pts, 12000); got != 0.96 {
+		t.Errorf("at 12,000 %.2f, want 0.96, the factor at 18,000", got)
+	}
+	if got := FleetFactorAt(pts, 9000); got != 0.96 {
+		t.Errorf("at 9,000 %.2f, want 0.96", got)
+	}
+	if got := FleetFactorAt(pts, 3000); got != 1.07 {
+		t.Errorf("at 3,000 %.2f, want the measured 1.07", got)
+	}
+	if got := FleetFactorAt(pts, 4500); !approx(got, 1.015) {
+		t.Errorf("at 4,500 %.3f, want 1.015 between 1.07 and 0.96", got)
+	}
+}

@@ -152,10 +152,12 @@ Where each queue's cost comes from:
 The database's time and the server's CPU per item fall as the fleet grows, since bigger batches spread
 each statement over more work. The unit costs are measured at one fleet size, so each capacity step
 of the bench also records what it measured of both against what the unit costs price at its fleet
-(`cost_factor`), and the model reads that factor at the forecast's fleet: straight lines between the
-steps, held at the nearest step outside them. The factors are single runs and move between steps (at
-12,000 systems the database's time came in at half what its neighbours say), so they are shown in the
-table below.
+(`cost_factor`). The table keeps each factor as it was measured. The model reads it at the forecast's
+fleet, along straight lines between the steps and held at the nearest step outside them, but never
+lower than a factor measured at a larger fleet. The factors are single runs and move between steps: at
+12,000 systems the database's time came in at half what its neighbours say. Without that rule, that
+one low reading would make the model promise more than the bench showed at that size, so the model
+reads the higher factor from 18,000 there instead.
 
 The CPU figures are the bench's own process, which lands the samples and runs the evaluator, and the
 database's only when it ran on the same host; each figure's tooltip says which. The database queue
