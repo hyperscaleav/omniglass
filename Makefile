@@ -17,6 +17,11 @@
 # it was built from; the lab never builds implicitly.
 # BuildKit cache mounts keep a Go-only change to seconds. The image is built
 # for this machine's architecture only; CI keeps the multi-arch build.
+# SHARED_TAG=0 builds only the private omniglass:dev-<build id> and leaves
+# omniglass:dev where it is; make story sets it, since a story is recorded
+# on the build it just made and must not swap the image other sessions use.
+SHARED_TAG ?= 1
+story: SHARED_TAG := 0
 .DEFAULT_GOAL := all
 BUILD_ID := $(shell c=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); \
 	if [ -n "$$(git status --porcelain 2>/dev/null)" ]; then c="$$c-dirty-$$(date -u +%Y%m%dT%H%M%SZ)"; fi; echo $$c)
@@ -40,10 +45,10 @@ ifeq ($(SKIP_BUILD),1)
 	@test -x bin/omniglass || { echo "SKIP_BUILD=1 but bin/omniglass is missing"; exit 1; }
 	@echo "SKIP_BUILD=1: reusing omniglass:dev and bin/omniglass"
 else
-	docker build -t omniglass:dev -t omniglass:dev-$(BUILD_ID) --build-arg VERSION=$(BUILD_ID) --build-arg GO_VERSION=$(GO_VERSION) .
+	docker build $(if $(filter 1,$(SHARED_TAG)),-t omniglass:dev) -t omniglass:dev-$(BUILD_ID) --build-arg VERSION=$(BUILD_ID) --build-arg GO_VERSION=$(GO_VERSION) .
 	docker build --target hostbin --build-arg VERSION=$(BUILD_ID) --build-arg GO_VERSION=$(GO_VERSION) \
 		--build-arg HOSTOS=$(HOST_OS) --build-arg HOSTARCH=$(HOST_ARCH) --output type=local,dest=bin .
-	@echo "built omniglass:dev-$(BUILD_ID) (also tagged omniglass:dev) and bin/omniglass (build $(BUILD_ID)); run a lab with ./bin/omniglass lab run"
+	@echo "built omniglass:dev-$(BUILD_ID)$(if $(filter 1,$(SHARED_TAG)), (also tagged omniglass:dev)) and bin/omniglass (build $(BUILD_ID)); run a lab with ./bin/omniglass lab run"
 endif
 
 # The lab (#1193), the short form: build, then `./bin/omniglass lab run` in
@@ -612,7 +617,8 @@ demo: all
 # recording and its script to the PR's evidence ref and writes its clip into the
 # PR body. N=<issue> in place of PR= publishes a bug's repro video to the issue
 # instead. A person records on their machine; an agent records in its own run
-# (#3369). No CI job records stories.
+# (#3369). No CI job records stories. It builds only omniglass:dev-<build id>
+# (SHARED_TAG=0, above), the image its lab runs, never the shared omniglass:dev.
 story: all
 	bash web/e2e/story.sh record $(ID)
 

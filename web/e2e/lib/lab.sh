@@ -22,7 +22,7 @@
 # mid-run) fails saying so, never with a test or pixel-drift report.
 #
 # The lab is the host binary `make` builds (bin/omniglass), running the image
-# the same make built (omniglass:dev, checked against the binary's build id),
+# the same make built (omniglass:dev-<build id>, checked against the binary's build id),
 # so run `make` first; the make targets that drive this do.
 #
 # Usage:
