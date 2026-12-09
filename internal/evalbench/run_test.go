@@ -160,6 +160,12 @@ func TestWallClockRunsMatch(t *testing.T) {
 // holding disjoint evaluation keys, on the wall clock: each replica holds some
 // keys and evaluates on its own, the wakes reach both, and every
 // candidate's digest still matches the reference's.
+//
+// A run that falls behind its schedule past the hold's margin voids the
+// comparison (digestCheck): it proves neither a match nor a mismatch. A busy
+// runner does that now and then (#3448), so a void run is run again, up to
+// replicaAttempts times; a mismatch fails at once, and only a run whose
+// comparison held is checked.
 func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	// Serial: a wall-clock run, paced to the second.
 	if testing.Short() {
@@ -167,15 +173,26 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	cfg := DefaultConfig()
-	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.Replicas = 20, 20, 30, 2
-	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
-	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
-	cfg.DropWakes = 30
-	cfg.Now, cfg.Log = time.Now(), testLog{t}
-	rep, err := Run(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
+	var rep Report
+	for attempt := 1; ; attempt++ {
+		cfg := DefaultConfig()
+		cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.Replicas = 20, 20, 30, 2
+		cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+		cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+		cfg.DropWakes = 30
+		cfg.Now, cfg.Log = time.Now(), testLog{t}
+		var err error
+		if rep, err = Run(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+		void := voidedBy(rep)
+		if void == "" {
+			break
+		}
+		if attempt == replicaAttempts {
+			t.Fatalf("the runner fell behind on all %d runs, so no digest comparison held (the last: %s); this is the machine's lag, not a mismatch", replicaAttempts, void)
+		}
+		t.Logf("run %d: %s; the comparison proves nothing, so running again", attempt, void)
 	}
 	for _, c := range rep.Candidates {
 		if c.Replicas != 2 || len(c.PerReplica) != 2 {
@@ -202,6 +219,43 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	if w := rep.Candidates[1].Own; w == nil || w.Wakes == nil || w.Wakes.Carried == 0 || w.Wakes.Fallbacks == 0 {
 		t.Fatalf("production on two replicas: own figures %+v, want wakes carried and the lost ones recovered from their due marks", w)
 	}
+}
+
+// replicaAttempts is how many runs TestTwoReplicasSplitTheKeysAndMatch makes
+// before a runner that keeps falling behind fails it.
+const replicaAttempts = 3
+
+// capacityAttempts is how many runs TestCapacityStepsGrowTheFleet makes
+// before a machine that cannot hold its first step fails it.
+const capacityAttempts = 3
+
+// firstStepLagged is the verdict of a capacity run's first step when it did
+// not hold, or "" when it held (or the run has no capacity step to read, which
+// the test's own checks then report).
+func firstStepLagged(rep Report) string {
+	if len(rep.Capacity) != 1 || len(rep.Capacity[0].Steps) == 0 || rep.Capacity[0].Steps[0].Held {
+		return ""
+	}
+	return rep.Capacity[0].Steps[0].Verdict
+}
+
+// voidedBy is the reason the first void digest comparison in rep gives, or
+// "" when every comparison held (matched or not) or any one mismatched: a
+// mismatch is checked, and fails, on the run that made it, even beside a
+// void one, so a retry never hides it behind a later run's lag.
+func voidedBy(rep Report) string {
+	void := ""
+	for _, c := range rep.Candidates[1:] {
+		switch c.DigestCheck.Result {
+		case DigestMismatch:
+			return ""
+		case DigestVoid:
+			if void == "" {
+				void = c.Name + ": " + c.DigestCheck.Reason
+			}
+		}
+	}
+	return void
 }
 
 // TestASlowRunOnTheSimulatedClockLosesNothing runs the reference on the
@@ -562,6 +616,12 @@ func checkNewFigures(t *testing.T, rep Report, c Candidate) {
 // sizes on the wall clock: the second size's fleet is the first's copied and
 // grown by the difference, not reseeded; each step reports its lag p99s, its
 // database time by phase and its CPU, and the result its largest size held.
+//
+// The bench stops at the first step that does not hold, so the test needs
+// this machine to hold 20 systems: that is its premise, not what it checks.
+// A busy runner misses a tick there now and then (#3460), so a run whose
+// first step did not hold is run again on a fresh database, up to
+// capacityAttempts times.
 func TestCapacityStepsGrowTheFleet(t *testing.T) {
 	// Serial: a container and two wall-clock runs.
 	if testing.Short() {
@@ -569,25 +629,46 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	db, err := startContainer(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.stop()
-	cfg := DefaultConfig()
-	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.PrimaryDSN = 20, 15, 20, db.dsn
-	cfg.CapacitySteps = []int{20, 40}
-	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
-	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
-	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
 	// The scenario resolves 15 systems at most, so both fleets (20, then 20
 	// more) grow past it in two chunks each, the second under its own prefix.
 	defer func(old int) { scenarioMax = old }(scenarioMax)
 	scenarioMax = 15
-	cfg.Now, cfg.Log = time.Now(), testLog{t}
-	rep, err := Run(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
+	var (
+		db  *database
+		cfg Config
+		rep Report
+	)
+	defer func() {
+		if db != nil {
+			db.stop()
+		}
+	}()
+	for attempt := 1; ; attempt++ {
+		if db != nil {
+			db.stop()
+		}
+		var err error
+		if db, err = startContainer(ctx); err != nil {
+			t.Fatal(err)
+		}
+		cfg = DefaultConfig()
+		cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.PrimaryDSN = 20, 15, 20, db.dsn
+		cfg.CapacitySteps = []int{20, 40}
+		cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+		cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+		cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+		cfg.Now, cfg.Log = time.Now(), testLog{t}
+		if rep, err = Run(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+		lagged := firstStepLagged(rep)
+		if lagged == "" {
+			break
+		}
+		if attempt == capacityAttempts {
+			t.Fatalf("this machine could not hold %d systems on any of %d runs (the last: %s); that is its lag, not a fleet that failed to grow", cfg.CapacitySteps[0], capacityAttempts, lagged)
+		}
+		t.Logf("run %d: the first step did not hold (%s); running again on a fresh database", attempt, lagged)
 	}
 	if !rep.Measurement || len(rep.Capacity) != 1 || len(rep.Candidates) != 0 {
 		t.Fatalf("report: measurement %v, %d capacity results, %d candidates; want one result and no candidate runs", rep.Measurement, len(rep.Capacity), len(rep.Candidates))

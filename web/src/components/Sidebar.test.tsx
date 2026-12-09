@@ -13,17 +13,17 @@ import { serve } from "../testing/server";
 const jpegB64 = "/9j/4AAQSkZJRg==";
 const shell = { "/auth/status": { lab: false }, "/simulation": { connected: false } };
 
-function meWith(hasAvatar: boolean): Me {
+function meWith(hasAvatar: boolean, roles: string[] = []): Me {
   return {
     user: { id: "u-me", kind: "person" },
     person: { username: "ada", label: "Ada Lovelace", has_avatar: hasAvatar },
     permissions: [">"],
-    grants: [],
+    grants: roles.map((role) => ({ role, scope_kind: "all" })),
   };
 }
 
-function mount(hasAvatar: boolean) {
-  serve({ ...shell, "/auth/me": meWith(hasAvatar), "/auth/me/avatar": { image_base64: jpegB64 } });
+function mount(hasAvatar: boolean, roles: string[] = []) {
+  serve({ ...shell, "/auth/me": meWith(hasAvatar, roles), "/auth/me/avatar": { image_base64: jpegB64 } });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   return render(() => (
     <QueryClientProvider client={qc}>
@@ -84,5 +84,29 @@ describe("Sidebar catalog entry", () => {
   it("keeps the Catalog leaf for a *:read floor viewer", async () => {
     await mountPerms(["*:read"]);
     expect(document.querySelector('a[href="/catalog"]')).toBeTruthy();
+  });
+});
+
+// The card under the name says which roles the person holds. It must not stop at the
+// first grant: a viewer who was later made an admin reads "viewer, admin" (#3473).
+describe("Sidebar identity role", () => {
+  it("names every role held, in grant order", async () => {
+    mount(false, ["viewer", "admin"]);
+    await waitFor(() => expect(screen.getByTestId("identity-role").textContent).toBe("viewer, admin"));
+  });
+
+  it("names a role once when it is held on two scopes", async () => {
+    mount(false, ["viewer", "viewer", "admin"]);
+    await waitFor(() => expect(screen.getByTestId("identity-role").textContent).toBe("viewer, admin"));
+  });
+
+  it("names a single role as before", async () => {
+    mount(false, ["admin"]);
+    await waitFor(() => expect(screen.getByTestId("identity-role").textContent).toBe("admin"));
+  });
+
+  it("falls back to the user kind with no grants", async () => {
+    mount(false);
+    await waitFor(() => expect(screen.getByTestId("identity-role").textContent).toBe("person"));
   });
 });

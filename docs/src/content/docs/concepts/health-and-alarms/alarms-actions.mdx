@@ -368,6 +368,8 @@ closes the monitoring loop with no operator: it is bound to every transport whos
 on its component at a level that takes it out of its slots, and whether that takes a system out is the
 slot's impact and quorum. `outpost-silent` reads the `checkin-age` the server writes every 15 s
 ([self-monitoring](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
+`outpost-upgrade-required` (high) and `outpost-version-differs` (warning) read the `release-skew` the server writes
+beside it: 2 when an outpost runs a version that does not work with the server, 1 when it is a patch apart.
 
 ### A trend rule reads a window, not a sample
 

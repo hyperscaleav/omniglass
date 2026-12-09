@@ -1,18 +1,24 @@
 import { describe, it, expect } from "vitest";
-import { filterNav, filterWhen, lookupNav, navByPath, navItems, OFF_RAIL, PLATFORM_HEALTH_NAME, routeAllowed, routeTokens, sectionLabel, type NavItem } from "./nav";
+import { filterNav, filterWhen, lookupNav, navAllow, navByPath, navItems, OFF_RAIL, PLATFORM_HEALTH_NAME, routeAllowed, routeFleet, routeNeeds, routeTokens, sectionLabel, type NavItem } from "./nav";
 import { can, type Me } from "./auth";
 
 const Dummy = () => null;
 
 // A real nav gate: filter the live nav through the actual can() over a set of
 // permission strings, exactly as the sidebar does, and read a section's children.
-const meWith = (permissions: string[]): Me => ({ user: { id: "p", kind: "person" }, permissions, grants: [] });
-const section = (label: string, permissions: string[]): string[] =>
-  filterNav(navItems, (tokens) => can(meWith(permissions), ...tokens)).find((i) => i.label === label)?.children?.map((c) => c.label) ?? [];
+// A grant over the whole fleet carries its permissions in both lists; a grant
+// at some locations (scoped) leaves fleet_permissions empty.
+const meWith = (permissions: string[], fleet_permissions: string[] = permissions): Me => ({
+  user: { id: "p", kind: "person" },
+  permissions,
+  fleet_permissions,
+  grants: [],
+});
+const section = (label: string, permissions: string[], fleet?: string[]): string[] =>
+  filterNav(navItems, navAllow(meWith(permissions, fleet))).find((i) => i.label === label)?.children?.map((c) => c.label) ?? [];
 // The rail entries a user keeps, by top-level label (the Catalog entry is a
 // single leaf now, so it is addressed here rather than through children).
-const rail = (permissions: string[]) =>
-  filterNav(navItems, (tokens) => can(meWith(permissions), ...tokens)).map((i) => i.label);
+const rail = (permissions: string[]) => filterNav(navItems, navAllow(meWith(permissions))).map((i) => i.label);
 
 describe("filterNav", () => {
   it("keeps every tab for a user that can read everything", () => {
@@ -65,6 +71,22 @@ describe("filterNav", () => {
     expect(section("Admin", ["outpost:read"])).not.toContain("Platform health");
     expect(section("Admin", ["component:read", "system:read"])).not.toContain("Platform health");
     expect(routeTokens("/web/platform")).toEqual(["platform", "read"]);
+  });
+
+  // #3451: the outposts list is fleet-wide (the server lists it only to an
+  // outpost read over the whole fleet), so an outpost read held at some
+  // locations neither shows the door nor opens the page, which names the
+  // permission and that it must reach the whole fleet.
+  it("shows Outposts, and opens its page, only for an outpost read over the whole fleet", () => {
+    expect(section("Admin", ["outpost:read"], [])).not.toContain("Outposts");
+    expect(section("Admin", ["outpost:read"], ["outpost:read"])).toContain("Outposts");
+    expect(routeAllowed("/web/outposts", navAllow(meWith(["outpost:read"], [])))).toBe(false);
+    expect(routeAllowed("/web/outposts/abc", navAllow(meWith(["outpost:read"], [])))).toBe(false);
+    expect(routeAllowed("/web/outposts", navAllow(meWith(["outpost:read"])))).toBe(true);
+    expect(routeNeeds("/web/outposts")).toEqual(["outpost:read"]);
+    expect(routeFleet("/web/outposts")).toBe(true);
+    expect(routeFleet("/web/locations")).toBe(false);
+    expect(routeAllowed("/web/locations", navAllow(meWith(["location:read"], [])))).toBe(true);
   });
 
   // One name (#2446): the sidebar door, the top bar's section and the page's own

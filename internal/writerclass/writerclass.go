@@ -111,6 +111,7 @@ const (
 // Omniglass process reports them of itself.
 const (
 	CheckinAge            = "checkin-age"
+	ReleaseSkew           = "release-skew"
 	RuleSweepAge          = "rule-sweep-age"
 	WorklistTaskCount     = "worklist-task-count"
 	WorklistPullLossRatio = "worklist-pull-loss-ratio"
@@ -374,6 +375,7 @@ var platform = map[string]string{
 	WebhookPostCount:      "the webhook receiver",
 	WebhookRefusalCount:   "the webhook receiver",
 	CheckinAge:            "the server's check-in timer",
+	ReleaseSkew:           "the server's check-in timer",
 	RuleSweepAge:          "the server's sweep age timer (a server's own, and each peer's)",
 	WorklistTaskCount:     outpostSelfWriter,
 	WorklistPullLossRatio: outpostSelfWriter,

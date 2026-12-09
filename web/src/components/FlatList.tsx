@@ -105,9 +105,13 @@ export type FlatConfig<T> = {
 
 export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   const cfg = props.config;
+  // `create` is read live, not through the one-time `cfg` snapshot: a page
+  // builds it from the caller's permissions, which can arrive or change after
+  // the page is open (#3465).
+  const create = () => props.config.create;
   const [sort, setSort] = createSignal<SortState>(null);
   const [selected, setSelected] = createSignal<T | null>(null);
-  const [createOpen, setCreateOpen] = createSignal(!!cfg.create?.openInitially && cfg.create.can());
+  const [createOpen, setCreateOpen] = createSignal(!!create()?.openInitially && create()!.can());
 
   // A row opens either a blade (cross-entity stack) or the single Drawer detail.
   // With a rowId the open row is the URL's `?open=` address (lib/drawer_address):
@@ -191,8 +195,8 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   const trailing = (
     <>
       {cfg.railExtra?.()}
-      <Show when={cfg.create?.can()}>
-        <Button intent="action" icon={Plus} onClick={() => setCreateOpen(true)}>{cfg.create!.label}</Button>
+      <Show when={create()?.can()}>
+        <Button intent="action" icon={Plus} onClick={() => setCreateOpen(true)}>{create()!.label}</Button>
       </Show>
     </>
   );
@@ -267,7 +271,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
                             }
                           >
                             <td colspan={span()} class="p-0" data-testid="list-empty">
-                              {(cfg.empty as (ctx: { create?: () => void }) => JSX.Element)({ create: cfg.create?.can() ? () => setCreateOpen(true) : undefined })}
+                              {(cfg.empty as (ctx: { create?: () => void }) => JSX.Element)({ create: create()?.can() ? () => setCreateOpen(true) : undefined })}
                             </td>
                           </Show>
                         </tr>
@@ -305,9 +309,9 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
         }}
       </Show>
 
-      <Show when={cfg.create && createOpen()}>
+      <Show when={create() && createOpen()}>
         <Drawer open={true} onClose={() => setCreateOpen(false)} title={`New ${cfg.entity.name}`}>
-          {cfg.create!.body({
+          {create()!.body({
             close: () => setCreateOpen(false),
             select: (row) => {
               openRow(row);

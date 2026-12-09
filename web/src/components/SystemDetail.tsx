@@ -313,7 +313,7 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
   const [railEnd, setRailEnd] = createSignal<HTMLElement>();
   if (props.host === "blade") onCleanup(blades.guard({ kind: "system", id: props.id }, leave));
   const openComponent = (cid: string) => blades.push({ kind: "component", id: cid });
-  const { destructive, err } = useEntityDelete({
+  const { destructive } = useEntityDelete({
     kindLabel: "system",
     id: props.id,
     name: () => systemsList.data?.find((s) => s.id === props.id)?.name,
@@ -354,9 +354,6 @@ export default function SystemDetail(props: { id: string; host: DetailHost }) {
       onRetry={() => { void health.refetch(); void declared.refetch(); }}
     >
       <div data-testid="system-detail" data-host={props.host} class="@container flex flex-col gap-3">
-        <Show when={err()}>
-          <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
-        </Show>
           <Show when={locationId()}>
             {(pid) => <LocationCard locationId={pid()} showName={!sole()} path={props.host === "blade"} />}
           </Show>

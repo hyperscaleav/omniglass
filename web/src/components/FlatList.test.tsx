@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
+import { createSignal } from "solid-js";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
 import FlatList from "./FlatList";
 import type { BladeDef } from "../lib/blades";
@@ -181,5 +182,34 @@ describe("FlatList empty state", () => {
   it("keeps the column headers when rows exist", () => {
     render(() => <FlatList<R> config={cfg(rows)} />);
     expect(screen.getByRole("columnheader", { name: "Id" })).toBeInTheDocument();
+  });
+});
+
+// The create button follows the caller's permission (#3465). A page builds its
+// config from `me`, so `create` can change after the page is open (the session
+// refetches and the caller gained or lost the permission). The primitive reads
+// `create` live; a one-time read left the button stuck at its first state.
+describe("FlatList create follows permission changes", () => {
+  it("shows the create button when the permission arrives after mount, and hides it when it goes", async () => {
+    const [allowed, setAllowed] = createSignal(false);
+    render(() => (
+      <FlatList<R>
+        config={{
+          entity: { name: "thing", plural: "things" },
+          rows: () => rows,
+          filterKeys: [{ key: "name", type: "string", hint: "substring", get: (r) => r.id, values: () => [] }],
+          columns: [{ key: "id", label: "Id", cell: (r) => <span>{r.id}</span> }],
+          rowId: (r) => r.id,
+          create: allowed()
+            ? { label: "New thing", can: () => allowed(), body: () => <div>form</div> }
+            : undefined,
+        }}
+      />
+    ));
+    expect(screen.queryByText("New thing")).toBeNull();
+    setAllowed(true);
+    expect(await screen.findByText("New thing")).toBeInTheDocument();
+    setAllowed(false);
+    await waitFor(() => expect(screen.queryByText("New thing")).toBeNull());
   });
 });

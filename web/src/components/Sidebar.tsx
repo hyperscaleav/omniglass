@@ -1,7 +1,7 @@
 import { For, Show, createMemo, createResource } from "solid-js";
 import { A, useLocation, useNavigate } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
-import { navItems, filterNav, filterWhen, type NavItem } from "../lib/nav";
+import { navItems, filterNav, filterWhen, navAllow, type NavItem } from "../lib/nav";
 import { SIMULATION_KEY, getSimulation, sidebarPollMs, simulatorConnected } from "../lib/simulation";
 import { useMe, useLogout, can, fetchMyAvatar } from "../lib/auth";
 import { useShowcase } from "../lib/authStatus";
@@ -39,7 +39,11 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
     // The one user rule (lib/users), so setting a label updates
     // the label here, the initials avatar below, and the admin directory alike.
     const name = userName({ person: m.person, machine: m.machine, kind: m.user.kind });
-    return { name, role: m.grants[0]?.role ?? m.user.kind };
+    // Every role held, once each, in grant order. Roles have no single ranking
+    // (operator and deploy both inherit viewer, neither above the other), so the
+    // card lists them rather than guess a broadest one.
+    const roles = [...new Set(m.grants.map((g) => g.role))];
+    return { name, role: roles.length ? roles.join(", ") : m.user.kind };
   };
   // The tabs this user may see: the ungated ones (Home, Explore, Learn, and
   // the still-stubbed sections) plus those whose required permission it holds (a
@@ -58,7 +62,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
     retry: false,
   }));
   const items = createMemo(() =>
-    filterWhen(filterNav(navItems, (tokens) => can(me.data, ...tokens)), (c) => c === "simulator" && simulatorConnected(me.data, sim.data, showcase())),
+    filterWhen(filterNav(navItems, navAllow(me.data)), (c) => c === "simulator" && simulatorConnected(me.data, sim.data, showcase())),
   );
 
   return (
@@ -120,7 +124,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
             <Show when={!props.collapsed}>
               <div class="min-w-0 flex-1 leading-tight">
                 <div class="truncate font-data text-xs font-semibold">{ident().name}</div>
-                <div class="text-[11px] capitalize text-faint">{ident().role}</div>
+                <div data-testid="identity-role" class="text-[11px] capitalize text-faint">{ident().role}</div>
               </div>
             </Show>
           </Tooltip>

@@ -797,6 +797,8 @@ const (
 // each with its reason. A key leaves this list by joining a panel.
 var platformKeysOffPage = map[string]string{
 	writerclass.Health: offVerdict,
+	// The Outposts page already shows each outpost's release and its mark.
+	writerclass.ReleaseSkew: offOutpostDetail,
 
 	writerclass.WorklistTaskCount:       offOutpostDetail,
 	writerclass.TickDuration:            offOutpostDetail,
