@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costHostsText, missingGroups } from "./capacity";
+import { costHostsText, fmtCores, missingGroups, notMeasuredName } from "./capacity";
 
 // The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
 // order the server lists them.
@@ -48,5 +48,22 @@ describe("costHostsText", () => {
   it("says nothing with no machine", () => {
     expect(costHostsText(null)).toBeUndefined();
     expect(costHostsText([])).toBeUndefined();
+  });
+});
+
+describe("notMeasuredName", () => {
+  it("turns the server's queue keys into plain names", () => {
+    expect(notMeasuredName("worklist_pool")).toBe("Worklist pool");
+    expect(notMeasuredName("outpost_poll")).toBe("Outpost polls");
+    expect(notMeasuredName("ingest")).toBe("Ingest");
+    expect(notMeasuredName("some_new_pool")).toBe("Some new pool");
+  });
+});
+
+describe("fmtCores", () => {
+  it("reads every role's cores as a whole number", () => {
+    expect(fmtCores(11)).toBe("11");
+    expect(fmtCores(3)).toBe("3");
+    expect(fmtCores(1200)).toBe("1,200");
   });
 });

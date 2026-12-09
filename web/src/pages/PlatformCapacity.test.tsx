@@ -22,7 +22,7 @@ const live: Capacity = {
   bottleneck: "ingest",
   ceiling: { bottleneck: "ingest", withheld: false, rate_per_second: 1234 },
   evaluations_per_second: 5600,
-  evaluations_per_second_label: "Upper bound: every sample is evaluated once.",
+  evaluations_per_second_label: "measured on this install",
   not_forecast_yet: null,
   not_measured: null,
   not_yet_calibrated: null,
@@ -89,19 +89,29 @@ describe("PlatformCapacity page", () => {
     expect(text).toMatch(/bounded by/i);
   });
 
-  it("labels the evaluations figure an upper bound", () => {
+  it("labels the evaluations figure with where its rate came from", () => {
     mount(live);
     const card = screen.getByTestId("evaluations");
-    expect(within(card).getByTestId("evaluations-sub")).toHaveTextContent("upper bound");
+    expect(within(card).getByTestId("evaluations-sub")).toHaveTextContent("measured on this install");
     expect(card).toHaveTextContent("5,600");
+    cleanup();
+    mount({ ...live, evaluations_per_second_label: "upper bound, every sample counted" });
+    expect(within(screen.getByTestId("evaluations")).getByTestId("evaluations-sub")).toHaveTextContent("upper bound, every sample counted");
   });
 
-  it("says no upper bound where there is no figure", () => {
+  it("says nothing of a rate where there is no figure", () => {
     mount({ ...live, evaluations_per_second: 0 });
     const card = screen.getByTestId("evaluations");
     expect(within(card).getByTestId("evaluations-none")).toBeInTheDocument();
     expect(within(card).queryByTestId("evaluations-sub")).toBeNull();
-    expect(card).not.toHaveTextContent(/upper bound/i);
+  });
+
+  it("says how many systems one server holds, and takes no space when it cannot", () => {
+    mount({ ...live, systems_per_server: 5530 });
+    expect(screen.getByTestId("systems-per-server")).toHaveTextContent("5,530");
+    cleanup();
+    mount(live);
+    expect(screen.queryByTestId("systems-per-server")).toBeNull();
   });
 
   it("names a kind row in plain words, not its identifier", () => {
@@ -134,11 +144,14 @@ describe("PlatformCapacity page", () => {
     cleanup();
     mount({
       ...live,
-      not_measured: ["worklist pool", "outpost poll pools"],
+      not_measured: ["worklist_pool", "outpost_poll"],
       not_forecast_yet: ["snmp.poll"],
       not_yet_calibrated: ["window class cost"],
     });
-    expect(within(screen.getByTestId("not-measured")).getByText("worklist pool")).toBeInTheDocument();
+    // The server's keys read as plain names, never with their underscores.
+    expect(within(screen.getByTestId("not-measured")).getByText("Worklist pool")).toBeInTheDocument();
+    expect(within(screen.getByTestId("not-measured")).getByText("Outpost polls")).toBeInTheDocument();
+    expect(screen.getByTestId("not-measured")).not.toHaveTextContent("_");
     expect(screen.getByTestId("not-measured")).toHaveTextContent("Not measured yet");
     expect(screen.getByTestId("not-forecast")).toHaveTextContent("Not forecast yet");
     expect(screen.getByTestId("not-calibrated")).toHaveTextContent("Not yet calibrated");
@@ -163,7 +176,10 @@ describe("PlatformCapacity page", () => {
     const result: Capacity = {
       ...live,
       queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out" }],
-      roles: [{ role: "server", cores: 4, cores_state: "calibrated", ram_bytes: 2 * 1024 ** 3, ram_state: "calibrated", disk_bytes: 0, disk_state: "not_used" }],
+      roles: [
+        { role: "server", cores: 11, cores_state: "calibrated", ram_bytes: 2 * 1024 ** 3, ram_state: "calibrated", disk_bytes: 0, disk_state: "not_used" },
+        { role: "outpost", cores: 3, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_yet_calibrated", disk_bytes: 0, disk_state: "not_yet_calibrated" },
+      ],
     };
     const fetchSpy = vi.fn((req: Request) => {
       void req;
@@ -178,7 +194,13 @@ describe("PlatformCapacity page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
     const out = await within(dialog).findByTestId("whatif-result");
     expect(within(out).getByTestId("forecast-value")).toHaveTextContent("90%");
-    expect(within(out).getByTestId("role")).toHaveTextContent("2.0 GiB");
+    const [server, outpost] = within(out).getAllByTestId("role");
+    expect(server).toHaveTextContent("2.0 GiB");
+    // Cores read as whole numbers on every row, and a figure the role never
+    // uses says so rather than leaving the cell blank.
+    expect(server.querySelectorAll("td")[1]).toHaveTextContent(/^11$/);
+    expect(outpost.querySelectorAll("td")[1]).toHaveTextContent(/^3$/);
+    expect(within(server).getByTestId("role-not-used")).toHaveTextContent("Not used");
     const req = fetchSpy.mock.calls.map(([r]) => r).find((r) => new URL(r.url).pathname.endsWith("/platform/capacity:size"))!;
     expect(req.method).toBe("POST");
     expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 230 } });
@@ -218,8 +240,8 @@ describe("PlatformCapacity page", () => {
     const out = await within(dialog).findByTestId("whatif-result");
     const cell = (role: string) => within(within(out).getAllByTestId("role").find((r) => r.dataset.role === role)!);
     const server = cell("server");
-    expect(server.getAllByRole("cell").map((c) => c.textContent)).toEqual(["server", "4.00", "Not yet calibrated", ""]);
-    expect(cell("database").getAllByRole("cell").map((c) => c.textContent)).toEqual(["database", "Not yet calibrated", "", "Not yet calibrated"]);
+    expect(server.getAllByRole("cell").map((c) => c.textContent)).toEqual(["server", "4", "Not yet calibrated", "Not used"]);
+    expect(cell("database").getAllByRole("cell").map((c) => c.textContent)).toEqual(["database", "Not yet calibrated", "Not used", "Not yet calibrated"]);
     expect(out).not.toHaveTextContent("0 B");
     expect(within(dialog).getAllByPlaceholderText("Same as now")).toHaveLength(2);
   });

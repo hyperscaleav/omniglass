@@ -69,6 +69,12 @@ export function fmtRate(n: number): string {
   return n.toFixed(2);
 }
 
+// fmtCores renders a role's cores. The server sizes cores in whole numbers,
+// so every row reads the same way: "11", never "11.0" beside "3.00".
+export function fmtCores(n: number): string {
+  return fmtCount(Math.round(n));
+}
+
 const UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
 export function fmtBytes(n: number): string {
   let v = n;
@@ -111,9 +117,29 @@ export function queueName(queue: string): string {
   return QUEUE_NAME[queue] ?? queue;
 }
 
+// The queues the platform does not measure yet, by the server's key.
+const NOT_MEASURED_NAME: Record<string, string> = {
+  worklist_pool: "Worklist pool",
+  outpost_poll: "Outpost polls",
+};
+
+// notMeasuredName turns a not-measured queue key ("worklist_pool") into plain
+// words ("Worklist pool"). A key it does not know reads as words, never as
+// the raw key with its underscores.
+export function notMeasuredName(queue: string): string {
+  const known = NOT_MEASURED_NAME[queue] ?? QUEUE_NAME[queue];
+  if (known) return known;
+  const w = queue.replaceAll("_", " ").trim();
+  return `${w.charAt(0).toUpperCase()}${w.slice(1)}`;
+}
+
+// A sizing figure the server marks not_used reads as this, so an empty cell
+// never looks like a figure that failed to load.
+export const NOT_USED_TEXT = "Not used";
+
 const QUEUE_TIP: Record<string, string> = {
   ingest: "Counts samples landing in storage; bounded by the ingest slots and the database's write rate.",
-  evaluation: "Counts rule evaluations run on new samples; bounded by the evaluator workers and the server's cores.",
+  evaluation: "Counts the rule evaluations the server runs, not the samples: a rule whose inputs did not change is skipped. Bounded by the evaluator workers and the server's cores.",
   calc_tick: "Counts calc rules recomputed on each tick; bounded by how long a tick takes against its interval.",
   outbox: "Counts queued notifications waiting to be delivered; bounded by the outbox workers.",
   database_pool: "Counts database connections in use; bounded by the pool's maximum size.",

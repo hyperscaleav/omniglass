@@ -13,6 +13,7 @@ import { PLATFORM_HEALTH_NAME } from "../lib/nav";
 import { useFormActions } from "../lib/formactions";
 import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
 import { entityLabel } from "../lib/entities";
+import { fmtCount } from "../lib/format";
 import {
   CAPACITY_KEY,
   SCALE_TEXT,
@@ -21,9 +22,12 @@ import {
   capacityView,
   costHostsText,
   fmtBytes,
+  fmtCores,
   fmtRate,
   isKindRow,
   missingGroups,
+  NOT_USED_TEXT,
+  notMeasuredName,
   pct,
   queueName,
   queueTip,
@@ -84,6 +88,7 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
           <Ceiling body={b()} />
         </Show>
         <Evaluations body={b()} />
+        <SystemsPerServer body={b()} />
       </div>
       <Show when={(b().queues ?? []).length > 0}>
         <Card testid="queues" label="Queues" action={props.onWhatIf && <Button icon={Sliders} size="sm" onClick={props.onWhatIf}>What if</Button>} hint="Each queue is a pool of workers. Utilization is arrival rate times service time over workers; at 100% every worker is busy.">
@@ -95,7 +100,7 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
       <Show when={(b().roles ?? []).length > 0}>
         <Roles body={b()} />
       </Show>
-      <NameList testid="not-measured" label="Not measured yet" hint="Queues the platform does not report utilization for yet." items={b().not_measured} />
+      <NameList testid="not-measured" label="Not measured yet" hint="Queues the platform does not report utilization for yet." items={b().not_measured} name={notMeasuredName} />
       <NameList testid="not-forecast" label="Not forecast yet" hint="Driver tasks that have not been polled, so their samples per poll are unknown and none is guessed." items={b().not_forecast_yet} />
       <NotCalibrated keys={b().not_yet_calibrated} />
     </div>
@@ -170,13 +175,32 @@ function Evaluations(props: { body: Capacity }) {
     <Fact
       testid="evaluations"
       label="Evaluations per second"
-      hint={b().evaluations_per_second_label || "An upper bound: every sample counted as evaluated once."}
-      sub={b().evaluations_per_second > 0 ? "upper bound" : undefined}
+      hint="The rule evaluations the forecast counts. A rule whose inputs did not change is skipped, so this is far fewer than the samples that land."
+      sub={b().evaluations_per_second > 0 ? b().evaluations_per_second_label || undefined : undefined}
     >
       <Show when={b().evaluations_per_second > 0} fallback={<span class="text-faint" data-testid="evaluations-none">-</span>}>
         <span class="font-data tnum">{fmtRate(b().evaluations_per_second)}</span>
       </Show>
     </Fact>
+  );
+}
+
+// How many systems one server holds; a quiet state (the server cannot say)
+// takes no space.
+function SystemsPerServer(props: { body: Capacity }) {
+  return (
+    <Show when={props.body.systems_per_server}>
+      {(n) => (
+        <Fact
+          testid="systems-per-server"
+          label="Systems per server"
+          hint="How many systems one server holds before its busiest queue or its CPU reaches 70%, the point a server is sized to."
+          sub="before the busiest queue reaches 70%"
+        >
+          <span class="font-data tnum">{fmtCount(n())}</span>
+        </Fact>
+      )}
+    </Show>
   );
 }
 
@@ -231,14 +255,18 @@ function Bar(props: { label: string; ratio?: number; testid: string }) {
   );
 }
 
-// One sizing figure, by the server's state for it: a number when calibrated, a
-// plain note when not yet, and nothing when the role never needs it.
+// One sizing figure, by the server's state for it: a number when calibrated,
+// a plain note when not yet, and "Not used" when the role never needs it, so
+// no cell is left blank to read as missing.
 function Figure(props: { state: string; children: JSX.Element }) {
   return (
     <td class="text-right font-data tnum">
       <Show when={props.state === "calibrated"}>{props.children}</Show>
       <Show when={props.state === "not_yet_calibrated"}>
         <span class="font-sans text-faint" data-testid="role-uncalibrated">Not yet calibrated</span>
+      </Show>
+      <Show when={props.state === "not_used"}>
+        <span class="font-sans text-faint" data-testid="role-not-used">{NOT_USED_TEXT}</span>
       </Show>
     </td>
   );
@@ -261,7 +289,7 @@ function Roles(props: { body: Capacity }) {
             {(r) => (
               <tr data-testid="role" data-role={r.role}>
                 <td>{r.role}</td>
-                <Figure state={r.cores_state}>{fmtRate(r.cores)}</Figure>
+                <Figure state={r.cores_state}>{fmtCores(r.cores)}</Figure>
                 <Figure state={r.ram_state}>{fmtBytes(r.ram_bytes)}</Figure>
                 <Figure state={r.disk_state}>{fmtBytes(r.disk_bytes)}</Figure>
               </tr>
@@ -276,13 +304,16 @@ function Roles(props: { body: Capacity }) {
   );
 }
 
-// A list that is empty takes no space at all.
-function NameList(props: { testid: string; label: string; hint: string; items: string[] | null | undefined }) {
+// A list that is empty takes no space at all. name, when given, turns each
+// item's key into the words shown.
+function NameList(props: { testid: string; label: string; hint: string; items: string[] | null | undefined; name?: (key: string) => string }) {
   return (
     <Show when={(props.items ?? []).length > 0}>
       <Card testid={props.testid} label={props.label} hint={props.hint}>
         <ul class="flex flex-wrap gap-2">
-          <For each={props.items ?? []}>{(n) => <li class="badge badge-soft font-data">{n}</li>}</For>
+          <For each={props.items ?? []}>
+            {(n) => <li class="badge badge-soft" classList={{ "font-data": !props.name }}>{props.name ? props.name(n) : n}</li>}
+          </For>
         </ul>
       </Card>
     </Show>
