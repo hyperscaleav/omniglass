@@ -32,7 +32,11 @@ const (
 // Forecast is the model's answer: the Result plus what it could not say.
 type Forecast struct {
 	Result
-	// EvaluationsLabel is "upper bound": every sample is treated as a change.
+	// EvaluationsFrom says where the evaluation rate came from: this
+	// install's measured rate, the bench's per system, or, with neither,
+	// every sample counted as an evaluation (an upper bound).
+	EvaluationsFrom EvaluationSource
+	// EvaluationsLabel is EvaluationsFrom in plain words for the page.
 	EvaluationsLabel string
 	// NotForecastYet lists poll tasks never polled ("driver/task"); they
 	// contribute zero and are named, not hidden.
@@ -48,17 +52,39 @@ type Forecast struct {
 
 func exact(k string) func(string) bool { return func(s string) bool { return s == k } }
 
+// evaluationRates is the rates a forecast reads: the volume's own (this
+// install's, measured), else the bench's per system from the cost table.
+// With neither the second result is false, and the caller counts every
+// sample as an evaluation, an upper bound.
+func evaluationRates(v Volume, costs SizingCosts) (EvaluationRates, bool) {
+	if v.Rates.Known() {
+		return v.Rates, true
+	}
+	if costs.Rates.Known() {
+		return costs.Rates, true
+	}
+	return EvaluationRates{From: EvaluationsEverySample}, false
+}
+
 // Model forecasts utilization, sizing and the bottleneck for a Volume from
 // unit costs under a Deployment. It is pure: the same inputs give an
 // identical Forecast.
 //
-// calibration scales each queue's calibrated service time to the live one
-// (see Calibration); a queue absent from it is used as calibrated. Arrival
-// follows the poll cadence in the Volume (PollsPerSecond). Evaluations per
-// second is the upper bound: every sample is treated as a change.
+// The evaluation queue's arrival is the evaluations the pipeline runs, not
+// the samples that land: it skips a rule whose inputs did not change, so on a
+// fleet a few evaluations come of every hundred samples. The rate is the
+// volume's (measured on this install) or the bench's, per system, times the
+// systems; only with neither is every sample counted, as an upper bound.
+// The calc tick runs the calc rules' share of those evaluations, plus each
+// calc rule a delta adds once a tick.
+//
+// A queue's service time is the time one item holds its worker (the cost
+// table's wall time), so the forecast reads in the same unit as the live
+// utilization; the server's cores are sized from the CPU. calibration scales
+// each queue's calibrated service time to the live one (see Calibration); a
+// queue absent from it is used as calibrated.
 func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Queue]float64) Forecast {
 	var f Forecast
-	f.EvaluationsLabel = UpperBoundLabel
 	missing := func(name string) { f.NotYetCalibrated = append(f.NotYetCalibrated, name) }
 
 	samples := 0.0
@@ -79,13 +105,42 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		}
 	}
 
+	rates, known := evaluationRates(volumes, costs)
+	f.EvaluationsFrom, f.EvaluationsLabel = rates.From, evaluationsLabel(rates.From)
+	evaluations := samples
+	calcRules := float64(max(volumes.CalcRules, 0)) / CalcTickSeconds
+	calcArrival := (float64(systems)*nonNegative(dep.CalcRulesPerSystem))/CalcTickSeconds + calcRules
+	if known {
+		evaluations = nonNegative(rates.PerSystem) * float64(systems)
+		calcArrival = nonNegative(rates.CalcPerSystem)*float64(systems) + calcRules
+	}
+	f.EvaluationsPerSecond = evaluations
+
 	evalRows := rows(costs.UnitCosts, func(k string) bool { return k == "evaluation" || strings.HasPrefix(k, "evaluation:") })
-	service := func(rs []OperationCost, q Queue) float64 {
+	// wall is the service time of one item, in seconds; cpu its CPU, in
+	// cores at one a second. A row with no measured wall time is no price
+	// for a queue's service.
+	wall := func(rs []OperationCost, q Queue) (float64, bool) {
+		var timed []OperationCost
+		for _, r := range rs {
+			if r.WallMs > 0 {
+				timed = append(timed, r)
+			}
+		}
+		if len(timed) == 0 {
+			return 0, false
+		}
+		return mean(timed, func(o OperationCost) float64 { return o.WallMs }) / 1000 * factorFor(calibration, q), true
+	}
+	cpu := func(rs []OperationCost, q Queue) float64 {
 		return mean(rs, func(o OperationCost) float64 { return o.Millicores }) / 1000 * factorFor(calibration, q)
 	}
 	dbCalibrated := costs.Database.State == Calibrated
 
+	// busy is each queue's worker-seconds a second; cores the server's CPU
+	// the same load takes.
 	busy := map[Queue]float64{}
+	cores := map[Queue]float64{}
 	add := func(q Queue, calibrated bool, arrival, svc float64, workers int) {
 		qr := QueueResult{Queue: q, Action: ScaleNone}
 		if calibrated {
@@ -100,18 +155,36 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	}
 
 	ingest := rows(costs.UnitCosts, exact("ingest"))
-	add(QueueIngest, len(ingest) > 0 && dep.IngestSlots > 0, samples, service(ingest, QueueIngest), dep.IngestSlots)
-	add(QueueEvaluation, len(evalRows) > 0 && dep.EvaluatorConcurrency > 0, samples, service(evalRows, QueueEvaluation), dep.EvaluatorConcurrency)
+	ingestWall, ingestOK := wall(ingest, QueueIngest)
+	add(QueueIngest, ingestOK && dep.IngestSlots > 0, samples, ingestWall, dep.IngestSlots)
+	cores[QueueIngest] = samples * cpu(ingest, QueueIngest)
+
+	evalWall, evalOK := wall(evalRows, QueueEvaluation)
+	add(QueueEvaluation, evalOK && dep.EvaluatorConcurrency > 0, evaluations, evalWall, dep.EvaluatorConcurrency)
+	cores[QueueEvaluation] = evaluations * cpu(evalRows, QueueEvaluation)
+
 	calc := rows(costs.UnitCosts, exact("calc_tick"))
-	calcArrival := (float64(systems)*nonNegative(dep.CalcRulesPerSystem) + float64(max(volumes.CalcRules, 0))) / CalcTickSeconds
-	add(QueueCalcTick, len(calc) > 0 && dep.EvaluatorConcurrency > 0 && dep.CalcRulesPerSystem > 0, calcArrival, service(calc, QueueCalcTick), dep.EvaluatorConcurrency)
+	calcWall, calcOK := wall(calc, QueueCalcTick)
+	add(QueueCalcTick, calcOK && dep.EvaluatorConcurrency > 0 && (known || dep.CalcRulesPerSystem > 0), calcArrival, calcWall, dep.EvaluatorConcurrency)
+	// With a measured rate the calc rules' evaluations are already among
+	// the evaluations priced above, so only the rules a delta adds are new
+	// CPU here; counted every sample, the calc tick is its own load.
+	calcCPUArrival := calcArrival
+	if known {
+		calcCPUArrival = calcRules
+	}
+	cores[QueueCalcTick] = calcCPUArrival * cpu(calc, QueueCalcTick)
+
 	// Outbox arrival is not forecast until action-rule unit costs exist (#3354).
 	add(QueueOutbox, false, 0, 0, 0)
 	// The database queue is database time: milliseconds held per second,
 	// served by the database's cores, bounded again by the pool.
 	dbWorkers := min(dep.CoresByRole[RoleDatabase], dep.DatabasePoolMax)
-	dbSeconds := (samples*costs.Database.LandingDBMs + samples*costs.Database.EvaluationDBMs) / 1000 * factorFor(calibration, QueueDatabasePool)
+	dbSeconds := (samples*costs.Database.LandingDBMs + evaluations*costs.Database.EvaluationDBMs) / 1000 * factorFor(calibration, QueueDatabasePool)
 	add(QueueDatabasePool, dbCalibrated && dbWorkers > 0, dbSeconds, 1, dbWorkers)
+	if dbCalibrated {
+		f.DatabaseSecondsPerSecond = dbSeconds
+	}
 
 	// Bottleneck: highest forecast among calibrated queues, first on ties.
 	bi := -1
@@ -134,16 +207,70 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		}
 	}
 	if bi >= 0 {
-		f.EvaluationsPerSecondUpperBound = samples / f.Queues[bi].Forecast
+		f.EvaluationsPerSecondCeiling = evaluations / f.Queues[bi].Forecast
 	}
 
-	f.Roles = roles(&f, volumes, costs, dep, systems, samples, pollsPerSecond, busy)
+	serverOK := true
+	for _, q := range []Queue{QueueIngest, QueueEvaluation, QueueCalcTick} {
+		if _, ok := busy[q]; !ok {
+			serverOK = false
+		}
+		f.ServerCPUCores += cores[q]
+	}
+	f.SystemsPerServer = systemsPerServer(f.Queues, f.ServerCPUCores, dep.CoresByRole[RoleServer], systems, known)
+
+	f.Roles = roles(&f, volumes, costs, dep, samples, pollsPerSecond, serverOK, busy)
 	return f
 }
 
-func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int, samples, pollsPerSecond float64, busy map[Queue]float64) []RoleSize {
+// systemsPerServer is how many systems one server holds before its busiest
+// queue (ingest, evaluation, the calc tick) or its CPU reaches
+// TargetUtilization, the point a role is sized to: the systems now times the
+// target over that utilization, since each grows with the systems. The bench
+// shows why the target is the line: its server held at about half busy and
+// lagged its tick at about four fifths. 0 when it cannot be said: no
+// systems, the evaluation queue not priced, or no measured evaluation rate
+// (counting every sample would say far fewer than a server holds).
+func systemsPerServer(qs []QueueResult, cpuCores float64, serverCores, systems int, known bool) int {
+	if systems <= 0 || !known {
+		return 0
+	}
+	busiest, priced := 0.0, false
+	for _, q := range qs {
+		switch q.Queue {
+		case QueueIngest, QueueEvaluation, QueueCalcTick:
+		default:
+			continue
+		}
+		if q.Calibrated {
+			busiest = math.Max(busiest, q.Forecast)
+			priced = priced || q.Queue == QueueEvaluation
+		}
+	}
+	if serverCores > 0 {
+		busiest = math.Max(busiest, cpuCores/float64(serverCores))
+	}
+	if !priced || !positive(busiest) {
+		return 0
+	}
+	return int(math.Floor(float64(systems) * TargetUtilization / busiest))
+}
+
+// evaluationsLabel is the plain words the page shows beside the evaluation
+// rate.
+func evaluationsLabel(s EvaluationSource) string {
+	switch s {
+	case EvaluationsMeasured:
+		return MeasuredLabel
+	case EvaluationsBench:
+		return BenchRateLabel
+	}
+	return UpperBoundLabel
+}
+
+func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples, pollsPerSecond float64, serverOK bool, busy map[Queue]float64) []RoleSize {
 	missing := func(name string) { f.NotYetCalibrated = append(f.NotYetCalibrated, name) }
-	bindings := float64(systems) * float64(max(v.Standards, 0))
+	bindings := float64(systemCount(v)) * float64(max(v.Standards, 0))
 
 	// Server RAM: per-entity costs times the entities held. A driver task's
 	// memory is the outpost's, which runs the task, and is read below.
@@ -236,17 +363,10 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int
 		}
 		return FigureNotYetCalibrated
 	}
-	has := func(qs ...Queue) bool {
-		for _, q := range qs {
-			if _, ok := busy[q]; !ok {
-				return false
-			}
-		}
-		return true
-	}
+	_, dbOK := busy[QueueDatabasePool]
 	out := []RoleSize{
-		{Role: RoleServer, Cores: coresFor(busy[QueueIngest] + busy[QueueEvaluation] + busy[QueueCalcTick]), RAMBytes: ram, CoresState: state(has(QueueIngest, QueueEvaluation, QueueCalcTick))},
-		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), DiskBytes: disk, CoresState: state(has(QueueDatabasePool))},
+		{Role: RoleServer, Cores: coresFor(f.ServerCPUCores), RAMBytes: ram, CoresState: state(serverOK)},
+		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), DiskBytes: disk, CoresState: state(dbOK)},
 		{Role: RoleOutpost, Cores: coresFor(outpostBusy), RAMBytes: outpostRAM, CoresState: state(outpostOK)},
 	}
 	for i := range out {
@@ -331,6 +451,12 @@ func AddVolumes(a, b Volume) Volume {
 		Drivers:       a.Drivers + b.Drivers,
 		CalcRules:     a.CalcRules + b.CalcRules,
 		LowerBound:    a.LowerBound || b.LowerBound,
+		Rates:         a.Rates,
+	}
+	// One rate per system holds for the sum: the first volume's (the
+	// install's own, when a delta is added to it), else the second's.
+	if !out.Rates.Known() {
+		out.Rates = b.Rates
 	}
 	for k, n := range a.SystemsByType {
 		out.SystemsByType[k] += n

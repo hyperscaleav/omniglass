@@ -43,6 +43,38 @@ starts, so a 5 minute task in the first 60 second window would read five times i
 never been polled has no observed samples per poll, so it is left out of the forecast and named, never
 guessed.
 
+## What the forecast counts
+
+The forecast counts three kinds of work, each as a rate a second:
+
+- **Samples**: every sample the driver tasks bring, at their configured cadence. Ingest lands each one.
+- **Evaluations**: the rule evaluations the server runs. This is not the samples. A rule whose inputs
+  have not changed since its last evaluation is skipped, so on a fleet only a few evaluations come of
+  every hundred samples. On a running install the rate is its own: the evaluations its pipeline ran
+  over the latest window (the `evaluation:<kind>` arrivals), per system, scaled up by the samples the
+  tasks ask for over the samples landing now (never down, so measured evaluations are not hidden). With no reading of its own yet, the rate is the evaluation
+  bench's per system (the `rates` rows below). A what-if prices the systems you ask for at the same rate
+  per system.
+- **Calc rule evaluations**: the calc rules' share of those evaluations, which the calculation tick
+  runs, plus once a tick each calc rule a write would add.
+
+Only when no rate is known at all (no reading and no bench rate) is every sample counted as an
+evaluation. That is an upper bound, far above what the server runs, and the page labels the figure
+*upper bound, every sample counted*.
+
+Each queue's forecast is its rate times its **service time**, the time one item holds a worker (the
+cost's wall time: its CPU and its waits on the database), over its workers. That is the unit the live
+utilization is in, so the two bars compare. The server's cores are sized from the CPU instead.
+
+The bench pins the model: sized for the bench's 3,000 systems from the generated table alone, the CPU
+and the database time it forecasts are within 2 times of what the bench measured there, and the systems
+it says one server holds are within 2 times of the largest fleet the bench held. A run of the bench
+that moves the costs moves the check with them.
+
+<UnitCosts part="rates" />
+
+## Unit costs
+
 The forecast prices each unit of work from a table of unit costs. It is generated from the evaluation
 bench, the driver costs and the lab's baselines, so no figure in it is typed by hand. A figure the
 sources do not hold reads *not yet calibrated*, with its reason; the queue it prices has no forecast
@@ -53,11 +85,12 @@ Where each queue's cost comes from:
 - **Ingest**: the bench's landing work (CPU, statements, write-ahead log and I/O) divided by the samples
   it landed. This is the `sample_landing` row.
 - **Evaluation**: one rule evaluated at one owner, a row for each rule kind, the work of claiming it
-  included.
+  included. The queue reads the mean of the four rule kinds.
 - **Calculation tick**: one calc rule evaluated on the tick, the component and system calc rules' work
   together. This is the `calc_tick` row.
-- **Database pool**: the database time a landed sample holds, plus the average database time of one
-  evaluation over the rule kinds. Both are the rows' database milliseconds.
+- **Database pool**: the database time a landed sample holds times the samples, plus the average
+  database time of one evaluation over the rule kinds times the evaluations. Both are the rows'
+  database milliseconds.
 - **Outbox**: not forecast yet (see [Limits today](/developer/architecture/scaling/#limits-today)).
 
 The CPU figures are the bench's own process, which lands the samples and runs the evaluator, and the
@@ -92,8 +125,17 @@ actual arrival rate divided by its utilization. It is derived live, so it reflec
 withheld and reads *not enough load to estimate*, with the calibrated reference beside it, labelled as
 the reference.
 
-**Evaluations per second** is the rate at the bottleneck's saturation, and it is an **upper bound**: it
-treats every forecast sample as an evaluation, where a rule whose inputs have not changed is skipped.
+**Evaluations per second** is the evaluations the forecast counts, labelled by where its rate came
+from: *measured on this install*, *at the bench's rate per system*, or *upper bound, every sample
+counted*. The calibrated reference under the ceiling is the evaluations a second at which the
+bottleneck would fill.
+
+**Systems per server** is how many systems one server holds before its busiest queue (ingest,
+evaluation or the calculation tick) or its CPU reaches 70 percent, the point a server is sized to. The
+model grows each queue straight with the systems, so it is the systems now times 70 percent over the
+busiest utilization. The bench backs the line: its server held its tick at about half busy and fell
+behind at about four fifths. It is left out when the model cannot say: no systems, no evaluation cost,
+or no evaluation rate.
 
 ## The forecast alarm
 
@@ -132,7 +174,7 @@ without changing anything.
 Each figure (cores, memory, disk) carries its own state. *Calibrated* means the number is a size: every cost
 it leans on is measured. *Not yet calibrated* means a cost it leans on has no measurement, so the number is
 not a size and the console shows those words in its place. *Not used* means the role never needs that
-figure, for example disk on the server, and the console leaves it blank.
+figure, for example disk on the server, and the console says *Not used*. Cores are whole numbers.
 
 Each role's size is its **idle footprint** (what it holds before any load) plus what the load adds:
 

@@ -9,9 +9,16 @@ const (
 	// CalibratedReferenceLabel marks a figure taken from the calibrated unit
 	// costs rather than measured on this install.
 	CalibratedReferenceLabel = "calibrated reference"
-	// UpperBoundLabel qualifies evaluations per second: every forecast sample
-	// is treated as a change, so the real figure is at most this.
-	UpperBoundLabel = "upper bound"
+	// UpperBoundLabel qualifies evaluations per second when no rate was
+	// measured: every sample counted as an evaluation, so the real figure is
+	// at most this.
+	UpperBoundLabel = "upper bound, every sample counted"
+	// MeasuredLabel qualifies evaluations per second read from this
+	// install's own evaluation pipeline.
+	MeasuredLabel = "measured on this install"
+	// BenchRateLabel qualifies evaluations per second priced at the bench's
+	// rate per system, for an install with no rate of its own.
+	BenchRateLabel = "at the bench's rate per system"
 )
 
 // CeilingResult is the live ceiling for one install.

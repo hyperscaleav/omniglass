@@ -79,8 +79,8 @@ func TestCapacityRoutesRefuseWithoutAFleetWidePlatformRead(t *testing.T) {
 
 // TestCapacityViewServesTheQueuesAndWhatItCannotSay: the live view lists every
 // measured queue with its actual from the latest window, the unmeasured queues
-// and what the cost table does not yet price, and labels the evaluation rate
-// an upper bound.
+// and what the cost table does not yet price, and, with no evaluation reading
+// of its own, prices evaluations at the bench's rate per system and says so.
 func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -124,8 +124,8 @@ func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
 	if len(w.NotYetCalibrated) == 0 {
 		t.Error("not_yet_calibrated is empty: the table prices nothing the model needs yet")
 	}
-	if w.EvaluationsPerSecondLabel != capacity.UpperBoundLabel {
-		t.Errorf("evaluations label = %q, want %q", w.EvaluationsPerSecondLabel, capacity.UpperBoundLabel)
+	if w.EvaluationsPerSecondLabel != capacity.BenchRateLabel {
+		t.Errorf("evaluations label = %q, want %q", w.EvaluationsPerSecondLabel, capacity.BenchRateLabel)
 	}
 	// The answer names the machines its costs were measured on, each saying
 	// whether it is this server's class.

@@ -21,12 +21,15 @@ const (
 // "poll", a landed sample as "ingest". The database time per operation is
 // read from the rows' db_ms: a landed sample's, and the mean of the
 // evaluation rows' (the same rows and mean the evaluation queue reads). A
-// role's base is its row in bases once both its figures are settled.
+// role's base is its row in bases once both its figures are settled. The
+// rates are the bench's evaluations a second per system, all of them and the
+// calc rules' share.
 func SizingFromFile(f UnitCostFile) SizingCosts {
 	if len(f.Classes) == 0 {
 		return SizingCosts{}
 	}
 	var u UnitCosts
+	var rates EvaluationRates
 	base := map[string]RoleBase{}
 	landingDB, evalDB, evalRows := 0.0, 0.0, 0
 	landingOK := false
@@ -45,6 +48,17 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 			case isEvaluationKind(o.Kind):
 				evalDB += o.DBMs.Value
 				evalRows++
+			}
+		}
+		for _, r := range c.Rates {
+			if r.PerSystemPerSecond.State != Calibrated {
+				continue
+			}
+			switch r.Kind {
+			case RateEvaluation:
+				rates.PerSystem, rates.From = r.PerSystemPerSecond.Value, EvaluationsBench
+			case RateCalcEvaluation:
+				rates.CalcPerSystem = r.PerSystemPerSecond.Value
 			}
 		}
 		for _, b := range c.Bases {
@@ -69,6 +83,9 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 		db = DatabaseCosts{LandingDBMs: landingDB, EvaluationDBMs: evalDB / float64(evalRows), State: Calibrated}
 	}
 	out := SizingCosts{UnitCosts: u, Database: db}
+	if rates.Known() {
+		out.Rates = rates
+	}
 	if len(base) > 0 {
 		out.Base = base
 	}

@@ -1,6 +1,7 @@
 package capacity
 
 import (
+	"math"
 	"sort"
 	"strings"
 )
@@ -38,27 +39,74 @@ type View struct {
 	NotForecastYet   []string
 	Bottleneck       Queue
 	Roles            []RoleSize
-	// EvaluationsPerSecond is the model's evaluation rate at the bottleneck's
-	// saturation, labelled EvaluationsLabel (an upper bound).
+	// EvaluationsPerSecond is the rule evaluations a second the forecast
+	// counts, labelled EvaluationsLabel by where its rate came from.
 	EvaluationsPerSecond float64
 	EvaluationsLabel     string
-	Ceiling              CeilingResult
+	// SystemsPerServer is how many systems one server holds (see
+	// Result.SystemsPerServer); 0 when it cannot be said.
+	SystemsPerServer int
+	Ceiling          CeilingResult
 }
 
 // ServiceSeconds is the calibrated service time of one arrival at q, the
 // figure a live service time is compared with, or false when the table has
 // none or the live reading is not in the same unit. Only the evaluation
-// queue is: its live service is per evaluation, as the table's is.
+// queue is: its live service is the wall time of one evaluation, as the
+// table's wall time is.
 func ServiceSeconds(costs SizingCosts, q Queue) (float64, bool) {
 	if q != QueueEvaluation {
 		return 0, false
 	}
-	rs := rows(costs.UnitCosts, func(k string) bool { return k == "evaluation" || strings.HasPrefix(k, "evaluation:") })
-	if len(rs) == 0 {
+	var timed []OperationCost
+	for _, r := range rows(costs.UnitCosts, func(k string) bool { return k == "evaluation" || strings.HasPrefix(k, "evaluation:") }) {
+		if r.WallMs > 0 {
+			timed = append(timed, r)
+		}
+	}
+	if len(timed) == 0 {
 		return 0, false
 	}
-	s := mean(rs, func(o OperationCost) float64 { return o.Millicores }) / 1000
+	s := mean(timed, func(o OperationCost) float64 { return o.WallMs }) / 1000
 	return s, positive(s)
+}
+
+// MeasuredRates is this install's evaluation rates per system, from its
+// evaluation pipeline's own readings (one "evaluation:<kind>" reading per
+// rule kind, whose arrival is the evaluations it ran, the skipped ones not
+// counted). The rate is scaled to the forecast's cadence: by the samples a
+// second the polls ask for over the samples a second landing now, so a task
+// polled faster than it ran brings its evaluations up with it. It is never
+// scaled down, as ForecastUtilization never reads under the observed: a
+// forecast does not hide evaluations already measured. With no
+// evaluation reading or no systems it reports false and the model reads the
+// bench's rate. Pure.
+func MeasuredRates(live []QueueReading, systems int, observedSamplesPerSecond, forecastSamplesPerSecond float64) (EvaluationRates, bool) {
+	if systems <= 0 {
+		return EvaluationRates{}, false
+	}
+	all, calc, found := 0.0, 0.0, false
+	for _, r := range live {
+		kind, ok := strings.CutPrefix(string(r.Queue), string(QueueEvaluation)+":")
+		if !ok {
+			continue
+		}
+		found = true
+		a := nonNegative(r.ArrivalPerSecond)
+		all += a
+		if kind == "component_calc" || kind == "system_calc" {
+			calc += a
+		}
+	}
+	if !found {
+		return EvaluationRates{}, false
+	}
+	scale := 1.0
+	if positive(observedSamplesPerSecond) && positive(forecastSamplesPerSecond) {
+		scale = math.Max(1, forecastSamplesPerSecond/observedSamplesPerSecond)
+	}
+	n := float64(systems)
+	return EvaluationRates{PerSystem: all * scale / n, CalcPerSystem: calc * scale / n, From: EvaluationsMeasured}, true
 }
 
 // CombineEvaluation folds the per-kind evaluation readings into the one
@@ -134,9 +182,10 @@ func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deplo
 		NotForecastYet:   f.NotForecastYet,
 		Bottleneck:       f.Bottleneck,
 		Roles:            f.Roles,
-		EvaluationsLabel: UpperBoundLabel,
+		EvaluationsLabel: f.EvaluationsLabel,
+		SystemsPerServer: f.SystemsPerServer,
 	}
-	v.EvaluationsPerSecond = f.EvaluationsPerSecondUpperBound
+	v.EvaluationsPerSecond = f.EvaluationsPerSecond
 	for _, mq := range f.Queues {
 		vq := ViewQueue{Queue: mq.Queue, Forecast: mq.Forecast, Headroom: mq.Headroom,
 			Bottleneck: mq.Bottleneck, Action: mq.Action, Calibrated: mq.Calibrated}
@@ -162,7 +211,10 @@ func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deplo
 	if r, ok := byQueue[f.Bottleneck]; ok && f.Bottleneck != "" {
 		bu, rate = r.Utilization(), r.ArrivalPerSecond
 	}
-	ref, hasRef := f.EvaluationsPerSecondUpperBound, f.EvaluationsPerSecondUpperBound > 0
+	// The reference is the evaluations a second at which the bottleneck
+	// fills, in the unit of the live arrival it stands in for when the
+	// bottleneck is the evaluation queue.
+	ref, hasRef := f.EvaluationsPerSecondCeiling, f.EvaluationsPerSecondCeiling > 0
 	v.Ceiling = Ceiling(rate, f.Bottleneck, bu, ref, hasRef)
 	return v
 }

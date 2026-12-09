@@ -63,8 +63,22 @@ type RoleSize struct {
 type Result struct {
 	Queues []QueueResult
 	Roles  []RoleSize
-	// EvaluationsPerSecondUpperBound is the most evaluations per second the
-	// bottleneck permits. It is an upper bound, not a promise: it assumes the
-	// measured service time holds as load rises, and the page labels it so.
-	EvaluationsPerSecondUpperBound float64
+	// EvaluationsPerSecond is the rule evaluations a second the volumes
+	// bring: what the pipeline runs once it has skipped unchanged inputs.
+	EvaluationsPerSecond float64
+	// EvaluationsPerSecondCeiling is the evaluations a second at which the
+	// bottleneck fills: the rate now over the bottleneck's forecast. It
+	// assumes the costs hold as load rises, which is why it is a reference,
+	// not a promise.
+	EvaluationsPerSecondCeiling float64
+	// ServerCPUCores is the server's CPU the load takes, in cores: landing
+	// the samples, running the evaluations and the calc tick.
+	ServerCPUCores float64
+	// DatabaseSecondsPerSecond is the database time the load takes, in
+	// seconds a second; 0 while the database costs are not measured.
+	DatabaseSecondsPerSecond float64
+	// SystemsPerServer is how many systems one server holds before its
+	// busiest queue reaches the sizing target (see systemsPerServer); 0 when
+	// it cannot be said.
+	SystemsPerServer int
 }

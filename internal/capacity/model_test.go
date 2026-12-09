@@ -10,7 +10,7 @@ import (
 var host = HostClass{Name: "8 cores", Cores: 8, RAMBytes: 16 << 30, Storage: "nvme"}
 
 func op(kind string, millicores float64) OperationCost {
-	return OperationCost{Kind: kind, Millicores: millicores, State: Calibrated, Host: host}
+	return OperationCost{Kind: kind, Millicores: millicores, WallMs: millicores, State: Calibrated, Host: host}
 }
 
 func fullCosts() SizingCosts {
@@ -146,8 +146,8 @@ func TestModelBottleneckAndAction(t *testing.T) {
 	if hot.Bottleneck != QueueDatabasePool || !q(hot, QueueDatabasePool).Bottleneck {
 		t.Fatalf("bottleneck = %q", hot.Bottleneck)
 	}
-	if !near(hot.EvaluationsPerSecondUpperBound, 920/q(hot, QueueDatabasePool).Forecast) {
-		t.Errorf("upper bound = %v", hot.EvaluationsPerSecondUpperBound)
+	if !near(hot.EvaluationsPerSecondCeiling, 920/q(hot, QueueDatabasePool).Forecast) {
+		t.Errorf("upper bound = %v", hot.EvaluationsPerSecondCeiling)
 	}
 	sat := Model(vol(230, 10, 40), fullCosts(), d, nil)
 	if a := q(sat, QueueDatabasePool).Action; a != ScaleUp {
@@ -260,7 +260,7 @@ func TestModelMissingCosts(t *testing.T) {
 		t.Errorf("uncalibrated bottleneck %q", f.Bottleneck)
 	}
 	empty := Model(vol(230, 10, 12), SizingCosts{}, Deployment{}, nil)
-	if empty.Bottleneck != "" || empty.EvaluationsPerSecondUpperBound != 0 || len(empty.NotYetCalibrated) < 8 {
+	if empty.Bottleneck != "" || empty.EvaluationsPerSecondCeiling != 0 || len(empty.NotYetCalibrated) < 8 {
 		t.Errorf("empty: %+v", empty)
 	}
 }
@@ -325,7 +325,7 @@ func TestSizing230SystemsTenComponentsTwelveSamples30s(t *testing.T) {
 	if again := Model(vol(230, 10, 12), fullCosts(), deployment(), nil); !reflect.DeepEqual(f, again) {
 		t.Error("sizing not stable")
 	}
-	t.Logf("queues=%+v roles=%+v bottleneck=%s upper=%.0f/s", f.Queues, f.Roles, f.Bottleneck, f.EvaluationsPerSecondUpperBound)
+	t.Logf("queues=%+v roles=%+v bottleneck=%s upper=%.0f/s", f.Queues, f.Roles, f.Bottleneck, f.EvaluationsPerSecondCeiling)
 }
 
 // A row priced for one window class refines its kind's whole-evaluation row;

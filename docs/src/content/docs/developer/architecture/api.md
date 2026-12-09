@@ -211,7 +211,8 @@ actual utilization from the latest window of the `queue-*` platform metrics, its
 deployment's current volumes and the generated unit-cost table, the headroom, the bottleneck and the
 ceiling (withheld below the 10 percent utilization floor, with the calibrated reference labelled), and
 the queues it does not measure and the figures not yet calibrated listed by name. The evaluations a
-second figure is labelled an upper bound. `POST /platform/capacity:size` is the what-if: volumes in the
+second figure is what the pipeline runs, labelled by where its rate came from (measured on this install,
+or the bench's per system), and `systems_per_server` says how many systems one server holds. `POST /platform/capacity:size` is the what-if: volumes in the
 body, the same shape back, nothing read from the database and nothing written. Both are gated by
 `platform:read` at the fleet-wide scope, as Platform health is, since the figures describe the whole
 deployment.

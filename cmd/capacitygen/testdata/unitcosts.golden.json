@@ -850,6 +850,26 @@
             "note": "the bench runs no outpost, and no measurement reads an outpost's idle memory and disk yet"
           }
         }
+      ],
+      "rates": [
+        {
+          "kind": "evaluation",
+          "per_system_per_second": {
+            "value": 0.03,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production 1000 systems"
+          }
+        },
+        {
+          "kind": "calc_evaluation",
+          "per_system_per_second": {
+            "value": 0.02,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production 1000 systems, the calc share of the cost run's evaluations"
+          }
+        }
       ]
     },
     {

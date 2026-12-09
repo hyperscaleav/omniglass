@@ -14,13 +14,19 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
 
 - **Ceiling**: the arrival rate that saturates the busiest queue. Under 10 percent utilization it reads
   *Not enough load to estimate* and shows the calibrated reference instead, labelled.
-- **Evaluations per second**: always an upper bound.
+- **Evaluations per second**: the rule evaluations the server runs, not the samples, since a rule whose
+  inputs did not change is skipped. The line under it says where the rate came from: *measured on this
+  install*, *at the bench's rate per system* (no reading yet), or *upper bound, every sample counted*
+  (no rate known at all).
+- **Systems per server**: how many systems one server holds before its busiest queue reaches 70
+  percent. It takes no space when the model cannot say.
 - **Queues**: a row per queue, with the **Actual** bar (the latest window) beside the **Forecast** bar
   (the fleet's configured volumes), the headroom, and a scale action once the forecast reaches 80
   percent: add workers or replicas, or for the database a bigger host. The **Bottleneck** badge marks the
   queue that saturates first.
-- **Sizing**: the cores, memory and disk each role needs at the forecast load. A line under it names
-  the machines the costs were measured on, and says when one is not the kind this server runs on.
+- **Sizing**: the cores, memory and disk each role needs at the forecast load. A figure the role never
+  needs reads *Not used*. A line under it names the machines the costs were measured on, and says when
+  one is not the kind this server runs on.
 - **Not measured yet**, **Not forecast yet**, **Not yet calibrated**: what the page leaves out and why.
   An empty list takes no space. **Not yet calibrated** groups the missing figures in words (queue
   costs, server memory, database disk, idle footprint); **Exact keys** opens the names the API uses.
@@ -34,7 +40,7 @@ actual above its forecast means load the configuration does not explain.
 result is laid out as the live page is, without actuals, and nothing is changed.
 
 A field you leave empty reads *Same as now*, and it is: the systems you enter are sized at the load each
-system carries today. The driver tasks your fleet runs now are scaled to the number of systems you ask
+system carries today, its evaluations a second included. The driver tasks your fleet runs now are scaled to the number of systems you ask
 for, and the standards, drivers and calc rules per system are the fleet's. With no systems in the fleet
 yet there is nothing to scale, so name the polls yourself. From the CLI:
 

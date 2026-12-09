@@ -50,6 +50,16 @@ type evalBench struct {
 				Entity        string  `json:"entity"`
 				BytesPerEntry float64 `json:"bytes_per_entry"`
 			} `json:"entity_ram"`
+			// Capacity is the capacity mode's steps: the fleet grown on the
+			// wall clock, each step's evaluations a second over its systems.
+			Capacity []struct {
+				Candidate string `json:"candidate"`
+				Steps     []struct {
+					Systems         int     `json:"systems"`
+					Held            bool    `json:"held"`
+					EvaluationsPerS float64 `json:"evaluations_per_s"`
+				} `json:"steps"`
+			} `json:"capacity"`
 			Candidates []struct {
 				Name string `json:"name"`
 				// Samples are the samples the stream landed, the landing
@@ -341,6 +351,8 @@ func addEval(cs *classes, src NamedBytes) error {
 		}
 	}
 
+	cc.Rates = append(cc.Rates, rateRows(eb, sums, src.Path)...)
+
 	// The held entities' heap per entry, from the latest run that measured
 	// them: the evaluation key map's entry, a fingerprint, and a binding (the
 	// owner skip's entry and the evaluated-series entry a bound series holds).
@@ -416,6 +428,65 @@ func addEval(cs *classes, src NamedBytes) error {
 	cc.Bases = append(cc.Bases, bases(fp, src.Path, fpRun)...)
 	cc.Retention = append(cc.Retention, laneRows(fp, src.Path, fpRun)...)
 	return nil
+}
+
+// rateRows are the evaluations a second one system brings on the bench's
+// fleet: the production candidate's smallest step that held in the latest
+// capacity run (the run that says how many systems one server holds), its
+// evaluations a second over its systems. The calc rules' share of them is the
+// share the cost run's own evaluations had (sums, by kind). A report with no
+// such step leaves both missing, naming the run that fills them.
+func rateRows(eb evalBench, sums map[string]*cost, source string) []capacity.RateRow {
+	const need = "needs a capacity run of the production candidate: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -candidates production\""
+	perSystem, run, best := 0.0, "", ""
+	for _, s := range eb.Sections {
+		if !s.Measurement {
+			continue
+		}
+		for _, r := range s.Runs {
+			if !r.Measurement || r.Date < best {
+				continue
+			}
+			for _, c := range r.Capacity {
+				if c.Candidate != productionCandidate {
+					continue
+				}
+				smallest := 0
+				for _, st := range c.Steps {
+					if st.Held && st.Systems > 0 && st.EvaluationsPerS > 0 && (smallest == 0 || st.Systems < smallest) {
+						smallest = st.Systems
+						perSystem = st.EvaluationsPerS / float64(st.Systems)
+					}
+				}
+				if smallest > 0 {
+					best, run = r.Date, fmt.Sprintf("%s %s %s %d systems", s.ID, r.Date, c.Candidate, smallest)
+				}
+			}
+		}
+	}
+	if run == "" {
+		return []capacity.RateRow{
+			{Kind: capacity.RateEvaluation, PerSystemPerSecond: missing(need)},
+			{Kind: capacity.RateCalcEvaluation, PerSystemPerSecond: missing(need)},
+		}
+	}
+	all, calc := 0.0, 0.0
+	for _, k := range evalKinds {
+		if x := sums[k]; x != nil && k != "action_rule" {
+			all += x.evals
+			if k == "component_calc" || k == "system_calc" {
+				calc += x.evals
+			}
+		}
+	}
+	calcRow := missing("the cost run evaluated no rule, so the calc rules' share is unknown")
+	if all > 0 {
+		calcRow = calibrated(perSystem*calc/all, source, run+", the calc share of the cost run's evaluations")
+	}
+	return []capacity.RateRow{
+		{Kind: capacity.RateEvaluation, PerSystemPerSecond: calibrated(perSystem, source, run)},
+		{Kind: capacity.RateCalcEvaluation, PerSystemPerSecond: calcRow},
+	}
 }
 
 // footprintRun is the bench run that fills the footprint's rows: the

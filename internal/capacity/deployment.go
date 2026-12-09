@@ -91,6 +91,10 @@ type SizingCosts struct {
 	// Base is the idle footprint per role; a role absent here has no
 	// measured base.
 	Base map[string]RoleBase
+	// Rates is how often evaluations arrive per system on the bench's fleet,
+	// what a size reads when the volume brings no rate of its own (see
+	// Volume.Rates). Zero is no measured rate.
+	Rates EvaluationRates
 }
 
 // PollsAtCadence returns the polls per second of a task run on `instances`

@@ -91,7 +91,7 @@ func TestAdmissionProductLevelDriver(t *testing.T) {
 func TestAdmissionCalcRulesPerSystemIsComputed(t *testing.T) {
 	t.Parallel()
 	costs := calibratedCosts()
-	costs.Operations[0].Millicores = 30000
+	costs.Operations[0].Millicores, costs.Operations[0].WallMs = 30000, 30000
 	d := capacity.DefaultDeployment()
 	d.EvaluatorConcurrency, d.IngestSlots = 1, 1
 	r := newAdmissionRig(t, api.WithCapacityCosts(costs), api.WithCapacityDeployment(d))

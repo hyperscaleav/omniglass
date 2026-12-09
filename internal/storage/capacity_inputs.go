@@ -31,8 +31,9 @@ type CapacityInputs struct {
 	ObservedSamples map[string]float64
 	// ReportSeconds is the window a window figure covers.
 	ReportSeconds int
-	// Figures are the latest queue-* and task-poll-* samples per instance,
-	// newest across the servers when more than one reports.
+	// Figures are the latest queue-*, task-poll-* and ingest-sample-count
+	// samples per instance, newest across the servers when more than one
+	// reports.
 	Figures []PlatformInstanceFigure
 	// PollTasks are the ids of the enabled poll tasks, read at the platform
 	// scope (all of them): the set a never-polled task is found against, since
@@ -45,10 +46,13 @@ type CapacityInputs struct {
 	TaskEverySeconds map[string]float64
 }
 
-// capacityKeys are the keys the view reads off the server components.
+// capacityKeys are the keys the view reads off the server components: the
+// queues, the driver tasks' polls, and the samples landed, which the
+// evaluation rate is scaled against.
 func capacityKeys() []string {
 	return []string{
 		writerclass.QueueArrivalRate, writerclass.QueueServiceTime, writerclass.QueueWorkers,
+		writerclass.IngestSampleCount,
 		writerclass.TaskPollSamples, writerclass.TaskPollCount,
 		writerclass.TaskTailPollSamples, writerclass.TaskTailPollCount,
 	}

@@ -43,8 +43,13 @@ type OperationCost struct {
 	// IOBytes is bytes read or written by the database per operation, WAL
 	// excluded.
 	IOBytes float64
-	State   CostState
-	Host    HostClass
+	// WallMs is the time one operation holds its worker, in milliseconds:
+	// the CPU plus the waits on the database. A queue's service time is this,
+	// not the CPU, since a worker waiting on the database serves nothing
+	// else. 0 when the row has no measured wall time.
+	WallMs float64
+	State  CostState
+	Host   HostClass
 }
 
 // EntityCost is the memory one held entity occupies, for example a binding,

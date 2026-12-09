@@ -28,8 +28,9 @@ type Figure struct {
 }
 
 // OperationRow is one priced operation: a rule kind's evaluation, a driver
-// poll, a sample landing. DBMs and WallMs are the bench's database and wall
-// time per evaluation, kept for the docs; they are not in UnitCosts.
+// poll, a sample landing. DBMs is the bench's database time per evaluation,
+// read by SizingFromFile; WallMs the time one holds its worker, a queue's
+// service time (UnitCosts carries it when measured).
 type OperationRow struct {
 	Kind        string `json:"kind"`
 	WindowClass string `json:"window_class,omitempty"`
@@ -69,6 +70,23 @@ type HostRecord struct {
 	Storage  string `json:"storage,omitempty"`
 }
 
+// RateRow is how often work of one kind arrives per system, measured by the
+// bench on its fleet: what a size asks for when the install has no rate of
+// its own to read.
+type RateRow struct {
+	// Kind is RateEvaluation (every rule evaluation the pipeline ran, after
+	// it skipped the rules whose inputs had not changed) or
+	// RateCalcEvaluation (the calc rules' share of them).
+	Kind               string `json:"kind"`
+	PerSystemPerSecond Figure `json:"per_system_per_second"`
+}
+
+// The kinds of RateRow.
+const (
+	RateEvaluation     = "evaluation"
+	RateCalcEvaluation = "calc_evaluation"
+)
+
 // ClassCosts is the cost table for one host class.
 type ClassCosts struct {
 	Host       HostRecord     `json:"host"`
@@ -76,6 +94,7 @@ type ClassCosts struct {
 	Entities   []EntityRow    `json:"entities"`
 	Retention  []RetentionRow `json:"retention"`
 	Bases      []BaseRow      `json:"bases"`
+	Rates      []RateRow      `json:"rates,omitempty"`
 }
 
 // UnitCostFile is docs/src/generated/unitcosts.json.
@@ -126,6 +145,11 @@ func ParseUnitCosts(b []byte) (UnitCostFile, error) {
 				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s %s: %w", c.Host.Name, r.Kind, err)
 			}
 		}
+		for _, r := range c.Rates {
+			if err := r.PerSystemPerSecond.check(); err != nil {
+				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s rate %s: %w", c.Host.Name, r.Kind, err)
+			}
+		}
 		for _, b := range c.Bases {
 			for name, fig := range map[string]Figure{"ram_bytes": b.RAMBytes, "disk_bytes": b.DiskBytes} {
 				if err := fig.check(); err != nil {
@@ -170,6 +194,9 @@ func (c ClassCosts) UnitCosts() UnitCosts {
 			row.State = Calibrated
 			row.Millicores, row.Statements, row.WALBytes, row.IOBytes =
 				o.Millicores.Value, o.Statements.Value, o.WALBytes.Value, o.IOBytes.Value
+			if o.WallMs.State == Calibrated {
+				row.WallMs = o.WallMs.Value
+			}
 		}
 		out.Operations = append(out.Operations, row)
 	}

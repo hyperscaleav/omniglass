@@ -140,8 +140,7 @@ func (m *admission) checkWith(ctx context.Context, build func(*storage.CapacityI
 	} else {
 		limit = planLimitOf(cs.PlanLimit)
 	}
-	readings, polls := liveReadings(in)
-	vol := capacity.Volume{SystemsByType: in.SystemsByType, Standards: in.Standards, Drivers: in.Drivers, Polls: polls}
+	readings, vol := liveVolume(in)
 	adm := capacity.Admit(vol, delta, m.costs, deploymentFor(m.dep, in), capacity.Calibrations(readings, m.costs), limit)
 	if adm.Refusal != nil {
 		return nil, planLimitRefusal(*adm.Refusal)

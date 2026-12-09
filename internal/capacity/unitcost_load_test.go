@@ -19,6 +19,7 @@ func sampleFile() UnitCostFile {
 		Entities:  []EntityRow{{Entity: "e", RAMBytes: cal(195)}, {Entity: "f", RAMBytes: miss}},
 		Retention: []RetentionRow{{Kind: "m", BytesPerDay: miss}},
 		Bases:     []BaseRow{{Role: "server", RAMBytes: cal(1 << 20), DiskBytes: Figure{State: NotApplicable}}},
+		Rates:     []RateRow{{Kind: RateEvaluation, PerSystemPerSecond: cal(0.02)}, {Kind: RateCalcEvaluation, PerSystemPerSecond: cal(0.005)}},
 	}}}
 }
 
@@ -52,6 +53,9 @@ func TestMissingRowReadsMissingNotZero(t *testing.T) {
 	if uc.Retention[0].State != Missing {
 		t.Errorf("retention = %+v", uc.Retention)
 	}
+	if uc.Operations[0].WallMs != 1 || b.WallMs != 0 {
+		t.Errorf("wall time = %v / %v, want the measured figure on a calibrated row only", uc.Operations[0].WallMs, b.WallMs)
+	}
 	if uc.Operations[0].Host.Cores != 8 {
 		t.Errorf("host not carried: %+v", uc.Operations[0].Host)
 	}
@@ -76,7 +80,25 @@ func TestParseUnitCostsRefusesBadFigures(t *testing.T) {
 	if _, err := ParseUnitCosts(b); err == nil {
 		t.Error("a calibrated base with no run was accepted")
 	}
+	f = sampleFile()
+	f.Classes[0].Rates[0].PerSystemPerSecond.Source = ""
+	b, _ = f.JSON()
+	if _, err := ParseUnitCosts(b); err == nil {
+		t.Error("a calibrated rate with no source was accepted")
+	}
 	if _, err := ParseUnitCosts([]byte(`{"generated_by":"x","classes":[],"extra":1}`)); err == nil {
 		t.Error("an unknown field was accepted")
+	}
+}
+
+func TestSizingFromFileReadsTheBenchRates(t *testing.T) {
+	c := SizingFromFile(sampleFile())
+	if want := (EvaluationRates{PerSystem: 0.02, CalcPerSystem: 0.005, From: EvaluationsBench}); c.Rates != want {
+		t.Errorf("rates = %+v, want %+v", c.Rates, want)
+	}
+	f := sampleFile()
+	f.Classes[0].Rates[0].PerSystemPerSecond = Figure{State: Missing}
+	if c := SizingFromFile(f); c.Rates.Known() {
+		t.Errorf("a missing rate read as %+v", c.Rates)
 	}
 }

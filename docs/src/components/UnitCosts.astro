@@ -6,12 +6,13 @@
 // zero. Every calibrated figure names its source file and run in its tooltip.
 //
 // Usage: <UnitCosts part="operations" />, <UnitCosts part="entities" />,
-// <UnitCosts part="retention" /> or <UnitCosts part="bases" />, one table per
-// host class.
+// <UnitCosts part="retention" />, <UnitCosts part="bases" /> or
+// <UnitCosts part="rates" />, one table per host class (for rates, per class
+// that has them).
 import facts from '../generated/unitcosts.json';
 
 interface Props {
-  part: 'operations' | 'entities' | 'retention' | 'bases';
+  part: 'operations' | 'entities' | 'retention' | 'bases' | 'rates';
 }
 
 const { part } = Astro.props;
@@ -28,11 +29,18 @@ interface Fig {
 }
 const num = (v: number) => (v >= 100 ? Math.round(v).toLocaleString('en-US') : v >= 10 ? v.toFixed(1) : v.toFixed(2));
 const text = (f: Fig) => (f.state === 'calibrated' ? num(f.value) : f.state === 'not_applicable' ? 'n/a' : 'not yet calibrated');
+// A rate per system is a small number: three significant figures, not two decimals.
+const rate = (f: Fig) => (f.state === 'calibrated' ? f.value.toPrecision(3) : 'not yet calibrated');
+const RATE_NAME: Record<string, string> = {
+  evaluation: 'Rule evaluations',
+  calc_evaluation: 'Calc rule evaluations',
+};
+const classes = part === 'rates' ? facts.classes.filter((c) => (c.rates ?? []).length > 0) : facts.classes;
 const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : (f.note ?? ''));
 ---
 
 {
-  facts.classes.map((c) => (
+  classes.map((c) => (
     <>
       <h4>{c.host.name}</h4>
       {part === 'operations' && (
@@ -41,6 +49,7 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
             <tr>
               <th>Operation</th>
               <th>CPU (ms)</th>
+              <th>Wall (ms)</th>
               <th>Statements</th>
               <th>WAL (bytes)</th>
               <th>I/O (bytes)</th>
@@ -53,7 +62,7 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
                   <code>{o.kind}</code>
                   {o.window_class ? ` (${o.window_class} window)` : ''}
                 </td>
-                {[o.millicores, o.statements, o.wal_bytes, o.io_bytes].map((f: Fig) => (
+                {[o.millicores, o.wall_ms, o.statements, o.wal_bytes, o.io_bytes].map((f: Fig) => (
                   <td title={title(f)}>{text(f)}</td>
                 ))}
               </tr>
@@ -96,6 +105,24 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
                   <code>{r.kind}</code>
                 </td>
                 <td title={title(r.bytes_per_day as Fig)}>{text(r.bytes_per_day as Fig)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {part === 'rates' && (
+        <table class="unit-costs">
+          <thead>
+            <tr>
+              <th>Work</th>
+              <th>A second, per system</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(c.rates ?? []).map((r) => (
+              <tr>
+                <td>{RATE_NAME[r.kind] ?? r.kind}</td>
+                <td title={title(r.per_system_per_second as Fig)}>{rate(r.per_system_per_second as Fig)}</td>
               </tr>
             ))}
           </tbody>

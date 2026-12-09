@@ -481,3 +481,36 @@ func TestAFootprintRunCalibratesTheServerAndDatabase(t *testing.T) {
 		}
 	}
 }
+
+// The evaluation rates are the production candidate's smallest held step in
+// the latest capacity run, its evaluations a second over its systems; the
+// calc share is the cost run's (system_calc's 200 of the 300 evaluations).
+// A report with no capacity run leaves both missing, never zero.
+func TestRatesAreTheLatestCapacityRunsSmallestHeldStep(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	got := map[string]capacity.Figure{}
+	for _, r := range c.Rates {
+		got[r.Kind] = r.PerSystemPerSecond
+	}
+	all, calc := got[capacity.RateEvaluation], got[capacity.RateCalcEvaluation]
+	if all.State != capacity.Calibrated || all.Value != 0.03 || all.Run != "capacity 2026-12-07 production 1000 systems" {
+		t.Errorf("evaluation rate = %+v, want 30/s over 1000 systems", all)
+	}
+	if calc.State != capacity.Calibrated || calc.Value != 0.03*200/300 {
+		t.Errorf("calc rate = %+v, want two thirds of it", calc)
+	}
+
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	secs := eb["sections"].([]any)
+	eb["sections"] = secs[:len(secs)-1]
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	for _, r := range class(t, build(t, in), 8, 16).Rates {
+		if r.PerSystemPerSecond.State != capacity.Missing || r.PerSystemPerSecond.Note == "" {
+			t.Errorf("%s with no capacity run = %+v", r.Kind, r.PerSystemPerSecond)
+		}
+	}
+}
