@@ -17,11 +17,14 @@ occurrences the outpost ships back. This page walks the console surfaces; the mo
 **Outposts** under Admin in the sidebar (with `outpost:read`, which must be **all-scope**, since an outpost is
 fleet-wide, so a location-scoped operator cannot list outposts) is the collection-daemon
 list. Each row reads the way every list in the console reads: the outpost's **label** on the
-first line and its **name** beneath it (shown only when the two differ), then a **liveness pill** (up,
+first line and its **name** beneath it (shown only when the two differ), then a **liveness pill** (up, held,
 down, or never, derived from its last heartbeat against the server's down window), the relative
 last-heartbeat time, the **version** it runs, and its tags. An **out of date** mark beside the version
 means the outpost runs another release than the server, which sends it no work or commands until you
-upgrade it ([versions](/concepts/collection/outposts/#versions)). A row opens the outpost's detail.
+upgrade it ([versions](/concepts/collection/outposts/#versions)). Its pill reads **held**: it still
+sends heartbeats, but gets no new work. A row opens the outpost's detail. For an out-of-date outpost the
+detail names both releases, links to the server's release to download (a development build has no
+release page) and to [how to upgrade](/deployment/production/#upgrades-and-rollback).
 
 - With `outpost:create` and `outpost:enroll`, **New outpost** registers an outpost (the name is its
   fleet address) and mints its **enrollment token**. The form also takes an optional

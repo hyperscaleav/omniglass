@@ -56,7 +56,8 @@ export function collectionState(iface: ReachEndpoint, outpost: Outpost | undefin
   // No outpost at all is its own state (#1454), not an offline one: an outpost that
   // does not exist cannot have stopped heartbeating.
   const missing = !outpost;
-  const outpostDown = !!outpost && outpostStatus(outpost, now) !== "up";
+  // A held outpost (#3403) still heartbeats and its data still lands: it is not offline.
+  const outpostDown = !!outpost && ["down", "never"].includes(outpostStatus(outpost, now));
   const last = lastSeenAt(iface) ?? iface.reachability?.ts ?? null;
   if (!last) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : "unknown", outpost: iface.outpost };
   if (now - new Date(last).getTime() > STALENESS_WINDOW_MS) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : "component-or-path", outpost: iface.outpost };

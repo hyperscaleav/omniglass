@@ -9,7 +9,7 @@ import BladeField from "../components/BladeField";
 import { identityColumn } from "../components/IdentityCell";
 import Button from "../components/Button";
 import { useFormActions } from "../lib/formactions";
-import { Check, Copy, Plus, Server } from "../components/icons";
+import { ArrowUpRight, Check, Copy, Plus, Server } from "../components/icons";
 import KVStacked from "../components/KVStacked";
 import OccurrenceList from "../components/OccurrenceList";
 import TagAdder from "../components/TagAdder";
@@ -17,6 +17,7 @@ import TagPills from "../components/TagPills";
 import { tagFilterKeys } from "../lib/predicate";
 import {
   releaseNotice,
+  UPGRADE_DOC,
   type Outpost,
   type EnrollOutput,
   type OutpostStatus,
@@ -58,6 +59,7 @@ import Tooltip from "../components/ui/Tooltip";
 const NEUTRAL_PILL = "bg-base-content/10 text-base-content/70 border-transparent";
 const STATUS: Record<OutpostStatus, { label: string; badge: string }> = {
   up: { label: "up", badge: "badge-soft badge-success" },
+  held: { label: "held", badge: "badge-soft badge-warning" },
   down: { label: "down", badge: "badge-soft badge-error" },
   never: { label: "never", badge: NEUTRAL_PILL },
 };
@@ -87,7 +89,7 @@ const columns: FlatColumn<Outpost>[] = [
       <span class="flex items-center gap-2">
         <span class={n.release_version ? "font-data text-muted" : "text-faint"}>{n.release_version ?? "-"}</span>
         <Show when={n.release_refusal}>
-          <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-warning" content={releaseNotice(n.release_refusal!)}>out of date</Tooltip>
+          <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-warning" content={releaseNotice(n)}>out of date</Tooltip>
         </Show>
       </span>
     ),
@@ -282,7 +284,23 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
           <Show when={outpost().release_refusal}>
-            <div role="alert" class="alert alert-warning alert-soft text-sm"><span>{releaseNotice(outpost().release_refusal!)}</span></div>
+            <div role="alert" class="alert alert-warning alert-soft text-sm" data-testid="outpost-release">
+              <div class="flex flex-col gap-1">
+                <span>{releaseNotice(outpost())}</span>
+                <span class="flex flex-wrap gap-x-4">
+                  <Show when={outpost().server_release_url}>
+                    {(url) => (
+                      <a href={url()} target="_blank" rel="noopener noreferrer" class="link inline-flex items-center gap-1 font-medium">
+                        Get {outpost().server_release} <ArrowUpRight size={12} />
+                      </a>
+                    )}
+                  </Show>
+                  <a href={UPGRADE_DOC} target="_blank" rel="noopener noreferrer" class="link inline-flex items-center gap-1 font-medium">
+                    How to upgrade <ArrowUpRight size={12} />
+                  </a>
+                </span>
+              </div>
+            </div>
           </Show>
 
           <div class="grid grid-cols-2 gap-4">

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { listOutposts, getOutpost, createOutpost, enrollOutpost, outpostStatus, OUTPOST_DOWN_AFTER_MS, outpostFilterKeys, type Outpost } from "./outposts";
+import { listOutposts, getOutpost, createOutpost, enrollOutpost, outpostStatus, releaseNotice, OUTPOST_DOWN_AFTER_MS, outpostFilterKeys, type Outpost } from "./outposts";
 import { buildPredicate, type Chip } from "./predicate";
 
 // The data layer is the unit under test; fetch is the seam we fake, so these
@@ -111,6 +111,35 @@ describe("outpostFilterKeys", () => {
   });
   it("offers the status value catalog", () => {
     const byKey = Object.fromEntries(outpostFilterKeys.map((k) => [k.key, k]));
-    expect(byKey.status.values!(outposts)).toEqual(["down", "never", "up"]);
+    expect(byKey.status.values!(outposts)).toEqual(["down", "held", "never", "up"]);
+  });
+});
+
+// An outpost on another release still heartbeats, but the server sends it no
+// work (#3403): it reads held, not up. A silent one is down whatever its release.
+describe("held outposts", () => {
+  const now = Date.parse("2026-07-07T12:00:00Z");
+  const recent = new Date(now - 1_000).toISOString();
+  const stale = new Date(now - (OUTPOST_DOWN_AFTER_MS + 1_000)).toISOString();
+  const old = (last: string, release?: string): Outpost => ({
+    name: "n", enrolled: true, last_heartbeat_at: last, release_version: release,
+    release_refusal: "x", server_release: "v0.2.0", tags: {},
+  });
+
+  it("is `held` when it heartbeats on another release", () => {
+    expect(outpostStatus(old(recent, "v0.1.0"), now)).toBe("held");
+  });
+  it("is `down` when it is silent, whatever its release", () => {
+    expect(outpostStatus(old(stale, "v0.1.0"), now)).toBe("down");
+  });
+  it("says both releases, what happens, and what to do", () => {
+    expect(releaseNotice(old(recent, "v0.1.0"))).toBe(
+      "This outpost runs v0.1.0 and the server runs v0.2.0, so it gets no new work. Upgrade it to v0.2.0.",
+    );
+  });
+  it("says so when the outpost is too old to name its release", () => {
+    expect(releaseNotice(old(recent))).toBe(
+      "This outpost is too old to say its release, and the server runs v0.2.0, so it gets no new work. Upgrade it to v0.2.0.",
+    );
   });
 });

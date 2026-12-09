@@ -144,7 +144,7 @@ in any release ([ADR-3403](/developer/architecture/decisions/adr-3403/)). An out
 its heartbeat and with each worklist and command pull.
 
 An outpost on another release gets no worklist, no commands and no on-demand runs. Both sides log why,
-and the console marks it **out of date**. It keeps collecting what it already had, and that data still
+and the console marks it **out of date** and its liveness pill **held**. It keeps collecting what it already had, and that data still
 lands. If it restarts before you upgrade it, it has no worklist and collects nothing.
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.

@@ -3,6 +3,7 @@ package collection
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -38,7 +39,19 @@ func ReleaseRefusal(server, outpost string) string {
 	if outpost == "" {
 		outpost = "an unknown release"
 	}
-	return fmt.Sprintf("the outpost runs %s and the server runs %s: upgrade the outpost to %s", outpost, server, server)
+	return fmt.Sprintf("the outpost runs %s and the server runs %s, so it gets no new work: upgrade the outpost to %s", outpost, server, server)
+}
+
+// releaseTag matches a tagged release, with or without its leading v.
+var releaseTag = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`)
+
+// ReleaseURL is the page to download a tagged release from, or empty for a
+// development build, which has none.
+func ReleaseURL(release string) string {
+	if !releaseTag.MatchString(release) {
+		return ""
+	}
+	return "https://github.com/hyperscaleav/omniglass/releases/tag/v" + strings.TrimPrefix(release, "v")
 }
 
 // DecodeHeartbeat is the release a heartbeat names, empty when it names none

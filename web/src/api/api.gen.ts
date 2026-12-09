@@ -6645,6 +6645,10 @@ export type OutpostBody = {
   release_refusal?: string;
   /** The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say */
   release_version?: string;
+  /** The release the server runs, which this outpost must be upgraded to. Present only with release_refusal */
+  server_release?: string;
+  /** The page to download server_release from. Present only with release_refusal, and only when the server runs a tagged release, not a development build */
+  server_release_url?: string;
 };
 
 export type ListOutpostsOutputBody = {

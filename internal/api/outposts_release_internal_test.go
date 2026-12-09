@@ -1,0 +1,36 @@
+package api
+
+import (
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// An out-of-date outpost's body says which release to upgrade it to, and where
+// to get it when that is a tagged release (#3403).
+func TestOutpostBodyNamesTheReleaseToUpgradeTo(t *testing.T) {
+	now := time.Now()
+	old := "v0.1.0"
+	n := &storage.Outpost{Name: "edge-old", LastHeartbeatAt: &now, ReleaseVersion: &old}
+
+	b := toOutpostBody(n, "v0.2.0")
+	if b.ReleaseRefusal == "" || b.ServerRelease != "v0.2.0" {
+		t.Fatalf("refusal %q, server release %q; want a refusal naming v0.2.0", b.ReleaseRefusal, b.ServerRelease)
+	}
+	if b.ServerReleaseURL != "https://github.com/hyperscaleav/omniglass/releases/tag/v0.2.0" {
+		t.Errorf("server release url %q", b.ServerReleaseURL)
+	}
+
+	// A development server has no release page.
+	if b := toOutpostBody(n, "5e65a1ca8"); b.ServerRelease != "5e65a1ca8" || b.ServerReleaseURL != "" {
+		t.Errorf("dev server: release %q, url %q", b.ServerRelease, b.ServerReleaseURL)
+	}
+
+	// An outpost on the server's release is told nothing to upgrade to.
+	same := "v0.2.0"
+	n.ReleaseVersion = &same
+	if b := toOutpostBody(n, "v0.2.0"); b.ReleaseRefusal != "" || b.ServerRelease != "" || b.ServerReleaseURL != "" {
+		t.Errorf("same release: %+v", b)
+	}
+}

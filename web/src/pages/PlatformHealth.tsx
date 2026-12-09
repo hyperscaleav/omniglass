@@ -76,6 +76,7 @@ import Tooltip from "../components/ui/Tooltip";
 const NEUTRAL_PILL = "bg-base-content/10 text-base-content/70 border-transparent";
 const PILL: Record<OutpostStatus, string> = {
   up: "badge-soft badge-success",
+  held: "badge-soft badge-warning",
   down: "badge-soft badge-error",
   never: NEUTRAL_PILL,
 };

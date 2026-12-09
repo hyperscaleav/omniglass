@@ -10247,6 +10247,12 @@ components:
         release_version:
           description: The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say
           type: string
+        server_release:
+          description: The release the server runs, which this outpost must be upgraded to. Present only with release_refusal
+          type: string
+        server_release_url:
+          description: The page to download server_release from. Present only with release_refusal, and only when the server runs a tagged release, not a development build
+          type: string
       required:
         - name
         - enrolled

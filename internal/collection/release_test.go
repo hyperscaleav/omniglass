@@ -48,3 +48,28 @@ func TestDecodeHeartbeatRelease(t *testing.T) {
 		t.Errorf("a long release kept %d bytes", len(got))
 	}
 }
+
+// The refusal says what happens until the outpost is upgraded, not only that
+// the releases differ.
+func TestReleaseRefusalSaysWhatHappens(t *testing.T) {
+	r := ReleaseRefusal("v0.2.0", "v0.1.0")
+	if !strings.Contains(r, "gets no new work") {
+		t.Errorf("refusal %q does not say the outpost gets no new work", r)
+	}
+}
+
+// A tagged release has a page to download it from; a development build has none.
+func TestReleaseURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"v0.2.0":        "https://github.com/hyperscaleav/omniglass/releases/tag/v0.2.0",
+		"0.2.0":         "https://github.com/hyperscaleav/omniglass/releases/tag/v0.2.0",
+		"v1.10.3-rc.1":  "https://github.com/hyperscaleav/omniglass/releases/tag/v1.10.3-rc.1",
+		"5e65a1ca8":     "",
+		"0.2.0-dirty x": "",
+		"":              "",
+	} {
+		if got := ReleaseURL(in); got != want {
+			t.Errorf("ReleaseURL(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
