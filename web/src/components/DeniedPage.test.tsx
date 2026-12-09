@@ -25,6 +25,21 @@ describe("DeniedPage", () => {
     expect(screen.getByRole("alert")).toBeTruthy();
   });
 
+  // #3451: a page that lists something fleet-wide (Outposts) needs the
+  // permission over the whole fleet, so a person holding it at some places
+  // reads why the page is still closed to them.
+  it("says when the permission must be held for the whole fleet", async () => {
+    mount(() => <DeniedPage section="Outposts" needs={["outpost:read"]} fleet />);
+    const needs = (await screen.findByTestId("denied-needs")).textContent ?? "";
+    expect(needs).toContain("outpost:read");
+    expect(needs).toContain("held for the whole fleet");
+  });
+
+  it("says nothing about the fleet for an ordinary gate", async () => {
+    mount(() => <DeniedPage section="Settings" needs={["settings:read"]} />);
+    expect((await screen.findByTestId("denied-needs")).textContent).not.toContain("fleet");
+  });
+
   it("lists alternatives when any one of several permissions opens the page", async () => {
     mount(() => <DeniedPage section="Explore" needs={["location:read", "system:read", "component:read"]} />);
     const needs = (await screen.findByTestId("denied-needs")).textContent ?? "";

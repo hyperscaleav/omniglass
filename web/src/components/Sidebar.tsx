@@ -1,7 +1,7 @@
 import { For, Show, createMemo, createResource } from "solid-js";
 import { A, useLocation, useNavigate } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
-import { navItems, filterNav, filterWhen, type NavItem } from "../lib/nav";
+import { navItems, filterNav, filterWhen, navAllow, type NavItem } from "../lib/nav";
 import { SIMULATION_KEY, getSimulation, sidebarPollMs, simulatorConnected } from "../lib/simulation";
 import { useMe, useLogout, can, fetchMyAvatar } from "../lib/auth";
 import { useShowcase } from "../lib/authStatus";
@@ -58,7 +58,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
     retry: false,
   }));
   const items = createMemo(() =>
-    filterWhen(filterNav(navItems, (tokens) => can(me.data, ...tokens)), (c) => c === "simulator" && simulatorConnected(me.data, sim.data, showcase())),
+    filterWhen(filterNav(navItems, navAllow(me.data)), (c) => c === "simulator" && simulatorConnected(me.data, sim.data, showcase())),
   );
 
   return (
