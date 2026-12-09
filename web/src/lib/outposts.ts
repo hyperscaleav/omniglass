@@ -138,6 +138,11 @@ export function outpostStatus(n: Outpost, now: number = Date.now()): OutpostStat
   return n.release_refusal ? "upgrade-required" : "up";
 }
 
+// outpostStatusLabel is how a status reads on a pill: the words, not the key.
+export function outpostStatusLabel(s: OutpostStatus): string {
+  return s === "upgrade-required" ? "upgrade required" : s;
+}
+
 // outpostFilterKeys are the faceted-search fields the shared FilterBar/ListShell
 // drives, exactly as the other lists do: name (substring, the default) and status
 // (exact, over the derived pill). Matching is client-side over the loaded rows via

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { listOutposts, getOutpost, createOutpost, enrollOutpost, outpostStatus, releaseNotice, mismatchNotice, OUTPOST_DOWN_AFTER_MS, outpostFilterKeys, type Outpost } from "./outposts";
+import { listOutposts, getOutpost, createOutpost, enrollOutpost, outpostStatus, releaseNotice, mismatchNotice, outpostStatusLabel, OUTPOST_DOWN_AFTER_MS, outpostFilterKeys, type Outpost } from "./outposts";
 import { buildPredicate, type Chip } from "./predicate";
 
 // The data layer is the unit under test; fetch is the seam we fake, so these
@@ -129,6 +129,10 @@ describe("outposts that need an upgrade", () => {
 
   it("is `upgrade-required` when it checks in on a version that does not work", () => {
     expect(outpostStatus(old(recent, "v0.1.0"), now)).toBe("upgrade-required");
+  });
+  it("reads as words on a pill", () => {
+    expect(outpostStatusLabel("upgrade-required")).toBe("upgrade required");
+    expect(outpostStatusLabel("up")).toBe("up");
   });
   it("is still `up` when it is only a patch apart", () => {
     const patch: Outpost = { name: "n", enrolled: true, last_heartbeat_at: recent, release_version: "v0.2.0", release_mismatch: true, server_release: "v0.2.1", tags: {} };

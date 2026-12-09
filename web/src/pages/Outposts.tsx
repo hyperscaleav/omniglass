@@ -18,6 +18,7 @@ import { tagFilterKeys } from "../lib/predicate";
 import {
   releaseNotice,
   mismatchNotice,
+  outpostStatusLabel,
   UPGRADE_DOC,
   type Outpost,
   type EnrollOutput,
@@ -59,7 +60,7 @@ import { confirmDelete } from "../lib/confirm";
 const NEUTRAL_PILL = "bg-base-content/10 text-base-content/70 border-transparent";
 const STATUS: Record<OutpostStatus, { label: string; badge: string }> = {
   up: { label: "up", badge: "badge-soft badge-success" },
-  "upgrade-required": { label: "upgrade required", badge: "badge-soft badge-error" },
+  "upgrade-required": { label: outpostStatusLabel("upgrade-required"), badge: "badge-soft badge-error" },
   down: { label: "down", badge: "badge-soft badge-error" },
   never: { label: "never", badge: NEUTRAL_PILL },
 };
@@ -77,7 +78,7 @@ function VersionCell(props: { outpost: Outpost }) {
 
 function StatusPill(props: { outpost: Outpost }) {
   const s = () => outpostStatus(props.outpost);
-  return <span class={`badge badge-sm ${STATUS[s()].badge}`}>{STATUS[s()].label}</span>;
+  return <span class={`badge badge-sm whitespace-nowrap ${STATUS[s()].badge}`}>{STATUS[s()].label}</span>;
 }
 
 // The outpost columns: Name is the shared identity cell (label over address, the
@@ -87,7 +88,7 @@ function StatusPill(props: { outpost: Outpost }) {
 const columns: FlatColumn<Outpost>[] = [
   identityColumn<Outpost>(),
   {
-    key: "status", label: "Status", width: "120px", sortVal: (n) => outpostStatus(n),
+    key: "status", label: "Status", width: "150px", sortVal: (n) => outpostStatus(n),
     cell: (n) => <StatusPill outpost={n} />,
   },
   {
