@@ -6,8 +6,8 @@ import { ChevronDown } from "./icons";
 import { useMe, can } from "../lib/auth";
 import { OVERVIEW_PATH, entryActive, entryCount, entryHref, visibleGroups, type CatalogEntry } from "../lib/catalog";
 
-// The Catalog shell: a layout route (index.tsx wraps the catalog routes in
-// <Route component={CatalogShell}>) drawing the two-column chrome around every
+// The Catalog shell: a layout route (routeTable.ts wraps the catalog routes in
+// a parent route with component CatalogShell) drawing the two-column chrome around every
 // catalog page. The subrail on the left is NAVIGATION, not a filter: each
 // entry is a link to the catalog's own canonical route (/products, /metrics,
 // ...), whose real page, with its own FilterBar, create button, and editing
