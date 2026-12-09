@@ -188,7 +188,13 @@ bottleneck would fill.
 
 **Systems per server** is how many systems one server holds before one of its queues (ingest, the
 pipeline, the server's CPU) reaches its target. The model grows each queue with the systems: a fixed part,
-the platform's own rules, plus a part that grows straight with them. It is left out when the
+the platform's own rules, plus a part that grows straight with them.
+
+**Nothing past what was measured.** The model never claims a fleet larger than the bench has measured
+(`measured_up_to`: its largest capacity step or flat-out run). When systems per server, or where a queue
+cannot keep up or falls late, would land past it, the figure is that largest fleet, marked *at least*
+(`systems_per_server_at_least`, `full_at_least`, `late_at_least`). A what-if for a larger fleet still
+shows each queue's utilization, flagged as beyond what was measured (`beyond_measured`). It is left out when the
 model cannot say: no systems, no evaluation cost, or no evaluation rate.
 
 ## Targets

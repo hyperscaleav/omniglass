@@ -54,6 +54,12 @@ type QueueResult struct {
 	// when the queue never gets there.
 	FullAtSystems int
 	LateAtSystems int
+	// FullAtLeast and LateAtLeast are true when the figure was capped at the
+	// largest fleet the bench measured (Result.MeasuredUpTo): the queue
+	// keeps up, or is not late, at least that far, and the model does not
+	// claim further.
+	FullAtLeast bool
+	LateAtLeast bool
 	// CountedIn names the queue whose measured maximum already holds this
 	// one's work (the calc tick and the sweep, in the evaluation pipeline's
 	// one worker): it is shown, and read through that queue.
@@ -148,6 +154,15 @@ type Result struct {
 	// busiest queue reaches the sizing target (see systemsPerServer); 0 when
 	// it cannot be said.
 	SystemsPerServer int
+	// SystemsPerServerAtLeast is true when SystemsPerServer was capped at
+	// MeasuredUpTo: one server holds at least that many, and the model does
+	// not claim more than the bench measured.
+	SystemsPerServerAtLeast bool
+	// MeasuredUpTo is the largest fleet the bench measured, 0 when unknown,
+	// and BeyondMeasured is true when the forecast's own fleet is larger:
+	// its utilizations are extrapolated past anything measured.
+	MeasuredUpTo   int
+	BeyondMeasured bool
 	// Plan is the deployment that brings every calibrated queue under its
 	// target, or names the queue it cannot (see PlanFor).
 	Plan Plan

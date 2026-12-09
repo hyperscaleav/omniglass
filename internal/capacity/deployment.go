@@ -112,6 +112,10 @@ type SizingCosts struct {
 	// (SpeedLoopNanos), which a server's own is read against; 0 when the
 	// table has none.
 	SpeedLoopNanos float64
+	// MeasuredUpTo is the largest fleet the bench has measured (a capacity
+	// step or a flat-out run): the model claims no larger fleet than this.
+	// 0 when the table records none.
+	MeasuredUpTo int
 }
 
 // PollsAtCadence returns the polls per second of a task run on `instances`

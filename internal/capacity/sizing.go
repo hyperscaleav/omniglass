@@ -73,6 +73,14 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 			out0.SpeedLoopNanos = c.Host.SpeedLoopNanos
 		}
 		for _, qr := range c.Queues {
+			for _, m := range qr.Max {
+				if m.PerSecond.State == Calibrated {
+					out0.MeasuredUpTo = max(out0.MeasuredUpTo, m.Systems)
+				}
+			}
+			for _, st := range qr.Steps {
+				out0.MeasuredUpTo = max(out0.MeasuredUpTo, st.Systems)
+			}
 			if _, have := queues[Queue(qr.Queue)]; have {
 				continue
 			}
@@ -118,6 +126,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	}
 	out.SamplesPerSystem = samples
 	out.SpeedLoopNanos = out0.SpeedLoopNanos
+	out.MeasuredUpTo = out0.MeasuredUpTo
 	if len(queues) > 0 {
 		out.Queues = queues
 	}

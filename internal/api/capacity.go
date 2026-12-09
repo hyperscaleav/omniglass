@@ -109,6 +109,8 @@ type capacityQueueBody struct {
 	ScaleAt             *float64 `json:"scale_at,omitempty" doc:"The forecast at which the queue gets a scale action and a write that raises it warns: its measured target, or with none the fallback's threshold (60 percent for a pipeline queue, 80 for the others). Absent with the forecast"`
 	FullAtSystems       *int     `json:"full_at_systems,omitempty" doc:"The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there"`
 	LateAtSystems       *int     `json:"late_at_systems,omitempty" doc:"The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there"`
+	FullAtLeast         bool     `json:"full_at_least" doc:"True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed"`
+	LateAtLeast         bool     `json:"late_at_least" doc:"True when late_at_systems is the largest fleet the bench has measured, not where the queue reaches its target: it is not late at least that far, and nothing larger is claimed"`
 	CountedIn           string   `json:"counted_in,omitempty" doc:"The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue"`
 	Headroom            *float64 `json:"headroom,omitempty" doc:"The room left before the queue's target, never below 0; absent with the forecast"`
 	Bottleneck          bool     `json:"bottleneck" doc:"True on the queue nearest its target, the one that falls late first"`
@@ -195,6 +197,9 @@ type capacityBody struct {
 	EvaluationsPerSecond      float64               `json:"evaluations_per_second" doc:"The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land"`
 	EvaluationsPerSecondLabel string                `json:"evaluations_per_second_label" doc:"Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)"`
 	SystemsPerServer          *int                  `json:"systems_per_server,omitempty" doc:"How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate)"`
+	SystemsPerServerAtLeast   bool                  `json:"systems_per_server_at_least" doc:"True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed"`
+	MeasuredUpTo              *int                  `json:"measured_up_to,omitempty" doc:"The largest fleet, in systems, the evaluation bench has measured (a capacity step or a flat-out run); absent when the cost table records none"`
+	BeyondMeasured            bool                  `json:"beyond_measured" doc:"True when the fleet this answer is for is larger than measured_up_to: its utilizations are extrapolated past anything the bench measured"`
 	Ceiling                   capacityCeilingBody   `json:"ceiling" doc:"How much more load the bottleneck takes, from its live utilization"`
 	Plan                      capacityPlanBody      `json:"plan" doc:"The deployment that brings every calibrated queue under its target (each queue's target field): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"`
 	Basis                     string                `json:"basis" enum:"install,bench" doc:"The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install"`
@@ -220,7 +225,12 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 	if v.SystemsPerServer > 0 {
 		n := v.SystemsPerServer
 		b.SystemsPerServer = &n
+		b.SystemsPerServerAtLeast = v.SystemsPerServerAtLeast
 	}
+	if v.MeasuredUpTo > 0 {
+		b.MeasuredUpTo = intPtr(v.MeasuredUpTo)
+	}
+	b.BeyondMeasured = v.BeyondMeasured
 	for _, h := range hosts {
 		b.CostHosts = append(b.CostHosts, capacityHostBody{Name: h.Class.Name, Cores: h.Class.Cores, RAMBytes: h.Class.RAMBytes, SameAsThisHost: h.SameAsThisHost})
 	}
@@ -243,6 +253,7 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 			out.Basis, out.MaxPerSecond, out.MaxMeasured = string(q.Basis), floatPtr(q.MaxPerSecond), q.MaxMeasured
 			out.Target, out.TargetMeasured, out.ScaleAt = floatPtr(q.Target), q.TargetMeasured, floatPtr(q.ScaleAt)
 			out.CountedIn = string(q.CountedIn)
+			out.FullAtLeast, out.LateAtLeast = q.FullAtLeast, q.LateAtLeast
 			if q.FullAtSystems != 0 {
 				out.FullAtSystems = intPtr(q.FullAtSystems)
 			}

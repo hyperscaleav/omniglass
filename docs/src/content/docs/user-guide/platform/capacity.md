@@ -22,7 +22,9 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   is not keeping up now, past 100 percent on this machine, whatever the forecast says. Its row is marked
   *Falling behind* and it is the bottleneck.
 - **Systems per server**: how many systems one server holds before one of its queues reaches its target,
-  where its work starts to land late. It takes no space when the model cannot say.
+  where its work starts to land late. It never claims more than the largest fleet the bench has
+  measured: past it, it reads *At least* that many. It takes no space when the model cannot say. A
+  fleet larger than the bench measured carries a note that its figures are extrapolated.
 - **Queues**: a row per queue, with the **Actual** bar (the latest window) beside the **Forecast** bar
   (the fleet's configured volumes). 100 percent is the most the queue can keep up with; a row that
   says *100% measured flat out on the bench* reads it from the most the bench saw the queue complete. Under the bars,

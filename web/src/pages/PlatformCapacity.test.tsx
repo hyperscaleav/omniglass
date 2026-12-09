@@ -28,12 +28,14 @@ const live: Capacity = {
   not_yet_calibrated: null,
   estimated: null,
   falling_behind: null,
+  systems_per_server_at_least: false,
+  beyond_measured: false,
   host_facts: { server_cores: 8, database_cores: 8, server_ram_bytes: 0, speed_ratio: 1 },
   queues: [
-    { queue: "ingest", bottleneck: true, calibrated: true, actual_utilization: 0.42, forecast_utilization: 0.85, headroom: 0.15, scale_action: "scale_out", target_measured: false, max_measured: false, backlog_growing: false },
-    { queue: "evaluation", bottleneck: false, calibrated: true, actual_utilization: 0.1, forecast_utilization: 0.3, headroom: 0.7, scale_action: "none", target_measured: false, max_measured: false, backlog_growing: false },
-    { queue: "evaluation:calc", bottleneck: false, calibrated: true, actual_utilization: 0.05, scale_action: "none", target_measured: false, max_measured: false, backlog_growing: false },
-    { queue: "outbox", bottleneck: false, calibrated: false, actual_utilization: 0.01, scale_action: "none", target_measured: false, max_measured: false, backlog_growing: false },
+    { queue: "ingest", bottleneck: true, calibrated: true, actual_utilization: 0.42, forecast_utilization: 0.85, headroom: 0.15, scale_action: "scale_out", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
+    { queue: "evaluation", bottleneck: false, calibrated: true, actual_utilization: 0.1, forecast_utilization: 0.3, headroom: 0.7, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
+    { queue: "evaluation:calc", bottleneck: false, calibrated: true, actual_utilization: 0.05, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
+    { queue: "outbox", bottleneck: false, calibrated: false, actual_utilization: 0.01, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
   ],
   roles: null,
   basis: "install",
@@ -123,7 +125,7 @@ describe("PlatformCapacity page", () => {
   it("names a kind row in plain words, not its identifier", () => {
     expect(kindLabel("component_calc")).toBe("Component calc rules");
     expect(queueName("evaluation:system_event")).toBe("System event rules");
-    mount({ ...live, queues: [...live.queues!, { queue: "evaluation:component_event", bottleneck: false, calibrated: true, actual_utilization: 0.03, scale_action: "none", target_measured: false, max_measured: false, backlog_growing: false }] });
+    mount({ ...live, queues: [...live.queues!, { queue: "evaluation:component_event", bottleneck: false, calibrated: true, actual_utilization: 0.03, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false }] });
     expect(within(row("evaluation:component_event")).getByText("Component event rules")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/component_event/);
   });
@@ -181,7 +183,7 @@ describe("PlatformCapacity page", () => {
   it("submits the what-if body and renders the result in the same queue layout", async () => {
     const result: Capacity = {
       ...live,
-      queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out", target_measured: false, max_measured: false, backlog_growing: false }],
+      queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false }],
       roles: [
         { role: "server", cores: 11, cores_state: "calibrated", ram_bytes: 2 * 1024 ** 3, ram_state: "calibrated", disk_bytes: 0, disk_state: "not_used" },
         { role: "outpost", cores: 3, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_yet_calibrated", disk_bytes: 0, disk_state: "not_yet_calibrated" },
@@ -243,9 +245,9 @@ describe("PlatformCapacity page", () => {
       host_facts: { server_cores: 8, database_cores: 8, server_ram_bytes: 0, speed_ratio: 1 },
       queues: [
         { queue: "evaluation", bottleneck: true, calibrated: true, forecast_utilization: 0.4, headroom: 0.15, scale_action: "none", basis: "serial",
-          target: 0.5525, target_measured: true, max_measured: true, scale_at: 0.5525, full_at_systems: 10859, late_at_systems: 5999, backlog_growing: true, backlog_per_second: 13 },
-        { queue: "sweep", bottleneck: false, calibrated: true, forecast_utilization: 0.1, scale_action: "none", basis: "serial", counted_in: "evaluation", target_measured: false, max_measured: false, backlog_growing: false },
-        { queue: "ingest", bottleneck: false, calibrated: true, forecast_utilization: 0.02, scale_action: "none", basis: "estimated", target: 0.7, target_measured: false, max_measured: false, backlog_growing: false },
+          target: 0.5525, target_measured: true, max_measured: true, full_at_least: false, late_at_least: false, scale_at: 0.5525, full_at_systems: 10859, late_at_systems: 5999, backlog_growing: true, backlog_per_second: 13 },
+        { queue: "sweep", bottleneck: false, calibrated: true, forecast_utilization: 0.1, scale_action: "none", basis: "serial", counted_in: "evaluation", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
+        { queue: "ingest", bottleneck: false, calibrated: true, forecast_utilization: 0.02, scale_action: "none", basis: "estimated", target: 0.7, target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false },
       ],
     });
     expect(screen.getByTestId("falling-behind")).toHaveTextContent("Evaluation is falling behind now");
@@ -260,6 +262,13 @@ describe("PlatformCapacity page", () => {
     expect(within(rows[2]).getByTestId("queue-estimated")).toBeInTheDocument();
     expect(screen.getByTestId("estimated")).toHaveTextContent("Server CPU target (a fallback)");
     expect(screen.getByTestId("host-facts")).toHaveTextContent("8 server cores");
+  });
+
+  it("never claims a fleet larger than the bench measured", () => {
+    mount({ ...live, systems_per_server: 12000, systems_per_server_at_least: true, measured_up_to: 12000, beyond_measured: true });
+    expect(screen.getByTestId("systems-per-server")).toHaveTextContent("At least 12,000");
+    expect(screen.getByTestId("systems-per-server-sub")).toHaveTextContent("the largest fleet the bench has measured");
+    expect(screen.getByTestId("beyond-measured")).toHaveTextContent("larger than the 12,000 systems the bench has measured");
   });
 
   it("gives the deployment that fits, and says plainly what adding servers cannot fix", () => {
@@ -295,7 +304,7 @@ describe("PlatformCapacity page", () => {
   it("reads an uncalibrated sizing figure as not yet calibrated, never a number", async () => {
     const result: Capacity = {
       ...live,
-      queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out", target_measured: false, max_measured: false, backlog_growing: false }],
+      queues: [{ queue: "ingest", bottleneck: true, calibrated: true, forecast_utilization: 0.9, headroom: 0.1, scale_action: "scale_out", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false }],
       roles: [
         { role: "server", cores: 4, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_yet_calibrated", disk_bytes: 0, disk_state: "not_used" },
         { role: "database", cores: 1, cores_state: "not_yet_calibrated", ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_yet_calibrated" },

@@ -73,11 +73,20 @@ function systemsText(n: number): string {
 
 // keepUpText is where a queue cannot keep up (100 percent) and where its work
 // starts to land late (its target), in plain words; undefined when the server
-// cannot say either.
+// cannot say either. A figure the server capped at the largest fleet the bench
+// measured reads "at least": nothing past it is claimed.
 export function keepUpText(q: CapacityQueue): string | undefined {
+  const measured = " systems, the largest the bench has measured";
+  if (q.full_at_least && q.late_at_least && q.full_at_systems !== undefined) {
+    return `Keeps up and on time at least to ${fmtCount(q.full_at_systems)}${measured}.`;
+  }
   const parts: string[] = [];
-  if (q.full_at_systems !== undefined) parts.push(`Can't keep up ${systemsText(q.full_at_systems)}`);
-  if (q.late_at_systems !== undefined) parts.push(`falls late ${systemsText(q.late_at_systems)}`);
+  if (q.full_at_systems !== undefined) {
+    parts.push(q.full_at_least ? `keeps up at least to ${fmtCount(q.full_at_systems)}${measured}` : `can't keep up ${systemsText(q.full_at_systems)}`);
+  }
+  if (q.late_at_systems !== undefined) {
+    parts.push(q.late_at_least ? `on time at least to ${fmtCount(q.late_at_systems)}${measured}` : `falls late ${systemsText(q.late_at_systems)}`);
+  }
   if (parts.length === 0) return undefined;
   const s = parts.join("; ");
   return `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;

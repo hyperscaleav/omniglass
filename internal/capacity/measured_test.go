@@ -225,3 +225,40 @@ func TestAMeasuredMaximumNeverFallsUnderTheUnitCost(t *testing.T) {
 		t.Fatalf("pipeline with no systems %+v, want the unit cost's 200 a second as its floor", e)
 	}
 }
+
+// The model never claims a fleet larger than the bench measured: systems per
+// server and where a queue cannot keep up or falls late are capped at the
+// largest size measured and marked "at least"; a forecast past it says so.
+func TestTheModelNeverClaimsMoreThanTheBenchMeasured(t *testing.T) {
+	c := unitCosts()
+	c.MeasuredUpTo = 8000
+	f := Model(benchVolume(3000), c, planDep(), nil)
+	if f.SystemsPerServer != 8000 || !f.SystemsPerServerAtLeast || f.MeasuredUpTo != 8000 {
+		t.Fatalf("systems per server %d (at least %v, measured up to %d), want at least 8,000", f.SystemsPerServer, f.SystemsPerServerAtLeast, f.MeasuredUpTo)
+	}
+	e := q(f, QueueEvaluation)
+	if e.FullAtSystems != 8000 || !e.FullAtLeast {
+		t.Errorf("cannot keep up at %d (at least %v), want at least 8,000", e.FullAtSystems, e.FullAtLeast)
+	}
+	if f.BeyondMeasured {
+		t.Error("3,000 systems is within what the bench measured")
+	}
+	if big := Model(benchVolume(20000), c, planDep(), nil); !big.BeyondMeasured || q(big, QueueEvaluation).Forecast <= 0 {
+		t.Errorf("a 20,000-system forecast: beyond %v, forecast %v; want its utilization, flagged past the measured", big.BeyondMeasured, q(big, QueueEvaluation).Forecast)
+	}
+	// Within the measured sizes the figure stands as it is.
+	c.MeasuredUpTo = 40000
+	if f := Model(benchVolume(3000), c, planDep(), nil); f.SystemsPerServerAtLeast || f.SystemsPerServer >= 40000 {
+		t.Errorf("systems per server %d at least %v, want the model's own figure", f.SystemsPerServer, f.SystemsPerServerAtLeast)
+	}
+}
+
+func TestSizingReadsHowFarTheBenchMeasured(t *testing.T) {
+	src := Figure{Value: 1, State: Calibrated, Source: "s", Run: "r"}
+	f := UnitCostFile{Classes: []ClassCosts{{Host: HostRecord{Name: "h"}, Queues: []QueueRow{
+		{Queue: "evaluation", Max: []MaxRow{{Systems: 24000, PerSecond: src}}, Steps: []StepRow{{Systems: 36000}, {Systems: 12000}}, Target: Figure{State: Missing}},
+	}}}}
+	if got := SizingFromFile(f).MeasuredUpTo; got != 36000 {
+		t.Errorf("measured up to %d, want the largest step, 36,000", got)
+	}
+}

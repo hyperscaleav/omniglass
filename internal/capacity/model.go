@@ -392,6 +392,23 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	}
 
 	f.SystemsPerServer = systemsPerServer(f.Queues, growth, systems, known)
+	// Never claim a fleet larger than the bench measured: a figure past it
+	// (or one that never gets there) is capped at it and marked "at least".
+	if up := costs.MeasuredUpTo; up > 0 {
+		f.MeasuredUpTo, f.BeyondMeasured = up, systems > up
+		if f.SystemsPerServer > up {
+			f.SystemsPerServer, f.SystemsPerServerAtLeast = up, true
+		}
+		for i := range f.Queues {
+			qq := &f.Queues[i]
+			if qq.FullAtSystems > up || qq.FullAtSystems < 0 {
+				qq.FullAtSystems, qq.FullAtLeast = up, true
+			}
+			if qq.LateAtSystems > up || qq.LateAtSystems < 0 {
+				qq.LateAtSystems, qq.LateAtLeast = up, true
+			}
+		}
+	}
 
 	f.Roles = roles(&f, volumes, costs, dep, samples, pollsPerSecond, serverOK, busy)
 	f.Plan = PlanFor(f.Queues, cores[QueueIngest], cores[QueueEvaluation]+cores[QueueCalcTick], busy[QueueDatabasePool], dep)

@@ -105,6 +105,13 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
       <Show when={props.whatIf}>
         <p class="text-sm text-muted" data-testid="whatif-basis">Sized {b().basis_label}.</p>
       </Show>
+      <Show when={b().beyond_measured && b().measured_up_to}>
+        {(up) => (
+          <div role="note" class="alert alert-warning alert-soft text-sm" data-testid="beyond-measured">
+            This fleet is larger than the {fmtCount(up())} systems the bench has measured, so its figures are extrapolated past anything measured.
+          </div>
+        )}
+      </Show>
       <Show when={(b().falling_behind ?? []).length > 0}>
         <div role="alert" class="alert alert-error alert-soft text-sm" data-testid="falling-behind">
           {(b().falling_behind ?? []).map(queueName).join(", ")} {(b().falling_behind ?? []).length === 1 ? "is" : "are"} falling behind now: the backlog grew over the last five minutes. That is past 100% on this machine, whatever the forecast says.
@@ -223,15 +230,19 @@ function Evaluations(props: { body: Capacity }) {
 // How many systems one server holds; a quiet state (the server cannot say)
 // takes no space.
 function SystemsPerServer(props: { body: Capacity }) {
+  const atLeast = () => props.body.systems_per_server_at_least;
   return (
     <Show when={props.body.systems_per_server}>
       {(n) => (
         <Fact
           testid="systems-per-server"
           label="Systems per server"
-          hint="How many systems one server holds before one of its queues reaches its target, where its work starts to land late."
-          sub="before a queue reaches its target"
+          hint="How many systems one server holds before one of its queues reaches its target, where its work starts to land late. It never claims more than the largest fleet the bench has measured."
+          sub={atLeast() ? "the largest fleet the bench has measured" : "before a queue reaches its target"}
         >
+          <Show when={atLeast()}>
+            <span class="text-base font-normal">At least </span>
+          </Show>
           <span class="font-data tnum">{fmtCount(n())}</span>
         </Fact>
       )}

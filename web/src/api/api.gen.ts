@@ -2005,10 +2005,14 @@ export type CapacityQueueBody = {
   counted_in?: string;
   /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
   forecast_utilization?: number;
+  /** True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed */
+  full_at_least: boolean;
   /** The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there */
   full_at_systems?: number;
   /** The room left before the queue's target, never below 0; absent with the forecast */
   headroom?: number;
+  /** True when late_at_systems is the largest fleet the bench has measured, not where the queue reaches its target: it is not late at least that far, and nothing larger is claimed */
+  late_at_least: boolean;
   /** The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there */
   late_at_systems?: number;
   /** True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost */
@@ -2119,6 +2123,8 @@ export type CapacityBody = {
   basis: CapacityBodyBasis;
   /** The basis in plain words */
   basis_label: string;
+  /** True when the fleet this answer is for is larger than measured_up_to: its utilizations are extrapolated past anything the bench measured */
+  beyond_measured: boolean;
   /** The queue that saturates first at the current volumes; absent when no queue is calibrated */
   bottleneck?: string;
   /** How much more load the bottleneck takes, from its live utilization */
@@ -2144,6 +2150,8 @@ export type CapacityBody = {
   falling_behind: string[] | null;
   /** The facts about the hosts the forecast read: cores, memory and the per-core speed against the bench's host */
   host_facts: CapacityHostFactsBody;
+  /** The largest fleet, in systems, the evaluation bench has measured (a capacity step or a flat-out run); absent when the cost table records none */
+  measured_up_to?: number;
   /**
      * Driver tasks that have not been polled, whose samples per poll are unknown
      * @nullable
@@ -2175,6 +2183,8 @@ export type CapacityBody = {
   roles: CapacityRoleBody[] | null;
   /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) */
   systems_per_server?: number;
+  /** True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed */
+  systems_per_server_at_least: boolean;
 };
 
 /**

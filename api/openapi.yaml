@@ -2052,6 +2052,9 @@ components:
         basis_label:
           description: The basis in plain words
           type: string
+        beyond_measured:
+          description: "True when the fleet this answer is for is larger than measured_up_to: its utilizations are extrapolated past anything the bench measured"
+          type: boolean
         bottleneck:
           description: The queue that saturates first at the current volumes; absent when no queue is calibrated
           type: string
@@ -2089,6 +2092,10 @@ components:
         host_facts:
           $ref: "#/components/schemas/CapacityHostFactsBody"
           description: "The facts about the hosts the forecast read: cores, memory and the per-core speed against the bench's host"
+        measured_up_to:
+          description: The largest fleet, in systems, the evaluation bench has measured (a capacity step or a flat-out run); absent when the cost table records none
+          format: int64
+          type: integer
         not_forecast_yet:
           description: Driver tasks that have not been polled, whose samples per poll are unknown
           items:
@@ -2135,6 +2142,9 @@ components:
           description: How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate)
           format: int64
           type: integer
+        systems_per_server_at_least:
+          description: "True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed"
+          type: boolean
       required:
         - read_at
         - cost_hosts
@@ -2148,6 +2158,8 @@ components:
         - roles
         - evaluations_per_second
         - evaluations_per_second_label
+        - systems_per_server_at_least
+        - beyond_measured
         - ceiling
         - plan
         - basis
@@ -2434,6 +2446,9 @@ components:
           description: "The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"
           format: double
           type: number
+        full_at_least:
+          description: "True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed"
+          type: boolean
         full_at_systems:
           description: The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there
           format: int64
@@ -2442,6 +2457,9 @@ components:
           description: The room left before the queue's target, never below 0; absent with the forecast
           format: double
           type: number
+        late_at_least:
+          description: "True when late_at_systems is the largest fleet the bench has measured, not where the queue reaches its target: it is not late at least that far, and nothing larger is claimed"
+          type: boolean
         late_at_systems:
           description: The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there
           format: int64
@@ -2480,6 +2498,8 @@ components:
         - queue
         - max_measured
         - target_measured
+        - full_at_least
+        - late_at_least
         - bottleneck
         - scale_action
         - calibrated

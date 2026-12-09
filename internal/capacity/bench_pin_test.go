@@ -205,6 +205,13 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	if broke != nil {
 		brokeAt = broke.Systems
 	}
+	// Nor more than it measured: past the largest fleet measured the model
+	// says "at least" that many, never a larger number.
+	if up := costs.MeasuredUpTo; up < held || f.SystemsPerServer > up {
+		t.Errorf("one server holds %d systems, the bench measured up to %d (held %d): the model claims past what was measured", f.SystemsPerServer, up, held)
+	} else if f.SystemsPerServerAtLeast {
+		t.Logf("systems one server holds: at least %d, the largest fleet the bench measured", f.SystemsPerServer)
+	}
 	if msg := pinSystems(f.SystemsPerServer, held, brokeAt); msg != "" {
 		t.Error(msg)
 	} else {
@@ -215,7 +222,11 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	// largest step the bench held (within maxFactor) and short of the first
 	// it did not.
 	full := q(f, QueueEvaluation).FullAtSystems
-	t.Logf("the pipeline cannot keep up at %d systems", full)
+	if q(f, QueueEvaluation).FullAtLeast {
+		t.Logf("the pipeline keeps up at least to %d systems, the largest fleet measured", full)
+	} else {
+		t.Logf("the pipeline cannot keep up at %d systems", full)
+	}
 	if full > 0 || brokeAt > 0 {
 		if msg := pinSystems(full, held, brokeAt); msg != "" {
 			t.Errorf("the pipeline's 100 percent: %s", msg)

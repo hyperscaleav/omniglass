@@ -34,6 +34,8 @@ type ViewQueue struct {
 	ScaleAt        float64
 	FullAtSystems  int
 	LateAtSystems  int
+	FullAtLeast    bool
+	LateAtLeast    bool
 	CountedIn      Queue
 	// Factor is the calibration read against the live service time (live
 	// over calibrated), HasFactor false while the queue is under the
@@ -71,7 +73,12 @@ type View struct {
 	// SystemsPerServer is how many systems one server holds (see
 	// Result.SystemsPerServer); 0 when it cannot be said.
 	SystemsPerServer int
-	Ceiling          CeilingResult
+	// SystemsPerServerAtLeast, MeasuredUpTo and BeyondMeasured are the
+	// model's (see Result).
+	SystemsPerServerAtLeast bool
+	MeasuredUpTo            int
+	BeyondMeasured          bool
+	Ceiling                 CeilingResult
 	// Plan is the deployment that brings every calibrated queue under
 	// its target (see Result.Plan).
 	Plan Plan
@@ -227,23 +234,24 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 	f := Model(volumes, costs, dep, factors)
 
 	v := View{
-		NotMeasured:      NotMeasured(),
-		NotYetCalibrated: f.NotYetCalibrated,
-		NotForecastYet:   f.NotForecastYet,
-		Estimated:        f.Estimated,
-		Host:             f.Host,
-		Bottleneck:       f.Bottleneck,
-		Roles:            f.Roles,
-		EvaluationsLabel: f.EvaluationsLabel,
-		SystemsPerServer: f.SystemsPerServer,
-		Plan:             f.Plan,
+		NotMeasured:             NotMeasured(),
+		NotYetCalibrated:        f.NotYetCalibrated,
+		NotForecastYet:          f.NotForecastYet,
+		Estimated:               f.Estimated,
+		Host:                    f.Host,
+		Bottleneck:              f.Bottleneck,
+		Roles:                   f.Roles,
+		EvaluationsLabel:        f.EvaluationsLabel,
+		SystemsPerServer:        f.SystemsPerServer,
+		SystemsPerServerAtLeast: f.SystemsPerServerAtLeast, MeasuredUpTo: f.MeasuredUpTo, BeyondMeasured: f.BeyondMeasured,
+		Plan: f.Plan,
 	}
 	v.EvaluationsPerSecond = f.EvaluationsPerSecond
 	for _, mq := range f.Queues {
 		vq := ViewQueue{Queue: mq.Queue, Forecast: mq.Forecast, Headroom: mq.Headroom,
 			Bottleneck: mq.Bottleneck, Action: mq.Action, Calibrated: mq.Calibrated,
 			Basis: mq.Basis, MaxPerSecond: mq.MaxPerSecond, MaxMeasured: mq.MaxMeasured, Target: mq.Target, TargetMeasured: mq.TargetMeasured,
-			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, CountedIn: mq.CountedIn}
+			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, FullAtLeast: mq.FullAtLeast, LateAtLeast: mq.LateAtLeast, CountedIn: mq.CountedIn}
 		if r, ok := byQueue[mq.Queue]; ok {
 			vq.Actual, vq.HasActual = finite(r.Utilization()), true
 		}
