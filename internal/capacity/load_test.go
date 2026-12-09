@@ -49,26 +49,6 @@ func TestEstimateStandardCountsEachKindOfWork(t *testing.T) {
 	}
 }
 
-func TestLoadCostPricesEachKindAndNamesTheMissing(t *testing.T) {
-	t.Parallel()
-	load := SystemLoad{SamplesPerS: 100, ChangesPerS: 10, EventLinesPerS: 5}
-	costs := []WorkCost{
-		{Kind: WorkSample, Millicores: 0.5, DBMs: 0.1, State: Calibrated},
-		{Kind: WorkChange, Millicores: 2, DBMs: 1, State: Calibrated},
-		{Kind: WorkEventLine, State: Missing},
-		{Kind: WorkWindowEval, Millicores: 99, State: Calibrated},
-	}
-	cores, db, miss := LoadCost(load, costs)
-	if !near(cores, (100*0.5+10*2)/1000.0) || !near(db, (100*0.1+10*1)/1000.0) {
-		t.Errorf("cores %v, database seconds %v", cores, db)
-	}
-	// The event lines' cost is missing; window evaluations are not made, so
-	// their cost is not needed.
-	if !slices.Equal(miss, []string{"work:" + WorkEventLine}) {
-		t.Errorf("missing %v, want the event line alone", miss)
-	}
-}
-
 func TestMixLoadSumsAMix(t *testing.T) {
 	t.Parallel()
 	one := EstimateStandard(twoSlotStandard())
@@ -129,78 +109,97 @@ func TestSlopeOfReadsTheCostOfOneMore(t *testing.T) {
 	}
 }
 
-// With a load from rates, the model prices the evaluation queue by the
-// server's cores the work takes and the database by its time, and a missing
-// kind leaves both uncalibrated, named.
-func TestModelPricesALoadByTheWorkCosts(t *testing.T) {
+// A mix of standards is priced on the model's one path: its estimate
+// becomes the volume's evaluation rate per system, its samples a poll and its
+// lines landed beside them, so a fleet of it forecasts exactly as the same
+// rates read from the bench would.
+func TestWithStandardsPricesTheMixAsAnyFleet(t *testing.T) {
 	t.Parallel()
 	costs := fullCosts()
-	costs.Work = []WorkCost{
-		{Kind: WorkSample, Millicores: 1, DBMs: 0.5, State: Calibrated},
-		{Kind: WorkChange, Millicores: 4, DBMs: 2, State: Calibrated},
+	mix := StandardMix{Systems: 100, Load: SystemLoad{SamplesPerS: 20, EventRuleEvalsPerS: 1, CalcEvalsPerS: 0.5, WindowEvalsPerS: 0.5, EventLinesPerS: 2}}
+	v := WithStandards(Volume{}, map[string]int{"a": 100}, mix, costs)
+	if v.Rates.From != EvaluationsStandard || !near(v.Rates.PerSystem, 0.02) || !near(v.Rates.CalcPerSystem, 0.005) {
+		t.Errorf("rates %+v, want 2 evaluations a second over 100 systems, 0.5 of them calc", v.Rates)
 	}
-	load := SystemLoad{SamplesPerS: 2000, ChangesPerS: 500}
-	v := Volume{SystemsByType: map[string]int{"any": 100}, Load: &load}
+	if v.SystemsByType[StandardSystemsPrefix+"a"] != 100 || !near(v.EventLinesPerSecond, 2) {
+		t.Errorf("volume %+v, want the 100 systems and their 2 lines a second", v)
+	}
+	samples := 0.0
+	for _, p := range v.Polls {
+		s, _ := p.SamplesPerSecond()
+		samples += s
+	}
+	if !near(samples, 20) {
+		t.Errorf("samples %v a second, want the estimate's 20", samples)
+	}
 	f := Model(v, costs, deployment(), nil)
-	// (2000 x 1 + 500 x 4) millicores = 4 cores over 8 evaluators.
-	if e := q(f, QueueEvaluation); !e.Calibrated || !near(e.Forecast, 0.5) {
-		t.Errorf("evaluation %+v, want 0.5", e)
+	if !near(f.EvaluationsPerSecond, 2) || f.EvaluationsLabel != StandardRateLabel {
+		t.Errorf("evaluations %v (%s), want the estimate's 2", f.EvaluationsPerSecond, f.EvaluationsLabel)
 	}
-	// (2000 x 0.5 + 500 x 2) ms = 2 database seconds a second over 4.
-	if d := q(f, QueueDatabasePool); !d.Calibrated || !near(d.Forecast, 0.5) {
-		t.Errorf("database %+v, want 0.5", d)
+	// The same rates read as the bench's give the same evaluation forecast.
+	bench := AddVolumes(Volume{}, v)
+	bench.Rates.From = EvaluationsBench
+	if a, b := q(f, QueueEvaluation), q(Model(bench, costs, deployment(), nil), QueueEvaluation); !a.Calibrated || !near(a.Forecast, b.Forecast) {
+		t.Errorf("evaluation %+v from the standards, %+v from the same rates as the bench's; want one model", a, b)
 	}
-	load.EventLinesPerS = 1
-	f = Model(v, costs, deployment(), nil)
-	if q(f, QueueEvaluation).Calibrated || !slices.Contains(f.NotYetCalibrated, "work:"+WorkEventLine) {
-		t.Errorf("a load with an unpriced kind: evaluation %+v, not calibrated %v", q(f, QueueEvaluation), f.NotYetCalibrated)
+	// Systems by type beside the mix evaluate at the bench's rate.
+	costs.Rates = EvaluationRates{PerSystem: 0.01, From: EvaluationsBench}
+	typed := Volume{SystemsByType: map[string]int{"any": 100}}
+	if r := WithStandards(typed, map[string]int{"a": 100}, mix, costs).Rates; !near(r.PerSystem, (2+0.01*100)/200) {
+		t.Errorf("blended rate %+v, want (2 + 1) / 200", r)
 	}
-	// What-if sums the loads.
-	w := WhatIf(Volume{Load: &SystemLoad{ChangesPerS: 1}}, Volume{Load: &SystemLoad{ChangesPerS: 2}}, costs, deployment(), nil)
-	if w.Queues == nil {
-		t.Fatal("no queues")
-	}
-	if got := AddVolumes(Volume{Load: &SystemLoad{ChangesPerS: 1}}, Volume{Load: &SystemLoad{ChangesPerS: 2}}).Load; got == nil || got.ChangesPerS != 3 {
-		t.Errorf("summed load %+v", got)
-	}
-}
-
-// The work rows read from the file: a kind is calibrated only when both its
-// figures are.
-func TestWorkCostsFromTheFile(t *testing.T) {
-	t.Parallel()
-	cal := Figure{Value: 2, State: Calibrated, Source: "s", Run: "r"}
-	c := ClassCosts{Work: []WorkRow{{Kind: WorkChange, Millicores: cal, DBMs: cal}, {Kind: WorkEventLine, Millicores: cal, DBMs: Figure{State: Missing}}}}
-	got := c.WorkCosts()
-	if len(got) != 2 || got[0].State != Calibrated || got[0].Millicores != 2 || got[1].State != Missing || got[1].Millicores != 0 {
-		t.Errorf("work costs %+v", got)
-	}
-	f := UnitCostFile{GeneratedBy: UnitCostsGeneratedBy, Classes: []ClassCosts{{Host: HostRecord{Name: "h"}, Work: []WorkRow{{Kind: WorkChange, Millicores: Figure{Value: 1, State: Missing}, DBMs: cal}}}}}
-	b, _ := f.JSON()
-	if _, err := ParseUnitCosts(b); err == nil {
-		t.Error("a missing work figure with a value parsed")
-	}
-	if s := SizingFromFile(UnitCostFile{Classes: []ClassCosts{c}}); len(s.Work) != 2 {
-		t.Errorf("sizing costs carry %d work rows, want 2", len(s.Work))
+	// With no rate known for them, the rate is left as it was.
+	costs.Rates = EvaluationRates{}
+	if r := WithStandards(typed, map[string]int{"a": 100}, mix, costs).Rates; r.Known() {
+		t.Errorf("rate %+v with the typed systems' unknown, want none claimed", r)
 	}
 }
 
-// Beside a load, the share of the polls' samples the load does not cover is
-// priced per sample, as the model prices samples with no load.
-func TestModelPricesTheSystemsALoadDoesNotCover(t *testing.T) {
+// Event lines land through ingest beside the samples: at the events dial's
+// cost a line when the table has one, else as a landed sample, marked
+// estimated.
+func TestEventLinesLandThroughIngest(t *testing.T) {
 	t.Parallel()
 	costs := fullCosts()
-	costs.Work = []WorkCost{{Kind: WorkChange, Millicores: 4, DBMs: 2, State: Calibrated}}
-	load := SystemLoad{ChangesPerS: 500}
-	// 8000 samples a second from the polls; half of them priced per sample at
-	// 0.5 millicores each (the mean evaluation row): 2 cores, plus the load's
-	// 2 cores, over 8 evaluators.
-	v := Volume{Polls: []PollVolume{{Driver: "d", Task: "t", SamplesPerPoll: 80, PollsPerSecond: 100, State: PollObserved}}, Load: &load, SampleShare: 0.5}
-	if e := q(Model(v, costs, deployment(), nil), QueueEvaluation); !e.Calibrated || !near(e.Forecast, 0.5) {
-		t.Errorf("evaluation %+v, want (2 + 2) / 8 = 0.5", e)
+	v := vol(100, 10, 12)
+	base := Model(v, costs, deployment(), nil)
+	v.EventLinesPerSecond = 500
+	f := Model(v, costs, deployment(), nil)
+	// 500 more items a second at 0.2 ms each, over 4 slots.
+	if got, want := q(f, QueueIngest).Forecast-q(base, QueueIngest).Forecast, 500*0.0002/4; !near(got, want) {
+		t.Errorf("ingest rose %v, want %v", got, want)
 	}
-	v.SampleShare = 0
-	if e := q(Model(v, costs, deployment(), nil), QueueEvaluation); !near(e.Forecast, 0.25) {
-		t.Errorf("evaluation %+v with the load covering every system, want 0.25", e)
+	if !slices.Contains(f.Estimated, EventLineKind) {
+		t.Errorf("estimated %v, want the event line priced as a sample, marked", f.Estimated)
+	}
+	costs.Operations = append(costs.Operations, op(EventLineKind, 1))
+	costs.Database.EventLineDBMs, costs.Database.EventLineMeasured = 2, true
+	g := Model(v, costs, deployment(), nil)
+	if slices.Contains(g.Estimated, EventLineKind) || !near(g.ServerCPUCores-f.ServerCPUCores, 500*(0.001-0.0002)) {
+		t.Errorf("with a line's own cost: cores %v (was %v), estimated %v", g.ServerCPUCores, f.ServerCPUCores, g.Estimated)
+	}
+	if !near(g.DatabaseSecondsPerSecond-f.DatabaseSecondsPerSecond, 500*(2-0.05)/1000) {
+		t.Errorf("database %v (was %v), want a line's 2 ms in place of a sample's 0.05", g.DatabaseSecondsPerSecond, f.DatabaseSecondsPerSecond)
+	}
+	if AddVolumes(Volume{EventLinesPerSecond: 1}, Volume{EventLinesPerSecond: 2}).EventLinesPerSecond != 3 {
+		t.Error("the sum of two volumes lost their lines")
+	}
+}
+
+// On a live install a system's standard prices it until the install has
+// measured its own rate; the rest evaluate at the bench's rate.
+func TestPricedByStandardsYieldsToTheMeasuredRate(t *testing.T) {
+	t.Parallel()
+	costs := fullCosts()
+	costs.Rates = EvaluationRates{PerSystem: 0.01, From: EvaluationsBench}
+	mix := StandardMix{Systems: 2, Load: SystemLoad{EventRuleEvalsPerS: 0.5}}
+	live := Volume{SystemsByType: map[string]int{"": 3}}
+	got, ok := PricedByStandards(live, mix, costs)
+	if !ok || got.Rates.From != EvaluationsStandard || !near(got.Rates.PerSystem, (0.5+0.01)/3) {
+		t.Errorf("rates %+v (%v), want (0.5 + 0.01) / 3 from the standards", got.Rates, ok)
+	}
+	live.Rates = EvaluationRates{PerSystem: 1, From: EvaluationsMeasured}
+	if got, ok := PricedByStandards(live, mix, costs); ok || got.Rates.From != EvaluationsMeasured {
+		t.Errorf("rates %+v (%v), want the install's own measured rate to stand", got.Rates, ok)
 	}
 }

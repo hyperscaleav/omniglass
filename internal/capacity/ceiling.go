@@ -19,6 +19,9 @@ const (
 	// BenchRateLabel qualifies evaluations per second priced at the bench's
 	// rate per system, for an install with no rate of its own.
 	BenchRateLabel = "at the bench's rate per system"
+	// StandardRateLabel qualifies evaluations per second estimated from each
+	// system's standard (#3391), the rest at the bench's rate per system.
+	StandardRateLabel = "estimated from each system's standard"
 )
 
 // CeilingResult is the live ceiling for one install.

@@ -206,8 +206,8 @@ type capacityBody struct {
 	Plan                      capacityPlanBody      `json:"plan" doc:"The deployment that brings every calibrated queue under its target (each queue's target field): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"`
 	Basis                     string                `json:"basis" enum:"install,bench" doc:"The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install"`
 	BasisLabel                string                `json:"basis_label" doc:"The basis in plain words"`
-	SystemsPricedByStandard   int                   `json:"systems_priced_by_standard" doc:"Systems whose evaluation and database load is priced by their standard's estimated work and the unit cost of each kind of work"`
-	SystemsPricedPerSample    int                   `json:"systems_priced_per_sample" doc:"Systems priced as before, by the samples their polls land: a system with no standard, and every system while a kind of work its standard makes has no unit cost yet"`
+	SystemsPricedByStandard   int                   `json:"systems_priced_by_standard" doc:"Systems whose evaluations a second are estimated from their standard (the rules it binds and how often its products' values change), until this install measures its own rate"`
+	SystemsPricedByRate       int                   `json:"systems_priced_by_rate" doc:"Systems that evaluate at a rate per system: this install's measured rate, or the bench's (a system with no standard, and every system once the install has measured its own rate)"`
 }
 
 type capacityOutput struct{ Body capacityBody }
@@ -460,7 +460,7 @@ type capacitySizeInput struct {
 		Polls             []capacityPollInput         `json:"polls,omitempty" doc:"Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for"`
 		Deployment        *capacityDeploymentInput    `json:"deployment,omitempty" doc:"Overrides of the deployment the model sizes; a field left out keeps the running server's"`
 		Basis             string                      `json:"basis,omitempty" enum:"install,bench" default:"install" doc:"The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system)"`
-		SystemsByStandard map[string]int              `json:"systems_by_standard,omitempty" doc:"Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads"`
+		SystemsByStandard map[string]int              `json:"systems_by_standard,omitempty" doc:"Systems to size for, by standard: each standard's estimate per system (its evaluations, samples and event lines a second, from the products in its slots and the rules it binds) times its count, priced at the measured unit costs as any fleet is. A standard needs an estimate: one in the database, the lab's shipped ones, or one in standard_loads"`
 		StandardLoads     []capacityStandardLoadInput `json:"standard_loads,omitempty" doc:"Your own estimate of a standard's work per system, for a standard with no shipped estimate; it replaces a shipped one of the same name"`
 	}
 }
@@ -531,18 +531,18 @@ func knownStandardLoads(ctx context.Context, gw storage.Gateway, mix map[string]
 	return out, nil
 }
 
-// priceByStandard sets the live volume's load from each system's standard:
-// every standard's estimate (knownStandardLoads) times its systems, the
-// systems with no standard (or with no estimate) left to be priced per
-// sample by their share of the fleet. While a kind of work the load makes
-// has no unit cost, nothing is priced by standard. It returns how many
-// systems were priced each way.
-func priceByStandard(ctx context.Context, gw storage.Gateway, vol *capacity.Volume, costs capacity.SizingCosts, in *storage.CapacityInputs) (byStandard, perSample int, err error) {
+// priceByStandard prices the live fleet's systems built to a standard by
+// their standard's estimate (knownStandardLoads), until this install has
+// measured its own evaluation rate (capacity.PricedByStandards); the rest
+// evaluate at the bench's rate per system. It returns how many systems were
+// priced each way: by their standard, and by a rate (the install's measured
+// one, or the bench's).
+func priceByStandard(ctx context.Context, gw storage.Gateway, vol *capacity.Volume, costs capacity.SizingCosts, in *storage.CapacityInputs) (byStandard, byRate int, err error) {
 	total := in.SystemsWithoutStandard
 	for _, n := range in.SystemsByStandard {
 		total += n
 	}
-	if len(in.SystemsByStandard) == 0 {
+	if len(in.SystemsByStandard) == 0 || vol.Rates.From == capacity.EvaluationsMeasured {
 		return 0, total, nil
 	}
 	known, err := knownStandardLoads(ctx, gw, in.SystemsByStandard)
@@ -557,10 +557,11 @@ func priceByStandard(ctx context.Context, gw storage.Gateway, vol *capacity.Volu
 	if err != nil {
 		return 0, 0, err
 	}
-	if _, _, miss := capacity.LoadCost(load, costs.Work); len(miss) > 0 || n == 0 {
+	priced, ok := capacity.PricedByStandards(*vol, capacity.StandardMix{Systems: n, Load: load}, costs)
+	if !ok {
 		return 0, total, nil
 	}
-	vol.Load, vol.SampleShare = &load, float64(total-n)/float64(total)
+	*vol = priced
 	return n, total - n, nil
 }
 
@@ -579,7 +580,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodGet,
 		Path:        "/platform/capacity",
 		Summary:     "Read how much load Omniglass has and how much it can take",
-		Description: "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
+		Description: "Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs: measured on this install, else, for a system built to a standard, its standard's estimate, and the bench's rate per system for the rest; the response counts the systems priced each way. The systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.",
 	}, "platform", "read"), func(ctx context.Context, _ *struct{}) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
@@ -594,14 +595,14 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return nil, huma.Error500InternalServerError("read capacity")
 		}
 		readings, vol := liveVolume(in)
-		byStandard, perSample, err := priceByStandard(ctx, gw, &vol, costs, in)
+		byStandard, byRate, err := priceByStandard(ctx, gw, &vol, costs, in)
 		if err != nil {
 			log.ErrorContext(ctx, "read capacity standards", "error", err)
 			return nil, huma.Error500InternalServerError("read capacity")
 		}
 		view := capacity.BuildViewWith(readings, vol, costs, deploymentFor(dep, in), liveBacklogs(in))
 		body := toCapacityBody(view, hosts, capacity.BasisInstall, time.Now().UTC())
-		body.SystemsPricedByStandard, body.SystemsPricedPerSample = byStandard, perSample
+		body.SystemsPricedByStandard, body.SystemsPricedByRate = byStandard, byRate
 		return &capacityOutput{Body: body}, nil
 	})
 	huma.Register(api, a.gated(huma.Operation{
@@ -609,7 +610,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 		Method:      http.MethodPost,
 		Path:        "/platform/capacity:size",
 		Summary:     "Size a deployment for volumes you name",
-		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.",
+		Description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. A mix of standards (systems_by_standard, with standard_loads for your own figures) adds systems at each standard's estimate: a standard in the database is estimated from its slots' products, their drivers' polls and the rules it binds (every sample taken as a change, an upper bound), standard_loads overrides it, and a name the database does not hold takes the lab's shipped estimate; a standard with none is refused with 422. The estimate is their evaluations, samples and event lines a second, which the model prices at the bench's measured unit costs, as it prices any fleet. It reads the fleet and the standards a mix names, and writes nothing. Gated by platform:read, fleet-wide.",
 	}, "platform", "read"), func(ctx context.Context, in *capacitySizeInput) (*capacityOutput, error) {
 		if err := fleetWide(ctx); err != nil {
 			return nil, err
@@ -619,10 +620,11 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			return nil, huma.Error500InternalServerError("size capacity")
 		}
 		vol := capacity.Volume{SystemsByType: in.Body.SystemsByType, Standards: in.Body.Standards, Drivers: in.Body.Drivers}
-		byStandard, perSample := 0, 0
-		for _, n := range in.Body.SystemsByType {
-			perSample += max(n, 0)
+		for _, p := range in.Body.Polls {
+			vol.Polls = append(vol.Polls, capacity.PollVolume{Driver: p.Driver, Task: p.Task,
+				SamplesPerPoll: p.SamplesPerPoll, PollsPerSecond: p.PollsPerSecond, State: capacity.PollObserved})
 		}
+		var mix capacity.StandardMix
 		if len(in.Body.SystemsByStandard) > 0 {
 			own := make([]capacity.StandardLoad, 0, len(in.Body.StandardLoads))
 			for _, l := range in.Body.StandardLoads {
@@ -638,12 +640,7 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 			if err != nil {
 				return nil, huma.Error422UnprocessableEntity(err.Error())
 			}
-			// The polls in the body are volume beside the mix, priced per sample.
-			vol.Load, vol.SampleShare, byStandard = &load, 1, n
-		}
-		for _, p := range in.Body.Polls {
-			vol.Polls = append(vol.Polls, capacity.PollVolume{Driver: p.Driver, Task: p.Task,
-				SamplesPerPoll: p.SamplesPerPoll, PollsPerSecond: p.PollsPerSecond, State: capacity.PollObserved})
+			mix = capacity.StandardMix{Systems: n, Load: load}
 		}
 		basis := capacity.Basis(in.Body.Basis)
 		if basis == "" {
@@ -665,12 +662,21 @@ func registerCapacityRoutes(api huma.API, a *authenticator, gw storage.Gateway, 
 				return nil, huma.Error500InternalServerError("size capacity")
 			}
 			_, fleet := liveVolume(live)
+			if len(in.Body.SystemsByType) == 0 && mix.Systems > 0 {
+				// A mix alone brings its own samples: the fleet's polls are
+				// not scaled onto it.
+				fleet.SystemsByType, fleet.Polls = nil, nil
+			}
 			vol = capacity.AtFleetMix(fleet, vol)
 			base = deploymentFor(dep, live)
 		}
+		// The standards' systems join on the model's one path: their
+		// estimate is their evaluation rate, samples and event lines.
+		byRate := systemTotal(vol.SystemsByType)
+		vol = capacity.WithStandards(vol, in.Body.SystemsByStandard, mix, costs)
 		d := applyDeployment(base, in.Body.Deployment)
 		body := toCapacityBody(capacity.BuildView(nil, vol, costs, d), hosts, basis, time.Now().UTC())
-		body.SystemsPricedByStandard, body.SystemsPricedPerSample = byStandard, perSample
+		body.SystemsPricedByStandard, body.SystemsPricedByRate = mix.Systems, byRate
 		return &capacityOutput{Body: body}, nil
 	})
 }

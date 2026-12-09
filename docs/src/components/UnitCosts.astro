@@ -6,14 +6,13 @@
 // zero. Every calibrated figure names its source file and run in its tooltip.
 //
 // Usage: <UnitCosts part="operations" />, <UnitCosts part="entities" />,
-// <UnitCosts part="retention" />, <UnitCosts part="bases" />,
-// <UnitCosts part="rates" />, <UnitCosts part="queues" /> or
-// <UnitCosts part="work" />, one table per host class (for rates and queues,
-// per class that has them).
+// <UnitCosts part="retention" />, <UnitCosts part="bases" /> or
+// <UnitCosts part="rates" /> or <UnitCosts part="queues" />, one table per
+// host class (for rates and queues, per class that has them).
 import facts from '../generated/unitcosts.json';
 
 interface Props {
-  part: 'operations' | 'entities' | 'retention' | 'bases' | 'rates' | 'queues' | 'work';
+  part: 'operations' | 'entities' | 'retention' | 'bases' | 'rates' | 'queues';
 }
 
 const { part } = Astro.props;
@@ -99,30 +98,6 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
                   <code>{e.entity}</code>
                 </td>
                 <td title={title(e.ram_bytes as Fig)}>{text(e.ram_bytes as Fig)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {part === 'work' && (
-        <table class="unit-costs">
-          <thead>
-            <tr>
-              <th>One unit of work</th>
-              <th>Read from the dial</th>
-              <th>CPU (ms)</th>
-              <th>Database (ms)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {c.work.map((w) => (
-              <tr>
-                <td>
-                  <code>{w.kind}</code>
-                </td>
-                <td>{w.dial ? <code>{w.dial}</code> : 'the calc rows above'}</td>
-                <td title={title(w.millicores as Fig)}>{text(w.millicores as Fig)}</td>
-                <td title={title(w.db_ms as Fig)}>{text(w.db_ms as Fig)}</td>
               </tr>
             ))}
           </tbody>

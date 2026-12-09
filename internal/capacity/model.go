@@ -281,6 +281,16 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	ingest := rows(costs.UnitCosts, exact("ingest"))
 	ingestWall, ingestOK := wall(ingest, QueueIngest)
 	cores[QueueIngest] = samples * cpu(ingest, QueueIngest)
+	// Event lines land through ingest beside the samples: each holds a
+	// landing slot as a sample does, and costs the CPU the bench's events
+	// dial measured a line at, or a landed sample's while no dial run has.
+	lines := nonNegative(volumes.EventLinesPerSecond)
+	lineRows := rows(costs.UnitCosts, exact(EventLineKind))
+	if len(lineRows) > 0 {
+		cores[QueueIngest] += lines * cpu(lineRows, QueueIngest)
+	} else {
+		cores[QueueIngest] += lines * cpu(ingest, QueueIngest)
+	}
 
 	evalWall, evalOK := wall(evalRows, QueueEvaluation)
 	cores[QueueEvaluation] = evaluations * cpu(evalRows, QueueEvaluation)
@@ -315,7 +325,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	if calcOK && !known {
 		pipelineExtra += calcArrival * calcWall
 	}
-	add(QueueIngest, ingestOK && dep.IngestSlots > 0, samples, 0, ingestWall, dep.IngestSlots, 0, BasisEstimated)
+	add(QueueIngest, ingestOK && dep.IngestSlots > 0, samples+lines, 0, ingestWall, dep.IngestSlots, 0, BasisEstimated)
 	add(QueueEvaluation, evalOK && dep.EvaluatorConcurrency > 0, evaluations, ownEvals, evalWall, dep.EvaluatorConcurrency, pipelineExtra, BasisSerial)
 	add(QueueCalcTick, calcOK && dep.EvaluatorConcurrency > 0 && (known || dep.CalcRulesPerSystem > 0), calcArrival, ownCalc, calcWall, dep.EvaluatorConcurrency, 0, BasisSerial)
 	add(QueueSweep, sweepOK, 1/SweepTickSeconds, 0, float64(systems)*sweepWall, 1, 0, BasisSerial)
@@ -341,7 +351,11 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	if _, live := calibration[QueueDatabasePool]; !live {
 		dbFactor = FleetFactorAt(costs.Queues[QueueDatabasePool].Factors, systems)
 	}
-	dbSeconds := (samples*costs.Database.LandingDBMs + evaluations*costs.Database.EvaluationDBMs) / 1000 * dbFactor
+	lineDB := costs.Database.LandingDBMs
+	if costs.Database.EventLineMeasured {
+		lineDB = costs.Database.EventLineDBMs
+	}
+	dbSeconds := (samples*costs.Database.LandingDBMs + lines*lineDB + evaluations*costs.Database.EvaluationDBMs) / 1000 * dbFactor
 	dbFixed := ownEvals * costs.Database.EvaluationDBMs / 1000 * dbFactor
 	add(QueueDatabasePool, dbCalibrated && dbWorkers > 0, dbSeconds, dbFixed, 1, dbWorkers, 0, BasisResource)
 	if dbCalibrated {
@@ -407,6 +421,9 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	}
 	if bi >= 0 {
 		f.EvaluationsPerSecondCeiling = evaluations / f.Queues[bi].Forecast
+	}
+	if lines > 0 && (len(lineRows) == 0 || !costs.Database.EventLineMeasured) {
+		f.Estimated = append(f.Estimated, EventLineKind)
 	}
 	if speed == 1 && dep.Speed.From == "" {
 		f.Estimated = append(f.Estimated, "speed_ratio")
@@ -507,6 +524,8 @@ func evaluationsLabel(s EvaluationSource) string {
 		return MeasuredLabel
 	case EvaluationsBench:
 		return BenchRateLabel
+	case EvaluationsStandard:
+		return StandardRateLabel
 	}
 	return UpperBoundLabel
 }
@@ -700,6 +719,8 @@ func AddVolumes(a, b Volume) Volume {
 		CalcRules:     a.CalcRules + b.CalcRules,
 		LowerBound:    a.LowerBound || b.LowerBound,
 		Rates:         a.Rates,
+		// Event lines land beside the samples: both volumes' sum.
+		EventLinesPerSecond: nonNegative(a.EventLinesPerSecond) + nonNegative(b.EventLinesPerSecond),
 	}
 	// One rate per system holds for the sum: the first volume's (the
 	// install's own, when a delta is added to it), else the second's.
@@ -713,16 +734,6 @@ func AddVolumes(a, b Volume) Volume {
 		out.SystemsByType[k] += n
 	}
 	out.Polls = append(append([]PollVolume{}, a.Polls...), b.Polls...)
-	out.SampleShare = max(a.SampleShare, b.SampleShare)
-	if a.Load != nil || b.Load != nil {
-		var l SystemLoad
-		for _, x := range []*SystemLoad{a.Load, b.Load} {
-			if x != nil {
-				l = l.Add(*x)
-			}
-		}
-		out.Load = &l
-	}
 	return out
 }
 

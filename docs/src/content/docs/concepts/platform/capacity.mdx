@@ -86,12 +86,15 @@ guessed.
 The forecast counts three kinds of work, each as a rate a second:
 
 - **Samples**: every sample the driver tasks bring, at their configured cadence. Ingest lands each one.
+  Event lines a standard's devices land (see [Pricing by standard](#pricing-by-standard)) land through
+  ingest beside them.
 - **Evaluations**: the rule evaluations the server runs. This is not the samples. A rule whose inputs
   have not changed since its last evaluation is skipped, so on a fleet only a few evaluations come of
   every hundred samples. On a running install the rate is its own: the evaluations its pipeline ran
   over the latest window (the `evaluation:<kind>` arrivals), per system, scaled up by the samples the
-  tasks ask for over the samples landing now (never down, so measured evaluations are not hidden). With no reading of its own yet, the rate is the evaluation
-  bench's per system (the `rates` rows below). A what-if prices the systems you ask for at the same rate
+  tasks ask for over the samples landing now (never down, so measured evaluations are not hidden). With no reading of its own yet, a system built to a standard
+  evaluates at its standard's estimate (see [Pricing by standard](#pricing-by-standard)) and the rest at the evaluation
+  bench's rate per system (the `rates` rows below). A what-if prices the systems you ask for at the same rate
   per system, or, with `basis` set to `bench`, at the bench's corporate fleet's samples and evaluations
   a second per system (the `rates` rows below), and the answer names its basis.
 - **The platform's own evaluations**: the rules that watch Omniglass itself (a process's memory or
@@ -168,19 +171,27 @@ prices the database's work as database time.
 
 ### Pricing by standard
 
-A system built to a standard is priced by the work its standard makes. The server reads the standard's
-facts from its own database: the product in each slot (the one most of its systems hold there, else
-the slot's pinned product, else a product of a type the slot accepts), what that product's driver
-polls and how often, the rules bound to that product, and the standard's system rules. From these it
-counts, for one system, the samples a second, the changes, the event rule and calc evaluations, the
-window evaluations and the event lines. A slot that takes several devices, such as four ceiling
-speakers, counts each one, so each size of a standard (a small, medium or large classroom, each a
-variant of one classroom standard) has its own estimate. Each is priced by its own unit cost. The
-database does not know how often a value changes, so every sample counts as a change: an upper bound.
+A standard says what its systems hold and which rules they run, so it says how much work each one
+makes before any of them has run. The server reads the standard's facts from its own database: the
+product in each slot (the one most of its systems hold there, else the slot's pinned product, else a
+product of a type the slot accepts), what that product's driver polls and how often, the rules bound to
+that product, and the standard's system rules. From these it counts, for one system, the samples a
+second, the changes, the event rule and calc evaluations, the window evaluations and the event lines.
+A slot that takes several devices, such as four ceiling speakers, counts each one, so each size of a
+standard (a small, medium or large classroom, each a variant of one classroom standard) has its own
+estimate. The database does not know how often a value changes, so every sample counts as a change:
+an upper bound.
 
-A system with no standard is priced as before, by the samples its polls land. The read says how many
-systems it priced each way. Until every kind of work has a unit cost, every system is priced by its
-samples.
+The estimate is not priced on its own. It becomes the same three rates as any fleet: its evaluations
+are the evaluation rate per system, its samples land through ingest, and its event lines land beside
+them. The model then prices them with the unit costs below, on the same measured scale. An event line
+costs the CPU and database time the bench's `events` dial measured for one line (the `event_line` row);
+until a dial run has measured it, a line is priced as a landed sample and listed under *Estimated*.
+
+A live install uses the estimate only until it has measured its own evaluation rate. Until then a
+system built to a standard evaluates at its standard's estimate, and a system with no standard at the
+bench's rate per system. The read counts the systems priced each way (`systems_priced_by_standard`
+and `systems_priced_by_rate`), and the evaluation rate reads *estimated from each system's standard*.
 
 ## Costs from another machine
 
@@ -209,8 +220,8 @@ withheld and reads *not enough load to estimate*, with the calibrated reference 
 the reference.
 
 **Evaluations per second** is the evaluations the forecast counts, labelled by where its rate came
-from: *measured on this install*, *at the bench's rate per system*, or *upper bound, every sample
-counted*. The calibrated reference under the ceiling is the evaluations a second at which the
+from: *measured on this install*, *estimated from each system's standard*, *at the bench's rate per
+system*, or *upper bound, every sample counted*. The calibrated reference under the ceiling is the evaluations a second at which the
 bottleneck would fill.
 
 **Systems per server** is how many systems one server holds before one of its queues (ingest, the
@@ -291,10 +302,11 @@ run the load under its targets (see [Targets](#targets)). Cores are still an est
 takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet,
 and the answer lists `server:cores` style figures as estimated. The same model answers a what-if over volumes you name,
 without changing anything. A what-if can name a mix of standards and how many systems of each
-(`systems_by_standard`): any standard in the database is estimated as above, a name it does not hold
-takes the estimate of the university lab's standard of that name
-([what each standard makes](/developer/architecture/scaling/#what-each-standard-makes)), and
-`standard_loads` gives your own figures for one instead.
+(`systems_by_standard`), beside or instead of systems by type: any standard in the database is
+estimated as above, a name it does not hold takes the estimate of the university lab's standard of
+that name ([what each standard makes](/developer/architecture/scaling/#what-each-standard-makes)), and
+`standard_loads` gives your own figures for one instead. Its systems join the fleet at their estimate,
+and the systems by type at the basis's rate.
 
 Each figure (cores, memory, disk) carries its own state. *Calibrated* means the number is a size: every cost
 it leans on is measured. *Not yet calibrated* means a cost it leans on has no measurement, so the number is

@@ -73,17 +73,6 @@ type HostRecord struct {
 	SpeedLoopNanos float64 `json:"speed_loop_ns,omitempty"`
 }
 
-// WorkRow is the cost of one unit of one kind of work (#3391): a sample,
-// a change, an event rule evaluation, a calc evaluation, a window evaluation
-// or an event line, the server's CPU and the database's time each, from the
-// bench's dial that turns that kind of work up.
-type WorkRow struct {
-	Kind       string `json:"kind"`
-	Dial       string `json:"dial"`
-	Millicores Figure `json:"millicores"`
-	DBMs       Figure `json:"db_ms"`
-}
-
 // RateRow is how often work of one kind arrives per system, measured by the
 // bench on its fleet: what a size asks for when the install has no rate of
 // its own to read.
@@ -109,7 +98,6 @@ type ClassCosts struct {
 	Operations []OperationRow `json:"operations"`
 	Entities   []EntityRow    `json:"entities"`
 	Retention  []RetentionRow `json:"retention"`
-	Work       []WorkRow      `json:"work"`
 	Bases      []BaseRow      `json:"bases"`
 	Rates      []RateRow      `json:"rates,omitempty"`
 	// Queues are the queues the bench drives flat out: each one's measured
@@ -215,13 +203,6 @@ func ParseUnitCosts(b []byte) (UnitCostFile, error) {
 				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s %s: %w", c.Host.Name, r.Kind, err)
 			}
 		}
-		for _, w := range c.Work {
-			for name, fig := range map[string]Figure{"millicores": w.Millicores, "db_ms": w.DBMs} {
-				if err := fig.check(); err != nil {
-					return UnitCostFile{}, fmt.Errorf("parse unit costs: %s work %s %s: %w", c.Host.Name, w.Kind, name, err)
-				}
-			}
-		}
 		for _, r := range c.Rates {
 			if err := r.PerSystemPerSecond.check(); err != nil {
 				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s rate %s: %w", c.Host.Name, r.Kind, err)
@@ -300,20 +281,6 @@ func (c ClassCosts) UnitCosts() UnitCosts {
 			row.State, row.BytesPerDay = Calibrated, r.BytesPerDay.Value
 		}
 		out.Retention = append(out.Retention, row)
-	}
-	return out
-}
-
-// WorkCosts is the class's cost per unit of work. A kind is Calibrated only
-// when both its figures are; otherwise Missing, its numbers 0.
-func (c ClassCosts) WorkCosts() []WorkCost {
-	var out []WorkCost
-	for _, w := range c.Work {
-		row := WorkCost{Kind: w.Kind, State: Missing}
-		if w.Millicores.State == Calibrated && w.DBMs.State == Calibrated {
-			row.State, row.Millicores, row.DBMs = Calibrated, w.Millicores.Value, w.DBMs.Value
-		}
-		out = append(out, row)
 	}
 	return out
 }

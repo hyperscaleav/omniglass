@@ -206,17 +206,23 @@ The base profile is the bench as it ran before the dials. A run that sets none l
 leaves the same digest. A dial that adds rules writes them to a copy of the fleet's database, so the
 fleet itself never changes.
 
-Each dial's steps give a unit cost: the rise in CPU and database time as that one kind of work goes up.
-`make gen` reads them into the unit-cost table:
-
-<UnitCosts part="work" />
+Each dial's steps find where the bench breaks as that one kind of work goes up. Most dials add work
+the cost run already prices one item at a time (a sample, a rule evaluation, a window evaluation), so
+their steps are not a second price for it. Two dials add a kind the cost run does not: the `events` dial
+gives the `event_line` row, the CPU and database time one more event line costs, which the model prices
+event lines at; the `change_every` dial gives the `value_change` row, what one more changing value costs
+with the evaluations it sets off, a check on the evaluation rows rather than a price of its own. `make
+gen` reads each as the slope of cost against rate over the dial's steps that held, into the unit-cost
+table's operations ([unit costs](/concepts/platform/capacity/#unit-costs)).
 
 ### What each standard makes
 
 A standard's work comes from what its slots hold and the rules it binds: the values each product's
 driver reports, how often the product's simulator changes them, the rules on those values, the
-standard's own system rules and the calc rules. The capacity model multiplies this by the unit costs
-above, for any standard, including one you write. The lab's standards, from `make gen`:
+standard's own system rules and the calc rules. For any standard, including one you write, this gives
+the evaluations, samples and event lines one of its systems makes a second; the capacity model prices
+those as it prices any fleet ([pricing by standard](/concepts/platform/capacity/#pricing-by-standard)).
+The lab's standards, from `make gen`:
 
 <StandardLoads />
 
@@ -239,8 +245,9 @@ catalog, where each simulator says how often its values change. The server reads
 database, where nothing says that, so it counts every sample as a change. `POST /platform/capacity:size`
 and `omniglass platform capacity size` take a mix of standards (`systems_by_standard`): a standard in
 the database is estimated from its own slots, products and rules, `standard_loads` gives your own
-figures instead, and a name the database does not hold takes the lab's estimate above. The live view
-prices each system by its standard's estimate, and a system with no standard by its samples
+figures instead, and a name the database does not hold takes the lab's estimate above. Until an install
+has measured its own evaluation rate, the live view prices each system by its standard's estimate, and a
+system with no standard at the bench's rate per system
 ([pricing by standard](/concepts/platform/capacity/#pricing-by-standard)).
 
 The bench keeps two candidates:
@@ -371,4 +378,4 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 - **Two stores are not in the lanes' disk.** The metric lane's figure is its raw rows: the compressed blocks a closed day folds beside them are not in it, since a short bench run closes no day. The trend lane's figure is the metric trends: the property time-in-state rollup is not in it. Tracked in [#3439](https://github.com/hyperscaleav/omniglass/issues/3439).
 - **The outbox queue has no forecast.** The bench measures an action rule's cost and its delivery, but the model does not yet forecast the outbox queue from them, so the page lists it as not yet calibrated. Tracked in [#3411](https://github.com/hyperscaleav/omniglass/issues/3411).
 - **No per-replica capacity.** Capacity is read for the deployment as a whole, and the platform health page does not draw the deployment as a graph of its replicas. Tracked in [#3282](https://github.com/hyperscaleav/omniglass/issues/3282).
-- **No dial results yet.** The unit cost of each kind of work reads *not yet calibrated* until the capacity runs over the dials land. The check that a reference standard's estimate is close to what the bench measures for it waits on those costs too. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).
+- **No dial results yet.** The `event_line` and `value_change` rows read *not yet calibrated* until the capacity runs over the dials land, so an event line is priced as a landed sample for now. The check that a reference standard's estimate is close to what the bench measures for it waits on the runs over a fleet of each one. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).

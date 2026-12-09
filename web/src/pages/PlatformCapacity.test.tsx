@@ -39,7 +39,7 @@ const live: Capacity = {
   ],
   roles: null,
   systems_priced_by_standard: 0,
-  systems_priced_per_sample: 0,
+  systems_priced_by_rate: 0,
   basis: "install",
   basis_label: "at this install's load per system",
   plan: { servers: 1, server_cores: 2, database_cores: 1, database_pool_per_server: 4, fits: true, gaps: [] },

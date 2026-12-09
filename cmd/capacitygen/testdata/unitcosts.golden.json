@@ -660,6 +660,39 @@
           }
         },
         {
+          "kind": "event_line",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the events dial (-capacity-dial events=...) (#3391)"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a dial measures CPU and database time a second, not per-item statements, WAL, I/O or wall time"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a dial measures CPU and database time a second, not per-item statements, WAL, I/O or wall time"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a dial measures CPU and database time a second, not per-item statements, WAL, I/O or wall time"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the events dial (-capacity-dial events=...) (#3391)"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a dial measures CPU and database time a second, not per-item statements, WAL, I/O or wall time"
+          }
+        },
+        {
           "kind": "sample_landing",
           "millicores": {
             "value": 0.02,
@@ -767,6 +800,39 @@
             "run": "capacity 2026-12-07 production 1000 systems, p99 sweep lag",
             "note": "per system per sweep pass: the slowest pass (p99 lag) among the steps that held, over its systems"
           }
+        },
+        {
+          "kind": "value_change",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the change_every dial (-capacity-dial change_every=...) (#3391)"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a dial measures CPU and database time a second, not per-item statements, WAL, I/O or wall time"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a dial measures CPU and database time a second, not per-item statements, WAL, I/O or wall time"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a dial measures CPU and database time a second, not per-item statements, WAL, I/O or wall time"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs a capacity run over the change_every dial (-capacity-dial change_every=...) (#3391)"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a dial measures CPU and database time a second, not per-item statements, WAL, I/O or wall time"
+          }
         }
       ],
       "entities": [
@@ -836,92 +902,6 @@
             "source": "docs/src/generated/eval-bench.json",
             "run": "single_replica 2026-12-07 production footprint",
             "note": "bytes one landed sample keeps in the lane for a day of its retention: trend fold"
-          }
-        }
-      ],
-      "work": [
-        {
-          "kind": "sample",
-          "dial": "cadence",
-          "millicores": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the cadence dial (-capacity-dial cadence=...) (#3391)"
-          },
-          "db_ms": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the cadence dial (-capacity-dial cadence=...) (#3391)"
-          }
-        },
-        {
-          "kind": "change",
-          "dial": "change_every",
-          "millicores": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the change_every dial (-capacity-dial change_every=...) (#3391)"
-          },
-          "db_ms": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the change_every dial (-capacity-dial change_every=...) (#3391)"
-          }
-        },
-        {
-          "kind": "event_rule_evaluation",
-          "dial": "system_rules",
-          "millicores": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the system_rules dial (-capacity-dial system_rules=...) (#3391)"
-          },
-          "db_ms": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the system_rules dial (-capacity-dial system_rules=...) (#3391)"
-          }
-        },
-        {
-          "kind": "calc_evaluation",
-          "dial": "",
-          "millicores": {
-            "value": 0,
-            "state": "missing",
-            "note": "a calc kind's cost per evaluation is missing: no evaluation row for this kind in the bench report"
-          },
-          "db_ms": {
-            "value": 0,
-            "state": "missing",
-            "note": "a calc kind's cost per evaluation is missing: no evaluation row for this kind in the bench report"
-          }
-        },
-        {
-          "kind": "window_evaluation",
-          "dial": "window_share",
-          "millicores": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the window_share dial (-capacity-dial window_share=...) (#3391)"
-          },
-          "db_ms": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the window_share dial (-capacity-dial window_share=...) (#3391)"
-          }
-        },
-        {
-          "kind": "event_line",
-          "dial": "events",
-          "millicores": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the events dial (-capacity-dial events=...) (#3391)"
-          },
-          "db_ms": {
-            "value": 0,
-            "state": "missing",
-            "note": "needs a capacity run over the events dial (-capacity-dial events=...) (#3391)"
           }
         }
       ],
@@ -1207,7 +1187,6 @@
         }
       ],
       "retention": [],
-      "work": [],
       "bases": []
     }
   ]

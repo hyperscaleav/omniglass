@@ -3,10 +3,12 @@ package capacity
 import "math"
 
 // Load from rates (#3391): what one system of a standard makes each second,
-// estimated from the products in its slots and the rules it binds, priced by
-// the unit cost of each kind of work the bench measured. Any standard can be
-// estimated this way, one an operator writes included; nothing here knows a
-// standard by name.
+// estimated from the products in its slots and the rules it binds. The model
+// prices it as it prices any fleet (StandardMix, WithStandards): its samples
+// land through ingest, its evaluations run on the pipeline, each at the
+// bench's measured unit costs and scale. Any standard can be estimated this
+// way, one an operator writes included; nothing here knows a standard by
+// name.
 
 // SystemLoad is the work one system makes each second, by kind.
 type SystemLoad struct {
@@ -30,6 +32,12 @@ type SystemLoad struct {
 func (a SystemLoad) Add(b SystemLoad) SystemLoad {
 	return SystemLoad{a.SamplesPerS + b.SamplesPerS, a.ChangesPerS + b.ChangesPerS, a.EventRuleEvalsPerS + b.EventRuleEvalsPerS,
 		a.CalcEvalsPerS + b.CalcEvalsPerS, a.WindowEvalsPerS + b.WindowEvalsPerS, a.EventLinesPerS + b.EventLinesPerS}
+}
+
+// Evaluations is the rule evaluations a second the load sets off: its event
+// rule, calc and window evaluations.
+func (a SystemLoad) Evaluations() float64 {
+	return a.EventRuleEvalsPerS + a.CalcEvalsPerS + a.WindowEvalsPerS
 }
 
 // Scale is a times n.
@@ -136,7 +144,7 @@ func ruleLoad(calc, window bool, k KeyRate) SystemLoad {
 	return SystemLoad{EventRuleEvalsPerS: k.ChangesPerS}
 }
 
-// The kinds of work a unit cost prices, by the name unitcosts.json gives each.
+// The kinds of work a load counts, by the name its JSON gives each.
 const (
 	WorkSample        = "sample"
 	WorkChange        = "change"
@@ -168,41 +176,6 @@ func (a SystemLoad) rate(kind string) float64 {
 		return a.EventLinesPerS
 	}
 	return 0
-}
-
-// WorkCost is the cost of one unit of one kind of work: the server's CPU
-// (millicores at one a second, which is CPU milliseconds each) and the
-// database's time in milliseconds.
-type WorkCost struct {
-	Kind       string
-	Millicores float64
-	DBMs       float64
-	State      CostState
-}
-
-// LoadCost is what a load costs each second: the server's busy cores and
-// the database's busy seconds, from the unit cost of each kind of work it
-// makes. A kind the load makes with no calibrated cost is named in missing
-// and left out, never counted as free; a kind it does not make needs none.
-func LoadCost(load SystemLoad, costs []WorkCost) (serverCores, databaseSeconds float64, missing []string) {
-	by := map[string]WorkCost{}
-	for _, c := range costs {
-		by[c.Kind] = c
-	}
-	for _, k := range WorkKinds() {
-		r := load.rate(k)
-		if r <= 0 {
-			continue
-		}
-		c, ok := by[k]
-		if !ok || c.State != Calibrated {
-			missing = append(missing, "work:"+k)
-			continue
-		}
-		serverCores += r * c.Millicores / 1000
-		databaseSeconds += r * c.DBMs / 1000
-	}
-	return serverCores, databaseSeconds, missing
 }
 
 // Within is whether estimate is within margin (a share, 0.25 for 25

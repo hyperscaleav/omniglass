@@ -20,15 +20,10 @@ type Volume struct {
 	LowerBound bool
 	// Polls is the measured sampling of each poll task.
 	Polls []PollVolume
-	// Load, when set, is the work the systems make each second, estimated
-	// from their standards (EstimateStandard, SystemsOf) (#3391): the model
-	// then prices the evaluation and database queues by the unit cost of each
-	// kind of work, not by the samples alone.
-	Load *SystemLoad
-	// SampleShare is, beside a Load, the share (0 to 1) of the polls' samples
-	// still priced per sample: the systems the Load does not cover. The rest
-	// of the polls are the Load's own samples. Zero prices the Load alone.
-	SampleShare float64
+	// EventLinesPerSecond is the event lines the systems land a second on
+	// the events lane, beside their samples: a standard's estimate brings
+	// them (#3391). They land through ingest as the samples do.
+	EventLinesPerSecond float64
 	// Rates is how many rule evaluations a second each system brings, once
 	// the pipeline has skipped the rules whose inputs did not change: this
 	// install's, measured, when it has them. Left at zero (From empty), the
@@ -46,6 +41,11 @@ const (
 	// EvaluationsBench is the evaluation bench's rate per system, from the
 	// generated unit-cost table.
 	EvaluationsBench EvaluationSource = "bench"
+	// EvaluationsStandard is the rate estimated from each system's standard:
+	// the rules its standard binds and how often its products' values change
+	// (#3391), for the systems built to one, the rest at this install's rate
+	// or the bench's.
+	EvaluationsStandard EvaluationSource = "standard"
 	// EvaluationsEverySample is the fallback with no rate at all: every
 	// sample counted as one evaluation. The pipeline skips unchanged values,
 	// so this is an upper bound, and far above what it runs.
@@ -69,7 +69,7 @@ type EvaluationRates struct {
 
 // Known reports whether the rates came from a measurement.
 func (r EvaluationRates) Known() bool {
-	return r.From == EvaluationsMeasured || r.From == EvaluationsBench
+	return r.From == EvaluationsMeasured || r.From == EvaluationsBench || r.From == EvaluationsStandard
 }
 
 // PollState says whether a poll task's samples per poll is known.

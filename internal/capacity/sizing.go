@@ -14,6 +14,15 @@ const (
 	// SweepPassKind is one sweep pass's wall time per system it covers: the
 	// sweep queue's service.
 	SweepPassKind = "sweep_pass"
+	// EventLineKind is one event line landed on the events lane, its CPU and
+	// database time the slope of the bench's events dial (#3391).
+	EventLineKind = "event_line"
+	// ValueChangeKind is one more sample that carries a new value, the slope
+	// of the bench's change_every dial (#3391): landing it and the rule
+	// evaluations it sets off, together. The model does not price it on its
+	// own, since those evaluations are already priced; the row is the check
+	// the per-evaluation rows are held to.
+	ValueChangeKind = "value_change"
 )
 
 // SizingFromFile is the cost table the model reads, from the generated
@@ -39,10 +48,8 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	samples := 0.0
 	queues := map[Queue]QueueCapacity{}
 	var out0 SizingCosts
-	var work []WorkCost
+	lineDB, lineOK := 0.0, false
 	for _, c := range f.Classes {
-		work = append(work, c.WorkCosts()...)
-		work = append(work, c.WorkCosts()...)
 		cu := c.UnitCosts()
 		u.Operations = append(u.Operations, cu.Operations...)
 		u.Entities = append(u.Entities, cu.Entities...)
@@ -54,6 +61,8 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 			switch {
 			case o.Kind == SampleLandingKind && !landingOK:
 				landingDB, landingOK = o.DBMs.Value, true
+			case o.Kind == EventLineKind && !lineOK:
+				lineDB, lineOK = o.DBMs.Value, true
 			case isEvaluationKind(o.Kind):
 				evalDB += o.DBMs.Value
 				evalRows++
@@ -130,9 +139,10 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	}
 	db := DatabaseCosts{State: Missing}
 	if landingOK && evalRows > 0 {
-		db = DatabaseCosts{LandingDBMs: landingDB, EvaluationDBMs: evalDB / float64(evalRows), State: Calibrated}
+		db = DatabaseCosts{LandingDBMs: landingDB, EvaluationDBMs: evalDB / float64(evalRows), State: Calibrated,
+			EventLineDBMs: lineDB, EventLineMeasured: lineOK}
 	}
-	out := SizingCosts{UnitCosts: u, Database: db, Work: work}
+	out := SizingCosts{UnitCosts: u, Database: db}
 	if rates.Known() {
 		out.Rates = rates
 	}

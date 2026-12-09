@@ -50,7 +50,7 @@ type capacityWire struct {
 	NotYetCalibrated          []string `json:"not_yet_calibrated"`
 	NotForecastYet            []string `json:"not_forecast_yet"`
 	SystemsPricedByStandard   int      `json:"systems_priced_by_standard"`
-	SystemsPricedPerSample    int      `json:"systems_priced_per_sample"`
+	SystemsPricedByRate       int      `json:"systems_priced_by_rate"`
 	EvaluationsPerSecond      float64  `json:"evaluations_per_second"`
 	EvaluationsPerSecondLabel string   `json:"evaluations_per_second_label"`
 	Ceiling                   struct {
@@ -470,10 +470,9 @@ func TestCapacityViewPutsAGrowingBacklogFirst(t *testing.T) {
 }
 
 // TestCapacitySizeTakesAMixOfStandards: the what-if sizes a mix of standards
-// from each one's estimated work: a shipped lab estimate by name, and an
-// operator's own standard by the estimate in the body. More systems of a
-// standard load the evaluation queue more; a standard with no estimate is
-// refused.
+// from each one's estimate, a shipped lab estimate by name and an operator's
+// own in standard_loads, on the shipped unit costs: the evaluations a second
+// are the estimate's, and a name with no estimate is refused.
 func TestCapacitySizeTakesAMixOfStandards(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -485,36 +484,27 @@ func TestCapacitySizeTakesAMixOfStandards(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pg.Close)
-	costs := capacity.SizingCosts{Database: capacity.DatabaseCosts{State: capacity.Missing}}
-	for _, k := range capacity.WorkKinds() {
-		costs.Work = append(costs.Work, capacity.WorkCost{Kind: k, Millicores: 1, DBMs: 0.1, State: capacity.Calibrated})
-	}
-	srv := httptest.NewServer(api.NewHandler(pg, api.WithCapacityCosts(costs)))
+	srv := httptest.NewServer(api.NewHandler(pg))
 	t.Cleanup(srv.Close)
 	c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
-	eval := func(body map[string]any) float64 {
+	size := func(body map[string]any) capacityWire {
 		t.Helper()
 		var w capacityWire
 		if err := json.Unmarshal(c.do(r.owner, http.MethodPost, "/platform/capacity:size", body, http.StatusOK), &w); err != nil {
 			t.Fatal(err)
 		}
-		for _, q := range w.Queues {
-			if q.Queue == "evaluation" {
-				if !q.Calibrated || q.ForecastUtilization == nil {
-					t.Fatalf("evaluation %+v, want a forecast from the work costs", q)
-				}
-				return *q.ForecastUtilization
-			}
-		}
-		t.Fatal("no evaluation queue")
-		return 0
+		return w
 	}
 	own := []map[string]any{{"standard": "lobby-display", "samples_per_s": 0.2, "changes_per_s": 0.1, "event_rule_evaluations_per_s": 0.1,
 		"calc_evaluations_per_s": 0, "window_evaluations_per_s": 0, "event_lines_per_s": 0}}
-	small := eval(map[string]any{"systems_by_standard": map[string]int{"medium-classroom": 200, "lobby-display": 30}, "standard_loads": own})
-	large := eval(map[string]any{"systems_by_standard": map[string]int{"medium-classroom": 400, "lobby-display": 30}, "standard_loads": own})
-	if small <= 0 || large <= small {
-		t.Errorf("evaluation forecast %v at 200 and %v at 400; want it to grow with the mix", small, large)
+	small := size(map[string]any{"systems_by_standard": map[string]int{"medium-classroom": 200, "lobby-display": 30}, "standard_loads": own})
+	large := size(map[string]any{"systems_by_standard": map[string]int{"medium-classroom": 400, "lobby-display": 30}, "standard_loads": own})
+	if small.SystemsPricedByStandard != 230 || small.EvaluationsPerSecond <= 0 || large.EvaluationsPerSecond <= small.EvaluationsPerSecond {
+		t.Errorf("evaluations %v a second for 230 systems by standard (%d), %v at 430; want the estimates', growing with the mix",
+			small.EvaluationsPerSecond, small.SystemsPricedByStandard, large.EvaluationsPerSecond)
+	}
+	if small.EvaluationsPerSecondLabel != capacity.StandardRateLabel {
+		t.Errorf("label %q, want %q", small.EvaluationsPerSecondLabel, capacity.StandardRateLabel)
 	}
 	c.do(r.owner, http.MethodPost, "/platform/capacity:size", map[string]any{"systems_by_standard": map[string]int{"no-such-standard": 1}}, http.StatusUnprocessableEntity)
 }
@@ -544,19 +534,10 @@ func seedOwnStandard(t *testing.T, ctx context.Context, gw *storage.PG) {
 	}
 }
 
-// workCosts prices every kind of work, so a load from rates is calibrated.
-func workCosts() capacity.SizingCosts {
-	costs := capacity.SizingCosts{Database: capacity.DatabaseCosts{State: capacity.Missing}}
-	for _, k := range capacity.WorkKinds() {
-		costs.Work = append(costs.Work, capacity.WorkCost{Kind: k, Millicores: 1, DBMs: 0.1, State: capacity.Calibrated})
-	}
-	return costs
-}
-
 // TestCapacitySizeEstimatesAStandardInTheDatabase: a mix naming a standard
 // the database holds, with no standard_loads, is sized from the standard's
-// own slots, products and rules; the response counts those systems as
-// priced by their standard.
+// own slots, products and rules: its two slots' four samples a minute land
+// through ingest, doubling with the systems.
 func TestCapacitySizeEstimatesAStandardInTheDatabase(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -569,7 +550,7 @@ func TestCapacitySizeEstimatesAStandardInTheDatabase(t *testing.T) {
 	}
 	t.Cleanup(pg.Close)
 	seedOwnStandard(t, r.ctx, pg)
-	srv := httptest.NewServer(api.NewHandler(pg, api.WithCapacityCosts(workCosts())))
+	srv := httptest.NewServer(api.NewHandler(pg))
 	t.Cleanup(srv.Close)
 	c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
 	size := func(n int) capacityWire {
@@ -580,24 +561,25 @@ func TestCapacitySizeEstimatesAStandardInTheDatabase(t *testing.T) {
 		}
 		return w
 	}
-	eval := func(w capacityWire) float64 {
+	ingest := func(w capacityWire) float64 {
 		for _, q := range w.Queues {
-			if q.Queue == "evaluation" && q.Calibrated && q.ForecastUtilization != nil {
+			if q.Queue == "ingest" && q.Calibrated && q.ForecastUtilization != nil {
 				return *q.ForecastUtilization
 			}
 		}
-		t.Fatalf("no calibrated evaluation queue in %+v", w.Queues)
+		t.Fatalf("no calibrated ingest queue in %+v", w.Queues)
 		return 0
 	}
 	a, b := size(1000), size(2000)
-	if a.SystemsPricedByStandard != 1000 || eval(a) <= 0 || !near(eval(b), 2*eval(a)) {
-		t.Errorf("1000 systems: priced by standard %d, evaluation %v; 2000: %v; want the forecast from the standard, doubling", a.SystemsPricedByStandard, eval(a), eval(b))
+	if a.SystemsPricedByStandard != 1000 || ingest(a) <= 0 || !near(ingest(b), 2*ingest(a)) {
+		t.Errorf("1000 systems: priced by standard %d, ingest %v; 2000: %v; want the forecast from the standard, doubling", a.SystemsPricedByStandard, ingest(a), ingest(b))
 	}
 }
 
-// TestCapacityPricesTheLiveFleetByStandard: the live view prices a system
-// built to a standard by its standard's estimate and a system with none per
-// sample, and says how many it priced each way.
+// TestCapacityPricesTheLiveFleetByStandard: until the install measures its
+// own rate, the live view prices a system built to a standard by its
+// standard's estimate and a system with none at the bench's rate, and says
+// how many it priced each way.
 func TestCapacityPricesTheLiveFleetByStandard(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -620,24 +602,15 @@ func TestCapacityPricesTheLiveFleetByStandard(t *testing.T) {
 	if _, err := pg.CreateSystem(r.ctx, "", storage.SystemSpec{Name: "loose"}, all, all, all); err != nil {
 		t.Fatal(err)
 	}
-	read := func(gw storage.Gateway, opts ...api.Option) capacityWire {
-		t.Helper()
-		srv := httptest.NewServer(api.NewHandler(gw, opts...))
-		defer srv.Close()
-		c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
-		var w capacityWire
-		if err := json.Unmarshal(c.do(r.owner, http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
-			t.Fatal(err)
-		}
-		return w
+	srv := httptest.NewServer(api.NewHandler(pg))
+	defer srv.Close()
+	c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
+	var w capacityWire
+	if err := json.Unmarshal(c.do(r.owner, http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
+		t.Fatal(err)
 	}
-	w := read(pg, api.WithCapacityCosts(workCosts()))
-	if w.SystemsPricedByStandard != 2 || w.SystemsPricedPerSample != 1 {
-		t.Errorf("priced by standard %d, per sample %d; want 2 and 1", w.SystemsPricedByStandard, w.SystemsPricedPerSample)
-	}
-	// With no unit cost of work yet, every system is priced per sample.
-	if w := read(pg); w.SystemsPricedByStandard != 0 || w.SystemsPricedPerSample != 3 {
-		t.Errorf("uncalibrated: priced by standard %d, per sample %d; want 0 and 3", w.SystemsPricedByStandard, w.SystemsPricedPerSample)
+	if w.SystemsPricedByStandard != 2 || w.SystemsPricedByRate != 1 || w.EvaluationsPerSecondLabel != capacity.StandardRateLabel {
+		t.Errorf("priced by standard %d, by rate %d (%q); want 2 and 1, from the standards", w.SystemsPricedByStandard, w.SystemsPricedByRate, w.EvaluationsPerSecondLabel)
 	}
 }
 

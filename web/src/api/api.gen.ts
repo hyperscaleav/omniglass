@@ -2199,10 +2199,10 @@ export type CapacityBody = {
   systems_per_server?: number;
   /** True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed */
   systems_per_server_at_least: boolean;
-  /** Systems whose evaluation and database load is priced by their standard's estimated work and the unit cost of each kind of work */
+  /** Systems that evaluate at a rate per system: this install's measured rate, or the bench's (a system with no standard, and every system once the install has measured its own rate) */
+  systems_priced_by_rate: number;
+  /** Systems whose evaluations a second are estimated from their standard (the rules it binds and how often its products' values change), until this install measures its own rate */
   systems_priced_by_standard: number;
-  /** Systems priced as before, by the samples their polls land: a system with no standard, and every system while a kind of work its standard makes has no unit cost yet */
-  systems_priced_per_sample: number;
 };
 
 /**
@@ -2296,7 +2296,7 @@ export const CapacitySizeInputBodyBasis = {
 } as const;
 
 /**
- * Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads
+ * Systems to size for, by standard: each standard's estimate per system (its evaluations, samples and event lines a second, from the products in its slots and the rules it binds) times its count, priced at the measured unit costs as any fleet is. A standard needs an estimate: one in the database, the lab's shipped ones, or one in standard_loads
  */
 export type CapacitySizeInputBodySystemsByStandard = {[key: string]: number};
 
@@ -2367,7 +2367,7 @@ export type CapacitySizeInputBody = {
      * @minimum 0
      */
   standards?: number;
-  /** Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads */
+  /** Systems to size for, by standard: each standard's estimate per system (its evaluations, samples and event lines a second, from the products in its slots and the rules it binds) times its count, priced at the measured unit costs as any fleet is. A standard needs an estimate: one in the database, the lab's shipped ones, or one in standard_loads */
   systems_by_standard?: CapacitySizeInputBodySystemsByStandard;
   /** Systems to size for, by system type name */
   systems_by_type?: CapacitySizeInputBodySystemsByType;
@@ -24228,7 +24228,7 @@ export const getGetPlatformCapacityUrl = () => {
 }
 
 /**
- * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+ * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs: measured on this install, else, for a system built to a standard, its standard's estimate, and the bench's rate per system for the rest; the response counts the systems priced each way. The systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
  * @summary Read how much load Omniglass has and how much it can take
  */
 export const getPlatformCapacity = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformCapacityResponse> => {
@@ -24272,7 +24272,7 @@ export const getSizePlatformCapacityUrl = () => {
 }
 
 /**
- * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.
+ * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. A mix of standards (systems_by_standard, with standard_loads for your own figures) adds systems at each standard's estimate: a standard in the database is estimated from its slots' products, their drivers' polls and the rules it binds (every sample taken as a change, an upper bound), standard_loads overrides it, and a name the database does not hold takes the lab's shipped estimate; a standard with none is refused with 422. The estimate is their evaluations, samples and event lines a second, which the model prices at the bench's measured unit costs, as it prices any fleet. It reads the fleet and the standards a mix names, and writes nothing. Gated by platform:read, fleet-wide.
  * @summary Size a deployment for volumes you name
  */
 export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<CapacitySizeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<sizePlatformCapacityResponse> => {

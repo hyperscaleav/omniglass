@@ -17,8 +17,9 @@ import (
 
 // TestPlatformCapacityCommands drives the generated commands as an operator
 // would: `platform capacity get` prints the queues and what is not measured,
-// and `platform capacity size` sizes the volumes given as flags and labels
-// the evaluation rate an upper bound. Skipped under -short.
+// and `platform capacity size` sizes the volumes given as flags, by system
+// type at the bench's rate and by a mix of standards at their estimates
+// (#3391). Skipped under -short.
 func TestPlatformCapacityCommands(t *testing.T) {
 	dsn := storagetest.NewDSN(t)
 	ctx := context.Background()
@@ -71,5 +72,19 @@ func TestPlatformCapacityCommands(t *testing.T) {
 	// system, so a size with no rate of its own prices at it.
 	if sized.Label != capacity.BenchRateLabel {
 		t.Fatalf("size label = %q, want %q", sized.Label, capacity.BenchRateLabel)
+	}
+
+	// A mix of standards: a lab standard by name and one of your own.
+	var mixed struct {
+		Label      string `json:"evaluations_per_second_label"`
+		ByStandard int    `json:"systems_priced_by_standard"`
+	}
+	out = run("platform", "capacity", "size", "--systems-by-standard", `{"large-classroom":200,"kiosk":30}`,
+		"--standard-loads", `[{"standard":"kiosk","samples_per_s":0.2,"changes_per_s":0.1,"event_rule_evaluations_per_s":0.1,"calc_evaluations_per_s":0,"window_evaluations_per_s":0,"event_lines_per_s":0}]`)
+	if err := json.Unmarshal([]byte(out), &mixed); err != nil {
+		t.Fatalf("decode mix: %v\n%s", err, out)
+	}
+	if mixed.ByStandard != 230 || mixed.Label != capacity.StandardRateLabel {
+		t.Fatalf("mix = %+v, want 230 systems priced by their standards", mixed)
 	}
 }

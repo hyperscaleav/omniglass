@@ -77,7 +77,12 @@ type DatabaseCosts struct {
 	EvaluationDBMs float64
 	// LandingDBMs is database milliseconds per landed sample (role landing).
 	LandingDBMs float64
-	State       CostState
+	// EventLineDBMs is database milliseconds per event line landed, from the
+	// bench's events dial (#3391); EventLineMeasured is false while no dial
+	// run has measured it, and a line is then priced as a landed sample.
+	EventLineDBMs     float64
+	EventLineMeasured bool
+	State             CostState
 }
 
 // RoleBase is a role's idle footprint, from the unit-cost file's bases (the
@@ -96,9 +101,6 @@ type SizingCosts struct {
 	// Base is the idle footprint per role; a role absent here has no
 	// measured base.
 	Base map[string]RoleBase
-	// Work is the cost per unit of each kind of work (#3391), which a
-	// Volume's Load is priced by.
-	Work []WorkCost
 	// Rates is how often evaluations arrive per system on the bench's fleet,
 	// what a size reads when the volume brings no rate of its own (see
 	// Volume.Rates). Zero is no measured rate.
