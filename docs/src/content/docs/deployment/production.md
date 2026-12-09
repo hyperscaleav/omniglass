@@ -64,7 +64,9 @@ work with the server's (a different major or minor version) is paused, and shows
 collecting and holds its data, and the server accepts none of it
 ([versions](/concepts/collection/outposts/#versions)). What it held is lost when the update restarts it
 ([#3413](https://github.com/hyperscaleav/omniglass/issues/3413)). It holds data it cannot send only in memory, so
-do not restart an outpost while the server is down.
+do not restart an outpost while the server is down. An outpost from 0.1.0 is older than this check: it
+cannot deliver to any later server, and does not hold its data the way a newer one does
+([#3319](https://github.com/hyperscaleav/omniglass/issues/3319)). Upgrade it in the same window as the server.
 
 Migrations only move forward. Back up the database before an upgrade; a `helm rollback` to an image older
 than the schema stops at `migrate`, so roll back the image only together with that backup, or roll forward.
