@@ -30,7 +30,10 @@ const view: PlatformView = {
     { name: "edge-c", label: "", enrolled: false },
   ],
 };
-const meWith = (permissions: string[]): Me => ({ user: { id: "p", kind: "person" }, person: { username: "ada" }, permissions, grants: [] });
+// meWith is a user whose grants are fleet-wide; scopedWith one whose grants
+// reach only some locations, so none of its permissions is fleet-wide.
+const meWith = (permissions: string[]): Me => ({ user: { id: "p", kind: "person" }, person: { username: "ada" }, permissions, fleet_permissions: permissions, grants: [] });
+const scopedWith = (permissions: string[]): Me => ({ ...meWith(permissions), fleet_permissions: [] });
 
 const fleet = (openAlarms?: number): FleetView => ({
   locations: [],
@@ -116,6 +119,21 @@ describe("Home count tiles", () => {
     expect(screen.getByTestId("home-systems")).toHaveTextContent("3");
     expect(screen.getByTestId("home-outposts")).toHaveTextContent("2");
     expect(screen.queryByText(/collection pending/)).toBeNull();
+  });
+
+  // The outposts list is fleet-wide (#3449): the server refuses it to an
+  // outpost read that reaches only some locations, so the home page neither
+  // asks for it nor shows the tile.
+  it("leaves out the Outposts tile, and its request, for a location-scoped outpost read", async () => {
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+      fetched.push(String(input));
+      return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    }));
+    mount(scopedWith(["location:read", "outpost:read", "system:read"]));
+    await waitFor(() => expect(screen.getByTestId("home-systems")).toHaveTextContent("3"));
+    expect(screen.queryByTestId("home-outposts")).toBeNull();
+    expect(fetched.filter((u) => u.includes("/outposts"))).toEqual([]);
   });
 
   it("opens the Systems and Outposts lists on click", async () => {
