@@ -9,6 +9,7 @@ import Drawer from "../components/Drawer";
 import Button from "../components/Button";
 import Collapsible from "../components/ui/Collapsible";
 import SegmentedControl from "../components/ui/SegmentedControl";
+import Tooltip from "../components/ui/Tooltip";
 import { Plus, Sliders, Trash } from "../components/icons";
 import { PLATFORM_HEALTH_NAME } from "../lib/nav";
 import { useFormActions } from "../lib/formactions";
@@ -266,7 +267,7 @@ function QueueRow(props: { queue: CapacityQueue }) {
           <span class="badge badge-sm badge-soft badge-error" data-testid="backlog-growing">Falling behind</span>
         </Show>
         <Show when={q().basis === "estimated"}>
-          <span class="badge badge-sm badge-ghost" data-testid="queue-estimated" title={BASIS_TEXT.estimated}>Estimated</span>
+          <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-ghost" data-testid="queue-estimated" content={BASIS_TEXT.estimated}>Estimated</Tooltip>
         </Show>
       </div>
       <Bar label="Actual" ratio={q().actual_utilization} testid="actual" scaleAt={q().scale_at} />
