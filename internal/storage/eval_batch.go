@@ -505,34 +505,6 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 	return nil
 }
 
-// ---- the sweep ----
-
-// sweepStreaks acts on the due streaks a batch a transaction.
-func (e *batchEvaluator) sweepStreaks(ctx context.Context, dues []dueStreak) {
-	for batch := range slices.Chunk(dues, e.opts.BatchSize) {
-		if err := e.sweepStreakBatch(ctx, batch); err != nil {
-			e.p.sweepStreaksSerially(ctx, batch)
-		}
-	}
-}
-
-func (e *batchEvaluator) sweepStreakBatch(ctx context.Context, dues []dueStreak) error {
-	ctx, done := beginEval(ctx, EvalComponentEvent)
-	defer done()
-	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	for _, d := range dues {
-		evalRuleCountedOn(ctx, d.rule.ID, d.rule.SampleKey)
-		if err := e.p.sweepStreakIn(ctx, tx, d); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
-}
-
 // evaluateSystems evaluates the due systems a batch a transaction, in id
 // order, so two batches take the systems' locks in one order.
 func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now time.Time) {
