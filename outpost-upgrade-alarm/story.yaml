@@ -1,0 +1,17 @@
+title: An outpost that needs an upgrade raises an alarm
+description: The server rates each outpost's version against its own, and two rules turn that into an alarm.
+steps:
+  - goto: /event-rules
+    caption: Open the rules that ship with Omniglass.
+  - wait: { text: Outpost upgrade required, timeout: 15000 }
+    caption: A new rule raises a high alarm when an outpost needs an upgrade, so its collection is paused.
+  - wait: { text: Outpost version differs, timeout: 15000 }
+    caption: A second rule raises a warning when an outpost is only a patch apart.
+  - cli:
+      run: "omniglass metric-type get release-skew | grep -o '\"description\": *\"[^\"]*' | cut -d'\"' -f4 | fold -s -w 72"
+      shows: needs an upgrade
+    caption: Both read one number the server writes for each outpost every 15 seconds.
+  - cli:
+      run: "omniglass event-rule get outpost-upgrade-required | grep -E '\"(fire|clear)_criteria\"|\"expr\"|\"severity\"'"
+      shows: value >= 2
+    caption: At 2 the outpost needs an upgrade, and the alarm clears once it drops below 2.
