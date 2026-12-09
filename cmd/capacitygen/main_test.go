@@ -423,7 +423,7 @@ func TestBasesAndLanesFromTheFootprint(t *testing.T) {
 		if b.Role == capacity.RoleOutpost {
 			continue
 		}
-		if b.RAMBytes.State != capacity.Missing || !strings.Contains(b.RAMBytes.Note, "-duration 5m -candidates production") {
+		if b.RAMBytes.State != capacity.Missing || !strings.Contains(b.RAMBytes.Note, "-systems 3000 -candidates production") {
 			t.Errorf("%s base without a footprint run = %+v, want missing and the run named", b.Role, b.RAMBytes)
 		}
 	}

@@ -418,9 +418,10 @@ func addEval(cs *classes, src NamedBytes) error {
 	return nil
 }
 
-// footprintRun is the bench run that fills the footprint's rows: one short
-// run of the production candidate at the goal's fleet on one replica.
-const footprintRun = "an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+// footprintRun is the bench run that fills the footprint's rows: the
+// production candidate at the goal's fleet on one replica, over the default
+// stream, so its digest is held to the single_replica section's reference.
+const footprintRun = "an eval-bench run that reads the footprint (#3281), merged into single_replica: make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -candidates production\""
 
 // bases are the roles' idle footprints from a bench footprint, each figure
 // missing, naming the run that fills it, when there is none. The bench runs

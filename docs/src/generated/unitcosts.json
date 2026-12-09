@@ -870,7 +870,7 @@
           "bytes_per_day": {
             "value": 0,
             "state": "missing",
-            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+            "note": "needs an eval-bench run that reads the footprint (#3281), merged into single_replica: make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -candidates production\""
           }
         },
         {
@@ -878,7 +878,7 @@
           "bytes_per_day": {
             "value": 0,
             "state": "missing",
-            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+            "note": "needs an eval-bench run that reads the footprint (#3281), merged into single_replica: make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -candidates production\""
           }
         },
         {
@@ -886,7 +886,7 @@
           "bytes_per_day": {
             "value": 0,
             "state": "missing",
-            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+            "note": "needs an eval-bench run that reads the footprint (#3281), merged into single_replica: make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -candidates production\""
           }
         }
       ],
@@ -896,7 +896,7 @@
           "ram_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+            "note": "needs an eval-bench run that reads the footprint (#3281), merged into single_replica: make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -candidates production\""
           },
           "disk_bytes": {
             "value": 0,
@@ -909,12 +909,12 @@
           "ram_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+            "note": "needs an eval-bench run that reads the footprint (#3281), merged into single_replica: make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -candidates production\""
           },
           "disk_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+            "note": "needs an eval-bench run that reads the footprint (#3281), merged into single_replica: make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -candidates production\""
           }
         },
         {
