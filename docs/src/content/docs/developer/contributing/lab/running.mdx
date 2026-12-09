@@ -370,8 +370,10 @@ so it too needs `--ephemeral`; a throwaway scale lab takes it too (#2932). The
 to their shared build id: `omniglass:dev-<build id>`. `make` also tags the build `omniglass:dev`, but
 that tag is shared by every checkout on a Docker host and the newest build anywhere wins it, so the
 lab does not run it (a binary with no build id, one not built by `make`, is the exception: it falls
-back to `omniglass:dev` and cannot tell whether that is its own). `make story` builds only the
-`omniglass:dev-<build id>` tag and leaves `omniglass:dev` alone, so recording a story never changes
+back to `omniglass:dev` and cannot tell whether that is its own). Only the bare `make` tags
+`omniglass:dev`. Every other target that builds first and then runs a lab (`make lab`, `make test-lab`,
+`make story`, `make demo`, `make probe`, the walkthrough, screenshot, scale, perf and footprint targets)
+builds only `omniglass:dev-<build id>` and leaves `omniglass:dev` alone, so running one never changes
 the image another checkout is using (`SHARED_TAG=0` does the same for any build). The image carries its build id in
 the OCI label `org.opencontainers.image.version`, and the lab refuses an image whose label is not its
 own build id, saying to run `make`. The lab resolves the tag to an image ID once, before it creates

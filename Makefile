@@ -18,10 +18,13 @@
 # BuildKit cache mounts keep a Go-only change to seconds. The image is built
 # for this machine's architecture only; CI keeps the multi-arch build.
 # SHARED_TAG=0 builds only the private omniglass:dev-<build id> and leaves
-# omniglass:dev where it is; make story sets it, since a story is recorded
-# on the build it just made and must not swap the image other sessions use.
+# omniglass:dev where it is. Every target below that builds through `all` and
+# then runs a lab sets it: the lab they run is bin/omniglass, which runs its own
+# build's private tag, so they never need the shared one, and building one must
+# not swap the image other sessions on this host use. Only the bare `make`
+# (and `make image`) tag omniglass:dev.
 SHARED_TAG ?= 1
-story: SHARED_TAG := 0
+lab test-lab scale-lab scale-measure perf-check perf-baseline lab-footprint test-e2e walkthroughs test-walkthroughs marketing-shots test-marketing-shots demo story test-demos probe dev docs-shots docs-shots-check: SHARED_TAG := 0
 .DEFAULT_GOAL := all
 BUILD_ID := $(shell c=$$(git rev-parse --short HEAD 2>/dev/null || echo unknown); \
 	if [ -n "$$(git status --porcelain 2>/dev/null)" ]; then c="$$c-dirty-$$(date -u +%Y%m%dT%H%M%SZ)"; fi; echo $$c)

@@ -23,11 +23,18 @@ func builtTags(out string) []string {
 	return tags
 }
 
+// privateTargets are the targets that build through make and then run the lab
+// from bin/omniglass, which runs the omniglass:dev-<build id> image its own
+// build made. None of them needs the shared omniglass:dev tag.
+var privateTargets = []string{"lab", "test-lab", "scale-lab", "scale-measure", "perf-check", "perf-baseline",
+	"lab-footprint", "test-e2e", "walkthroughs", "test-walkthroughs", "marketing-shots", "test-marketing-shots",
+	"demo", "story", "test-demos", "probe", "dev", "docs-shots", "docs-shots-check"}
+
 // Many sessions on one Docker host share the omniglass:dev tag, and the newest
-// build anywhere wins it. A story records on a lab that runs its own build's
-// omniglass:dev-<build id> image, so recording one must never move the shared
-// tag; a plain `make` still does.
-func TestMakeStoryKeepsTheSharedImageTag(t *testing.T) {
+// build anywhere wins it. These targets run a lab on their own build's
+// omniglass:dev-<build id> image, so none of them may move the shared tag;
+// a plain `make` still does.
+func TestMakeLabTargetsKeepTheSharedImageTag(t *testing.T) {
 	dry := func(args ...string) []string {
 		t.Helper()
 		out, err := exec.Command("make", append([]string{"-n", "-C", ".."}, args...)...).CombinedOutput()
@@ -47,18 +54,21 @@ func TestMakeStoryKeepsTheSharedImageTag(t *testing.T) {
 	if tags := dry("all"); !has(tags, "omniglass:dev") {
 		t.Errorf("a plain make still tags the shared omniglass:dev, got %v", tags)
 	}
-	tags := dry("story", "ID=x")
-	if len(tags) == 0 {
-		t.Fatal("make story builds no image; it records on the build it just made")
-	}
-	if has(tags, "omniglass:dev") {
-		t.Errorf("make story re-tags the shared omniglass:dev: %v", tags)
-	}
-	private := false
-	for _, tag := range tags {
-		private = private || strings.HasPrefix(tag, "omniglass:dev-")
-	}
-	if !private {
-		t.Errorf("make story builds no private omniglass:dev-<build id> tag: %v", tags)
+	for _, target := range privateTargets {
+		tags := dry(target, "ID=x")
+		if len(tags) == 0 {
+			t.Errorf("make %s builds no image; it runs the build it just made", target)
+			continue
+		}
+		if has(tags, "omniglass:dev") {
+			t.Errorf("make %s re-tags the shared omniglass:dev: %v", target, tags)
+		}
+		private := false
+		for _, tag := range tags {
+			private = private || strings.HasPrefix(tag, "omniglass:dev-")
+		}
+		if !private {
+			t.Errorf("make %s builds no private omniglass:dev-<build id> tag: %v", target, tags)
+		}
 	}
 }
