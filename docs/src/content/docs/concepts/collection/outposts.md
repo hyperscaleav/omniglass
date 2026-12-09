@@ -141,11 +141,12 @@ subject carrying its own name, which its credential alone is permitted:
 
 Keep the server and its outposts on the **same release**. Before 1.0 the messages between them can change
 in any release ([ADR-3403](/developer/architecture/decisions/adr-3403/)). An outpost sends its release on
-its heartbeat and with each worklist and command pull.
+its heartbeat and with each worklist pull, command pull and batch of data.
 
-An outpost on another release gets no worklist, no commands and no on-demand runs. Both sides log why,
-and the console marks it **out of date** and its liveness pill **held**. It keeps collecting what it already had, and that data still
-lands. If it restarts before you upgrade it, it has no worklist and collects nothing.
+An outpost on another release still checks in, so you can see it, but nothing else works: it gets no
+worklist, no commands and no on-demand runs, and the server saves none of its data. Both sides log why,
+and the console shows it as **needs update**. Its components stay placed on it, so they start collecting
+again as soon as you update it.
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
 The decentralized nkey and JWT model is deferred

@@ -40,7 +40,6 @@ import { describeError, rel } from "../lib/format";
 import { pushToast } from "../lib/toast";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
 import { confirmDelete } from "../lib/confirm";
-import Tooltip from "../components/ui/Tooltip";
 
 // Outposts: the collection-daemon inventory, a config over the shared FlatList (the
 // flat sibling of the inventory TreeList). A row per outpost with its liveness pill
@@ -59,7 +58,7 @@ import Tooltip from "../components/ui/Tooltip";
 const NEUTRAL_PILL = "bg-base-content/10 text-base-content/70 border-transparent";
 const STATUS: Record<OutpostStatus, { label: string; badge: string }> = {
   up: { label: "up", badge: "badge-soft badge-success" },
-  held: { label: "held", badge: "badge-soft badge-warning" },
+  "needs-update": { label: "needs update", badge: "badge-soft badge-warning" },
   down: { label: "down", badge: "badge-soft badge-error" },
   never: { label: "never", badge: NEUTRAL_PILL },
 };
@@ -84,15 +83,8 @@ const columns: FlatColumn<Outpost>[] = [
     cell: (n) => (n.last_heartbeat_at ? <span class="tnum text-muted">{rel(n.last_heartbeat_at)}</span> : <span class="text-faint">-</span>),
   },
   {
-    key: "version", label: "Version", width: "180px", sortVal: (n) => n.release_version ?? "",
-    cell: (n) => (
-      <span class="flex items-center gap-2">
-        <span class={n.release_version ? "font-data text-muted" : "text-faint"}>{n.release_version ?? "-"}</span>
-        <Show when={n.release_refusal}>
-          <Tooltip as="span" tabIndex={0} class="badge badge-sm badge-soft badge-warning" content={releaseNotice(n)}>out of date</Tooltip>
-        </Show>
-      </span>
-    ),
+    key: "version", label: "Version", width: "140px", sortVal: (n) => n.release_version ?? "",
+    cell: (n) => <span class={n.release_version ? "font-data text-muted" : "text-faint"}>{n.release_version ?? "-"}</span>,
   },
   {
     key: "tags", label: "Tags", width: "300px",
@@ -291,12 +283,12 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
                   <Show when={outpost().server_release_url}>
                     {(url) => (
                       <a href={url()} target="_blank" rel="noopener noreferrer" class="link inline-flex items-center gap-1 font-medium">
-                        Get {outpost().server_release} <ArrowUpRight size={12} />
+                        Download {outpost().server_release} <ArrowUpRight size={12} />
                       </a>
                     )}
                   </Show>
                   <a href={UPGRADE_DOC} target="_blank" rel="noopener noreferrer" class="link inline-flex items-center gap-1 font-medium">
-                    How to upgrade <ArrowUpRight size={12} />
+                    How to update <ArrowUpRight size={12} />
                   </a>
                 </span>
               </div>

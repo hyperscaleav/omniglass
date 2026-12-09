@@ -42,15 +42,13 @@ export function outpostLabel(n: Outpost): string {
   return entityLabel(n);
 }
 
-// releaseNotice says, for an out-of-date outpost, both releases, what that
-// costs and what to do (#3403).
+// releaseNotice is the one line an outpost on another version shows: what to
+// do, and what happens until then (#3403).
 export function releaseNotice(n: Outpost): string {
-  const to = n.server_release ?? "the server's release";
-  const runs = n.release_version ? `This outpost runs ${n.release_version} and` : "This outpost is too old to say its release, and";
-  return `${runs} the server runs ${to}, so it gets no new work. Upgrade it to ${to}.`;
+  return `Update this outpost to ${n.server_release ?? "the server's version"}. Until then, it gets no work and none of its data is saved.`;
 }
 
-// UPGRADE_DOC is the docs section on upgrading the server and its outposts.
+// UPGRADE_DOC is the docs section on updating the server and its outposts.
 export const UPGRADE_DOC = "https://docs.omniglass.hyperscaleav.com/deployment/production/#upgrades-and-rollback";
 
 // The once-shown enrollment token exchange result. It is deliberately NOT stored
@@ -114,9 +112,9 @@ export async function enrollOutpost(name: string): Promise<EnrollOutput> {
 // reads down past the same threshold.
 export const OUTPOST_DOWN_AFTER_MS = 90_000;
 
-// held is an outpost that heartbeats but runs another release, so the server
-// sends it no work (#3403).
-export type OutpostStatus = "up" | "held" | "down" | "never";
+// needs-update is an outpost that checks in on another version: the server
+// sends it no work and saves none of its data until it is updated (#3403).
+export type OutpostStatus = "up" | "needs-update" | "down" | "never";
 
 // outpostStatus derives the liveness pill from last_heartbeat_at against the down
 // window: `never` if it has not checked in, `up` within the window, `down` once
@@ -126,7 +124,7 @@ export function outpostStatus(n: Outpost, now: number = Date.now()): OutpostStat
   if (!n.last_heartbeat_at) return "never";
   const age = now - new Date(n.last_heartbeat_at).getTime();
   if (age > OUTPOST_DOWN_AFTER_MS) return "down";
-  return n.release_refusal ? "held" : "up";
+  return n.release_refusal ? "needs-update" : "up";
 }
 
 // outpostFilterKeys are the faceted-search fields the shared FilterBar/ListShell
@@ -135,6 +133,6 @@ export function outpostStatus(n: Outpost, now: number = Date.now()): OutpostStat
 // lib/predicate.
 export const outpostFilterKeys: FilterKey<Outpost>[] = [
   { key: "name", type: "string", hint: "substring", get: (n) => `${outpostLabel(n)} ${n.name}` },
-  { key: "status", type: "string", hint: "exact", get: (n) => outpostStatus(n), values: () => ["down", "held", "never", "up"] },
+  { key: "status", type: "string", hint: "exact", get: (n) => outpostStatus(n), values: () => ["down", "needs-update", "never", "up"] },
   { key: "location", type: "string", hint: "exact", get: (n) => n.location ?? "", values: (rows) => [...new Set(rows.map((r) => r.location).filter(Boolean) as string[])].sort() },
 ];

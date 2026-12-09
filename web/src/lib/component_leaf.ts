@@ -39,9 +39,11 @@ export type CollectionState = {
   // delivering, and freshness alone would read collecting. A gate the probe
   // set with no session held reads rejected too where it holds the polls
   // (#1110, lib/session's pollsHeld).
+  // outpost-needs-update (#3403): the outpost runs another version than the
+  // server, which saves none of its data until it is updated.
   // listening: a push endpoint (#1024), which the server hosts and a sender
   // posts to; silence is never read as down, so it has no other state.
-  kind: "collecting" | "component-or-path" | "outpost-offline" | "no-outpost" | "down" | "no-answer" | "port-closed" | "rejected" | "session-down" | "unknown" | "listening";
+  kind: "collecting" | "component-or-path" | "outpost-offline" | "outpost-needs-update" | "no-outpost" | "down" | "no-answer" | "port-closed" | "rejected" | "session-down" | "unknown" | "listening";
   outpost?: string;
 };
 
@@ -56,8 +58,11 @@ export function collectionState(iface: ReachEndpoint, outpost: Outpost | undefin
   // No outpost at all is its own state (#1454), not an offline one: an outpost that
   // does not exist cannot have stopped heartbeating.
   const missing = !outpost;
-  // A held outpost (#3403) still heartbeats and its data still lands: it is not offline.
-  const outpostDown = !!outpost && ["down", "never"].includes(outpostStatus(outpost, now));
+  const status = outpost ? outpostStatus(outpost, now) : undefined;
+  // The server saves nothing from an outpost on another version (#3403), so
+  // no sample says anything until it is updated.
+  if (status === "needs-update") return { kind: "outpost-needs-update", outpost: iface.outpost };
+  const outpostDown = status === "down" || status === "never";
   const last = lastSeenAt(iface) ?? iface.reachability?.ts ?? null;
   if (!last) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : "unknown", outpost: iface.outpost };
   if (now - new Date(last).getTime() > STALENESS_WINDOW_MS) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : "component-or-path", outpost: iface.outpost };

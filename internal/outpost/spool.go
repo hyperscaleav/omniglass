@@ -99,16 +99,18 @@ const maxFailedIDs = 4096
 // request's attempt header, so the server can stop a batch that never lands;
 // a busy server, a lost reply and a dead server count nothing.
 type requestPublisher struct {
-	nc *nats.Conn
+	nc      *nats.Conn
+	release string // sent on each batch: the server saves none from another release (#3403)
 
 	mu     sync.Mutex
 	failed map[string]uint64
 }
 
 // requestPublish is the publishFunc that sends each batch to a server over nc
-// and waits for its commit's reply (collection.AckResult).
-func requestPublish(nc *nats.Conn) publishFunc {
-	p := &requestPublisher{nc: nc, failed: map[string]uint64{}}
+// and waits for its commit's reply (collection.AckResult). release is the
+// release this outpost runs.
+func requestPublish(nc *nats.Conn, release string) publishFunc {
+	p := &requestPublisher{nc: nc, release: release, failed: map[string]uint64{}}
 	return p.publish
 }
 
@@ -117,6 +119,7 @@ func (p *requestPublisher) publish(subject string, data []byte, id string) (ackW
 		msg := nats.NewMsg(subject)
 		msg.Data = data
 		msg.Header.Set(jetstream.MsgIDHeader, id)
+		msg.Header.Set(collection.ReleaseHeader, p.release)
 		p.mu.Lock()
 		attempt := p.failed[id] + 1
 		p.mu.Unlock()

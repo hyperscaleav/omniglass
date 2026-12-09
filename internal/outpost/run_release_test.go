@@ -62,7 +62,7 @@ func TestAnOutpostOnAnotherReleaseIsRefused(t *testing.T) {
 
 	_, err = outpost.Run(ctx, outpost.Config{ServerURL: apiSrv.URL, Name: "edge-other", Token: otherToken,
 		Version: "v0.1.0", Once: true})
-	if !errors.Is(err, collection.ErrWorklistRefused) || !strings.Contains(err.Error(), "upgrade the outpost to v0.2.0") {
+	if !errors.Is(err, collection.ErrWorklistRefused) || !strings.Contains(err.Error(), "update the outpost to v0.2.0") {
 		t.Fatalf("another release = %v, want a refusal saying what to upgrade to", err)
 	}
 

@@ -23,8 +23,8 @@ type outpostBody struct {
 	LastHeartbeatAt  *time.Time        `json:"last_heartbeat_at,omitempty"`
 	EnrolledAt       *time.Time        `json:"enrolled_at,omitempty"`
 	ReleaseVersion   *string           `json:"release_version,omitempty" doc:"The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say"`
-	ReleaseRefusal   string            `json:"release_refusal,omitempty" doc:"Why the server sends this outpost no work or commands: it runs another release. Absent when the releases match, or before its first heartbeat"`
-	ServerRelease    string            `json:"server_release,omitempty" doc:"The release the server runs, which this outpost must be upgraded to. Present only with release_refusal"`
+	ReleaseRefusal   string            `json:"release_refusal,omitempty" doc:"Why the server sends this outpost no work or commands and saves none of its data: it runs another release. Absent when the releases match, or before its first heartbeat"`
+	ServerRelease    string            `json:"server_release,omitempty" doc:"The release the server runs, which this outpost must be updated to. Present only with release_refusal"`
 	ServerReleaseURL string            `json:"server_release_url,omitempty" doc:"The page to download server_release from. Present only with release_refusal, and only when the server runs a tagged release, not a development build"`
 	OrphanedBatches  int64             `json:"orphaned_batches" doc:"How many of this outpost's telemetry batches the server dropped because their task is not placed on this outpost (moved to another outpost, or unknown): the confinement fence, counted rather than silent. A rising count means the outpost is collecting for a task it no longer holds"`
 	LastOrphanedAt   *time.Time        `json:"last_orphaned_at,omitempty" doc:"When the newest orphaned batch arrived"`
@@ -32,7 +32,7 @@ type outpostBody struct {
 }
 
 func toOutpostBody(n *storage.Outpost, server string) outpostBody {
-	var refusal, upgradeTo string
+	var refusal, updateTo string
 	if n.LastHeartbeatAt != nil {
 		var release string
 		if n.ReleaseVersion != nil {
@@ -41,11 +41,11 @@ func toOutpostBody(n *storage.Outpost, server string) outpostBody {
 		refusal = collection.ReleaseRefusal(server, release)
 	}
 	if refusal != "" {
-		upgradeTo = collection.CleanRelease(server)
+		updateTo = collection.CleanRelease(server)
 	}
 	return outpostBody{
 		ReleaseVersion: n.ReleaseVersion, ReleaseRefusal: refusal,
-		ServerRelease: upgradeTo, ServerReleaseURL: collection.ReleaseURL(upgradeTo),
+		ServerRelease: updateTo, ServerReleaseURL: collection.ReleaseURL(updateTo),
 		Name: n.Name, Label: n.Label, Description: n.Description, Location: n.LocationName, LocationID: n.LocationID,
 		Enrolled: n.Enrolled, LastHeartbeatAt: n.LastHeartbeatAt, EnrolledAt: n.EnrolledAt,
 		OrphanedBatches: n.OrphanedBatches, LastOrphanedAt: n.LastOrphanedAt,

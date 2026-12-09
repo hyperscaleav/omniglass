@@ -188,7 +188,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	if tally == nil {
 		tally = collection.NewRequestTally()
 	}
-	spool := newTelemetrySpool(collection.TelemetrySubject(cfg.Name), cfg.Name, requestPublish(nc))
+	spool := newTelemetrySpool(collection.TelemetrySubject(cfg.Name), cfg.Name, requestPublish(nc, cfg.Version))
 	spool.backoff = jitteredAckBackoff
 	spool.tally = tally
 	spool.flushBytes = flushBytesFor(nc.MaxPayload())

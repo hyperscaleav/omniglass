@@ -10242,13 +10242,13 @@ components:
           format: int64
           type: integer
         release_refusal:
-          description: "Why the server sends this outpost no work or commands: it runs another release. Absent when the releases match, or before its first heartbeat"
+          description: "Why the server sends this outpost no work or commands and saves none of its data: it runs another release. Absent when the releases match, or before its first heartbeat"
           type: string
         release_version:
           description: The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say
           type: string
         server_release:
-          description: The release the server runs, which this outpost must be upgraded to. Present only with release_refusal
+          description: The release the server runs, which this outpost must be updated to. Present only with release_refusal
           type: string
         server_release_url:
           description: The page to download server_release from. Present only with release_refusal, and only when the server runs a tagged release, not a development build

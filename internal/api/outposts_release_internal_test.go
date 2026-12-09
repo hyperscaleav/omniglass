@@ -7,7 +7,7 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
-// An out-of-date outpost's body says which release to upgrade it to, and where
+// The body of an outpost that needs an update says which release to update it to, and where
 // to get it when that is a tagged release (#3403).
 func TestOutpostBodyNamesTheReleaseToUpgradeTo(t *testing.T) {
 	t.Parallel()
@@ -28,7 +28,7 @@ func TestOutpostBodyNamesTheReleaseToUpgradeTo(t *testing.T) {
 		t.Errorf("dev server: release %q, url %q", b.ServerRelease, b.ServerReleaseURL)
 	}
 
-	// An outpost on the server's release is told nothing to upgrade to.
+	// An outpost on the server's release is told nothing to update to.
 	same := "v0.2.0"
 	n.ReleaseVersion = &same
 	if b := toOutpostBody(n, "v0.2.0"); b.ReleaseRefusal != "" || b.ServerRelease != "" || b.ServerReleaseURL != "" {

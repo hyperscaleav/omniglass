@@ -39,7 +39,7 @@ func ReleaseRefusal(server, outpost string) string {
 	if outpost == "" {
 		outpost = "an unknown release"
 	}
-	return fmt.Sprintf("the outpost runs %s and the server runs %s, so it gets no new work: upgrade the outpost to %s", outpost, server, server)
+	return fmt.Sprintf("the outpost runs %s and the server runs %s: update the outpost to %s. Until then it gets no work and none of its data is saved", outpost, server, server)
 }
 
 // releaseTag matches a tagged release, with or without its leading v.

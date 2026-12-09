@@ -18,7 +18,7 @@ func TestReleaseRefusal(t *testing.T) {
 	}
 	for _, outpost := range []string{"v0.1.0", "v0.2.1", ""} {
 		r := ReleaseRefusal("v0.2.0", outpost)
-		if !strings.Contains(r, "upgrade the outpost to v0.2.0") {
+		if !strings.Contains(r, "update the outpost to v0.2.0") {
 			t.Errorf("outpost %q: refusal %q does not say what to upgrade to", outpost, r)
 		}
 		if outpost != "" && !strings.Contains(r, outpost) {
@@ -53,8 +53,8 @@ func TestDecodeHeartbeatRelease(t *testing.T) {
 // the releases differ.
 func TestReleaseRefusalSaysWhatHappens(t *testing.T) {
 	r := ReleaseRefusal("v0.2.0", "v0.1.0")
-	if !strings.Contains(r, "gets no new work") {
-		t.Errorf("refusal %q does not say the outpost gets no new work", r)
+	if !strings.Contains(r, "none of its data is saved") {
+		t.Errorf("refusal %q does not say its data is not saved", r)
 	}
 }
 

@@ -99,9 +99,12 @@ describe("collectionState", () => {
     expect(collectionState(iface(null), undefined, now).kind).toBe("no-outpost");
     expect(collectionState({ ...iface(null), last_seen: iso(600) } as ReachEndpoint, undefined, now).kind).toBe("no-outpost");
   });
-  // #3403: a held outpost heartbeats; it is out of date, not offline.
-  it("an outpost held for its release is not outpost-offline", () => {
-    expect(collectionState(iface(null, "edge-1"), { ...outpost(5), release_refusal: "x" }, now).kind).toBe("unknown");
+  // #3403: the server saves nothing from an outpost on another version, so a
+  // component it collects says why, fresh sample or not.
+  it("an outpost that needs an update is its own state", () => {
+    const needs = { ...outpost(5), release_refusal: "x" };
+    expect(collectionState(iface(null, "edge-1"), needs, now).kind).toBe("outpost-needs-update");
+    expect(collectionState(iface({ value: "up", ts: iso(10) }, "edge-1"), needs, now).kind).toBe("outpost-needs-update");
   });
   it("an outpost that exists and is not up is still outpost-offline", () => {
     expect(collectionState(iface(null, "edge-1"), outpost(600), now).kind).toBe("outpost-offline");

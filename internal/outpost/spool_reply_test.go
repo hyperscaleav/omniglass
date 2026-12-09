@@ -51,7 +51,7 @@ func TestAForeignReplyIsIgnoredAndTheServersWordIsAwaited(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 		_ = m.Respond([]byte(collection.AckOK))
 	})
-	wait, err := requestPublish(nc)("og.v1.telemetry.edge", []byte("batch"), "b-1")
+	wait, err := requestPublish(nc, "")("og.v1.telemetry.edge", []byte("batch"), "b-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestAForeignReplyAloneIsNoAnswerAndCountsNoAttempt(t *testing.T) {
 		attempts = append(attempts, m.Header.Get(collection.AttemptHeader))
 		_ = m.Respond([]byte(stubPubAck))
 	})
-	publish := requestPublish(nc)
+	publish := requestPublish(nc, "")
 	for range 2 {
 		wait, err := publish("og.v1.telemetry.edge", []byte("batch"), "b-2")
 		if err != nil {

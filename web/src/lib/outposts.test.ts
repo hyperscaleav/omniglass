@@ -111,13 +111,14 @@ describe("outpostFilterKeys", () => {
   });
   it("offers the status value catalog", () => {
     const byKey = Object.fromEntries(outpostFilterKeys.map((k) => [k.key, k]));
-    expect(byKey.status.values!(outposts)).toEqual(["down", "held", "never", "up"]);
+    expect(byKey.status.values!(outposts)).toEqual(["down", "needs-update", "never", "up"]);
   });
 });
 
-// An outpost on another release still heartbeats, but the server sends it no
-// work (#3403): it reads held, not up. A silent one is down whatever its release.
-describe("held outposts", () => {
+// An outpost on another version still checks in, but the server sends it no
+// work and saves none of its data until it is updated (#3403). A silent one is
+// down whatever its version.
+describe("outposts that need an update", () => {
   const now = Date.parse("2026-07-07T12:00:00Z");
   const recent = new Date(now - 1_000).toISOString();
   const stale = new Date(now - (OUTPOST_DOWN_AFTER_MS + 1_000)).toISOString();
@@ -126,20 +127,14 @@ describe("held outposts", () => {
     release_refusal: "x", server_release: "v0.2.0", tags: {},
   });
 
-  it("is `held` when it heartbeats on another release", () => {
-    expect(outpostStatus(old(recent, "v0.1.0"), now)).toBe("held");
+  it("is `needs-update` when it checks in on another version", () => {
+    expect(outpostStatus(old(recent, "v0.1.0"), now)).toBe("needs-update");
   });
-  it("is `down` when it is silent, whatever its release", () => {
+  it("is `down` when it is silent, whatever its version", () => {
     expect(outpostStatus(old(stale, "v0.1.0"), now)).toBe("down");
   });
-  it("says both releases, what happens, and what to do", () => {
-    expect(releaseNotice(old(recent, "v0.1.0"))).toBe(
-      "This outpost runs v0.1.0 and the server runs v0.2.0, so it gets no new work. Upgrade it to v0.2.0.",
-    );
-  });
-  it("says so when the outpost is too old to name its release", () => {
-    expect(releaseNotice(old(recent))).toBe(
-      "This outpost is too old to say its release, and the server runs v0.2.0, so it gets no new work. Upgrade it to v0.2.0.",
-    );
+  it("says in one line what to do and what happens until then", () => {
+    expect(releaseNotice(old(recent, "v0.1.0"))).toBe("Update this outpost to v0.2.0. Until then, it gets no work and none of its data is saved.");
+    expect(releaseNotice(old(recent))).toBe("Update this outpost to v0.2.0. Until then, it gets no work and none of its data is saved.");
   });
 });

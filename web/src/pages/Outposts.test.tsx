@@ -24,7 +24,7 @@ const now = Date.now();
 const seed: Outpost[] = [
   { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
   { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: new Date(now - 11 * 60_000).toISOString(), release_version: "v9.0.0", release_refusal: "x", server_release: "v0.4.0", tags: {} }, // down (stale), on another release
-  { name: "edge-old", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // held
+  { name: "edge-old", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // needs update
   { name: "edge-new", enrolled: false, tags: {} }, // never checked in, no label -> labels by key
 ];
 const locSeed: Location[] = [
@@ -92,29 +92,29 @@ describe("Outposts page", () => {
     expect(getByText("up")).toBeTruthy();
     expect(getByText("down")).toBeTruthy();
     expect(getByText("never")).toBeTruthy();
-    expect(getByText("held")).toBeTruthy();
+    expect(getByText("needs update")).toBeTruthy();
   });
 
-  it("shows each outpost's version, and says when the server will not send it work", async () => {
-    const { getByText, getAllByText } = mount(owner);
+  it("shows each outpost's version, and says when it needs an update", async () => {
+    const { getByText, queryByText } = mount(owner);
     expect(getByText("v0.4.0")).toBeTruthy();
     expect(getByText("v9.0.0")).toBeTruthy();
-    expect(getAllByText("out of date").length).toBe(2);
+    expect(queryByText("out of date")).toBeNull();
     window.history.pushState({}, "", "/outposts?n=edge-old");
     mount(owner);
     const blade = await screen.findByRole("dialog");
     const alert = within(blade).getByRole("alert");
-    expect(alert.textContent).toContain("This outpost runs v0.1.0 and the server runs v0.4.0, so it gets no new work. Upgrade it to v0.4.0.");
-    expect(within(alert).getByRole("link", { name: /Get v0\.4\.0/ }).getAttribute("href")).toBe("https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0");
-    expect(within(alert).getByRole("link", { name: /How to upgrade/ }).getAttribute("href")).toBe("https://docs.omniglass.hyperscaleav.com/deployment/production/#upgrades-and-rollback");
+    expect(alert.textContent).toContain("Update this outpost to v0.4.0. Until then, it gets no work and none of its data is saved.");
+    expect(within(alert).getByRole("link", { name: /Download v0\.4\.0/ }).getAttribute("href")).toBe("https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0");
+    expect(within(alert).getByRole("link", { name: /How to update/ }).getAttribute("href")).toBe("https://docs.omniglass.hyperscaleav.com/deployment/production/#upgrades-and-rollback");
   });
 
   it("offers no download for a server on a development build", async () => {
     window.history.pushState({}, "", "/outposts?n=edge-east");
     mount(owner);
     const alert = within(await screen.findByRole("dialog")).getByRole("alert");
-    expect(within(alert).queryByRole("link", { name: /Get / })).toBeNull();
-    expect(within(alert).getByRole("link", { name: /How to upgrade/ })).toBeTruthy();
+    expect(within(alert).queryByRole("link", { name: /Download / })).toBeNull();
+    expect(within(alert).getByRole("link", { name: /How to update/ })).toBeTruthy();
   });
 
   it("hides the create affordance without outpost:create, shows it with", () => {
