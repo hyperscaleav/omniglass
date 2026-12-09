@@ -620,6 +620,86 @@
           }
         },
         {
+          "kind": "calc_tick",
+          "millicores": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "statements": {
+            "value": 11,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production",
+            "note": "per calc rule evaluated on the calc tick, its claim included: the component and system calc rows together"
+          },
+          "wal_bytes": {
+            "value": 1100,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 250,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
+          "kind": "sample_landing",
+          "millicores": {
+            "value": 0.02,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "statements": {
+            "value": 0.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production",
+            "note": "per landed sample: the landing rows over the samples the stream landed"
+          },
+          "wal_bytes": {
+            "value": 10,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 4,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 0.018,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 0.2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
           "kind": "sample_landing/corporate-300",
           "millicores": {
             "value": 0,
@@ -694,19 +774,80 @@
           }
         },
         {
-          "kind": "metric_sample",
+          "kind": "metric",
           "bytes_per_day": {
-            "value": 0,
-            "state": "missing",
-            "note": "no bench prices one metric sample's disk per day"
+            "value": 80,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "bytes one landed sample keeps in the lane for a day of its retention: metric growth"
           }
         },
         {
-          "kind": "property_sample",
+          "kind": "property",
           "bytes_per_day": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "bytes one landed sample keeps in the lane for a day of its retention: property growth"
+          }
+        },
+        {
+          "kind": "trend",
+          "bytes_per_day": {
+            "value": 0.9,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "bytes one landed sample keeps in the lane for a day of its retention: trend fold"
+          }
+        }
+      ],
+      "bases": [
+        {
+          "role": "server",
+          "ram_bytes": {
+            "value": 52428800,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "the evaluator's process at idle, before its evaluator is built: the Go runtime, the storage code and the fleet the bench drives; the server's API and message bus are not in that process"
+          },
+          "disk_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "the server keeps its rows in the database; its own directory holds its key file, which does not grow with load"
+          }
+        },
+        {
+          "role": "database",
+          "ram_bytes": {
+            "value": 4294967296,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "the shared memory Postgres set aside (shared_memory_size): its buffers and shared state, at the bench host's settings; a connection's own memory is not in it"
+          },
+          "disk_bytes": {
+            "value": 1073741824,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "the database's size before the stream, with the bench's 3000-system fleet seeded: the schema and the fleet's catalog"
+          }
+        },
+        {
+          "role": "outpost",
+          "ram_bytes": {
             "value": 0,
             "state": "missing",
-            "note": "no bench prices one property sample's disk per day"
+            "note": "the bench runs no outpost, and no measurement reads an outpost's idle memory and disk yet"
+          },
+          "disk_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench runs no outpost, and no measurement reads an outpost's idle memory and disk yet"
           }
         }
       ]
@@ -805,7 +946,8 @@
           }
         }
       ],
-      "retention": []
+      "retention": [],
+      "bases": []
     }
   ]
 }

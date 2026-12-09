@@ -7,9 +7,15 @@
     {"entity":"owner_skip_entry","entries":100000,"bytes_per_entry":150},
     {"entity":"series_entry","entries":100000,"bytes_per_entry":90}],
    "candidates":[
-   {"name":"production","costs":[
+   {"name":"production","samples":500,
+    "phases":[{"phase":"ingest","wall_ms":100},{"phase":"calc_tick","wall_ms":900}],
+    "footprint":{"idle":{"process_rss_bytes":52428800,"database_bytes":1073741824,"database_shared_memory_bytes":4294967296,"systems":3000},
+     "lanes":[{"lane":"metric","bytes":40000,"samples":500,"bytes_per_sample":80,"how":"metric growth"},
+      {"lane":"property","bytes":1000,"samples":500,"bytes_per_sample":2,"how":"property growth"},
+      {"lane":"trend","bytes":900,"samples":500,"bytes_per_sample":0.9,"how":"trend fold"}]},
+    "costs":[
     {"phase":"ingest","kind":"component_event","role":"evaluation","evaluations":100,"statements":1000,"db_ms":200,"wall_ms":210,"wal_bytes":100000,"cpu_ms":50,"pg_cpu_ms":150,"io_bytes":100000},
-    {"phase":"ingest","kind":"","role":"landing","evaluations":0,"statements":50,"db_ms":9,"wall_ms":0,"wal_bytes":5000},
+    {"phase":"ingest","kind":"","role":"landing","evaluations":0,"statements":50,"db_ms":9,"wall_ms":0,"wal_bytes":5000,"cpu_ms":4,"pg_cpu_ms":6,"io_bytes":2000},
     {"phase":"calc_tick","kind":"system_calc","role":"evaluation","evaluations":200,"statements":2000,"db_ms":400,"wall_ms":420,"wal_bytes":200000,"cpu_ms":80,"pg_cpu_ms":240,"io_bytes":40000},
     {"phase":"calc_tick","kind":"system_calc","role":"claim_overhead","evaluations":200,"statements":200,"db_ms":20,"wall_ms":0,"wal_bytes":20000,"cpu_ms":20,"pg_cpu_ms":60,"io_bytes":10000},
     {"phase":"sweep","kind":"system_event","role":"claim_overhead","evaluations":0,"statements":0,"db_ms":0,"wall_ms":0,"wal_bytes":0},

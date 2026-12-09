@@ -75,7 +75,8 @@ type DatabaseCosts struct {
 	State       CostState
 }
 
-// RoleBase is a role's idle footprint from the labfootprint baseline.
+// RoleBase is a role's idle footprint, from the unit-cost file's bases (the
+// evaluation bench's footprint run).
 type RoleBase struct {
 	RAMBytes  int64
 	DiskBytes int64

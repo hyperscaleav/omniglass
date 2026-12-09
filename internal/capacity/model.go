@@ -145,14 +145,20 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int
 	missing := func(name string) { f.NotYetCalibrated = append(f.NotYetCalibrated, name) }
 	bindings := float64(systems) * float64(max(v.Standards, 0))
 
-	// Server RAM: per-entity costs times the entities held.
+	// Server RAM: per-entity costs times the entities held. A driver task's
+	// memory is the outpost's, which runs the task, and is read below.
 	ram := int64(0)
 	ramGap, diskGap := false, false
-	if len(costs.Entities) == 0 {
-		missing(RoleServer + ":ram")
-		ramGap = true
-	}
+	serverEntities := 0
+	var taskRows []EntityCost
 	for _, e := range costs.Entities {
+		if strings.HasPrefix(e.Entity, DriverTaskEntity) {
+			if e.State == Calibrated {
+				taskRows = append(taskRows, e)
+			}
+			continue
+		}
+		serverEntities++
 		switch {
 		case e.State != Calibrated:
 			missing(RoleServer + ":ram:" + e.Entity)
@@ -167,22 +173,52 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int
 			ramGap = true
 		}
 	}
+	if serverEntities == 0 {
+		missing(RoleServer + ":ram")
+		ramGap = true
+	}
 
-	// Database disk: per retention row, bytes per sample per day times samples
-	// per day times the lane's retention days.
+	// Outpost RAM: a driver task's memory times the tasks run. A task polls
+	// once a cadence, so the tasks are the polls a second times the cadence,
+	// the ruled production basis (ProductionPollSeconds); the memory is the
+	// mean of the measured driver tasks, as the poll's CPU is.
+	outpostRAM, outpostRAMGap := int64(0), false
+	if len(taskRows) == 0 {
+		missing(RoleOutpost + ":ram:" + strings.TrimSuffix(DriverTaskEntity, "/"))
+		outpostRAMGap = true
+	} else {
+		perTask := 0.0
+		for _, e := range taskRows {
+			perTask += e.RAMBytes
+		}
+		perTask /= float64(len(taskRows))
+		tasks := math.Round(pollsPerSecond * ProductionPollSeconds)
+		outpostRAM = int64(math.Ceil(perTask * tasks))
+	}
+
+	// Database disk: per lane, the bytes one landed sample keeps there for a
+	// day, times the samples landed a day, times the lane's retention days.
+	// A row that is not a lane's (a whole-fleet growth figure) is not read.
 	disk := int64(0)
-	if len(costs.Retention) == 0 {
+	lanes := make([]string, 0, len(dep.RetentionDaysByLane))
+	for lane, days := range dep.RetentionDaysByLane {
+		if days > 0 {
+			lanes = append(lanes, lane)
+		}
+	}
+	sort.Strings(lanes)
+	if len(lanes) == 0 {
 		missing(RoleDatabase + ":disk")
 		diskGap = true
 	}
-	for _, r := range costs.Retention {
-		days := dep.RetentionDaysByLane[r.Kind]
-		if r.State != Calibrated || days <= 0 {
-			missing(RoleDatabase + ":disk:" + r.Kind)
+	for _, lane := range lanes {
+		r, ok := laneRow(costs.Retention, lane)
+		if !ok {
+			missing(RoleDatabase + ":disk:" + lane)
 			diskGap = true
 			continue
 		}
-		disk += int64(math.Ceil(r.BytesPerDay * samples * 86400 * float64(days)))
+		disk += int64(math.Ceil(r.BytesPerDay * samples * 86400 * float64(dep.RetentionDaysByLane[lane])))
 	}
 
 	outpostBusy, outpostOK := 0.0, false
@@ -211,7 +247,7 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int
 	out := []RoleSize{
 		{Role: RoleServer, Cores: coresFor(busy[QueueIngest] + busy[QueueEvaluation] + busy[QueueCalcTick]), RAMBytes: ram, CoresState: state(has(QueueIngest, QueueEvaluation, QueueCalcTick))},
 		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), DiskBytes: disk, CoresState: state(has(QueueDatabasePool))},
-		{Role: RoleOutpost, Cores: coresFor(outpostBusy), CoresState: state(outpostOK)},
+		{Role: RoleOutpost, Cores: coresFor(outpostBusy), RAMBytes: outpostRAM, CoresState: state(outpostOK)},
 	}
 	for i := range out {
 		r := &out[i]
@@ -221,13 +257,34 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, systems int
 		}
 		r.RAMBytes += base.RAMBytes
 		r.DiskBytes += base.DiskBytes
-		// A figure a role carries per entity (server memory, database disk)
-		// is calibrated when those costs and the base are; any other is the
-		// base alone, which is not used when it is zero.
-		r.RAMState = figureState(ok, r.Role == RoleServer, ramGap, base.RAMBytes)
+		// A figure a role carries per entity (server and outpost memory,
+		// database disk) is calibrated when those costs and the base are; any
+		// other is the base alone, which is not used when it is zero.
+		switch r.Role {
+		case RoleServer:
+			r.RAMState = figureState(ok, true, ramGap, base.RAMBytes)
+		case RoleOutpost:
+			r.RAMState = figureState(ok, true, outpostRAMGap, base.RAMBytes)
+		default:
+			r.RAMState = figureState(ok, false, false, base.RAMBytes)
+		}
 		r.DiskState = figureState(ok, r.Role == RoleDatabase, diskGap, base.DiskBytes)
 	}
 	return out
+}
+
+// DriverTaskEntity is the prefix of a driver task's memory row
+// ("driver_task/<transport>/<cadence>"): the outpost's, per task it runs.
+const DriverTaskEntity = "driver_task/"
+
+// laneRow is the first calibrated retention row of a lane.
+func laneRow(rs []RetentionCost, lane string) (RetentionCost, bool) {
+	for _, r := range rs {
+		if r.Kind == lane && r.State == Calibrated {
+			return r, true
+		}
+	}
+	return RetentionCost{}, false
 }
 
 func coresFor(busyCores float64) int {

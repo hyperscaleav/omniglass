@@ -2,24 +2,57 @@ package capacity
 
 import "strings"
 
+// The operations the file names by what they measure and the model reads
+// under a queue's name.
+const (
+	// SampleLandingKind is one landed sample's cost (the bench's landing
+	// rows over the samples it landed): the ingest queue's service.
+	SampleLandingKind = "sample_landing"
+	// CalcTickKind is one calc rule's evaluation on the calc tick, its claim
+	// included: the calc tick queue's service.
+	CalcTickKind = "calc_tick"
+)
+
 // SizingFromFile is the cost table the model reads, from the generated
 // unit-cost file, every host class's rows (each row names its own host).
 // The file names an operation by what it measures (component_event,
-// driver_poll/http/30s); the model reads them under its own kinds: every
-// evaluation row as "evaluation:<kind>", every driver poll as "poll". The
-// database time per operation and the roles' base footprint are not in the
-// file yet, so they are left missing and the model lists them as not yet
-// calibrated.
+// driver_poll/http/30s, sample_landing); the model reads them under its own
+// kinds: every evaluation row as "evaluation:<kind>", every driver poll as
+// "poll", a landed sample as "ingest". The database time per operation is
+// read from the rows' db_ms: a landed sample's, and the mean of the
+// evaluation rows' (the same rows and mean the evaluation queue reads). A
+// role's base is its row in bases once both its figures are settled.
 func SizingFromFile(f UnitCostFile) SizingCosts {
 	if len(f.Classes) == 0 {
 		return SizingCosts{}
 	}
 	var u UnitCosts
+	base := map[string]RoleBase{}
+	landingDB, evalDB, evalRows := 0.0, 0.0, 0
+	landingOK := false
 	for _, c := range f.Classes {
 		cu := c.UnitCosts()
 		u.Operations = append(u.Operations, cu.Operations...)
 		u.Entities = append(u.Entities, cu.Entities...)
 		u.Retention = append(u.Retention, cu.Retention...)
+		for i, o := range c.Operations {
+			if cu.Operations[i].State != Calibrated || o.WindowClass != "" || o.DBMs.State != Calibrated {
+				continue
+			}
+			switch {
+			case o.Kind == SampleLandingKind && !landingOK:
+				landingDB, landingOK = o.DBMs.Value, true
+			case isEvaluationKind(o.Kind):
+				evalDB += o.DBMs.Value
+				evalRows++
+			}
+		}
+		for _, b := range c.Bases {
+			if _, have := base[b.Role]; have || !b.RAMBytes.settled() || !b.DiskBytes.settled() {
+				continue
+			}
+			base[b.Role] = RoleBase{RAMBytes: int64(b.RAMBytes.Value), DiskBytes: int64(b.DiskBytes.Value)}
+		}
 	}
 	for i, o := range u.Operations {
 		switch {
@@ -27,9 +60,19 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 			u.Operations[i].Kind = "evaluation:" + o.Kind
 		case strings.HasPrefix(o.Kind, "driver_poll/"):
 			u.Operations[i].Kind = "poll"
+		case o.Kind == SampleLandingKind:
+			u.Operations[i].Kind = string(QueueIngest)
 		}
 	}
-	return SizingCosts{UnitCosts: u, Database: DatabaseCosts{State: Missing}}
+	db := DatabaseCosts{State: Missing}
+	if landingOK && evalRows > 0 {
+		db = DatabaseCosts{LandingDBMs: landingDB, EvaluationDBMs: evalDB / float64(evalRows), State: Calibrated}
+	}
+	out := SizingCosts{UnitCosts: u, Database: db}
+	if len(base) > 0 {
+		out.Base = base
+	}
+	return out
 }
 
 // isEvaluationKind is the evaluator's four rule kinds. An action rule is priced

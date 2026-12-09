@@ -3,6 +3,7 @@ package capacity
 import (
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -22,8 +23,15 @@ func fullCosts() SizingCosts {
 			Entities: []EntityCost{
 				{Entity: "binding", RAMBytes: 2000, State: Calibrated, Host: host},
 				{Entity: "fingerprint", RAMBytes: 100, State: Calibrated, Host: host},
+				{Entity: "driver_task/http/30s", RAMBytes: 6000, State: Calibrated, Host: host},
+				{Entity: "driver_task/snmp/30s", RAMBytes: 4000, State: Calibrated, Host: host},
 			},
-			Retention: []RetentionCost{{Kind: LaneMetric, BytesPerDay: 40, State: Calibrated, Host: host}},
+			Retention: []RetentionCost{
+				{Kind: LaneMetric, BytesPerDay: 40, State: Calibrated, Host: host},
+				{Kind: LaneProperty, BytesPerDay: 2, State: Calibrated, Host: host},
+				{Kind: LaneTrend, BytesPerDay: 1, State: Calibrated, Host: host},
+				{Kind: "database_growth_per_system/corporate-300", BytesPerDay: 9e6, State: Calibrated, Host: host},
+			},
 		},
 		Database: DatabaseCosts{EvaluationDBMs: 0.5, LandingDBMs: 0.05, State: Calibrated},
 		Base:     map[string]RoleBase{RoleServer: {RAMBytes: 256 << 20}, RoleDatabase: {RAMBytes: 1 << 30, DiskBytes: 1 << 30}, RoleOutpost: {RAMBytes: 64 << 20}},
@@ -301,9 +309,15 @@ func TestSizing230SystemsTenComponentsTwelveSamples30s(t *testing.T) {
 	if byRole[RoleDatabase].Cores != 1 {
 		t.Errorf("database cores = %d", byRole[RoleDatabase].Cores)
 	}
-	// disk = base 1 GiB + 40 B x 920/s x 86400 x 14 days.
-	if want := int64(1<<30) + 40*920*86400*14; byRole[RoleDatabase].DiskBytes != want {
+	// disk = base 1 GiB + 920/s x 86400 x (40 B x 14 days + 2 B x 90 days
+	// + 1 B x 730 days); the whole-fleet growth row is no lane's and not read.
+	if want := int64(1<<30) + 920*86400*(40*14+2*90+1*730); byRole[RoleDatabase].DiskBytes != want {
 		t.Errorf("database disk = %d, want %d", byRole[RoleDatabase].DiskBytes, want)
+	}
+	// outpost RAM = base 64 MiB + 2300 tasks (76.7 polls/s x 30 s) x the mean
+	// driver task, 5000 B.
+	if want := int64(64<<20) + 2300*5000; byRole[RoleOutpost].RAMBytes != want {
+		t.Errorf("outpost RAM = %d, want %d", byRole[RoleOutpost].RAMBytes, want)
 	}
 	if byRole[RoleOutpost].Cores != 1 || len(f.Roles) != 3 {
 		t.Errorf("roles = %+v", f.Roles)
@@ -371,5 +385,49 @@ func TestRoleFigureStates(t *testing.T) {
 	}
 	if r := roleOf(g, RoleOutpost); r.RAMState != FigureNotYetCalibrated || r.DiskState != FigureNotYetCalibrated {
 		t.Errorf("outpost = %+v", r)
+	}
+}
+
+// Every lane the deployment keeps rows in is priced: one without a measured
+// row leaves the database's disk not yet calibrated and is named, and a lane
+// kept for no days needs none.
+func TestDiskNeedsEveryLaneKept(t *testing.T) {
+	c := fullCosts()
+	c.Retention = c.Retention[:1] // the metric lane alone
+	f := Model(vol(230, 10, 12), c, deployment(), nil)
+	if r := roleOf(f, RoleDatabase); r.DiskState != FigureNotYetCalibrated {
+		t.Errorf("database disk %s with the property and trend lanes unpriced", r.DiskState)
+	}
+	for _, n := range []string{"database:disk:property", "database:disk:trend"} {
+		if !contains(f.NotYetCalibrated, n) {
+			t.Errorf("%q not listed: %v", n, f.NotYetCalibrated)
+		}
+	}
+	d := deployment()
+	d.RetentionDaysByLane = map[string]int{LaneMetric: 14, LaneProperty: 0, LaneTrend: 0}
+	g := Model(vol(230, 10, 12), c, d, nil)
+	if r := roleOf(g, RoleDatabase); r.DiskState != FigureCalibrated || r.DiskBytes != int64(1<<30)+40*920*86400*14 {
+		t.Errorf("database disk with the metric lane alone kept = %+v", r)
+	}
+}
+
+// A driver task's memory is the outpost's, not the server's: it never leaves
+// the server's memory uncalibrated, and the outpost's memory needs a measured
+// task.
+func TestDriverTaskMemoryIsTheOutposts(t *testing.T) {
+	f := Model(vol(230, 10, 12), fullCosts(), deployment(), nil)
+	for _, n := range f.NotYetCalibrated {
+		if strings.Contains(n, "driver_task") {
+			t.Errorf("listed %q with every driver task measured", n)
+		}
+	}
+	c := fullCosts()
+	c.Entities = c.Entities[:2]
+	g := Model(vol(230, 10, 12), c, deployment(), nil)
+	if r := roleOf(g, RoleServer); r.RAMState != FigureCalibrated {
+		t.Errorf("server memory %s without driver task rows", r.RAMState)
+	}
+	if r := roleOf(g, RoleOutpost); r.RAMState != FigureNotYetCalibrated || !contains(g.NotYetCalibrated, "outpost:ram:driver_task") {
+		t.Errorf("outpost = %+v, not yet calibrated %v; want its memory named missing", r, g.NotYetCalibrated)
 	}
 }

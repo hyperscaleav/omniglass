@@ -18,6 +18,7 @@ func sampleFile() UnitCostFile {
 		},
 		Entities:  []EntityRow{{Entity: "e", RAMBytes: cal(195)}, {Entity: "f", RAMBytes: miss}},
 		Retention: []RetentionRow{{Kind: "m", BytesPerDay: miss}},
+		Bases:     []BaseRow{{Role: "server", RAMBytes: cal(1 << 20), DiskBytes: Figure{State: NotApplicable}}},
 	}}}
 }
 
@@ -68,6 +69,12 @@ func TestParseUnitCostsRefusesBadFigures(t *testing.T) {
 	b, _ = f.JSON()
 	if _, err := ParseUnitCosts(b); err == nil {
 		t.Error("a missing figure with a value was accepted")
+	}
+	f = sampleFile()
+	f.Classes[0].Bases[0].RAMBytes.Run = ""
+	b, _ = f.JSON()
+	if _, err := ParseUnitCosts(b); err == nil {
+		t.Error("a calibrated base with no run was accepted")
 	}
 	if _, err := ParseUnitCosts([]byte(`{"generated_by":"x","classes":[],"extra":1}`)); err == nil {
 		t.Error("an unknown field was accepted")

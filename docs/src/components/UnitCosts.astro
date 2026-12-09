@@ -5,12 +5,13 @@
 // sources do not hold reads "not yet calibrated" with its reason; it is never a
 // zero. Every calibrated figure names its source file and run in its tooltip.
 //
-// Usage: <UnitCosts part="operations" />, <UnitCosts part="entities" /> or
-// <UnitCosts part="retention" />, one table per host class.
+// Usage: <UnitCosts part="operations" />, <UnitCosts part="entities" />,
+// <UnitCosts part="retention" /> or <UnitCosts part="bases" />, one table per
+// host class.
 import facts from '../generated/unitcosts.json';
 
 interface Props {
-  part: 'operations' | 'entities' | 'retention';
+  part: 'operations' | 'entities' | 'retention' | 'bases';
 }
 
 const { part } = Astro.props;
@@ -84,8 +85,8 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
         <table class="unit-costs">
           <thead>
             <tr>
-              <th>Kind</th>
-              <th>Disk per day (bytes)</th>
+              <th>Lane or kind</th>
+              <th>Disk a sample keeps a day (bytes)</th>
             </tr>
           </thead>
           <tbody>
@@ -95,6 +96,26 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
                   <code>{r.kind}</code>
                 </td>
                 <td title={title(r.bytes_per_day as Fig)}>{text(r.bytes_per_day as Fig)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {part === 'bases' && (
+        <table class="unit-costs">
+          <thead>
+            <tr>
+              <th>Role</th>
+              <th>Idle memory (bytes)</th>
+              <th>Idle disk (bytes)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(c.bases ?? []).map((b) => (
+              <tr>
+                <td>{b.role}</td>
+                <td title={title(b.ram_bytes as Fig)}>{text(b.ram_bytes as Fig)}</td>
+                <td title={title(b.disk_bytes as Fig)}>{text(b.disk_bytes as Fig)}</td>
               </tr>
             ))}
           </tbody>

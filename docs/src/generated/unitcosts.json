@@ -667,6 +667,88 @@
           }
         },
         {
+          "kind": "calc_tick",
+          "millicores": {
+            "value": 0.9303473140145737,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production",
+            "note": "the evaluator process only: the server's processes were not visible to the bench host (a container or another host), so its CPU is not in this figure"
+          },
+          "statements": {
+            "value": 6.6429418742586,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production",
+            "note": "per calc rule evaluated on the calc tick, its claim included: the component and system calc rows together"
+          },
+          "wal_bytes": {
+            "value": 2215.6113862057277,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production"
+          },
+          "io_bytes": {
+            "value": 2616.3857159803424,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production"
+          },
+          "db_ms": {
+            "value": 2.767668191831893,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production"
+          },
+          "wall_ms": {
+            "value": 2.6143229961023553,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production"
+          }
+        },
+        {
+          "kind": "sample_landing",
+          "millicores": {
+            "value": 0.008399759071534818,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production",
+            "note": "the evaluator process only: the server's processes were not visible to the bench host (a container or another host), so its CPU is not in this figure"
+          },
+          "statements": {
+            "value": 0.05997587590465357,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production",
+            "note": "per landed sample: the landing rows over the samples the stream landed"
+          },
+          "wal_bytes": {
+            "value": 20.00392897766334,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production"
+          },
+          "io_bytes": {
+            "value": 23.622370973588488,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production"
+          },
+          "db_ms": {
+            "value": 0.12228572678524556,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production"
+          },
+          "wall_ms": {
+            "value": 0.13415290676599628,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-08 production"
+          }
+        },
+        {
           "kind": "sample_landing/corporate-1000",
           "millicores": {
             "value": 0,
@@ -784,19 +866,68 @@
           }
         },
         {
-          "kind": "metric_sample",
+          "kind": "metric",
           "bytes_per_day": {
             "value": 0,
             "state": "missing",
-            "note": "no bench prices one metric sample's disk per day"
+            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
           }
         },
         {
-          "kind": "property_sample",
+          "kind": "property",
           "bytes_per_day": {
             "value": 0,
             "state": "missing",
-            "note": "no bench prices one property sample's disk per day"
+            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+          }
+        },
+        {
+          "kind": "trend",
+          "bytes_per_day": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+          }
+        }
+      ],
+      "bases": [
+        {
+          "role": "server",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+          },
+          "disk_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "the server keeps its rows in the database; its own directory holds its key file, which does not grow with load"
+          }
+        },
+        {
+          "role": "database",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+          },
+          "disk_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "needs an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+          }
+        },
+        {
+          "role": "outpost",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench runs no outpost, and no measurement reads an outpost's idle memory and disk yet"
+          },
+          "disk_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench runs no outpost, and no measurement reads an outpost's idle memory and disk yet"
           }
         }
       ]
@@ -1487,7 +1618,8 @@
           }
         }
       ],
-      "retention": []
+      "retention": [],
+      "bases": []
     }
   ]
 }

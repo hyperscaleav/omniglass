@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strings"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 )
@@ -52,8 +51,16 @@ type evalBench struct {
 				BytesPerEntry float64 `json:"bytes_per_entry"`
 			} `json:"entity_ram"`
 			Candidates []struct {
-				Name  string `json:"name"`
-				Costs []struct {
+				Name string `json:"name"`
+				// Samples are the samples the stream landed, the landing
+				// rows' denominator.
+				Samples int64 `json:"samples"`
+				Phases  []struct {
+					Phase  string  `json:"phase"`
+					WallMs float64 `json:"wall_ms"`
+				} `json:"phases"`
+				Footprint *benchFootprint `json:"footprint"`
+				Costs     []struct {
 					Kind        string   `json:"kind"`
 					Role        string   `json:"role"`
 					Evaluations float64  `json:"evaluations"`
@@ -87,6 +94,22 @@ type evalBench struct {
 			} `json:"candidates"`
 		} `json:"runs"`
 	} `json:"sections"`
+}
+
+// benchFootprint is a run's idle footprint and its lanes' disk per landed
+// sample (internal/evalbench Footprint).
+type benchFootprint struct {
+	Idle struct {
+		ProcessRSSBytes           *int64 `json:"process_rss_bytes"`
+		DatabaseBytes             int64  `json:"database_bytes"`
+		DatabaseSharedMemoryBytes *int64 `json:"database_shared_memory_bytes"`
+		Systems                   int    `json:"systems"`
+	} `json:"idle"`
+	Lanes []struct {
+		Lane           string   `json:"lane"`
+		BytesPerSample *float64 `json:"bytes_per_sample"`
+		How            string   `json:"how"`
+	} `json:"lanes"`
 }
 
 type stat struct {
@@ -140,7 +163,7 @@ func (c *classes) of(cpu string, cores int, gib float64) *capacity.ClassCosts {
 	}
 	// empty slices, not nil, so the file holds [] and a docs table maps it
 	cc := &capacity.ClassCosts{Host: capacity.HostRecord{Name: name, Cores: cores, RAMBytes: int64(g) << 30},
-		Operations: []capacity.OperationRow{}, Entities: []capacity.EntityRow{}, Retention: []capacity.RetentionRow{}}
+		Operations: []capacity.OperationRow{}, Entities: []capacity.EntityRow{}, Retention: []capacity.RetentionRow{}, Bases: []capacity.BaseRow{}}
 	c.by[name] = cc
 	return cc
 }
@@ -236,6 +259,7 @@ func addEval(cs *classes, src NamedBytes) error {
 	// measurement that ran it.
 	sums := map[string]*cost{}
 	windows := map[windowKey]*cost{}
+	var landing *cost
 	run := ""
 	best := ""
 	for _, s := range eb.Sections {
@@ -252,7 +276,15 @@ func addEval(cs *classes, src NamedBytes) error {
 				}
 				best, run = r.Date, s.ID+" "+r.Date+" "+c.Name
 				sums, windows = map[string]*cost{}, map[windowKey]*cost{}
+				landing = nil
 				for _, k := range c.Costs {
+					if k.Role == roleLanding {
+						if landing == nil {
+							landing = newCost()
+						}
+						landing.add(k.Statements, k.DBMs, k.WALBytes, k.CPUMs, k.PGCPUMs, k.IOBytes)
+						continue
+					}
 					if k.Kind == "" || !countedRole(k.Kind, k.Role) {
 						continue
 					}
@@ -274,6 +306,14 @@ func addEval(cs *classes, src NamedBytes) error {
 					}
 					x.add(k.Statements, k.DBMs, k.WALBytes, k.CPUMs, k.PGCPUMs, k.IOBytes)
 				}
+				if landing != nil {
+					landing.evals = float64(c.Samples)
+					for _, p := range c.Phases {
+						if p.Phase == phaseIngest {
+							landing.wall += p.WallMs
+						}
+					}
+				}
 				for _, w := range c.WindowCosts {
 					key := windowKey{w.Kind, w.WindowClass}
 					x := windows[key]
@@ -288,6 +328,9 @@ func addEval(cs *classes, src NamedBytes) error {
 			}
 		}
 	}
+	cc.Operations = append(cc.Operations,
+		operationRow(capacity.SampleLandingKind, "", landing, src.Path, run),
+		operationRow(capacity.CalcTickKind, "", combine(sums["component_calc"], sums["system_calc"]), src.Path, run))
 	for _, kind := range evalKinds {
 		cc.Operations = append(cc.Operations, operationRow(kind, "", sums[kind], src.Path, run))
 		if kind == "action_rule" {
@@ -349,13 +392,98 @@ func addEval(cs *classes, src NamedBytes) error {
 		capacity.EntityRow{Entity: "evaluation_key_map_entry", RAMBytes: entry},
 		capacity.EntityRow{Entity: "binding", RAMBytes: binding},
 		capacity.EntityRow{Entity: "fingerprint", RAMBytes: fingerprint})
+
+	// The roles' bases and the lanes' disk, from the latest measurement whose
+	// production candidate read its footprint.
+	var fp *benchFootprint
+	fpRun := ""
+	best = ""
+	for _, s := range eb.Sections {
+		if !s.Measurement {
+			continue
+		}
+		for _, r := range s.Runs {
+			if !r.Measurement || r.Date < best {
+				continue
+			}
+			for _, c := range r.Candidates {
+				if c.Name == productionCandidate && c.Footprint != nil {
+					best, fp, fpRun = r.Date, c.Footprint, s.ID+" "+r.Date+" "+c.Name+" footprint"
+				}
+			}
+		}
+	}
+	cc.Bases = append(cc.Bases, bases(fp, src.Path, fpRun)...)
+	cc.Retention = append(cc.Retention, laneRows(fp, src.Path, fpRun)...)
 	return nil
+}
+
+// footprintRun is the bench run that fills the footprint's rows: one short
+// run of the production candidate at the goal's fleet on one replica.
+const footprintRun = "an eval-bench run that reads the footprint (#3281), for example make eval-bench EVAL_BENCH_ARGS=\"-systems 3000 -duration 5m -candidates production\""
+
+// bases are the roles' idle footprints from a bench footprint, each figure
+// missing, naming the run that fills it, when there is none. The bench runs
+// no outpost, so the outpost's base is missing either way.
+func bases(fp *benchFootprint, source, run string) []capacity.BaseRow {
+	need := missing("needs " + footprintRun)
+	server := capacity.BaseRow{Role: capacity.RoleServer, RAMBytes: need,
+		DiskBytes: notApplicable("the server keeps its rows in the database; its own directory holds its key file, which does not grow with load")}
+	database := capacity.BaseRow{Role: capacity.RoleDatabase, RAMBytes: need, DiskBytes: need}
+	noOutpost := missing("the bench runs no outpost, and no measurement reads an outpost's idle memory and disk yet")
+	outpost := capacity.BaseRow{Role: capacity.RoleOutpost, RAMBytes: noOutpost, DiskBytes: noOutpost}
+	if fp != nil {
+		idle := fp.Idle
+		if v := idle.ProcessRSSBytes; v != nil && *v > 0 {
+			server.RAMBytes = calibrated(float64(*v), source, run)
+			server.RAMBytes.Note = "the evaluator's process at idle, before its evaluator is built: the Go runtime, the storage code and the fleet the bench drives; the server's API and message bus are not in that process"
+		} else {
+			server.RAMBytes = missing("the footprint run could not read its process's memory (no /proc)")
+		}
+		if v := idle.DatabaseSharedMemoryBytes; v != nil && *v > 0 {
+			database.RAMBytes = calibrated(float64(*v), source, run)
+			database.RAMBytes.Note = "the shared memory Postgres set aside (shared_memory_size): its buffers and shared state, at the bench host's settings; a connection's own memory is not in it"
+		} else {
+			database.RAMBytes = missing("the footprint run's Postgres reports no shared_memory_size (Postgres 15 and later)")
+		}
+		if idle.DatabaseBytes > 0 {
+			database.DiskBytes = calibrated(float64(idle.DatabaseBytes), source, run)
+			database.DiskBytes.Note = fmt.Sprintf("the database's size before the stream, with the bench's %d-system fleet seeded: the schema and the fleet's catalog", idle.Systems)
+		}
+	}
+	return []capacity.BaseRow{server, database, outpost}
+}
+
+// lanes are the retention lanes the model prices disk by, the settings'
+// retention.<lane>_days.
+var lanes = []string{capacity.LaneMetric, capacity.LaneProperty, capacity.LaneTrend}
+
+// laneRows are the lanes' disk per landed sample from a bench footprint, each
+// missing, naming the run that fills it, when the run has none.
+func laneRows(fp *benchFootprint, source, run string) []capacity.RetentionRow {
+	var out []capacity.RetentionRow
+	for _, lane := range lanes {
+		fig := missing("needs " + footprintRun)
+		if fp != nil {
+			fig = missing("the footprint run's " + lane + " lane did not grow, so it has no figure")
+			for _, l := range fp.Lanes {
+				if l.Lane == lane && l.BytesPerSample != nil && *l.BytesPerSample > 0 {
+					fig = calibrated(*l.BytesPerSample, source, run)
+					fig.Note = "bytes one landed sample keeps in the lane for a day of its retention: " + l.How
+				}
+			}
+		}
+		out = append(out, capacity.RetentionRow{Kind: lane, BytesPerDay: fig})
+	}
+	return out
 }
 
 // The roles of an action rule's cost rows in the bench report. A drain_idle
 // row (the worker's passes outside any delivery) is time-based, not per
 // action, and is never in the table.
 const (
+	roleLanding     = "landing"
+	phaseIngest     = "ingest"
 	roleOutboxWrite = "outbox_write"
 	roleDelivery    = "delivery"
 	actionKind      = "action_rule"
@@ -385,6 +513,33 @@ type cost struct {
 }
 
 func newCost() *cost { return &cost{allCPU: true, allPG: true, allIO: true} }
+
+// combine is the sum of the costs given, nil when none is: the calc tick's
+// row is its two calc kinds' together, a rule evaluated on the tick whatever
+// its owner.
+func combine(xs ...*cost) *cost {
+	var out *cost
+	for _, x := range xs {
+		if x == nil {
+			continue
+		}
+		if out == nil {
+			out = newCost()
+		}
+		out.evals += x.evals
+		out.stmts += x.stmts
+		out.db += x.db
+		out.wall += x.wall
+		out.wal += x.wal
+		out.cpu += x.cpu
+		out.pgCPU += x.pgCPU
+		out.io += x.io
+		out.rows += x.rows
+		out.hasCPU, out.hasPG, out.hasIO = out.hasCPU || x.hasCPU, out.hasPG || x.hasPG, out.hasIO || x.hasIO
+		out.allCPU, out.allPG, out.allIO = out.allCPU && x.allCPU, out.allPG && x.allPG, out.allIO && x.allIO
+	}
+	return out
+}
 
 func (x *cost) add(stmts, db, wal float64, cpu, pgCPU, io *float64) {
 	x.stmts += stmts
@@ -427,11 +582,24 @@ func operationRow(kind, class string, x *cost, source, run string) capacity.Oper
 		if kind == actionKind {
 			why = "no action rows in the bench report; rerun the bench with action rules bound (#3354)"
 		}
+		if kind == capacity.SampleLandingKind {
+			why = "no landing row, or no samples counted, in the bench report's production run"
+			if run == "" {
+				why = "needs a bench run of the production pipeline"
+			}
+		}
 		row.Statements, row.WALBytes, row.DBMs, row.WallMs = missing(why), missing(why), missing(why), missing(why)
 		row.Millicores, row.IOBytes = missing(why), missing(why)
 		return row
 	}
 	row.Statements = calibrated(x.stmts/x.evals, source, run)
+	switch kind {
+	case capacity.SampleLandingKind:
+		row.Statements.Note = "per landed sample: the landing rows over the samples the stream landed"
+		row.WallMs.Note = "the ingest phase's wall time over the samples it landed"
+	case capacity.CalcTickKind:
+		row.Statements.Note = "per calc rule evaluated on the calc tick, its claim included: the component and system calc rows together"
+	}
 	if kind == actionKind {
 		row.Statements.Note = "per action row queued: the alarm transition's outbox write and, for a row that is delivered by a send (a webhook), the worker's delivery of it; the worker's idle passes are not per action"
 	}
@@ -521,20 +689,5 @@ func addBaseline(cs *classes, src NamedBytes) error {
 	}
 	cc.Operations = append(cc.Operations, landing)
 	cc.Retention = append(cc.Retention, capacity.RetentionRow{Kind: "database_growth_per_system/" + tag, BytesPerDay: growth})
-	for _, k := range []string{"metric_sample", "property_sample"} {
-		if !hasRetention(cc, k) {
-			cc.Retention = append(cc.Retention, capacity.RetentionRow{Kind: k,
-				BytesPerDay: missing("no bench prices one " + strings.TrimSuffix(k, "_sample") + " sample's disk per day")})
-		}
-	}
 	return nil
-}
-
-func hasRetention(c *capacity.ClassCosts, kind string) bool {
-	for _, r := range c.Retention {
-		if r.Kind == kind {
-			return true
-		}
-	}
-	return false
 }

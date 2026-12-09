@@ -53,6 +53,14 @@ type RetentionRow struct {
 	BytesPerDay Figure `json:"bytes_per_day"`
 }
 
+// BaseRow is a role's idle footprint: the memory and disk it holds before any
+// load, the base the per-entity and per-sample costs add to.
+type BaseRow struct {
+	Role      string `json:"role"`
+	RAMBytes  Figure `json:"ram_bytes"`
+	DiskBytes Figure `json:"disk_bytes"`
+}
+
 // HostRecord is the machine a class of costs was measured on.
 type HostRecord struct {
 	Name     string `json:"name"`
@@ -67,6 +75,7 @@ type ClassCosts struct {
 	Operations []OperationRow `json:"operations"`
 	Entities   []EntityRow    `json:"entities"`
 	Retention  []RetentionRow `json:"retention"`
+	Bases      []BaseRow      `json:"bases"`
 }
 
 // UnitCostFile is docs/src/generated/unitcosts.json.
@@ -115,6 +124,13 @@ func ParseUnitCosts(b []byte) (UnitCostFile, error) {
 		for _, r := range c.Retention {
 			if err := r.BytesPerDay.check(); err != nil {
 				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s %s: %w", c.Host.Name, r.Kind, err)
+			}
+		}
+		for _, b := range c.Bases {
+			for name, fig := range map[string]Figure{"ram_bytes": b.RAMBytes, "disk_bytes": b.DiskBytes} {
+				if err := fig.check(); err != nil {
+					return UnitCostFile{}, fmt.Errorf("parse unit costs: %s base %s %s: %w", c.Host.Name, b.Role, name, err)
+				}
 			}
 		}
 	}

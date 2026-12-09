@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -318,5 +319,165 @@ func TestEntitiesFallBackToTheCandidateFigure(t *testing.T) {
 	}
 	if ent["evaluation_key_map_entry"].Value != 195 || ent["binding"].State != capacity.Missing || ent["fingerprint"].State != capacity.Missing {
 		t.Errorf("entities = %+v", ent)
+	}
+}
+
+// withoutFootprint is the fixture with no run that read the footprint.
+func withoutFootprint(t *testing.T) Inputs {
+	t.Helper()
+	return editCandidates(t, func(c map[string]any) { delete(c, "footprint") })
+}
+
+// editCandidates is the fixture with edit applied to every candidate.
+func editCandidates(t *testing.T, edit func(map[string]any)) Inputs {
+	t.Helper()
+	in := fixture(t)
+	var m map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range m["sections"].([]any) {
+		for _, r := range s.(map[string]any)["runs"].([]any) {
+			for _, c := range r.(map[string]any)["candidates"].([]any) {
+				edit(c.(map[string]any))
+			}
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.EvalBench.Data = b
+	return in
+}
+
+// The ingest queue's row is the landing rows over the samples landed, and
+// the calc tick's the two calc kinds' rows together over their evaluations.
+func TestLandingAndCalcTickRows(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	l, ok := op(c, capacity.SampleLandingKind)
+	if !ok {
+		t.Fatalf("no %s row in %+v", capacity.SampleLandingKind, c.Operations)
+	}
+	// 50 statements, 9 ms, 5000 B WAL, 4 + 6 ms CPU, 2000 B I/O over 500
+	// samples; the ingest phase's 100 ms wall.
+	if l.Statements.Value != 0.1 || l.DBMs.Value != 0.018 || l.WALBytes.Value != 10 || l.Millicores.Value != 0.02 ||
+		l.IOBytes.Value != 4 || l.WallMs.Value != 0.2 || l.DBMs.State != capacity.Calibrated || l.DBMs.Run != "single_replica 2026-12-07 production" {
+		t.Errorf("landing = %+v", l)
+	}
+	k, ok := op(c, capacity.CalcTickKind)
+	if !ok {
+		t.Fatalf("no %s row", capacity.CalcTickKind)
+	}
+	// system_calc alone in the fixture: evaluation and claim, 2200
+	// statements and 420 ms over 200 evaluations.
+	if k.Statements.Value != 11 || k.DBMs.Value != 2.1 || k.Statements.State != capacity.Calibrated {
+		t.Errorf("calc tick = %+v", k)
+	}
+	sz := capacity.SizingFromFile(build(t, fixture(t)))
+	if sz.Database.State != capacity.Calibrated || sz.Database.LandingDBMs != 0.018 {
+		t.Errorf("the model's database time = %+v, want the landing's 0.018 ms", sz.Database)
+	}
+}
+
+// The bases and the lanes come from the footprint run; without one each is
+// missing and names the run that fills it, and the outpost, which the bench
+// does not run, is missing either way.
+func TestBasesAndLanesFromTheFootprint(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	base := map[string]capacity.BaseRow{}
+	for _, b := range c.Bases {
+		base[b.Role] = b
+	}
+	run := "single_replica 2026-12-07 production footprint"
+	if s := base[capacity.RoleServer]; s.RAMBytes.Value != 50<<20 || s.RAMBytes.Run != run || s.DiskBytes.State != capacity.NotApplicable {
+		t.Errorf("server base = %+v", s)
+	}
+	if d := base[capacity.RoleDatabase]; d.RAMBytes.Value != 4<<30 || d.DiskBytes.Value != 1<<30 || !strings.Contains(d.DiskBytes.Note, "3000-system") {
+		t.Errorf("database base = %+v", d)
+	}
+	if o := base[capacity.RoleOutpost]; o.RAMBytes.State != capacity.Missing || o.DiskBytes.State != capacity.Missing {
+		t.Errorf("outpost base = %+v, want missing", o)
+	}
+	lane := map[string]capacity.Figure{}
+	for _, r := range c.Retention {
+		lane[r.Kind] = r.BytesPerDay
+	}
+	if m := lane[capacity.LaneMetric]; m.Value != 80 || m.State != capacity.Calibrated || !strings.Contains(m.Note, "metric growth") {
+		t.Errorf("metric lane = %+v", m)
+	}
+	if p := lane[capacity.LaneProperty]; p.Value != 2 || p.State != capacity.Calibrated {
+		t.Errorf("property lane = %+v", p)
+	}
+	if tr := lane[capacity.LaneTrend]; tr.Value != 0.9 || tr.State != capacity.Calibrated {
+		t.Errorf("trend lane = %+v", tr)
+	}
+	for _, k := range []string{"metric_sample", "property_sample"} {
+		if _, ok := lane[k]; ok {
+			t.Errorf("a %s row, which no lane reads", k)
+		}
+	}
+
+	c = class(t, build(t, withoutFootprint(t)), 8, 16)
+	for _, b := range c.Bases {
+		if b.Role == capacity.RoleOutpost {
+			continue
+		}
+		if b.RAMBytes.State != capacity.Missing || !strings.Contains(b.RAMBytes.Note, "-duration 5m -candidates production") {
+			t.Errorf("%s base without a footprint run = %+v, want missing and the run named", b.Role, b.RAMBytes)
+		}
+	}
+	for _, r := range c.Retention {
+		if r.Kind == capacity.LaneMetric && (r.BytesPerDay.State != capacity.Missing || !strings.Contains(r.BytesPerDay.Note, "eval-bench")) {
+			t.Errorf("metric lane without a footprint run = %+v", r.BytesPerDay)
+		}
+	}
+}
+
+// A lane the footprint run did not grow has no figure: it is missing, not
+// free.
+func TestALaneThatDidNotGrowIsMissing(t *testing.T) {
+	in := editCandidates(t, func(c map[string]any) {
+		fp, ok := c["footprint"].(map[string]any)
+		if !ok {
+			return
+		}
+		for _, l := range fp["lanes"].([]any) {
+			if l.(map[string]any)["lane"] == capacity.LaneProperty {
+				delete(l.(map[string]any), "bytes_per_sample")
+			}
+		}
+	})
+	for _, r := range class(t, build(t, in), 8, 16).Retention {
+		if r.Kind == capacity.LaneProperty && (r.BytesPerDay.State != capacity.Missing || !strings.Contains(r.BytesPerDay.Note, "did not grow")) {
+			t.Errorf("property lane = %+v, want missing: it did not grow", r.BytesPerDay)
+		}
+	}
+}
+
+// With a footprint run in the report, every server and database figure the
+// model sizes is calibrated: what stays missing is the outbox (#3354) and
+// the outpost, which the bench does not run.
+func TestAFootprintRunCalibratesTheServerAndDatabase(t *testing.T) {
+	sz := capacity.SizingFromFile(build(t, fixture(t)))
+	d := capacity.DefaultDeployment()
+	d.EvaluatorConcurrency, d.CalcRulesPerSystem = 8, 1
+	v := capacity.Volume{SystemsByType: map[string]int{"any": 500}, Standards: 1,
+		Polls: []capacity.PollVolume{{Driver: "d", Task: "t", SamplesPerPoll: 20, PollsPerSecond: capacity.PollsAtCadence(500, 30), State: capacity.PollObserved}}}
+	f := capacity.Model(v, sz, d, nil)
+	for _, n := range f.NotYetCalibrated {
+		if strings.HasPrefix(n, capacity.RoleServer) || strings.HasPrefix(n, capacity.RoleDatabase) || n == "ingest" || n == "calc_tick" || n == "database_pool" {
+			t.Errorf("%q not yet calibrated with a footprint run", n)
+		}
+	}
+	for _, r := range f.Roles {
+		if r.Role == capacity.RoleOutpost {
+			continue
+		}
+		for name, s := range map[string]capacity.FigureState{"cores": r.CoresState, "ram": r.RAMState, "disk": r.DiskState} {
+			if s == capacity.FigureNotYetCalibrated {
+				t.Errorf("%s %s not yet calibrated", r.Role, name)
+			}
+		}
 	}
 }

@@ -48,6 +48,22 @@ bench, the driver costs and the lab's baselines, so no figure in it is typed by 
 sources do not hold reads *not yet calibrated*, with its reason; the queue it prices has no forecast
 until it is, and is never counted as free.
 
+Where each queue's cost comes from:
+
+- **Ingest**: the bench's landing work (CPU, statements, write-ahead log and I/O) divided by the samples
+  it landed. This is the `sample_landing` row.
+- **Evaluation**: one rule evaluated at one owner, a row for each rule kind, the work of claiming it
+  included.
+- **Calculation tick**: one calc rule evaluated on the tick, the component and system calc rules' work
+  together. This is the `calc_tick` row.
+- **Database pool**: the database time a landed sample holds, plus the average database time of one
+  evaluation over the rule kinds. Both are the rows' database milliseconds.
+- **Outbox**: not forecast yet (see [Limits today](/developer/architecture/scaling/#limits-today)).
+
+The CPU figures are the bench's own process, which lands the samples and runs the evaluator, and the
+database's only when it ran on the same host; each figure's tooltip says which. The database queue
+prices the database's work as database time.
+
 <UnitCosts part="operations" />
 
 ## Costs from another machine
@@ -118,10 +134,30 @@ it leans on is measured. *Not yet calibrated* means a cost it leans on has no me
 not a size and the console shows those words in its place. *Not used* means the role never needs that
 figure, for example disk on the server, and the console leaves it blank.
 
-The memory a binding, an evaluation key and a fingerprint hold, and the retention cost, come from the
-same generated tables:
+Each role's size is its **idle footprint** (what it holds before any load) plus what the load adds:
+
+- **Server memory**: the idle footprint, plus the memory a binding, an evaluation key and a fingerprint
+  hold, times the bindings (systems times standards). The idle footprint is the bench's process at rest
+  before its evaluator is built. The server's API and message bus are not in that process.
+- **Database memory**: the shared memory Postgres sets aside for its buffers. A connection's own memory
+  is not in it.
+- **Database disk**: the database's size with the bench's fleet seeded and no samples yet, plus each
+  retention lane's disk. A lane's disk is the bytes one landed sample keeps in it, times the samples
+  landed a day, times the days the lane keeps (`retention.metric_days`, `retention.property_days`,
+  `retention.trend_days`). The metric and property lanes are what their tables grew by over the bench's
+  stream. A short run closes no hour of trends, so the bench folds the run's samples into hourly trends
+  the way the compaction does, reads the bytes a trend row takes, and undoes the fold.
+- **Outpost memory**: the memory one driver task holds, from the driver costs, times the tasks. A task
+  polls once each cadence, so the tasks are the polls a second times 30 seconds, the production cadence.
+
+A figure whose source has not been measured reads *not yet calibrated* and names the bench run that
+fills it.
+
+<UnitCosts part="bases" />
 
 <UnitCosts part="entities" />
+
+<UnitCosts part="retention" />
 
 All of it is read through `GET /platform/capacity` and `POST /platform/capacity:size`, gated by
 `platform:read`, or `omniglass platform capacity get` and `size`. What the model does not yet cover is
