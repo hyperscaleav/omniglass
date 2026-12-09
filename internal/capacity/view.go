@@ -74,19 +74,41 @@ func ServiceSeconds(costs SizingCosts, q Queue) (float64, bool) {
 // MeasuredRates is this install's evaluation rates per system, from its
 // evaluation pipeline's own readings (one "evaluation:<kind>" reading per
 // rule kind, whose arrival is the evaluations it ran, the skipped ones not
-// counted). The rate is scaled to the forecast's cadence: by the samples a
-// second the polls ask for over the samples a second landing now, so a task
-// polled faster than it ran brings its evaluations up with it. It is never
-// scaled down, as ForecastUtilization never reads under the observed: a
-// forecast does not hide evaluations already measured. With no
+// counted). platform is the same readings for the platform's own rules alone
+// (on the server's and the outposts' platform components): they are taken out
+// of the fleet's and kept as a fixed load a second, since they do not grow
+// with the systems. The fleet's rate is scaled to the forecast's cadence: by
+// the samples a second the polls ask for over the samples a second landing
+// now, so a task polled faster than it ran brings its evaluations up with it.
+// It is never scaled down, as ForecastUtilization never reads under the
+// observed: a forecast does not hide evaluations already measured. With no
 // evaluation reading or no systems it reports false and the model reads the
 // bench's rate. Pure.
-func MeasuredRates(live []QueueReading, systems int, observedSamplesPerSecond, forecastSamplesPerSecond float64) (EvaluationRates, bool) {
+func MeasuredRates(live, platform []QueueReading, systems int, observedSamplesPerSecond, forecastSamplesPerSecond float64) (EvaluationRates, bool) {
 	if systems <= 0 {
 		return EvaluationRates{}, false
 	}
-	all, calc, found := 0.0, 0.0, false
-	for _, r := range live {
+	all, calc, found := evaluationArrivals(live)
+	if !found {
+		return EvaluationRates{}, false
+	}
+	own, ownCalc, _ := evaluationArrivals(platform)
+	own, ownCalc = math.Min(own, all), math.Min(ownCalc, calc)
+	scale := 1.0
+	if positive(observedSamplesPerSecond) && positive(forecastSamplesPerSecond) {
+		scale = math.Max(1, forecastSamplesPerSecond/observedSamplesPerSecond)
+	}
+	n := float64(systems)
+	return EvaluationRates{
+		PerSystem: (all - own) * scale / n, CalcPerSystem: (calc - ownCalc) * scale / n,
+		PlatformPerSecond: own, PlatformCalcPerSecond: ownCalc, From: EvaluationsMeasured,
+	}, true
+}
+
+// evaluationArrivals sums the "evaluation:<kind>" arrivals: every kind's, and
+// the calc kinds' share. found is whether any evaluation reading was there.
+func evaluationArrivals(rs []QueueReading) (all, calc float64, found bool) {
+	for _, r := range rs {
 		kind, ok := strings.CutPrefix(string(r.Queue), string(QueueEvaluation)+":")
 		if !ok {
 			continue
@@ -98,15 +120,7 @@ func MeasuredRates(live []QueueReading, systems int, observedSamplesPerSecond, f
 			calc += a
 		}
 	}
-	if !found {
-		return EvaluationRates{}, false
-	}
-	scale := 1.0
-	if positive(observedSamplesPerSecond) && positive(forecastSamplesPerSecond) {
-		scale = math.Max(1, forecastSamplesPerSecond/observedSamplesPerSecond)
-	}
-	n := float64(systems)
-	return EvaluationRates{PerSystem: all * scale / n, CalcPerSystem: calc * scale / n, From: EvaluationsMeasured}, true
+	return all, calc, found
 }
 
 // CombineEvaluation folds the per-kind evaluation readings into the one

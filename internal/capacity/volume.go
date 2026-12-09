@@ -44,11 +44,18 @@ const (
 )
 
 // EvaluationRates is rule evaluations a second per system: all of them, and
-// the calc rules' share of them, which the calc tick runs.
+// the calc rules' share of them, which the calc tick runs. The platform's own
+// rules (a process's heap or goroutines growing, on the server's and the
+// outposts' platform components) are held apart: they do not grow with the
+// fleet, so they are a fixed load a second, the same at any count of systems.
 type EvaluationRates struct {
 	PerSystem     float64
 	CalcPerSystem float64
-	From          EvaluationSource
+	// PlatformPerSecond is the platform's own evaluations a second, its calc
+	// rules' among them; PlatformCalcPerSecond is those calc rules' share.
+	PlatformPerSecond     float64
+	PlatformCalcPerSecond float64
+	From                  EvaluationSource
 }
 
 // Known reports whether the rates came from a measurement.

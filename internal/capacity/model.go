@@ -110,9 +110,13 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	evaluations := samples
 	calcRules := float64(max(volumes.CalcRules, 0)) / CalcTickSeconds
 	calcArrival := (float64(systems)*nonNegative(dep.CalcRulesPerSystem))/CalcTickSeconds + calcRules
+	// The platform's own evaluations are a fixed load: the same at any
+	// count of systems.
+	ownEvals, ownCalc := 0.0, 0.0
 	if known {
-		evaluations = nonNegative(rates.PerSystem) * float64(systems)
-		calcArrival = nonNegative(rates.CalcPerSystem)*float64(systems) + calcRules
+		ownEvals, ownCalc = nonNegative(rates.PlatformPerSecond), nonNegative(rates.PlatformCalcPerSecond)
+		evaluations = nonNegative(rates.PerSystem)*float64(systems) + ownEvals
+		calcArrival = nonNegative(rates.CalcPerSystem)*float64(systems) + ownCalc + calcRules
 	}
 	f.EvaluationsPerSecond = evaluations
 
@@ -217,7 +221,17 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		}
 		f.ServerCPUCores += cores[q]
 	}
-	f.SystemsPerServer = systemsPerServer(f.Queues, f.ServerCPUCores, dep.CoresByRole[RoleServer], systems, known)
+	// The fixed part of each server queue's utilization and of the CPU: what
+	// the platform's own rules take at no systems at all.
+	fixed := map[Queue]float64{}
+	if evalOK && dep.EvaluatorConcurrency > 0 {
+		fixed[QueueEvaluation] = Utilization(ownEvals, evalWall, dep.EvaluatorConcurrency)
+	}
+	if calcOK && dep.EvaluatorConcurrency > 0 {
+		fixed[QueueCalcTick] = Utilization(ownCalc, calcWall, dep.EvaluatorConcurrency)
+	}
+	fixedCores := ownEvals * cpu(evalRows, QueueEvaluation)
+	f.SystemsPerServer = systemsPerServer(f.Queues, fixed, f.ServerCPUCores, fixedCores, dep.CoresByRole[RoleServer], systems, known)
 
 	f.Roles = roles(&f, volumes, costs, dep, samples, pollsPerSecond, serverOK, busy)
 	return f
@@ -225,17 +239,34 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 
 // systemsPerServer is how many systems one server holds before its busiest
 // queue (ingest, evaluation, the calc tick) or its CPU reaches
-// TargetUtilization, the point a role is sized to: the systems now times the
-// target over that utilization, since each grows with the systems. The bench
-// shows why the target is the line: its server held at about half busy and
-// lagged its tick at about four fifths. 0 when it cannot be said: no
-// systems, the evaluation queue not priced, or no measured evaluation rate
-// (counting every sample would say far fewer than a server holds).
-func systemsPerServer(qs []QueueResult, cpuCores float64, serverCores, systems int, known bool) int {
+// TargetUtilization, the point a role is sized to. Each figure is a fixed
+// part (fixed, fixedCores: the platform's own rules, there at no systems)
+// plus a part that grows straight with the systems, so a figure u at the
+// systems now reaches the target at systems x (target - fixed) / (u - fixed).
+// The bench shows why the target is the line: its server held at about half
+// busy and lagged its tick at about four fifths. 0 when it cannot be said: no
+// systems, the evaluation queue not priced, no measured evaluation rate
+// (counting every sample would say far fewer than a server holds), or the
+// fixed load alone at the target.
+func systemsPerServer(qs []QueueResult, fixed map[Queue]float64, cpuCores, fixedCores float64, serverCores, systems int, known bool) int {
 	if systems <= 0 || !known {
 		return 0
 	}
-	busiest, priced := 0.0, false
+	most, priced, any := math.Inf(1), false, false
+	reach := func(u, u0 float64) {
+		u0 = math.Min(nonNegative(u0), u)
+		if !positive(u) {
+			return
+		}
+		any = true
+		if u0 >= TargetUtilization {
+			most = 0
+			return
+		}
+		if grows := u - u0; positive(grows) {
+			most = math.Min(most, float64(systems)*(TargetUtilization-u0)/grows)
+		}
+	}
 	for _, q := range qs {
 		switch q.Queue {
 		case QueueIngest, QueueEvaluation, QueueCalcTick:
@@ -243,17 +274,17 @@ func systemsPerServer(qs []QueueResult, cpuCores float64, serverCores, systems i
 			continue
 		}
 		if q.Calibrated {
-			busiest = math.Max(busiest, q.Forecast)
+			reach(q.Forecast, fixed[q.Queue])
 			priced = priced || q.Queue == QueueEvaluation
 		}
 	}
 	if serverCores > 0 {
-		busiest = math.Max(busiest, cpuCores/float64(serverCores))
+		reach(cpuCores/float64(serverCores), fixedCores/float64(serverCores))
 	}
-	if !priced || !positive(busiest) {
+	if !priced || !any || math.IsInf(most, 1) {
 		return 0
 	}
-	return int(math.Floor(float64(systems) * TargetUtilization / busiest))
+	return int(math.Floor(most))
 }
 
 // evaluationsLabel is the plain words the page shows beside the evaluation

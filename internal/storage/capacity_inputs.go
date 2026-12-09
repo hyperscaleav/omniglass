@@ -47,12 +47,12 @@ type CapacityInputs struct {
 }
 
 // capacityKeys are the keys the view reads off the server components: the
-// queues, the driver tasks' polls, and the samples landed, which the
-// evaluation rate is scaled against.
+// queues, the driver tasks' polls, the samples landed, which the evaluation
+// rate is scaled against, and the platform's own evaluations, held apart.
 func capacityKeys() []string {
 	return []string{
 		writerclass.QueueArrivalRate, writerclass.QueueServiceTime, writerclass.QueueWorkers,
-		writerclass.IngestSampleCount,
+		writerclass.IngestSampleCount, writerclass.EvalPlatformEvaluatedCount,
 		writerclass.TaskPollSamples, writerclass.TaskPollCount,
 		writerclass.TaskTailPollSamples, writerclass.TaskTailPollCount,
 	}

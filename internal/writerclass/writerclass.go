@@ -263,11 +263,17 @@ const (
 	EvalRuleEvaluatedCount = "eval-rule-evaluated-count"
 	EvalTailDuration       = "eval-tail-duration"
 	EvalTailEvaluatedCount = "eval-tail-evaluated-count"
-	TaskPollSamples        = "task-poll-samples"
-	TaskPollCount          = "task-poll-count"
-	TaskTailPollSamples    = "task-tail-poll-samples"
-	TaskTailPollCount      = "task-tail-poll-count"
-	SeriesBytes            = "series-bytes"
+	// EvalPlatformEvaluatedCount is the evaluations of the window that were
+	// the platform's own rules (those on a platform key, on the server's and
+	// the outposts' platform components), by rule kind (instance = the
+	// queue's name, "evaluation:<kind>"). The capacity forecast holds them
+	// apart: they do not grow with the fleet.
+	EvalPlatformEvaluatedCount = "eval-platform-evaluated-count"
+	TaskPollSamples            = "task-poll-samples"
+	TaskPollCount              = "task-poll-count"
+	TaskTailPollSamples        = "task-tail-poll-samples"
+	TaskTailPollCount          = "task-tail-poll-count"
+	SeriesBytes                = "series-bytes"
 	// The push lane's one publisher (#1746): every caller that waited for
 	// the publish turn, those whose wait ran out (answered 503, minting
 	// nothing), and the wait itself, its p99 and its largest.
@@ -465,6 +471,7 @@ var platform = map[string]string{
 	QueueSaturationDays:            "the server's capacity forecast timer",
 	EvalRuleDuration:               serverPipelineWriter,
 	EvalRuleEvaluatedCount:         serverPipelineWriter,
+	EvalPlatformEvaluatedCount:     serverPipelineWriter,
 	EvalTailDuration:               serverPipelineWriter,
 	EvalTailEvaluatedCount:         serverPipelineWriter,
 	TaskPollSamples:                serverPipelineWriter,
@@ -509,6 +516,14 @@ func ProcessSelf(key string) bool { return platform[key] == processSelfWriter }
 // outpostSelf reports a writer whose keys an outpost reports of itself.
 func outpostSelf(by string) bool {
 	return by == outpostSelfWriter || by == processSelfWriter || by == deliveryWriter
+}
+
+// IsPlatformKey reports whether key, exactly as stored, is a platform key:
+// one the platform's own writers write to its own components. Unlike
+// Reserved it does no case folding, for a hot path that holds the stored name.
+func IsPlatformKey(key string) bool {
+	_, ok := platform[key]
+	return ok
 }
 
 // PlatformKeys is every platform key, whoever writes it, sorted.

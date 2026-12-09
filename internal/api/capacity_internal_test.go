@@ -74,3 +74,28 @@ func TestLiveVolumeReadsTheMeasuredEvaluationRate(t *testing.T) {
 		t.Errorf("no evaluation reading measured %+v", v.Rates)
 	}
 }
+
+// TestLiveVolumeHoldsThePlatformsOwnEvaluationsApart: the platform's own
+// rules (on the server's and the outposts' platform components) run whatever
+// the fleet's size, so the pipeline counts them apart and the live volume
+// takes them out of the rate per system and keeps them as a fixed load.
+func TestLiveVolumeHoldsThePlatformsOwnEvaluationsApart(t *testing.T) {
+	in := &storage.CapacityInputs{
+		ReportSeconds: 60,
+		SystemsByType: map[string]int{"meeting": 20},
+		Figures: []storage.PlatformInstanceFigure{
+			{Key: writerclass.QueueArrivalRate, Instance: "evaluation:component_event", Value: 14},
+			{Key: writerclass.QueueArrivalRate, Instance: "evaluation:system_calc", Value: 2},
+			// 360 of the window's component event evaluations, 6 a second,
+			// were the platform's own.
+			{Key: writerclass.EvalPlatformEvaluatedCount, Instance: "evaluation:component_event", Value: 360},
+		},
+	}
+	_, v := liveVolume(in)
+	if v.Rates.From != capacity.EvaluationsMeasured {
+		t.Fatalf("rates = %+v, want measured", v.Rates)
+	}
+	if math.Abs(v.Rates.PerSystem-10.0/20) > 1e-12 || math.Abs(v.Rates.PlatformPerSecond-6) > 1e-12 {
+		t.Errorf("rates = %+v, want 0.5 per system and 6 a second of the platform's own", v.Rates)
+	}
+}

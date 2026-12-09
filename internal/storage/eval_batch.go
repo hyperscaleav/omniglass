@@ -525,7 +525,7 @@ func (e *batchEvaluator) sweepStreakBatch(ctx context.Context, dues []dueStreak)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, d := range dues {
-		evalRuleCounted(ctx, d.rule.ID)
+		evalRuleCountedOn(ctx, d.rule.ID, d.rule.SampleKey)
 		if err := e.p.sweepStreakIn(ctx, tx, d); err != nil {
 			return err
 		}

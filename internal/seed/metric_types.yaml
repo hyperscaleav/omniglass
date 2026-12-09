@@ -471,6 +471,10 @@ metric_types:
     data_type: int
     label: Other Rules Evaluations
     description: Evaluations over the report window by the rules below the 200 costliest, by rule kind.
+  - name: eval-platform-evaluated-count
+    data_type: int
+    label: Platform Rule Evaluations
+    description: Evaluations over the report window of the platform's own rules, the ones on the server's and the outposts' health, by rule kind. The capacity forecast counts them as a fixed load, since they do not grow with the fleet.
   - name: task-poll-samples
     data_type: float
     label: Samples per Poll

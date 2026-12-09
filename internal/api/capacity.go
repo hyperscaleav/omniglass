@@ -222,7 +222,9 @@ func liveReadings(in *storage.CapacityInputs) ([]capacity.QueueReading, []capaci
 
 // liveVolume is the install as it runs: its queues' readings and its volumes,
 // with the evaluation rate its own pipeline measured (the evaluations it ran,
-// scaled to the tasks' cadence) when it has one.
+// scaled to the tasks' cadence) when it has one. The platform's own
+// evaluations (eval-platform-evaluated-count, by kind) are taken out of the
+// rate per system and kept as a fixed load: they do not grow with the fleet.
 func liveVolume(in *storage.CapacityInputs) ([]capacity.QueueReading, capacity.Volume) {
 	readings, polls := liveReadings(in)
 	vol := capacity.Volume{SystemsByType: in.SystemsByType, Standards: in.Standards, Drivers: in.Drivers, Polls: polls}
@@ -231,13 +233,17 @@ func liveVolume(in *storage.CapacityInputs) ([]capacity.QueueReading, capacity.V
 		window = 60
 	}
 	observed := 0.0
+	var platform []capacity.QueueReading
 	for _, f := range in.Figures {
-		if f.Key == writerclass.IngestSampleCount && f.Instance == "" {
+		switch {
+		case f.Key == writerclass.IngestSampleCount && f.Instance == "":
 			observed = f.Value / window
+		case f.Key == writerclass.EvalPlatformEvaluatedCount:
+			platform = append(platform, capacity.QueueReading{Queue: capacity.Queue(f.Instance), ArrivalPerSecond: f.Value / window})
 		}
 	}
 	forecast, _ := capacity.ForecastSamplesPerSecond(polls)
-	if r, ok := capacity.MeasuredRates(readings, systemTotal(in.SystemsByType), observed, forecast); ok {
+	if r, ok := capacity.MeasuredRates(readings, platform, systemTotal(in.SystemsByType), observed, forecast); ok {
 		vol.Rates = r
 	}
 	return readings, vol

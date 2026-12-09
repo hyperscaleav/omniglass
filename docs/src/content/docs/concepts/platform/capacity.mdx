@@ -55,6 +55,12 @@ The forecast counts three kinds of work, each as a rate a second:
   tasks ask for over the samples landing now (never down, so measured evaluations are not hidden). With no reading of its own yet, the rate is the evaluation
   bench's per system (the `rates` rows below). A what-if prices the systems you ask for at the same rate
   per system.
+- **The platform's own evaluations**: the rules that watch Omniglass itself (a process's memory or
+  goroutines growing, on the server and its outposts) run the same whether you have 20 systems or
+  3,000. The pipeline counts them apart (`eval-platform-evaluated-count`), so they stay out of the rate
+  per system. The forecast adds them once, as a fixed load, at any number of systems. Without this a
+  small lab would read as if each system brought the platform's rules with it, and every what-if would
+  say a server holds far fewer systems than it does.
 - **Calc rule evaluations**: the calc rules' share of those evaluations, which the calculation tick
   runs, plus once a tick each calc rule a write would add.
 
