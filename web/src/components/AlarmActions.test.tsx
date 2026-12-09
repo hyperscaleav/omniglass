@@ -92,6 +92,19 @@ describe("AlarmActions", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+  // The shell unmounts when the session ends (a 401, a back to /login) while
+  // the form is open. The next person to sign in gets a fresh shell, not the
+  // last person's form.
+  it("does not reopen the form when the shell is mounted again", async () => {
+    const first = mount(me(["command:issue"]), { command: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Send command" }));
+    await screen.findByRole("dialog");
+    first.unmount();
+    cleanup();
+    mount(me(["command:issue"]), { command: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("draws no Send command without the permission or without a command to send", () => {
     mount(me(["alarm:acknowledge"]), { ack: true, command: true });
     expect(screen.queryByRole("button", { name: "Send command" })).toBeNull();
