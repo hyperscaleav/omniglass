@@ -11,6 +11,7 @@ import { join, relative } from "node:path";
 const SRC = join(__dirname);
 const SELF = "seed-guard.test.ts";
 
+// Test files, their testkit helpers (testseverity.ts, *.testkit.ts) and testing/.
 // A call of any client: qc.setQueryData(, queryClient.setQueryData(, client().setQueryData(.
 const SEEDS = /\bsetQueryData\s*\(/;
 
@@ -23,7 +24,7 @@ function testFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);
     if (statSync(p).isDirectory()) return f === "node_modules" ? [] : testFiles(p);
-    return /\.test\.tsx?$/.test(f) ? [p] : [];
+    return /\.(test|testkit)\.tsx?$/.test(f) || /^test[a-z_]*\.ts$/.test(f) || dir.endsWith("/testing") ? [p] : [];
   });
 }
 
