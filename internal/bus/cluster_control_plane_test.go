@@ -231,6 +231,12 @@ func TestAHeartbeatIsRecordedOnceOnASharedBus(t *testing.T) {
 // simulator, and a hit it reports lands in every registry (#3266).
 func TestASimulatorIsKnownToEveryServerAndAnsweredOnce(t *testing.T) {
 	c := newControlRig(t)
+	// A message goes only where interest has already reached. Wait until every
+	// server knows every server's simulator subscriptions, or one server can
+	// miss the list or the hit (#3405). A real simulator repeats both, so only
+	// this one-shot test needs the wait.
+	waitForInterest(t, c.srvs, collection.SimlistSubject(ledgerOutpost), 6) // a plain and a queue subscription on each server
+	waitForInterest(t, c.srvs, collection.SimHitSubject(ledgerOutpost), 3)
 	req, _ := json.Marshal(collection.SimlistRequest{Capabilities: collection.SimCapabilities{NetAdmin: true}})
 	got := replies(t, c.nc, collection.SimlistSubject(ledgerOutpost), req, replyWindow)
 	if len(got) != 1 {
@@ -268,4 +274,28 @@ func TestASimulatorIsKnownToEveryServerAndAnsweredOnce(t *testing.T) {
 			t.Fatalf("server %d registry = %+v (known %v), want the simulator with one hit", i, st, ok)
 		}
 	}
+}
+
+// waitForInterest waits until every server knows at least want subscriptions
+// for subject: its own and its peers', carried over the routes.
+func waitForInterest(t *testing.T, srvs []*bus.Server, subject string, want int) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		ready := true
+		for _, s := range srvs {
+			if s.Interest(subject) < want {
+				ready = false
+				break
+			}
+		}
+		if ready {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for i, s := range srvs {
+		t.Logf("server %d knows %d subscriptions for %s", i, s.Interest(subject), subject)
+	}
+	t.Fatalf("the cluster never learned %d subscriptions for %s", want, subject)
 }

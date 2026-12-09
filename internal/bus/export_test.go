@@ -247,3 +247,7 @@ func WireRoundTrip(v any) any {
 	out, _ := decodeWakes(b)
 	return out[0].Value
 }
+
+// Interest is how many subscriptions this node knows for subject, its own and
+// the ones its peers told it about over the routes.
+func (s *Server) Interest(subject string) int { return s.ns.GlobalAccount().Interest(subject) }
