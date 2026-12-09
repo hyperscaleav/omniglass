@@ -1540,6 +1540,931 @@
               "why": "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"
             }
           ]
+        },
+        {
+          "generated_by": "make eval-bench (internal/evalbench)",
+          "date": "2026-12-09",
+          "measurement": true,
+          "digest_version": 5,
+          "host": {
+            "cpu": "QEMU Virtual CPU version 2.5+",
+            "cores": 8,
+            "memory_gib": 15.62,
+            "kernel": "6.12.116+deb13-cloud-amd64",
+            "go": "go1.26.11",
+            "platform": "linux/amd64",
+            "postgres": "18.7 (Debian 18.7-1.pgdg13+5)",
+            "postgres_settings": {
+              "fsync": "on",
+              "full_page_writes": "on",
+              "max_connections": "400",
+              "shared_buffers": "4GB",
+              "synchronous_commit": "on",
+              "synchronous_standby_names": "FIRST 1 (standby1)",
+              "wal_sync_method": "fdatasync"
+            },
+            "commit_round_trip_ms": 2.42,
+            "standby": {
+              "round_trip_ms": 0.59,
+              "in_recovery": true
+            }
+          },
+          "settings": {
+            "systems": 3000,
+            "clock": "wall",
+            "stream_seconds": 600,
+            "longest_sustain_s": 300,
+            "speed": 1,
+            "batch_rows": 500,
+            "calc_tick_every_s": 1,
+            "sweep_every_s": 5,
+            "stream": {
+              "seed": 3340,
+              "cadence_s": 30,
+              "change_every_s": 600,
+              "fault_hold_s": 330,
+              "burst_units": 200,
+              "burst_at_s": 300
+            },
+            "replicas": 1,
+            "eval_batch": 200,
+            "drop_wakes_percent": 0,
+            "actions": true,
+            "connection": "dsn with standby",
+            "candidates": [
+              "production"
+            ],
+            "drain_limit_s": 660
+          },
+          "fleet": {
+            "seed": {
+              "systems": 3000,
+              "locations": 0,
+              "components": 0,
+              "seconds": 1.3755863449999999,
+              "reused": true
+            },
+            "units": 7293,
+            "series": 15991,
+            "bound_owners": {
+              "component_calc": 280,
+              "component_event": 1430,
+              "system_calc": 3000,
+              "system_event": 2774
+            },
+            "driven_rules": {
+              "component_calc": [
+                "evalbench-battery-charge-peak",
+                "evalbench-light-source-life-peak",
+                "evalbench-storage-utilization-peak"
+              ],
+              "component_event": [
+                "battery-low",
+                "disk-nearly-full",
+                "filter-due",
+                "ingest-lag-high",
+                "light-source-worn",
+                "outpost-silent",
+                "reachability-lost",
+                "retention-behind",
+                "rule-sweep-stalled",
+                "storage-full",
+                "worklist-stale"
+              ],
+              "system_calc": [
+                "room-occupancy",
+                "room-temperature"
+              ],
+              "system_event": [
+                "no-picture-class-display",
+                "no-picture-confidence-display",
+                "no-picture-front-display",
+                "no-picture-main-display",
+                "no-picture-projection"
+              ]
+            },
+            "undriven_rules": [
+              {
+                "what": "port-link-down",
+                "why": "no value in the palette fires it"
+              },
+              {
+                "what": "process-goroutines-growing",
+                "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+              },
+              {
+                "what": "process-heap-growing",
+                "why": "it fires only on a trend over hours of samples and a process's age, which no run's length reaches; its key is landed steadily, so its evaluation is costed"
+              },
+              {
+                "what": "queue-forecast-high",
+                "why": "it reads a variable, which a constant stream does not move"
+              },
+              {
+                "what": "queue-saturating",
+                "why": "it reads a variable, which a constant stream does not move"
+              },
+              {
+                "what": "routing-class-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-confidence-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-front-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-main-display",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              },
+              {
+                "what": "routing-projection",
+                "why": "it reads selected-source, video-input, not the no-picture shape the stream moves"
+              }
+            ]
+          },
+          "candidates": [
+            {
+              "name": "production",
+              "replicas": 1,
+              "wall_seconds": 599.1,
+              "drain_seconds": 17.09,
+              "behind_max_s": 0,
+              "samples": 320012,
+              "batches": 1200,
+              "refused_groups": 0,
+              "samples_per_s": 534.16,
+              "evaluations_per_s": 23.33,
+              "ingest_latency": {
+                "n": 1200,
+                "p50_ms": 35.54,
+                "p99_ms": 122.35,
+                "max_ms": 203.49
+              },
+              "calc_tick_lag": {
+                "n": 616,
+                "p50_ms": 131.29,
+                "p99_ms": 344.85,
+                "max_ms": 456.57
+              },
+              "sweep_lag": {
+                "n": 123,
+                "p50_ms": 140.3,
+                "p99_ms": 510.99,
+                "max_ms": 3818.56
+              },
+              "steady_sweep_lag": {
+                "n": 119,
+                "p50_ms": 141.73,
+                "p99_ms": 326.15,
+                "max_ms": 510.99
+              },
+              "sweep_burst": {
+                "sweeps": 4,
+                "sweep_max_ms": 3818.56,
+                "drain_s": 24.68,
+                "drained": true
+              },
+              "ticks_over_budget": 0,
+              "sweeps_over_budget": 0,
+              "wal_bytes": 121834936,
+              "calc_pending_depth_max": 8,
+              "outcome_latency": [
+                {
+                  "kind": "component_event",
+                  "latency": {
+                    "n": 1568,
+                    "p50_ms": 17038.1,
+                    "p99_ms": 23757.18,
+                    "max_ms": 301007.79
+                  },
+                  "unresolved": 0,
+                  "superseded": 0
+                },
+                {
+                  "kind": "system_event",
+                  "latency": {
+                    "n": 2796,
+                    "p50_ms": 16065.79,
+                    "p99_ms": 17231.96,
+                    "max_ms": 17313.01
+                  },
+                  "unresolved": 0,
+                  "superseded": 0
+                },
+                {
+                  "kind": "component_calc",
+                  "latency": {
+                    "n": 295,
+                    "p50_ms": 985.79,
+                    "p99_ms": 1395.66,
+                    "max_ms": 1395.66
+                  },
+                  "unresolved": 0,
+                  "superseded": 0
+                },
+                {
+                  "kind": "system_calc",
+                  "latency": {
+                    "n": 4386,
+                    "p50_ms": 979.4,
+                    "p99_ms": 1252.49,
+                    "max_ms": 1368.51
+                  },
+                  "unresolved": 0,
+                  "superseded": 0
+                }
+              ],
+              "costs": [
+                {
+                  "phase": "ingest",
+                  "kind": "",
+                  "role": "landing",
+                  "calls": 0,
+                  "evaluations": 0,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 19193,
+                  "db_ms": 40536.71,
+                  "wall_ms": 0,
+                  "wal_bytes": 6432137.68,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0,
+                  "statements_per_evaluation": 0,
+                  "wal_bytes_per_evaluation": 0,
+                  "cpu_ms": 2777.8371,
+                  "io_bytes": 7525712.85,
+                  "cpu_ms_per_evaluation": 0
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "component_event",
+                  "role": "evaluation",
+                  "calls": 1162,
+                  "evaluations": 1670,
+                  "transitions": 730,
+                  "skips": 0,
+                  "statements": 33427,
+                  "db_ms": 15770.72,
+                  "wall_ms": 21711.39,
+                  "wal_bytes": 11202368.9,
+                  "wall_ms_per_evaluation": 13,
+                  "db_ms_per_evaluation": 9.44,
+                  "statements_per_evaluation": 20.02,
+                  "wal_bytes_per_evaluation": 6708.01,
+                  "cpu_ms": 4837.9492,
+                  "io_bytes": 13106966.26,
+                  "cpu_ms_per_evaluation": 2.897,
+                  "io_bytes_per_evaluation": 7848.48
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "system_event",
+                  "role": "evaluation",
+                  "calls": 507,
+                  "evaluations": 5572,
+                  "transitions": 2822,
+                  "skips": 1375,
+                  "statements": 104289,
+                  "db_ms": 26340.07,
+                  "wall_ms": 37943.83,
+                  "wal_bytes": 34950305.16,
+                  "wall_ms_per_evaluation": 6.81,
+                  "db_ms_per_evaluation": 4.73,
+                  "statements_per_evaluation": 18.72,
+                  "wal_bytes_per_evaluation": 6272.49,
+                  "cpu_ms": 15093.9327,
+                  "io_bytes": 40892464.3,
+                  "cpu_ms_per_evaluation": 2.7089,
+                  "io_bytes_per_evaluation": 7338.92
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "component_calc",
+                  "role": "evaluation",
+                  "calls": 1205,
+                  "evaluations": 1513,
+                  "transitions": 706,
+                  "skips": 0,
+                  "statements": 17414,
+                  "db_ms": 6531.18,
+                  "wall_ms": 7036.75,
+                  "wal_bytes": 5835942.56,
+                  "wall_ms_per_evaluation": 4.65,
+                  "db_ms_per_evaluation": 4.32,
+                  "statements_per_evaluation": 11.51,
+                  "wal_bytes_per_evaluation": 3857.2,
+                  "cpu_ms": 2520.3592,
+                  "io_bytes": 6828154.2,
+                  "cpu_ms_per_evaluation": 1.6658,
+                  "io_bytes_per_evaluation": 4512.99
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "system_calc",
+                  "role": "evaluation",
+                  "calls": 1205,
+                  "evaluations": 4386,
+                  "transitions": 4386,
+                  "skips": 0,
+                  "statements": 19152,
+                  "db_ms": 8328.86,
+                  "wall_ms": 8811.42,
+                  "wal_bytes": 6418397.38,
+                  "wall_ms_per_evaluation": 2.01,
+                  "db_ms_per_evaluation": 1.9,
+                  "statements_per_evaluation": 4.37,
+                  "wal_bytes_per_evaluation": 1463.38,
+                  "cpu_ms": 2771.9031,
+                  "io_bytes": 7509636.46,
+                  "cpu_ms_per_evaluation": 0.632,
+                  "io_bytes_per_evaluation": 1712.18
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "component_calc",
+                  "role": "claim_overhead",
+                  "calls": 0,
+                  "evaluations": 1513,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 622,
+                  "db_ms": 521.36,
+                  "wall_ms": 0,
+                  "wal_bytes": 208592.66,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0.34,
+                  "statements_per_evaluation": 0.41,
+                  "wal_bytes_per_evaluation": 137.87,
+                  "cpu_ms": 90.0846,
+                  "io_bytes": 244057.04,
+                  "cpu_ms_per_evaluation": 0.0595,
+                  "io_bytes_per_evaluation": 161.31
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "system_calc",
+                  "role": "claim_overhead",
+                  "calls": 0,
+                  "evaluations": 4386,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 1804,
+                  "db_ms": 1511.36,
+                  "wall_ms": 0,
+                  "wal_bytes": 604684.34,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0.34,
+                  "statements_per_evaluation": 0.41,
+                  "wal_bytes_per_evaluation": 137.87,
+                  "cpu_ms": 261.1441,
+                  "io_bytes": 707491.19,
+                  "cpu_ms_per_evaluation": 0.0595,
+                  "io_bytes_per_evaluation": 161.31
+                },
+                {
+                  "phase": "calc_tick",
+                  "kind": "system_event",
+                  "role": "claim_overhead",
+                  "calls": 0,
+                  "evaluations": 5572,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 2292,
+                  "db_ms": 1920.04,
+                  "wall_ms": 0,
+                  "wal_bytes": 768194.52,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0.34,
+                  "statements_per_evaluation": 0.41,
+                  "wal_bytes_per_evaluation": 137.87,
+                  "cpu_ms": 331.7589,
+                  "io_bytes": 898800.93,
+                  "cpu_ms_per_evaluation": 0.0595,
+                  "io_bytes_per_evaluation": 161.31
+                },
+                {
+                  "phase": "sweep",
+                  "kind": "component_event",
+                  "role": "evaluation",
+                  "calls": 838,
+                  "evaluations": 838,
+                  "transitions": 838,
+                  "skips": 0,
+                  "statements": 39356,
+                  "db_ms": 14983.03,
+                  "wall_ms": 21108.13,
+                  "wal_bytes": 13189350.84,
+                  "wall_ms_per_evaluation": 25.19,
+                  "db_ms_per_evaluation": 17.88,
+                  "statements_per_evaluation": 46.96,
+                  "wal_bytes_per_evaluation": 15739.08,
+                  "cpu_ms": 5696.064,
+                  "io_bytes": 15431769.65,
+                  "cpu_ms_per_evaluation": 6.7972,
+                  "io_bytes_per_evaluation": 18415
+                },
+                {
+                  "phase": "sweep",
+                  "kind": "component_event",
+                  "role": "claim_overhead",
+                  "calls": 0,
+                  "evaluations": 838,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 420,
+                  "db_ms": 594.15,
+                  "wall_ms": 0,
+                  "wal_bytes": 140754.33,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0.71,
+                  "statements_per_evaluation": 0.5,
+                  "wal_bytes_per_evaluation": 167.96,
+                  "cpu_ms": 60.7873,
+                  "io_bytes": 164685.01,
+                  "cpu_ms_per_evaluation": 0.0725,
+                  "io_bytes_per_evaluation": 196.52
+                },
+                {
+                  "phase": "sweep",
+                  "kind": "system_event",
+                  "role": "claim_overhead",
+                  "calls": 0,
+                  "evaluations": 0,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 0,
+                  "db_ms": 0,
+                  "wall_ms": 0,
+                  "wal_bytes": 0,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0,
+                  "statements_per_evaluation": 0,
+                  "wal_bytes_per_evaluation": 0,
+                  "cpu_ms": 0,
+                  "io_bytes": 0,
+                  "cpu_ms_per_evaluation": 0,
+                  "io_bytes_per_evaluation": 0
+                },
+                {
+                  "phase": "outbox",
+                  "kind": "action_rule",
+                  "role": "outbox_write",
+                  "calls": 0,
+                  "evaluations": 8780,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 86546,
+                  "db_ms": 20919.98,
+                  "wall_ms": 0,
+                  "wal_bytes": 29004105.04,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 2.38,
+                  "statements_per_evaluation": 9.86,
+                  "wal_bytes_per_evaluation": 3303.43,
+                  "cpu_ms": 12525.9567,
+                  "io_bytes": 33935306.84,
+                  "cpu_ms_per_evaluation": 1.4266,
+                  "io_bytes_per_evaluation": 3865.07
+                },
+                {
+                  "phase": "outbox_drain",
+                  "kind": "action_rule",
+                  "role": "delivery",
+                  "calls": 4390,
+                  "evaluations": 4390,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 36190,
+                  "db_ms": 19866.39,
+                  "wall_ms": 22165.07,
+                  "wal_bytes": 12128331.31,
+                  "wall_ms_per_evaluation": 5.05,
+                  "db_ms_per_evaluation": 4.53,
+                  "statements_per_evaluation": 8.24,
+                  "wal_bytes_per_evaluation": 2762.72,
+                  "cpu_ms": 5237.8431,
+                  "io_bytes": 14190358.36,
+                  "cpu_ms_per_evaluation": 1.1931,
+                  "io_bytes_per_evaluation": 3232.43
+                },
+                {
+                  "phase": "outbox_drain",
+                  "kind": "action_rule",
+                  "role": "drain_idle",
+                  "calls": 0,
+                  "evaluations": 0,
+                  "transitions": 0,
+                  "skips": 0,
+                  "statements": 2153,
+                  "db_ms": 564.5,
+                  "wall_ms": 0,
+                  "wal_bytes": 721533.5,
+                  "wall_ms_per_evaluation": 0,
+                  "db_ms_per_evaluation": 0,
+                  "statements_per_evaluation": 0,
+                  "wal_bytes_per_evaluation": 0,
+                  "cpu_ms": 311.6075,
+                  "io_bytes": 844206.73,
+                  "cpu_ms_per_evaluation": 0
+                }
+              ],
+              "phases": [
+                {
+                  "phase": "ingest",
+                  "calls": 1200,
+                  "wall_ms": 44453.3,
+                  "statements": 19193,
+                  "db_ms": 40536.71
+                },
+                {
+                  "phase": "calc_tick",
+                  "calls": 616,
+                  "wall_ms": 80195.57,
+                  "statements": 248636,
+                  "db_ms": 76862.3
+                },
+                {
+                  "phase": "sweep",
+                  "calls": 123,
+                  "wall_ms": 21716.34,
+                  "statements": 57374,
+                  "db_ms": 21133.89
+                },
+                {
+                  "phase": "outbox_drain",
+                  "calls": 308,
+                  "wall_ms": 22919.98,
+                  "statements": 38343,
+                  "db_ms": 20430.89
+                }
+              ],
+              "window_costs": [
+                {
+                  "kind": "component_event",
+                  "window_class": "none",
+                  "evaluations": 2428,
+                  "statements": 71370.98,
+                  "db_ms": 30563.37,
+                  "wall_ms": 41569.31,
+                  "wal_bytes": 23918510.24,
+                  "cpu_ms": 10329.6489,
+                  "io_bytes": 27985072.57,
+                  "wall_ms_per_evaluation": 17.12,
+                  "db_ms_per_evaluation": 12.59,
+                  "statements_per_evaluation": 29.39,
+                  "wal_bytes_per_evaluation": 9851.12,
+                  "cpu_ms_per_evaluation": 4.2544,
+                  "io_bytes_per_evaluation": 11525.98
+                },
+                {
+                  "kind": "component_event",
+                  "window_class": "long",
+                  "evaluations": 80,
+                  "statements": 1832.02,
+                  "db_ms": 784.53,
+                  "wall_ms": 1067.04,
+                  "wal_bytes": 613963.83,
+                  "cpu_ms": 265.1516,
+                  "io_bytes": 718348.35,
+                  "wall_ms_per_evaluation": 13.34,
+                  "db_ms_per_evaluation": 9.81,
+                  "statements_per_evaluation": 22.9,
+                  "wal_bytes_per_evaluation": 7674.55,
+                  "cpu_ms_per_evaluation": 3.3144,
+                  "io_bytes_per_evaluation": 8979.35
+                },
+                {
+                  "kind": "system_event",
+                  "window_class": "none",
+                  "evaluations": 5572,
+                  "statements": 106581,
+                  "db_ms": 28260.11,
+                  "wall_ms": 37926,
+                  "wal_bytes": 35718499.68,
+                  "cpu_ms": 15425.6916,
+                  "io_bytes": 41791265.23,
+                  "wall_ms_per_evaluation": 6.81,
+                  "db_ms_per_evaluation": 5.07,
+                  "statements_per_evaluation": 19.13,
+                  "wal_bytes_per_evaluation": 6410.36,
+                  "cpu_ms_per_evaluation": 2.7684,
+                  "io_bytes_per_evaluation": 7500.23
+                },
+                {
+                  "kind": "component_calc",
+                  "window_class": "none",
+                  "evaluations": 295,
+                  "statements": 4068.97,
+                  "db_ms": 1591.07,
+                  "wall_ms": 1508.18,
+                  "wal_bytes": 1363662.22,
+                  "cpu_ms": 588.9226,
+                  "io_bytes": 1595508.49,
+                  "wall_ms_per_evaluation": 5.11,
+                  "db_ms_per_evaluation": 5.39,
+                  "statements_per_evaluation": 13.79,
+                  "wal_bytes_per_evaluation": 4622.58,
+                  "cpu_ms_per_evaluation": 1.9963,
+                  "io_bytes_per_evaluation": 5408.5
+                },
+                {
+                  "kind": "component_calc",
+                  "window_class": "short",
+                  "evaluations": 658,
+                  "statements": 7669.14,
+                  "db_ms": 2998.83,
+                  "wall_ms": 2842.61,
+                  "wal_bytes": 2570215.1,
+                  "cpu_ms": 1109.9947,
+                  "io_bytes": 3007196.33,
+                  "wall_ms_per_evaluation": 4.32,
+                  "db_ms_per_evaluation": 4.56,
+                  "statements_per_evaluation": 11.66,
+                  "wal_bytes_per_evaluation": 3906.1,
+                  "cpu_ms_per_evaluation": 1.6869,
+                  "io_bytes_per_evaluation": 4570.21
+                },
+                {
+                  "kind": "component_calc",
+                  "window_class": "long",
+                  "evaluations": 560,
+                  "statements": 6297.89,
+                  "db_ms": 2462.64,
+                  "wall_ms": 2334.35,
+                  "wal_bytes": 2110657.9,
+                  "cpu_ms": 911.5265,
+                  "io_bytes": 2469506.41,
+                  "wall_ms_per_evaluation": 4.17,
+                  "db_ms_per_evaluation": 4.4,
+                  "statements_per_evaluation": 11.25,
+                  "wal_bytes_per_evaluation": 3769.03,
+                  "cpu_ms_per_evaluation": 1.6277,
+                  "io_bytes_per_evaluation": 4409.83
+                },
+                {
+                  "kind": "system_calc",
+                  "window_class": "none",
+                  "evaluations": 4386,
+                  "statements": 20956,
+                  "db_ms": 9840.22,
+                  "wall_ms": 8466.58,
+                  "wal_bytes": 7023081.72,
+                  "cpu_ms": 3033.0472,
+                  "io_bytes": 8217127.65,
+                  "wall_ms_per_evaluation": 1.93,
+                  "db_ms_per_evaluation": 2.24,
+                  "statements_per_evaluation": 4.78,
+                  "wal_bytes_per_evaluation": 1601.25,
+                  "cpu_ms_per_evaluation": 0.6915,
+                  "io_bytes_per_evaluation": 1873.49
+                }
+              ],
+              "resources": {
+                "seconds": 618.28,
+                "evaluator_cpu_ms": 52616.66,
+                "io_read_bytes": 16384,
+                "io_write_bytes": 142532608
+              },
+              "ingest_start_lag": {
+                "n": 600,
+                "p50_ms": 0.7,
+                "p99_ms": 1.81,
+                "max_ms": 2.44
+              },
+              "digest": {
+                "sha256": "64fb6e7d98e21e5cf635a72b8da89ad0f01e9669d6afb8a35e71912dd590175e",
+                "rows": {
+                  "alarms": 2865,
+                  "component_calc": 280,
+                  "component_calc_output": 280,
+                  "component_event_firings": 546,
+                  "deliveries": 8564,
+                  "rule_events": 4364,
+                  "system_calc": 6000,
+                  "system_calc_output": 6000,
+                  "system_event_firings": 784
+                }
+              },
+              "actions": {
+                "rules": [
+                  "evalbench-webhook",
+                  "evalbench-inbox"
+                ],
+                "rows_queued": 8780,
+                "rows_taken": 4390,
+                "requests_received": 4389,
+                "rows_by_status": [
+                  {
+                    "rule": "evalbench-inbox",
+                    "channel": "inbox",
+                    "status": "sent",
+                    "rows": 4390
+                  },
+                  {
+                    "rule": "evalbench-webhook",
+                    "channel": "webhook",
+                    "status": "sent",
+                    "rows": 4389
+                  },
+                  {
+                    "rule": "evalbench-webhook",
+                    "channel": "webhook",
+                    "status": "suppressed",
+                    "rows": 1
+                  }
+                ],
+                "delivery_latency": {
+                  "n": 4389,
+                  "p50_ms": 1018.16,
+                  "p99_ms": 2018.59,
+                  "max_ms": 2042.79
+                },
+                "backlog": {
+                  "samples": 2468,
+                  "steady_max_depth": 29,
+                  "peak_depth": 98,
+                  "peak_at_s": 21.93,
+                  "drained": true,
+                  "drain_s": 2.75
+                },
+                "burst_units": 200,
+                "burst_at_s": 300,
+                "worker_passes": 308,
+                "worker_tick_s": 2
+              },
+              "own": {
+                "eval_key_map": {
+                  "entries": 9233,
+                  "heap_bytes": 1807696,
+                  "bytes_per_entry": 195.78641828224846,
+                  "build_ms": 35.604,
+                  "misses": 0,
+                  "invalidations": 0
+                },
+                "wakes": {
+                  "carried": 1670,
+                  "dropped": 0,
+                  "fallbacks": 0,
+                  "due_mark_rows": 1670
+                },
+                "durable_writes_per_landing": 1.39,
+                "crash_recovery": "the wakes are memory only, the due marks under them durable: a crash loses the wakes in flight and the restarted holder evaluates their marks from Postgres a tick later"
+              },
+              "footprint": {
+                "idle": {
+                  "process_rss_bytes": 48234496,
+                  "database_bytes": 69850815,
+                  "database_shared_memory_bytes": 4485808128,
+                  "systems": 3000
+                },
+                "lanes": [
+                  {
+                    "lane": "metric",
+                    "bytes": 15515648,
+                    "samples": 320012,
+                    "bytes_per_sample": 48.48458182818144,
+                    "how": "what the metric partitions and blocks grew by over the stream, indexes included, over the samples landed; the run closes no day, so the blocks a closed day folds beside its rows are not in it"
+                  },
+                  {
+                    "lane": "property",
+                    "bytes": 3465216,
+                    "samples": 320012,
+                    "bytes_per_sample": 10.828393935227428,
+                    "how": "what the property table grew by over the stream, indexes included, over the samples landed"
+                  },
+                  {
+                    "lane": "trend",
+                    "bytes": 917504,
+                    "samples": 320012,
+                    "bytes_per_sample": 0.47784874733864147,
+                    "how": "the run's metric samples folded into hourly trends with the compaction's own fold and rolled back (6290 rows of 6290 series): the bytes a row times a row per series an hour, over the samples an hour lands; the property time-in-state rollup is not in it"
+                  }
+                ]
+              },
+              "digest_check": {
+                "result": "match"
+              },
+              "replication": [
+                {
+                  "application_name": "standby1",
+                  "flush_lag_ms": 1.49,
+                  "replay_lag_ms": 1.66,
+                  "state": "streaming",
+                  "sync_state": "sync",
+                  "write_lag_ms": 0.37
+                }
+              ],
+              "pg_stat_statements": {
+                "calls": 553318,
+                "exec_ms": 59389.93,
+                "wal_bytes": 118409559
+              }
+            }
+          ],
+          "entity_ram": [
+            {
+              "entity": "evaluation_key_map_entry",
+              "structure": "evalKeyMap: component id to evaluation key",
+              "entries": 100000,
+              "heap_bytes": 16945440,
+              "bytes_per_entry": 169.4544
+            },
+            {
+              "entity": "fingerprint",
+              "structure": "batchEvaluator.prints: kind|rule|owner to fingerprint and time",
+              "entries": 100000,
+              "heap_bytes": 24394400,
+              "bytes_per_entry": 243.944
+            },
+            {
+              "entity": "owner_skip_entry",
+              "structure": "ownerPrints: series mark to its last value and whether it settled",
+              "entries": 100000,
+              "heap_bytes": 30873808,
+              "bytes_per_entry": 308.73808
+            },
+            {
+              "entity": "series_entry",
+              "structure": "batchEvaluator.evaluated: series mark to its newest evaluated sample time",
+              "entries": 100000,
+              "heap_bytes": 21085360,
+              "bytes_per_entry": 210.8536
+            }
+          ],
+          "accounting_overhead": {
+            "ns_per_evaluation": 56.16,
+            "ns_per_statement": 500.54
+          },
+          "not_measured": [
+            {
+              "what": "Placement",
+              "why": "two replicas (-replicas 2) split the evaluation keys by a static hash of each key; the placement leader that would hand keys out and move them (#3269) is not built, so no key moves during a run"
+            },
+            {
+              "what": "Evaluation keys at ingest",
+              "why": "a landing is handed to the replicas in turn, as a work queue would; today's evaluator evaluates a component's event rules in the landing's transaction whichever replica holds its key; production hands each landed series to the replica holding its evaluation key, whose tick alone evaluates it and its durable mark; the calc ticks and sweeps evaluate only the keys their replica holds"
+            },
+            {
+              "what": "The eval-key map on one replica",
+              "why": "a replica holding every key filters nothing, so production's statements on one replica do not change with the map; on two, its calc claim reads the oldest marks unlocked in a window of eight times the batch and keeps its own in Go, so another replica's marks ahead by more than the window delay this one's to a later pass, and its calc depth is the whole queue's; a variable write moves no evaluation key and is not heard by the map; a component made since the build costs one read, counted as a miss"
+            },
+            {
+              "what": "The wake-up's transport",
+              "why": "a bench wake goes to its replica's pipeline in process, standing in for a core NATS publish across replicas: no network hop and no encoding is in its figures; a lost wake is a seeded draw (-drop-wakes), not a real loss"
+            },
+            {
+              "what": "The owner skip's blind spots",
+              "why": "production passes over a sample whose value its series was last evaluated at when that evaluation settled every rule on it; it forgets on any rule or binding write, move or variable write, but not on an operator clearing a rule's alarm or a planned disruption starting on a settled series, which it evaluates again only at the series' next change; a passed-over sample still spends its due mark, one delete a tick"
+            },
+            {
+              "what": "Crash recovery",
+              "why": "a durable work record's behavior after a crash is named in the candidate's own figures (crash_recovery) from the code, not measured: no run crashes a replica"
+            },
+            {
+              "what": "What a wake carries",
+              "why": "a wake carries a component event rule's samples only: calc rule inputs and system event rule inputs are still read from Postgres on every candidate"
+            },
+            {
+              "what": "Set-based event writes beyond the streaks",
+              "why": "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"
+            },
+            {
+              "what": "Outcomes the digest leaves out",
+              "why": "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"
+            },
+            {
+              "what": "WAL per phase",
+              "why": "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"
+            },
+            {
+              "what": "CPU and I/O per evaluation",
+              "why": "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"
+            },
+            {
+              "what": "Cost by window class",
+              "why": "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"
+            },
+            {
+              "what": "Entity RAM",
+              "why": "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"
+            },
+            {
+              "what": "Action rules beyond notify",
+              "why": "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"
+            },
+            {
+              "what": "Delivery latency's start",
+              "why": "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"
+            },
+            {
+              "what": "Outpost-probe and platform keys",
+              "why": "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"
+            }
+          ]
         }
       ]
     },
