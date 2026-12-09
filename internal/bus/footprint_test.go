@@ -386,9 +386,6 @@ func TestIngestFootprintJustBeforeMidnight(t *testing.T) {
 	measureIngestFootprint(t, now)
 }
 
-// TestFootprintStartStaysInOneDay holds footprintStart to its promise at every
-// 10 s of a day: the window's first and last check are in the same UTC day,
-// and the window is in the past.
 // TestCheckPageDensity holds the page check to its promise without a database:
 // a part-filled page per connection passes; a row that grew or shrank, or more
 // part-filled pages than connections, fails.
@@ -415,6 +412,9 @@ func TestCheckPageDensity(t *testing.T) {
 	}
 }
 
+// TestFootprintStartStaysInOneDay holds footprintStart to its promise at every
+// 10 s of a day: the window's first and last check are in the same UTC day,
+// and the window is in the past.
 func TestFootprintStartStaysInOneDay(t *testing.T) {
 	day := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
 	window := footprintTicks * 30 * time.Second
