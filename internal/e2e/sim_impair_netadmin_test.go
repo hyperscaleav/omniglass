@@ -123,6 +123,7 @@ func TestImpairingASimulatedDeviceShowsInCollection(t *testing.T) {
 		p := exec.CommandContext(pctx, binPath, args...)
 		p.Env = outpostEnv
 		p.Stdout, p.Stderr = os.Stderr, os.Stderr
+		stopGently(p)
 		if err := p.Start(); err != nil {
 			t.Fatal(err)
 		}

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/collection"
@@ -75,16 +76,50 @@ type ingestLane struct {
 	name string
 	cons jetstream.Consumer
 	cc   jetstream.ConsumeContext
+
+	// mu, stopped and landing track the batches this lane is working on. The
+	// pull loop's own "closed" signal can fire while a batch is mid-write, so
+	// the stop waits on this count instead (#3388).
+	mu      sync.Mutex
+	stopped bool
+	landing sync.WaitGroup
+}
+
+// begin records that a batch is being worked on; false once the lane has been
+// told to stop, and the batch is then left in the stream for the next boot.
+func (l *ingestLane) begin() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.stopped {
+		return false
+	}
+	l.landing.Add(1)
+	return true
+}
+
+// halt makes begin refuse from now on. A batch already begun still finishes.
+func (l *ingestLane) halt() {
+	l.mu.Lock()
+	l.stopped = true
+	l.mu.Unlock()
 }
 
 // consume runs cons's pull loop into the handler.
 func (s *Server) consume(name string, cons jetstream.Consumer) error {
-	cc, err := cons.Consume(func(msg jetstream.Msg) { s.handleTelemetry(msg) })
+	lane := &ingestLane{name: name, cons: cons}
+	cc, err := cons.Consume(func(msg jetstream.Msg) {
+		if !lane.begin() {
+			return
+		}
+		defer lane.landing.Done()
+		s.handleTelemetry(msg)
+	})
 	if err != nil {
 		return fmt.Errorf("consume %s: %w", name, err)
 	}
+	lane.cc = cc
 	s.lanesMu.Lock()
-	s.lanes = append(s.lanes, &ingestLane{name: name, cons: cons, cc: cc})
+	s.lanes = append(s.lanes, lane)
 	s.lanesMu.Unlock()
 	return nil
 }
@@ -92,6 +127,10 @@ func (s *Server) consume(name string, cons jetstream.Consumer) error {
 // laneStopWait bounds how long stopLanes, and the shutdown's wait for
 // landings, wait.
 const laneStopWait = 10 * time.Second
+
+// laneStopPause is a test seam: called after the loops are told to stop and
+// before the wait for them, so a test can let a loop unsubscribe first.
+var laneStopPause func()
 
 // stopLanes stops the drain's pull loop and returns once it has let go of its
 // subscription, so no batch lands after it returns. ConsumeContext.Stop only
@@ -101,7 +140,11 @@ func (s *Server) stopLanes() {
 	s.lanesMu.Lock()
 	defer s.lanesMu.Unlock()
 	for _, l := range s.lanes {
+		l.halt()
 		l.cc.Stop()
+	}
+	if laneStopPause != nil {
+		laneStopPause()
 	}
 	expired := make(chan struct{})
 	deadline := time.AfterFunc(laneStopWait, func() { close(expired) })
@@ -111,6 +154,16 @@ func (s *Server) stopLanes() {
 		case <-l.cc.Closed():
 		case <-expired:
 			slog.Warn("legacy drain still consuming after its stop", "facility", "ingest", "durable", l.name)
+			continue
+		}
+		// The loop has let go, but a batch it handed over may still be
+		// landing. Wait for it too.
+		landed := make(chan struct{})
+		go func() { l.landing.Wait(); close(landed) }()
+		select {
+		case <-landed:
+		case <-expired:
+			slog.Warn("legacy drain still landing a batch after its stop", "facility", "ingest", "durable", l.name)
 		}
 	}
 	s.lanes = nil
