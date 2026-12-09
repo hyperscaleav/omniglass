@@ -16,6 +16,7 @@ import (
 // its cadence known the task is priced at 1/300 a second; with none the
 // window's count stands.
 func TestLiveReadingsPriceAPollAtItsCadence(t *testing.T) {
+	t.Parallel()
 	in := &storage.CapacityInputs{
 		ReportSeconds: 60,
 		Figures: []storage.PlatformInstanceFigure{
@@ -47,6 +48,7 @@ func TestLiveReadingsPriceAPollAtItsCadence(t *testing.T) {
 // for. With no evaluation reading the volume brings no rate, and the model
 // reads the bench's.
 func TestLiveVolumeReadsTheMeasuredEvaluationRate(t *testing.T) {
+	t.Parallel()
 	in := &storage.CapacityInputs{
 		ReportSeconds: 60,
 		SystemsByType: map[string]int{"meeting": 10, "huddle": 10},
@@ -80,6 +82,7 @@ func TestLiveVolumeReadsTheMeasuredEvaluationRate(t *testing.T) {
 // the fleet's size, so the pipeline counts them apart and the live volume
 // takes them out of the rate per system and keeps them as a fixed load.
 func TestLiveVolumeHoldsThePlatformsOwnEvaluationsApart(t *testing.T) {
+	t.Parallel()
 	in := &storage.CapacityInputs{
 		ReportSeconds: 60,
 		SystemsByType: map[string]int{"meeting": 20},
