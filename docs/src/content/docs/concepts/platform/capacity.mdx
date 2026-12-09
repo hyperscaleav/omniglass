@@ -33,8 +33,8 @@ from units the bench measured, carried over to this host:
   one worker runs the evaluations, the calculation tick and the 5 second sweep's passes. Its unit is
   the wall time one item holds that worker, measured on the bench. 100 percent is the worker busy for
   the whole of every second. On another host the times are scaled by how fast one core is there
-  against the bench's (a short timing loop the server runs when it starts), never by how many cores
-  it has.
+  against the bench's (a short timing loop the server runs when it starts and again every few minutes;
+  it keeps the fastest, since a busy host only times slow), never by how many cores it has.
 - **A resource limit** grows with the host: the server's CPU and the database's cores. Its unit is
   the measured cost of one item (CPU milliseconds, database milliseconds). 100 percent is all of the
   resource in use: every core busy.

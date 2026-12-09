@@ -2,6 +2,7 @@ package capacity
 
 import (
 	"math/bits"
+	"sync"
 	"time"
 )
 
@@ -50,3 +51,81 @@ func SpeedFromLoop(thisNanos, benchNanos float64) HostSpeed {
 
 // SpeedFromCalibrationLoop names a ratio read from the timing loop.
 const SpeedFromCalibrationLoop = "a timing loop on this host against the bench's"
+
+// A busy host times slow, and never faster than it is: a server that starts
+// (migrations, the boot seed, outposts reconnecting) reads its speed at its
+// busiest. So the speed is the fastest timing seen, and the server times
+// again from time to time. The tracker is the rule, free of the clock and of
+// the timer: the caller says when and what it read.
+
+// SpeedResampleMax is the longest wait between timings, once the early ones
+// are done.
+const SpeedResampleMax = 10 * time.Minute
+
+// SpeedResampleAfter is how long to wait for the next timing after n have
+// been taken: 30 seconds, then doubling, up to SpeedResampleMax. The early
+// timings come soon, since the first is the likeliest to be slow.
+func SpeedResampleAfter(n int) time.Duration {
+	d := SpeedResampleMax
+	if n < 1 {
+		n = 1
+	}
+	if n <= 6 {
+		d = min(d, 30*time.Second<<(n-1))
+	}
+	return d
+}
+
+// SpeedTracker holds the fastest timing of the fixed work and when the next
+// is due. Safe for concurrent use.
+type SpeedTracker struct {
+	mu      sync.Mutex
+	best    float64
+	n       int
+	next    time.Time
+	running bool
+}
+
+// NewSpeedTracker starts from the first timing, taken at now.
+func NewSpeedTracker(first float64, now time.Time) *SpeedTracker {
+	t := &SpeedTracker{}
+	t.observe(first, now)
+	return t
+}
+
+func (t *SpeedTracker) observe(nanos float64, now time.Time) {
+	if positive(nanos) && (t.n == 0 || nanos < t.best) {
+		t.best = nanos
+	}
+	t.n++
+	t.next = now.Add(SpeedResampleAfter(t.n))
+	t.running = false
+}
+
+// Observe records a timing taken at now: the fastest stands, and the next is
+// due after the wait for the count so far. A timing that is not a positive
+// number is counted but never kept.
+func (t *SpeedTracker) Observe(nanos float64, now time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.observe(nanos, now)
+}
+
+// Best is the fastest timing seen, 0 when none was usable.
+func (t *SpeedTracker) Best() float64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.best
+}
+
+// TryStart says whether the caller should take a timing now: one is due and
+// none is running. It marks one running until Observe.
+func (t *SpeedTracker) TryStart(now time.Time) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.running || now.Before(t.next) {
+		return false
+	}
+	t.running = true
+	return true
+}
