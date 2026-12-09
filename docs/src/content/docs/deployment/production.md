@@ -62,9 +62,14 @@ chart is: stop the server, run `migrate` with the new release, start it.
 Upgrade the server first, then every outpost, in the same window. An outpost on a version that does not
 work with the server's (a different major or minor version) is paused, and shows **upgrade required**, until you upgrade it: it keeps
 collecting and holds its data, and the server accepts none of it
-([versions](/concepts/collection/outposts/#versions)). What it held is lost when the update restarts it
-([#3413](https://github.com/hyperscaleav/omniglass/issues/3413)). It holds data it cannot send only in memory, so
-do not restart an outpost while the server is down. An outpost from 0.1.0 is older than this check: it
+([versions](/concepts/collection/outposts/#versions)). It holds that data on disk, in its spool folder, so
+the upgrade's restart keeps it, and it sends it once it is upgraded.
+
+Size the spool folder for the longest outage you want to ride out: it keeps up to 256 MiB or 12 hours by
+default (`--spool-max-mib`, `--spool-max-age`), whichever comes first, and drops the oldest past either.
+In a container, mount a volume at `/var/lib/omniglass` (or set `--spool-dir`) so the folder outlives the
+container; one outpost per folder
+([the spool](/concepts/collection/outposts/#delivery-a-batch-lands-once)). An outpost from 0.1.0 is older than this check: it
 cannot deliver to any later server and never shows a version
 ([#3319](https://github.com/hyperscaleav/omniglass/issues/3319)). Upgrade it in the same window as the server.
 

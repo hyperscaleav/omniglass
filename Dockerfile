@@ -91,8 +91,12 @@ LABEL org.opencontainers.image.version=$VERSION \
 COPY --from=build /out/omniglass /omniglass
 # The data directory, owned by the runtime user, so a named volume mounted
 # here (the lab's) starts out writable by it: the server keeps its generated
-# encryption key and the bus's store under it.
+# encryption key and the bus's store under it, and an outpost its spool.
 COPY --from=build --chown=65532:65532 /out/data /var/lib/omniglass
+# Both run modes keep their state there by default: the server its key and
+# bus store, an outpost its spool folder, spool/<name> (#3413). Mount a volume
+# here so an outpost's held data outlives its container.
+ENV OMNIGLASS_DATA_DIR=/var/lib/omniglass
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/omniglass"]

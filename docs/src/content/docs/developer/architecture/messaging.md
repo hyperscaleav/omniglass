@@ -232,7 +232,7 @@ had left the spool when this one was minted), and per kind the items it carries 
 boot minted before it. A retry resends the same bytes, so a missing batch leaves a hole in `seq` whose
 size the neighbors' offsets give, whatever order they arrived in. The spool names its own losses on
 the ledger too: the runs of seqs it dropped, each with its cause (`spool-overflow`, `spool-expired`,
-`bus-refused`, `self-log-overflow`, `encode-failed`), carried until a later batch is acked.
+`bus-refused`, `self-log-overflow`, `encode-failed`, `spool-unreadable`), carried until a later batch is acked.
 A hole the outpost does not account for was shipped and never landed, and reads at ingest as
 `missing`.
 

@@ -26,6 +26,7 @@ var outcomeCodes = []Outcome{
 	RefusedEmpty, RefusedWrite, Orphaned, Unbound, Unidentified,
 	RefusedOwner, RefusedTask, RefusedBatch, RefusedMetadata, Abandoned, Missing,
 	Shipped, SpoolOverflow, SpoolExpired, BusRefused, SelfLogOverflow, EncodeFailed,
+	SpoolUnreadable,
 }
 
 // Cells is the ledger as the receipt stores it: a (count, before) pair per

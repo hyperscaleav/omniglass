@@ -79,6 +79,14 @@ type Config struct {
 	// Version is the release this outpost runs, sent on its heartbeat and its
 	// pulls. A server on another release sends it no work.
 	Version string
+	// SpoolDir is the folder the outpost keeps the batches it has not sent in,
+	// so they survive a restart and an upgrade (#3413). Empty keeps them in
+	// memory alone.
+	SpoolDir string
+	// SpoolMaxBytes and SpoolMaxAge cap what the folder holds; zero takes
+	// DefaultSpoolMaxBytes and DefaultSpoolMaxAge.
+	SpoolMaxBytes int
+	SpoolMaxAge   time.Duration
 	// SessionDials bounds how many held sessions make their first dial and
 	// handshake at once (#1636); a session waiting for a slot reads
 	// establishing, and a redial takes none. Zero takes
@@ -195,6 +203,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	spool.backoff = jitteredAckBackoff
 	spool.tally = tally
 	spool.flushBytes = flushBytesFor(nc.MaxPayload())
+	defer attachDisk(spool, cfg, logger)()
 
 	dialer := cfg.Dialer
 	if dialer == nil {
