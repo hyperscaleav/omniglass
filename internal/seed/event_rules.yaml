@@ -185,7 +185,9 @@ rules:
     description: An outpost works with this server but runs a different version of it, a patch apart. Nothing is paused; put both on the same version when you can.
     sample_key: release-skew
     fire_criteria: { expr: 'value == 1' }
-    clear_criteria: { expr: 'value == 0' }
+    # Clears at 0, and at 2 too: an outpost that falls out of step needs an
+    # upgrade, and outpost-upgrade-required takes over rather than both open.
+    clear_criteria: { expr: 'value != 1' }
     severity: warning
     fire_event_type: rule-fired
     clear_event_type: rule-cleared

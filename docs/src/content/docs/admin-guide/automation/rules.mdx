@@ -68,7 +68,7 @@ alarm on an outpost's own component once the outpost has gone 90 s, three heartb
 and clears when it next does ([outposts](/developer/architecture/self-monitoring/#self-monitoring-every-outposts-account-of-itself)).
 `outpost-upgrade-required` opens a high alarm on an outpost's component when it runs a version that does not
 work with the server, so its collection is paused, and clears once it is upgraded. `outpost-version-differs` opens a
-warning alarm when it is only a patch apart, and clears when the versions match
+warning alarm when it is only a patch apart, and clears when the versions match or the outpost needs an upgrade instead
 ([versions](/concepts/collection/outposts/#versions)).
 `disk-nearly-full` opens a warning alarm on the server's component when the filesystem holding its
 data directory stays over 90% used for 2 minutes, and clears once it is back at 85% or under

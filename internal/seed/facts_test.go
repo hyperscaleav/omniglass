@@ -230,7 +230,7 @@ func TestSeedFactsSeverityAndRules(t *testing.T) {
 		// An outpost on a release the server cannot work with, and one a patch
 		// apart (#3421).
 		{Name: "outpost-upgrade-required", SampleKey: "release-skew", Fire: "value >= 2", Clear: "value < 2", Severity: "high"},
-		{Name: "outpost-version-differs", SampleKey: "release-skew", Fire: "value == 1", Clear: "value == 0", Severity: "warning"},
+		{Name: "outpost-version-differs", SampleKey: "release-skew", Fire: "value == 1", Clear: "value != 1", Severity: "warning"},
 		// Every worklist pull refused for a sustained stretch, so the outpost
 		// runs its last worklist (#1868).
 		{Name: "worklist-stale", SampleKey: "worklist-pull-loss-ratio", Fire: "value == 1", Clear: "value < 1", FireSustain: "2m", Severity: "warning"},

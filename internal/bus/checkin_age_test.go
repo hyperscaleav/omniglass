@@ -186,8 +186,20 @@ func TestReleaseSkewRaisesAndClearsTheSeededRules(t *testing.T) {
 	if n := open("outpost-a", "outpost-version-differs"); n != 1 {
 		t.Fatalf("a patch-apart outpost has %d version-differs alarms, want 1", n)
 	}
-	beat("outpost-a", "v0.2.3")
+	// A patch-apart outpost that falls out of step (the server moved a minor
+	// version) needs an upgrade: the warning gives way to the high alarm
+	// rather than staying open beside it.
+	beat("outpost-a", "v0.1.9")
+	if n := open("outpost-a", "outpost-upgrade-required"); n != 1 {
+		t.Errorf("an outpost that fell out of step has %d upgrade-required alarms, want 1", n)
+	}
 	if n := open("outpost-a", "outpost-version-differs"); n != 0 {
-		t.Errorf("matching versions leave %d version-differs alarms open, want 0", n)
+		t.Errorf("an outpost that needs an upgrade keeps %d version-differs alarms open, want 0", n)
+	}
+	beat("outpost-a", "v0.2.3")
+	for _, rule := range []string{"outpost-upgrade-required", "outpost-version-differs"} {
+		if n := open("outpost-a", rule); n != 0 {
+			t.Errorf("matching versions leave %d %s alarms open, want 0", n, rule)
+		}
 	}
 }

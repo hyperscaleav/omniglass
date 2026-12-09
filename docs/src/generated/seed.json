@@ -6094,7 +6094,7 @@
    "description": "An outpost works with this server but runs a different version of it, a patch apart. Nothing is paused; put both on the same version when you can.",
    "sample_key": "release-skew",
    "fire": "value == 1",
-   "clear": "value == 0",
+   "clear": "value != 1",
    "severity": "warning",
    "fire_event_type": "rule-fired",
    "clear_event_type": "rule-cleared"
