@@ -19,6 +19,6 @@ steps:
     poster: true
   - click: 'tr:has-text("edge-old")'
     caption: Open it.
-  - wait: { text: "upgrade the outpost to" }
-    caption: It says what to do.
+  - wait: { text: "How to upgrade" }
+    caption: It says why, and how to upgrade.
     hold: 2000
