@@ -31,7 +31,15 @@ type capacityWire struct {
 		ForecastUtilization *float64 `json:"forecast_utilization"`
 		Calibrated          bool     `json:"calibrated"`
 		ScaleAction         string   `json:"scale_action"`
+		Bottleneck          bool     `json:"bottleneck"`
+		BacklogGrowing      bool     `json:"backlog_growing"`
+		BacklogPerSecond    *float64 `json:"backlog_per_second"`
 	} `json:"queues"`
+	FallingBehind []string `json:"falling_behind"`
+	HostFacts     struct {
+		ServerCores int     `json:"server_cores"`
+		SpeedRatio  float64 `json:"speed_ratio"`
+	} `json:"host_facts"`
 	Roles []struct {
 		Role       string `json:"role"`
 		CoresState string `json:"cores_state"`
@@ -404,5 +412,54 @@ func TestCapacitySizeAtTheBenchsLoadPerSystem(t *testing.T) {
 	}
 	if bench.Plan.Servers < 1 {
 		t.Errorf("plan servers = %d, want at least 1", bench.Plan.Servers)
+	}
+}
+
+// TestCapacityViewPutsAGrowingBacklogFirst: a server whose calc pipeline's
+// pending marks rose across the window read is not keeping up, whatever the
+// forecast says: the view marks the evaluation pipeline, lists it as falling
+// behind and makes it the bottleneck; the outbox, whose depth held, is not.
+func TestCapacityViewPutsAGrowingBacklogFirst(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newPlatformViewRig(t)
+	gw, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	now := time.Now().UTC().Truncate(time.Second)
+	then := now.Add(-storage.BacklogWindow - time.Minute)
+	if err := gw.RecordPlatformMetrics(r.ctx, []storage.PlatformMetric{
+		{ComponentID: r.server, Key: writerclass.CalcPendingDepth, Value: 100, TS: then},
+		{ComponentID: r.server, Key: writerclass.CalcPendingDepth, Value: 4000, TS: now},
+		{ComponentID: r.server, Key: writerclass.OutboxQueuedDepth, Value: 5, TS: then},
+		{ComponentID: r.server, Key: writerclass.OutboxQueuedDepth, Value: 5, TS: now},
+	}); err != nil {
+		t.Fatalf("record backlog depths: %v", err)
+	}
+	var w capacityWire
+	if err := json.Unmarshal(r.c.do(userWithGrants(t, r.ctx, r.dsn, "backlog-admin", []grant{{role: "admin", scopeKind: "all"}}), http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.FallingBehind) != 1 || w.FallingBehind[0] != "evaluation" {
+		t.Fatalf("falling_behind = %v, want the evaluation pipeline alone", w.FallingBehind)
+	}
+	for _, q := range w.Queues {
+		switch q.Queue {
+		case "evaluation":
+			if !q.BacklogGrowing || !q.Bottleneck || q.BacklogPerSecond == nil || *q.BacklogPerSecond <= 0 {
+				t.Errorf("evaluation = %+v, want its growing backlog marked and it the bottleneck", q)
+			}
+		case "outbox":
+			if q.BacklogGrowing {
+				t.Errorf("outbox = %+v, its depth held", q)
+			}
+		}
+	}
+	if w.HostFacts.ServerCores <= 0 || w.HostFacts.SpeedRatio <= 0 {
+		t.Errorf("host facts = %+v, want the cores and a speed ratio", w.HostFacts)
 	}
 }

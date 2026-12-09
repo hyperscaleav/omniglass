@@ -39,6 +39,12 @@ type ViewQueue struct {
 	// utilization floor or has no calibrated cost.
 	Factor    float64
 	HasFactor bool
+	// BacklogGrowing is true when the queue's backlog grew across the
+	// latest readings (see Backlog): it is not keeping up now, over 100
+	// percent on this machine whatever the forecast says.
+	// BacklogPerSecond is how fast it grew.
+	BacklogGrowing   bool
+	BacklogPerSecond float64
 }
 
 // View is what GET /platform/capacity serves.
@@ -51,6 +57,11 @@ type View struct {
 	// (see Forecast.Estimated).
 	Estimated  []string
 	Bottleneck Queue
+	// FallingBehind lists the queues whose backlog is growing now, the
+	// ground truth over any forecast.
+	FallingBehind []Queue
+	// Host is the facts about the hosts the forecast read.
+	Host HostFacts
 	Roles      []RoleSize
 	// EvaluationsPerSecond is the rule evaluations a second the forecast
 	// counts, labelled EvaluationsLabel by where its rate came from.
@@ -187,10 +198,18 @@ func calibrationsOf(byQueue map[Queue]QueueReading, costs SizingCosts) map[Queue
 	return factors
 }
 
-// BuildView assembles the live view from the queues' latest readings (every
+// BuildView is BuildViewWith no backlog readings.
+func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deployment) View {
+	return BuildViewWith(live, volumes, costs, dep, nil)
+}
+
+// BuildViewWith assembles the live view from the queues' latest readings (every
 // reporting instance, "evaluation:<kind>" included), the deployment's volumes
 // and costs. Calibration is computed here on every call and never stored.
-func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deployment) View {
+//
+// A queue whose backlog is growing (backlogs) is marked so, listed in
+// FallingBehind and made the bottleneck: it is past 100 percent now.
+func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep Deployment, backlogs []Backlog) View {
 	byQueue := map[Queue]QueueReading{}
 	var kinds []QueueReading
 	for _, r := range live {
@@ -211,6 +230,7 @@ func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deplo
 		NotYetCalibrated: f.NotYetCalibrated,
 		NotForecastYet:   f.NotForecastYet,
 		Estimated:        f.Estimated,
+		Host:             f.Host,
 		Bottleneck:       f.Bottleneck,
 		Roles:            f.Roles,
 		EvaluationsLabel: f.EvaluationsLabel,
@@ -238,6 +258,29 @@ func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deplo
 			v.Queues = append(v.Queues, ViewQueue{Queue: k.Queue, Actual: finite(k.Utilization()),
 				HasActual: true, Action: ScaleNone})
 		}
+	}
+
+	grows := map[Queue]Backlog{}
+	for _, b := range backlogs {
+		if b.Growing() {
+			grows[b.Queue] = b
+		}
+	}
+	first := -1
+	for i := range v.Queues {
+		if b, ok := grows[v.Queues[i].Queue]; ok {
+			v.Queues[i].BacklogGrowing, v.Queues[i].BacklogPerSecond = true, b.PerSecond()
+			v.FallingBehind = append(v.FallingBehind, v.Queues[i].Queue)
+			if first < 0 {
+				first = i
+			}
+		}
+	}
+	if first >= 0 {
+		for i := range v.Queues {
+			v.Queues[i].Bottleneck = i == first
+		}
+		v.Bottleneck = v.Queues[first].Queue
 	}
 
 	var bu float64
