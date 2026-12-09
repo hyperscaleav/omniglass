@@ -484,8 +484,9 @@ func TestAFootprintRunCalibratesTheServerAndDatabase(t *testing.T) {
 
 // The evaluation rates are the production candidate's smallest held step in
 // the latest capacity run, its evaluations a second over its systems; the
-// calc share is the cost run's (system_calc's 200 of the 300 evaluations).
-// A report with no capacity run leaves both missing, never zero.
+// calc share is the cost run's (system_calc's 200 of the 300 evaluations),
+// and the samples a second per system the same step's samples over its
+// systems. A report with no capacity run leaves all three missing, never zero.
 func TestRatesAreTheLatestCapacityRunsSmallestHeldStep(t *testing.T) {
 	c := class(t, build(t, fixture(t)), 8, 16)
 	got := map[string]capacity.Figure{}
@@ -498,6 +499,9 @@ func TestRatesAreTheLatestCapacityRunsSmallestHeldStep(t *testing.T) {
 	}
 	if calc.State != capacity.Calibrated || calc.Value != 0.03*200/300 {
 		t.Errorf("calc rate = %+v, want two thirds of it", calc)
+	}
+	if s := got[capacity.RateSample]; s.State != capacity.Calibrated || s.Value != 0.18 {
+		t.Errorf("sample rate = %+v, want 180/s over 1000 systems", s)
 	}
 
 	in := fixture(t)

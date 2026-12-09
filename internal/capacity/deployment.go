@@ -95,6 +95,10 @@ type SizingCosts struct {
 	// what a size reads when the volume brings no rate of its own (see
 	// Volume.Rates). Zero is no measured rate.
 	Rates EvaluationRates
+	// SamplesPerSystem is the samples a second one system lands on the
+	// bench's fleet, what a size at the bench's rate polls (see
+	// AtBenchRate). Zero is no measured rate.
+	SamplesPerSystem float64
 }
 
 // PollsAtCadence returns the polls per second of a task run on `instances`

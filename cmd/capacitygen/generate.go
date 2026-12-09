@@ -58,6 +58,7 @@ type evalBench struct {
 					Systems         int     `json:"systems"`
 					Held            bool    `json:"held"`
 					EvaluationsPerS float64 `json:"evaluations_per_s"`
+					SamplesPerS     float64 `json:"samples_per_s"`
 				} `json:"steps"`
 			} `json:"capacity"`
 			Candidates []struct {
@@ -434,11 +435,13 @@ func addEval(cs *classes, src NamedBytes) error {
 // fleet: the production candidate's smallest step that held in the latest
 // capacity run (the run that says how many systems one server holds), its
 // evaluations a second over its systems. The calc rules' share of them is the
-// share the cost run's own evaluations had (sums, by kind). A report with no
-// such step leaves both missing, naming the run that fills them.
+// share the cost run's own evaluations had (sums, by kind). The samples a
+// second one system lands are the same step's samples over its systems. A
+// report with no such step leaves all three missing, naming the run that
+// fills them.
 func rateRows(eb evalBench, sums map[string]*cost, source string) []capacity.RateRow {
 	const need = "needs a capacity run of the production candidate: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -candidates production\""
-	perSystem, run, best := 0.0, "", ""
+	perSystem, samples, run, best := 0.0, 0.0, "", ""
 	for _, s := range eb.Sections {
 		if !s.Measurement {
 			continue
@@ -456,6 +459,7 @@ func rateRows(eb evalBench, sums map[string]*cost, source string) []capacity.Rat
 					if st.Held && st.Systems > 0 && st.EvaluationsPerS > 0 && (smallest == 0 || st.Systems < smallest) {
 						smallest = st.Systems
 						perSystem = st.EvaluationsPerS / float64(st.Systems)
+						samples = st.SamplesPerS / float64(st.Systems)
 					}
 				}
 				if smallest > 0 {
@@ -468,6 +472,7 @@ func rateRows(eb evalBench, sums map[string]*cost, source string) []capacity.Rat
 		return []capacity.RateRow{
 			{Kind: capacity.RateEvaluation, PerSystemPerSecond: missing(need)},
 			{Kind: capacity.RateCalcEvaluation, PerSystemPerSecond: missing(need)},
+			{Kind: capacity.RateSample, PerSystemPerSecond: missing(need)},
 		}
 	}
 	all, calc := 0.0, 0.0
@@ -483,9 +488,14 @@ func rateRows(eb evalBench, sums map[string]*cost, source string) []capacity.Rat
 	if all > 0 {
 		calcRow = calibrated(perSystem*calc/all, source, run+", the calc share of the cost run's evaluations")
 	}
+	sampleRow := missing("the capacity step counted no samples a second")
+	if samples > 0 {
+		sampleRow = calibrated(samples, source, run+", the samples it landed a second over its systems")
+	}
 	return []capacity.RateRow{
 		{Kind: capacity.RateEvaluation, PerSystemPerSecond: calibrated(perSystem, source, run)},
 		{Kind: capacity.RateCalcEvaluation, PerSystemPerSecond: calcRow},
+		{Kind: capacity.RateSample, PerSystemPerSecond: sampleRow},
 	}
 }
 

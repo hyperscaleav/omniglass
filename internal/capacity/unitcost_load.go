@@ -76,7 +76,8 @@ type HostRecord struct {
 type RateRow struct {
 	// Kind is RateEvaluation (every rule evaluation the pipeline ran, after
 	// it skipped the rules whose inputs had not changed) or
-	// RateCalcEvaluation (the calc rules' share of them).
+	// RateCalcEvaluation (the calc rules' share of them) or RateSample (the
+	// samples a second one system lands).
 	Kind               string `json:"kind"`
 	PerSystemPerSecond Figure `json:"per_system_per_second"`
 }
@@ -85,6 +86,7 @@ type RateRow struct {
 const (
 	RateEvaluation     = "evaluation"
 	RateCalcEvaluation = "calc_evaluation"
+	RateSample         = "sample"
 )
 
 // ClassCosts is the cost table for one host class.

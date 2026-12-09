@@ -23,7 +23,7 @@ const (
 // evaluation rows' (the same rows and mean the evaluation queue reads). A
 // role's base is its row in bases once both its figures are settled. The
 // rates are the bench's evaluations a second per system, all of them and the
-// calc rules' share.
+// calc rules' share, and the samples a second one system lands there.
 func SizingFromFile(f UnitCostFile) SizingCosts {
 	if len(f.Classes) == 0 {
 		return SizingCosts{}
@@ -33,6 +33,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	base := map[string]RoleBase{}
 	landingDB, evalDB, evalRows := 0.0, 0.0, 0
 	landingOK := false
+	samples := 0.0
 	for _, c := range f.Classes {
 		cu := c.UnitCosts()
 		u.Operations = append(u.Operations, cu.Operations...)
@@ -59,6 +60,8 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 				rates.PerSystem, rates.From = r.PerSystemPerSecond.Value, EvaluationsBench
 			case RateCalcEvaluation:
 				rates.CalcPerSystem = r.PerSystemPerSecond.Value
+			case RateSample:
+				samples = r.PerSystemPerSecond.Value
 			}
 		}
 		for _, b := range c.Bases {
@@ -86,6 +89,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	if rates.Known() {
 		out.Rates = rates
 	}
+	out.SamplesPerSystem = samples
 	if len(base) > 0 {
 		out.Base = base
 	}

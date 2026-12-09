@@ -34,6 +34,7 @@ const rate = (f: Fig) => (f.state === 'calibrated' ? f.value.toPrecision(3) : 'n
 const RATE_NAME: Record<string, string> = {
   evaluation: 'Rule evaluations',
   calc_evaluation: 'Calc rule evaluations',
+  sample: 'Samples landed',
 };
 const classes = part === 'rates' ? facts.classes.filter((c) => (c.rates ?? []).length > 0) : facts.classes;
 const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : (f.note ?? ''));

@@ -869,6 +869,15 @@
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-07 production 1000 systems, the calc share of the cost run's evaluations"
           }
+        },
+        {
+          "kind": "sample",
+          "per_system_per_second": {
+            "value": 0.18,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production 1000 systems, the samples it landed a second over its systems"
+          }
         }
       ]
     },
