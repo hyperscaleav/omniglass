@@ -368,8 +368,12 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	}
 	// About twice: the pipeline's utilization is its evaluations over the
 	// most its worker completes, and the sweep's share of that worker grows
-	// with the systems too, so it rises a little faster than straight.
-	if f10 < 1.99*f5 || f10 > 2.1*f5 {
+	// with the systems too, so it rises a little faster than straight. With
+	// the sweep at a share s of the worker for 500 systems, the ratio is about
+	// 2(1-s)/(1-2s). That share is measured, so it moves with the machine: CI
+	// saw 2.11 (#3452). 2.5 allows a share up to about 0.17 and still fails a
+	// forecast that does not scale with the systems.
+	if f10 < 1.99*f5 || f10 > 2.5*f5 {
 		t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v; want about twice", f10, f5)
 	}
 }
