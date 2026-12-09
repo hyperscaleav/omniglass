@@ -2,8 +2,10 @@ package outpost
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -318,5 +320,90 @@ func TestACarriedBatchAgesFromWhenItWasQueued(t *testing.T) {
 	tick(t, second)
 	if second.pending() != 0 {
 		t.Fatalf("%d batches held past the age cap", second.pending())
+	}
+}
+
+// slowStore is a batchStore whose put waits until released: a slow disk.
+type slowStore struct {
+	entered chan string
+	release chan struct{}
+	mu      sync.Mutex
+	removed []string
+}
+
+func (s *slowStore) put(b *spooledBatch) error {
+	s.entered <- b.id
+	<-s.release
+	b.size, b.data, b.onDisk = len(b.data), nil, true
+	return nil
+}
+func (s *slowStore) load(spooledBatch) ([]byte, error) { return nil, errors.New("not kept") }
+func (s *slowStore) remove(b spooledBatch) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.removed = append(s.removed, b.id)
+}
+func (s *slowStore) setAsideBatch(spooledBatch, error) string { return "" }
+func (s *slowStore) close()                                   {}
+
+func (s *slowStore) removedIDs() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.removed...)
+}
+
+// A slow disk holds up only the write itself (#3441): while a batch is being
+// written, the spool still answers and the shipper still sends that batch
+// from memory. A batch a server took while its write was in flight has its
+// file removed once the write lands, so a restart does not send it again.
+func TestASlowDiskDoesNotHoldUpTheSpool(t *testing.T) {
+	t.Parallel()
+	pub := &stubPublisher{}
+	st := &slowStore{entered: make(chan string, 1), release: make(chan struct{})}
+	s := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", pub.publish)
+	s.useStore(st, nil)
+
+	sent := make(chan error, 1)
+	go func() { sent <- s.send(selfLog("slow disk")) }()
+	var id string
+	select {
+	case id = <-st.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the batch was never written")
+	}
+
+	answered := make(chan int, 1)
+	go func() { answered <- s.pending() }()
+	select {
+	case <-answered:
+	case <-time.After(2 * time.Second):
+		close(st.release)
+		t.Fatal("the spool waited on the disk write")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		pub.mu.Lock()
+		n := len(pub.shipped)
+		pub.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			close(st.release)
+			t.Fatal("the shipper waited on the disk write")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	close(st.release)
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, s)
+	if got := st.removedIDs(); len(got) != 1 || got[0] != id {
+		t.Fatalf("removed %v, want the shipped batch %s removed once its write landed", got, id)
+	}
+	if s.pending() != 0 {
+		t.Fatalf("%d batches still held", s.pending())
 	}
 }
