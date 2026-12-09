@@ -1,0 +1,17 @@
+title: An outpost keeps what it could not send
+description: An outpost writes the data it has not sent to a folder, so a restart or an upgrade keeps it.
+steps:
+  - cli:
+      run: "omniglass outpost run --help | grep -- '--spool' | cut -c7-130"
+      shows: spool-dir
+    caption: An outpost now keeps the data it has not sent in a folder on disk.
+  - cli:
+      run: omniglass outpost run --name demo --token demo --spool-max-age 30h
+      shows: at most 20h
+      exits: 1
+    caption: Kept data may wait up to 20 hours. Longer could make it land twice, so it is refused.
+  - cli:
+      run: omniglass outpost run --name demo --token demo --spool-max-mib 0
+      shows: at least 1 MiB
+      exits: 1
+    caption: The folder's size cap is checked at start too.
