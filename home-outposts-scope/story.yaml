@@ -1,0 +1,17 @@
+title: Signing in with access to only some places shows no error
+description: The home page asks for the outposts list only when the person can read the whole fleet.
+steps:
+  - goto: /
+    caption: The owner sees the whole fleet, including the Outposts tile.
+  - wait: { selector: '[data-testid=home-outposts]', timeout: 15000 }
+    caption: The outposts list covers the whole fleet.
+  - click: { role: button, name: Sign out }
+    caption: Sign out, then sign in as someone who reads only headquarters.
+  - type: { target: '#login-username', text: viewer-hq }
+    caption: This person reads only the headquarters.
+  - type: { target: '#login-password', text: dev }
+    caption: Sign in.
+  - click: { role: button, name: Sign in }
+    caption: Sign in.
+  - wait: { selector: '[data-testid=home-systems]', timeout: 15000 }
+    caption: The home page loads with no error, and no Outposts tile, since that list needs the whole fleet.
