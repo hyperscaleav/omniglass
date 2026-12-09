@@ -160,6 +160,12 @@ func TestWallClockRunsMatch(t *testing.T) {
 // holding disjoint evaluation keys, on the wall clock: each replica holds some
 // keys and evaluates on its own, the wakes reach both, and every
 // candidate's digest still matches the reference's.
+//
+// A run that falls behind its schedule past the hold's margin voids the
+// comparison (digestCheck): it proves neither a match nor a mismatch. A busy
+// runner does that now and then (#3448), so a void run is run again, up to
+// replicaAttempts times; a mismatch fails at once, and only a run whose
+// comparison held is checked.
 func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	// Serial: a wall-clock run, paced to the second.
 	if testing.Short() {
@@ -167,15 +173,26 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	cfg := DefaultConfig()
-	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.Replicas = 20, 20, 30, 2
-	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
-	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
-	cfg.DropWakes = 30
-	cfg.Now, cfg.Log = time.Now(), testLog{t}
-	rep, err := Run(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
+	var rep Report
+	for attempt := 1; ; attempt++ {
+		cfg := DefaultConfig()
+		cfg.Systems, cfg.SimSeconds, cfg.DrainLimit, cfg.Replicas = 20, 20, 30, 2
+		cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+		cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+		cfg.DropWakes = 30
+		cfg.Now, cfg.Log = time.Now(), testLog{t}
+		var err error
+		if rep, err = Run(ctx, cfg); err != nil {
+			t.Fatal(err)
+		}
+		void := voidedBy(rep)
+		if void == "" {
+			break
+		}
+		if attempt == replicaAttempts {
+			t.Fatalf("the runner fell behind on all %d runs, so no digest comparison held (the last: %s); this is the machine's lag, not a mismatch", replicaAttempts, void)
+		}
+		t.Logf("run %d: %s; the comparison proves nothing, so running again", attempt, void)
 	}
 	for _, c := range rep.Candidates {
 		if c.Replicas != 2 || len(c.PerReplica) != 2 {
@@ -202,6 +219,21 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 	if w := rep.Candidates[1].Own; w == nil || w.Wakes == nil || w.Wakes.Carried == 0 || w.Wakes.Fallbacks == 0 {
 		t.Fatalf("production on two replicas: own figures %+v, want wakes carried and the lost ones recovered from their due marks", w)
 	}
+}
+
+// replicaAttempts is how many runs TestTwoReplicasSplitTheKeysAndMatch makes
+// before a runner that keeps falling behind fails it.
+const replicaAttempts = 3
+
+// voidedBy is the reason the first void digest comparison in rep gives, or
+// "" when every comparison held (matched or not).
+func voidedBy(rep Report) string {
+	for _, c := range rep.Candidates[1:] {
+		if c.DigestCheck.Result == DigestVoid {
+			return c.Name + ": " + c.DigestCheck.Reason
+		}
+	}
+	return ""
 }
 
 // TestASlowRunOnTheSimulatedClockLosesNothing runs the reference on the

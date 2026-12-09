@@ -392,3 +392,25 @@ func TestRunRefusesMoreThanTwoReplicas(t *testing.T) {
 		t.Fatal("a run of 3 replicas was accepted, want refused")
 	}
 }
+
+// The two-replica test runs again only on a void comparison: a mismatch is
+// a held comparison, so it is checked (and fails) on the run that made it.
+func TestVoidedByNamesOnlyAVoidComparison(t *testing.T) {
+	t.Parallel()
+	rep := func(checks ...DigestCheck) Report {
+		r := Report{Candidates: []Candidate{{Name: "ref", DigestCheck: DigestCheck{Result: DigestBaseline}}}}
+		for i, c := range checks {
+			r.Candidates = append(r.Candidates, Candidate{Name: string(rune('b' + i)), DigestCheck: c})
+		}
+		return r
+	}
+	if got := voidedBy(rep(DigestCheck{Result: DigestMatch}, DigestCheck{Result: DigestMatch})); got != "" {
+		t.Fatalf("all matched: %q, want none", got)
+	}
+	if got := voidedBy(rep(DigestCheck{Result: DigestMismatch})); got != "" {
+		t.Fatalf("a mismatch: %q, want none, so the run is checked and fails", got)
+	}
+	if got := voidedBy(rep(DigestCheck{Result: DigestMatch}, DigestCheck{Result: DigestVoid, Reason: "lagged: x"})); got != "c: lagged: x" {
+		t.Fatalf("a void comparison: %q, want its candidate and reason", got)
+	}
+}
