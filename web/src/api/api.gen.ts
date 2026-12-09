@@ -2011,6 +2011,8 @@ export type CapacityQueueBody = {
   headroom?: number;
   /** The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there */
   late_at_systems?: number;
+  /** True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost */
+  max_measured: boolean;
   /** The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast */
   max_per_second?: number;
   /** The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick and sweep (parts of that worker, forecast only), outbox, database_pool or server_cpu (forecast only) */

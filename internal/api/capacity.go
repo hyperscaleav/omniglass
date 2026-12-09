@@ -103,6 +103,7 @@ type capacityQueueBody struct {
 	ForecastUtilization *float64 `json:"forecast_utilization,omitempty" doc:"The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"`
 	Basis               string   `json:"basis,omitempty" enum:"serial,resource,estimated" doc:"What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast"`
 	MaxPerSecond        *float64 `json:"max_per_second,omitempty" doc:"The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast"`
+	MaxMeasured         bool     `json:"max_measured" doc:"True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost"`
 	Target              *float64 `json:"target,omitempty" doc:"The utilization the queue is sized to: the busiest the bench ran it while its p99 delay still met its deadline (target_measured), else a hand-picked fallback (50 percent for a pipeline queue, 70 for the others). Past it the queue keeps up but its work lands late. Absent with the forecast"`
 	TargetMeasured      bool     `json:"target_measured" doc:"True when target was measured on the bench; false when it is the hand-picked fallback"`
 	ScaleAt             *float64 `json:"scale_at,omitempty" doc:"The forecast at which the queue gets a scale action and a write that raises it warns: its measured target, or with none the fallback's threshold (60 percent for a pipeline queue, 80 for the others). Absent with the forecast"`
@@ -239,7 +240,7 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 		}
 		if q.Calibrated {
 			out.ForecastUtilization, out.Headroom = floatPtr(q.Forecast), floatPtr(q.Headroom)
-			out.Basis, out.MaxPerSecond = string(q.Basis), floatPtr(q.MaxPerSecond)
+			out.Basis, out.MaxPerSecond, out.MaxMeasured = string(q.Basis), floatPtr(q.MaxPerSecond), q.MaxMeasured
 			out.Target, out.TargetMeasured, out.ScaleAt = floatPtr(q.Target), q.TargetMeasured, floatPtr(q.ScaleAt)
 			out.CountedIn = string(q.CountedIn)
 			if q.FullAtSystems != 0 {

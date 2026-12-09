@@ -98,7 +98,7 @@ describe("toneOf", () => {
 });
 
 describe("keepUpText and targetText", () => {
-  const q = (over: Partial<CapacityQueue>): CapacityQueue => ({ queue: "evaluation", bottleneck: false, calibrated: true, scale_action: "none", target_measured: false, backlog_growing: false, ...over });
+  const q = (over: Partial<CapacityQueue>): CapacityQueue => ({ queue: "evaluation", bottleneck: false, calibrated: true, scale_action: "none", target_measured: false, max_measured: false, backlog_growing: false, ...over });
   it("says where a queue cannot keep up and where it falls late, in systems", () => {
     expect(keepUpText(q({ full_at_systems: 10859, late_at_systems: 5999 }))).toBe("Can't keep up at 10,859 systems; falls late at 5,999 systems.");
     expect(keepUpText(q({ full_at_systems: -1 }))).toBe("Can't keep up never.");

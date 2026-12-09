@@ -2446,6 +2446,9 @@ components:
           description: The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there
           format: int64
           type: integer
+        max_measured:
+          description: True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost
+          type: boolean
         max_per_second:
           description: "The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast"
           format: double
@@ -2475,6 +2478,7 @@ components:
           type: boolean
       required:
         - queue
+        - max_measured
         - target_measured
         - bottleneck
         - scale_action

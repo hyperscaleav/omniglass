@@ -24,7 +24,8 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
 - **Systems per server**: how many systems one server holds before one of its queues reaches its target,
   where its work starts to land late. It takes no space when the model cannot say.
 - **Queues**: a row per queue, with the **Actual** bar (the latest window) beside the **Forecast** bar
-  (the fleet's configured volumes). 100 percent is the most the queue can keep up with. Under the bars,
+  (the fleet's configured volumes). 100 percent is the most the queue can keep up with; a row that
+  says *100% measured flat out on the bench* reads it from the most the bench saw the queue complete. Under the bars,
   each queue says where it **can't keep up** and where it **falls late**, in systems, and its target:
   *measured on the bench*, or *a fallback, not measured yet*. Then the headroom left before the target,
   and a scale action once the forecast reaches it: add workers or replicas, or for the database a

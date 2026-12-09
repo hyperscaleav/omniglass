@@ -366,8 +366,11 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	if f5 <= 0 {
 		t.Fatalf("evaluation forecast for 500 systems = %v, want above 0", f5)
 	}
-	if f10 < 1.99*f5 || f10 > 2.01*f5 {
-		t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v; want twice", f10, f5)
+	// About twice: the pipeline's utilization is its evaluations over the
+	// most its worker completes, and the sweep's share of that worker grows
+	// with the systems too, so it rises a little faster than straight.
+	if f10 < 1.99*f5 || f10 > 2.1*f5 {
+		t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v; want about twice", f10, f5)
 	}
 }
 

@@ -275,6 +275,9 @@ function QueueRow(props: { queue: CapacityQueue }) {
         <Show when={!q().counted_in && keepUpText(q())}>
           {(t) => <span data-testid="keep-up">{t()}</span>}
         </Show>
+        <Show when={!q().counted_in && q().max_measured}>
+          <span class="text-muted" data-testid="max-measured">100% measured flat out on the bench</span>
+        </Show>
         <Show when={!q().counted_in && targetText(q())}>
           {(t) => <span class="text-muted" data-testid="target">{t()}</span>}
         </Show>

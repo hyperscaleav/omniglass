@@ -48,11 +48,16 @@ pipeline's pending marks, the outbox's queued rows). When a backlog grew over th
 queue is not keeping up now: past 100 percent on this machine, whatever the forecast says. The page puts
 that first, marks the queue *Falling behind* and makes it the bottleneck.
 
-**The bench checks the model.** The evaluation bench can drive each queue flat out at a fleet size and
-read the most it completes while its backlog holds (`-saturate-paces`). Priced from its units on the
-bench's own host, the model's 100 percent for the pipeline must land within 1.25 times of that
-measured maximum, and the fleet at which it says the pipeline cannot keep up must lie past the largest
-fleet the bench held and short of the first it did not.
+**The bench measures the pipeline's limit.** The evaluation bench drives each queue flat out at a fleet
+size (`-saturate-paces`): it lands the stream faster and faster and reads the most the queue completes
+while its backlog holds. For the rule evaluation pipeline and ingest, that measured maximum is the
+queue's 100 percent once a run is committed (`max_measured`), because a light-load unit cost misses
+what the bench found: the pipeline's batches fill as the fleet grows, so the most it completes rises
+with the fleet. Between the fleet sizes measured the model reads a straight line; past the largest it
+holds the last figure and never assumes it keeps rising; under the smallest it falls in proportion to
+the fleet. On another host the figure is scaled by its per-core speed, as a unit cost is. The
+database's flat-out figure is measured too, but on the bench's own database host, so it is a check, not
+a size for another; the database stays priced from its units.
 
 Five queues are measured: ingest, evaluation (one row per rule kind), the calculation tick, the outbox
 and the database connection pool. Each server reports them as platform metrics, `queue-arrival-rate`,
@@ -114,13 +119,11 @@ cost's wall time: its CPU and its waits on the database), over its workers. That
 utilization is in, so the two bars compare. The server's cores are sized from the CPU instead.
 
 The bench pins the model: sized for the bench's 3,000 systems from the generated table alone, the CPU
-and the database time it forecasts are within 2 times of what the bench measured there. The systems one
-server holds must be at least the largest fleet the bench held (within 1.25 times) and fewer than the
-first it did not, and the fleet at which the pipeline reaches 100 percent must lie between the two.
-Until a saturation run is committed, the evaluations a second at which the pipeline reaches 100 percent
-are held within 2 times of the rate at which the bench's one-replica pipeline first fell behind; once
-one is, within 1.25 times of the maximum it measured flat out. A run of the bench that moves the costs
-moves the check with them.
+and the database time it forecasts are within 2 times of what the bench measured there. The pipeline's
+100 percent is within 1.25 times of the maximum the bench measured flat out at each fleet size. The
+systems one server holds, and the fleet at which the pipeline reaches 100 percent, must be at least the
+largest fleet the bench held (within 1.25 times) and, when a step fell behind, fewer than the first
+that did. A run of the bench that moves the figures moves the check with them.
 
 <UnitCosts part="rates" />
 
