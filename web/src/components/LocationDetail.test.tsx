@@ -6,18 +6,12 @@ import LocationZoom from "../pages/LocationZoom";
 import BladeStack from "./BladeStack";
 import { BladesContext, createBladeController, type BladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
-import { FLEET_VIEW_KEY, type FleetView } from "../lib/fleet";
-import { locationHealthKey, type FleetHealth } from "../lib/health";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { COMPONENTS_KEY } from "../lib/components";
-import { LOCATIONS_KEY } from "../lib/locations";
-import { LOCATION_TYPES_KEY } from "../lib/location_types";
-import { STANDARDS_KEY } from "../lib/standards";
-import { PRODUCTS_KEY } from "../lib/products";
-import { TAGS_KEY } from "../lib/tags";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type FleetView } from "../lib/fleet";
+import { type FleetHealth } from "../lib/health";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
-import { seedSeverityLevels } from "../lib/testseverity";
+import { SEEDED_LEVELS } from "../lib/testseverity";
+import { reply, serve, type Req } from "../testing/server";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 
@@ -45,47 +39,69 @@ const view: FleetView = {
 
 const health = (h: string) => ({ health: h, slots: [], systems: [], transitions: [{ ts: "2026-08-15T14:20:00Z", health: h }] }) as unknown as FleetHealth;
 
-function seed(as: Me = me) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  seedSeverityLevels(qc);
-  qc.setQueryData([...ME_KEY], as);
-  qc.setQueryData([...FLEET_VIEW_KEY], view);
-  qc.setQueryData([...locationHealthKey(FLOOR)], health("degraded"));
-  qc.setQueryData([...locationHealthKey(ROOM)], health("degraded"));
-  qc.setQueryData([...LOCATIONS_KEY], [
-    { id: FLOOR, name: "level-2", label: "Level 2", location_type: "floor", actions: ["update", "delete"], effective_tags: { environment: "prod" } },
-    { id: ROOM, name: "boardroom-a", label: "Boardroom A", location_type: "room", parent_id: FLOOR, actions: ["update", "delete"] },
-    { id: HALL, name: "hall", label: "Hall", location_type: "room", parent_id: FLOOR, actions: [] },
-  ]);
-  qc.setQueryData([...LOCATION_TYPES_KEY], [
-    { id: uuidFor("ld-t-floor"), name: "floor", label: "Floor", allowed_parent_types: [] },
-    { id: uuidFor("ld-t-room"), name: "room", label: "Room", allowed_parent_types: [] },
-  ]);
-  qc.setQueryData([...SYSTEMS_KEY], []);
-  qc.setQueryData([...COMPONENTS_KEY], []);
-  qc.setQueryData([...STANDARDS_KEY], []);
-  qc.setQueryData([...PRODUCTS_KEY], []);
-  qc.setQueryData([...TAGS_KEY], []);
-  return qc;
+let server!: ReturnType<typeof serve>;
+
+// What the API answers for these locations.
+function api(as: Me = me) {
+  server = serve({
+    "/auth/me": as,
+    "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    "/views/fleet": view,
+    "/locations/{name}/health": (req: Req) => health(req.params.name === HALL ? "healthy" : "degraded"),
+    "/locations": {
+      locations: [
+        { id: FLOOR, name: "level-2", label: "Level 2", location_type: "floor", actions: ["update", "delete"], effective_tags: { environment: "prod" } },
+        { id: ROOM, name: "boardroom-a", label: "Boardroom A", location_type: "room", parent_id: FLOOR, actions: ["update", "delete"] },
+        { id: HALL, name: "hall", label: "Hall", location_type: "room", parent_id: FLOOR, actions: [] },
+      ],
+    },
+    "/location-types": {
+      location_types: [
+        { id: uuidFor("ld-t-floor"), name: "floor", label: "Floor", allowed_parent_types: [] },
+        { id: uuidFor("ld-t-room"), name: "room", label: "Room", allowed_parent_types: [] },
+      ],
+    },
+    "/systems": { systems: [] },
+    "/components": { components: [] },
+    "/standards": { standards: [] },
+    "/products": { products: [] },
+    "/tags": { tags: [] },
+    "/component-types": { component_types: [] },
+    "/locations/{name}/properties": { properties: [] },
+    "/locations/{name}:listTags": { tags: [] },
+    "/systems/{name}/health": health("healthy"),
+    "/systems/{name}/slots": { slots: [] },
+    "/systems/{name}/members": { members: [] },
+    "/views/systems/{name}/glance": { members: [] },
+    "DELETE /locations/{name}": () => reply(null, 204),
+  });
+  return server;
 }
 
-function mountPage(id: string, as: Me = me) {
+const client = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+
+async function mountPage(id: string, as: Me = me) {
   window.history.pushState({}, "", `/web/locations/${id}`);
+  const server = api(as);
+  const qc = client();
   render(() => (
-    <QueryClientProvider client={seed(as)}>
+    <QueryClientProvider client={qc}>
       <Router base="/web">
         <Route path="/locations/:id" component={LocationZoom} />
         <Route path="/explore" component={() => <div data-testid="explore-page" />} />
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
 }
 
-function mountBlade(id: string, path = "/web/explore", as: Me = me) {
+async function mountBlade(id: string, path = "/web/explore", as: Me = me) {
   window.history.pushState({}, "", path);
+  const server = api(as);
   let controller!: BladeController;
+  const qc = client();
   render(() => (
-    <QueryClientProvider client={seed(as)}>
+    <QueryClientProvider client={qc}>
       <Router base="/web">
         <Route
           path="/explore"
@@ -102,6 +118,7 @@ function mountBlade(id: string, path = "/web/explore", as: Me = me) {
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
   return { controller: () => controller };
 }
 
@@ -113,6 +130,7 @@ async function sectionsPerTab(root: () => HTMLElement) {
     fireEvent.click(within(root()).getByRole("tab", { name: tab }));
     await waitFor(() => expect(within(root()).getByRole("tab", { name: tab }).getAttribute("aria-selected")).toBe("true"));
     if (tab === "Configure") await within(root()).findByTestId("entity-form");
+    await server.settle();
     out[tab] = sections(root());
   }
   return out;
@@ -125,10 +143,10 @@ afterEach(() => {
 
 describe("one body in two hosts", () => {
   it("the blade renders every section, on every tab, that the page renders", async () => {
-    mountPage(FLOOR);
+    await mountPage(FLOOR);
     const onPage = await sectionsPerTab(() => screen.getByTestId("location-detail"));
     cleanup();
-    mountBlade(FLOOR);
+    await mountBlade(FLOOR);
     const blade = await screen.findByRole("dialog");
     const inBlade = await sectionsPerTab(() => within(blade).getByTestId("location-detail"));
     // The blade's header adds the path the page's breadcrumb says.
@@ -139,7 +157,7 @@ describe("one body in two hosts", () => {
   });
 
   it("the header leads with the type, health, since-when and tags, in both hosts", async () => {
-    mountBlade(FLOOR);
+    await mountBlade(FLOOR);
     const blade = await screen.findByRole("dialog");
     const header = await within(blade).findByTestId("location-header");
     expect(within(header).getByText("Floor")).toBeTruthy();
@@ -149,30 +167,30 @@ describe("one body in two hosts", () => {
   });
 
   it("says what it holds by type, and nothing about locations beneath a room that holds none", async () => {
-    mountBlade(FLOOR);
+    await mountBlade(FLOOR);
     const blade = await screen.findByRole("dialog");
     expect((await within(blade).findByTestId("location-holds")).textContent).toContain("2 rooms");
     cleanup();
-    mountBlade(ROOM);
+    await mountBlade(ROOM);
     const room = await screen.findByRole("dialog");
     await within(room).findByTestId("location-systems");
     expect(within(room).queryByTestId("location-holds")).toBeNull();
   });
 
   it("in a blade, a system card opens the system over the location, on the same stack", async () => {
-    const r = mountBlade(ROOM);
+    const r = await mountBlade(ROOM);
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByTestId(`system-summary-${uuidFor("ld-s1")}`));
     await waitFor(() => expect(r.controller().stack().map((x) => x.kind)).toEqual(["location", "system"]));
   });
 
   it("a blade's header says where the location sits; the page leaves that to the breadcrumb", async () => {
-    mountBlade(ROOM);
+    await mountBlade(ROOM);
     const blade = await screen.findByRole("dialog");
     expect((await within(blade).findByTestId("location-path")).textContent).toBe("Level 2");
     expect(within(blade).queryByTestId("location-card")).toBeNull();
     cleanup();
-    mountPage(HALL);
+    await mountPage(HALL);
     await screen.findByTestId("location-detail");
     expect(screen.queryByTestId("location-path")).toBeNull();
   });
@@ -182,18 +200,21 @@ describe("one body in two hosts", () => {
 describe("a read-only viewer's form (#2471)", () => {
   const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "v" }, permissions: ["location:read", "system:read", "component:read", "tag:read"], grants: [] };
   it("is a Details tab with the classification, and no Edit or Delete, in both hosts", async () => {
-    mountPage(HALL, viewer);
+    await mountPage(HALL, viewer);
     fireEvent.click(await screen.findByRole("tab", { name: "Details" }));
     const form = await screen.findByTestId("entity-form");
+    await server.settle();
     expect(screen.queryByRole("tab", { name: "Configure" })).toBeNull();
     expect(form.textContent).toContain("Classification");
     expect(within(screen.getByTestId("tab-rail")).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(screen.getByTestId("tab-rail")).queryByRole("button", { name: "More actions" })).toBeNull();
     cleanup();
-    mountBlade(HALL, "/web/explore", viewer);
+    await mountBlade(HALL, "/web/explore", viewer);
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Details" }));
-    expect((await within(blade).findByTestId("entity-form")).textContent).toContain("Classification");
+    const bladeForm = await within(blade).findByTestId("entity-form");
+    await server.settle();
+    expect(bladeForm.textContent).toContain("Classification");
     expect(within(blade).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(blade).queryByRole("button", { name: "More actions" })).toBeNull();
   });
@@ -201,7 +222,7 @@ describe("a read-only viewer's form (#2471)", () => {
 
 describe("the outline inside a blade stacks", () => {
   it("a row in a blade's outline opens over the blade, not in place of it", async () => {
-    const r = mountBlade(FLOOR);
+    const r = await mountBlade(FLOOR);
     const blade = await screen.findByRole("dialog");
     const beneath = await within(blade).findByTestId("beneath");
     fireEvent.click(await within(beneath).findByRole("treeitem", { name: /Hall/ }));
@@ -212,7 +233,7 @@ describe("the outline inside a blade stacks", () => {
 
 describe("the blade's tab, filter and edit are its own", () => {
   it("switching tabs and filtering the outline in a blade leave the page's address untouched", async () => {
-    mountBlade(FLOOR, "/web/explore?node=x");
+    await mountBlade(FLOOR, "/web/explore?node=x");
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     expect(window.location.search).toBe("?node=x");
@@ -220,7 +241,7 @@ describe("the blade's tab, filter and edit are its own", () => {
 
   it("closing the blade with unsaved drafts asks first", async () => {
     const asked = answerConfirms(false);
-    const r = mountBlade(ROOM);
+    const r = await mountBlade(ROOM);
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     fireEvent.click(await within(blade).findByRole("button", { name: "Edit" }));
@@ -232,11 +253,11 @@ describe("the blade's tab, filter and edit are its own", () => {
 
   it("edits the parent from the blade's Configure, and deletes there", async () => {
     answerConfirms(true);
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
-    const r = mountBlade(ROOM);
+    const r = await mountBlade(ROOM);
     const blade = await screen.findByRole("dialog");
     fireEvent.click(await within(blade).findByRole("tab", { name: "Configure" }));
     const form = await within(blade).findByTestId("entity-form");
+    await server.settle();
     expect(within(form).getByText("Parent")).toBeTruthy();
     await clickDelete(blade);
     await waitFor(() => expect(r.controller().stack()).toEqual([]));

@@ -4,24 +4,9 @@ import { fireEvent, render, screen, waitFor, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CatalogShell from "./CatalogShell";
-import { ALL_EVENT_RULES_KEY, CATALOG_GROUPS } from "../lib/catalog";
-import { ME_KEY, type Me } from "../lib/auth";
-import { PRODUCTS_KEY } from "../lib/products";
-import { VENDORS_KEY } from "../lib/vendors";
-import { DRIVERS_KEY } from "../lib/drivers";
-import { STANDARDS_KEY } from "../lib/standards";
-import { LOCATION_TYPES_KEY } from "../lib/location_types";
-import { METRICS_KEY } from "../lib/metric_types";
-import { PROPERTIES_KEY } from "../lib/properties";
-import { EVENT_TYPES_KEY } from "../lib/event_types";
-import { COMMAND_TYPES_KEY } from "../lib/command_types";
-import { NOTIFICATION_TYPES_KEY } from "../lib/notification_types";
-import { NOTIFICATION_TARGETS_KEY } from "../lib/notification_targets";
-import { ACTION_RULES_KEY } from "../lib/action_rules";
-import { CALC_RULES_KEY } from "../lib/calc_rules";
-import { severityLevelsKey } from "../lib/severity";
-import { TAGS_KEY } from "../lib/tags";
-import { TEMPLATES_KEY } from "../lib/templates";
+import { CATALOG_GROUPS } from "../lib/catalog";
+import { type Me } from "../lib/auth";
+import { serve } from "../testing/server";
 
 // The Catalog shell: a layout route wrapping every catalog page in the
 // two-column chrome. The subrail is NAVIGATION, not a filter: each entry is a
@@ -42,40 +27,48 @@ const meWith = (permissions: string[]): Me => ({ user: { id: "u-x", kind: "perso
 // Rows only need a length: the subrail renders counts, never row fields.
 const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `row-${i}` }));
 
-// Every subrail catalog's shared cache key, primed with a distinct count,
-// keyed exactly as the list pages key them (a shared cache, not a parallel one).
-const PRIMED: [readonly string[], number][] = [
-  [PRODUCTS_KEY, 2],
-  [VENDORS_KEY, 1],
-  [DRIVERS_KEY, 8],
-  [STANDARDS_KEY, 4],
-  [LOCATION_TYPES_KEY, 5],
-  [METRICS_KEY, 12],
-  [PROPERTIES_KEY, 7],
-  [EVENT_TYPES_KEY, 15],
-  [COMMAND_TYPES_KEY, 6],
-  [NOTIFICATION_TYPES_KEY, 2],
-  [ACTION_RULES_KEY, 4],
-  [NOTIFICATION_TARGETS_KEY, 3],
-  [ALL_EVENT_RULES_KEY, 3],
-  [CALC_RULES_KEY, 2],
-  [severityLevelsKey, 5],
-  [TAGS_KEY, 9],
+// Every subrail catalog's list route and the field its answer carries, with a
+// distinct count, so each count on the subrail names the catalog it came from.
+const COUNTS: [string, string, number][] = [
+  ["/products", "products", 2],
+  ["/vendors", "vendors", 1],
+  ["/drivers", "drivers", 8],
+  ["/standards", "standards", 4],
+  ["/location-types", "location_types", 5],
+  ["/metric-types", "metric_types", 12],
+  ["/property-types", "properties", 7],
+  ["/event-types", "event_types", 15],
+  ["/command-types", "command_types", 6],
+  ["/notification-types", "notification_types", 2],
+  ["/action-rules", "action_rules", 4],
+  ["/notification-targets", "notification_targets", 3],
+  ["/severity-levels", "severity_levels", 5],
+  ["/tags", "tags", 9],
 ];
 
 // The template catalog list the Templates slot counts: five standard templates,
 // the one kind (ADR-3287).
 const TEMPLATE_ROWS = Array.from({ length: 5 }, (_, i) => ({ name: `st-${i}`, kind: "standard_template" }));
 
-function mount(me: Me = owner, opts: { url?: string; skip?: (readonly string[])[] } = {}) {
+// An answer that never arrives: the catalog's count must stay absent.
+const never = () => new Promise<never>(() => {});
+
+async function mount(me: Me = owner, opts: { url?: string; hang?: string[] } = {}) {
   window.history.replaceState(null, "", opts.url ?? "/catalog");
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  for (const [key, n] of PRIMED) {
-    if (opts.skip?.some((s) => s.join("/") === key.join("/"))) continue;
-    qc.setQueryData([...key], rows(n));
-  }
-  qc.setQueryData([...TEMPLATES_KEY], TEMPLATE_ROWS);
+  const table: Record<string, unknown> = {
+    "/auth/me": me,
+    "/templates": { templates: TEMPLATE_ROWS },
+    // The event rules count is both tiers together, the calc rules count likewise.
+    "/event-rules": { event_rules: rows(2) },
+    "/system-event-rules": { system_event_rules: rows(1) },
+    "/calc-rules": { calc_rules: rows(1) },
+    "/system-calc-rules": { calc_rules: rows(1) },
+    "/component-types": { component_types: [] },
+    "/system-types": { system_types: [] },
+  };
+  for (const [route, field, n] of COUNTS) table[route] = opts.hang?.includes(route) ? never : { [field]: rows(n) };
+  const server = serve(table);
   const result = render(() => (
     <QueryClientProvider client={qc}>
       <Router>
@@ -87,7 +80,8 @@ function mount(me: Me = owner, opts: { url?: string; skip?: (readonly string[])[
       </Router>
     </QueryClientProvider>
   ));
-  return { ...result, qc };
+  if (!opts.hang) await server.settle();
+  return { ...result, qc, server };
 }
 
 const nav = () => screen.getByRole("navigation", { name: "Catalog sections" });
@@ -101,7 +95,7 @@ describe("CatalogShell", () => {
   // navigation. Wide, the button is hidden and the rail always shows (classes:
   // jsdom has no layout, so the breakpoint rule is pinned on them).
   it("folds the subrail behind a toggle at narrow widths", async () => {
-    mount(owner, { url: "/metrics" });
+    await mount(owner, { url: "/metrics" });
     const toggle = screen.getByRole("button", { name: /^Catalog:/ });
     expect(toggle.textContent).toContain("Catalog: Metrics");
     expect(toggle.className).toContain("min-[1100px]:hidden");
@@ -116,8 +110,8 @@ describe("CatalogShell", () => {
     expect(toggle.textContent).toContain("Catalog: Properties");
   });
 
-  it("renders the subrail as links: Overview first, then the groups from the table, in order", () => {
-    mount();
+  it("renders the subrail as links: Overview first, then the groups from the table, in order", async () => {
+    await mount();
     // Overview leads, before any group header.
     const list = nav().querySelector("ul")!;
     expect(list.children[0].textContent).toContain("Overview");
@@ -142,37 +136,37 @@ describe("CatalogShell", () => {
     expect(nav().querySelector('a[href="/location-types"]')!.textContent).toContain("Types");
   });
 
-  it("renders the routed page in the right pane beside the subrail", () => {
-    mount(owner, { url: "/metrics" });
+  it("renders the routed page in the right pane beside the subrail", async () => {
+    await mount(owner, { url: "/metrics" });
     expect(screen.getByText("metrics page body")).toBeInTheDocument();
     expect(nav()).toBeInTheDocument();
   });
 
-  it("marks the entry matching the route active", () => {
-    mount(owner, { url: "/metrics" });
+  it("marks the entry matching the route active", async () => {
+    await mount(owner, { url: "/metrics" });
     expect(nav().querySelector('a[href="/metrics"]')!.className).toContain("menu-active");
     expect(nav().querySelector('a[href="/catalog"]')!.className).not.toContain("menu-active");
     expect(nav().querySelector('a[href="/properties"]')!.className).not.toContain("menu-active");
   });
 
-  it("marks Overview active at /catalog", () => {
-    mount(owner, { url: "/catalog" });
+  it("marks Overview active at /catalog", async () => {
+    await mount(owner, { url: "/catalog" });
     expect(nav().querySelector('a[href="/catalog"]')!.className).toContain("menu-active");
     expect(nav().querySelector('a[href="/metrics"]')!.className).not.toContain("menu-active");
   });
 
-  it("shows live counts from the shared query keys, absent until a catalog resolves", () => {
-    // An unprimed catalog's fetch never settles: its count must be absent, not
-    // an invented zero, while the primed neighbors show theirs.
-    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
-    mount(owner, { skip: [DRIVERS_KEY] });
+  it("shows live counts from the shared query keys, absent until a catalog resolves", async () => {
+    // A catalog whose answer never arrives: its count must be absent, not
+    // an invented zero, while its neighbors show theirs.
+    await mount(owner, { hang: ["/drivers"] });
+    await waitFor(() => expect(nav().querySelector('a[href="/metrics"]')!.textContent).toContain("12"));
     expect(nav().querySelector('a[href="/metrics"]')!.textContent).toContain("12");
     expect(nav().querySelector('a[href="/tags"]')!.textContent).toContain("9");
     expect(nav().querySelector('a[href="/drivers"]')!.textContent).toBe("Drivers");
   });
 
-  it("renders the Templates slot live, counting the catalog list, and Notifications as a live link (#618)", () => {
-    mount();
+  it("renders the Templates slot live, counting the catalog list, and Notifications as a live link (#618)", async () => {
+    await mount();
     expect([...nav().querySelectorAll("button[disabled]")]).toHaveLength(0);
     expect(nav().querySelector(`a[href="/templates"]`)!.textContent).toBe("Templates5");
     // Notifications went live (#618): a plain link with its count.
@@ -185,20 +179,20 @@ describe("CatalogShell", () => {
     expect(rules.textContent).not.toContain("soon");
   });
 
-  it("lights the Templates slot on its page", () => {
-    mount(owner, { url: "/templates" });
+  it("lights the Templates slot on its page", async () => {
+    await mount(owner, { url: "/templates" });
     const active = [...nav().querySelectorAll("a.menu-active")].map((a) => a.getAttribute("href"));
     expect(active).toEqual(["/templates"]);
   });
 
-  it("offers no secret-types entry, per the standing ruling", () => {
-    mount();
+  it("offers no secret-types entry, per the standing ruling", async () => {
+    await mount();
     expect(nav().querySelector('a[href="/secret-types"]')).toBeNull();
     expect(within(nav()).queryByText("Secret types")).toBeNull();
   });
 
-  it("keeps every entry for a *:read floor viewer but Targets, the one slot off the read floor (#1346)", () => {
-    mount(viewer);
+  it("keeps every entry for a *:read floor viewer but Targets, the one slot off the read floor (#1346)", async () => {
+    await mount(viewer);
     expect(hrefs()).toHaveLength(19);
     expect(hrefs()).toContain("/action-rules");
     // notification_target is a sensitive resource: *:read does not reach it.
@@ -206,8 +200,8 @@ describe("CatalogShell", () => {
     expect([...nav().querySelectorAll("button[disabled]")]).toHaveLength(0);
   });
 
-  it("drops a gated entry (and never creates its query) and drops an emptied group's header", () => {
-    const { qc } = mount(meWith(["metric_type:read"]), { skip: [TAGS_KEY] });
+  it("drops a gated entry (and never creates its query) and drops an emptied group's header", async () => {
+    const { qc, server } = await mount(meWith(["metric_type:read"]));
     // Only the ungated Overview and the one readable catalog keep their links
     // (Rules, Notifications and the Templates slots are gated on their reads).
     expect(hrefs()).toEqual(["/catalog", "/metrics"]);
@@ -216,6 +210,7 @@ describe("CatalogShell", () => {
     expect(headers).toEqual(["Telemetry"]);
     // The structural fact: the gated catalog's count query was never created,
     // so no fetch can ever have been on its path.
-    expect(qc.getQueryCache().find({ queryKey: [...TAGS_KEY] })).toBeUndefined();
+    expect(qc.getQueryCache().find({ queryKey: ["tags"] })).toBeUndefined();
+    expect(server.callsTo("GET", "/tags")).toHaveLength(0);
   });
 });

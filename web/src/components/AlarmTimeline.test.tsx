@@ -2,9 +2,10 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmTimeline from "./AlarmTimeline";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
+import { serve } from "../testing/server";
 
 // An alarm's timeline carries the notifications its transitions queued
 // (#618): each after the edge that caused it, reading how its delivery
@@ -14,7 +15,6 @@ import { tipOf } from "../test-tip";
 // shared status pill and the action rule that queued it, labelled as such, so
 // a snoozed row never reads as the rule having snoozed anything. Event and
 // audit lines keep their sentences ("snoozed by alice").
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const notified = uuidFor("notification-sent");
 const failed = uuidFor("notification-failed");
@@ -31,14 +31,17 @@ const entries = () => [
   { at: ago(30_000), kind: "notification", what: "failed", action_rule: "page-ops", target: "ops-chat", transition: "cleared", notification: failed, attempts: 8, error: "the receiver answered 503", message: "[Cleared] Lobby display: no video" },
 ];
 
-function mount(me: Me) {
+const timelineRoute = "/components/{name}/alarms/{id}:timeline";
+
+async function mount(me: Me, server: ReturnType<typeof serve>) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
       <AlarmTimeline component="disp-1" alarmId="a-1" label="Timeline of no video" />
     </QueryClientProvider>
   ));
+  await server.settle();
+  return r;
 }
 
 // Every status a notification can stand at, beside an event and an audit
@@ -53,8 +56,8 @@ const allStatuses = () => [
 ];
 
 async function rows(me: Me, body: unknown[]) {
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ component: "disp-1", alarm_id: "a-1", entries: body }));
-  const { getByRole } = mount(me);
+  const server = serve({ "/auth/me": me, [timelineRoute]: { component: "disp-1", alarm_id: "a-1", entries: body } });
+  const { getByRole } = await mount(me, server);
   const list = await waitFor(() => getByRole("list", { name: "Timeline of no video" }));
   return within(list).getAllByRole("listitem");
 }
@@ -131,17 +134,15 @@ describe("AlarmTimeline notifications", () => {
   });
 
   it("retries a failed notification for a caller who may, and refreshes", async () => {
-    const calls: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      calls.push(`${req.method} ${new URL(req.url).pathname}`);
-      if (req.method === "POST") return json({ id: failed, status: "queued" });
-      return json({ component: "disp-1", alarm_id: "a-1", entries: entries() });
+    const server = serve({
+      "/auth/me": operator,
+      [timelineRoute]: { component: "disp-1", alarm_id: "a-1", entries: entries() },
+      "POST /notifications/{id}:retry": { id: failed, status: "queued" },
     });
-    const { getByRole } = mount(operator);
+    const { getByRole } = await mount(operator, server);
     const list = await waitFor(() => getByRole("list", { name: "Timeline of no video" }));
     fireEvent.click(within(list).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(calls).toContain(`POST /api/v1/notifications/${failed}:retry`));
-    await waitFor(() => expect(calls.filter((c) => c.startsWith("GET")).length).toBe(2));
+    await waitFor(() => expect(server.callsTo("POST", `/notifications/${failed}:retry`).length).toBe(1));
+    await waitFor(() => expect(server.callsTo("GET", "/components/disp-1/alarms/a-1:timeline").length).toBe(2));
   });
 });

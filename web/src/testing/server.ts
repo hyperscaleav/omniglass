@@ -33,7 +33,7 @@ export type Req = {
   signal: AbortSignal;
 };
 
-export type Answer = unknown | ((req: Req) => unknown | Promise<unknown>);
+export type Answer = string | number | boolean | null | object | ((req: Req) => unknown | Promise<unknown>);
 export type Table = Record<string, Answer>;
 
 export type Call = { method: string; path: string; query: string; body: unknown };
@@ -76,6 +76,7 @@ export type Server = {
   callsTo(method: string, path: string): Call[];
   /** Change what a route answers from now on (adds it if new). */
   set(key: string, answer: Answer): void;
+  set(key: string, answer: unknown): void;
   /** Wait until the app has stopped asking: no read in flight, none new after a pause. */
   settle(): Promise<void>;
   /** Read again what the page shows: invalidate the client's queries, then settle. */
@@ -87,11 +88,14 @@ export type Server = {
 let active: { restore: () => void; server: Server } | null = null;
 
 /** serve installs the fake server as the global fetch for the rest of the test. */
-export function serve(table: Table = {}): Server {
+export function serve(table?: Table): Server;
+// A table built elsewhere (typed Record<string, unknown>) is taken as it is.
+export function serve(table: Record<string, unknown>): Server;
+export function serve(table: Record<string, unknown> = {}): Server {
   active?.restore();
   const routes = new Map<string, Route>();
   for (const [key, answer] of Object.entries(table)) {
-    const r = compile(key, answer);
+    const r = compile(key, answer as Answer);
     routes.set(`${r.method} ${r.path}`, r);
   }
   const calls: Call[] = [];
@@ -151,7 +155,7 @@ export function serve(table: Table = {}): Server {
     calls,
     callsTo: (method, path) => calls.filter((c) => c.method === method.toUpperCase() && c.path === path),
     set(key, answer) {
-      const r = compile(key, answer);
+      const r = compile(key, answer as Answer);
       routes.set(`${r.method} ${r.path}`, r);
     },
     async settle() {

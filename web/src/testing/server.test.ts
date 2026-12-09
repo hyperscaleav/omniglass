@@ -5,6 +5,9 @@ import { serve, reply, assertAnswered } from "./server";
 // The helper under test is the app's own client reaching a stubbed fetch, so
 // each case calls api.GET and friends, the way a page does.
 
+// A read of a path the typed client does not list.
+const get = (path: string) => (api.GET as unknown as (p: string) => Promise<{ data?: unknown; error?: unknown; response: Response }>)(path);
+
 describe("serve", () => {
   it("answers a GET route with its value as JSON", async () => {
     serve({ "/locations": { locations: [{ name: "a" }] } });
@@ -61,8 +64,8 @@ describe("serve", () => {
 
   it("an answer may be async and may return a Response of its own", async () => {
     serve({ "/a": async () => ({ ok: true }), "/b": () => reply({ detail: "no" }, 403) });
-    expect((await api.GET("/a" as never)).data).toEqual({ ok: true });
-    const b = await api.GET("/b" as never);
+    expect((await get("/a")).data).toEqual({ ok: true });
+    const b = await get("/b");
     expect(b.response.status).toBe(403);
     expect(b.error).toEqual({ detail: "no" });
   });
@@ -70,9 +73,9 @@ describe("serve", () => {
   it("settle waits for a read that starts another read", async () => {
     const server = serve({ "/first": { next: true }, "/second": {} });
     void (async () => {
-      await api.GET("/first" as never);
+      await get("/first");
       await new Promise((r) => setTimeout(r, 5));
-      await api.GET("/second" as never);
+      await get("/second");
     })();
     await server.settle();
     expect(server.calls.map((c) => c.path)).toEqual(["/first", "/second"]);
@@ -93,12 +96,12 @@ describe("a request no route answers", () => {
 
   it("gets a 404 whose text names the route, and is listed", async () => {
     fresh = serve({});
-    const { error, response } = await api.GET("/nothing" as never);
+    const { error, response } = await get("/nothing");
     expect(response.status).toBe(404);
     expect(JSON.stringify(error)).toContain("no answer for GET /nothing");
     expect(fresh.unmatched).toEqual(["GET /nothing"]);
     // ...and the end-of-test check fails on it, once per route.
-    await api.GET("/nothing" as never);
+    await get("/nothing");
     expect(() => assertAnswered(fresh)).toThrow(/did not answer:\n {2}GET \/nothing$/);
   });
 });

@@ -2,8 +2,9 @@ import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ReachabilityPanel from "./ReachabilityPanel";
-import { REACHABILITY_KEY, type Reachability } from "../lib/reachability";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Reachability } from "../lib/reachability";
+import { type Me } from "../lib/auth";
+import { serve } from "../testing/server";
 import * as secrets from "../lib/secrets";
 import { tipOf } from "../test-tip";
 
@@ -24,20 +25,22 @@ function hook(over: Partial<NonNullable<Reachability["endpoints"][number]["webho
   };
 }
 
-function mount(data: Reachability, permissions: string[]) {
+async function mount(data: Reachability, permissions: string[]) {
+  const me = { user: { id: "p", kind: "person" }, permissions, grants: [] } as Me;
+  const server = serve({ "/auth/me": me, "/components/{name}/reachability": data });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...REACHABILITY_KEY(data.component)], data);
-  qc.setQueryData([...ME_KEY], { user: { id: "p", kind: "person" }, permissions, grants: [] } as Me);
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
       <ReachabilityPanel name={data.component} />
     </QueryClientProvider>
   ));
+  await server.settle();
+  return r;
 }
 
-describe("a webhook endpoint's row", () => {
-  it("reads last heard and its scheme, never a health or a ladder", () => {
-    const { getByText, queryByText } = mount(hook(), []);
+describe("a webhook endpoint's row", async () => {
+  it("reads last heard and its scheme, never a health or a ladder", async () => {
+    const { getByText, queryByText } = await mount(hook(), []);
     expect(getByText(/last heard/).textContent).toMatch(/1m|90s|2m/);
     expect(getByText("hmac")).toBeTruthy();
     expect(getByText("push")).toBeTruthy();
@@ -45,23 +48,23 @@ describe("a webhook endpoint's row", () => {
   });
 
   it("marks an unsigned endpoint and counts its refusals", async () => {
-    const { getByText } = mount(hook({ scheme: "none", signed: false, refused: { count: 3, at: ago(5_000), reason: "signature mismatch", source: "203.0.113.9" } }), []);
+    const { getByText } = await mount(hook({ scheme: "none", signed: false, refused: { count: 3, at: ago(5_000), reason: "signature mismatch", source: "203.0.113.9" } }), []);
     expect(getByText("unsigned")).toBeTruthy();
     const refused = getByText("3 refused");
     expect(await tipOf(refused)).toContain("signature mismatch");
     expect(await tipOf(refused)).toContain("203.0.113.9");
   });
 
-  it("never heard reads so, not down", () => {
+  it("never heard reads so, not down", async () => {
     const data = hook();
     data.endpoints[0].last_seen = undefined;
-    const { getByText } = mount(data, []);
+    const { getByText } = await mount(data, []);
     expect(getByText("never heard")).toBeTruthy();
   });
 
   it("reveals the URL under secret:reveal", async () => {
     const reveal = vi.spyOn(secrets, "revealSecret").mockResolvedValue({ token: "TOKEN22CHARSxxxxxxxxxx" });
-    const { getByText, getByRole } = mount(hook(), ["secret:reveal"]);
+    const { getByText, getByRole } = await mount(hook(), ["secret:reveal"]);
     fireEvent.click(getByText("Meeting webhooks"));
     expect(getByText(/\/api\/v1\/webhooks\/•+/)).toBeTruthy();
     fireEvent.click(getByRole("button", { name: "Reveal" }));
@@ -70,8 +73,8 @@ describe("a webhook endpoint's row", () => {
     reveal.mockRestore();
   });
 
-  it("keeps the token masked without secret:reveal, naming the permission", () => {
-    const { getByText, queryByRole } = mount(hook(), []);
+  it("keeps the token masked without secret:reveal, naming the permission", async () => {
+    const { getByText, queryByRole } = await mount(hook(), []);
     fireEvent.click(getByText("Meeting webhooks"));
     expect(queryByRole("button", { name: "Reveal" })).toBeNull();
     expect(getByText(/Requires secret:reveal/)).toBeTruthy();

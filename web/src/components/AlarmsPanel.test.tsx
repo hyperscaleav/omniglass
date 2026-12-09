@@ -3,17 +3,18 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmsPanel from "./AlarmsPanel";
-import { componentAlarmsKey, type Alarm } from "../lib/alarms";
-import { MAJOR_LEVEL, SEEDED_LEVELS, seedSeverityLevels } from "../lib/testseverity";
+import { type Alarm } from "../lib/alarms";
+import { MAJOR_LEVEL, SEEDED_LEVELS } from "../lib/testseverity";
 import type { SeverityLevel } from "../lib/severity";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
 import { pendingTriage, requestTriage } from "../lib/handover";
 import { tipOf } from "../test-tip";
+import { reply, serve, type Table } from "../testing/server";
 
 // The alarms panel is where fleet health starts: an alarm on this component
-// that impairs its own health wholesale (#626). Rows are seeded into the query
-// cache so no server is needed; the raise / clear writes are faked where a test
-// drives one.
+// that impairs its own health wholesale (#626). The fake server answers the
+// alarm reads; a test that drives a raise, clear or acknowledge says what that
+// write answers.
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
 const alarms: Alarm[] = [
@@ -60,17 +61,20 @@ const alarms: Alarm[] = [
   },
 ];
 
-function json(body: unknown, status = 200, type = "application/json") {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": type } });
-}
-
-function mount(opts: { rows?: Alarm[]; canUpdate?: boolean; canAcknowledge?: boolean; canSnooze?: boolean; levels?: SeverityLevel[]; me?: Me } = {}) {
+function mount(opts: { rows?: Alarm[]; canUpdate?: boolean; canAcknowledge?: boolean; canSnooze?: boolean; levels?: SeverityLevel[]; me?: Me; over?: Table } = {}) {
+  const rows = opts.rows ?? alarms;
+  const server = serve({
+    // The signed-in person; a default with no permissions.
+    "/auth/me": opts.me ?? { user: { id: "u-0", kind: "person" }, person: { username: "op" }, permissions: [], grants: [] },
+    "/severity-levels": { severity_levels: opts.levels ?? SEEDED_LEVELS },
+    "/components/{name}/alarms": { component: "disp-1", alarms: rows },
+    "POST /components/{name}/alarms": () => reply(alarms[1], 201),
+    "POST /components/{name}/alarms/{alarm}:acknowledge": { ...alarms[1], acknowledged: true },
+    "DELETE /components/{name}/alarms/{alarm}": () => reply(null, 204),
+    ...opts.over,
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  // The signed-in person; a default with no permissions keeps useMe from fetching.
-  qc.setQueryData([...ME_KEY], opts.me ?? { user: { id: "u-0", kind: "person" }, person: { username: "op" }, permissions: [], grants: [] });
-  qc.setQueryData([...componentAlarmsKey("disp-1")], opts.rows ?? alarms);
-  seedSeverityLevels(qc, opts.levels ?? SEEDED_LEVELS);
-  return render(() => (
+  const view = render(() => (
     <QueryClientProvider client={qc}>
       <AlarmsPanel
         component="disp-1"
@@ -80,28 +84,26 @@ function mount(opts: { rows?: Alarm[]; canUpdate?: boolean; canAcknowledge?: boo
       />
     </QueryClientProvider>
   ));
+  return server.settle().then(() => Object.assign(view, { server }));
 }
 
 const alarmRow = (label: HTMLElement) => label.closest("div.flex-col") as HTMLElement;
 
 describe("AlarmsPanel", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("opens an alarm's timeline in place as a disclosure: its events and audit rows, oldest first, each aged to the second", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      expect(req.url).toContain("/components/disp-1/alarms/a-1:timeline");
-      return json({
-        component: "disp-1",
-        alarm_id: "a-1",
-        entries: [
-          { at: ago(2 * 3_600_000 + 14_000), kind: "event", what: "rule-fired", rule: "lamp-life", instance: "lamp", message: "Lamp hours exceeded" },
-          { at: ago(2 * 3_600_000 + 14_000), kind: "audit", what: "raise", rule: "lamp-life", message: "Lamp hours exceeded" },
-          { at: ago(134_000), kind: "audit", what: "acknowledge", actor: "jordan" },
-        ],
-      });
+    const { getByText, getByRole, server } = await mount({
+      over: {
+        "/components/{name}/alarms/{alarm}:timeline": {
+          component: "disp-1",
+          alarm_id: "a-1",
+          entries: [
+            { at: ago(2 * 3_600_000 + 14_000), kind: "event", what: "rule-fired", rule: "lamp-life", instance: "lamp", message: "Lamp hours exceeded" },
+            { at: ago(2 * 3_600_000 + 14_000), kind: "audit", what: "raise", rule: "lamp-life", message: "Lamp hours exceeded" },
+            { at: ago(134_000), kind: "audit", what: "acknowledge", actor: "jordan" },
+          ],
+        },
+      },
     });
-    const { getByText, getByRole } = mount();
     // Named by what the alarm says, not by its uuid.
     const toggle = getByRole("button", { name: "Timeline of Lamp hours exceeded" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -122,7 +124,7 @@ describe("AlarmsPanel", () => {
     expect(items[2]).toContain("acknowledged");
     expect(items[2]).toContain("jordan");
     expect(items[2]).toMatch(/2m 1[34]s ago/);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(server.callsTo("GET", "/components/disp-1/alarms/a-1:timeline")).toHaveLength(1);
     fireEvent.click(toggle);
     await waitFor(() => expect(() => getByRole("list", { name: "Timeline of Lamp hours exceeded" })).toThrow());
     expect(getByText("Lamp hours exceeded")).toBeTruthy();
@@ -130,20 +132,19 @@ describe("AlarmsPanel", () => {
 
   it("refreshes an open timeline when the alarm is acknowledged, so the line appears at once", async () => {
     let acked = false;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":acknowledge")) {
-        acked = true;
-        return json({ ...alarms[1], acknowledged: true, acknowledged_by: "jordan", acknowledged_at: ago(0) });
-      }
-      if (req.url.includes(":timeline")) {
-        const entries = [{ at: ago(3_600_000), kind: "audit", what: "raise", actor: "sam", message: "HDMI board failed" }];
-        if (acked) entries.push({ at: ago(0), kind: "audit", what: "acknowledge", actor: "jordan", message: "" });
-        return json({ component: "disp-1", alarm_id: "a-2", entries });
-      }
-      return json({ component: "disp-1", alarms });
+    const { getByRole, getAllByText } = await mount({
+      over: {
+        "POST /components/{name}/alarms/{alarm}:acknowledge": () => {
+          acked = true;
+          return { ...alarms[1], acknowledged: true, acknowledged_by: "jordan", acknowledged_at: ago(0) };
+        },
+        "/components/{name}/alarms/{alarm}:timeline": () => {
+          const entries = [{ at: ago(3_600_000), kind: "audit", what: "raise", actor: "sam", message: "HDMI board failed" }];
+          if (acked) entries.push({ at: ago(0), kind: "audit", what: "acknowledge", actor: "jordan", message: "" });
+          return { component: "disp-1", alarm_id: "a-2", entries };
+        },
+      },
     });
-    const { getByRole, getAllByText } = mount();
     fireEvent.click(getByRole("button", { name: "Timeline of HDMI board failed" }));
     const list = await waitFor(() => getByRole("list", { name: "Timeline of HDMI board failed" }));
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
@@ -151,8 +152,8 @@ describe("AlarmsPanel", () => {
     await waitFor(() => expect(within(getByRole("list", { name: "Timeline of HDMI board failed" })).getAllByRole("listitem")).toHaveLength(2));
   });
 
-  it("lists an active alarm with its severity and message", () => {
-    const { getByText } = mount();
+  it("lists an active alarm with its severity and message", async () => {
+    const { getByText } = await mount();
     const row = alarmRow(getByText("HDMI board failed"));
     expect(within(row).getByText("High")).toBeTruthy();
     expect(within(row).getByText(/raised 1h ago/)).toBeTruthy();
@@ -160,9 +161,9 @@ describe("AlarmsPanel", () => {
 
   // One click hands omnibot the alarm to troubleshoot (#2164): each active
   // row offers it to a person who may ask omnibot, by component and rule.
-  it("offers each active alarm to omnibot to troubleshoot, for a person who may ask it", () => {
+  it("offers each active alarm to omnibot to troubleshoot, for a person who may ask it", async () => {
     const asker: Me = { user: { id: "u-1", kind: "person" }, person: { username: "jo" }, permissions: ["assistant:use"], grants: [] };
-    const { getByText, getAllByRole } = mount({ me: asker });
+    const { getByText, getAllByRole } = await mount({ me: asker });
     expect(getAllByRole("button", { name: /with omnibot$/ })).toHaveLength(2);
     expect(within(alarmRow(getByText("Firmware mismatch"))).queryByRole("button", { name: /with omnibot$/ })).toBeNull();
     fireEvent.click(within(alarmRow(getByText("Lamp hours exceeded"))).getByRole("button", { name: "Troubleshoot Lamp hours exceeded with omnibot" }));
@@ -170,92 +171,70 @@ describe("AlarmsPanel", () => {
     requestTriage(undefined);
   });
 
-  it("offers no troubleshooting to a person who may not ask omnibot", () => {
+  it("offers no troubleshooting to a person who may not ask omnibot", async () => {
     const reader: Me = { user: { id: "u-2", kind: "person" }, person: { username: "lee" }, permissions: ["component:read"], grants: [] };
-    const { queryAllByRole } = mount({ me: reader });
+    const { queryAllByRole } = await mount({ me: reader });
     expect(queryAllByRole("button", { name: /with omnibot$/ })).toHaveLength(0);
   });
 
-  it("names the event rule that raised an alarm, and says nothing for one an operator raised", () => {
-    const { getByText } = mount();
+  it("names the event rule that raised an alarm, and says nothing for one an operator raised", async () => {
+    const { getByText } = await mount();
     expect(within(alarmRow(getByText("Lamp hours exceeded"))).getByText(/by rule/).textContent).toContain("lamp-life");
     expect(within(alarmRow(getByText("HDMI board failed"))).queryByText(/by rule/)).toBeNull();
   });
 
-  it("puts the worst alarm first, since that is the one that explains the room", () => {
-    const { getAllByText } = mount();
+  it("puts the worst alarm first, since that is the one that explains the room", async () => {
+    const { getAllByText } = await mount();
     const messages = getAllByText(/HDMI board failed|Lamp hours exceeded/).map((e) => e.textContent);
     expect(messages).toEqual(["HDMI board failed", "Lamp hours exceeded"]);
   });
 
   // How long it lasted (#2426), the same reading the alarms page gives.
-  it("says how long a cleared alarm was raised", () => {
-    const { getByRole } = mount();
+  it("says how long a cleared alarm was raised", async () => {
+    const { getByRole } = await mount();
     const group = getByRole("group", { name: /recently cleared/i });
     expect(within(group).getByTestId("alarm-duration")).toHaveTextContent("1d");
     expect(within(group).getByText(/lasted/)).toBeTruthy();
   });
 
   // Clearing keeps the row: what was wrong, and when, outlives the fix.
-  it("keeps a cleared alarm in its own group rather than dropping it", () => {
-    const { getByRole } = mount();
+  it("keeps a cleared alarm in its own group rather than dropping it", async () => {
+    const { getByRole } = await mount();
     const group = getByRole("group", { name: /recently cleared/i });
     expect(within(group).getByText("Firmware mismatch")).toBeTruthy();
     expect(within(group).getByText(/cleared 1d ago/)).toBeTruthy();
   });
 
-  it("says plainly that nothing is wrong when there is no active alarm", () => {
-    const { getByText } = mount({ rows: [] });
+  it("says plainly that nothing is wrong when there is no active alarm", async () => {
+    const { getByText } = await mount({ rows: [] });
     expect(getByText(/this component has no active alarm/i)).toBeTruthy();
   });
 
   it("raises an alarm with its severity and message", async () => {
-    let post: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST") { post = req.clone(); return json(alarms[1], 201); }
-      return json({ component: "disp-1", alarms });
-    });
-
-    const { getByLabelText, getByText } = mount();
+    const { getByLabelText, getByText, server } = await mount();
     fireEvent.change(getByLabelText("Alarm severity"), { target: { value: "high" } });
     fireEvent.input(getByLabelText("Alarm message"), { target: { value: "Fan seized" } });
     fireEvent.click(getByText("Raise alarm"));
 
-    await waitFor(() => expect(post).toBeTruthy());
-    expect(post!.url).toContain("/components/disp-1/alarms");
-    expect(JSON.parse(await post!.text())).toEqual({
+    await waitFor(() => expect(server.callsTo("POST", "/components/disp-1/alarms")).toHaveLength(1));
+    expect(server.callsTo("POST", "/components/disp-1/alarms")[0].body).toEqual({
       severity: "high",
       message: "Fan seized",
     });
   });
 
   it("clears an alarm through the component's alarm route", async () => {
-    let del: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "DELETE") { del = req.clone(); return new Response(null, { status: 204 }); }
-      return json({ component: "disp-1", alarms });
-    });
-
-    const { getByLabelText } = mount();
+    const { getByLabelText, server } = await mount();
     fireEvent.click(getByLabelText("Clear alarm a-2"));
 
-    await waitFor(() => expect(del).toBeTruthy());
-    expect(del!.url).toContain("/components/disp-1/alarms/a-2");
+    await waitFor(() => expect(server.callsTo("DELETE", "/components/disp-1/alarms/a-2")).toHaveLength(1));
   });
 
   // The server's refusal is shown as sent, never swallowed into a generic line.
   it("surfaces the server's refusal verbatim", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST") {
-        return json({ title: "Unprocessable Entity", status: 422, detail: "unknown severity level \"bogus\"" }, 422, "application/problem+json");
-      }
-      return json({ component: "disp-1", alarms });
+    const { getByText, getAllByRole, queryByText } = await mount({
+      over: { "POST /components/{name}/alarms": () => reply({ title: "Unprocessable Entity", status: 422, detail: "unknown severity level \"bogus\"" }, 422) },
     });
-
-    const { getByText, getAllByRole, queryByText } = mount();
     fireEvent.click(getByText("Raise alarm"));
 
     const alert = await waitFor(() => getAllByRole("alert")[0]);
@@ -265,8 +244,8 @@ describe("AlarmsPanel", () => {
 
   // The page is read-only in view mode: the raise form and the clear affordance
   // appear only when the caller is in edit mode AND holds component:update.
-  it("shows no raise or clear control when the caller cannot update the component", () => {
-    const { getByText, queryByText, queryByLabelText } = mount({ canUpdate: false });
+  it("shows no raise or clear control when the caller cannot update the component", async () => {
+    const { getByText, queryByText, queryByLabelText } = await mount({ canUpdate: false });
     expect(getByText("HDMI board failed")).toBeTruthy(); // the read still renders
     expect(queryByLabelText("Alarm severity")).toBeNull();
     expect(queryByLabelText("Alarm message")).toBeNull();
@@ -276,8 +255,8 @@ describe("AlarmsPanel", () => {
 
   // The acknowledgement. It is a fact about a PERSON, orthogonal to whether the
   // alarm is still raised, so the panel has to say both things at once.
-  it("marks an alarm nobody has looked at, and names whoever looked at the others", () => {
-    const { getByText } = mount();
+  it("marks an alarm nobody has looked at, and names whoever looked at the others", async () => {
+    const { getByText } = await mount();
     const unseen = alarmRow(getByText("HDMI board failed"));
     expect(within(unseen).getByText("unacknowledged")).toBeTruthy();
     const seen = alarmRow(getByText("Lamp hours exceeded"));
@@ -289,42 +268,34 @@ describe("AlarmsPanel", () => {
   // acknowledged-but-still-raised alarm is deliberately not in it, which is the
   // whole point of the two facts being independent.
   it("counts only the raised alarms nobody has looked at", async () => {
-    const { getByText } = mount();
+    const { getByText } = await mount();
     const chip = getByText("1 unacknowledged");
     expect(await tipOf(chip)).toMatch(/nobody has recorded seeing it yet/i);
   });
 
-  it("shows no unacknowledged counter once every raised alarm has been seen", () => {
+  it("shows no unacknowledged counter once every raised alarm has been seen", async () => {
     const seenRows = alarms.map((a) => ({ ...a, acknowledged: true, acknowledged_by: "jordan" }));
-    const { queryByText } = mount({ rows: seenRows });
+    const { queryByText } = await mount({ rows: seenRows });
     expect(queryByText(/unacknowledged/)).toBeNull();
   });
 
   it("acknowledges through the alarm's own custom method", async () => {
-    let post: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST") { post = req.clone(); return json({ ...alarms[1], acknowledged: true }); }
-      return json({ component: "disp-1", alarms });
-    });
-
-    const { getByText } = mount();
+    const { getByText, server } = await mount();
     fireEvent.click(within(alarmRow(getByText("HDMI board failed"))).getByRole("button", { name: "Acknowledge" }));
 
-    await waitFor(() => expect(post).toBeTruthy());
-    expect(post!.url).toContain("/components/disp-1/alarms/a-2:acknowledge");
+    await waitFor(() => expect(server.callsTo("POST", "/components/disp-1/alarms/a-2:acknowledge")).toHaveLength(1));
   });
 
   // Acknowledging is NOT an edit of the component, so it is not behind edit mode:
   // the server gates it on its own permission with its own scope, and edit mode
   // exists to guard the component's own data (ADR-0109).
-  it("offers the acknowledgement outside edit mode, and only to a caller that holds it", () => {
-    const viewing = mount({ canUpdate: false });
+  it("offers the acknowledgement outside edit mode, and only to a caller that holds it", async () => {
+    const viewing = await mount({ canUpdate: false });
     expect(viewing.getByRole("button", { name: "Acknowledge" })).toBeTruthy();
     expect(viewing.queryByLabelText("Clear alarm a-2")).toBeNull();
     viewing.unmount();
 
-    const uncapable = mount({ canAcknowledge: false });
+    const uncapable = await mount({ canAcknowledge: false });
     expect(uncapable.queryByRole("button", { name: "Acknowledge" })).toBeNull();
     // The indicator is a READ, so it stays: a caller who cannot acknowledge can
     // still see that nobody has.
@@ -333,16 +304,16 @@ describe("AlarmsPanel", () => {
 
   // An alarm that came and went with nobody looking is the one worth spotting in
   // the history, so the cleared group says so rather than staying silent.
-  it("says when a cleared alarm was never acknowledged", () => {
-    const { getByRole } = mount();
+  it("says when a cleared alarm was never acknowledged", async () => {
+    const { getByRole } = await mount();
     const group = getByRole("group", { name: /recently cleared/i });
     expect(within(group).getByText(/never acknowledged/)).toBeTruthy();
   });
 
   // Severity is the catalog's (#917): the form lists its levels least to most
   // severe, shows each label with what it does, and sends the name.
-  it("offers the catalog's levels, labelled, least to most severe", () => {
-    const { getByLabelText } = mount();
+  it("offers the catalog's levels, labelled, least to most severe", async () => {
+    const { getByLabelText } = await mount();
     const options = [...(getByLabelText("Alarm severity") as HTMLSelectElement).options];
     expect(options.map((o) => o.value)).toEqual(["info", "warning", "average", "high", "disaster"]);
     expect(options.map((o) => o.textContent)).toEqual([
@@ -355,30 +326,18 @@ describe("AlarmsPanel", () => {
   });
 
   it("raises at the least severe level when nobody picks one", async () => {
-    let post: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST") { post = req.clone(); return json(alarms[0], 201); }
-      return json({ component: "disp-1", alarms });
-    });
-    const { getByText } = mount();
+    const { getByText, server } = await mount();
     fireEvent.click(getByText("Raise alarm"));
-    await waitFor(() => expect(post).toBeTruthy());
-    expect(JSON.parse(await post!.text()).severity).toBe("info");
+    await waitFor(() => expect(server.callsTo("POST", "/components/disp-1/alarms")).toHaveLength(1));
+    expect((server.callsTo("POST", "/components/disp-1/alarms")[0].body as { severity: string }).severity).toBe("info");
   });
 
   it("offers, renders and sorts an operator-defined level by the catalog alone", async () => {
-    let post: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST") { post = req.clone(); return json(alarms[0], 201); }
-      return json({ component: "disp-1", alarms });
-    });
     const rows: Alarm[] = [
       { ...alarms[0], id: "a-avg", severity: "average", message: "Fan noisy", raised_at: ago(60_000) },
       { ...alarms[0], id: "a-maj", severity: "major", message: "Fan failing", raised_at: ago(3_600_000) },
     ];
-    const { getByLabelText, getByText, getAllByText } = mount({ rows, levels: [...SEEDED_LEVELS, MAJOR_LEVEL] });
+    const { getByLabelText, getByText, getAllByText, server } = await mount({ rows, levels: [...SEEDED_LEVELS, MAJOR_LEVEL] });
     const options = [...(getByLabelText("Alarm severity") as HTMLSelectElement).options].map((o) => o.value);
     expect(options).toEqual(["info", "warning", "average", "major", "high", "disaster"]);
     expect(getByText("Major").classList.contains("badge-average")).toBe(true);
@@ -386,18 +345,18 @@ describe("AlarmsPanel", () => {
 
     fireEvent.change(getByLabelText("Alarm severity"), { target: { value: "major" } });
     fireEvent.click(getByText("Raise alarm"));
-    await waitFor(() => expect(post).toBeTruthy());
-    expect(JSON.parse(await post!.text()).severity).toBe("major");
+    await waitFor(() => expect(server.callsTo("POST", "/components/disp-1/alarms")).toHaveLength(1));
+    expect((server.callsTo("POST", "/components/disp-1/alarms")[0].body as { severity: string }).severity).toBe("major");
   });
 
-  it("shows a snoozed alarm on every row of it, active or cleared, and offers Snooze only with alarm:snooze (#1318)", () => {
+  it("shows a snoozed alarm on every row of it, active or cleared, and offers Snooze only with alarm:snooze (#1318)", async () => {
     const until = new Date(Date.now() + 3_600_000).toISOString();
     const rows = alarms.map((a) => (a.id === "a-1" || a.id === "a-0" ? { ...a, snoozed_until: until, snoozed_by: "jordan" } : a));
-    const viewer = mount({ rows, canSnooze: false });
+    const viewer = await mount({ rows, canSnooze: false });
     expect(viewer.getAllByText(/^snoozed until/)).toHaveLength(2);
     expect(viewer.queryByRole("button", { name: /snooze/i })).toBeNull();
     viewer.unmount();
-    const op = mount({ rows, canSnooze: true });
+    const op = await mount({ rows, canSnooze: true });
     // The snoozed rows end the snooze; the unsnoozed active one offers it.
     expect(op.getAllByRole("button", { name: /^Unsnooze/ })).toHaveLength(2);
     expect(op.getAllByRole("button", { name: /^Snooze/ })).toHaveLength(1);
@@ -405,9 +364,9 @@ describe("AlarmsPanel", () => {
 
   // The row reads "what this alarm is" then "what you can do": the controls
   // sit in one group that never splits, apart from the text line (#2288).
-  it("groups an alarm's actions in one container, apart from its text", () => {
+  it("groups an alarm's actions in one container, apart from its text", async () => {
     const asker: Me = { user: { id: "u-1", kind: "person" }, person: { username: "jo" }, permissions: ["assistant:use"], grants: [] };
-    const { getByText } = mount({ me: asker, canSnooze: true });
+    const { getByText } = await mount({ me: asker, canSnooze: true });
     for (const msg of ["HDMI board failed", "Firmware mismatch"]) {
       const row = alarmRow(getByText(msg));
       const group = row.querySelector('[data-alarm-actions]') as HTMLElement;
@@ -427,8 +386,9 @@ describe("AlarmsPanel", () => {
   // ancestor up to the panel may clip it (overflow-hidden on the list swallowed
   // the line under the last row).
   it("leaves a failed action's line unclipped by the alarm list", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ title: "Bad", detail: "boom" }, 500));
-    const { getAllByRole, findByRole, container } = mount();
+    const { getAllByRole, findByRole, container } = await mount({
+      over: { "POST /components/{name}/alarms/{alarm}:acknowledge": () => reply({ title: "Bad", detail: "boom" }, 500) },
+    });
     fireEvent.click(getAllByRole("button", { name: "Acknowledge" })[0]);
     const alert = await findByRole("alert");
     for (let n: HTMLElement | null = alert; n && n !== container; n = n.parentElement) {

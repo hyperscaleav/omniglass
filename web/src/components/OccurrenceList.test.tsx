@@ -8,12 +8,13 @@ import { join } from "node:path";
 import OccurrenceList from "./OccurrenceList";
 import OccurrenceRow from "./OccurrenceRow";
 import type { Occurrence } from "../lib/occurrence";
-import { EVENTS_KEY, type ComponentEvents } from "../lib/events";
-import { LOGS_KEY, OUTPOST_LOGS_KEY, type ComponentLogs, type OutpostLogs } from "../lib/logs";
+import { type ComponentEvents } from "../lib/events";
+import { type ComponentLogs, type OutpostLogs } from "../lib/logs";
+import { serve, type Server, type Table } from "../testing/server";
 
-// The one list and row every event or log line renders through (#2437). Data is
-// seeded into the query cache so no server is needed, except where a test asserts
-// the request a filter sends.
+// The one list and row every event or log line renders through (#2437). A fake API
+// server answers the reads, and a test asserts the request a filter sends from
+// the calls it kept.
 const nowIso = new Date().toISOString();
 const EVENT_HINT = "events hint";
 const LOG_HINT = "logs hint";
@@ -25,12 +26,14 @@ function client() {
   return new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
 }
 
-function mountList(qc: QueryClient, ui: () => any) {
-  return render(() => (
+async function mountList(qc: QueryClient, server: Server, ui: () => any) {
+  const r = render(() => (
     <QueryClientProvider client={qc}>
       <Router><Route path="*" component={ui} /></Router>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return r;
 }
 
 const events: ComponentEvents = {
@@ -42,40 +45,40 @@ const events: ComponentEvents = {
   ],
 };
 
-function mountEvents(data: ComponentEvents = events) {
+async function mountEvents(data: ComponentEvents = events) {
   const qc = client();
-  qc.setQueryData([...EVENTS_KEY(data.component)], data);
-  return mountList(qc, () => <OccurrenceList kind="events" scope={{ type: "component", name: data.component }} hint={EVENT_HINT} />);
+  const server = serve({ "/components/{name}/events": data });
+  return mountList(qc, server, () => <OccurrenceList kind="events" scope={{ type: "component", name: data.component }} hint={EVENT_HINT} />);
 }
 
-function mountLogs(data: ComponentLogs) {
+async function mountLogs(data: ComponentLogs) {
   const qc = client();
-  qc.setQueryData([...LOGS_KEY(data.component)], data);
-  return mountList(qc, () => <OccurrenceList kind="logs" scope={{ type: "component", name: data.component }} hint={LOG_HINT} />);
+  const server = serve({ "/components/{name}/logs": data });
+  return mountList(qc, server, () => <OccurrenceList kind="logs" scope={{ type: "component", name: data.component }} hint={LOG_HINT} />);
 }
 
 describe("OccurrenceList range (#2750)", () => {
-  it("labels itself from the page's range and reads under that range's own entry", () => {
+  it("labels itself from the page's range and reads under that range's own entry", async () => {
     const qc = client();
     const range = { kind: "preset", preset: "1h" } as const;
-    qc.setQueryData([...EVENTS_KEY(events.component, { range })], events);
-    const { getByText, queryByText } = mountList(qc, () => <OccurrenceList kind="events" scope={{ type: "component", name: events.component }} range={range} hint={EVENT_HINT} />);
+    const server = serve({ "/components/{name}/events": events });
+    const { getByText, queryByText } = await mountList(qc, server, () => <OccurrenceList kind="events" scope={{ type: "component", name: events.component }} range={range} hint={EVENT_HINT} />);
     expect(getByText("2 in the last hour")).toBeTruthy();
     expect(queryByText(/last 24/)).toBeNull();
   });
 
-  it("names a custom range by its dates", () => {
+  it("names a custom range by its dates", async () => {
     const qc = client();
     const range = { kind: "absolute", from: Date.parse("2026-11-01T08:00:00Z"), to: Date.parse("2026-11-02T08:00:00Z") } as const;
-    qc.setQueryData([...LOGS_KEY("c9", { range })], { component: "c9", logs: [], sources: [] });
-    const { getByText } = mountList(qc, () => <OccurrenceList kind="logs" scope={{ type: "component", name: "c9" }} range={range} hint={LOG_HINT} />);
+    const server = serve({ "/components/{name}/logs": { component: "c9", logs: [], sources: [] } });
+    const { getByText } = await mountList(qc, server, () => <OccurrenceList kind="logs" scope={{ type: "component", name: "c9" }} range={range} hint={LOG_HINT} />);
     expect(getByText(/^No log lines in .* → /)).toBeTruthy();
   });
 });
 
 describe("OccurrenceList events", () => {
-  it("renders one row per event with its key badge, message and count", () => {
-    const { getByText, getAllByTestId } = mountEvents();
+  it("renders one row per event with its key badge, message and count", async () => {
+    const { getByText, getAllByTestId } = await mountEvents();
     expect(getByText("2 in the last 24 hours")).toBeTruthy();
     expect(getAllByTestId("occurrence-row")).toHaveLength(2);
     expect(getByText("call-started")).toBeTruthy();
@@ -83,8 +86,8 @@ describe("OccurrenceList events", () => {
     expect(getByText("meeting.ended")).toBeTruthy();
   });
 
-  it("opens a row's detail in place on click, with its attributes, and closes it again", () => {
-    const { getAllByTestId, queryByText, getByText, queryByTestId } = mountEvents();
+  it("opens a row's detail in place on click, with its attributes, and closes it again", async () => {
+    const { getAllByTestId, queryByText, getByText, queryByTestId } = await mountEvents();
     expect(queryByTestId("occurrence-detail")).toBeNull();
     expect(queryByText(/protocol/)).toBeNull();
     fireEvent.click(within(getAllByTestId("occurrence-row")[0]).getByRole("button", { name: /call-started/ }));
@@ -96,25 +99,26 @@ describe("OccurrenceList events", () => {
 
   it("keeps an opened row open when a refetch lands fresh objects, even with a newer event on top (#2936)", async () => {
     const qc = client();
-    qc.setQueryData([...EVENTS_KEY(events.component)], events);
-    const { getAllByTestId, queryByTestId, getByText } = mountList(qc, () => <OccurrenceList kind="events" scope={{ type: "component", name: events.component }} hint={EVENT_HINT} />);
+    const server = serve({ "/components/{name}/events": events });
+    const { getAllByTestId, queryByTestId, getByText } = await mountList(qc, server, () => <OccurrenceList kind="events" scope={{ type: "component", name: events.component }} hint={EVENT_HINT} />);
     fireEvent.click(within(getAllByTestId("occurrence-row")[1]).getByRole("button", { name: /meeting\.ended/ }));
     expect(queryByTestId("occurrence-detail")).toBeTruthy();
     // The poll answers: the same events as new objects, one newer event first.
     const newer = { ts: new Date(Date.now() + 1000).toISOString(), key: "call-ended", event_type_id: "0192a5f0-3333-7000-8000-0000000000a3", origin: "caught" as const, message: "call ended", provenance: "observed" as const, source: "xapi" };
-    qc.setQueryData([...EVENTS_KEY(events.component)], { component: events.component, events: [newer, ...events.events.map((e) => ({ ...e }))] });
+    server.set("/components/{name}/events", { component: events.component, events: [newer, ...events.events.map((e) => ({ ...e }))] });
+    await server.reload(qc);
     await waitFor(() => expect(getByText("call ended")).toBeTruthy());
     expect(getAllByTestId("occurrence-row")).toHaveLength(3);
     expect(queryByTestId("occurrence-detail")).toBeTruthy();
     expect(within(getAllByTestId("occurrence-row")[2]).queryByTestId("occurrence-detail")).toBeTruthy();
   });
 
-  it("shows the empty state when a component has no events", () => {
-    expect(mountEvents({ component: "c2", events: [] }).getByText(/no events in the last 24 hours/i)).toBeTruthy();
+  it("shows the empty state when a component has no events", async () => {
+    expect((await mountEvents({ component: "c2", events: [] })).getByText(/no events in the last 24 hours/i)).toBeTruthy();
   });
 
-  it("names the rule that derived an event, linking to it, and opens the alarm it carries in place", () => {
-    const { getByText, getByRole } = mountEvents({
+  it("names the rule that derived an event, linking to it, and opens the alarm it carries in place", async () => {
+    const { getByText, getByRole } = await mountEvents({
       component: "disp-1",
       events: [{
         ts: nowIso, key: "rule-fired", event_type_id: "0192a5f0-3333-7000-8000-0000000000a3", origin: "derived", message: "Reachability lost", provenance: "observed",
@@ -128,7 +132,7 @@ describe("OccurrenceList events", () => {
   });
 
   it("names a deleted rule as recorded, as plain text that says it is gone, never as a dead link", async () => {
-    const { getByText } = mountEvents({
+    const { getByText } = await mountEvents({
       component: "disp-1",
       events: [{ ts: nowIso, key: "rule-cleared", event_type_id: "x", origin: "derived", message: "Old watch", provenance: "observed", source: "rule", derived_by_rule: "old-watch" }],
     });
@@ -139,9 +143,9 @@ describe("OccurrenceList events", () => {
 });
 
 describe("OccurrenceRow", () => {
-  it("clamps a 2,000 character unbroken message to one line and wraps it in the detail", () => {
+  it("clamps a 2,000 character unbroken message to one line and wraps it in the detail", async () => {
     const long = "x".repeat(2000);
-    const { getByTestId, getAllByRole } = mountEvents({ component: "disp-1", events: [{ ts: nowIso, key: "k", event_type_id: "x", origin: "caught", message: long, provenance: "observed" }] });
+    const { getByTestId, getAllByRole } = await mountEvents({ component: "disp-1", events: [{ ts: nowIso, key: "k", event_type_id: "x", origin: "caught", message: long, provenance: "observed" }] });
     const msg = getByTestId("occurrence-message");
     expect(msg.classList.contains("truncate")).toBe(true);
     expect(msg.parentElement!.classList.contains("min-w-0")).toBe(true);
@@ -152,7 +156,7 @@ describe("OccurrenceRow", () => {
   });
 
   it("never shows a 64-hex id in a row: the collection-failed fixture reads as a short labelled reference", async () => {
-    const { getByTestId, getAllByTestId, container } = mountEvents({
+    const { getByTestId, getAllByTestId, container } = await mountEvents({
       component: "disp-1",
       events: [{ ts: nowIso, key: "collection-failed", event_type_id: "x", origin: "caught", message: `collection failed for task ${TASK}: connection refused`, provenance: "observed" }],
     });
@@ -164,8 +168,8 @@ describe("OccurrenceRow", () => {
     expect(getByTestId("occurrence-message").textContent).toContain("connection refused");
   });
 
-  it("shows the relative time with the absolute on hover", () => {
-    const { getAllByTestId } = mountEvents();
+  it("shows the relative time with the absolute on hover", async () => {
+    const { getAllByTestId } = await mountEvents();
     const t = within(getAllByTestId("occurrence-row")[0]).getByTestId("occurrence-time");
     fireEvent.focus(t.firstElementChild ?? t);
     expect(t.textContent).toMatch(/ago|\ds|now/);
@@ -181,15 +185,15 @@ describe("OccurrenceList logs", () => {
     ],
   };
 
-  it("renders one row per line, the severity badge colored by level", () => {
-    const { getByText, getAllByTestId } = mountLogs(seed);
+  it("renders one row per line, the severity badge colored by level", async () => {
+    const { getByText, getAllByTestId } = await mountLogs(seed);
     expect(getAllByTestId("occurrence-row")).toHaveLength(2);
     expect(getByText("err").parentElement!.classList.contains("badge-error")).toBe(true);
     expect(getByText("hdmi link state changed to up")).toBeTruthy();
   });
 
-  it("opens the attributes, labels, source and facility in the detail", () => {
-    const { getAllByTestId, getByText } = mountLogs({
+  it("opens the attributes, labels, source and facility in the detail", async () => {
+    const { getAllByTestId, getByText } = await mountLogs({
       component: "disp-1",
       logs: [{ ts: nowIso, source: "syslog", facility: "daemon", message: "both", attributes: { code: 1 }, labels: { class: "kernel" }, correlation_id: "corr-9" }],
     });
@@ -200,22 +204,22 @@ describe("OccurrenceList logs", () => {
     expect(within(getAllByTestId("occurrence-detail")[0]).getByText("daemon")).toBeTruthy();
   });
 
-  it("says when a line arrived apart from the time it claims", () => {
+  it("says when a line arrived apart from the time it claims", async () => {
     const own = new Date(Date.now() - 3 * 3600_000).toISOString();
-    const { getAllByTestId, getByText } = mountLogs({ component: "disp-1", logs: [{ ts: own, received_at: nowIso, message: "booted before the outpost read it" }] });
+    const { getAllByTestId, getByText } = await mountLogs({ component: "disp-1", logs: [{ ts: own, received_at: nowIso, message: "booted before the outpost read it" }] });
     fireEvent.click(within(getAllByTestId("occurrence-row")[0]).getAllByRole("button")[0]);
     expect(getByText("Received")).toBeTruthy();
   });
 
-  it("shows the empty state when a component has no logs", () => {
-    expect(mountLogs({ component: "c2", logs: [] }).getByText(/no log lines in the last 24 hours/i)).toBeTruthy();
+  it("shows the empty state when a component has no logs", async () => {
+    expect((await mountLogs({ component: "c2", logs: [] })).getByText(/no log lines in the last 24 hours/i)).toBeTruthy();
   });
 
-  it("serves an outpost's self-logs with its own title and offers no filter", () => {
+  it("serves an outpost's self-logs with its own title and offers no filter", async () => {
     const outpost: OutpostLogs = { outpost: "site-a", logs: [{ ts: nowIso, source: "outpost", severity: "info", facility: "collection", message: "worklist pulled" }] };
     const qc = client();
-    qc.setQueryData([...OUTPOST_LOGS_KEY("site-a")], outpost);
-    const { getByText, queryByLabelText } = mountList(qc, () => <OccurrenceList kind="logs" scope={{ type: "outpost", name: "site-a" }} title="Self-logs" hint={LOG_HINT} />);
+    const server = serve({ "/outposts/{name}/logs": outpost });
+    const { getByText, queryByLabelText } = await mountList(qc, server, () => <OccurrenceList kind="logs" scope={{ type: "outpost", name: "site-a" }} title="Self-logs" hint={LOG_HINT} />);
     expect(getByText("Self-logs")).toBeTruthy();
     expect(getByText("worklist pulled")).toBeTruthy();
     expect(queryByLabelText("Severity at least")).toBeNull();
@@ -226,51 +230,52 @@ describe("OccurrenceList logs", () => {
 // Each filter changes the request: the read narrows server-side, so the request
 // is what proves it.
 describe("OccurrenceList filters", () => {
+  // Every read answers empty (the logs list its sources); the requests are what
+  // the tests read back, as the full address the app asked for.
   function captureRequests() {
-    const urls: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
-      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      urls.push(u);
-      const body = u.includes("/events") ? { component: "p-1", events: [] } : { component: "p-1", logs: [], sources: ["nvp", "tcp"] };
-      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-    });
-    return urls;
+    const reads: Table = {
+      "/components/{name}/events": { component: "p-1", events: [] },
+      "/components/{name}/logs": { component: "p-1", logs: [], sources: ["nvp", "tcp"] },
+      "/systems/{name}/logs": { component: "p-1", logs: [], sources: ["nvp", "tcp"] },
+    };
+    const server = serve(reads);
+    const urls = () => server.calls.map((c) => c.path + c.query);
+    return { server, urls };
   }
-  afterEach(() => vi.restoreAllMocks());
   const last = (urls: string[]) => new URL(urls[urls.length - 1], "http://x");
 
   it("events: key, source and text each narrow the read", async () => {
-    const urls = captureRequests();
-    const { getByLabelText } = mountList(new QueryClient({ defaultOptions: { queries: { retry: false } } }), () => <OccurrenceList kind="events" scope={{ type: "component", name: "p-1" }} hint={EVENT_HINT} />);
-    await waitFor(() => expect(urls.length).toBeGreaterThan(0));
+    const { server, urls } = captureRequests();
+    const { getByLabelText } = await mountList(new QueryClient({ defaultOptions: { queries: { retry: false } } }), server, () => <OccurrenceList kind="events" scope={{ type: "component", name: "p-1" }} hint={EVENT_HINT} />);
+    await waitFor(() => expect(urls().length).toBeGreaterThan(0));
     fireEvent.change(getByLabelText("Key"), { target: { value: "call-started" } });
-    await waitFor(() => expect(last(urls).searchParams.get("key")).toBe("call-started"));
+    await waitFor(() => expect(last(urls()).searchParams.get("key")).toBe("call-started"));
     fireEvent.change(getByLabelText("Source"), { target: { value: "xapi" } });
-    await waitFor(() => expect(last(urls).searchParams.get("source")).toBe("xapi"));
+    await waitFor(() => expect(last(urls()).searchParams.get("source")).toBe("xapi"));
     fireEvent.change(getByLabelText("Message contains"), { target: { value: "dropped" } });
-    await waitFor(() => expect(last(urls).searchParams.get("q")).toBe("dropped"));
-    expect(last(urls).pathname).toMatch(/\/components\/p-1\/events$/);
+    await waitFor(() => expect(last(urls()).searchParams.get("q")).toBe("dropped"));
+    expect(last(urls()).pathname).toMatch(/\/components\/p-1\/events$/);
   });
 
   it("logs: severity, source and text each narrow the read", async () => {
-    const urls = captureRequests();
-    const { getByLabelText, findByText } = mountList(new QueryClient({ defaultOptions: { queries: { retry: false } } }), () => <OccurrenceList kind="logs" scope={{ type: "system", name: "s-1" }} hint={LOG_HINT} />);
+    const { server, urls } = captureRequests();
+    const { getByLabelText, findByText } = await mountList(new QueryClient({ defaultOptions: { queries: { retry: false } } }), server, () => <OccurrenceList kind="logs" scope={{ type: "system", name: "s-1" }} hint={LOG_HINT} />);
     await findByText(/no log lines in the last 24 hours/i);
     const severity = getByLabelText("Severity at least") as HTMLSelectElement;
     expect([...severity.options].map((o) => o.value)).toEqual(["", "emergency", "alert", "critical", "error", "warning", "notice", "info", "debug"]);
     fireEvent.change(severity, { target: { value: "warning" } });
-    await waitFor(() => expect(last(urls).searchParams.get("severity")).toBe("warning"));
+    await waitFor(() => expect(last(urls()).searchParams.get("severity")).toBe("warning"));
     await waitFor(() => expect([...(getByLabelText("Source") as HTMLSelectElement).options].map((o) => o.value)).toEqual(["", "nvp", "tcp"]));
     fireEvent.change(getByLabelText("Source"), { target: { value: "nvp" } });
-    await waitFor(() => expect(last(urls).searchParams.get("source")).toBe("nvp"));
+    await waitFor(() => expect(last(urls()).searchParams.get("source")).toBe("nvp"));
     fireEvent.change(getByLabelText("Message contains"), { target: { value: "reset" } });
-    await waitFor(() => expect(last(urls).searchParams.get("q")).toBe("reset"));
-    expect(last(urls).pathname).toMatch(/\/systems\/s-1\/logs$/);
+    await waitFor(() => expect(last(urls()).searchParams.get("q")).toBe("reset"));
+    expect(last(urls()).pathname).toMatch(/\/systems\/s-1\/logs$/);
   });
 
   it("says a filter matched nothing rather than that the component is silent", async () => {
-    captureRequests();
-    const { getByLabelText, findByText } = mountList(new QueryClient({ defaultOptions: { queries: { retry: false } } }), () => <OccurrenceList kind="logs" scope={{ type: "component", name: "p-1" }} hint={LOG_HINT} />);
+    const { server } = captureRequests();
+    const { getByLabelText, findByText } = await mountList(new QueryClient({ defaultOptions: { queries: { retry: false } } }), server, () => <OccurrenceList kind="logs" scope={{ type: "component", name: "p-1" }} hint={LOG_HINT} />);
     await findByText(/no log lines in the last 24 hours/i);
     fireEvent.change(getByLabelText("Message contains"), { target: { value: "zzz" } });
     expect(await findByText(/no line matches the filter/i)).toBeTruthy();
@@ -389,8 +394,8 @@ describe("OccurrenceRow columns", () => {
 });
 
 describe("OccurrenceList origins (#2864)", () => {
-  it("names on an event's row the driver and listener that caught it, and the whole sentence in its open detail", () => {
-    const { getAllByTestId } = mountEvents();
+  it("names on an event's row the driver and listener that caught it, and the whole sentence in its open detail", async () => {
+    const { getAllByTestId } = await mountEvents();
     const row = getAllByTestId("occurrence-row")[0];
     const o = within(row).getByTestId("value-origin");
     expect(o.textContent).toBe("");

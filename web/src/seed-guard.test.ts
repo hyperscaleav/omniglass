@@ -7,13 +7,8 @@ import { join, relative } from "node:path";
 // setQueryData: the console is leaving TanStack Query for the router's query(),
 // which keeps a value only five seconds and cannot be seeded, so a seeded test
 // would turn flaky or fail at the switch (#3445, #2595).
-//
-// seed-allowlist.json names the test files that still seed while they move
-// over. It only shrinks: a test file not on it that seeds fails, and a file on
-// it that no longer seeds fails until it is taken off.
 
 const SRC = join(__dirname);
-const STILL_SEEDING: string[] = JSON.parse(readFileSync(join(SRC, "seed-allowlist.json"), "utf8"));
 const SELF = "seed-guard.test.ts";
 
 // A call of any client: qc.setQueryData(, queryClient.setQueryData(, client().setQueryData(.
@@ -39,15 +34,8 @@ const seeding = () =>
     .map((t) => t.file);
 
 describe("no seeded query cache", () => {
-  it("no test file outside the allowlist calls setQueryData", () => {
-    const listed = new Set(STILL_SEEDING);
-    expect(seeding().filter((f) => !listed.has(f))).toEqual([]);
-  });
-
-  it("the allowlist names only files that still seed, so it only shrinks", () => {
-    const still = new Set(seeding());
-    expect(STILL_SEEDING.filter((f) => !still.has(f))).toEqual([]);
-    expect([...STILL_SEEDING].sort()).toEqual(STILL_SEEDING);
+  it("no test file calls setQueryData", () => {
+    expect(seeding()).toEqual([]);
   });
 
   it("the pattern catches a seed on any client and spares what is not one", () => {

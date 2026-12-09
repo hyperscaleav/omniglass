@@ -4,32 +4,33 @@ import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import EffectiveRules from "./EffectiveRules";
-import { ME_KEY, type Me } from "../lib/auth";
-import { seedSeverityLevels } from "../lib/testseverity";
+import { type Me } from "../lib/auth";
+import { SEEDED_LEVELS } from "../lib/testseverity";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { pickInPicker } from "./ui/Picker.testkit";
-import { bindingsKey, catalogKey, effectiveKey, normalizeEffective, type EffectiveRule, type RuleBinding } from "../lib/rule_bindings";
+import { type RuleBinding } from "../lib/rule_bindings";
+import { reply, serve, type Req } from "../testing/server";
 
 // An entity's effective rules (#3257): every rule that applies to a component
 // (or product, standard, system: the same component, configured by the entity),
 // how it reaches, and field by field what is inherited and what is overridden
 // here. An author overrides a field here, hands it back, binds a rule here or
-// unbinds it; a reader sees the same rows read-only. The cache is seeded; the
-// writes are faked at fetch.
+// unbinds it; a reader sees the same rows read-only. The reads and the writes
+// are answered by the fake server.
 const COMP = uuidFor("display-1");
 const PB = uuidFor("binding-product");
 const CB = uuidFor("binding-component");
-const tooHot: EffectiveRule = normalizeEffective("component-event", {
+const tooHot = {
   rule: "too-hot", rule_namespace: "local", sample_key: "temperature-c", enabled: true, severity: "high",
   fire_criteria: { expr: "value > 40" }, fire_sustain: "30s", clear_sustain: "0s",
   fields: { severity: { from: "product", binding_id: PB }, fire_sustain: { from: "component", binding_id: CB } },
   bound_via: ["product", "component"], here_binding_id: CB,
-});
-const lampHours: EffectiveRule = normalizeEffective("component-event", {
+};
+const lampHours = {
   rule: "lamp-hours", rule_namespace: "builtin", sample_key: "lamp-hours", enabled: true,
   fire_criteria: { expr: "value > 2000" }, fire_sustain: "0s", clear_sustain: "0s", fields: {}, bound_via: ["product"],
-});
+};
 // A twin: another room's component of the same name, bound on its own.
 const TWIN = uuidFor("display-1-room-b");
 const TB = uuidFor("binding-twin");
@@ -44,44 +45,42 @@ const twinBindings: RuleBinding[] = [
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
-type Call = { method: string; path: string; body: unknown };
-let calls: Call[] = [];
-function stub(fail = false) {
-  calls = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    const text = req.method === "GET" || req.method === "DELETE" ? "" : await req.clone().text();
-    const path = decodeURIComponent(new URL(req.url).pathname);
-    calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
-    const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
-    if (fail && req.method === "GET") return json({ title: "Internal Server Error", status: 500, detail: "the database is away" }, 500);
-    if (req.method === "DELETE") return new Response(null, { status: 204 });
-    if (req.method === "GET" && path.endsWith("/bindings")) return json({ bindings: [] });
-    if (req.method === "GET") return json({ event_rules: [], calc_rules: [] });
-    return json({});
-  });
-}
+// A binding as the bindings view sends it.
+const wireBinding = (b: RuleBinding) => ({
+  binding: { id: b.id, address: b.address, point: b.point, point_id: b.pointId, point_name: b.name, official: b.official, overrides: b.overrides },
+  actions: b.actions,
+});
 
-function mount(opts: { me?: Me; actions?: string[]; rules?: EffectiveRule[]; calc?: EffectiveRule[]; seed?: boolean; seedBindings?: boolean } = {}) {
+const catalogEvent = [
+  { namespace: "local", name: "too-hot", label: "Too hot", official: false, enabled: true },
+  { namespace: "builtin", name: "lamp-hours", label: "Lamp hours", official: true, enabled: true },
+  { namespace: "local", name: "fan-stalled", label: "Fan stalled", official: false, enabled: true },
+];
+const catalogCalc = [{ namespace: "local", name: "tcp-worst", label: "Slowest TCP", official: false, enabled: true }];
+
+async function mount(opts: { me?: Me; actions?: string[]; rules?: unknown[]; calc?: unknown[]; fail?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], opts.me ?? owner);
-  seedSeverityLevels(qc);
-  if (opts.seed !== false) {
-    // What the caller may do here is the server's answer, seeded with the read.
-    const actions = opts.actions ?? ["bind"];
-    qc.setQueryData([...effectiveKey("component-event", "component", COMP)], { rules: opts.rules ?? [tooHot, lampHours], actions });
-    qc.setQueryData([...effectiveKey("component-calc", "component", COMP)], { rules: opts.calc ?? [], actions });
-  }
-  qc.setQueryData([...catalogKey("component-event")], [
-    { namespace: "local", name: "too-hot", label: "Too hot", official: false, enabled: true },
-    { namespace: "builtin", name: "lamp-hours", label: "Lamp hours", official: true, enabled: true },
-    { namespace: "local", name: "fan-stalled", label: "Fan stalled", official: false, enabled: true },
-  ]);
-  qc.setQueryData([...catalogKey("component-calc")], [{ namespace: "local", name: "tcp-worst", label: "Slowest TCP", official: false, enabled: true }]);
-  if (opts.seedBindings !== false) {
-    qc.setQueryData([...bindingsKey("component-event", { namespace: "local", name: "too-hot" })], { bindings, bindPoints: ["product", "component"] });
-    qc.setQueryData([...bindingsKey("component-event", { namespace: "builtin", name: "lamp-hours" })], { bindings: twinBindings, bindPoints: ["product", "component"] });
-  }
+  // What the caller may do here is the server's answer, sent with the read.
+  const actions = opts.actions ?? ["bind"];
+  const down = () => reply({ title: "Internal Server Error", status: 500, detail: "the database is away" }, 500);
+  const server = serve({
+    "/auth/me": opts.me ?? owner,
+    "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    "/views/components/{name}/event-rules": opts.fail ? down : { event_rules: opts.rules ?? [tooHot, lampHours], actions },
+    "/views/components/{name}/calc-rules": opts.fail ? down : { calc_rules: opts.calc ?? [], actions },
+    "/products": { products: [] },
+    "/components": { components: [] },
+    "/event-rules": { event_rules: catalogEvent },
+    "/calc-rules": { calc_rules: catalogCalc },
+    "/views/event-rules/{namespace}/{name}/bindings": (req: Req) => ({
+      bindings: (req.params.name === "too-hot" ? bindings : twinBindings).map(wireBinding),
+      bind_points: ["product", "component"],
+    }),
+    "PATCH /event-rules/{namespace}/{name}/bindings/{binding}": {},
+    "POST /event-rules/{namespace}/{name}/bindings": {},
+    "POST /calc-rules/{namespace}/{name}/bindings": {},
+    "DELETE /event-rules/{namespace}/{name}/bindings/{binding}": () => reply(null, 204),
+  });
   render(() => (
     <QueryClientProvider client={qc}>
       <Router root={(props) => <>{props.children}</>}>
@@ -91,7 +90,8 @@ function mount(opts: { me?: Me; actions?: string[]; rules?: EffectiveRule[]; cal
       </Router>
     </QueryClientProvider>
   ));
-  return qc;
+  await server.settle();
+  return server;
 }
 
 const row = (name: string) => screen.getByTestId(`effective-rule-${name}`);
@@ -101,9 +101,8 @@ const field = (name: string, key: string) => within(screen.getByTestId(`rule-fie
 afterEach(() => vi.restoreAllMocks());
 
 describe("an entity's effective rules (#3257)", () => {
-  it("lists each rule as it applies here: its label, how it reaches, its severity and state, and what is overridden here", () => {
-    stub();
-    mount();
+  it("lists each rule as it applies here: its label, how it reaches, its severity and state, and what is overridden here", async () => {
+    await mount();
     const a = row("too-hot");
     expect(within(a).getByText("Too hot")).toBeInTheDocument();
     expect(within(a).getByTestId("rule-via")).toHaveTextContent("bound here and through its product");
@@ -118,9 +117,8 @@ describe("an entity's effective rules (#3257)", () => {
     expect(within(b).queryByText(/overridden here/)).toBeNull();
   });
 
-  it("marks each field inherited or overridden, and names where an inherited one comes from", () => {
-    stub();
-    mount();
+  it("marks each field inherited or overridden, and names where an inherited one comes from", async () => {
+    await mount();
     open("too-hot");
     expect(field("too-hot", "fire_sustain")).toHaveAttribute("data-origin", "overridden");
     expect(within(field("too-hot", "fire_sustain")).getByText("overridden here")).toBeInTheDocument();
@@ -132,9 +130,8 @@ describe("an entity's effective rules (#3257)", () => {
     expect(within(field("too-hot", "clear_criteria")).getByText("the opposite of fires when")).toBeInTheDocument();
   });
 
-  it("offers no write the server says the caller may not make, whatever the caller's permissions read", () => {
-    stub();
-    mount({ actions: [] });
+  it("offers no write the server says the caller may not make, whatever the caller's permissions read", async () => {
+    await mount({ actions: [] });
     open("too-hot");
     expect(screen.queryByRole("button", { name: /^Override / })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Inherit / })).toBeNull();
@@ -143,95 +140,86 @@ describe("an entity's effective rules (#3257)", () => {
   });
 
   it("overrides a field on this component's own binding", async () => {
-    stub();
-    mount();
+    const server = await mount();
     open("too-hot");
     fireEvent.click(screen.getByRole("button", { name: "Override Severity for too-hot" }));
     fireEvent.change(screen.getByLabelText("Severity for too-hot"), { target: { value: "warning" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Severity for too-hot" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ path: `/api/v1/event-rules/local/too-hot/bindings/${CB}`, body: { severity: "warning" } });
+    await waitFor(() => expect(server.calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(server.calls.find((c) => c.method === "PATCH")).toMatchObject({ path: `/event-rules/local/too-hot/bindings/${CB}`, body: { severity: "warning" } });
   });
 
   // Two components share the name display-1, in two rooms: this one's
   // override never lands on the other's binding, which a name would match.
   it("binds the rule here, never on another room's same-named component's binding", async () => {
-    stub();
-    mount();
+    const server = await mount();
     open("lamp-hours");
     fireEvent.click(screen.getByRole("button", { name: "Override Severity for lamp-hours" }));
     fireEvent.change(screen.getByLabelText("Severity for lamp-hours"), { target: { value: "high" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Severity for lamp-hours" }));
-    await waitFor(() => expect(calls.some((c) => c.method !== "GET")).toBe(true));
-    expect(calls.some((c) => c.path.endsWith(`/bindings/${TB}`))).toBe(false);
-    expect(calls.find((c) => c.method !== "GET")).toMatchObject({ method: "POST", path: "/api/v1/event-rules/builtin/lamp-hours/bindings", body: { component: COMP, severity: "high" } });
+    await waitFor(() => expect(server.calls.some((c) => c.method !== "GET")).toBe(true));
+    expect(server.calls.some((c) => c.path.endsWith(`/bindings/${TB}`))).toBe(false);
+    expect(server.calls.find((c) => c.method !== "GET")).toMatchObject({ method: "POST", path: "/event-rules/builtin/lamp-hours/bindings", body: { component: COMP, severity: "high" } });
   });
 
   it("binds the rule here with the override when it only reaches through the product", async () => {
-    stub();
-    mount();
+    const server = await mount();
     open("lamp-hours");
     fireEvent.click(screen.getByRole("button", { name: "Override For at least for lamp-hours" }));
     fireEvent.input(screen.getByLabelText("For at least for lamp-hours"), { target: { value: "5m" } });
     fireEvent.click(screen.getByRole("button", { name: "Save For at least for lamp-hours" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/event-rules/builtin/lamp-hours/bindings", body: { component: COMP, fire_sustain: "5m" } });
+    await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
+    expect(server.calls.find((c) => c.method === "POST")).toMatchObject({ path: "/event-rules/builtin/lamp-hours/bindings", body: { component: COMP, fire_sustain: "5m" } });
   });
 
   it("refuses an override that is not a duration, before any write", async () => {
-    stub();
-    mount();
+    const server = await mount();
     open("lamp-hours");
     fireEvent.click(screen.getByRole("button", { name: "Override For at least for lamp-hours" }));
     fireEvent.input(screen.getByLabelText("For at least for lamp-hours"), { target: { value: "five" } });
     fireEvent.click(screen.getByRole("button", { name: "Save For at least for lamp-hours" }));
     expect(await screen.findByText("A duration, e.g. 30s or 5m.")).toBeInTheDocument();
-    expect(calls.some((c) => c.method !== "GET")).toBe(false);
+    expect(server.calls.some((c) => c.method !== "GET")).toBe(false);
   });
 
   it("hands an overridden field back to inheriting", async () => {
-    stub();
-    mount();
+    const server = await mount();
     open("too-hot");
     fireEvent.click(screen.getByRole("button", { name: "Inherit For at least for too-hot" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "PATCH")).toBe(true));
-    expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ path: `/api/v1/event-rules/local/too-hot/bindings/${CB}`, body: { fire_sustain: null } });
+    await waitFor(() => expect(server.calls.some((c) => c.method === "PATCH")).toBe(true));
+    expect(server.calls.find((c) => c.method === "PATCH")).toMatchObject({ path: `/event-rules/local/too-hot/bindings/${CB}`, body: { fire_sustain: null } });
   });
 
   it("disables a rule here alone", async () => {
-    stub();
-    mount();
+    const server = await mount();
     open("lamp-hours");
     fireEvent.click(screen.getByRole("button", { name: "Disable lamp-hours here" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    expect(calls.find((c) => c.method === "POST")!.body).toEqual({ component: COMP, enabled: false });
+    await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
+    expect(server.calls.find((c) => c.method === "POST")!.body).toEqual({ component: COMP, enabled: false });
   });
 
   it("unbinds a rule bound here once confirmed", async () => {
-    stub();
     answerConfirms(true);
-    mount();
+    const server = await mount();
     open("too-hot");
     fireEvent.click(screen.getByRole("button", { name: "Unbind too-hot here" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "DELETE")).toBe(true));
-    expect(calls.find((c) => c.method === "DELETE")!.path).toBe(`/api/v1/event-rules/local/too-hot/bindings/${CB}`);
+    await waitFor(() => expect(server.calls.some((c) => c.method === "DELETE")).toBe(true));
+    expect(server.calls.find((c) => c.method === "DELETE")!.path).toBe(`/event-rules/local/too-hot/bindings/${CB}`);
   });
 
   it("teaches an empty kind and offers to bind a catalog rule here", async () => {
-    stub();
-    mount();
+    const server = await mount();
     const empty = screen.getByTestId("effective-component-calc-empty");
     expect(empty).toHaveTextContent("No calc rule applies here. Bind one to evaluate it on this component alone.");
     fireEvent.click(within(empty).getByRole("button", { name: "Bind a calc rule here" }));
     await pickInPicker(screen.getByLabelText("calc rule to bind here"), "Slowest TCP");
     fireEvent.click(screen.getByRole("button", { name: "Bind here" }));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
-    expect(calls.find((c) => c.method === "POST")).toMatchObject({ path: "/api/v1/calc-rules/local/tcp-worst/bindings", body: { component: COMP } });
+    await waitFor(() => expect(server.calls.some((c) => c.method === "POST")).toBe(true));
+    expect(server.calls.find((c) => c.method === "POST")).toMatchObject({ path: "/calc-rules/local/tcp-worst/bindings", body: { component: COMP } });
   });
 
   it("offers only the catalog rules that do not already apply", async () => {
-    stub();
-    mount();
+    await mount();
     fireEvent.click(screen.getAllByRole("button", { name: "Bind an event rule here" })[0]);
     const input = screen.getByLabelText("event rule to bind here");
     input.focus();
@@ -243,12 +231,11 @@ describe("an entity's effective rules (#3257)", () => {
   });
 
   it("says when the rules did not load, and retries", async () => {
-    stub(true);
-    mount({ seed: false });
+    const server = await mount({ fail: true });
     const alerts = await screen.findAllByRole("alert");
     expect(alerts[0]).toHaveTextContent("did not load");
-    const before = calls.length;
+    const before = server.calls.length;
     fireEvent.click(within(alerts[0]).getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(server.calls.length).toBeGreaterThan(before));
   });
 });

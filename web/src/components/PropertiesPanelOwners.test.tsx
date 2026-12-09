@@ -3,16 +3,17 @@ import { render, fireEvent, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import type { JSX } from "solid-js";
 import PropertiesPanel, { propertyResolutionBlade, ownerPropertyBladeId } from "./PropertiesPanel";
-import { ownerPropertiesKey, type EffectiveProperty, type PropertyOwnerKind } from "../lib/owner_properties";
+import { type EffectiveProperty, type PropertyOwnerKind } from "../lib/owner_properties";
 import { createEditSlot, type BladeEdit } from "../lib/blades";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
+import { serve } from "../testing/server";
 
 // One panel serves the three owner arcs. The component arc is pinned by
 // PropertiesPanel.test.tsx (the regression check); these cover the seam itself for
 // the system and location arcs: the owner kind picks the API route, the
 // authorization resource, and the copy, and the resolution blade re-resolves the
-// owner from the blade id alone. Rows are seeded into the query cache so no server
-// is needed; the set / clear writes are faked where a test drives a Save.
+// owner from the blade id alone. The fake server answers the rows and the set /
+// clear writes.
 const seed: EffectiveProperty[] = [
   // On contract, not overridden: the contract default is what applies.
   { property_type_name: "seat_count", property_type_id: "seat_count-id", label: "Seat count", data_type: "int", required: false, is_set: false, from_contract: true, default_value: 12, value: 12 },
@@ -24,47 +25,38 @@ const seed: EffectiveProperty[] = [
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+// What the API answers for a system's and a location's effective properties.
+function api(rows: EffectiveProperty[], me: Me = owner) {
+  return serve({
+    "/auth/me": me,
+    "/systems/{name}/properties": { properties: rows },
+    "/locations/{name}/properties": { properties: rows },
+    "PUT /systems/{name}/properties/{property}": { property_type_name: "x", property_type_id: "x-id", value: null, value_id: "v" },
+    "PUT /locations/{name}/properties/{property}": { property_type_name: "x", property_type_id: "x-id", value: null, value_id: "v" },
+    "DELETE /systems/{name}/properties/{property}": () => new Response(null, { status: 204 }),
+  });
 }
 
-function client(kind: PropertyOwnerKind, name: string, rows: EffectiveProperty[] = seed) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ownerPropertiesKey(kind, name)], rows);
-  qc.setQueryData([...ME_KEY], owner);
-  return qc;
-}
+const client = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
 
-function mount(kind: PropertyOwnerKind, name: string, edit?: BladeEdit, rows: EffectiveProperty[] = seed) {
-  const qc = client(kind, name, rows);
+async function mount(kind: PropertyOwnerKind, name: string, edit?: BladeEdit, rows: EffectiveProperty[] = seed) {
+  const server = api(rows);
   const panel = () =>
     kind === "system" ? <PropertiesPanel system={name} edit={edit} /> : <PropertiesPanel location={name} edit={edit} />;
-  return render(() => <QueryClientProvider client={qc}>{panel()}</QueryClientProvider>);
+  const qc = client();
+  const r = render(() => <QueryClientProvider client={qc}>{panel()}</QueryClientProvider>);
+  await server.settle();
+  return { ...r, server };
 }
 
 // The edit cell wraps the label row and the input below it.
 const editCell = (label: HTMLElement) => (label.closest("div") as HTMLElement).parentElement as HTMLElement;
 
-type Call = { method: string; url: string; body: string };
-function captureWrites(): Call[] {
-  const calls: Call[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    let body = "";
-    try { body = await req.clone().text(); } catch { body = ""; }
-    calls.push({ method: req.method, url: req.url, body });
-    if (req.method === "DELETE") return new Response(null, { status: 204 });
-    if (req.method === "PUT") return json({ property_type_name: "x", property_type_id: "x-id", value: null, value_id: "v" });
-    return json({ properties: seed });
-  });
-  return calls;
-}
-
 describe("PropertiesPanel on a system", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("names the standard as the contract that declares the rows", () => {
-    const { getByText, getByRole } = mount("system", "boardroom");
+  it("names the standard as the contract that declares the rows", async () => {
+    const { getByText, getByRole } = await mount("system", "boardroom");
     expect(getByText("the standard contract, resolved")).toBeTruthy();
     const offContract = getByRole("group", { name: /off contract/i });
     expect(within(offContract).getByText("Note")).toBeTruthy();
@@ -74,16 +66,15 @@ describe("PropertiesPanel on a system", () => {
   // A system whose standard simply declares no properties resolves empty too, so
   // the empty state must not claim the system conforms to no standard: that would
   // state something false on a system that plainly shows its standard above.
-  it("explains where properties come from when nothing resolves, without claiming why", () => {
-    const { getByText, queryByText } = mount("system", "boardroom", undefined, []);
+  it("explains where properties come from when nothing resolves, without claiming why", async () => {
+    const { getByText, queryByText } = await mount("system", "boardroom", undefined, []);
     expect(getByText(/come from the standard it conforms to/i)).toBeTruthy();
     expect(queryByText(/conforms to no standard/i)).toBeNull();
   });
 
   it("writes an override and a clear to the system's own property routes on Save", async () => {
-    const calls = captureWrites();
     const edit = createEditSlot();
-    const { getByText } = mount("system", "boardroom", edit);
+    const { getByText, server } = await mount("system", "boardroom", edit);
     edit.begin();
 
     const seats = editCell(getByText("Seat count"));
@@ -95,30 +86,29 @@ describe("PropertiesPanel on a system", () => {
 
     await edit.save();
 
-    const puts = calls.filter((c) => c.method === "PUT");
+    const puts = server.calls.filter((c) => c.method === "PUT");
     expect(puts.length).toBe(1); // untouched rows are not rewritten
-    expect(puts[0].url).toContain("/systems/boardroom/properties/seat_count");
-    expect(JSON.parse(puts[0].body)).toEqual({ value: 8 }); // coerced to its data_type
+    expect(puts[0].path).toBe("/systems/boardroom/properties/seat_count");
+    expect(puts[0].body).toEqual({ value: 8 }); // coerced to its data_type
 
-    const deletes = calls.filter((c) => c.method === "DELETE");
+    const deletes = server.calls.filter((c) => c.method === "DELETE");
     expect(deletes.length).toBe(1);
-    expect(deletes[0].url).toContain("/systems/boardroom/properties/site.timezone");
+    expect(deletes[0].path).toBe("/systems/boardroom/properties/site.timezone");
   });
 });
 
 describe("PropertiesPanel on a location", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("names the location type as the contract that declares the rows", () => {
-    const { getByText } = mount("location", "hq");
+  it("names the location type as the contract that declares the rows", async () => {
+    const { getByText } = await mount("location", "hq");
     expect(getByText("the location type contract, resolved")).toBeTruthy();
     expect(getByText("set on this location, not declared by its location type")).toBeTruthy();
   });
 
   it("writes an override to the location's own property route on Save", async () => {
-    const calls = captureWrites();
     const edit = createEditSlot();
-    const { getByText } = mount("location", "hq", edit);
+    const { getByText, server } = await mount("location", "hq", edit);
     edit.begin();
 
     const seats = editCell(getByText("Seat count"));
@@ -127,23 +117,24 @@ describe("PropertiesPanel on a location", () => {
 
     await edit.save();
 
-    const puts = calls.filter((c) => c.method === "PUT");
+    const puts = server.calls.filter((c) => c.method === "PUT");
     expect(puts.length).toBe(1);
-    expect(puts[0].url).toContain("/locations/hq/properties/seat_count");
+    expect(puts[0].path).toBe("/locations/hq/properties/seat_count");
   });
 
   // The panel is one component, so an owner that cannot be updated gets no input:
   // the write permission is the owner's own resource, resolved per kind.
-  it("keeps the rows read-only for a caller without the owner's update permission", () => {
+  it("keeps the rows read-only for a caller without the owner's update permission", async () => {
     const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["*:read"], grants: [] };
-    const qc = client("location", "hq");
-    qc.setQueryData([...ME_KEY], reader);
+    const server = api(seed, reader);
     const edit = createEditSlot();
+    const qc = client();
     const { queryAllByRole } = render(() => (
       <QueryClientProvider client={qc}>
         <PropertiesPanel location="hq" edit={edit} />
       </QueryClientProvider>
     ));
+    await server.settle();
     edit.begin();
     expect(queryAllByRole("checkbox").length).toBe(0);
   });
@@ -154,18 +145,20 @@ describe("PropertiesPanel on a location", () => {
 // language, never the component's.
 const Body = propertyResolutionBlade.Body;
 
-function withCache(kind: PropertyOwnerKind, name: string, ui: () => JSX.Element) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ownerPropertiesKey(kind, name)], seed);
-  return render(() => <QueryClientProvider client={qc}>{ui()}</QueryClientProvider>);
+async function withCache(ui: () => JSX.Element) {
+  const server = api(seed);
+  const qc = client();
+  const r = render(() => <QueryClientProvider client={qc}>{ui()}</QueryClientProvider>);
+  await server.settle();
+  return r;
 }
 
 const chainRow = (badge: HTMLElement) => badge.closest("div") as HTMLElement;
 
 describe("propertyResolutionBlade across owners", () => {
-  it("shadows the standard's default once the system overrides it", () => {
+  it("shadows the standard's default once the system overrides it", async () => {
     const id = ownerPropertyBladeId({ kind: "system", name: "boardroom" }, "site.timezone");
-    const { getByText } = withCache("system", "boardroom", () => <Body id={id} />);
+    const { getByText } = await withCache(() => <Body id={id} />);
     const def = getByText("contract default");
     expect(chainRow(def).querySelector(".line-through")).toBeTruthy();
     expect(chainRow(def).textContent).toContain("UTC");
@@ -175,9 +168,9 @@ describe("propertyResolutionBlade across owners", () => {
     expect(chainRow(self).textContent).toContain("America/Denver");
   });
 
-  it("an off-contract property on a location says the location type declares nothing", () => {
+  it("an off-contract property on a location says the location type declares nothing", async () => {
     const id = ownerPropertyBladeId({ kind: "location", name: "hq" }, "site.note");
-    const { getByText } = withCache("location", "hq", () => <Body id={id} />);
+    const { getByText } = await withCache(() => <Body id={id} />);
     expect(getByText("off contract")).toBeTruthy();
     expect(getByText("the location type does not declare this property")).toBeTruthy();
     expect(getByText(/removes the value from the location/)).toBeTruthy();

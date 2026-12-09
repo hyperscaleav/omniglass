@@ -4,12 +4,15 @@ import { cleanup, fireEvent, render, screen, within } from "../testing/render";
 import { Route, Router } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ValueDrawer, { type ValueDrawerProps } from "./ValueDrawer";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
 import { DEFAULT_RANGE } from "../lib/time_range";
 import { keyRows, type TelemetryItem } from "../lib/telemetry";
-import { valueDrawerKey, type DrawerData, type Pt } from "../lib/value_drawer";
+import { type DrawerData, type Pt } from "../lib/value_drawer";
 import type { ValueSpan } from "../lib/timeline_lanes";
 import { axeViolations } from "../test-axe";
+import { serve } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
+import { idleWatch } from "../testing/idle_watch";
 
 // The value drawer (#3095): its header, its chart on one shared cursor, its
 // instances, and its history, newest first, fifty a page.
@@ -37,11 +40,30 @@ function data(points: Record<string, Pt[]>, spans: Record<string, ValueSpan[]> =
   return { from: FROM, to: NOW, points: new Map(Object.entries(points)), spans: new Map(Object.entries(spans)) };
 }
 
-function mount(items: TelemetryItem[], focusInstance: string | undefined, d: DrawerData, over: Partial<ValueDrawerProps> = {}) {
+const iso = (t: number) => new Date(t).toISOString();
+
+// The reads the drawer makes, answering what the drawer's data says: a metric's
+// samples newest first, or a property's value carried in and its changes.
+function reads(d: DrawerData) {
+  const samples = [...d.points].flatMap(([instance, pts]) => pts.map((p) => ({ ts: iso(p.t), value: p.v, instance: instance || undefined, provenance: "polled" })));
+  samples.sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+  const property = [...d.spans].map(([instance, spans]) => ({
+    instance: instance || undefined,
+    carried_in: spans[0] && spans[0].from <= d.from ? spans[0].value : null,
+    points: spans.filter((s) => s.from > d.from).map((s) => ({ ts: iso(s.from), value: s.value, provenance: "polled" })),
+  }));
+  return {
+    "/auth/me": root,
+    "/views:watch": idleWatch,
+    "/components/{name}/metrics/{metric}/samples": { samples },
+    "POST /views:run": { results: [{ property }] },
+  };
+}
+
+async function mount(items: TelemetryItem[], focusInstance: string | undefined, d: DrawerData, over: Partial<ValueDrawerProps> = {}) {
+  const server = serve(reads(d));
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], root);
   const row = keyRows(items)[0];
-  qc.setQueryData([...valueDrawerKey("components", CID, row.key, row.lane, DEFAULT_RANGE)], d);
   const focus = focusInstance === undefined ? (row.instances.length ? undefined : row.own) : row.instances.find((x) => x.instance === focusInstance);
   const props: ValueDrawerProps = {
     target: { row, focus }, owner: "components", id: CID, componentId: "uuid-pdu", range: DEFAULT_RANGE, now: NOW,
@@ -51,10 +73,11 @@ function mount(items: TelemetryItem[], focusInstance: string | undefined, d: Dra
   render(() => (
     <QueryClientProvider client={qc}>
       <Router base="/web">
-        <Route path="/components/:id" component={() => <ValueDrawer {...props} />} />
+        <Route path="/components/:id" component={() => <SignedIn><ValueDrawer {...props} /></SignedIn>} />
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
   return props;
 }
 
@@ -62,7 +85,7 @@ const samples = (n: number, every = MIN) => Array.from({ length: n }, (_, i) => 
 
 describe("the header", () => {
   it("titles the drawer once with its kind and unit, and reads the value now, when it was observed and where it came from", async () => {
-    mount([cpu], undefined, data({ "": samples(3) }));
+    await mount([cpu], undefined, data({ "": samples(3) }));
     const dlg = await screen.findByRole("dialog");
     expect(within(dlg).getByTestId("value-drawer-title").textContent).toBe("CPU Utilization");
     expect(within(dlg).getAllByText("CPU Utilization")).toHaveLength(1);
@@ -76,22 +99,22 @@ describe("the header", () => {
 
   it("marks a contract default with its tag and a stale value with its warning age", async () => {
     const stale = item("uptime", "Uptime", "metric", "", 3600, { unit: "s", intervalMs: 30_000, observed: { at: new Date(NOW - 600_000).toISOString(), exact: true } });
-    mount([stale], undefined, data({ "": samples(2) }));
+    await mount([stale], undefined, data({ "": samples(2) }));
     expect(await screen.findByTestId("stale-marker")).toBeInTheDocument();
     cleanup();
-    mount([item("model", "Model", "property", "", "SW-8", { isDefault: true })], undefined, data({}, { "": [{ value: "SW-8", from: FROM, to: NOW }] }));
+    await mount([item("model", "Model", "property", "", "SW-8", { isDefault: true })], undefined, data({}, { "": [{ value: "SW-8", from: FROM, to: NOW }] }));
     expect(await screen.findByTestId("default-tag")).toBeInTheDocument();
   });
 
   it("leaves Alarm on this out where the viewer may not create a rule", async () => {
-    mount([cpu], undefined, data({ "": samples(3) }), { canAlarm: false });
+    await mount([cpu], undefined, data({ "": samples(3) }), { canAlarm: false });
     await screen.findByRole("dialog");
     expect(screen.queryByRole("button", { name: "Alarm on this" })).toBeNull();
   });
 
   it("hands Show on Timeline to the page", async () => {
     const onTimeline = vi.fn();
-    mount([cpu], undefined, data({ "": samples(3) }), { onTimeline });
+    await mount([cpu], undefined, data({ "": samples(3) }), { onTimeline });
     fireEvent.click(await screen.findByRole("button", { name: "Show on Timeline" }));
     expect(onTimeline).toHaveBeenCalled();
   });
@@ -99,14 +122,14 @@ describe("the header", () => {
 
 describe("a metric", () => {
   it("draws its samples on a nice-step axis with min, average and max", async () => {
-    mount([cpu], undefined, data({ "": samples(3) }));
+    await mount([cpu], undefined, data({ "": samples(3) }));
     await screen.findByTestId("plot-lines");
     expect(screen.getAllByTestId("plot-y-tick").map((t) => t.textContent)).toEqual(["0%", "0.5%", "1%", "1.5%", "2%"]);
     expect(screen.getByTestId("drawer-stats").textContent).toMatch(/^min 0% · avg 1% · max 2% · 3 samples$/);
   });
 
   it("lists its history newest first with each change, fifty a page", async () => {
-    mount([cpu], undefined, data({ "": samples(120) }));
+    await mount([cpu], undefined, data({ "": samples(120) }));
     const table = await screen.findByTestId("drawer-history");
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Time", "Value", "Change"]);
     let rows = within(table).getAllByTestId("history-row");
@@ -123,7 +146,7 @@ describe("a metric", () => {
   });
 
   it("says a range with no samples has none", async () => {
-    mount([cpu], undefined, data({}));
+    await mount([cpu], undefined, data({}));
     expect((await screen.findByTestId("drawer-empty")).textContent).toBe("No samples in this range.");
   });
 });
@@ -132,7 +155,7 @@ describe("a metric with instances", () => {
   const d = () => data({ ge1: samples(3), ge3: samples(3, 2 * MIN) });
 
   it("draws the range across its instances, or each one's line, by a two-state control", async () => {
-    mount(errors, undefined, d());
+    await mount(errors, undefined, d());
     await screen.findByTestId("plot-lines");
     expect(screen.getByTestId("plot-band")).toBeInTheDocument();
     const each = within(screen.getByTestId("drawer-each")).getByRole("radio", { name: "Each" });
@@ -144,7 +167,7 @@ describe("a metric with instances", () => {
   });
 
   it("leads with an instance table, then the history across every instance", async () => {
-    mount(errors, undefined, d());
+    await mount(errors, undefined, d());
     const inst = await screen.findByTestId("drawer-instances");
     const history = screen.getByTestId("drawer-history");
     expect(inst.compareDocumentPosition(history) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -153,7 +176,7 @@ describe("a metric with instances", () => {
   });
 
   it("highlights an instance in the chart when its table row is pointed at, and in the table when its line is", async () => {
-    mount(errors, undefined, d());
+    await mount(errors, undefined, d());
     fireEvent.click(within(await screen.findByTestId("drawer-each")).getByRole("radio", { name: "Each" }));
     fireEvent.mouseEnter(screen.getByTestId("drawer-instance-ge3"));
     expect((await screen.findByTestId("plot-line-ge1")).dataset.dim).toBe("true");
@@ -166,7 +189,7 @@ describe("a metric with instances", () => {
 
   it("focuses the drawer on an instance chosen in its table", async () => {
     const onFocus = vi.fn();
-    mount(errors, undefined, d(), { onFocus });
+    await mount(errors, undefined, d(), { onFocus });
     fireEvent.click(await screen.findByRole("button", { name: "Open Port ge3" }));
     expect(onFocus).toHaveBeenCalledWith("ge3");
   });
@@ -180,7 +203,7 @@ describe("a property with instances", () => {
     });
 
   it("draws an All row and one swimlane per instance, and a legend of the time each value held", async () => {
-    mount(outlets, undefined, d());
+    await mount(outlets, undefined, d());
     await screen.findByTestId("plot-lanes");
     expect(screen.getAllByTestId("plot-lane-label").map((l) => l.textContent)).toEqual(["Outlet 1", "Outlet 4"]);
     const legend = screen.getByTestId("drawer-legend");
@@ -190,7 +213,7 @@ describe("a property with instances", () => {
 
   it("clears the cursor on Escape and keeps the drawer open; the next Escape closes it", async () => {
     const onClose = vi.fn();
-    mount(outlets, undefined, d(), { onClose });
+    await mount(outlets, undefined, d(), { onClose });
     const plot = await screen.findByTestId("plot-lanes");
     plot.focus();
     fireEvent.keyDown(plot, { key: "ArrowRight" });
@@ -203,13 +226,13 @@ describe("a property with instances", () => {
   });
 
   it("snaps the cursor to an edge and names it", async () => {
-    mount(outlets, undefined, d());
+    await mount(outlets, undefined, d());
     fireEvent.keyDown(await screen.findByTestId("plot-lanes"), { key: "ArrowRight" });
     expect(screen.getByTestId("plot-cursor-label").textContent).toMatch(/ · Outlet 4: off → on$/);
   });
 
   it("lists every transition newest first: time, outlet, from, to and held for", async () => {
-    mount(outlets, undefined, d());
+    await mount(outlets, undefined, d());
     const table = await screen.findByTestId("drawer-history");
     expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Time", "Outlet", "From", "To", "Held for"]);
     const first = within(table).getAllByTestId("history-row")[0];
@@ -221,7 +244,7 @@ describe("a property with instances", () => {
   });
 
   it("says a viewer without view:read cannot read a property's changes, rather than failing a read", async () => {
-    mount(outlets, undefined, d(), { canViews: false });
+    await mount(outlets, undefined, d(), { canViews: false });
     expect((await screen.findByTestId("drawer-no-views")).textContent).toContain("view:read");
     expect(screen.queryByTestId("plot-lanes")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -230,7 +253,7 @@ describe("a property with instances", () => {
 
   it("goes back to every outlet from one", async () => {
     const onFocus = vi.fn();
-    mount(outlets, "4", d(), { onFocus });
+    await mount(outlets, "4", d(), { onFocus });
     expect((await screen.findByTestId("value-drawer-title")).textContent).toBe("Outlet State, Outlet 4");
     expect(screen.getByTestId("plot-strip")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "All outlets" }));
@@ -239,7 +262,7 @@ describe("a property with instances", () => {
 });
 
 it("is clean under axe", async () => {
-  mount(errors, undefined, data({ ge1: samples(3), ge3: samples(3) }));
+  await mount(errors, undefined, data({ ge1: samples(3), ge3: samples(3) }));
   const dlg = await screen.findByRole("dialog");
   expect(await axeViolations(dlg)).toEqual([]);
 });
