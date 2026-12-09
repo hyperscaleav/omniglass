@@ -129,6 +129,7 @@ func TestACapacityAnswerCarriesNoNonFiniteFigure(t *testing.T) {
 // boot seed, outposts reconnecting) must not keep that slow reading for the
 // life of the server: a later, quiet timing wins.
 func TestThisHostSpeedRecoversFromASlowTimingAtStart(t *testing.T) {
+	t.Parallel()
 	const bench = 1000.0
 	now := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 	timings := []float64{12000, 2200} // busy at start, then quiet
@@ -163,6 +164,7 @@ func TestThisHostSpeedRecoversFromASlowTimingAtStart(t *testing.T) {
 
 // An operator-set speed is never replaced by a timing.
 func TestOperatorSetSpeedIsNotTimed(t *testing.T) {
+	t.Parallel()
 	costs := capacity.SizingCosts{SpeedLoopNanos: 1000}
 	set := capacity.Deployment{Speed: capacity.HostSpeed{Ratio: 3, From: "set"}}
 	d, hs := withThisHost(set, costs, func() float64 { t.Fatal("timed"); return 0 }, time.Now)

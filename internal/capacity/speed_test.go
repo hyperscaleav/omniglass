@@ -19,6 +19,7 @@ func TestSpeedFromLoopIsThisHostOverTheBench(t *testing.T) {
 }
 
 func TestSpeedTrackerKeepsTheFastestTiming(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 	tr := NewSpeedTracker(1200, t0)
 	if tr.Best() != 1200 {
@@ -37,6 +38,7 @@ func TestSpeedTrackerKeepsTheFastestTiming(t *testing.T) {
 }
 
 func TestSpeedTrackerSamplesAgainOnASchedule(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 	tr := NewSpeedTracker(1000, t0)
 	if tr.TryStart(t0.Add(time.Second)) {
@@ -59,6 +61,7 @@ func TestSpeedTrackerSamplesAgainOnASchedule(t *testing.T) {
 }
 
 func TestSpeedResampleAfterGrowsToACap(t *testing.T) {
+	t.Parallel()
 	prev := time.Duration(0)
 	for n := 1; n < 20; n++ {
 		d := SpeedResampleAfter(n)
