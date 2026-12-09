@@ -2,14 +2,16 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CommandTypes from "./CommandTypes";
-import { COMMAND_TYPES_KEY, type CommandTypeRow } from "../lib/command_types";
-import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
-import { METRICS_KEY, type MetricRow } from "../lib/metric_types";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type CommandTypeRow } from "../lib/command_types";
+import { type PropertyRow } from "../lib/properties";
+import { type MetricRow } from "../lib/metric_types";
+import { type Me } from "../lib/auth";
+import { reply, serve, type Req } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The Command Types page is a single FlatList over the /command-types catalog.
 // Official types are read-only; a custom type is writable only when the caller holds
-// command_type:create / command_type:update. Data is seeded into the query cache.
+// command_type:create / command_type:update. The fake server answers its reads.
 const seed: CommandTypeRow[] = [
   { name: "set-input", label: "Set input", target_property_type: "video-input", settle_window_seconds: 15, namespace: "builtin", official: true },
   { name: "reboot", label: "Reboot", settle_window_seconds: 0, namespace: "builtin", official: true },
@@ -35,27 +37,33 @@ const asides = () => document.querySelectorAll("aside[data-blade]");
 // lateCatalogs starts BOTH classifier catalogs empty, so a test can deliver them
 // one at a time and reproduce the order the target picker actually hits: the
 // command type is in hand before either catalog answers.
-function mount(me: Me = admin, lateCatalogs = false) {
+// The server the last mount started; a test waits on it after a click opens a form.
+let current!: ReturnType<typeof serve>;
+const quiet = () => current.settle();
+
+async function mount(me: Me = admin, lateCatalogs = false) {
+  const server = serve({
+    "/auth/me": me,
+    "/command-types": { command_types: seed },
+    "/drivers": { drivers: [] },
+    "/property-types": { properties: lateCatalogs ? [] : properties },
+    "/metric-types": { metric_types: lateCatalogs ? [] : metrics },
+    "POST /command-types": (req: Req) => reply({ name: (req.body as { name: string }).name, settle_window_seconds: 0, official: false }, 201),
+  });
+  current = server;
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...COMMAND_TYPES_KEY], seed);
-  qc.setQueryData([...PROPERTIES_KEY], lateCatalogs ? [] : properties);
-  qc.setQueryData([...METRICS_KEY], lateCatalogs ? [] : metrics);
-  qc.setQueryData([...ME_KEY], me);
-  return Object.assign(
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <CommandTypes />
-      </QueryClientProvider>
-    )),
-    { qc },
-  );
+  const view = render(() => (
+    <QueryClientProvider client={qc}>
+      <SignedIn><CommandTypes /></SignedIn>
+    </QueryClientProvider>
+  ));
+  await server.settle();
+  return Object.assign(view, { qc, server });
 }
 
 describe("Command Types page", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("lists the seeded command types with their target and settle window", () => {
-    mount();
+  it("lists the seeded command types with their target and settle window", async () => {
+    await mount();
     expect(screen.getByText("set-input")).toBeTruthy();
     expect(screen.getByText("reboot")).toBeTruthy();
     expect(screen.getByText("video-input")).toBeTruthy();
@@ -66,8 +74,8 @@ describe("Command Types page", () => {
   // One identity column carries both operator-facing identities, so the separate
   // label column is gone. The header is the one word every list uses, even though
   // this catalog's names may be dotted (set-input, icmp-rtt-avg) rather than kebab.
-  it("carries the label and the name in a single Name column", () => {
-    mount();
+  it("carries the label and the name in a single Name column", async () => {
+    await mount();
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent?.trim());
     expect(headers).toContain("Name");
     expect(headers).not.toContain("Label");
@@ -75,13 +83,13 @@ describe("Command Types page", () => {
     expect(screen.getByText("set-input")).toBeTruthy();
   });
 
-  it("shows New command type for a caller holding command_type:create", () => {
-    mount(admin);
+  it("shows New command type for a caller holding command_type:create", async () => {
+    await mount(admin);
     expect(screen.getByText("New command type")).toBeTruthy();
   });
 
-  it("hides New command type from a read-only viewer", () => {
-    mount(viewer);
+  it("hides New command type from a read-only viewer", async () => {
+    await mount(viewer);
     expect(screen.queryByText("New command type")).toBeNull();
   });
 
@@ -91,7 +99,7 @@ describe("Command Types page", () => {
   // usual spots, greyed, with the official reason on each button's tooltip
   // wrapper. The old in-body banner is gone; the reason lives on the buttons.
   it("an official row greys Edit and Delete with the official reason instead of a body banner", async () => {
-    mount(admin);
+    await mount(admin);
     fireEvent.click(screen.getByText("set-input"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -104,8 +112,8 @@ describe("Command Types page", () => {
     expect(within(blade).queryByText("Delete")).toBeNull();
   });
 
-  it("shows a metric-armed target with its lane hint", () => {
-    mount();
+  it("shows a metric-armed target with its lane hint", async () => {
+    await mount();
     expect(screen.getByText("mic-gain")).toBeTruthy();
     expect(screen.getAllByText("metric").length).toBeGreaterThan(0);
     expect(screen.getAllByText("property").length).toBeGreaterThan(0);
@@ -114,7 +122,7 @@ describe("Command Types page", () => {
   // The blade's edit mode authors the target on either arm: one picker over
   // both catalogs, one selection setting one arm.
   it("offers the target picker over both catalogs in the blade's edit mode", async () => {
-    mount(admin);
+    await mount(admin);
     fireEvent.click(screen.getByText("Set volume"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -122,6 +130,7 @@ describe("Command Types page", () => {
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
+    await quiet();
     const picker = within(blade).getByRole("combobox");
     expect(within(picker).getByRole("group", { name: "Properties" })).toBeTruthy();
     expect(within(picker).getByRole("group", { name: "Metrics" })).toBeTruthy();
@@ -135,7 +144,7 @@ describe("Command Types page", () => {
     // (#772). set-gain targets a METRIC, so delivering the properties first must
     // not be enough, which is what makes this prove both sources are tracked
     // rather than just the first.
-    const { qc } = mount(admin, true);
+    const { qc, server } = await mount(admin, true);
     fireEvent.click(screen.getByText("Set gain"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -143,21 +152,25 @@ describe("Command Types page", () => {
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
+    await quiet();
     const picker = () => within(blade).getByRole("combobox") as HTMLSelectElement;
     expect(picker().value).toBe("");
 
-    qc.setQueryData([...PROPERTIES_KEY], properties);
+    server.set("/property-types", { properties });
+    await server.reload(qc);
     await waitFor(() => expect(within(picker()).queryByRole("option", { name: "Video input" })).toBeTruthy());
     expect(picker().value).toBe(""); // still nothing to hold: its arm is the other catalog
 
-    qc.setQueryData([...METRICS_KEY], metrics);
+    server.set("/metric-types", { metric_types: metrics });
+    await server.reload(qc);
 
     await waitFor(() => expect(picker().value).toBe("metric:mic-gain"));
   });
 
   it("offers the target picker over both catalogs on the create form", async () => {
-    mount(admin);
+    await mount(admin);
     fireEvent.click(screen.getByText("New command type"));
+    await quiet();
     const picker = await waitFor(() => screen.getByRole("combobox"));
     expect(within(picker).getByRole("group", { name: "Properties" })).toBeTruthy();
     expect(within(picker).getByRole("group", { name: "Metrics" })).toBeTruthy();
@@ -171,11 +184,11 @@ describe("Command Types page", () => {
 // (ADR-0108 makes it a statement of intent, and reboot ships it); what changes is
 // that the operator has to state it.
 describe("Command Types settle window", () => {
-  afterEach(() => vi.restoreAllMocks());
-
+  let server!: Awaited<ReturnType<typeof mount>>["server"];
   const openCreate = async () => {
-    mount(admin);
+    ({ server } = await mount(admin));
     fireEvent.click(screen.getByText("New command type"));
+    await quiet();
     return await waitFor(() => screen.getByLabelText("Settle window (seconds)") as HTMLInputElement);
   };
   const submitBtn = () => screen.getByText("Create command type").closest("button") as HTMLButtonElement;
@@ -200,26 +213,11 @@ describe("Command Types settle window", () => {
   });
 
   it("creates a fire-and-forget type with no window on the wire at all", async () => {
-    let post: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST") {
-        post = req.clone();
-        return new Response(JSON.stringify({ name: "restart", settle_window_seconds: 0, official: false }), {
-          status: 201,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      return new Response(JSON.stringify({ command_types: seed }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    });
     await openCreate();
     fireEvent.input(nameField(), { target: { value: "restart" } });
     fireEvent.click(submitBtn());
-    await waitFor(() => expect(post).toBeTruthy());
-    expect(Object.keys((await post!.json()) as object)).not.toContain("settle_window_seconds");
+    await waitFor(() => expect(server.callsTo("POST", "/command-types")).toHaveLength(1));
+    expect(Object.keys(server.callsTo("POST", "/command-types")[0].body as object)).not.toContain("settle_window_seconds");
   });
 
   it("accepts a stated zero beside a target and says what zero does there", async () => {
@@ -237,18 +235,18 @@ describe("Command Types settle window", () => {
   // path the operator uses. This test drives that path, and it is what the rule
   // rests on now that the attribute is gone (#724).
   it("refuses a negative window before the server does", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
     const settle = await openCreate();
+    const asked = server.calls.length;
     fireEvent.input(nameField(), { target: { value: "set-power" } });
     fireEvent.input(settle, { target: { value: "-5" } });
     expect(submitBtn().disabled).toBe(true);
     expect(screen.getByText(/cannot be negative/i)).toBeTruthy();
     fireEvent.click(submitBtn());
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(server.calls).toHaveLength(asked);
   });
 
   it("refuses to save a settleable type whose window has been cleared", async () => {
-    mount(admin);
+    await mount(admin);
     fireEvent.click(screen.getByText("Set volume"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -256,6 +254,7 @@ describe("Command Types settle window", () => {
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
+    await quiet();
     const settle = within(blade).getByLabelText("Settle window (seconds)") as HTMLInputElement;
     expect(settle.value).toBe("5");
     const save = () => within(blade).getByText("Save").closest("button") as HTMLButtonElement;

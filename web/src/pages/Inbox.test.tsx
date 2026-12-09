@@ -3,12 +3,13 @@ import { render, screen, waitFor, fireEvent, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Inbox from "./Inbox";
-import { ME_KEY, type Me } from "../lib/auth";
-import { INBOX_COUNT_KEY, inboxListKey, type Inbox as InboxRead, type InboxEntry } from "../lib/inbox";
+import { type Me } from "../lib/auth";
+import { type Inbox as InboxRead, type InboxEntry } from "../lib/inbox";
+import { reply, serve, type Table, type Req } from "../testing/server";
 
-// The console inbox (#1355). The inbox reads are seeded into the query cache;
-// fetch answers only the writes (and the refetches they cause) a test drives,
-// and refuses anything else.
+// The console inbox (#1355). A fake API server answers the inbox reads (the list,
+// the unread-only list and the unread count); a test adds the writes it drives
+// and the answers they change.
 const viewer: Me = { user: { id: "u-1", kind: "person" }, person: { username: "ada" }, permissions: ["*:read", "notification:subscribe"], grants: [] };
 const readOnly: Me = { user: { id: "u-2", kind: "person" }, person: { username: "bo" }, permissions: ["*:read"], grants: [] };
 const noInbox: Me = { user: { id: "u-3", kind: "person" }, person: { username: "cy" }, permissions: ["component:read"], grants: [] };
@@ -25,14 +26,26 @@ function entry(over: Partial<InboxEntry>): InboxEntry {
 const unreadOne = entry({ id: "n-1" });
 const readOne = entry({ id: "n-2", subject: "Cleared: hq-lobby-display", component: "hq-lobby-display", component_id: "c-lobby", transition: "cleared", read_at: new Date().toISOString() });
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const NOTIFICATIONS = "/auth/me/notifications";
+const readNow = (e: InboxEntry): InboxEntry => ({ ...e, read_at: new Date().toISOString() });
 
-function mount(opts: { me?: Me; all?: InboxRead; unread?: InboxRead } = {}) {
+// What the inbox reads answer. The unread count asks for one entry, the unread
+// list asks unread=true, and the page's list asks for neither.
+function inboxReads(all: InboxRead, unread?: InboxRead) {
+  return (req: { query: URLSearchParams }) => {
+    if (req.query.get("limit") === "1") return { notifications: [], unread: all.unread };
+    if (req.query.get("unread") === "true") return unread ?? { notifications: all.notifications.filter((n) => !n.read_at), unread: all.unread };
+    return all;
+  };
+}
+
+async function mount(opts: { me?: Me; all?: InboxRead; unread?: InboxRead; routes?: Table } = {}) {
+  const server = serve({
+    "/auth/me": opts.me ?? viewer,
+    [NOTIFICATIONS]: inboxReads(opts.all ?? { notifications: [], unread: 0 }, opts.unread),
+    ...opts.routes,
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], opts.me ?? viewer);
-  if (opts.all) qc.setQueryData([...inboxListKey(false)], opts.all);
-  if (opts.unread) qc.setQueryData([...inboxListKey(true)], opts.unread);
-  qc.setQueryData([...INBOX_COUNT_KEY], opts.all?.unread ?? 0);
   window.history.pushState({}, "", "/inbox");
   render(() => (
     <QueryClientProvider client={qc}>
@@ -43,22 +56,17 @@ function mount(opts: { me?: Me; all?: InboxRead; unread?: InboxRead } = {}) {
       </Router>
     </QueryClientProvider>
   ));
-  return qc;
-}
-
-function stubFetch(handle: (req: Request) => Response | Promise<Response>) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => handle(input as Request));
+  await server.settle();
+  return server;
 }
 
 describe("Inbox", () => {
   afterEach(() => {
-    vi.restoreAllMocks();
     window.history.pushState({}, "", "/");
   });
 
   it("lists entries newest first, unread apart from read, each linking to its component", async () => {
-    stubFetch((r) => { throw new Error(`unexpected ${r.method} ${r.url}`); });
-    mount({ all: { notifications: [unreadOne, readOne], unread: 1 } });
+    await mount({ all: { notifications: [unreadOne, readOne], unread: 1 } });
     const rows = await screen.findAllByTestId("inbox-entry");
     expect(rows).toHaveLength(2);
     expect(rows[0].dataset.unread).toBe("true");
@@ -75,17 +83,21 @@ describe("Inbox", () => {
 
   it("marks one entry read and refreshes the list", async () => {
     let marked = "";
-    stubFetch((r) => {
-      if (r.method === "POST" && r.url.includes(":markRead")) {
-        marked = r.url;
-        return json({ ...unreadOne, read_at: new Date().toISOString() });
-      }
-      if (r.method === "GET" && r.url.includes("/auth/me/notifications")) {
-        return json({ notifications: [{ ...unreadOne, read_at: new Date().toISOString() }, readOne], unread: 0 });
-      }
-      throw new Error(`unexpected ${r.method} ${r.url}`);
+    let done = false;
+    const before: InboxRead = { notifications: [unreadOne, readOne], unread: 1 };
+    const after: InboxRead = { notifications: [readNow(unreadOne), readOne], unread: 0 };
+    const reads = (req: { query: URLSearchParams }) => inboxReads(done ? after : before)(req);
+    await mount({
+      all: before,
+      routes: {
+        [NOTIFICATIONS]: reads,
+        "POST /auth/me/notifications/{id}:markRead": (req: Req) => {
+          marked = req.path;
+          done = true;
+          return readNow(unreadOne);
+        },
+      },
     });
-    mount({ all: { notifications: [unreadOne, readOne], unread: 1 } });
     fireEvent.click(await screen.findByRole("button", { name: /Mark read: Outage/ }));
     await waitFor(() => expect(marked).toContain("/auth/me/notifications/n-1:markRead"));
     await waitFor(() => expect(screen.getAllByTestId("inbox-entry")[0].dataset.unread).toBe("false"));
@@ -94,17 +106,15 @@ describe("Inbox", () => {
 
   it("marks an entry read when its component is opened", async () => {
     let marked = "";
-    stubFetch((r) => {
-      if (r.method === "POST" && r.url.includes(":markRead")) {
-        marked = r.url;
-        return json({ ...unreadOne, read_at: new Date().toISOString() });
-      }
-      if (r.method === "GET" && r.url.includes("/auth/me/notifications")) {
-        return json({ notifications: [{ ...unreadOne, read_at: new Date().toISOString() }, readOne], unread: 0 });
-      }
-      return json({});
+    await mount({
+      all: { notifications: [unreadOne, readOne], unread: 1 },
+      routes: {
+        "POST /auth/me/notifications/{id}:markRead": (req: Req) => {
+          marked = req.path;
+          return readNow(unreadOne);
+        },
+      },
     });
-    mount({ all: { notifications: [unreadOne, readOne], unread: 1 } });
     const rows = await screen.findAllByTestId("inbox-entry");
     fireEvent.click(within(rows[0]).getByText("hq-boardroom-dsp"));
     await waitFor(() => expect(marked).toContain("/auth/me/notifications/n-1:markRead"));
@@ -112,15 +122,18 @@ describe("Inbox", () => {
 
   it("marks everything read", async () => {
     let all = false;
-    stubFetch((r) => {
-      if (r.method === "POST" && r.url.endsWith("/auth/me/notifications:markAllRead")) {
-        all = true;
-        return json({ marked: 1 });
-      }
-      if (r.method === "GET") return json({ notifications: [{ ...unreadOne, read_at: new Date().toISOString() }, readOne], unread: 0 });
-      throw new Error(`unexpected ${r.method} ${r.url}`);
+    const before: InboxRead = { notifications: [unreadOne, readOne], unread: 1 };
+    const after: InboxRead = { notifications: [readNow(unreadOne), readOne], unread: 0 };
+    await mount({
+      all: before,
+      routes: {
+        [NOTIFICATIONS]: (req: { query: URLSearchParams }) => inboxReads(all ? after : before)(req),
+        "POST /auth/me/notifications:markAllRead": () => {
+          all = true;
+          return { marked: 1 };
+        },
+      },
     });
-    mount({ all: { notifications: [unreadOne, readOne], unread: 1 } });
     fireEvent.click(await screen.findByRole("button", { name: "Mark all read" }));
     await waitFor(() => expect(all).toBe(true));
     await waitFor(() => expect(screen.getAllByTestId("inbox-entry").every((r) => r.dataset.unread === "false")).toBe(true));
@@ -128,8 +141,7 @@ describe("Inbox", () => {
   });
 
   it("filters to the unread entries", async () => {
-    stubFetch((r) => { throw new Error(`unexpected ${r.method} ${r.url}`); });
-    mount({ all: { notifications: [unreadOne, readOne], unread: 1 }, unread: { notifications: [unreadOne], unread: 1 } });
+    await mount({ all: { notifications: [unreadOne, readOne], unread: 1 }, unread: { notifications: [unreadOne], unread: 1 } });
     expect(await screen.findAllByTestId("inbox-entry")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Unread only" }));
     await waitFor(() => expect(screen.getAllByTestId("inbox-entry")).toHaveLength(1));
@@ -137,8 +149,7 @@ describe("Inbox", () => {
   });
 
   it("says when nothing is unread, and offers everything back", async () => {
-    stubFetch((r) => { throw new Error(`unexpected ${r.method} ${r.url}`); });
-    mount({ all: { notifications: [readOne], unread: 0 }, unread: { notifications: [], unread: 0 } });
+    await mount({ all: { notifications: [readOne], unread: 0 }, unread: { notifications: [], unread: 0 } });
     fireEvent.click(await screen.findByRole("button", { name: "Unread only" }));
     expect(await screen.findByTestId("inbox-caught-up")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show everything" }));
@@ -146,8 +157,7 @@ describe("Inbox", () => {
   });
 
   it("teaches the empty inbox: the two ways in, and the way to subscribe", async () => {
-    stubFetch((r) => { throw new Error(`unexpected ${r.method} ${r.url}`); });
-    mount({ all: { notifications: [], unread: 0 } });
+    await mount({ all: { notifications: [], unread: 0 } });
     const empty = await screen.findByTestId("inbox-empty");
     expect(within(empty).getByRole("button", { name: "A group notification" })).toBeTruthy();
     expect(within(empty).getByRole("button", { name: "Your own subscription" })).toBeTruthy();
@@ -156,22 +166,22 @@ describe("Inbox", () => {
   });
 
   it("offers no subscribe to a person without notification:subscribe", async () => {
-    stubFetch((r) => { throw new Error(`unexpected ${r.method} ${r.url}`); });
-    mount({ me: readOnly, all: { notifications: [], unread: 0 } });
+    await mount({ me: readOnly, all: { notifications: [], unread: 0 } });
     const empty = await screen.findByTestId("inbox-empty");
     expect(within(empty).queryByRole("button", { name: "Subscribe to alarms" })).toBeNull();
   });
 
   it("alerts on a failed read and retries", async () => {
     let calls = 0;
-    stubFetch((r) => {
-      if (r.method === "GET" && r.url.includes("/auth/me/notifications")) {
-        calls++;
-        return calls === 1 ? json({ status: 500, detail: "the database is away" }, 500) : json({ notifications: [unreadOne], unread: 1 });
-      }
-      throw new Error(`unexpected ${r.method} ${r.url}`);
+    await mount({
+      routes: {
+        [NOTIFICATIONS]: (req: { query: URLSearchParams }) => {
+          if (req.query.get("limit") === "1") return { notifications: [], unread: 1 };
+          calls++;
+          return calls === 1 ? reply({ status: 500, detail: "the database is away" }, 500) : { notifications: [unreadOne], unread: 1 };
+        },
+      },
     });
-    mount();
     const alert = await screen.findByTestId("inbox-error");
     expect(alert.textContent).toContain("the database is away");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
@@ -179,10 +189,9 @@ describe("Inbox", () => {
   });
 
   it("says so, and asks nothing, without notification:read", async () => {
-    const fetch = stubFetch((r) => { throw new Error(`unexpected ${r.method} ${r.url}`); });
-    mount({ me: noInbox });
+    const server = await mount({ me: noInbox });
     expect(await screen.findByTestId("inbox-denied")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Mark all read" })).toBeNull();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(server.calls.filter((c) => c.path !== "/auth/me")).toEqual([]);
   });
 });

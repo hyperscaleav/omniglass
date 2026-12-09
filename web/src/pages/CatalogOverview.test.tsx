@@ -5,22 +5,23 @@ import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CatalogOverview from "./CatalogOverview";
 import { ALL_EVENT_RULES_KEY, CATALOG_GROUPS } from "../lib/catalog";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
+import { METRICS_KEY } from "../lib/metric_types";
+import { PROPERTIES_KEY } from "../lib/properties";
+import { EVENT_TYPES_KEY } from "../lib/event_types";
 import { PRODUCTS_KEY } from "../lib/products";
 import { VENDORS_KEY } from "../lib/vendors";
 import { DRIVERS_KEY } from "../lib/drivers";
 import { STANDARDS_KEY } from "../lib/standards";
 import { LOCATION_TYPES_KEY } from "../lib/location_types";
-import { METRICS_KEY } from "../lib/metric_types";
-import { PROPERTIES_KEY } from "../lib/properties";
-import { EVENT_TYPES_KEY } from "../lib/event_types";
 import { COMMAND_TYPES_KEY } from "../lib/command_types";
 import { NOTIFICATION_TYPES_KEY } from "../lib/notification_types";
 import { NOTIFICATION_TARGETS_KEY } from "../lib/notification_targets";
 import { ACTION_RULES_KEY } from "../lib/action_rules";
 import { severityLevelsKey } from "../lib/severity";
 import { TAGS_KEY } from "../lib/tags";
-import { TEMPLATES_KEY } from "../lib/templates";
+import { reply, serve, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The Catalog overview (/catalog): the landing the shell's Overview entry
 // opens. One card per catalog group, DERIVED from the SAME CATALOG_GROUPS table
@@ -39,56 +40,63 @@ const meWith = (permissions: string[]): Me => ({ user: { id: "u-x", kind: "perso
 // Rows only need a length: the page renders counts, never row fields.
 const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `row-${i}` }));
 
-// Every catalog's shared cache key, primed with a distinct count so a card's
-// numbers are tellable apart, keyed exactly as the list pages key them.
-const PRIMED: [readonly string[], number][] = [
-  [PRODUCTS_KEY, 2],
-  [VENDORS_KEY, 1],
-  [DRIVERS_KEY, 8],
-  [STANDARDS_KEY, 4],
-  [LOCATION_TYPES_KEY, 5],
-  [METRICS_KEY, 12],
-  [PROPERTIES_KEY, 7],
-  [EVENT_TYPES_KEY, 15],
-  [COMMAND_TYPES_KEY, 6],
-  [NOTIFICATION_TYPES_KEY, 2],
-  [ACTION_RULES_KEY, 4],
-  [NOTIFICATION_TARGETS_KEY, 3],
-  [ALL_EVENT_RULES_KEY, 3],
-  [severityLevelsKey, 5],
-  [TAGS_KEY, 9],
+// Every catalog's read, answering a distinct count so a card's numbers are
+// tellable apart. Each is keyed as the list pages key it, so a test can leave
+// one unanswered by key.
+const PRIMED: [readonly string[], number, (n: number) => Table][] = [
+  [PRODUCTS_KEY, 2, (n) => ({ "/products": { products: rows(n) } })],
+  [VENDORS_KEY, 1, (n) => ({ "/vendors": { vendors: rows(n) } })],
+  [DRIVERS_KEY, 8, (n) => ({ "/drivers": { drivers: rows(n) } })],
+  [STANDARDS_KEY, 4, (n) => ({ "/standards": { standards: rows(n) } })],
+  [LOCATION_TYPES_KEY, 5, (n) => ({ "/location-types": { location_types: rows(n) } })],
+  [METRICS_KEY, 12, (n) => ({ "/metric-types": { metric_types: rows(n) } })],
+  [PROPERTIES_KEY, 7, (n) => ({ "/property-types": { properties: rows(n) } })],
+  [EVENT_TYPES_KEY, 15, (n) => ({ "/event-types": { event_types: rows(n) } })],
+  [COMMAND_TYPES_KEY, 6, (n) => ({ "/command-types": { command_types: rows(n) } })],
+  [NOTIFICATION_TYPES_KEY, 2, (n) => ({ "/notification-types": { notification_types: rows(n) } })],
+  [ACTION_RULES_KEY, 4, (n) => ({ "/action-rules": { action_rules: rows(n) } })],
+  [NOTIFICATION_TARGETS_KEY, 3, (n) => ({ "/notification-targets": { notification_targets: rows(n) } })],
+  [ALL_EVENT_RULES_KEY, 3, (n) => ({ "/event-rules": { event_rules: rows(n) }, "/system-event-rules": { system_event_rules: [] } })],
+  [severityLevelsKey, 5, (n) => ({ "/severity-levels": { severity_levels: rows(n) } })],
+  [TAGS_KEY, 9, (n) => ({ "/tags": { tags: rows(n) } })],
 ];
 
-function mount(me: Me = owner, opts: { skip?: (readonly string[])[] } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  for (const [key, n] of PRIMED) {
+async function mount(me: Me = owner, opts: { skip?: (readonly string[])[]; routes?: Table; settle?: boolean } = {}) {
+  const table: Table = {
+    "/auth/me": me,
+    "/templates": { templates: [
+      { name: "st-0", kind: "standard_template" },
+      { name: "st-1", kind: "standard_template" },
+      { name: "st-2", kind: "standard_template" },
+    ] },
+    "/calc-rules": { calc_rules: [] },
+    "/system-calc-rules": { calc_rules: [] },
+    "/component-types": { component_types: [] },
+    "/system-types": { system_types: [] },
+  };
+  for (const [key, n, routes] of PRIMED) {
     if (opts.skip?.some((s) => s.join("/") === key.join("/"))) continue;
-    qc.setQueryData([...key], rows(n));
+    Object.assign(table, routes(n));
   }
-  qc.setQueryData([...TEMPLATES_KEY], [
-    { name: "st-0", kind: "standard_template" },
-    { name: "st-1", kind: "standard_template" },
-    { name: "st-2", kind: "standard_template" },
-  ]);
+  const server = serve({ ...table, ...opts.routes });
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const result = render(() => (
     <QueryClientProvider client={qc}>
       <Router>
-        <Route path="*" component={CatalogOverview} />
+        <Route path="*" component={() => <SignedIn><CatalogOverview /></SignedIn>} />
       </Router>
     </QueryClientProvider>
   ));
-  return { ...result, qc };
+  if (opts.settle ?? true) await server.settle();
+  return { ...result, qc, server };
 }
 
 const card = (label: string) => document.querySelector(`[data-card="${label}"]`) as HTMLElement | null;
 const entry = (cardEl: HTMLElement, label: string) => within(cardEl).getByText(label).closest("[data-entry]") as HTMLElement;
 
 describe("CatalogOverview page", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("renders one card per group, derived from the shared table, in its order, with live counts", () => {
-    mount();
+  it("renders one card per group, derived from the shared table, in its order, with live counts", async () => {
+    await mount();
     expect([...document.querySelectorAll("[data-card]")].map((el) => el.getAttribute("data-card"))).toEqual(
       CATALOG_GROUPS.map((g) => g.header),
     );
@@ -106,37 +114,37 @@ describe("CatalogOverview page", () => {
   // takes the card's surplus (daisyUI grows a card-body paragraph), so counts
   // follow the copy and no card carries a dead gap. jsdom has no layout, so the
   // pin is on the two classes that carry the rule.
-  it("sizes each card to its content: counts follow the copy", () => {
-    mount();
+  it("sizes each card to its content: counts follow the copy", async () => {
+    await mount();
     expect(card("Telemetry")!.parentElement!.className).toContain("items-start");
     for (const g of CATALOG_GROUPS) {
       expect(card(g.header)!.querySelector("p")!.className).toContain("grow-0");
     }
   });
 
-  it("teaches each group with the table's own sentence", () => {
-    mount();
+  it("teaches each group with the table's own sentence", async () => {
+    await mount();
     for (const g of CATALOG_GROUPS) {
       expect(within(card(g.header)!).getByText(g.copy)).toBeTruthy();
     }
   });
 
-  it("links each live entry to its canonical route", () => {
-    mount();
+  it("links each live entry to its canonical route", async () => {
+    await mount();
     expect(entry(card("Components")!, "Products").getAttribute("href")).toBe("/products");
     expect(entry(card("Telemetry")!, "Metrics").getAttribute("href")).toBe("/metrics");
     expect(entry(card("Locations")!, "Types").getAttribute("href")).toBe("/location-types");
     expect(entry(card("Metadata")!, "Tags").getAttribute("href")).toBe("/tags");
   });
 
-  it("offers no secret-types row anywhere, per the standing ruling", () => {
-    mount();
+  it("offers no secret-types row anywhere, per the standing ruling", async () => {
+    await mount();
     expect(document.querySelector('[data-entry] [href="/secret-types"]')).toBeNull();
     expect(document.querySelector('a[href="/secret-types"]')).toBeNull();
   });
 
-  it("renders every entry live with its count: nothing is soon any more", () => {
-    mount();
+  it("renders every entry live with its count: nothing is soon any more", async () => {
+    await mount();
     const act = card("Actions")!;
     expect(entry(act, "Commands").textContent).toContain("6");
     // Rules went live (#921): its count, no soon.
@@ -166,13 +174,13 @@ describe("CatalogOverview page", () => {
     expect(templates.textContent).not.toContain("soon");
   });
 
-  it("keeps every card for a *:read floor viewer", () => {
-    mount(viewer);
+  it("keeps every card for a *:read floor viewer", async () => {
+    await mount(viewer);
     expect(document.querySelectorAll("[data-card]")).toHaveLength(CATALOG_GROUPS.length);
   });
 
-  it("hides a fully gated group's card and never creates the gated query", () => {
-    const { qc } = mount(meWith(["tag:read"]), { skip: [METRICS_KEY, PROPERTIES_KEY, EVENT_TYPES_KEY] });
+  it("hides a fully gated group's card and never creates the gated query", async () => {
+    const { qc } = await mount(meWith(["tag:read"]), { skip: [METRICS_KEY, PROPERTIES_KEY, EVENT_TYPES_KEY] });
     // Telemetry's entries are all gated away: no card, and no query was ever
     // created for its catalogs (the structural #598 fact, synchronous).
     expect(card("Telemetry")).toBeNull();
@@ -181,10 +189,11 @@ describe("CatalogOverview page", () => {
     expect(qc.getQueryCache().find({ queryKey: [...METRICS_KEY] })).toBeUndefined();
   });
 
-  it("shows a loading skeleton for a count still in flight without blocking the others", () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
-    mount(owner, { skip: [DRIVERS_KEY] });
+  it("shows a loading skeleton for a count still in flight without blocking the others", async () => {
+    await mount(owner, { skip: [DRIVERS_KEY], routes: { "/drivers": () => new Promise(() => {}) }, settle: false });
+    await waitFor(() => expect(card("Components")).not.toBeNull());
     const comp = card("Components")!;
+    await waitFor(() => expect(entry(comp, "Products").textContent).toContain("2"));
     expect(entry(comp, "Drivers").querySelector(".skeleton")).toBeTruthy();
     expect(entry(comp, "Products").textContent).toContain("2");
   });
@@ -192,14 +201,7 @@ describe("CatalogOverview page", () => {
   // One query per catalog: a failing fetch marks its own row and leaves every
   // other count standing (the #598 lesson; no all-or-nothing Promise.all).
   it("marks a failing catalog unavailable while other cards keep their counts", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : (input as Request).url;
-      if (url.includes("/vendors")) {
-        return new Response(JSON.stringify({ title: "boom" }), { status: 500, headers: { "Content-Type": "application/json" } });
-      }
-      throw new Error(`unexpected fetch ${url}`);
-    });
-    mount(owner, { skip: [VENDORS_KEY] });
+    await mount(owner, { skip: [VENDORS_KEY], routes: { "/vendors": () => reply({ title: "boom" }, 500) } });
     const comp = card("Components")!;
     await waitFor(() => expect(entry(comp, "Vendors").textContent).toContain("unavailable"));
     expect(entry(comp, "Products").textContent).toContain("2");

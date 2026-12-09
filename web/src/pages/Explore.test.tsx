@@ -3,19 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/
 import { Router, Route, useLocation } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Explore from "./Explore";
-import { FLEET_VIEW_KEY, type FleetView } from "../lib/fleet";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { LOCATIONS_KEY } from "../lib/locations";
-import { COMPONENTS_KEY } from "../lib/components";
-import { LOCATION_TYPES_KEY } from "../lib/location_types";
-import { STANDARDS_KEY } from "../lib/standards";
-import { PRODUCTS_KEY } from "../lib/products";
-import { COMPONENT_TYPES_KEY } from "../lib/component_types";
-import { SYSTEM_TYPES_KEY } from "../lib/system_types";
-import { TAGS_KEY } from "../lib/tags";
-import { ME_KEY, type Me } from "../lib/auth";
-import { systemHealthKey } from "../lib/health";
+import { type FleetView } from "../lib/fleet";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
+import { serve, reply, type Table, type Req } from "../testing/server";
 
 // Explore as an outline of locations (#861, #867): one tree of locations, each
 // location wearing the system that sits there, components directly beneath. The
@@ -73,28 +64,70 @@ const types = [
   { id: uuidFor("t-room"), name: "room", label: "Room", icon: "door-open", official: true, forked: false, allowed_parent_types: ["building"] },
 ];
 
-function mount(path = "/web/explore", me: Me = owner, fleet: FleetView | "unread" = view, keepOpen = false, comps: unknown[] = components, seed?: (qc: QueryClient) => void) {
+// What a side panel reads once a row opens it. The tests that open one look at
+// the panel's title, so these answer empty or "not found", as the real reads
+// would for nothing there.
+const gone = reply({ title: "Not Found", status: 404, detail: "not part of this test" }, 404);
+const panelReads: Table = {
+  "/severity-levels": { severity_levels: [] },
+  "/property-types": { properties: [] },
+  "/endpoints": { endpoints: [] },
+  "/systems/{id}/slots": { slots: [] },
+  "/systems/{id}/members": { members: [] },
+  "/systems/{id}/system-event-rules": gone,
+  "/views/systems/{id}/glance": gone,
+  "/locations/{id}/health": gone,
+  "/views/components/{id}/glance": gone,
+  "/components/{id}/memberships": { memberships: [] },
+  "/components/{id}/reachability": gone,
+  "/components/{id}/alarms": { alarms: [] },
+  "/components/{id}/properties": { properties: [] },
+  "/components/{id}/metrics": { metrics: [] },
+  "/components/{id}/instances": gone,
+  "/auth/status": gone,
+  "/views/systems/{id}/system-event-rules": gone,
+  "/system-event-rules": gone,
+  "/views/systems/{id}/system-calc-rules": gone,
+  "/system-calc-rules": gone,
+  "/components/{id}/simulation": gone,
+  "/components/{id}/dependencies": gone,
+  "/dependency-proposals": gone,
+  "/views/components/{id}/event-rules": gone,
+  "/event-rules": gone,
+  "/views/components/{id}/calc-rules": gone,
+  "/calc-rules": gone,
+  "/components/{id}/identity-bindings": gone,
+  "/components/{id}/unbound-identities": gone,
+};
+
+async function mount(path = "/web/explore", me: Me = owner, fleet: FleetView | "unread" = view, keepOpen = false, comps: unknown[] = components, over: Table = {}) {
   if (!keepOpen) localStorage.removeItem("explore-open");
   const source = fleet === "unread" ? view : fleet;
+  const server = serve({
+    "/auth/me": me,
+    "/views/fleet": fleet === "unread" ? () => { throw new Error("the wire is down"); } : fleet,
+    "/systems": {
+      systems: (source.systems ?? []).map((s) => ({
+        id: s.id, name: s.name, label: s.label, location_id: s.location, member_count: 1, actions: ["update", "delete"],
+        standard: s.name === "s-aud" ? "auditorium" : s.name === "s-huddle" ? "huddle-room" : "",
+        effective_tags: s.name === "s-huddle" ? { environment: "staging" } : {},
+      })),
+    },
+    "/locations": { locations: (source.locations ?? []).map((l) => ({ id: l.id, name: l.name, label: l.label, location_type: l.location_type, parent_id: l.parent, actions: ["update", "delete"], effective_tags: {} })) },
+    "/components": { components: fleet === "unread" ? [] : comps },
+    "/location-types": { location_types: types },
+    "/standards": { standards: [{ id: uuidFor("std-a"), name: "auditorium", label: "Auditorium" }, { id: uuidFor("std-h"), name: "huddle-room", label: "Huddle Room" }] },
+    "/products": { products: [{ id: uuidFor("p1"), name: "polaris-dsp", label: "Polaris DSP 16", component_type: "dsp" }] },
+    "/component-types": { component_types: [] },
+    "/system-types": { system_types: [] },
+    "/tags": { tags: [] },
+    "/systems/{name}/health": { slots: [] },
+    ...panelReads,
+    ...over,
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  if (fleet !== "unread") qc.setQueryData([...FLEET_VIEW_KEY], fleet);
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...SYSTEMS_KEY], (source.systems ?? []).map((s) => ({
-    id: s.id, name: s.name, label: s.label, location_id: s.location, member_count: 1, actions: ["update", "delete"],
-    standard: s.name === "s-aud" ? "auditorium" : s.name === "s-huddle" ? "huddle-room" : "",
-    effective_tags: s.name === "s-huddle" ? { environment: "staging" } : {},
-  })));
-  qc.setQueryData([...LOCATIONS_KEY], (source.locations ?? []).map((l) => ({ id: l.id, name: l.name, label: l.label, location_type: l.location_type, parent_id: l.parent, actions: ["update", "delete"], effective_tags: {} })));
-  qc.setQueryData([...COMPONENTS_KEY], fleet === "unread" ? [] : comps);
-  qc.setQueryData([...LOCATION_TYPES_KEY], types);
-  qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("std-a"), name: "auditorium", label: "Auditorium" }, { id: uuidFor("std-h"), name: "huddle-room", label: "Huddle Room" }]);
-  qc.setQueryData([...PRODUCTS_KEY], [{ id: uuidFor("p1"), name: "polaris-dsp", label: "Polaris DSP 16", component_type: "dsp" }]);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], []);
-  qc.setQueryData([...SYSTEM_TYPES_KEY], []);
-  qc.setQueryData([...TAGS_KEY], []);
-  seed?.(qc);
   window.history.pushState({}, "", path);
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
       <Router base="/web">
         <Route path="/explore" component={Explore} />
@@ -102,11 +135,12 @@ function mount(path = "/web/explore", me: Me = owner, fleet: FleetView | "unread
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return { ...r, server };
 }
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
 });
 
 const tree = () => screen.getByRole("tree");
@@ -137,7 +171,7 @@ describe("expander names", () => {
       ],
       systems: [],
     } as unknown as FleetView;
-    mount("/web/explore", owner, dup, false, []);
+    await mount("/web/explore", owner, dup, false, []);
     await screen.findByRole("tree");
     expand("North Campus");
     expand("South Campus");
@@ -166,7 +200,7 @@ describe("expander names", () => {
       ],
       systems: [],
     } as unknown as FleetView;
-    mount("/web/explore", owner, folded, false, []);
+    await mount("/web/explore", owner, folded, false, []);
     await screen.findByRole("tree");
     const names = rows().filter((r) => labelOf(r) === "Main").map((r) => within(r).getByRole("button", { name: /^Expand/ }).getAttribute("aria-label"));
     expect(names).toEqual(["Expand Main in Branch Office 01", "Expand Main in Regional Office 01"]);
@@ -180,7 +214,7 @@ describe("expander names", () => {
 // fixture's room "Media Lab" is renamed to say the system once.
 describe("a room's name and its address", () => {
   it("leads a location's row with the name of the system it wears, the address after it", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("West Building");
@@ -192,7 +226,7 @@ describe("a room's name and its address", () => {
 
   it("says a system named for its room once", async () => {
     const same = { ...view, systems: (view.systems ?? []).map((s) => (s.name === "s-huddle" ? { ...s, label: "Huddle Room" } : s)) } as unknown as FleetView;
-    mount("/web/explore", owner, same);
+    await mount("/web/explore", owner, same);
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("West Building");
@@ -200,7 +234,7 @@ describe("a room's name and its address", () => {
   });
 
   it("lists a match under the same two", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     const filter = screen.getByPlaceholderText(/^filter by/) as HTMLInputElement;
     const results = () => within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem");
@@ -214,14 +248,14 @@ describe("a room's name and its address", () => {
 
 describe("arrival", () => {
   it("shows the top-level locations only, sorted by name, collapsed", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expect(rowLabels()).toEqual(["Headquarters", "Service Depot", "Placed nowhere you can see"]);
     expect(row("Headquarters").getAttribute("aria-expanded")).toBe("false");
   });
 
   it("says what a collapsed location holds in the catalog's words, and counts its systems by health", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     const hq = row("Headquarters");
     expect(hq.textContent).toContain("Campus");
@@ -232,7 +266,7 @@ describe("arrival", () => {
   // Healthy reads green (#1067), muted in the dense outline so a calm fleet
   // stays calm and the one degraded branch still pops.
   it("gives healthy its muted green and each trouble its own hue", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     const slots = within(row("Headquarters")).getByTestId("health");
     expect(slots.querySelector("[data-slot=healthy]")!.className).toContain("text-healthy");
@@ -244,7 +278,7 @@ describe("arrival", () => {
 
 describe("drilling in", () => {
   it("expands and collapses a location", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expect(rowLabels()).toContain("West Building");
@@ -253,18 +287,18 @@ describe("drilling in", () => {
   });
 
   it("remembers what is open in this browser", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     cleanup();
-    mount("/web/explore", owner, view, true);
+    await mount("/web/explore", owner, view, true);
     await screen.findByRole("tree");
     expect(row("Headquarters").getAttribute("aria-expanded")).toBe("true");
     expect(rowLabels()).toContain("West Building");
   });
 
   it("wears a location's system on its row and lists the components directly beneath", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("East Building");
@@ -277,7 +311,7 @@ describe("drilling in", () => {
   });
 
   it("groups a location's components under one header per system when it holds two", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("West Building");
@@ -288,14 +322,14 @@ describe("drilling in", () => {
   });
 
   it("expands a whole branch at once with Alt", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     fireEvent.click(within(row("Headquarters")).getByRole("button", { name: "Expand Headquarters" }), { altKey: true });
     expect(rowLabels()).toEqual(expect.arrayContaining(["West Building", "Huddle Room", "bar-1", "Auditorium", "dsp-1"]));
   });
 
   it("moves through rows and opens them from the keyboard", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     row("Headquarters").focus();
     fireEvent.keyDown(row("Headquarters"), { key: "ArrowRight" });
@@ -311,7 +345,7 @@ describe("drilling in", () => {
 
 describe("the side panel", () => {
   it("opens a location holding one system as that system", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("West Building");
@@ -321,14 +355,14 @@ describe("the side panel", () => {
   });
 
   it("opens any other location as the location", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     fireEvent.click(row("Headquarters"));
     expect((await screen.findByRole("dialog")).getAttribute("aria-labelledby")).toBe(`blade-title-location-${uuidFor("hq")}`);
   });
 
   it("opens a component as itself", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("East Building");
@@ -341,7 +375,7 @@ describe("the side panel", () => {
 describe("a location with nothing beneath", () => {
   it("offers no chevron when its system holds no components yet", async () => {
     const fleet = { locations: [loc("quiet", "Quiet Room", "room")], systems: [sys("s-quiet", "Quiet", "quiet", "healthy")] } as unknown as FleetView;
-    mount("/web/explore", owner, fleet, false, []);
+    await mount("/web/explore", owner, fleet, false, []);
     await screen.findByRole("tree");
     expect(within(row("Quiet Room")).queryByRole("button", { name: "Expand Quiet Room" })).toBeNull();
     expect(row("Quiet Room").getAttribute("aria-expanded")).toBeNull();
@@ -349,7 +383,7 @@ describe("a location with nothing beneath", () => {
 
   it("says 'no components yet' on the row, not Empty, so the system is seen to exist (#2464)", async () => {
     const fleet = { locations: [loc("quiet", "Quiet Room", "room")], systems: [sys("s-quiet", "Quiet", "quiet", "healthy")] } as unknown as FleetView;
-    mount("/web/explore", owner, fleet, false, []);
+    await mount("/web/explore", owner, fleet, false, []);
     await screen.findByRole("tree");
     expect(row("Quiet Room").textContent).toContain("no components yet");
     expect(row("Quiet Room").textContent).not.toContain("Empty");
@@ -357,7 +391,7 @@ describe("a location with nothing beneath", () => {
 
   it("heads an empty system among two with its own 'no components yet' row", async () => {
     const fleet = { locations: [loc("two", "Two Systems", "room")], systems: [sys("s-a", "Alpha", "two", "healthy", [dot("a-1")]), sys("s-b", "Blank", "two", "healthy")] } as unknown as FleetView;
-    mount("/web/explore", owner, fleet, false, []);
+    await mount("/web/explore", owner, fleet, false, []);
     await screen.findByRole("tree");
     expand("Two Systems");
     expect(rowLabels()).toContain("Blank");
@@ -368,7 +402,7 @@ describe("a location with nothing beneath", () => {
 describe("an empty fleet", () => {
   it("still shows a component placed nowhere, rather than claiming there is nothing", async () => {
     const fleet = { locations: [], systems: [] } as unknown as FleetView;
-    mount("/web/explore", owner, fleet, false, [{ id: uuidFor("stray"), name: "stray", label: "", product: "lyra-bar", system_count: 0, actions: ["update", "delete"] }]);
+    await mount("/web/explore", owner, fleet, false, [{ id: uuidFor("stray"), name: "stray", label: "", product: "lyra-bar", system_count: 0, actions: ["update", "delete"] }]);
     await screen.findByRole("tree");
     expect(rowLabels()).toEqual(["Placed nowhere you can see"]);
     expect(screen.queryByText("No locations yet.")).toBeNull();
@@ -377,7 +411,7 @@ describe("an empty fleet", () => {
 
 describe("creating where you stand", () => {
   it("offers only what the type rules let sit under a row, placed there", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     fireEvent.click(within(row("West Building")).getByRole("button", { name: "Add under West Building" }));
@@ -387,7 +421,7 @@ describe("creating where you stand", () => {
   });
 
   it("does not offer a location under a type nothing may sit under", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("East Building");
@@ -400,7 +434,7 @@ describe("creating where you stand", () => {
     // A campus of one building folds into one row; the operator must still be
     // able to add a second building beside the first, under the campus.
     const fleet = { locations: [loc("annex", "Annex Campus", "campus"), loc("annex-b", "Annex", "building", "annex")], systems: [] } as unknown as FleetView;
-    mount("/web/explore", owner, fleet);
+    await mount("/web/explore", owner, fleet);
     await screen.findByRole("tree");
     fireEvent.click(within(rows()[0]).getByRole("button", { name: "Add under Annex Campus / Annex" }));
     const outer = await screen.findByRole("group", { name: "Under Annex Campus" });
@@ -410,7 +444,7 @@ describe("creating where you stand", () => {
   });
 
   it("offers nothing to a caller who may not create", async () => {
-    mount("/web/explore", viewer);
+    await mount("/web/explore", viewer);
     await screen.findByRole("tree");
     expect(within(row("Headquarters")).queryByRole("button", { name: "Add under Headquarters" })).toBeNull();
     expect(screen.queryByRole("button", { name: "New" })).toBeNull();
@@ -422,7 +456,7 @@ describe("finding things", () => {
   const results = () => within(screen.getByRole("list", { name: "Matches" })).getAllByRole("listitem");
 
   it("narrows to what needs attention, each with its path", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     const button = within(screen.getByTestId("explore-counts")).getByRole("button", { name: /need attention/ });
     expect(button.textContent).toContain("2");
@@ -435,7 +469,7 @@ describe("finding things", () => {
   });
 
   it("filters on the health key, typed or read from a saved chip", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     fireEvent.input(filterInput(), { target: { value: "health:outage" } });
     fireEvent.keyDown(filterInput(), { key: "Enter" });
@@ -444,7 +478,7 @@ describe("finding things", () => {
   });
 
   it("matches a standard, a product and a tag", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     for (const [term, expected] of [["standard:Auditorium", "Auditorium"], ["product:Polaris DSP 16", "dsp-1"], ["environment:staging", "Huddle Room"]] as const) {
       fireEvent.input(filterInput(), { target: { value: term } });
@@ -456,7 +490,7 @@ describe("finding things", () => {
   });
 
   it("reveals a result in the tree on Enter, expanded down to it and selected", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     fireEvent.input(filterInput(), { target: { value: "dsp-1" } });
     fireEvent.keyDown(filterInput(), { key: "Enter" });
@@ -472,17 +506,17 @@ describe("finding things", () => {
   });
 
   it("reveals the row a ?node= link names, by id or by a unique name", async () => {
-    mount(`/web/explore?node=${uuidFor("aud")}`);
+    await mount(`/web/explore?node=${uuidFor("aud")}`);
     await screen.findByRole("tree");
     await waitFor(() => expect(row("Auditorium").getAttribute("aria-selected")).toBe("true"));
     cleanup();
-    mount("/web/explore?node=bay");
+    await mount("/web/explore?node=bay");
     await screen.findByRole("tree");
     await waitFor(() => expect(row("Bay 1").getAttribute("aria-selected")).toBe("true"));
   });
 
   it("says so when a filter matches nothing", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     fireEvent.input(filterInput(), { target: { value: "nothing-is-called-this" } });
     fireEvent.keyDown(filterInput(), { key: "Enter" });
@@ -492,30 +526,29 @@ describe("finding things", () => {
 
 describe("the states an operator can land in", () => {
   it("collects systems at a location this caller cannot read under their own node", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Placed nowhere you can see");
     expect(rowLabels()).toContain("Hidden AV");
   });
 
   it("teaches the empty fleet and offers the first location to somebody who may create one", async () => {
-    mount("/web/explore", owner, { locations: [], systems: [] } as unknown as FleetView);
+    await mount("/web/explore", owner, { locations: [], systems: [] } as unknown as FleetView);
     expect(await screen.findByText("No locations yet.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "New location" })).toBeTruthy();
     cleanup();
-    mount("/web/explore", viewer, { locations: [], systems: [] } as unknown as FleetView);
+    await mount("/web/explore", viewer, { locations: [], systems: [] } as unknown as FleetView);
     expect(await screen.findByText("No locations yet.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "New location" })).toBeNull();
   });
 
   it("offers a retry when the fleet cannot be read, and reads again when asked", async () => {
-    const fetcher = vi.fn(() => Promise.reject(new Error("the wire is down")));
-    vi.stubGlobal("fetch", fetcher);
-    mount("/web/explore", owner, "unread");
+    const { server } = await mount("/web/explore", owner, "unread");
     expect(await screen.findByRole("alert")).toBeTruthy();
-    const before = fetcher.mock.calls.length;
+    const reads = () => server.callsTo("GET", "/views/fleet").length;
+    const before = reads();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    await waitFor(() => expect(fetcher.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 });
 
@@ -523,7 +556,9 @@ describe("the Detail column", () => {
   it("names the alarm behind a component's red light, matched by the component's id", async () => {
     // A health report names an alarm's component by name and by uuid (internal/api/health.go); the outline matches the uuid.
     const report = { slots: [{ alarms: [{ id: "a1", component: "dsp-1", component_id: uuidFor("dsp-1"), severity: "high", message: "No signal on input 3" }] }] };
-    mount("/web/explore", owner, view, false, components, (qc) => qc.setQueryData([...systemHealthKey(uuidFor("s-aud"))], report));
+    await mount("/web/explore", owner, view, false, components, {
+      "/systems/{name}/health": (req: Req) => (req.params.name === uuidFor("s-aud") ? report : { slots: [] }),
+    });
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("East Building");
@@ -533,11 +568,9 @@ describe("the Detail column", () => {
 
   it("reads no health report while the filter shows results instead of the tree", async () => {
     localStorage.setItem("explore-open", JSON.stringify([uuidFor("hq"), uuidFor("east"), uuidFor("aud")]));
-    const health = vi.fn(async (_u: RequestInfo | URL) => new Response(JSON.stringify({ slots: [] }), { status: 200, headers: { "content-type": "application/json" } }));
-    vi.stubGlobal("fetch", health);
-    mount(`/web/explore?chips=${encodeURIComponent(JSON.stringify([{ key: "name", op: "contains", values: ["dsp"] }]))}`, owner, view, true);
+    const { server } = await mount(`/web/explore?chips=${encodeURIComponent(JSON.stringify([{ key: "name", op: "contains", values: ["dsp"] }]))}`, owner, view, true);
     await screen.findByRole("list", { name: "Matches" });
-    expect(health.mock.calls.filter(([u]) => String(u instanceof Request ? u.url : u).includes("/health"))).toHaveLength(0);
+    expect(server.calls.filter((c) => c.path.includes("/health"))).toHaveLength(0);
   });
 });
 
@@ -547,7 +580,7 @@ describe("a location's health light", () => {
       locations: [loc("annex", "Annex", "building"), loc("vault", "Vault", "room", "annex"), loc("vault2", "Vault 2", "room", "annex")],
       systems: [sys("s-lobby", "Lobby AV", "annex", "healthy"), sys("s-vault", "Vault AV", "vault", "outage")],
     } as unknown as FleetView;
-    mount("/web/explore", owner, fleet, false, []);
+    await mount("/web/explore", owner, fleet, false, []);
     await screen.findByRole("tree");
     expect(within(row("Annex")).getByTestId("health").getAttribute("aria-label")).toBe("1 healthy, 1 outage");
   });
@@ -555,7 +588,7 @@ describe("a location's health light", () => {
 
 describe("keyboard", () => {
   it("keeps focus on the same row when it expands", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     const hq = row("Headquarters");
     hq.focus();
@@ -566,7 +599,7 @@ describe("keyboard", () => {
   });
 
   it("opens a row's add menu with +", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     row("West Building").focus();
@@ -575,7 +608,7 @@ describe("keyboard", () => {
   });
 
   it("leaves a key pressed inside the add menu to the menu, not the row behind it", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     fireEvent.click(within(row("West Building")).getByRole("button", { name: "Add under West Building" }));
@@ -586,7 +619,7 @@ describe("keyboard", () => {
   });
 
   it("opens a filter result's side panel with Space", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     fireEvent.input(screen.getByPlaceholderText(/^filter by/), { target: { value: "dsp-1" } });
     fireEvent.keyDown(screen.getByPlaceholderText(/^filter by/), { key: "Enter" });
@@ -607,7 +640,7 @@ describe("what a link or a result points at", () => {
   } as unknown as FleetView;
 
   it("reveals the node of things placed out of sight, rather than opening a location that is not one", async () => {
-    mount("/web/explore", owner, hidden, false, []);
+    await mount("/web/explore", owner, hidden, false, []);
     await screen.findByRole("tree");
     fireEvent.input(screen.getByPlaceholderText(/^filter by/), { target: { value: "Placed nowhere" } });
     fireEvent.keyDown(screen.getByPlaceholderText(/^filter by/), { key: "Enter" });
@@ -623,13 +656,13 @@ describe("what a link or a result points at", () => {
   });
 
   it("selects a folded row when a link names its outer location", async () => {
-    mount(`/web/explore?node=${uuidFor("annex")}`, owner, hidden, false, []);
+    await mount(`/web/explore?node=${uuidFor("annex")}`, owner, hidden, false, []);
     await screen.findByRole("tree");
     await waitFor(() => expect(row("Annex").getAttribute("aria-selected")).toBe("true"));
   });
 
   it("opens the node of things placed out of sight to reveal a system linked there", async () => {
-    mount(`/web/explore?node=${uuidFor("s-h2")}`, owner, hidden, false, []);
+    await mount(`/web/explore?node=${uuidFor("s-h2")}`, owner, hidden, false, []);
     await screen.findByRole("tree");
     await waitFor(() => expect(row("Hidden Two").getAttribute("aria-selected")).toBe("true"));
   });
@@ -638,7 +671,7 @@ describe("what a link or a result points at", () => {
     const twin = { locations: [loc("annex", "Annex Campus", "campus")], systems: [sys("annex2", "Annex AV", "annex", "healthy")] } as unknown as FleetView;
     // A system that shares the location's name.
     (twin.systems as unknown as { name: string }[])[0].name = "annex";
-    mount("/web/explore?node=annex", owner, twin, false, []);
+    await mount("/web/explore?node=annex", owner, twin, false, []);
     await screen.findByRole("tree");
     await new Promise((r) => setTimeout(r, 20));
     expect(rows().filter((r) => r.getAttribute("aria-selected") === "true")).toHaveLength(0);
@@ -653,7 +686,7 @@ describe("the need-attention chip", () => {
   const chip = () => within(screen.getByTestId("explore-counts")).getByRole("button", { name: /need attention/ });
 
   it("names what it counts, and its number is the number of rows pressing it shows", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     // Classroom 2 and Auditorium AV are the systems; disp-2 and dsp-1 the components.
     expect(chip().textContent).toContain("2 systems, 2 components need attention");
@@ -663,7 +696,7 @@ describe("the need-attention chip", () => {
   });
 
   it("keeps its amber dot while pressed", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expect(within(chip()).getByTestId("attention-dot")).toBeTruthy();
     fireEvent.click(chip());
@@ -672,7 +705,7 @@ describe("the need-attention chip", () => {
   });
 
   it("narrows as you type, and Enter commits the chip", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     fireEvent.input(filterInput(), { target: { value: "dsp" } });
     await waitFor(() => expect(screen.queryByRole("tree")).toBeNull());
@@ -686,7 +719,7 @@ describe("the need-attention chip", () => {
   });
 
   it("returns to the tree when the typed text is cleared", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     fireEvent.input(filterInput(), { target: { value: "dsp" } });
     await waitFor(() => expect(screen.queryByRole("tree")).toBeNull());
@@ -695,7 +728,7 @@ describe("the need-attention chip", () => {
   });
 
   it("says in its placeholder that Enter pins the filter", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expect(filterInput().placeholder).toMatch(/Enter/);
   });
@@ -705,7 +738,7 @@ describe("the outline's columns", () => {
   const filterInput = () => screen.getByPlaceholderText(/^filter by/) as HTMLInputElement;
 
   it("renders every name in the same face: none in the data font", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("East Building");
@@ -719,7 +752,7 @@ describe("the outline's columns", () => {
   });
 
   it("packs health counts left in severity order, each with its count, no blank slots", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("East Building");
@@ -730,7 +763,7 @@ describe("the outline's columns", () => {
   });
 
   it("puts a place's system count under Detail, not Standard or product", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     expand("Headquarters");
     expand("West Building");
@@ -743,7 +776,7 @@ describe("the outline's columns", () => {
   });
 
   it("gives a long Detail a tooltip with the whole of it", async () => {
-    mount();
+    await mount();
     await screen.findByRole("tree");
     const hq = row("Headquarters");
     const detail = [...hq.children][3] as HTMLElement;

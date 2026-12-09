@@ -3,21 +3,21 @@ import { render, screen, waitFor, fireEvent } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Components from "./Components";
-import { COMPONENTS_KEY, type Component } from "../lib/components";
-import { SYSTEMS_KEY, type System } from "../lib/systems";
-import { LOCATIONS_KEY, type Location } from "../lib/locations";
-import { PRODUCTS_KEY, type Product } from "../lib/products";
-import { COMPONENT_TYPES_KEY, type ComponentType } from "../lib/component_types";
-import { ME_KEY, type Me } from "../lib/auth";
-import { TAGS_KEY, entityTagsKey } from "../lib/tags";
+import { type Component } from "../lib/components";
+import { type System } from "../lib/systems";
+import { type Location } from "../lib/locations";
+import { type Product } from "../lib/products";
+import { type ComponentType } from "../lib/component_types";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { pickTree, treeOptions } from "../components/TreeSelect.testkit";
+import { reply, serve, type Table, type Req } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The Components route in the create-as-route model (the list is Explore's outline, #861): New routes
 // to /components/create (a draft accordion), Save hands off to /components/<name> in
 // edit; the detail is read-only in view (no in-body mutation control) and editable via
-// the pencil. Data is seeded into the query cache so no server is needed; `>` grants
-// every permission.
+// the pencil. A fake API server answers the reads; `>` grants every permission.
 const me: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const comp: Component = { id: uuidFor("c-1"), name: "mic-2", label: "Ceiling Mic 2", product_id: "shure-mxa920", system_count: 0, effective_tags: {} };
 
@@ -62,25 +62,35 @@ const systems: System[] = [
   { id: uuidFor("s-annex"), name: "annex", label: "Annex AV", member_count: 0, actions: [] },
 ];
 
-function mount(path: string, who: Me = me, sys: System[] = systems, comps: Component[] = [comp]) {
+// The server's draft answer, which is where the locked NAME comes from since
+// #702 (see DRAFTED below): the route every create-form test has to serve.
+async function mount(path: string, who: Me = me, sys: System[] = systems, comps: Component[] = [comp], routes: Table = {}) {
+  const server = serve({
+    "/auth/me": who,
+    "/components": { components: comps },
+    "/systems": { systems: sys },
+    "/locations": { locations: [room] },
+    "/location-types": { location_types: [] },
+    "/views/fleet": { systems: [], components: [], transitions: [] },
+    "/products": { products },
+    "/component-types": { component_types: componentTypes },
+    "/tags": { tags: [] },
+    "/components/{name}:listTags": { tags: [] },
+    "POST /components:renderLabel": (req: Req) => draftJSON(req.body as { product?: string; name?: string }),
+    ...routes,
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...COMPONENTS_KEY], comps);
-  qc.setQueryData([...SYSTEMS_KEY], sys);
-  qc.setQueryData([...LOCATIONS_KEY], [room]);
-  qc.setQueryData([...PRODUCTS_KEY], products);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], componentTypes);
-  qc.setQueryData([...ME_KEY], who);
-  qc.setQueryData([...TAGS_KEY], []);
-  qc.setQueryData([...entityTagsKey("component", "mic-2")], []);
   window.history.pushState({}, "", path);
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
       <Router>
-        <Route path="/components" component={Components} />
-        <Route path="/components/:id" component={Components} />
+        <Route path="/components" component={() => <SignedIn><Components /></SignedIn>} />
+        <Route path="/components/:id" component={() => <SignedIn><Components /></SignedIn>} />
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return Object.assign(r, { server });
 }
 
 // Both identity fields open LOCKED on the platform's answer (#699), so a test
@@ -112,31 +122,16 @@ function draftJSON(body: { product?: string; name?: string }, label = "", rule =
   // An operator-typed name comes back as itself with NO ordinal, exactly as the
   // route answers it: that row carries none, so there is no precondition to
   // post beside it.
-  const drafted = body.name
+  return body.name
     ? { name: body.name, label, rule }
     : { name: DRAFTED[body.product ?? ""] ?? "thing-1", ordinal: 1, label, rule };
-  return new Response(JSON.stringify(drafted), { status: 200, headers: { "Content-Type": "application/json" } });
-}
-
-// stubFetch serves the draft route and hands everything else to rest, which
-// throws by default: a create-form test that reaches an unexpected endpoint
-// should say so rather than hang.
-function stubFetch(rest?: (req: Request) => Promise<Response> | Response) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    if (req.method === "POST" && req.url.includes(":renderLabel")) {
-      return draftJSON(JSON.parse(await req.clone().text()));
-    }
-    if (rest) return rest(req);
-    throw new Error(`unexpected fetch in this test: ${req.method} ${req.url}`);
-  });
 }
 
 describe("Components create-as-route", () => {
   afterEach(() => window.history.pushState({}, "", "/"));
 
   it("renders the draft-create accordion at /components/create", async () => {
-    mount("/components/create");
+    await mount("/components/create");
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     expect(screen.getByText("Draft")).toBeTruthy();
     expect(screen.getByText("Create component")).toBeTruthy();
@@ -150,8 +145,7 @@ describe("Components create-as-route", () => {
   // from the product's component_type when it is left blank), and the create
   // button must not require it the way it required a product.
   it("does not require a name to submit the create form, only the product", async () => {
-    stubFetch();
-    mount("/components/create");
+    await mount("/components/create");
     await waitFor(() => expect(screen.getByText("Create component")).toBeTruthy());
     const submit = screen.getByText("Create component").closest("button") as HTMLButtonElement;
     expect(submit.disabled).toBe(false); // never greyed: an attempt names what is missing (#2440)
@@ -174,7 +168,13 @@ describe("Components create-as-route", () => {
   });
 
   it("omits name from the create POST body when the field is left blank", async () => {
-    mount("/components/create");
+    let captured: unknown;
+    await mount("/components/create", me, systems, [comp], {
+      "POST /components": (req: Req) => {
+        captured = req.body;
+        return reply({ ...comp, id: uuidFor("c-generated"), name: "mic-1", name_generated: true }, 201);
+      },
+    });
     await waitFor(() => expect(screen.getByText("Create component")).toBeTruthy());
     const productSelect = (await screen.findByLabelText("Product")) as HTMLSelectElement;
     fireEvent.change(productSelect, { target: { value: "shure-mxa920" } });
@@ -191,17 +191,6 @@ describe("Components create-as-route", () => {
     const nameInput = screen.getByPlaceholderText("mic-2 (optional)") as HTMLInputElement;
     await waitFor(() => expect(nameInput.value).toBe("mic-1"));
     expect(nameInput.readOnly).toBe(true);
-    let captured: unknown;
-    stubFetch(async (req) => {
-      if (req.method === "POST" && req.url.endsWith("/components")) {
-        captured = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ ...comp, id: uuidFor("c-generated"), name: "mic-1", name_generated: true }), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
-      if (req.method === "GET") {
-        return new Response(JSON.stringify({ components: [comp] }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      throw new Error(`unexpected fetch in this test: ${req.method} ${req.url}`);
-    });
     fireEvent.click(screen.getByText("Create component"));
     await waitFor(() => expect(captured).toBeTruthy(), { timeout: 3000 });
     const body = captured as Record<string, unknown>;
@@ -221,14 +210,10 @@ describe("Components create-as-route", () => {
 // three generics (generic-device/app/service) as the fallback choice for
 // anything not yet modeled as a real SKU.
 describe("Components create requires a product (#614)", () => {
-  afterEach(() => {
-    window.history.pushState({}, "", "/");
-    vi.restoreAllMocks();
-  });
+  afterEach(() => window.history.pushState({}, "", "/"));
 
   it("renders a Product field and blocks Create component until one is chosen", async () => {
-    stubFetch();
-    mount("/components/create");
+    await mount("/components/create");
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     fireEvent.input(screen.getByPlaceholderText("Ceiling Mic 2"), { target: { value: "Spare Panel" } });
     const submit = screen.getByText("Create component").closest("button") as HTMLButtonElement;
@@ -240,7 +225,7 @@ describe("Components create requires a product (#614)", () => {
   });
 
   it("offers the generics as fallback choices in the Product picker", async () => {
-    mount("/components/create");
+    await mount("/components/create");
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     const productSelect = screen.getByLabelText("Product") as HTMLSelectElement;
     const labels = Array.from(productSelect.options).map((o) => o.textContent);
@@ -252,14 +237,13 @@ describe("Components create requires a product (#614)", () => {
 
   it("sends the chosen product on create, generic or real", async () => {
     let sent: unknown;
-    stubFetch(async (req) => {
-      if (req.method === "POST" && req.url.endsWith("/components")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ ...comp, name: "spare-panel", product: "generic-device" }), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ components: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount("/components/create", me, systems, [comp], {
+      "/components": { components: [] },
+      "POST /components": (req: Req) => {
+        sent = req.body;
+        return reply({ ...comp, name: "spare-panel", product: "generic-device" }, 201);
+      },
     });
-    mount("/components/create");
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     fireEvent.input(screen.getByPlaceholderText("Ceiling Mic 2"), { target: { value: "Spare Panel" } });
     fireEvent.change(screen.getByLabelText("Product"), { target: { value: "generic-device" } });
@@ -279,8 +263,8 @@ describe("Components create requires a product (#614)", () => {
 describe("Components create identity", () => {
   afterEach(() => window.history.pushState({}, "", "/"));
 
-  const fields = async () => {
-    mount("/components/create");
+  const fields = async (routes: Table = {}) => {
+    await mount("/components/create", me, systems, [comp], routes);
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     return {
       display: screen.getByPlaceholderText("Ceiling Mic 2") as HTMLInputElement,
@@ -304,7 +288,6 @@ describe("Components create identity", () => {
     // one, so the field carries the name the create is about to use. The stem
     // walk that used to happen here happens in Go now (#695's naming half), so
     // what this pins is the WIRING: the form shows what the route answered.
-    stubFetch();
     const { product, key } = await fields();
     // Nothing to lock before a classification is chosen: what comes first is
     // what the rule reads.
@@ -326,7 +309,6 @@ describe("Components create identity", () => {
     // now that the suppression rule lives on the server alone: what this tier
     // can still see is that changing the picker asks a NEW question and the
     // field follows the answer.
-    stubFetch();
     const { product, key } = await fields();
     fireEvent.change(product, { target: { value: "generic-app" } });
     await waitFor(() => expect(key.value).toBe("app-1"));
@@ -335,7 +317,6 @@ describe("Components create identity", () => {
   });
 
   it("shows the placement bucket, and moves it when the placement moves", async () => {
-    stubFetch();
     const { product, key } = await fields();
     fireEvent.change(product, { target: { value: "shure-mxa920" } });
     await waitFor(() => expect(key.value).toBe("mic-1"));
@@ -359,15 +340,12 @@ describe("Components create identity", () => {
     // which has to be the body the create posts a moment later or the two
     // describe different rows.
     let asked: Record<string, unknown> | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":renderLabel")) {
-        asked = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ label: "Ceiling Microphone n", rule: "{{.TypeName}} {{.Ordinal}}" }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      throw new Error(`unexpected fetch in this test: ${req.method} ${req.url}`);
+    const { product, display } = await fields({
+      "POST /components:renderLabel": (req: Req) => {
+        asked = req.body as Record<string, unknown>;
+        return { label: "Ceiling Microphone n", rule: "{{.TypeName}} {{.Ordinal}}" };
+      },
     });
-    const { product, display } = await fields();
     fireEvent.change(product, { target: { value: "shure-mxa920" } });
     await pickTree(screen.getByLabelText("Location"), "Boardroom");
 
@@ -385,16 +363,12 @@ describe("Components create identity", () => {
 
   it("asks again with the operator's name once they take the pen, since the rule reads it", async () => {
     const bodies: Record<string, unknown>[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":renderLabel")) {
-        const body = JSON.parse(await req.clone().text());
-        bodies.push(body);
-        return draftJSON(body, "Ceiling Microphone", "{{.TypeName}}");
-      }
-      throw new Error(`unexpected fetch in this test: ${req.method} ${req.url}`);
+    const { product, key } = await fields({
+      "POST /components:renderLabel": (req: Req) => {
+        bodies.push(req.body as Record<string, unknown>);
+        return draftJSON(req.body as { product?: string; name?: string }, "Ceiling Microphone", "{{.TypeName}}");
+      },
     });
-    const { product, key } = await fields();
     fireEvent.change(product, { target: { value: "shure-mxa920" } });
     await waitFor(() => expect(bodies.length).toBeGreaterThan(0));
     unlockName();
@@ -419,10 +393,7 @@ describe("Components create identity", () => {
 // a 403 discovered after the form is filled in is the outcome that pattern
 // exists to prevent.
 describe("Components create offers a system only to a user who may bind one", () => {
-  afterEach(() => {
-    window.history.pushState({}, "", "/");
-    vi.restoreAllMocks();
-  });
+  afterEach(() => window.history.pushState({}, "", "/"));
 
   // The operator tier as roles.yaml seeds it, beside the all-scoped viewer floor
   // a real user carries: system:READ is held, system:update is not, which is
@@ -450,8 +421,7 @@ describe("Components create offers a system only to a user who may bind one", ()
   const readOnlySystems: System[] = systems.map((s) => ({ ...s, actions: [] }));
 
   it("offers the picker to a user who may write a membership", async () => {
-    stubFetch();
-    mount("/components/create");
+    await mount("/components/create");
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     expect(screen.getByLabelText("System")).toBeTruthy();
   });
@@ -461,8 +431,7 @@ describe("Components create offers a system only to a user who may bind one", ()
   // defect the permission gate closed, one layer down: the form fills in, the
   // submit is refused, and the operator learns the boundary from a 403.
   it("offers only the systems the caller may update", async () => {
-    stubFetch();
-    mount("/components/create");
+    await mount("/components/create");
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     const offered = await treeOptions(screen.getByLabelText("System"));
     expect(offered).toContain("Boardroom AV");
@@ -471,8 +440,7 @@ describe("Components create offers a system only to a user who may bind one", ()
 
   // The scope half of the gate, which the permission half cannot see.
   it("hides the picker when the permission is held over no system, and says so", async () => {
-    stubFetch();
-    mount("/components/create", deployMe, readOnlySystems);
+    await mount("/components/create", deployMe, readOnlySystems);
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     expect(screen.queryByLabelText("System")).toBeNull();
     expect(screen.getByText(/scope/)).toBeTruthy();
@@ -483,8 +451,7 @@ describe("Components create offers a system only to a user who may bind one", ()
   });
 
   it("hides it from a user who may not, and names the permission", async () => {
-    stubFetch();
-    mount("/components/create", operatorMe);
+    await mount("/components/create", operatorMe);
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     expect(screen.queryByLabelText("System")).toBeNull();
     // The rest of the form is untouched: only the membership is out of reach,
@@ -497,25 +464,22 @@ describe("Components create offers a system only to a user who may bind one", ()
   // Both bodies, not just the create's. The form asks :renderLabel with the same
   // shape it will post, so a hidden picker that still carried a system would
   // leak it into the draft first, one request earlier and against a route gated
-  // by component:create rather than system:update. stubFetch answers the draft
-  // itself and would have swallowed that, so this test drives its own fetch.
+  // by component:create rather than system:update. The default draft answer would
+  // have swallowed that, so this test records its own.
   it("neither drafts nor posts a system for the user it hid the picker from", async () => {
     let sent: Record<string, unknown> | undefined;
     const drafted: Record<string, unknown>[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":renderLabel")) {
-        const body = JSON.parse(await req.clone().text());
-        drafted.push(body);
-        return draftJSON(body);
-      }
-      if (req.method === "POST" && req.url.endsWith("/components")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ ...comp, id: uuidFor("c-new") }), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ components: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount("/components/create", operatorMe, systems, [comp], {
+      "/components": { components: [] },
+      "POST /components:renderLabel": (req: Req) => {
+        drafted.push(req.body as Record<string, unknown>);
+        return draftJSON(req.body as { product?: string; name?: string });
+      },
+      "POST /components": (req: Req) => {
+        sent = req.body as Record<string, unknown>;
+        return reply({ ...comp, id: uuidFor("c-new") }, 201);
+      },
     });
-    mount("/components/create", operatorMe);
     await waitFor(() => expect(screen.getByText("New component")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Product"), { target: { value: "generic-device" } });
     // The bar names the name until the platform has answered it, so the click

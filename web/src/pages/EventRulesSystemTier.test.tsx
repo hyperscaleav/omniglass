@@ -3,24 +3,23 @@ import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Rules from "./Rules";
-import { EVENT_RULES_KEY, type EventRule } from "../lib/event_rules";
-import { SYSTEM_EVENT_RULES_KEY, type SystemEventRule } from "../lib/system_event_rules";
-import { STANDARDS_KEY } from "../lib/standards";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { ME_KEY, type Me } from "../lib/auth";
-import { seedSeverityLevels } from "../lib/testseverity";
+import { type EventRule } from "../lib/event_rules";
+import { type SystemEventRule } from "../lib/system_event_rules";
+import { type Me } from "../lib/auth";
+import { SEEDED_LEVELS } from "../lib/testseverity";
 import { uuidFor } from "../lib/testids";
 import { drawerHref } from "../lib/drawer_address";
 import { pickInPicker } from "../components/ui/Picker.testkit";
-import { EVENT_TYPES_KEY } from "../lib/event_types";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { reply, serve, type Req, type Server } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The Event rules page serves both tiers (#3329, architect ruling), as Calc
 // rules does: a system event rule, an evaluation over a standard's slots, is a
 // row beside the component rules with its tier, its slots where a component
 // rule shows its key, a blade of its own fields sharing the bindings and the
-// preview, and the create drawer's tier choice. The cache is seeded; writes
-// are caught at fetch.
+// preview, and the create drawer's tier choice. A fake API server answers the reads and
+// records the writes.
 
 const rule = (over: Partial<SystemEventRule>): SystemEventRule => ({
   id: uuidFor("ser-no-picture"), name: "no-picture", namespace: "local", official: false, label: "No picture on the display",
@@ -39,31 +38,12 @@ const rules: SystemEventRule[] = [
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [{ role: "owner", scope_kind: "all" }] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], fleet_permissions: ["*:read"], grants: [{ role: "viewer", scope_kind: "all" }] };
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-
 type Call = { method: string; path: string; body: unknown };
 let calls: Call[] = [];
-function routes() {
-  calls = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    const text = req.method === "GET" || req.method === "DELETE" ? "" : await req.clone().text();
-    const path = decodeURIComponent(new URL(req.url).pathname);
-    calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
-    if (path.endsWith("/system-event-rules:preview")) {
-      return json({ rule: "no-picture", owners_judged: 1, owners_total: 1, owner_cap: 200, truncated: false, owners: [{ owner: "boardroom", owner_id: uuidFor("sys-boardroom"), bound: true, fills: [
-        { applies: true, would: "fire", slots: [{ slot: "display", component: "proj-1", values: { "power-state": "on", "signal-state": "absent" } }] },
-      ] }] });
-    }
-    if (path.endsWith("/bindings")) return json({ bindings: [], bind_points: ["standard", "system"] });
-    if (path.endsWith("/state")) return json(state);
-    if (path.endsWith(":rename")) return json({ ...rule({}), ...(JSON.parse(text) as object) });
-    if (req.method === "PATCH") return json({ ...rule({}), ...(JSON.parse(text) as object) });
-    if (req.method === "DELETE") return new Response(null, { status: 204 });
-    if (req.method === "POST") return json({ ...rule({}), ...(JSON.parse(text) as object), id: uuidFor("ser-new") }, 201);
-    return json({ system_event_rules: rules });
-  });
-}
+const rec = (fn: (req: Req) => unknown) => (req: Req) => {
+  calls.push({ method: req.method, path: `/api/v1${req.path}`, body: req.body });
+  return fn(req);
+};
 
 // A rule's live state on the systems it reaches: each entry a system and
 // the members filling the slots it reads, a member the caller may not read
@@ -84,40 +64,60 @@ const comp = { id: uuidFor("er-hot"), name: "too-hot", namespace: "local", offic
   fire_criteria: { expr: "value > 40" }, fire_sustain: "0s", clear_sustain: "0s", severity: "high", fire_event_type: "rule-fired", enabled: true,
   firing: 0, alarms_open: 0, streaks_pending: 0, variables: [], created_at: "", updated_at: "" } as unknown as EventRule;
 
-function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule[] = rules) {
+let current: Server;
+async function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule[] = rules) {
   window.history.pushState({}, "", url);
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...SYSTEM_EVENT_RULES_KEY], list);
-  qc.setQueryData([...EVENT_RULES_KEY], [comp]);
-  qc.setQueryData([...STANDARDS_KEY], [{ id: uuidFor("std-mr"), namespace: "local", name: "meeting-room", label: "Meeting Room" }]);
-  qc.setQueryData([...SYSTEMS_KEY], [{ id: uuidFor("sys-boardroom"), name: "boardroom", label: "Boardroom", path: "hq.boardroom", standard: "meeting-room", standard_id: uuidFor("std-mr") }]);
-  qc.setQueryData([...EVENT_TYPES_KEY], eventTypes);
-  qc.setQueryData([...ME_KEY], me);
-  seedSeverityLevels(qc);
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={Rules} /></Router>
+  calls = [];
+  const written = (status: number) => rec((req) => reply({ ...rule({}), ...(req.body as object), ...(status === 201 ? { id: uuidFor("ser-new") } : {}) }, status));
+  current = serve({
+    "/auth/me": me,
+    "/system-event-rules": rec(() => ({ system_event_rules: list })),
+    "/event-rules": { event_rules: [comp] },
+    "/standards": { standards: [{ id: uuidFor("std-mr"), namespace: "local", name: "meeting-room", label: "Meeting Room" }] },
+    "/systems": { systems: [{ id: uuidFor("sys-boardroom"), name: "boardroom", label: "Boardroom", path: "hq.boardroom", standard: "meeting-room", standard_id: uuidFor("std-mr") }] },
+    "/event-types": { event_types: eventTypes },
+    "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    "/metric-types": { metric_types: [] },
+    "/property-types": { properties: [] },
+    "/components": { components: [] },
+    "/products": { products: [] },
+    "POST /system-event-rules:preview": rec(() => ({ rule: "no-picture", owners_judged: 1, owners_total: 1, owner_cap: 200, truncated: false, owners: [{ owner: "boardroom", owner_id: uuidFor("sys-boardroom"), bound: true, fills: [
+      { applies: true, would: "fire", slots: [{ slot: "display", component: "proj-1", values: { "power-state": "on", "signal-state": "absent" } }] },
+    ] }] })),
+    "/views/{kind}/{namespace}/{name}/bindings": rec(() => ({ bindings: [], bind_points: ["standard", "system"] })),
+    "/system-event-rules/{namespace}/{name}/state": rec(() => state),
+    "/event-rules/{namespace}/{name}/state": { firings: [], open: [], pending: [] },
+    "POST /system-event-rules/{namespace}/{name}:rename": written(200),
+    "PATCH /system-event-rules/{namespace}/{name}": written(200),
+    "DELETE /system-event-rules/{namespace}/{name}": rec(() => reply({}, 204)),
+    "POST /system-event-rules": written(201),
+  });
+  const r = render(() => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })}>
+      <Router><Route path="*" component={() => <SignedIn><Rules /></SignedIn>} /></Router>
     </QueryClientProvider>
   ));
+  await current.settle();
+  return r;
 }
 
-const blade = () =>
-  waitFor(() => {
+const blade = async () => {
+  const el = await waitFor(() => {
     const el = document.querySelector("aside[data-blade]");
     if (!el) throw new Error("no blade yet");
     return el as HTMLElement;
   });
+  await current.settle();
+  return el;
+};
 
 describe("Event rules page, system tier", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("opens a system event rule on the Event rules page, its address naming the tier", () => {
     expect(drawerHref("system_event_rule", "local/no-picture")).toBe("/event-rules?open=system%3Alocal%2Fno-picture");
   });
 
-  it("lists both tiers in one list: a tier column, a component rule's key, a system rule's slots", () => {
-    routes();
-    mount();
+  it("lists both tiers in one list: a tier column, a component rule's key, a system rule's slots", async () => {
+    await mount();
     expect(screen.getByText("No picture on the display")).toBeTruthy();
     expect(screen.getByText("Too hot")).toBeTruthy();
     const sys = screen.getByText("No picture on the display").closest("tr")!;
@@ -128,9 +128,8 @@ describe("Event rules page, system tier", () => {
     expect(screen.getAllByText("disabled").length).toBeGreaterThan(0);
   });
 
-  it("shows a system rule's live state as a component rule's: its firings and open alarms, clear when it holds nothing", () => {
-    routes();
-    mount();
+  it("shows a system rule's live state as a component rule's: its firings and open alarms, clear when it holds nothing", async () => {
+    await mount();
     const live = (label: string) => screen.getByText(label).closest("tr")!.querySelector("[data-live]") as HTMLElement;
     expect(live("No picture on the display").textContent).toContain("2 firing");
     expect(live("No picture on the display").textContent).toContain("1 open");
@@ -145,8 +144,7 @@ describe("Event rules page, system tier", () => {
   });
 
   it("filters by tier with the All / Component / System control, in step with a typed tier chip", async () => {
-    routes();
-    mount();
+    await mount();
     const tier = (name: string) => within(screen.getByTestId("tier-filter")).getByRole("radio", { name }) as HTMLInputElement;
     expect(tier("All").checked).toBe(true);
     fireEvent.click(tier("System"));
@@ -165,8 +163,7 @@ describe("Event rules page, system tier", () => {
   });
 
   it("filters the list by tier", async () => {
-    routes();
-    mount();
+    await mount();
     const filter = screen.getByPlaceholderText(/^filter by name, key, slot/) as HTMLInputElement;
     fireEvent.input(filter, { target: { value: "tier:system" } });
     fireEvent.keyDown(filter, { key: "Enter" });
@@ -175,8 +172,7 @@ describe("Event rules page, system tier", () => {
   });
 
   it("opens a rule's blade from its address: its criteria, sustains and bindings", async () => {
-    routes();
-    mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     const b = await blade();
     expect(within(b).getByTestId("system-rule-fire").textContent).toContain('slot.display["signal-state"] == "absent"');
     expect(within(b).getByText("15s")).toBeTruthy();
@@ -185,15 +181,13 @@ describe("Event rules page, system tier", () => {
   });
 
   it("says why a rule's criteria do not compile, with where", async () => {
-    routes();
-    mount(admin, "/event-rules?open=system%3Alocal%2Fquiet-room");
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fquiet-room");
     const b = await blade();
     expect(within(b).getByTestId("system-rule-criteria-error").textContent).toContain("fire criteria, line 1, column 5");
   });
 
   it("previews the rule where it is bound, or at a system picked: one row per system", async () => {
-    routes();
-    mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     const b = await blade();
     const region = within(b).getByRole("region", { name: "Preview" });
     fireEvent.click(within(region).getByRole("button", { name: "Preview" }));
@@ -215,9 +209,9 @@ describe("Event rules page, system tier", () => {
   });
 
   it("writes a new rule in the shape every rule kind takes, bound nowhere", async () => {
-    routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     fireEvent.click(await screen.findByRole("radio", { name: "On systems" }));
     fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "no-sound" } });
     fireEvent.input(screen.getByLabelText("Fires when"), { target: { value: 'slot.speaker["muted"] == "true"' } });
@@ -233,17 +227,15 @@ describe("Event rules page, system tier", () => {
     expect(sent).not.toHaveProperty("standard");
   });
 
-  it("offers no new rule to a reader", () => {
-    routes();
-    mount(viewer);
+  it("offers no new rule to a reader", async () => {
+    await mount(viewer);
     expect(screen.queryByText("New rule")).toBeNull();
   });
   // A system rule's blade carries the sections a component rule's does
   // (#3333), from its /state: where it is firing, its open alarms and what
   // waits out a sustain, each by system and the members it evaluated.
   it("shows where a system rule fires, its open alarms and its waiting streaks, by system and member", async () => {
-    routes();
-    mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     const b = await blade();
     await waitFor(() => expect(calls.some((c) => c.method === "GET" && c.path.endsWith("/system-event-rules/local/no-picture/state"))).toBe(true));
     const firing = within(b).getByRole("region", { name: "Firing" });
@@ -262,9 +254,8 @@ describe("Event rules page, system tier", () => {
   });
 
   it("shows a system rule's version and the criteria's warnings, as a component rule's blade does", async () => {
-    routes();
     const warned = rule({ version: 4, criteria_warnings: [{ field: "fire_criteria", line: 1, column: 3, code: "unused-alias", message: "a note about the criteria" }] });
-    mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture", [warned, ...rules.slice(1)]);
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture", [warned, ...rules.slice(1)]);
     const b = await blade();
     expect(within(b).getByTestId("system-rule-version").textContent).toBe("4");
     const note = within(b).getByTestId("system-rule-criteria-warnings");
@@ -275,9 +266,8 @@ describe("Event rules page, system tier", () => {
 
   // One blade action layout for every rule kind (#2463).
   it("deletes a system rule from the destructive slot, the toggle under More actions", async () => {
-    routes();
     answerConfirms(true);
-    mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     const b = await blade();
     const del = within(b).getByRole("button", { name: "Delete" });
     expect(del.closest(".dropdown-content")).toBeNull();
@@ -291,8 +281,7 @@ describe("Event rules page, system tier", () => {
   // from the catalog, the rules it explains, and a rename on edit, the patch
   // first and the rename last.
   it("edits a system rule's event types and what it explains, and renames it after the patch", async () => {
-    routes();
-    mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
+    await mount(admin, "/event-rules?open=system%3Alocal%2Fno-picture");
     await blade();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const fire = (await screen.findByLabelText("Fire event type")) as HTMLSelectElement;
@@ -312,9 +301,9 @@ describe("Event rules page, system tier", () => {
   });
 
   it("writes a new system rule with the event types picked", async () => {
-    routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     fireEvent.click(await screen.findByRole("radio", { name: "On systems" }));
     fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "no-sound" } });
     fireEvent.input(screen.getByLabelText("Fires when"), { target: { value: 'slot.speaker["muted"] == "true"' } });

@@ -1,33 +1,29 @@
-import { describe, it, expect, afterEach, beforeAll, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { readFileSync } from "node:fs";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Rules from "./Rules";
-import { EVENT_RULES_KEY, ruleStateKey, type EventRule } from "../lib/event_rules";
-import { SYSTEM_EVENT_RULES_KEY } from "../lib/system_event_rules";
-import { severityLevelsKey, type SeverityLevel } from "../lib/severity";
-import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
-import { METRICS_KEY, type MetricRow } from "../lib/metric_types";
-import { COMPONENT_TYPES_KEY } from "../lib/component_types";
-import { COMPONENTS_KEY, type Component } from "../lib/components";
-import { effectiveMetricsKey } from "../lib/component_metrics";
-import { ownerPropertiesKey } from "../lib/owner_properties";
-import { ME_KEY, type Me } from "../lib/auth";
-import { componentInstancesKey } from "../lib/component_instances";
+import { type EventRule } from "../lib/event_rules";
+import { type SeverityLevel } from "../lib/severity";
+import { type PropertyRow } from "../lib/properties";
+import { type MetricRow } from "../lib/metric_types";
+import { type Component } from "../lib/components";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
-import { EVENT_TYPES_KEY, type EventTypeRow } from "../lib/event_types";
-import { bindingsKey } from "../lib/rule_bindings";
+import { type EventTypeRow } from "../lib/event_types";
 import { pickInPicker, typeInPicker } from "../components/ui/Picker.testkit";
 import { expressionText, typeExpression, warmExpressionEditor } from "../components/ExpressionField.testing";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { tipOf } from "../test-tip";
+import { reply, serve, type Req, type Server, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The Rules page (#921): a FlatList over /event-rules, each row reading its
 // criteria in words and its live state (open alarms, pending streaks); a row
 // opens a blade with the full rule, its live state and its actions; Edit and
-// New open the one RuleForm in a Drawer. Data is seeded into the query cache;
-// writes are caught at fetch.
+// New open the one RuleForm in a Drawer. A fake API server answers the reads
+// and catches the writes.
 
 const reach: EventRule = {
   id: uuidFor("rule-reachability-lost"), name: "reachability-lost", label: "Reachability lost",
@@ -93,13 +89,17 @@ const watchState = {
   open: [], pending: [],
 };
 
+let current: Server;
 const asides = () => document.querySelectorAll("aside[data-blade]");
-const blade = () =>
-  waitFor(() => {
+const blade = async () => {
+  const el = await waitFor(() => {
     const el = asides()[0];
     if (!el) throw new Error("no blade yet");
     return el as HTMLElement;
   });
+  await current.settle();
+  return el;
+};
 
 // Until the editor mounts, "Fires when" labels a non-labellable host div; the
 // chunk is loaded once, before any test, so a test's wait covers only the
@@ -108,66 +108,97 @@ beforeAll(warmExpressionEditor);
 
 const firesWhen = () => screen.findByLabelText("Fires when");
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
+// What the test's own routes add to the base answers: the writes, the
+// expression checks and the preview.
+let extra: Table = {};
 
-function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: { state?: boolean; components?: Component[]; own?: Record<string, { metrics: unknown[]; properties: unknown[] }> } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...EVENT_RULES_KEY], rules);
-  qc.setQueryData([...SYSTEM_EVENT_RULES_KEY], []);
-  if (opts.state !== false) {
-    qc.setQueryData([...ruleStateKey({ namespace: "builtin", name: "reachability-lost" })], reachState);
-    for (const r of rules.filter((x) => x.name !== "reachability-lost")) qc.setQueryData([...ruleStateKey(r)], { firings: [], open: [], pending: [] });
-  }
-  qc.setQueryData([...severityLevelsKey], levels);
-  qc.setQueryData([...PROPERTIES_KEY], properties);
-  qc.setQueryData([...METRICS_KEY], metrics);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], []);
-  qc.setQueryData([...COMPONENTS_KEY], opts.components ?? []);
-  for (const [key, own] of Object.entries(opts.own ?? {})) {
-    qc.setQueryData([...effectiveMetricsKey(key)], own.metrics);
-    qc.setQueryData([...ownerPropertiesKey("component", key)], own.properties);
-  }
-  qc.setQueryData([...EVENT_TYPES_KEY], eventTypes);
-  qc.setQueryData([...ME_KEY], me);
-  return Object.assign(
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={Rules} /></Router>
-      </QueryClientProvider>
-    )),
-    { qc },
-  );
+type Write = { method: string; url: string; body: unknown };
+const record = (writes: Write[], fn: (req: Req) => unknown) => (req: Req) => {
+  writes.push({ method: req.method, url: `/api/v1${req.path}`, body: req.body });
+  return fn(req);
+};
+const echo = (req: Req) => ({ ...hot, ...(req.body as object) });
+
+type Opts = {
+  components?: Component[];
+  own?: Record<string, { metrics: unknown[]; properties: unknown[] }>;
+  routes?: Table;
+  // The default client reads fresh data for ever; a test of how often the page reads says false.
+  fresh?: boolean;
+  settle?: boolean;
+};
+
+async function mount(me: Me = admin, rules: EventRule[] = [reach, hot], opts: Opts = {}) {
+  const empty = { firings: [], open: [], pending: [] };
+  const server = (current = serve({
+    "/auth/me": me,
+    "/event-rules": { event_rules: rules },
+    "/system-event-rules": { system_event_rules: [] },
+    "/event-rules/{namespace}/{name}/state": (req: Req) => (req.params.name === "reachability-lost" ? reachState : empty),
+    "/severity-levels": { severity_levels: levels },
+    "/property-types": { properties },
+    "/metric-types": { metric_types: metrics },
+    "/component-types": { component_types: [] },
+    "/components": { components: opts.components ?? [] },
+    "/components/{name}/metrics": (req: Req) => ({ metrics: opts.own?.[req.params.name]?.metrics ?? [] }),
+    "/components/{name}/properties": (req: Req) => ({ properties: opts.own?.[req.params.name]?.properties ?? [] }),
+    "/components/{name}/instances": { keys: [] },
+    "/event-types": { event_types: eventTypes },
+    "/products": { products: [] },
+    "/views/event-rules/{namespace}/{name}/bindings": { bindings: [], bind_points: [] },
+    "/views/components/{name}/event-rules": { event_rules: [], actions: [] },
+    "/views/products/{namespace}/{id}/event-rules": { event_rules: [], actions: [] },
+    ...extra,
+    ...opts.routes,
+  }));
+  const qc = new QueryClient({ defaultOptions: { queries: opts.fresh ? { retry: false } : { staleTime: Infinity, retry: false } } });
+  const r = render(() => (
+    <QueryClientProvider client={qc}>
+      <Router><Route path="*" component={() => <SignedIn><Rules /></SignedIn>} /></Router>
+    </QueryClientProvider>
+  ));
+  if (opts.settle !== false) await server.settle();
+  return Object.assign(r, { qc, server });
 }
 
 // Every write lands here; a GET answers from the fixtures.
 function catchWrites() {
-  const writes: { method: string; url: string; body: unknown }[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    if (req.method !== "GET") {
-      const body = req.method === "DELETE" ? undefined : await req.clone().json();
-      writes.push({ method: req.method, url: req.url, body });
-      return req.method === "DELETE" ? new Response(null, { status: 204 }) : json({ ...hot, ...(body as object) });
-    }
-    if (req.url.endsWith("/state")) return json({ firings: [], open: [], pending: [] });
-    return json({ event_rules: [reach, hot] });
-  });
+  const writes: Write[] = [];
+  extra = {
+    "POST /event-rules": record(writes, echo),
+    "PATCH /event-rules/{namespace}/{name}": record(writes, echo),
+    "POST /event-rules/{namespace}/{name}:rename": record(writes, echo),
+    "DELETE /event-rules/{namespace}/{name}": record(writes, () => reply({}, 204)),
+  };
   return writes;
 }
 
-describe("Rules page", () => {
-  afterEach(() => vi.restoreAllMocks());
+// Answers the expression and preview routes, records every request.
+function exprRoutes(preview: unknown = { owners: [], owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false }) {
+  const reqs: Write[] = [];
+  extra = {
+    "POST /expressions:validate": record(reqs, (req) => {
+      const src = (req.body as { source: string }).source;
+      const bad = src.includes("humidity");
+      return { ok: !bad, site: "criteria", value_type: "number", result_type: "bool",
+        diagnostics: bad ? [{ line: 2, column: 3, phase: "type", severity: "error", message: "unknown name humidity" }] : [],
+        bindings: [{ name: "value", type: "float64", doc: "The sample's value" }], builtins: ["abs"], budget: { iterations: 10000, memory: 10000, deadline: "5ms" } };
+    }),
+    "POST /event-rules:preview": record(reqs, () => preview),
+    "POST /event-rules": record(reqs, echo),
+    "PATCH /event-rules/{namespace}/{name}": record(reqs, echo),
+  };
+  return reqs;
+}
 
-  it("lists each rule with what it reads, its criteria in words, severity and live counts", () => {
+describe("Rules page", () => {
+  afterEach(() => {
+    extra = {};
+  });
+
+  it("lists each rule with what it reads, its criteria in words, severity and live counts", async () => {
     // The counts ride on the list rows: no rule's /state is read for the list.
-    const gets: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      gets.push((input as Request).url);
-      return json({ event_rules: [reach, hot] });
-    });
-    mount(admin, [reach, hot], { state: false });
+    const { server } = await mount();
     expect(screen.getByText("Reachability lost")).toBeTruthy();
     expect(screen.getByText("endpoint-reachable")).toBeTruthy();
     expect(screen.getByText("reads down for 15s")).toBeTruthy();
@@ -180,7 +211,7 @@ describe("Rules page", () => {
     // A disabled rule says so before anything else.
     expect((document.querySelector('[data-live="too-hot"]') as HTMLElement).textContent).toContain("disabled");
     expect(document.querySelector('[data-severity="high"]')?.textContent).toBe("High");
-    expect(gets.filter((u) => u.endsWith("/state"))).toEqual([]);
+    expect(server.calls.filter((c) => c.path.endsWith("/state"))).toEqual([]);
   });
 
   // #1013: JetBrains Mono draws `==` as one bar and `!=` as a not-equals sign,
@@ -192,7 +223,7 @@ describe("Rules page", () => {
     sheet.textContent = readFileSync("src/app.css", "utf8");
     document.head.append(sheet);
     try {
-      mount(admin, [reach], { state: false });
+      await mount(admin, [reach]);
       fireEvent.click(screen.getByText("Reachability lost"));
       const b = await blade();
       fireEvent.click(within(b).getByRole("button", { name: /Show expression/ }));
@@ -207,7 +238,7 @@ describe("Rules page", () => {
   it("says when a rule's criteria do not compile, on its row and its blade, with the message", async () => {
     const broken: EventRule = { ...hot, name: "broken", label: "Broken", enabled: true,
       criteria_error: { field: "fire_criteria", line: 1, column: 7, message: "invalid operation: > (mismatched types bool and float64)" } };
-    mount(admin, [reach, broken]);
+    await mount(admin, [reach, broken]);
     const row = document.querySelector('[data-criteria-error="broken"]') as HTMLElement;
     expect(row?.textContent).toContain("criteria do not compile");
     expect(await tipOf(row)).toContain("mismatched types");
@@ -224,7 +255,7 @@ describe("Rules page", () => {
     const warned: EventRule = { ...hot, name: "exactly", label: "Exactly", enabled: true,
       criteria_warnings: [{ field: "fire_criteria", line: 1, column: 7, code: "float-equality",
         message: "a measured number seldom equals 21.5 exactly; compare a range instead, such as abs(value - 21.5) < 0.05" }] };
-    mount(admin, [reach, warned]);
+    await mount(admin, [reach, warned]);
     expect(document.querySelector('[data-criteria-error="exactly"]')).toBeNull();
     fireEvent.click(screen.getByText("Exactly"));
     const b = await blade();
@@ -240,7 +271,7 @@ describe("Rules page", () => {
   // tooltip like every hint (design system: a hover-only mark is not reachable),
   // and opening it does not open the row.
   it("says on the Live cell when a rule last evaluated a sample, or that it has not", async () => {
-    mount();
+    await mount();
     const tip = screen.getByRole("button", { name: "More about when reachability-lost last evaluated a sample" });
     fireEvent.keyDown(document.body, { key: "Tab" });
     tip.focus();
@@ -253,7 +284,7 @@ describe("Rules page", () => {
   });
 
   it("shows a rule's open alarms, linked to their components by id, and its pending streaks", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     const open = within(b).getByRole("region", { name: "Open alarms" });
@@ -273,18 +304,16 @@ describe("Rules page", () => {
   });
 
   it("opens an open alarm's timeline in place on the rule's blade", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.url.includes(":timeline")) {
-        expect(req.url).toContain(`/components/${display}/alarms/${uuidFor("alarm-1")}:timeline`);
-        return json({ component: display, alarm_id: uuidFor("alarm-1"), entries: [
+    extra = {
+      "/components/{name}/alarms/{alarm}:timeline": (req: Req) => {
+        expect(req.path).toBe(`/components/${display}/alarms/${uuidFor("alarm-1")}:timeline`);
+        return { component: display, alarm_id: uuidFor("alarm-1"), entries: [
           { at: reachState.open[0].raised_at, kind: "event", what: "rule-fired", rule: "reachability-lost", instance: "icmp" },
           { at: reachState.open[0].raised_at, kind: "audit", what: "raise", rule: "reachability-lost" },
-        ] });
-      }
-      return json({ firings: [], open: [], pending: [] });
-    });
-    mount();
+        ] };
+      },
+    };
+    await mount();
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     const open = within(b).getByRole("region", { name: "Open alarms" });
@@ -297,16 +326,16 @@ describe("Rules page", () => {
   });
 
   it("says a rule that has evaluated nothing so on its blade", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     expect(within(b).getByTestId("rule-judged").textContent).toBe("never");
   });
 
   it("caps a long live list at eight rows and counts the rest", async () => {
-    const { qc } = mount();
+    const { server } = await mount();
     const open = Array.from({ length: 11 }, (_, i) => ({ ...reachState.open[0], alarm_id: uuidFor(`alarm-cap-${i}`) }));
-    qc.setQueryData([...ruleStateKey({ namespace: "builtin", name: "reachability-lost" })], { firings: [], open, pending: [] });
+    server.set("/event-rules/{namespace}/{name}/state", { firings: [], open, pending: [] });
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     const region = within(b).getByRole("region", { name: "Open alarms" });
@@ -315,7 +344,7 @@ describe("Rules page", () => {
   });
 
   it("keeps an official rule read-only: the pair greys with the official reason, no toggle", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     expect(within(b).getByTestId("footer-note").textContent).toBe("Official, read-only");
@@ -326,7 +355,7 @@ describe("Rules page", () => {
 
   it("enables a disabled custom rule with a PATCH of enabled alone", async () => {
     const writes = catchWrites();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     fireEvent.click(within(b).getByText("Enable"));
@@ -337,7 +366,7 @@ describe("Rules page", () => {
   });
 
   it("gates every affordance on rule permissions", async () => {
-    mount(viewer);
+    await mount(viewer);
     expect(screen.queryByText("New rule")).toBeNull();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
@@ -348,7 +377,7 @@ describe("Rules page", () => {
   });
 
   it("offers no rule write to a caller whose rule permissions stop at one location", async () => {
-    mount(locationOwner);
+    await mount(locationOwner);
     expect(screen.queryByText("New rule")).toBeNull();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
@@ -358,22 +387,23 @@ describe("Rules page", () => {
     expect(editBtn.disabled).toBe(true);
   });
 
-  it("lists every rule to a caller scoped to one location, like a catalog, but offers it no write", () => {
-    mount(scoped);
+  it("lists every rule to a caller scoped to one location, like a catalog, but offers it no write", async () => {
+    await mount(scoped);
     expect(screen.getByText("Too hot")).toBeTruthy();
     expect(screen.queryByText(/fleet-wide config/)).toBeNull();
     expect(screen.queryByText("New rule")).toBeNull();
   });
 
-  it("says only that there are no rules when the list is empty, whoever reads it", () => {
-    mount(scoped, []);
+  it("says only that there are no rules when the list is empty, whoever reads it", async () => {
+    await mount(scoped, []);
     expect(screen.getByText("No event rules yet.")).toBeTruthy();
   });
 
   it("creates a property rule: eq/ne only, text value, the opposite as its clear", async () => {
     const writes = catchWrites();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     fireEvent.input(name, { target: { value: "reach-flap" } });
     await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
@@ -395,31 +425,10 @@ describe("Rules page", () => {
     });
   });
 
-  // Answers the expression and preview routes, records every request.
-  function exprRoutes(preview: unknown = { owners: [], owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false }) {
-    const reqs: { method: string; url: string; body: unknown }[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const body = req.method === "GET" || req.method === "DELETE" ? undefined : await req.clone().json();
-      reqs.push({ method: req.method, url: req.url, body });
-      if (req.url.endsWith("/expressions:validate")) {
-        const src = (body as { source: string }).source;
-        const bad = src.includes("humidity");
-        return json({ ok: !bad, site: "criteria", value_type: "number", result_type: "bool",
-          diagnostics: bad ? [{ line: 2, column: 3, phase: "type", severity: "error", message: "unknown name humidity" }] : [],
-          bindings: [{ name: "value", type: "float64", doc: "The sample's value" }], builtins: ["abs"], budget: { iterations: 10000, memory: 10000, deadline: "5ms" } });
-      }
-      if (req.url.endsWith("/event-rules:preview")) return json(preview);
-      if (req.method === "POST") return json({ ...hot, ...(body as object) });
-      if (req.url.endsWith("/state")) return json({ firings: [], open: [], pending: [] });
-      return json({ event_rules: [reach, hot] });
-    });
-    return reqs;
-  }
-
   it("shows beneath the comparison the expression it is stored as", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
     fireEvent.input(screen.getByLabelText("Fire value"), { target: { value: "down" } });
@@ -428,8 +437,9 @@ describe("Rules page", () => {
 
   it("writes fire criteria as an expression, checked as typed, and saves the expression", async () => {
     const reqs = exprRoutes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     fireEvent.input(await waitFor(() => screen.getByLabelText("Name")), { target: { value: "too-hot" } });
     await pickInPicker(screen.getByLabelText("Reads"), "Temperature");
     fireEvent.input(screen.getByLabelText("Fire value"), { target: { value: "40" } });
@@ -456,7 +466,7 @@ describe("Rules page", () => {
   it("opens a rule whose criteria the builder cannot say as an expression to edit", async () => {
     exprRoutes();
     const rich: EventRule = { ...hot, name: "rich", label: "Rich", fire_criteria: { expr: 'value > 40 && instance != "aux"' } };
-    mount(admin, [reach, rich]);
+    await mount(admin, [reach, rich]);
     fireEvent.click(screen.getByText("Rich"));
     fireEvent.click(within(await blade()).getByText("Edit"));
     const area = await firesWhen();
@@ -469,7 +479,7 @@ describe("Rules page", () => {
     const door: EventRule = { ...reach, official: false, name: "door-ajar", label: "Door ajar", sample_key: "door-state",
       fire_criteria: { expr: 'value == "open"' }, clear_criteria: undefined,
       criteria_error: { field: "fire_criteria", line: 1, column: 7, message: "invalid operation: == (mismatched types bool and string)" } };
-    mount(admin, [reach, door]);
+    await mount(admin, [reach, door]);
     fireEvent.click(screen.getByText("Door ajar"));
     fireEvent.click(within(await blade()).getByText("Edit"));
     const area = await firesWhen();
@@ -484,8 +494,9 @@ describe("Rules page", () => {
 
   it("drops a preview answer once the draft it answered changes", async () => {
     exprRoutes({ in_force_now: [], edges: [], state_unknown: [], window: "24h0m0s", row_cap: 5000, series_judged: 1, series_total: 1, truncated: false, sustains_ignored: true });
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
     fireEvent.input(screen.getByLabelText("Fire value"), { target: { value: "down" } });
@@ -496,7 +507,7 @@ describe("Rules page", () => {
   });
 
   it("shows a rule's criteria as the expressions it judges by, on its blade", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     fireEvent.click(within(b).getByRole("button", { name: /Show expression/ }));
@@ -519,8 +530,9 @@ describe("Rules page", () => {
       ],
       owners_judged: 1, owners_total: 3, owner_cap: 200, truncated: true,
     });
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
     fireEvent.input(screen.getByLabelText("Fire value"), { target: { value: "down" } });
@@ -549,9 +561,9 @@ describe("Rules page", () => {
   });
 
   it("offers a metric all six comparisons and refuses a value that is no number", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-    mount();
+    const { server } = await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     fireEvent.input(name, { target: { value: "too-hot" } });
     await pickInPicker(screen.getByLabelText("Reads"), "Temperature");
@@ -564,15 +576,13 @@ describe("Rules page", () => {
     expect((await screen.findByTestId("form-problems")).textContent).toContain("Fires when it reads");
     fireEvent.input(screen.getByLabelText("For at least"), { target: { value: "ninety" } });
     expect(screen.getByText(/A duration like 30s/)).toBeTruthy();
-    // Nothing is checked or written; the one read is the products the
-    // preview's point picker lists (#3329).
-    const urls = fetchSpy.mock.calls.map((c) => new URL((c[0] as Request).url).pathname);
-    expect(urls.filter((u) => !u.endsWith("/products"))).toEqual([]);
+    // Nothing is checked or written.
+    expect(server.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
   it("edits a custom rule in a Drawer, dropping its clear criterion with clear_negates alone", async () => {
     const writes = catchWrites();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     fireEvent.click(within(b).getByText("Edit"));
@@ -592,7 +602,7 @@ describe("Rules page", () => {
 
   it("renames a custom rule from its Edit drawer with the :rename method alone, landing on its blade under the new name", async () => {
     const writes = catchWrites();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     fireEvent.click(within(b).getByText("Edit"));
@@ -617,7 +627,7 @@ describe("Rules page", () => {
   it("saves an edit to a rule whose stored name the server accepted, trailing hyphen and all", async () => {
     const writes = catchWrites();
     const trailing: EventRule = { ...hot, id: uuidFor("rule-trailing"), name: "too-hot-", label: "Trailing" };
-    mount(admin, [reach, hot, trailing]);
+    await mount(admin, [reach, hot, trailing]);
     fireEvent.click(screen.getByText("Trailing"));
     fireEvent.click(within(await blade()).getByText("Edit"));
     fireEvent.input(await waitFor(() => screen.getByLabelText("Label")), { target: { value: "Still trailing" } });
@@ -631,15 +641,12 @@ describe("Rules page", () => {
   });
 
   it("saves the other fields before the rename, so a refused rename leaves them saved and says why", async () => {
-    const writes: { method: string; url: string; body: unknown }[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "GET") return req.url.endsWith("/state") ? json({ firings: [], open: [], pending: [] }) : json({ event_rules: [reach, hot] });
-      writes.push({ method: req.method, url: req.url, body: await req.clone().json() });
-      if (req.url.includes(":rename")) return json({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409);
-      return json({ ...hot, label: "Too warm" });
-    });
-    mount();
+    const writes: Write[] = [];
+    extra = {
+      "PATCH /event-rules/{namespace}/{name}": record(writes, () => ({ ...hot, label: "Too warm" })),
+      "POST /event-rules/{namespace}/{name}:rename": record(writes, () => reply({ title: "Conflict", status: 409, detail: "an event rule already has that name" }, 409)),
+    };
+    await mount();
     fireEvent.click(screen.getByText("Too hot"));
     fireEvent.click(within(await blade()).getByText("Edit"));
     fireEvent.input(await waitFor(() => screen.getByLabelText("Label")), { target: { value: "Too warm" } });
@@ -655,7 +662,7 @@ describe("Rules page", () => {
 
   async function editStale() {
     const writes = catchWrites();
-    mount(admin, [reach, hot, stale]);
+    await mount(admin, [reach, hot, stale]);
     fireEvent.click(screen.getByText("Stale watch"));
     const b = await blade();
     fireEvent.click(within(b).getByText("Edit"));
@@ -674,7 +681,7 @@ describe("Rules page", () => {
   it("keeps an informational rule informational on a label edit, sending the label alone", async () => {
     const writes = catchWrites();
     const quiet: EventRule = { ...hot, id: uuidFor("rule-quiet"), name: "quiet-watch", label: "Quiet watch", enabled: true, severity: undefined };
-    mount(admin, [reach, hot, quiet]);
+    await mount(admin, [reach, hot, quiet]);
     fireEvent.click(screen.getByText("Quiet watch"));
     const b = await blade();
     fireEvent.click(within(b).getByText("Edit"));
@@ -690,10 +697,11 @@ describe("Rules page", () => {
   // Disabling clears what the rule holds open (storage settleRuleWrite), and the
   // hint beside Status says so.
   it("lists where a rule is bound on its blade (#3257)", async () => {
-    const { qc } = mount();
-    qc.setQueryData([...bindingsKey("component-event", { namespace: hot.namespace, name: hot.name })], { bindPoints: [], bindings: [
-      { id: uuidFor("bind-hot"), address: "product:kestrel", point: "product", pointId: uuidFor("kestrel"), name: "kestrel", official: false, overrides: { severity: "high" }, actions: [] },
-    ] });
+    await mount(admin, [reach, hot], { routes: {
+      "/views/event-rules/{namespace}/{name}/bindings": { bind_points: [], bindings: [
+        { binding: { id: uuidFor("bind-hot"), address: "product:kestrel", point: "product", point_id: uuidFor("kestrel"), point_name: "kestrel", official: false, overrides: { severity: "high" } }, actions: [] },
+      ] },
+    } });
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     const section = await within(b).findByTestId("rule-bindings");
@@ -702,7 +710,7 @@ describe("Rules page", () => {
   });
 
   it("teaches beside Status that disabling clears the alarms a rule holds open", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     const tip = within(b).getByRole("button", { name: "More about enabled" });
@@ -714,7 +722,7 @@ describe("Rules page", () => {
   it("deletes a custom rule from the footer's destructive slot after a confirmation", async () => {
     const writes = catchWrites();
     const ask = answerConfirms(true);
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     // Delete is the rail's destructive slot (#2463), not a kebab item: the
@@ -734,8 +742,9 @@ describe("Rules page", () => {
 
   it("authors an informational rule: severity None, the event type pickers from the catalog, no clear event", async () => {
     const writes = catchWrites();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     fireEvent.input(name, { target: { value: "input-watch" } });
     await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
@@ -761,12 +770,9 @@ describe("Rules page", () => {
   });
 
   it("shows an informational rule as such, firing, on the list and the blade", async () => {
-    mount(admin, [reach, hot, watch], { state: false });
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.url.endsWith("/event-rules/local/input-watch/state")) return json(watchState);
-      return json({ firings: [], open: [], pending: [] });
-    });
+    await mount(admin, [reach, hot, watch], { routes: {
+      "/event-rules/{namespace}/{name}/state": (req: Req) => (req.params.name === "input-watch" ? watchState : { firings: [], open: [], pending: [] }),
+    } });
     const row = screen.getByText("Input watch").closest("tr") as HTMLElement;
     expect(within(row).getByText("informational")).toBeTruthy();
     expect(within(row).getByText("1 firing")).toBeTruthy();
@@ -781,7 +787,7 @@ describe("Rules page", () => {
   it("opens the rule a link names, so an event row can point at the rule that wrote it", async () => {
     window.history.pushState({}, "", "/event-rules?open=reachability-lost");
     try {
-      mount();
+      await mount();
       const b = await blade();
       expect(within(b).getByText("reachability-lost")).toBeTruthy();
     } finally {
@@ -792,7 +798,7 @@ describe("Rules page", () => {
   it("opens the rule a link names by uuid, so an event written before a rename still leads to its rule", async () => {
     window.history.pushState({}, "", `/event-rules?open=${reach.id}`);
     try {
-      mount();
+      await mount();
       const b = await blade();
       expect(within(b).getByText("reachability-lost")).toBeTruthy();
       // Its live state reads by the rule's current name.
@@ -806,7 +812,7 @@ describe("Rules page", () => {
   it("follows the rule a link names as it changes (back and forward), and lets go of it when the blade closes", async () => {
     window.history.pushState({}, "", "/event-rules?open=reachability-lost");
     try {
-      mount();
+      await mount();
       let b = await blade();
       expect(within(b).getByText("reachability-lost")).toBeTruthy();
       window.history.pushState({}, "", "/event-rules?open=too-hot");
@@ -825,29 +831,15 @@ describe("Rules page", () => {
     try {
       let release!: () => void;
       const gate = new Promise<void>((r) => { release = r; });
-      const states: string[] = [];
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-        const req = input as Request;
-        if (req.url.endsWith("/state")) states.push(req.url);
-        if (req.url.endsWith("/event-rules")) {
-          await gate;
-          return json({ event_rules: [reach, hot] });
-        }
-        return json({ firings: [], open: [], pending: [] });
+      const { server } = await mount(admin, [reach, hot], {
+        settle: false,
+        routes: { "/event-rules": async () => { await gate; return { event_rules: [reach, hot] }; } },
       });
-      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      qc.setQueryData([...severityLevelsKey], levels);
-      qc.setQueryData([...ME_KEY], admin);
-      render(() => (
-        <QueryClientProvider client={qc}>
-          <Router><Route path="*" component={Rules} /></Router>
-        </QueryClientProvider>
-      ));
       expect(screen.queryByTestId("drawer-miss")).toBeNull();
       release();
       expect(await screen.findByTestId("drawer-miss")).toHaveTextContent("no-such-rule");
       expect(asides()).toHaveLength(0);
-      expect(states).toEqual([]);
+      expect(server.calls.filter((c) => c.path.endsWith("/state"))).toEqual([]);
     } finally {
       window.history.pushState({}, "", "/");
     }
@@ -857,30 +849,14 @@ describe("Rules page", () => {
     // The title once read its row through a JSX getter that minted a query
     // observer on every read: with live (non-Infinity) staleness each new
     // observer refetched the list at once, forever.
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    qc.setQueryData([...severityLevelsKey], levels);
-    qc.setQueryData([...ME_KEY], admin);
-    let lists = 0;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.url.endsWith("/event-rules")) {
-        lists++;
-        return json({ event_rules: [reach, hot] });
-      }
-      if (req.url.endsWith("/state")) return json(reachState);
-      return json({});
-    });
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={Rules} /></Router>
-      </QueryClientProvider>
-    ));
+    const { server } = await mount(admin, [reach, hot], { fresh: true });
+    const lists = () => server.callsTo("GET", "/event-rules").length;
     fireEvent.click(await screen.findByText("Reachability lost"));
     await blade();
-    const settled = lists;
+    const settled = lists();
     await new Promise((r) => setTimeout(r, 400));
-    expect(lists - settled).toBeLessThanOrEqual(1);
-    expect(lists).toBeLessThan(10);
+    expect(lists() - settled).toBeLessThanOrEqual(1);
+    expect(lists()).toBeLessThan(10);
   });
 });
 
@@ -890,7 +866,7 @@ describe("Rules page", () => {
 // the operator's words, the rule leading to its alarms.
 describe("the rule form, found and explained (#2432)", () => {
   afterEach(() => {
-    vi.restoreAllMocks();
+    extra = {};
     window.history.pushState({}, "", "/");
   });
 
@@ -909,8 +885,9 @@ describe("the rule form, found and explained (#2432)", () => {
   const opts = { components: fleet, own };
 
   it("finds the key by typing: grouped by kind, each option showing label, name and unit", async () => {
-    mount(admin, [reach, hot]);
+    await mount(admin, [reach, hot]);
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     const reads = await waitFor(() => screen.getByLabelText("Reads"));
     expect(reads.getAttribute("role")).toBe("combobox");
     const all = await typeInPicker(reads, "");
@@ -922,16 +899,18 @@ describe("the rule form, found and explained (#2432)", () => {
   });
 
   it("tells same-named components apart by their place", async () => {
-    mount(admin, [reach, hot], opts);
+    await mount(admin, [reach, hot], opts);
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     const at = await waitFor(() => screen.getByLabelText("Preview at"));
     expect(await typeInPicker(at, "display")).toEqual(["Display 1Room A · Teaching A", "Display 1Room B"]);
     expect(await typeInPicker(at, "room b")).toEqual(["Display 1Room B"]);
   });
 
   it("lists a watched component's own metrics and properties first", async () => {
-    mount(admin, [reach, hot], { ...opts, own: { [uuidFor("d1a")]: { metrics: own[uuidFor("d1a")].metrics, properties: [] } } });
+    await mount(admin, [reach, hot], { ...opts, own: { [uuidFor("d1a")]: { metrics: own[uuidFor("d1a")].metrics, properties: [] } } });
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     const watches = await waitFor(() => screen.getByLabelText("Preview at"));
     await pickInPicker(watches, "Display 1");
     const reads = screen.getByLabelText("Reads");
@@ -941,8 +920,9 @@ describe("the rule form, found and explained (#2432)", () => {
 
   it("names each missing field on an empty submit and puts the focus on the first", async () => {
     const writes = catchWrites();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     const submit = screen.getByText("Create rule").closest("button") as HTMLButtonElement;
     // Not greyed with no reason: it answers.
@@ -960,8 +940,9 @@ describe("the rule form, found and explained (#2432)", () => {
   });
 
   it("fills in the label from the name until the operator writes one", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     const label = screen.getByLabelText("Label") as HTMLInputElement;
     fireEvent.input(name, { target: { value: "catalog-cpu-hot" } });
@@ -972,14 +953,15 @@ describe("the rule form, found and explained (#2432)", () => {
   });
 
   it("previews in words that match what was entered, naming the series and the sustain", async () => {
-    exprRoutesFor({
+    exprRoutes({
       owners: [{ owner: "display-1", owner_id: uuidFor("d1a"), evaluated: true,
         in_force: [{ since: new Date(Date.now() - 3_600_000).toISOString() }],
         edges: [{ at: new Date(Date.now() - 7_200_000).toISOString(), kind: "fire" }], state_unknown: [] }],
       owners_judged: 2, owners_total: 2, owner_cap: 200, truncated: false,
     });
-    mount(admin, [reach, hot], opts);
+    await mount(admin, [reach, hot], opts);
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     await pickInPicker(screen.getByLabelText("Reads"), "Temperature");
     fireEvent.change(screen.getByLabelText("Fire comparison"), { target: { value: "gt" } });
@@ -1002,15 +984,15 @@ describe("the rule form, found and explained (#2432)", () => {
   // criteria name the one picked.
   it("offers the watched component's instances of the key and saves the criteria on the one picked", async () => {
     const writes = catchWrites();
-    const m = mount(admin, [reach, hot], opts);
-    m.qc.setQueryData([...componentInstancesKey(uuidFor("d1a"), "endpoint-reachable")], [{
+    await mount(admin, [reach, hot], { ...opts, routes: { "/components/{name}/instances": { keys: [{
       key: "endpoint-reachable", lane: "property", data_type: "string", table: true, static: false, tables: [], polls: [],
       instances: [
         { instance: "1", value: "up", ts: "2026-11-29T14:00:00Z", source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" },
         { instance: "2", value: "down", ts: "2026-11-29T14:00:00Z", source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing" },
       ],
-    }]);
+    }] } } });
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     fireEvent.input(await waitFor(() => screen.getByLabelText("Name")), { target: { value: "port-2-down" } });
     // No instance to name until the rule watches one component.
     await pickInPicker(screen.getByLabelText("Reads"), "Endpoint reachable");
@@ -1029,15 +1011,15 @@ describe("the rule form, found and explained (#2432)", () => {
   // The field takes the read's row noun (the architect's ruling of
   // 2026-11-29 on #2910): a rule on the PDU's outlet state names an Outlet.
   it("labels the instance field by the read's row noun", async () => {
-    const m = mount(admin, [reach, hot], opts);
-    m.qc.setQueryData([...componentInstancesKey(uuidFor("d1a"), "endpoint-reachable")], [{
+    await mount(admin, [reach, hot], { ...opts, routes: { "/components/{name}/instances": { keys: [{
       key: "endpoint-reachable", lane: "property", data_type: "string", table: true, static: false, tables: [], polls: [{ endpoint: "snmp", poll: "outlets", row: "outlet" }],
       instances: [
         { instance: "1", value: "up", ts: "2026-11-29T14:00:00Z", source: "snmp", sources: ["snmp"], endpoint: false, presence: "live" },
         { instance: "2", value: "down", ts: "2026-11-29T14:00:00Z", source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing" },
       ],
-    }]);
+    }] } } });
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await pickInPicker(await waitFor(() => screen.getByLabelText("Reads")), "Endpoint reachable");
     await pickInPicker(screen.getByLabelText("Preview at"), "Display 1");
     const outlet = (await waitFor(() => screen.getByLabelText("Outlet"))) as HTMLSelectElement;
@@ -1048,20 +1030,16 @@ describe("the rule form, found and explained (#2432)", () => {
   // Two components may share a name (#2909): the editor reads the chosen one
   // by its id, and no request names it by the ambiguous name.
   it("reads the chosen component's metrics and properties by its id, not a name two share", async () => {
-    const gets: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      gets.push(new URL(req.url).pathname);
-      if (req.url.includes("/components/display-1/")) return json({ title: "ambiguous", status: 409 }, 409);
-      if (req.url.endsWith("/metrics")) return json({ metrics: own[uuidFor("d1a")].metrics });
-      if (req.url.endsWith("/properties")) return json({ properties: own[uuidFor("d1a")].properties });
-      return json({ event_rules: [reach, hot] });
-    });
-    mount(admin, [reach, hot], { components: fleet });
+    const { server } = await mount(admin, [reach, hot], { components: fleet, own, routes: {
+      "/components/display-1/metrics": () => reply({ title: "ambiguous", status: 409 }, 409),
+      "/components/display-1/properties": () => reply({ title: "ambiguous", status: 409 }, 409),
+    } });
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await pickInPicker(await waitFor(() => screen.getByLabelText("Preview at")), "Display 1");
     const reads = await waitFor(() => screen.getByLabelText("Reads"));
     await waitFor(async () => expect((await typeInPicker(reads, "")).some((o) => o.startsWith("Temperature"))).toBe(true));
+    const gets = server.calls.map((c) => c.path);
     const own_ = gets.filter((p) => /\/components\/[^/]+\/(metrics|properties)$/.test(p));
     expect(own_.length).toBe(2);
     expect(own_.every((p) => p.includes(uuidFor("d1a")))).toBe(true);
@@ -1070,7 +1048,7 @@ describe("the rule form, found and explained (#2432)", () => {
 
   it("opens from a component's metric with the key and the component filled in", async () => {
     window.history.pushState({}, "", `/event-rules?new=1&reads=temperature-c&component=${uuidFor("d1a")}`);
-    mount(admin, [reach, hot], opts);
+    await mount(admin, [reach, hot], opts);
     const reads = (await waitFor(() => screen.getByLabelText("Reads"))) as HTMLInputElement;
     await waitFor(() => expect(reads.value).toBe("Temperature"));
     // The preview starts at the component the operator came from.
@@ -1089,27 +1067,17 @@ describe("the rule form, found and explained (#2432)", () => {
     const withProduct = fleet.map((c) => ({ ...c, product: "kestrel", product_id: uuidFor("kestrel") }) as Component);
     // caps is what the server's reads say the caller may bind at: the
     // component and its product.
-    function start(writes: { method: string; url: string; body: unknown }[], caps: { component: string[]; product: string[] } = { component: ["bind"], product: ["bind"] }) {
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-        const req = input as Request;
-        if (req.method !== "GET") {
-          const body = await req.clone().json();
-          writes.push({ method: req.method, url: new URL(req.url).pathname, body });
-          return json({ ...hot, ...(body as object) });
-        }
-        if (req.url.includes("/components/") && req.url.endsWith("/event-rules")) return json({ event_rules: [], actions: caps.component });
-        if (req.url.includes("/products/") && req.url.endsWith("/event-rules")) return json({ event_rules: [], actions: caps.product });
-        if (req.url.endsWith("/products")) return json({ products: [
+    async function start(writes: Write[], caps: { component: string[]; product: string[] } = { component: ["bind"], product: ["bind"] }) {
+      window.history.pushState({}, "", `/event-rules?new=1&reads=temperature-c&component=${uuidFor("d1a")}`);
+      await mount(admin, [reach, hot], { components: withProduct, own, routes: {
+        "POST /event-rules": record(writes, echo),
+        "/views/components/{name}/event-rules": { event_rules: [], actions: caps.component },
+        "/views/products/{namespace}/{id}/event-rules": { event_rules: [], actions: caps.product },
+        "/products": { products: [
           { id: uuidFor("kestrel-local"), namespace: "local", name: "kestrel", label: "Our Kestrel", official: false },
           { id: uuidFor("kestrel"), namespace: "builtin", name: "kestrel", label: "Kestrel VRoom", official: true },
-        ] });
-        if (req.url.endsWith("/metrics")) return json({ metrics: own[uuidFor("d1a")].metrics });
-        if (req.url.endsWith("/properties")) return json({ properties: own[uuidFor("d1a")].properties });
-        if (req.url.endsWith("/state")) return json({ firings: [], open: [], pending: [] });
-        return json({ event_rules: [reach, hot] });
-      });
-      window.history.pushState({}, "", `/event-rules?new=1&reads=temperature-c&component=${uuidFor("d1a")}`);
-      mount(admin, [reach, hot], { components: withProduct, own });
+        ] },
+      } });
     }
     async function fillAndSave() {
       fireEvent.input(await waitFor(() => screen.getByLabelText("Name")), { target: { value: "panel-hot" } });
@@ -1118,8 +1086,8 @@ describe("the rule form, found and explained (#2432)", () => {
     }
 
     it("on the component by default", async () => {
-      const writes: { method: string; url: string; body: unknown }[] = [];
-      start(writes);
+      const writes: Write[] = [];
+      await start(writes);
       await waitFor(() => expect(screen.getByRole("radio", { name: "Every Kestrel VRoom" })).toBeInTheDocument());
       expect(screen.getByRole("radio", { name: "This component" })).toBeChecked();
       await fillAndSave();
@@ -1130,8 +1098,8 @@ describe("the rule form, found and explained (#2432)", () => {
     });
 
     it("on every component of its product, when chosen", async () => {
-      const writes: { method: string; url: string; body: unknown }[] = [];
-      start(writes);
+      const writes: Write[] = [];
+      await start(writes);
       fireEvent.click(await waitFor(() => screen.getByRole("radio", { name: "Every Kestrel VRoom" })));
       await fillAndSave();
       await waitFor(() => expect(writes).toHaveLength(1));
@@ -1140,15 +1108,15 @@ describe("the rule form, found and explained (#2432)", () => {
     });
 
     it("offers only the points the server says the caller may bind at", async () => {
-      const writes: { method: string; url: string; body: unknown }[] = [];
-      start(writes, { component: [], product: ["bind"] });
+      const writes: Write[] = [];
+      await start(writes, { component: [], product: ["bind"] });
       await waitFor(() => expect(screen.getByRole("radio", { name: "Every Kestrel VRoom" })).toBeInTheDocument());
       expect(screen.queryByRole("radio", { name: "This component" })).toBeNull();
     });
 
     it("nowhere, when the operator binds it later", async () => {
-      const writes: { method: string; url: string; body: unknown }[] = [];
-      start(writes);
+      const writes: Write[] = [];
+      await start(writes);
       fireEvent.click(await waitFor(() => screen.getByRole("radio", { name: "Bind later" })));
       await fillAndSave();
       await waitFor(() => expect(writes).toHaveLength(1));
@@ -1160,7 +1128,7 @@ describe("the rule form, found and explained (#2432)", () => {
   });
 
   it("states a rule in prose first, the expressions behind Show expression", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Too hot"));
     const b = await blade();
     expect(within(b).getByTestId("rule-fire").textContent).toBe("reads above 40 °C for 1m");
@@ -1170,24 +1138,10 @@ describe("the rule form, found and explained (#2432)", () => {
   });
 
   it("links a rule to the alarms it raised", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Reachability lost"));
     const b = await blade();
     const link = await waitFor(() => within(b).getByRole("link", { name: /alarms/i }));
     expect(link.getAttribute("href")).toBe("/alarms?state=active&rule=reachability-lost");
   });
 });
-
-// exprRoutes lives inside the first describe; the preview here needs the same
-// answers, so the form's routes are stated once more at module scope.
-function exprRoutesFor(preview: unknown) {
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    const body = req.method === "GET" || req.method === "DELETE" ? undefined : await req.clone().json();
-    if (req.url.endsWith("/event-rules:preview")) return json(preview);
-    if (req.url.endsWith("/expressions:validate")) return json({ ok: true, site: "criteria", value_type: "number", result_type: "bool", diagnostics: [], bindings: [], builtins: [], budget: { iterations: 1, memory: 1, deadline: "5ms" } });
-    if (req.method === "POST") return json({ ...hot, ...(body as object) });
-    if (req.url.endsWith("/state")) return json({ firings: [], open: [], pending: [] });
-    return json({ event_rules: [reach, hot] });
-  });
-}

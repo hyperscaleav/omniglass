@@ -3,14 +3,16 @@ import { render, fireEvent, screen, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Router, Route } from "@solidjs/router";
 import Profile from "./Profile";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { serve, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The Profile page is the signed-in operator's own account surface. Its avatar
 // section renders the current picture (fetched as base64 and wrapped in a data
 // URL) when the user has one, or the initials placeholder when it does not,
-// with Upload and Remove controls. Data is seeded into the query cache and the
-// avatar endpoints are stubbed on fetch, so no server is needed.
+// with Upload and Remove controls. The fake server answers who is signed in, the
+// avatar and the session list.
 const jpegB64 = "/9j/4AAQSkZJRg==";
 
 function meWith(hasAvatar: boolean, email?: string): Me {
@@ -22,30 +24,34 @@ function meWith(hasAvatar: boolean, email?: string): Me {
   };
 }
 
-function mount(hasAvatar: boolean, email?: string) {
+// What the API answers for the signed-in operator; a test adds the routes it drives.
+async function mount(hasAvatar: boolean, email?: string, routes: Table = {}) {
+  const server = serve({
+    "/auth/me": meWith(hasAvatar, email),
+    "/auth/me/avatar": { image_base64: jpegB64 },
+    "/auth/me/sessions": { sessions: [] },
+    "/auth/me/identity-links": { links: [] },
+    "/auth/status": { owner_exists: true },
+    "/users/{id}": { id: "u-me", groups: [] },
+    ...routes,
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], meWith(hasAvatar, email));
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
       <Router>
-        <Route path="*" component={Profile} />
+        <Route path="*" component={() => <SignedIn><Profile /></SignedIn>} />
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return Object.assign(r, { server });
 }
 
 describe("Profile avatar", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("renders the profile picture as an image when the user has one", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : (input as Request).url;
-      if (url.includes("/auth/me/avatar")) {
-        return new Response(JSON.stringify({ image_base64: jpegB64 }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify(meWith(true)), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
-    mount(true);
+    await mount(true);
     const img = await waitFor(() => {
       const el = document.querySelector('img[alt="Your profile picture"]') as HTMLImageElement | null;
       if (!el) throw new Error("no avatar image yet");
@@ -55,34 +61,17 @@ describe("Profile avatar", () => {
   });
 
   it("renders the initials placeholder when the user has no picture", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () => new Response(JSON.stringify(meWith(false)), { status: 200, headers: { "Content-Type": "application/json" } }),
-    );
-    mount(false);
+    await mount(false);
     // Initials from the label (Ada Lovelace -> AD), and no image element.
     expect(await screen.findByText("AD")).toBeTruthy();
     expect(document.querySelector('img[alt="Your profile picture"]')).toBeNull();
   });
 
   it("calls the remove endpoint when Remove is clicked", async () => {
-    let removeCalled = false;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const url = typeof input === "string" ? input : req.url;
-      const method = typeof input === "string" ? "GET" : req.method;
-      if (method === "POST" && url.includes(":removeAvatar")) {
-        removeCalled = true;
-        return new Response(null, { status: 204 });
-      }
-      if (url.includes("/auth/me/avatar")) {
-        return new Response(JSON.stringify({ image_base64: jpegB64 }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify(meWith(true)), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
-    mount(true);
+    const { server } = await mount(true, undefined, { "POST /auth/me:removeAvatar": () => new Response(null, { status: 204 }) });
     const remove = await screen.findByText("Remove");
     fireEvent.click(remove);
-    await waitFor(() => expect(removeCalled).toBe(true));
+    await waitFor(() => expect(server.callsTo("POST", "/auth/me:removeAvatar")).toHaveLength(1));
   });
 });
 
@@ -92,33 +81,26 @@ describe("Profile bulk revoke", () => {
   it("offers Revoke all for tokens and posts to :revokeAll with the purpose", async () => {
     // One session (so the sessions Revoke all is hidden, nothing but the current) and two
     // tokens (so the tokens Revoke all shows), and capture the bulk-revoke POST.
-    const calls: { url: string; body: unknown }[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url;
-      if (url.includes(":revokeAll")) {
-        const raw = typeof input === "string" || input instanceof URL ? (init?.body as string | undefined) : await (input as Request).clone().text();
-        calls.push({ url, body: raw ? JSON.parse(raw) : null });
-        return new Response(JSON.stringify({ revoked: 2 }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      if (url.includes("/auth/me/sessions")) {
-        return new Response(JSON.stringify({ sessions: [
-          { id: "s1", kind: "session", prefix: "aaa", created_at: "2026-07-13T00:00:00Z", expires_at: "2026-07-13T12:00:00Z", current: true },
-          { id: "t1", kind: "token", prefix: "bbb", created_at: "2026-07-13T00:00:00Z", expires_at: "2026-10-11T00:00:00Z", current: false },
-          { id: "t2", kind: "token", prefix: "ccc", created_at: "2026-07-13T00:00:00Z", expires_at: "2026-10-11T00:00:00Z", current: false },
-        ] }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify(meWith(false)), { status: 200, headers: { "Content-Type": "application/json" } });
+    const session = (id: string, kind: string, prefix: string, current: boolean, expires: string) => ({ id, kind, prefix, created_at: "2026-07-13T00:00:00Z", expires_at: expires, current });
+    const { server } = await mount(false, undefined, {
+      "/auth/me/sessions": {
+        sessions: [
+          session("s1", "session", "aaa", true, "2026-07-13T12:00:00Z"),
+          session("t1", "token", "bbb", false, "2026-10-11T00:00:00Z"),
+          session("t2", "token", "ccc", false, "2026-10-11T00:00:00Z"),
+        ],
+      },
+      "POST /auth/me/sessions:revokeAll": { revoked: 2 },
     });
     answerConfirms(true);
 
-    mount(false);
     // With one (current) session there is nothing else to revoke, so only the tokens
     // section shows a Revoke all. Clicking it confirms then posts purpose=token.
     const btn = await screen.findByRole("button", { name: /revoke all/i });
     fireEvent.click(btn);
-    await waitFor(() => expect(calls.length).toBe(1));
-    expect(calls[0].url).toContain("/auth/me/sessions:revokeAll");
-    expect(calls[0].body).toEqual({ purpose: "token" });
+    const revokes = () => server.callsTo("POST", "/auth/me/sessions:revokeAll");
+    await waitFor(() => expect(revokes()).toHaveLength(1));
+    expect(revokes()[0].body).toEqual({ purpose: "token" });
   });
 });
 
@@ -126,10 +108,7 @@ describe("Profile form controls are labelled", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("renders Username and Email as facts, and Name as a labelled input", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () => new Response(JSON.stringify(meWith(false)), { status: 200, headers: { "Content-Type": "application/json" } }),
-    );
-    mount(false);
+    await mount(false);
     // Username and Email are no longer textboxes, they render as facts.
     expect(screen.queryByRole("textbox", { name: "Username" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Email" })).toBeNull();
@@ -144,10 +123,7 @@ describe("Profile form controls are labelled", () => {
   });
 
   it("renders a set email as visible text and hides 'not set'", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () => new Response(JSON.stringify(meWith(false, "ada@example.com")), { status: 200, headers: { "Content-Type": "application/json" } }),
-    );
-    mount(false, "ada@example.com");
+    await mount(false, "ada@example.com");
     // Email is not a textbox, it renders as a fact.
     expect(screen.queryByRole("textbox", { name: "Email" })).toBeNull();
     // Email value is visible text.
@@ -169,17 +145,14 @@ describe("Profile token lifetime", () => {
   afterEach(() => vi.restoreAllMocks());
 
   async function openTokenDrawer() {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(
-      async () => new Response(JSON.stringify(meWith(false)), { status: 200, headers: { "Content-Type": "application/json" } }),
-    );
-    mount(false);
+    const { server } = await mount(false);
     fireEvent.click(await screen.findByRole("button", { name: /create token/i }));
     const ttl = (await waitFor(() => {
       const el = document.querySelector("#tok-ttl");
       if (!el) throw new Error("no lifetime field yet");
       return el;
     })) as HTMLInputElement;
-    return { ttl, fetchSpy };
+    return { ttl, server };
   }
 
   // The rail's Create button, which is the drawer's own and not the page's.
@@ -187,14 +160,14 @@ describe("Profile token lifetime", () => {
     screen.getAllByRole("button", { name: /create token/i }).at(-1) as HTMLButtonElement;
 
   it("refuses a lifetime past the cap on the path that submits", async () => {
-    const { ttl, fetchSpy } = await openTokenDrawer();
+    const { ttl, server } = await openTokenDrawer();
     fireEvent.input(document.querySelector("#tok-desc") as HTMLInputElement, { target: { value: "ci pipeline" } });
     fireEvent.input(ttl, { target: { value: "400" } });
     expect(await screen.findByText(/cannot outlive 365 days/i)).toBeTruthy();
     expect(createBtn().disabled).toBe(true);
-    const before = fetchSpy.mock.calls.length;
+    const before = server.calls.length;
     fireEvent.click(createBtn());
-    expect(fetchSpy.mock.calls.length).toBe(before);
+    expect(server.calls.length).toBe(before);
   });
 
   it("accepts an empty lifetime, which is the server's default rather than a zero", async () => {
@@ -211,8 +184,7 @@ describe("Profile access", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("shows the permission count closed, and the list on opening", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }));
-    mount(false);
+    await mount(false);
     const trigger = await screen.findByRole("button", { name: "Permissions (1)" });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByText("Every permission")).toBeNull();
@@ -228,8 +200,7 @@ describe("Profile access", () => {
 describe("Profile access rows", () => {
   afterEach(() => vi.restoreAllMocks());
   it("lists each role grant with its scope in words", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } }));
-    mount(false);
+    await mount(false);
     const rows = await screen.findByTestId("access-rows");
     expect(rows.textContent).toMatch(/Role/);
     expect(rows.textContent).toMatch(/Everywhere/);

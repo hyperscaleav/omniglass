@@ -3,11 +3,13 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ComponentTypes from "./ComponentTypes";
-import { COMPONENT_TYPES_KEY, type ComponentType } from "../lib/component_types";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type ComponentType } from "../lib/component_types";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { pickTree, treeOptions } from "../components/TreeSelect.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { serve, reply, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // Component Types (Catalog > Components: Types): the device-class type
 // catalog (ADR-0085, partially reversing ADR-0047), on the same
@@ -88,22 +90,27 @@ function cellOf(row: HTMLElement, column: string): HTMLElement {
   return within(row).getAllByRole("cell")[i];
 }
 
-function mount(me: Me = admin) {
+async function mount(me: Me = admin, routes: Table = {}, list: ComponentType[] | (() => ComponentType[]) = seed) {
+  const server = serve({
+    "/auth/me": me,
+    "/component-types": () => ({ component_types: typeof list === "function" ? list() : list }),
+    "/products": { products: [] },
+    "/components": { components: [] },
+    ...routes,
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...COMPONENT_TYPES_KEY], seed);
-  qc.setQueryData([...ME_KEY], me);
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
-      <ComponentTypes />
+      <SignedIn><ComponentTypes /></SignedIn>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return Object.assign(r, { server });
 }
 
 describe("ComponentTypes page", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("renders the seeded tree, a child row immediately after its parent", () => {
-    mount();
+  it("renders the seeded tree, a child row immediately after its parent", async () => {
+    await mount();
     const rows = screen.getAllByRole("row").slice(1); // drop the header row
     const names = rows.map((r) => within(r).getAllByRole("cell")[0].textContent);
     const displayAt = names.findIndex((t) => t?.includes("Display"));
@@ -123,8 +130,8 @@ describe("ComponentTypes page", () => {
   // The strings asserted are the SERVER's (`inherited_stem` etc.), seeded with
   // values no client-side climb could produce: `mic` states a stem of "mic", so
   // a list that walked the chain in TypeScript would print that and fail here.
-  it("shows the value an inheriting row takes, in the list, rather than an em dash", () => {
-    mount();
+  it("shows the value an inheriting row takes, in the list, rather than an em dash", async () => {
+    await mount();
     const row = rowFor("Ceiling Microphone");
     const stem = cellOf(row, "Stem");
     expect(stem.textContent).toContain("from-the-server");
@@ -140,8 +147,8 @@ describe("ComponentTypes page", () => {
   // and detail affordance only. One table, one column, both states: Ceiling
   // Microphone takes its stem from elsewhere and Display states its own, and
   // nothing in the row says which is which.
-  it("renders an inherited value exactly as a stated one, in the same column", () => {
-    mount();
+  it("renders an inherited value exactly as a stated one, in the same column", async () => {
+    await mount();
     const inherited = cellOf(rowFor("Ceiling Microphone"), "Stem");
     expect(inherited.textContent).toContain("from-the-server");
     expect(within(inherited).queryByRole("button", { name: /is inherited from/ })).toBeNull();
@@ -153,8 +160,8 @@ describe("ComponentTypes page", () => {
   // Per FACT, not per row: Ceiling Array states a stem of its own and takes its
   // abbrev from one level up, so one row shows a value it chose beside a value
   // it was given, both plainly.
-  it("shows a stated fact and an inherited one on the same row, both plainly", () => {
-    mount();
+  it("shows a stated fact and an inherited one on the same row, both plainly", async () => {
+    await mount();
     const row = rowFor("Ceiling Array");
     const stem = cellOf(row, "Stem");
     expect(stem.textContent).toContain("carray");
@@ -168,8 +175,8 @@ describe("ComponentTypes page", () => {
   // columns that changed: no provenance mark under any cell, on any row, in any
   // column. The blade's own marks are asserted elsewhere in this file and are
   // untouched, so this is a statement about the surface, not about the feature.
-  it("puts no provenance mark anywhere in the table, which is a blade affordance", () => {
-    mount();
+  it("puts no provenance mark anywhere in the table, which is a blade affordance", async () => {
+    await mount();
     const table = screen.getAllByRole("table")[0];
     expect(within(table).queryAllByRole("button", { name: /is inherited from/ })).toHaveLength(0);
   });
@@ -177,8 +184,8 @@ describe("ComponentTypes page", () => {
   // The em dash keeps its one meaning: nothing here and nothing above. Deleting
   // it outright would be the same defect pointed the other way, a cell claiming
   // a value that does not exist.
-  it("still reads an em dash where the row states nothing and nothing above it does", () => {
-    mount();
+  it("still reads an em dash where the row states nothing and nothing above it does", async () => {
+    await mount();
     const stem = cellOf(rowFor("Interactive Display"), "Stem");
     expect(stem.textContent).toContain("\u2014");
     expect(within(stem).queryByRole("button", { name: /is inherited from/ })).toBeNull();
@@ -187,8 +194,8 @@ describe("ComponentTypes page", () => {
   // The Icon cell has shown the resolved glyph since #695 without saying where
   // it came from, and that is the treatment Stem and Abbrev now MATCH rather
   // than depart from (#743). It is the precedent, not the odd column out.
-  it("shows an inherited icon as plainly as a stated one, the precedent the other two match", () => {
-    mount();
+  it("shows an inherited icon as plainly as a stated one, the precedent the other two match", async () => {
+    await mount();
     const inherited = cellOf(rowFor("Ceiling Microphone"), "Icon");
     expect(inherited.textContent).toContain("icon-from-the-server");
     expect(within(inherited).queryByRole("button", { name: /is inherited from/ })).toBeNull();
@@ -197,18 +204,18 @@ describe("ComponentTypes page", () => {
     expect(within(stated).queryByRole("button", { name: /is inherited from/ })).toBeNull();
   });
 
-  it("shows New component type for a caller holding component_type:create", () => {
-    mount(admin);
+  it("shows New component type for a caller holding component_type:create", async () => {
+    await mount(admin);
     expect(screen.getByText("New component type")).toBeTruthy();
   });
 
-  it("hides New component type for a caller without component_type:create", () => {
-    mount(viewer);
+  it("hides New component type for a caller without component_type:create", async () => {
+    await mount(viewer);
     expect(screen.queryByText("New component type")).toBeNull();
   });
 
   it("offers the seeded tree, with Root, in the create form's Parent picker", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New component type"));
     const labels = await treeOptions(await screen.findByLabelText("Parent"));
     expect(labels[0]).toMatch(/root/i);
@@ -217,7 +224,7 @@ describe("ComponentTypes page", () => {
   });
 
   it("derives the name from the label until the operator edits it", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New component type"));
     const display = (await screen.findByPlaceholderText("Wireless Microphone")) as HTMLInputElement;
     const name = screen.getByPlaceholderText("wireless-mic") as HTMLInputElement;
@@ -226,22 +233,15 @@ describe("ComponentTypes page", () => {
   });
 
   it("sends the chosen parent and facts on create", async () => {
-    let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.endsWith("/component-types")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ id: uuidFor("ct-boundary-mic"), name: "boundary-mic", label: "Boundary Microphone", namespace: "local", official: false, parent: "mic", parent_id: uuidFor("ct-mic") }), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ component_types: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    const { server } = await mount(admin, {
+      "POST /component-types": reply({ id: uuidFor("ct-boundary-mic"), name: "boundary-mic", label: "Boundary Microphone", namespace: "local", official: false, parent: "mic", parent_id: uuidFor("ct-mic") }, 201),
     });
-    mount();
     fireEvent.click(screen.getByText("New component type"));
     fireEvent.input(await screen.findByPlaceholderText("Wireless Microphone"), { target: { value: "Boundary Mic" } });
     await pickTree(screen.getByLabelText("Parent"), "Microphone");
     fireEvent.click(screen.getByRole("button", { name: /create component type/i }));
-    await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toMatchObject({ name: "boundary-mic", label: "Boundary Mic", parent_id: "mic" });
+    await waitFor(() => expect(server.callsTo("POST", "/component-types")).toHaveLength(1));
+    expect(server.callsTo("POST", "/component-types")[0].body).toMatchObject({ name: "boundary-mic", label: "Boundary Mic", parent_id: "mic" });
   });
 
   // #742 removed the blade hint's present-tense sentence because the provenance
@@ -260,7 +260,7 @@ describe("ComponentTypes page", () => {
   // (#744). The strings are asserted verbatim, on both pages, because the two
   // forms are byte-similar by design and this is the sentence one of them lost.
   it("tells the create form's operator that a blank fact inherits, and that a root's stem is required", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New component type"));
     await screen.findByPlaceholderText("Wireless Microphone");
     const form = screen.getByPlaceholderText("wireless-mic").closest("form") as HTMLElement;
@@ -272,7 +272,7 @@ describe("ComponentTypes page", () => {
   });
 
   it("a shipped row offers Edit (the edit forks it) to a caller holding update, and none to a viewer", async () => {
-    mount(admin);
+    await mount(admin);
     fireEvent.click(screen.getByText("Display"));
     const officialBlade = await waitFor(() => {
       const el = asides()[0];
@@ -292,7 +292,7 @@ describe("ComponentTypes page", () => {
   });
 
   it("a viewer cannot edit a shipped row, so cannot fork one", async () => {
-    mount(viewer);
+    await mount(viewer);
     fireEvent.click(screen.getByText("Display"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -302,8 +302,8 @@ describe("ComponentTypes page", () => {
     expect((within(blade).getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("names the three origins: official, custom, and overridden", () => {
-    mount();
+  it("names the three origins: official, custom, and overridden", async () => {
+    await mount();
     const rows = screen.getAllByRole("row").slice(1);
     const originOf = (label: string) => {
       const row = rows.find((r) => within(r).getAllByRole("cell")[0].textContent?.includes(label));
@@ -317,17 +317,8 @@ describe("ComponentTypes page", () => {
   });
 
   it("a forked shipped row offers Restore default, and a pristine one offers nothing to discard", async () => {
-    let restored: string | undefined;
     answerConfirms(true);
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":restoreDefaults")) {
-        restored = req.url;
-        return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ component_types: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
-    mount();
+    const { server } = await mount(admin, { "POST /component-types/{namespace}/{id}:restoreDefaults": {} });
 
     fireEvent.click(screen.getByText("Display"));
     const pristine = await waitFor(() => {
@@ -350,8 +341,9 @@ describe("ComponentTypes page", () => {
     });
     expect(within(forked).queryByLabelText("Delete")).toBeNull();
     fireEvent.click(within(forked).getByText("Restore default"));
-    await waitFor(() => expect(restored).toBeTruthy());
-    expect(restored).toContain(`${uuidFor("ct-projector")}:restoreDefaults`);
+    const restores = () => server.calls.filter((c) => c.method === "POST" && c.path.includes(":restoreDefaults"));
+    await waitFor(() => expect(restores()).toHaveLength(1));
+    expect(restores()[0].path).toContain(`${uuidFor("ct-projector")}:restoreDefaults`);
   });
 
   // #741: Restore replaces the row UNDERNEATH an open editor, so the drafts have
@@ -368,26 +360,13 @@ describe("ComponentTypes page", () => {
       id: uuidFor("ct-projector"), name: "projector", label: "House Projector",
       namespace: "builtin", official: true, forked: false, stem: "projector", abbrev: "proj", icon: "projector", default_tags: [],
     };
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes(":restoreDefaults")) {
-        return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ component_types: [shipped] }), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
     answerConfirms(true);
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     // The operator's fork: every fact on the blade overridden over the shipped
     // row, so a draft that survives the restore is visible in any of them.
-    qc.setQueryData([...COMPONENT_TYPES_KEY], [
-      { ...shipped, forked: true, label: "Big Projector", stem: "bigproj", abbrev: "bp", icon: "tv" },
-    ]);
-    qc.setQueryData([...ME_KEY], admin);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <ComponentTypes />
-      </QueryClientProvider>
-    ));
+    let restored = false;
+    await mount(admin, { "POST /component-types/{namespace}/{id}:restoreDefaults": () => { restored = true; return {}; } }, () =>
+      restored ? [shipped] : [{ ...shipped, forked: true, label: "Big Projector", stem: "bigproj", abbrev: "bp", icon: "tv" }],
+    );
     fireEvent.click(screen.getByText("Big Projector"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -409,16 +388,8 @@ describe("ComponentTypes page", () => {
   });
 
   it("edit mode exposes stem/abbrev/icon fields and saves them, never the parent", async () => {
-    let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes("/component-types/")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ component_types: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
-    mount();
+    const { server } = await mount(admin, { "PATCH /component-types/{namespace}/{id}": {} });
+    const sentBody = () => server.calls.find((c) => c.method === "PATCH")?.body;
     fireEvent.click(screen.getByText("Ceiling Microphone"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -429,9 +400,9 @@ describe("ComponentTypes page", () => {
     const stemInput = within(blade).getByLabelText("Stem") as HTMLInputElement;
     fireEvent.input(stemInput, { target: { value: "ceiling-mic" } });
     fireEvent.click(within(blade).getByText("Save"));
-    await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toMatchObject({ stem: "ceiling-mic" });
-    expect(sent).not.toHaveProperty("parent_id");
+    await waitFor(() => expect(sentBody()).toBeTruthy());
+    expect(sentBody()).toMatchObject({ stem: "ceiling-mic" });
+    expect(sentBody()).not.toHaveProperty("parent_id");
     // An empty box rides as the three-state string sentinel "" (#716), which
     // is the wire's spelling of "this node declares no fact of its own": the
     // patch routes all three through a CASE where "" clears to NULL, so the
@@ -440,7 +411,7 @@ describe("ComponentTypes page", () => {
     // patch would otherwise have written a real empty value and stopped the
     // walk). Ceiling Microphone carries no icon and no abbrev of its own, so
     // those two are the empty-box case.
-    expect(sent).toMatchObject({ icon: "", abbrev: "" });
+    expect(sentBody()).toMatchObject({ icon: "", abbrev: "" });
   });
 
   // The clearing move #716 exists for, and the one the console could not spell
@@ -449,16 +420,8 @@ describe("ComponentTypes page", () => {
   // has to reach the server as the sentinel on each, not as a silent no-op that
   // leaves the value the operator just deleted in place.
   it("sends the sentinel for a fact the operator cleared back to inheriting", async () => {
-    let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes("/component-types/")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ component_types: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
-    mount();
+    const { server } = await mount(admin, { "PATCH /component-types/{namespace}/{id}": {} });
+    const sentBody = () => server.calls.find((c) => c.method === "PATCH")?.body;
     fireEvent.click(screen.getByText("Display"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -470,8 +433,8 @@ describe("ComponentTypes page", () => {
       fireEvent.input(within(blade).getByLabelText(label) as HTMLInputElement, { target: { value: "" } });
     }
     fireEvent.click(within(blade).getByText("Save"));
-    await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toMatchObject({ stem: "", abbrev: "", icon: "" });
+    await waitFor(() => expect(sentBody()).toBeTruthy());
+    expect(sentBody()).toMatchObject({ stem: "", abbrev: "", icon: "" });
   });
 
   // The second leg of #677, converted by #716: a custom child with no stem of
@@ -480,16 +443,8 @@ describe("ComponentTypes page", () => {
   // against a column already NULL, and it is the same body a clear sends, which
   // is the point: the console has one spelling for an empty box.
   it("edits a custom child that has no stem of its own, sending the sentinel", async () => {
-    let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes("/component-types/")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ component_types: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
-    });
-    mount();
+    const { server } = await mount(admin, { "PATCH /component-types/{namespace}/{id}": {} });
+    const sentBody = () => server.calls.find((c) => c.method === "PATCH")?.body;
     fireEvent.click(screen.getByText("Ceiling Microphone"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -499,8 +454,8 @@ describe("ComponentTypes page", () => {
     fireEvent.click(within(blade).getByLabelText("Edit"));
     fireEvent.input(within(blade).getByLabelText("Label") as HTMLInputElement, { target: { value: "Ceiling Mic" } });
     fireEvent.click(within(blade).getByText("Save"));
-    await waitFor(() => expect(sent).toBeTruthy());
-    expect(sent).toMatchObject({ label: "Ceiling Mic", stem: "" });
+    await waitFor(() => expect(sentBody()).toBeTruthy());
+    expect(sentBody()).toMatchObject({ label: "Ceiling Mic", stem: "" });
   });
   // #716's console half: an emptied box has to say what it just fell back to.
   //
@@ -510,7 +465,7 @@ describe("ComponentTypes page", () => {
   // climb and #702 and #710 refused to bring it back; this closes the same gap
   // for the two facts that had no served answer at all.
   it("an inheriting box carries the value it would inherit, and the hint names the ancestor", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Ceiling Microphone"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -540,7 +495,7 @@ describe("ComponentTypes page", () => {
   // levels up. A hint that named the parent would send the operator to the
   // wrong row to change it for everything below.
   it("names the ancestor a fact actually came from, which may not be the parent", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Ceiling Array"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -565,7 +520,7 @@ describe("ComponentTypes page", () => {
   // that used the row's shown value would print the string the operator had
   // just deleted back at them as the thing they were about to inherit.
   it("a box that states its own value still offers the inherited one behind it", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Ceiling Array"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -590,7 +545,7 @@ describe("ComponentTypes page", () => {
   // value, the dot beside the label carries the relation, and it is the same dot
   // in the same place the edit state shows.
   it("reads an inheriting fact as the inherited value, marked with where it came from", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Ceiling Microphone"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -611,7 +566,7 @@ describe("ComponentTypes page", () => {
   // opposite. The pen's two buttons are named here so borrowing either one
   // fails.
   it("shows a fact the row states normally, with no inheritance marker and no lock", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Ceiling Array"));
     const blade = await waitFor(() => {
       const el = asides()[0];
@@ -633,7 +588,7 @@ describe("ComponentTypes page", () => {
   // A root has nothing above it, so there is no inherited value to offer and no
   // ancestor to name. The field must not invent either.
   it("offers no inherited value on a root, which has nothing above it", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Display"));
     const blade = await waitFor(() => {
       const el = asides()[0];

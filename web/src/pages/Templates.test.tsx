@@ -4,22 +4,19 @@ import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { Router, Route, useLocation } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Templates from "./Templates";
-import { TEMPLATES_KEY, type Template } from "../lib/templates";
-import { ME_KEY, type Me } from "../lib/auth";
-import { LOCATIONS_KEY, type Location } from "../lib/locations";
-import { OUTPOSTS_KEY } from "../lib/outposts";
-import { STANDARDS_KEY, type Standard } from "../lib/standards";
-import { PRODUCTS_KEY } from "../lib/products";
-import { DRIVERS_KEY } from "../lib/drivers";
-import { SECRETS_KEY } from "../lib/secrets";
+import { type Template } from "../lib/templates";
+import { type Me } from "../lib/auth";
+import { type Location } from "../lib/locations";
+import { type Standard } from "../lib/standards";
 import { uuidFor } from "../lib/testids";
-import { standardSlotsKey } from "../lib/system_slots";
+import { serve, reply, type Req, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The Templates page (#1329): the catalog of standard templates, the one kind
 // (ADR-3287), each row a blade that renders what the template creates from
 // its own body, and "Start from this template" (gated by standard:create)
 // opening the standard form, whose submit posts its route and lands on the
-// created row with ?from=. Data is seeded into the query cache.
+// created row with ?from=. A fake server answers the lists.
 
 const catalog: Template[] = [
   {
@@ -59,23 +56,26 @@ const deploy: Me = {
   permissions: ["*:read", ...["location", "system", "component"].flatMap((r) => ["create", "update", "rename", "move"].map((a) => `${r}:${a}`))],
 };
 
-function mount(path: string, me: Me = admin, held: Standard[] = standards, slots: Record<string, unknown[]> = {}) {
+async function mount(path: string, me: Me = admin, held: Standard[] = standards, slots: Record<string, unknown[]> = {}, routes: Table = {}) {
+  const server = serve({
+    "/templates": { templates: catalog },
+    "/auth/me": me,
+    "/locations": { locations: [hq, west] },
+    "/outposts": { outposts: [{ name: "lab-outpost", enrolled: true, effective_tags: {} }] },
+    "/standards": { standards: held },
+    "/standards/{namespace}/{id}/slots": (req: Req) => ({ slots: slots[req.params.id] ?? [] }),
+    "/products": { products: [] },
+    "/drivers": { drivers: [] },
+    "/secrets": { secrets: [] },
+    ...routes,
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...TEMPLATES_KEY], catalog);
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...LOCATIONS_KEY], [hq, west]);
-  qc.setQueryData([...OUTPOSTS_KEY], [{ name: "lab-outpost", enrolled: true, tags: {} }]);
-  qc.setQueryData([...STANDARDS_KEY], held);
-  for (const [id, r] of Object.entries(slots)) qc.setQueryData([...standardSlotsKey(id)], r);
-  qc.setQueryData([...PRODUCTS_KEY], []);
-  qc.setQueryData([...DRIVERS_KEY], []);
-  qc.setQueryData([...SECRETS_KEY], []);
   window.history.pushState({}, "", path);
   landed = "";
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
       <Router>
-        <Route path="/templates" component={Templates} />
+        <Route path="/templates" component={() => <SignedIn><Templates /></SignedIn>} />
         <Route path="/systems/:id" component={Landing} />
         <Route path="/standards" component={Landing} />
         <Route path="/locations/:id" component={Landing} />
@@ -83,6 +83,8 @@ function mount(path: string, me: Me = admin, held: Standard[] = standards, slots
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return Object.assign(r, { server });
 }
 
 const blade = async (rowText: string): Promise<HTMLElement> => {
@@ -94,13 +96,9 @@ const blade = async (rowText: string): Promise<HTMLElement> => {
   });
 };
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-
 describe("Templates page", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("lists the standard templates, the one kind, and teaches what a template is on the rail", async () => {
-    mount("/templates");
+    await mount("/templates");
     expect(await screen.findByText("Meeting Room 55")).toBeInTheDocument();
     expect(screen.getByTestId("template-teach")).toHaveTextContent("An example you clone, then own");
     // A variant names its parent by the parent template's label.
@@ -108,7 +106,7 @@ describe("Templates page", () => {
   });
 
   it("renders a standard template's slots and choices from its body", async () => {
-    mount("/templates");
+    await mount("/templates");
     const b = await blade("Meeting Room 55");
     const preview = within(b).getByTestId("preview-standard");
     expect(within(preview).getByText("Video bar")).toBeInTheDocument();
@@ -121,17 +119,19 @@ describe("Templates page", () => {
   });
 
   it("offers Start only to a caller who may create a standard", async () => {
-    mount("/templates", viewer);
+    await mount("/templates", viewer);
     const b = await blade("Meeting Room 55");
     expect(within(b).queryByRole("button", { name: /start from this template/i })).toBeNull();
     expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs standard:create");
   });
 
   it("shows the API's refusal and lands nowhere", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      json({ title: "Unprocessable Entity", status: 422, detail: "mr55 is a variant of meeting-room: create a standard from meeting-room first, or name the standard it hangs off as parent" }, 422),
-    );
-    mount("/templates");
+    await mount("/templates", admin, standards, {}, {
+      "POST /standards:createFromTemplate": reply(
+        { title: "Unprocessable Entity", status: 422, detail: "mr55 is a variant of meeting-room: create a standard from meeting-room first, or name the standard it hangs off as parent" },
+        422,
+      ),
+    });
     const b = await blade("Meeting Room 55");
     fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
     const form = await screen.findByTestId("start-form-standard");
@@ -142,24 +142,20 @@ describe("Templates page", () => {
   });
 
   it("creates a standard from its template and lands on its blade with ?from=", async () => {
-    let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      sent = JSON.parse(await req.clone().text());
-      return json({ id: uuidFor("std-east"), name: "mr55-east", label: "East", official: false }, 201);
+    const { server } = await mount("/templates", admin, standards, {}, {
+      "POST /standards:createFromTemplate": reply({ id: uuidFor("std-east"), name: "mr55-east", label: "East", official: false }, 201),
     });
-    mount("/templates");
     const b = await blade("Meeting Room 55");
     fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
     const form = await screen.findByTestId("start-form-standard");
     fireEvent.input(within(form).getByPlaceholderText("mr55"), { target: { value: "mr55-east" } });
     fireEvent.click(screen.getByRole("button", { name: /create standard/i }));
     await waitFor(() => expect(landed).toBe("/standards?open=mr55-east&from=mr55"));
-    expect(sent).toEqual({ template: "mr55", name: "mr55-east" });
+    expect(server.callsTo("POST", "/standards:createFromTemplate")[0].body).toEqual({ template: "mr55", name: "mr55-east" });
   });
 
   it("refuses a standard deploy cannot create, naming the permission", async () => {
-    mount("/templates", deploy);
+    await mount("/templates", deploy);
     const b = await blade("Meeting Room 55");
     expect(within(b).getByTestId("start-needs")).toHaveTextContent("needs standard:create");
   });

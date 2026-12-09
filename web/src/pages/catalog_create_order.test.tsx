@@ -4,7 +4,9 @@ import { cleanup, fireEvent, render, screen } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { Router, Route } from "@solidjs/router";
 import type { Component } from "solid-js";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
+import { serve } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 import ActionRules from "./ActionRules";
 import CalcRules from "./CalcRules";
 import CommandTypes from "./CommandTypes";
@@ -50,20 +52,43 @@ const PAGES: [string, Component][] = [
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 
+// Every catalog is empty: the form opens the same on an empty list.
+const catalogs = {
+  "/action-rules": { action_rules: [] },
+  "/calc-rules": { calc_rules: [] },
+  "/system-calc-rules": { calc_rules: [] },
+  "/command-types": { command_types: [] },
+  "/components": { components: [] },
+  "/component-types": { component_types: [] },
+  "/drivers": { drivers: [] },
+  "/event-types": { event_types: [] },
+  "/location-types": { location_types: [] },
+  "/metric-types": { metric_types: [] },
+  "/notification-targets": { notification_targets: [] },
+  "/notification-types": { notification_types: [] },
+  "/products": { products: [] },
+  "/property-types": { properties: [] },
+  "/secrets": { secrets: [] },
+  "/severity-levels": { severity_levels: [] },
+  "/standards": { standards: [] },
+  "/system-types": { system_types: [] },
+  "/tags": { tags: [] },
+  "/vendors": { vendors: [] },
+};
+
 describe("catalog create forms open on Label, then Name", () => {
   afterEach(() => {
     cleanup();
-    vi.restoreAllMocks();
   });
   it.each(PAGES)("%s", async (_name, Page) => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { "content-type": "application/json" } })));
+    const server = serve({ ...catalogs, "/auth/me": admin });
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...ME_KEY], admin);
     render(() => (
       <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={Page} /></Router>
+        <Router><Route path="*" component={() => <SignedIn><Page /></SignedIn>} /></Router>
       </QueryClientProvider>
     ));
+    await server.settle();
     fireEvent.click(await screen.findByRole("button", { name: /^new /i }));
     const dialog = await screen.findByRole("dialog");
     // The form's fields, not a mode switch (Standards opens on a scratch/template choice).

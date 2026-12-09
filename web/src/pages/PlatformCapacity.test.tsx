@@ -4,16 +4,18 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import PlatformCapacity from "./PlatformCapacity";
-import { CAPACITY_KEY, kindLabel, queueName, type Capacity } from "../lib/capacity";
-import { SYSTEM_TYPES_KEY, type SystemType } from "../lib/system_types";
-import { ME_KEY, type Me } from "../lib/auth";
+import { kindLabel, queueName, type Capacity } from "../lib/capacity";
+import { type SystemType } from "../lib/system_types";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
+import { reply, serve } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The Capacity page (#3281): each measured queue as actual beside forecast
 // utilization, the bottleneck, the ceiling or its floor, the lists that are
-// only there when something is on them, and the what-if. The read is seeded into
-// the query cache; the what-if and the refusal run through a stubbed fetch.
+// only there when something is on them, and the what-if. The fake server answers the
+// read, the what-if and the refusal.
 const viewer: Me = { user: { id: "v", kind: "person" }, permissions: ["*:read"], grants: [] };
 
 const live: Capacity = {
@@ -47,32 +49,48 @@ const types: SystemType[] = [
   { id: uuidFor("st-meeting"), name: "meeting", label: "Meeting", namespace: "builtin", official: true },
 ] as SystemType[];
 
-function mount(body: Capacity | null) {
+const SIZE = "/platform/capacity:size";
+let current!: ReturnType<typeof serve>;
+
+// openWhatIf opens the dialog and waits for the system types it offers.
+async function openWhatIf() {
+  fireEvent.click(screen.getByRole("button", { name: "What if" }));
+  const dialog = await screen.findByRole("dialog");
+  await current.settle();
+  return dialog;
+}
+
+// body is the read (null for a refusal); size is what the what-if answers.
+async function mount(body: Capacity | null, size?: Capacity) {
+  const server = serve({
+    "/auth/me": viewer,
+    "/platform/capacity": body ?? (() => reply({ title: "Forbidden", status: 403, detail: "forbidden" }, 403)),
+    "/system-types": { system_types: types },
+    ...(size ? { [`POST ${SIZE}`]: size } : {}),
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  if (body) qc.setQueryData([...CAPACITY_KEY], body);
-  qc.setQueryData([...ME_KEY], viewer);
-  qc.setQueryData([...SYSTEM_TYPES_KEY], types);
   window.history.pushState({}, "", "/web/platform/capacity");
-  return render(() => (
+  render(() => (
     <QueryClientProvider client={qc}>
       <Router base="/web">
-        <Route path="*" component={PlatformCapacity} />
+        <Route path="*" component={() => <SignedIn><PlatformCapacity /></SignedIn>} />
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
+  current = server;
+  return server;
 }
 
 afterEach(() => {
   cleanup();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 const row = (q: string) => document.querySelector(`[data-testid="queue"][data-queue="${q}"]`) as HTMLElement;
 
 describe("PlatformCapacity page", () => {
-  it("renders each queue with actual and forecast side by side, and marks the bottleneck", () => {
-    mount(live);
+  it("renders each queue with actual and forecast side by side, and marks the bottleneck", async () => {
+    await mount(live);
     expect(screen.getAllByTestId("queue")).toHaveLength(4);
     const ingest = row("ingest");
     expect(within(ingest).getByTestId("actual-value")).toHaveTextContent("42%");
@@ -90,53 +108,53 @@ describe("PlatformCapacity page", () => {
   });
 
   it("explains each queue on its (i): what it counts and what bounds it", async () => {
-    mount(live);
+    await mount(live);
     const tip = within(row("ingest")).getByRole("button", { name: /More about Ingest/i });
     const text = await tipOf(tip);
     expect(text).toMatch(/counts samples/i);
     expect(text).toMatch(/bounded by/i);
   });
 
-  it("labels the evaluations figure with where its rate came from", () => {
-    mount(live);
+  it("labels the evaluations figure with where its rate came from", async () => {
+    await mount(live);
     const card = screen.getByTestId("evaluations");
     expect(within(card).getByTestId("evaluations-sub")).toHaveTextContent("measured on this install");
     expect(card).toHaveTextContent("5,600");
     cleanup();
-    mount({ ...live, evaluations_per_second_label: "upper bound, every sample counted" });
+    await mount({ ...live, evaluations_per_second_label: "upper bound, every sample counted" });
     expect(within(screen.getByTestId("evaluations")).getByTestId("evaluations-sub")).toHaveTextContent("upper bound, every sample counted");
   });
 
-  it("says nothing of a rate where there is no figure", () => {
-    mount({ ...live, evaluations_per_second: 0 });
+  it("says nothing of a rate where there is no figure", async () => {
+    await mount({ ...live, evaluations_per_second: 0 });
     const card = screen.getByTestId("evaluations");
     expect(within(card).getByTestId("evaluations-none")).toBeInTheDocument();
     expect(within(card).queryByTestId("evaluations-sub")).toBeNull();
   });
 
-  it("says how many systems one server holds, and takes no space when it cannot", () => {
-    mount({ ...live, systems_per_server: 5530 });
+  it("says how many systems one server holds, and takes no space when it cannot", async () => {
+    await mount({ ...live, systems_per_server: 5530 });
     expect(screen.getByTestId("systems-per-server")).toHaveTextContent("5,530");
     cleanup();
-    mount(live);
+    await mount(live);
     expect(screen.queryByTestId("systems-per-server")).toBeNull();
   });
 
-  it("names a kind row in plain words, not its identifier", () => {
+  it("names a kind row in plain words, not its identifier", async () => {
     expect(kindLabel("component_calc")).toBe("Component calc rules");
     expect(queueName("evaluation:system_event")).toBe("System event rules");
-    mount({ ...live, queues: [...live.queues!, { queue: "evaluation:component_event", bottleneck: false, calibrated: true, actual_utilization: 0.03, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false }] });
+    await mount({ ...live, queues: [...live.queues!, { queue: "evaluation:component_event", bottleneck: false, calibrated: true, actual_utilization: 0.03, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false }] });
     expect(within(row("evaluation:component_event")).getByText("Component event rules")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/component_event/);
   });
 
-  it("puts What if with the queues, with no band of its own above the cards", () => {
-    mount(live);
+  it("puts What if with the queues, with no band of its own above the cards", async () => {
+    await mount(live);
     expect(within(screen.getByTestId("queues")).getByRole("button", { name: "What if" })).toBeInTheDocument();
   });
 
-  it("below the utilization floor says there is not enough load, with the labelled reference", () => {
-    mount({
+  it("below the utilization floor says there is not enough load, with the labelled reference", async () => {
+    await mount({
       ...live,
       ceiling: { bottleneck: "ingest", withheld: true, message: "Ingest runs under 10% utilization.", reference_per_second: 900, reference_label: "calibrated reference" },
     });
@@ -146,11 +164,11 @@ describe("PlatformCapacity page", () => {
     expect(within(c).getByTestId("ceiling-reference")).toHaveTextContent("900 per second, calibrated reference");
   });
 
-  it("takes no space for a list with nothing on it, and lists each one that has", () => {
-    mount(live);
+  it("takes no space for a list with nothing on it, and lists each one that has", async () => {
+    await mount(live);
     for (const id of ["not-measured", "not-forecast", "not-calibrated", "roles"]) expect(screen.queryByTestId(id)).toBeNull();
     cleanup();
-    mount({
+    await mount({
       ...live,
       not_measured: ["worklist_pool", "outpost_poll"],
       not_forecast_yet: ["snmp.poll"],
@@ -165,8 +183,8 @@ describe("PlatformCapacity page", () => {
     expect(screen.getByTestId("not-calibrated")).toHaveTextContent("Not yet calibrated");
   });
 
-  it("says what is not yet calibrated in plain grouped words, the exact keys behind a disclosure", () => {
-    mount({ ...live, not_yet_calibrated: ["ingest", "server:ram:driver_task/https/30s", "server:ram:driver_task/https/5m0s", "server:base"] });
+  it("says what is not yet calibrated in plain grouped words, the exact keys behind a disclosure", async () => {
+    await mount({ ...live, not_yet_calibrated: ["ingest", "server:ram:driver_task/https/30s", "server:ram:driver_task/https/5m0s", "server:base"] });
     const card = screen.getByTestId("not-calibrated");
     const groups = within(card).getAllByTestId("missing-group");
     expect(groups.map((g) => g.textContent)).toEqual([
@@ -189,14 +207,8 @@ describe("PlatformCapacity page", () => {
         { role: "outpost", cores: 3, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_yet_calibrated", disk_bytes: 0, disk_state: "not_yet_calibrated" },
       ],
     };
-    const fetchSpy = vi.fn((req: Request) => {
-      void req;
-      return Promise.resolve(new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } }));
-    });
-    vi.stubGlobal("fetch", fetchSpy);
-    mount(live);
-    fireEvent.click(screen.getByRole("button", { name: "What if" }));
-    const dialog = await screen.findByRole("dialog");
+    const fake = await mount(live, result);
+    const dialog = await openWhatIf();
     fireEvent.change(within(dialog).getByLabelText("System type"), { target: { value: "meeting" } });
     fireEvent.input(within(dialog).getByLabelText("Count"), { target: { value: "230" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
@@ -209,9 +221,7 @@ describe("PlatformCapacity page", () => {
     expect(server.querySelectorAll("td")[1]).toHaveTextContent(/^11$/);
     expect(outpost.querySelectorAll("td")[1]).toHaveTextContent(/^3$/);
     expect(within(server).getByTestId("role-not-used")).toHaveTextContent("Not used");
-    const req = fetchSpy.mock.calls.map(([r]) => r).find((r) => new URL(r.url).pathname.endsWith("/platform/capacity:size"))!;
-    expect(req.method).toBe("POST");
-    expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 230 }, basis: "install" });
+    expect(fake.callsTo("POST", SIZE).map((c) => c.body)).toEqual([{ systems_by_type: { meeting: 230 }, basis: "install" }]);
     // The result names the load per system it was sized at.
     expect(within(out).getByTestId("whatif-basis")).toHaveTextContent("Sized at this install's load per system.");
     // No actual in a what-if: the queue draws one bar.
@@ -220,11 +230,8 @@ describe("PlatformCapacity page", () => {
 
   it("sizes at the bench's corporate load when that basis is chosen, and says so", async () => {
     const result: Capacity = { ...live, basis: "bench", basis_label: "at the bench's corporate load per system", roles: [] };
-    const fetchSpy = vi.fn(() => Promise.resolve(new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } })));
-    vi.stubGlobal("fetch", fetchSpy);
-    mount(live);
-    fireEvent.click(screen.getByRole("button", { name: "What if" }));
-    const dialog = await screen.findByRole("dialog");
+    const server = await mount(live, result);
+    const dialog = await openWhatIf();
     // This install's load is the default.
     expect(within(dialog).getByRole("radio", { name: "This install's load" })).toBeChecked();
     fireEvent.click(within(dialog).getByRole("radio", { name: "The bench's corporate load" }));
@@ -233,12 +240,11 @@ describe("PlatformCapacity page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
     const out = await within(dialog).findByTestId("whatif-result");
     expect(within(out).getByTestId("whatif-basis")).toHaveTextContent("Sized at the bench's corporate load per system.");
-    const req = (fetchSpy.mock.calls as unknown as [Request][]).map(([r]) => r).find((r) => new URL(r.url).pathname.endsWith("/platform/capacity:size"))!;
-    expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 500 }, basis: "bench" });
+    expect(server.callsTo("POST", SIZE).map((c) => c.body)).toEqual([{ systems_by_type: { meeting: 500 }, basis: "bench" }]);
   });
 
   it("puts a growing backlog first, and says where each queue cannot keep up and falls late", async () => {
-    mount({
+    await mount({
       ...live,
       falling_behind: ["evaluation"],
       estimated: ["ingest", "server_cpu:target", "speed_ratio"],
@@ -271,15 +277,15 @@ describe("PlatformCapacity page", () => {
     expect(screen.getByTestId("host-facts")).toHaveTextContent("8 server cores");
   });
 
-  it("never claims a fleet larger than the bench measured", () => {
-    mount({ ...live, systems_per_server: 12000, systems_per_server_at_least: true, measured_up_to: 12000, beyond_measured: true });
+  it("never claims a fleet larger than the bench measured", async () => {
+    await mount({ ...live, systems_per_server: 12000, systems_per_server_at_least: true, measured_up_to: 12000, beyond_measured: true });
     expect(screen.getByTestId("systems-per-server")).toHaveTextContent("At least 12,000");
     expect(screen.getByTestId("systems-per-server-sub")).toHaveTextContent("the largest fleet the bench has measured");
     expect(screen.getByTestId("beyond-measured")).toHaveTextContent("larger than the 12,000 systems the bench has measured");
   });
 
-  it("gives the deployment that fits, and says plainly what adding servers cannot fix", () => {
-    mount({
+  it("gives the deployment that fits, and says plainly what adding servers cannot fix", async () => {
+    await mount({
       ...live,
       roles: [{ role: "database", cores: 2, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_used", disk_bytes: 560 * 1024 ** 3, disk_state: "calibrated",
         disk_full_after_days: 730, disk_bytes_per_day: 16 * 1024 ** 3,
@@ -295,8 +301,8 @@ describe("PlatformCapacity page", () => {
     expect(screen.getByTestId("disk-note")).toHaveTextContent("It grows about 16 GiB a day at first.");
   });
 
-  it("names the machine the sizing costs were measured on, and says when it is not this one", () => {
-    mount({
+  it("names the machine the sizing costs were measured on, and says when it is not this one", async () => {
+    await mount({
       ...live,
       roles: [{ role: "server", cores: 4, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_used" }],
       cost_hosts: [
@@ -317,10 +323,8 @@ describe("PlatformCapacity page", () => {
         { role: "database", cores: 1, cores_state: "not_yet_calibrated", ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_yet_calibrated" },
       ],
     };
-    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } }))));
-    mount(live);
-    fireEvent.click(screen.getByRole("button", { name: "What if" }));
-    const dialog = await screen.findByRole("dialog");
+    await mount(live, result);
+    const dialog = await openWhatIf();
     fireEvent.change(within(dialog).getByLabelText("System type"), { target: { value: "meeting" } });
     fireEvent.input(within(dialog).getByLabelText("Count"), { target: { value: "2" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
@@ -334,9 +338,8 @@ describe("PlatformCapacity page", () => {
   });
 
   it("keeps the count field and its focus while a number is typed one key at a time", async () => {
-    mount(live);
-    fireEvent.click(screen.getByRole("button", { name: "What if" }));
-    const dialog = await screen.findByRole("dialog");
+    await mount(live);
+    const dialog = await openWhatIf();
     fireEvent.change(within(dialog).getByLabelText("System type"), { target: { value: "meeting" } });
     const count = within(dialog).getByLabelText("Count") as HTMLInputElement;
     count.focus();
@@ -353,22 +356,15 @@ describe("PlatformCapacity page", () => {
   });
 
   it("names the missing field and sends nothing when the what-if is incomplete", async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-    mount(live);
-    fireEvent.click(screen.getByRole("button", { name: "What if" }));
-    const dialog = await screen.findByRole("dialog");
+    const server = await mount(live);
+    const dialog = await openWhatIf();
     fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
     await waitFor(() => expect(dialog).toHaveTextContent(/at least one system type/i));
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(server.calls.filter((c) => c.method === "POST")).toEqual([]);
   });
 
   it("on a refusal says the page needs a fleet-wide platform read, as a warning", async () => {
-    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(
-      JSON.stringify({ title: "Forbidden", status: 403, detail: "forbidden" }),
-      { status: 403, headers: { "content-type": "application/problem+json" } },
-    ))));
-    mount(null);
+    await mount(null);
     const refusal = await screen.findByRole("alert");
     expect(refusal).toHaveTextContent(/fleet-wide platform read/);
     expect(refusal.className).toContain("alert-warning");

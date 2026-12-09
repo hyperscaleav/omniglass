@@ -4,20 +4,14 @@ import { A, Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Locations from "./Locations";
 import { withTopBar } from "../lib/testheader";
-import { FLEET_VIEW_KEY, type FleetView } from "../lib/fleet";
-import { locationHealthKey, systemHealthKey, type FleetHealth } from "../lib/health";
-import { LOCATION_TYPES_KEY, type LocationType } from "../lib/location_types";
-import { LOCATIONS_KEY } from "../lib/locations";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { ME_KEY, type Me } from "../lib/auth";
-import { TAGS_KEY } from "../lib/tags";
-import { COMPONENTS_KEY } from "../lib/components";
-import { STANDARDS_KEY } from "../lib/standards";
-import { PRODUCTS_KEY } from "../lib/products";
-import { COMPONENT_TYPES_KEY } from "../lib/component_types";
+import { type FleetView } from "../lib/fleet";
+import { type FleetHealth } from "../lib/health";
+import { type LocationType } from "../lib/location_types";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { pickTree, treeChoices, treeOptions, treeValue } from "../components/TreeSelect.testkit";
 import { pageHeader } from "../lib/handover";
+import { serve, reply, type Table, type Req } from "../testing/server";
 
 // A location's detail view (#872): systems are the unit, locations are folders. A
 // location holding one system lands on that system; a folder (no system, or a
@@ -117,8 +111,8 @@ const types: LocationType[] = [
   { id: uuidFor("lzt-room"), name: "room", label: "Room", icon: "door-open", official: true, forked: false, allowed_parent_types: ["building", "floor"] },
 ] as unknown as LocationType[];
 
-// The locations read as the face self-fetches it; the same rows seed the cache
-// and answer a refetch, so a save's invalidation re-reads what the page holds.
+// The locations read as the face self-fetches it; the same rows answer every
+// read, so a save's invalidation re-reads what the page holds.
 const locationRows = [
   { id: uuidFor("lz-hq"), name: "hq", label: "Headquarters", location_type: "campus", parent_id: null, actions: ["update", "delete", "move", "rename"] },
   { id: uuidFor("lz-b1"), name: "west", label: "West Building", location_type: "building", parent_id: uuidFor("lz-hq"), actions: ["update", "delete", "move", "rename"] },
@@ -128,32 +122,51 @@ const locationRows = [
 // lateTypes starts the location-type catalog EMPTY, so a test can deliver it
 // after the editor is open and reproduce the order a deep link actually hits:
 // the row is in hand well before the catalog answers (#782).
-function mount(path = `/web/locations/${uuidFor("lz-hq")}`, lateTypes = false) {
+const hqHealth = {
+  health: "degraded",
+  slots: [],
+  systems: [],
+  transitions: [
+    { ts: "2026-08-01T09:00:00Z", health: "healthy" },
+    { ts: "2026-08-15T14:20:00Z", health: "degraded" },
+  ],
+} as unknown as FleetHealth;
+const calmHealth = { health: "healthy", slots: [], systems: [], transitions: [] } as unknown as FleetHealth;
+
+// What the API answers for the zoom: the fleet view, the catalogs the faces
+// read, and each system's and location's health.
+function api(over: Table = {}, fleet: unknown = view, lateTypes = false) {
+  return serve({
+    "/auth/me": me,
+    // The top bar's bell and the severity colours it and the cards read.
+    "/auth/me/notifications": { notifications: [], unread: 0 },
+    "/severity-levels": { severity_levels: [] },
+    "/views/fleet": fleet,
+    "/locations/{name}/properties": { properties: [] },
+    "/locations/{name}:listTags": { tags: [] },
+    "/location-types": { location_types: lateTypes ? [] : types },
+    // The configure face self-fetches its row and parent options from this
+    // list; a test that strips it renders the face as a skeleton (#800-1).
+    "/locations": { locations: locationRows },
+    "/systems": { systems: [] },
+    "/tags": { tags: [] },
+    "/components": { components: [] },
+    "/standards": { standards: [] },
+    "/products": { products: [] },
+    "/component-types": { component_types: [] },
+    "/systems/{name}/health": (req: Req) => (req.params.name === uuidFor("lz-s-lobby") ? lobbyHealth : calmHealth),
+    "/locations/{name}/health": (req: Req) => (req.params.name === uuidFor("lz-hq") ? hqHealth : calmHealth),
+    ...over,
+  });
+}
+
+// lateTypes starts the location-type catalog EMPTY, so a test can deliver it
+// after the editor is open and reproduce the order a deep link actually hits:
+// the row is in hand well before the catalog answers (#782).
+async function mount(path = `/web/locations/${uuidFor("lz-hq")}`, opts: { lateTypes?: boolean; over?: Table; fleet?: unknown } = {}) {
   localStorage.removeItem("fleet-sumopen");
+  const server = api(opts.over, opts.fleet ?? view, opts.lateTypes ?? false);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...FLEET_VIEW_KEY], view);
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...LOCATION_TYPES_KEY], lateTypes ? [] : types);
-  // The configure face self-fetches its row and parent options from this
-  // list; a test that strips it renders the face as a skeleton (#800-1).
-  qc.setQueryData([...LOCATIONS_KEY], locationRows);
-  qc.setQueryData([...SYSTEMS_KEY], []);
-  qc.setQueryData([...TAGS_KEY], []);
-  qc.setQueryData([...COMPONENTS_KEY], []);
-  qc.setQueryData([...STANDARDS_KEY], []);
-  qc.setQueryData([...PRODUCTS_KEY], []);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], []);
-  qc.setQueryData([...systemHealthKey(uuidFor("lz-s-sign"))], { health: "healthy", slots: [], systems: [], transitions: [] } as unknown as FleetHealth);
-  qc.setQueryData([...systemHealthKey(uuidFor("lz-s-lobby"))], lobbyHealth);
-  qc.setQueryData([...locationHealthKey(uuidFor("lz-hq"))], {
-    health: "degraded",
-    slots: [],
-    systems: [],
-    transitions: [
-      { ts: "2026-08-01T09:00:00Z", health: "healthy" },
-      { ts: "2026-08-15T14:20:00Z", health: "degraded" },
-    ],
-  } as unknown as FleetHealth);
   window.history.pushState({}, "", path);
   const r = render(() => (
     <QueryClientProvider client={qc}>
@@ -166,14 +179,15 @@ function mount(path = `/web/locations/${uuidFor("lz-hq")}`, lateTypes = false) {
       </Router>
     </QueryClientProvider>
   ));
-  return Object.assign(r, { qc });
+  await server.settle();
+  return Object.assign(r, { qc, server });
 }
 
 afterEach(cleanup);
 
 describe("where a location lands (#872)", () => {
   it("lands a location holding one system on that system, query kept", async () => {
-    mount(`/web/locations/${uuidFor("lz-room")}?chips=x`);
+    await mount(`/web/locations/${uuidFor("lz-room")}?chips=x`);
     expect(await screen.findByTestId("system-page")).toBeTruthy();
     expect(window.location.pathname).toBe(`/web/systems/${uuidFor("lz-s-board")}`);
     expect(window.location.search).toBe("?chips=x");
@@ -183,7 +197,7 @@ describe("where a location lands (#872)", () => {
   // system's Configure tab, so even a configure address lands there, the
   // location's own edit intent carried as edit=location.
   it("lands a configure address on the system's Configure, the location's edit intent kept", async () => {
-    mount(`/web/locations/${uuidFor("lz-room")}?edit=1`);
+    await mount(`/web/locations/${uuidFor("lz-room")}?edit=1`);
     expect(await screen.findByTestId("system-page")).toBeTruthy();
     expect(window.location.pathname + window.location.search).toBe(`/web/systems/${uuidFor("lz-s-board")}?tab=configure&edit=location`);
   });
@@ -191,14 +205,14 @@ describe("where a location lands (#872)", () => {
   // Followed inside the console (#932), not loaded: the router's own location
   // carries the query, where the window's lags a client-side navigation.
   it("lands a configure link followed in the console on the system's Configure", async () => {
-    mount(`/web/start`);
+    await mount(`/web/start`);
     fireEvent.click(await screen.findByTestId("configure-link"));
     expect(await screen.findByTestId("system-page")).toBeTruthy();
     expect(window.location.pathname + window.location.search).toBe(`/web/systems/${uuidFor("lz-s-board")}?tab=configure`);
   });
 
   it("a name-shaped address resolves to the uuid, keeping the param (#759's rule)", async () => {
-    mount(`/web/locations/west`);
+    await mount(`/web/locations/west`);
     await waitFor(() => expect(window.location.pathname).toBe(`/web/locations/${uuidFor("lz-b1")}`));
     expect(window.location.search).toBe("");
     expect(screen.getByTestId("location-subject")).toBeTruthy();
@@ -206,8 +220,8 @@ describe("where a location lands (#872)", () => {
 });
 
 describe("a folder location (#872)", () => {
-  it("is titled by the location, names its type in the catalog's words, and ends the path at its parent", () => {
-    mount(`/web/locations/${uuidFor("lz-b1")}`);
+  it("is titled by the location, names its type in the catalog's words, and ends the path at its parent", async () => {
+    await mount(`/web/locations/${uuidFor("lz-b1")}`);
     expect(pageHeader()?.title).toBe("West Building");
     expect(within(screen.getByTestId("location-header")).getByTestId("location-type").textContent).toBe("Building");
     const crumbs = within(screen.getByTestId("breadcrumb"));
@@ -217,14 +231,14 @@ describe("a folder location (#872)", () => {
   });
 
   it("links Explore back to this location's row in the outline", async () => {
-    mount(`/web/locations/${uuidFor("lz-b1")}`);
+    await mount(`/web/locations/${uuidFor("lz-b1")}`);
     fireEvent.click(within(screen.getByTestId("breadcrumb")).getByRole("link", { name: "Explore" }));
     expect(await screen.findByTestId("fleet-page")).toBeTruthy();
     expect(window.location.pathname + window.location.search).toBe(`/web/explore?node=${uuidFor("lz-b1")}`);
   });
 
   it("gives each system it holds a brief card, with its health and its gap, opening the system", async () => {
-    mount();
+    await mount();
     const lobby = screen.getByTestId(`system-summary-${uuidFor("lz-s-lobby")}`);
     expect(within(lobby).getByText("Lobby AV")).toBeTruthy();
     expect(within(lobby).getByText("incomplete")).toBeTruthy();
@@ -241,17 +255,18 @@ describe("a folder location (#872)", () => {
   // console found (hundreds of /views/fleet reads a second). The cards key on
   // ids, so a system's card is updated in place, never rebuilt.
   it("keeps each system's card, updated in place, through a fresh fleet read", async () => {
-    const r = mount();
+    const r = await mount();
     const before = screen.getByTestId(`system-summary-${uuidFor("lz-s-lobby")}`);
     const next = structuredClone(view);
     next.systems!.find((x) => x.id === uuidFor("lz-s-lobby"))!.health = "degraded";
-    r.qc.setQueryData([...FLEET_VIEW_KEY], next);
+    r.server.set("/views/fleet", next);
+    await r.server.reload(r.qc);
     await waitFor(() => expect(within(screen.getByTestId(`system-summary-${uuidFor("lz-s-lobby")}`)).getByText("degraded")).toBeTruthy());
     expect(screen.getByTestId(`system-summary-${uuidFor("lz-s-lobby")}`)).toBe(before);
   });
 
-  it("lists what is beneath it as the outline rooted here, counted by systems", () => {
-    mount();
+  it("lists what is beneath it as the outline rooted here, counted by systems", async () => {
+    await mount();
     const beneath = screen.getByTestId("beneath");
     const rows = within(beneath).getAllByRole("treeitem").map((r) => r.querySelector("[data-label]")?.textContent);
     // Sorted by name; West Building folds with Boardroom A (it holds only that
@@ -265,23 +280,22 @@ describe("a folder location (#872)", () => {
     expect(within(beneath).getByTestId("explore-counts").textContent).toMatch(/^2\s*systems/);
   });
 
-  it("offers the create path under an empty folder", () => {
-    mount(`/web/locations/${uuidFor("lz-shed")}`);
+  it("offers the create path under an empty folder", async () => {
+    await mount(`/web/locations/${uuidFor("lz-shed")}`);
     const beneath = screen.getByTestId("beneath");
     expect(within(beneath).getByText("Nothing here yet.")).toBeTruthy();
     expect(within(beneath).getAllByRole("button", { name: /^New / }).length).toBeGreaterThan(0);
   });
 
   it("offers Retry when the fleet read fails", async () => {
-    const r = mount();
-    r.qc.getQueryCache().find({ queryKey: [...FLEET_VIEW_KEY] })?.setState({ status: "error", error: new Error("boom"), data: undefined });
+    await mount(undefined, { fleet: reply({ title: "Internal Server Error", detail: "boom" }, 500) });
     expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
   });
 });
 
 describe("the location configure tab (#800)", () => {
   it("offers Configure and renders identity, the parent mover, and tags", async () => {
-    mount(`/web/locations/${uuidFor("lz-hq")}?tab=configure`);
+    await mount(`/web/locations/${uuidFor("lz-hq")}?tab=configure`);
     const face = await screen.findByTestId("configure-face");
     expect(within(face).getByText("Identity")).toBeTruthy();
     expect(within(face).getByText("Placement")).toBeTruthy();
@@ -290,7 +304,7 @@ describe("the location configure tab (#800)", () => {
   });
 
   it("keeps the Overview the default facet", async () => {
-    mount();
+    await mount();
     const rail = await screen.findByTestId("tab-rail");
     expect(within(rail).getByRole("tab", { name: "Overview" }).getAttribute("aria-selected")).toBe("true");
     expect(within(rail).getByRole("tab", { name: "Configure" })).toBeTruthy();
@@ -304,7 +318,7 @@ describe("the location configure tab (#800)", () => {
 // root only when currently root, and the refused move surfacing in place.
 describe("the configure mover keeps the classic contract (#800)", () => {
   it("narrows to allowed_parent_types, excludes the subtree, uuid-valued", async () => {
-    mount(`/web/locations/${uuidFor("lz-b1")}?tab=configure&edit=1`);
+    await mount(`/web/locations/${uuidFor("lz-b1")}?tab=configure&edit=1`);
     const face = await screen.findByTestId("configure-face");
     const picker = await within(face).findByLabelText("Parent");
     // building allows [root, campus]: both campuses are choices, never itself
@@ -323,7 +337,7 @@ describe("the configure mover keeps the classic contract (#800)", () => {
   });
 
   it("offers only the current-root placeholder when nothing matches the allowed set", async () => {
-    mount(`/web/locations/${uuidFor("lz-hq")}?tab=configure&edit=1`);
+    await mount(`/web/locations/${uuidFor("lz-hq")}?tab=configure&edit=1`);
     const face = await screen.findByTestId("configure-face");
     const picker = await within(face).findByLabelText("Parent");
     // campus allows [root] only: no location is of type root, so the only
@@ -332,34 +346,22 @@ describe("the configure mover keeps the classic contract (#800)", () => {
   });
 
   it("sends the move by uuid on save and surfaces a refusal in place", async () => {
-    const calls: { method: string; url: string; body: string }[] = [];
-    const stub = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      const body = req.method === "PATCH" || req.method === "POST" ? await req.clone().text() : "";
-      calls.push({ method: req.method, url: req.url, body });
-      if (req.url.includes(":move")) {
-        return new Response(JSON.stringify({ title: "Unprocessable Entity", detail: "a building cannot contain a campus" }), { status: 422, headers: { "content-type": "application/json" } });
-      }
-      // A fresh Response per call (a body reads once), serving the page's own
-      // reads so the refetch after the refused move leaves the page as it was.
-      const reply = req.url.endsWith("/views/fleet") ? view : req.url.endsWith("/locations") ? { locations: locationRows } : {};
-      return new Response(JSON.stringify(reply), { status: 200, headers: { "content-type": "application/json" } });
+    const r = await mount(`/web/locations/${uuidFor("lz-b1")}?tab=configure&edit=1`, {
+      over: {
+        "PATCH /locations/{name}": (req: Req) => locationRows.find((l) => l.id === req.params.name) ?? {},
+        "POST /locations/{name}:move": reply({ title: "Unprocessable Entity", detail: "a building cannot contain a campus" }, 422),
+      },
     });
-    try {
-      mount(`/web/locations/${uuidFor("lz-b1")}?tab=configure&edit=1`);
-      const face = await screen.findByTestId("configure-face");
-      await pickTree(await within(face).findByLabelText("Parent"), "Lab");
-      fireEvent.click(within(screen.getByTestId("tab-rail")).getByRole("button", { name: /save/i }));
-      await waitFor(() => {
-        const move = calls.find((c) => c.method === "POST" && c.url.includes(":move"));
-        expect(move, "the :move custom method").toBeTruthy();
-        expect(JSON.parse(move!.body).parent).toBe(uuidFor("lz-hq2"));
-        // the refusal keeps edit mode and says why, in place
-        expect(within(face).getByRole("alert").textContent).toContain("cannot contain");
-      });
-    } finally {
-      stub.mockRestore();
-    }
+    const face = await screen.findByTestId("configure-face");
+    await pickTree(await within(face).findByLabelText("Parent"), "Lab");
+    fireEvent.click(within(screen.getByTestId("tab-rail")).getByRole("button", { name: /save/i }));
+    await waitFor(() => {
+      const move = r.server.callsTo("POST", `/locations/${uuidFor("lz-b1")}:move`)[0];
+      expect(move, "the :move custom method").toBeTruthy();
+      expect((move.body as { parent: string }).parent).toBe(uuidFor("lz-hq2"));
+      // the refusal keeps edit mode and says why, in place
+      expect(within(face).getByRole("alert").textContent).toContain("cannot contain");
+    });
   });
 });
 
@@ -368,7 +370,7 @@ describe("the configure mover keeps the classic contract (#800)", () => {
 // hq's half-typed name under its own page (#854).
 describe("moving to another location while editing (#854)", () => {
   it("resets the edit slot and the drafts instead of carrying hq's over", async () => {
-    mount(`/web/locations/${uuidFor("lz-hq")}?tab=configure&edit=1`);
+    await mount(`/web/locations/${uuidFor("lz-hq")}?tab=configure&edit=1`);
     const face = await screen.findByTestId("configure-face");
     const name = (await within(face).findByDisplayValue("hq")) as HTMLInputElement;
     fireEvent.input(name, { target: { value: "hq-renamed" } });
@@ -392,7 +394,7 @@ describe("moving to another location while editing (#854)", () => {
 
 describe("the miss face (#800)", () => {
   it("an address matching no location renders the explicit miss, not a silent fallback", async () => {
-    mount("/web/locations/no-such-location");
+    await mount("/web/locations/no-such-location");
     expect(await screen.findByText(/No location answers this address/)).toBeTruthy();
     expect(screen.queryByText("Contained systems")).toBeNull();
   });
@@ -407,14 +409,15 @@ describe("the miss face (#800)", () => {
 // survive that too. Delivered by hand between two assertions, never a race.
 describe("a configure select takes its value when its catalog lands (#782)", () => {
   it("keeps the stored type and parent when the type catalog answers after edit opened", async () => {
-    const { qc } = mount(`/web/locations/${uuidFor("lz-b1")}?tab=configure&edit=1`, true);
+    const { qc, server } = await mount(`/web/locations/${uuidFor("lz-b1")}?tab=configure&edit=1`, { lateTypes: true });
     const face = await screen.findByTestId("configure-face");
     const typePicker = (await within(face).findByLabelText("Location type")) as HTMLSelectElement;
     expect(typePicker.options.length).toBe(0);
     const parentPicker = () => within(face).getByLabelText("Parent");
     expect(treeValue(parentPicker())).toBe("Headquarters");
 
-    qc.setQueryData([...LOCATION_TYPES_KEY], types);
+    server.set("/location-types", { location_types: types });
+    await server.reload(qc);
 
     await waitFor(() => expect(typePicker.options.length).toBe(types.length));
     expect(typePicker.value).toBe("building");
@@ -434,26 +437,7 @@ describe("ambiguous name addresses (#853)", () => {
       ],
       systems: [],
     } as unknown as FleetView;
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...FLEET_VIEW_KEY], ambigView);
-    qc.setQueryData([...ME_KEY], me);
-    qc.setQueryData([...LOCATION_TYPES_KEY], types);
-    qc.setQueryData([...LOCATIONS_KEY], []);
-    qc.setQueryData([...SYSTEMS_KEY], []);
-    qc.setQueryData([...TAGS_KEY], []);
-    qc.setQueryData([...COMPONENTS_KEY], []);
-    qc.setQueryData([...STANDARDS_KEY], []);
-    qc.setQueryData([...PRODUCTS_KEY], []);
-    qc.setQueryData([...COMPONENT_TYPES_KEY], []);
-    window.history.pushState({}, "", `/web/locations/hq`);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router base="/web">
-          <Route path="/locations/:id" component={withTopBar(Locations)} />
-          <Route path="/explore" component={() => <div data-testid="fleet-page" />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    await mount(`/web/locations/hq`, { fleet: ambigView, over: { "/locations": { locations: [] } } });
     await waitFor(() => {
       expect(screen.getByText(/More than one location/i)).toBeTruthy();
       expect(window.location.pathname).toBe(`/web/locations/hq`);

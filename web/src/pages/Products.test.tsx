@@ -3,24 +3,24 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Products from "./Products";
-import { PRODUCTS_KEY, type Product } from "../lib/products";
-import { COMPONENT_TYPES_KEY, type ComponentType } from "../lib/component_types";
-import { VENDORS_KEY, type Vendor } from "../lib/vendors";
-import { DRIVERS_KEY, type Driver } from "../lib/drivers";
-import { classifierPropertiesKey, type ClassifierProperty } from "../lib/classifier_properties";
-import { classifierMetricsKey } from "../lib/classifier_metrics";
-import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
-import { METRICS_KEY } from "../lib/metric_types";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Product } from "../lib/products";
+import { type ComponentType } from "../lib/component_types";
+import { type Vendor } from "../lib/vendors";
+import { type Driver } from "../lib/drivers";
+import { type ClassifierProperty } from "../lib/classifier_properties";
+import { type PropertyRow } from "../lib/properties";
+import { type Me } from "../lib/auth";
+import { SEEDED_LEVELS } from "../lib/testseverity";
 import { uuidFor } from "../lib/testids";
 import { openTree, pickTree } from "../components/TreeSelect.testkit";
+import { reply, serve, type Server, type Table, type Req } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // Products is the product catalog on the flat FlatList surface (the model a
 // component is an instance of). An official row is read-only, same
 // invariant as the Types catalog's official rows: no edit pencil, no Delete.
-// Data is seeded into the query cache so no server is needed; the vendor and
-// driver catalogs the pickers read are seeded too, so the create form
-// stays network-free.
+// A fake API server answers the reads, the vendor and driver catalogs the
+// pickers read included.
 // Wire truth (api/products.go): vendor/driver/parent arrive as BOTH the kebab
 // handle (vendor) and the uuid (vendor_id).
 const seed: Product[] = [
@@ -62,43 +62,57 @@ const asides = () => document.querySelectorAll("aside[data-blade]");
 // lateCatalogs starts the vendor, driver, and component_type catalogs EMPTY,
 // so a test can deliver them after the blade is open and reproduce the order the
 // pickers actually hit: the product is in hand before its three catalogs are.
-function mount(me: Me = admin, lateCatalogs = false) {
+let current: Server;
+async function mount(me: Me = admin, lateCatalogs = false, rows: Product[] = seed, routes: Table = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...PRODUCTS_KEY], seed);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], lateCatalogs ? [] : componentTypes);
-  qc.setQueryData([...VENDORS_KEY], lateCatalogs ? [] : vendors);
-  qc.setQueryData([...DRIVERS_KEY], lateCatalogs ? [] : drivers);
-  qc.setQueryData([...PROPERTIES_KEY], propertyCatalog);
-  qc.setQueryData([...METRICS_KEY], []);
-  qc.setQueryData([...classifierPropertiesKey("product", { namespace: "local", id: "acme-panel" })], contract);
-  qc.setQueryData([...classifierPropertiesKey("product", { namespace: "builtin", id: "crestron-tsw-1070" })], []);
-  qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "acme-panel" })], []);
-  qc.setQueryData([...classifierMetricsKey("product", { namespace: "builtin", id: "crestron-tsw-1070" })], []);
-  qc.setQueryData([...ME_KEY], me);
-  return Object.assign(
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Products />
-      </QueryClientProvider>
-    )),
-    { qc },
-  );
+  const server = (current = serve({
+    "/auth/me": me,
+    "/products": { products: rows },
+    "/component-types": { component_types: lateCatalogs ? [] : componentTypes },
+    "/vendors": { vendors: lateCatalogs ? [] : vendors },
+    "/drivers": { drivers: lateCatalogs ? [] : drivers },
+    "/property-types": { properties: propertyCatalog },
+    "/metric-types": { metric_types: [] },
+    "/products/{namespace}/{id}/properties": (req: Req) => ({ properties: req.params.id === "acme-panel" ? contract : [] }),
+    "/products/{namespace}/{id}/metrics": { metrics: [] },
+    // The rules panels beside the contract: the product's effective rules and the catalogs they bind from.
+    "/views/products/{namespace}/{id}/event-rules": { actions: [], event_rules: [] },
+    "/views/products/{namespace}/{id}/calc-rules": { actions: [], calc_rules: [] },
+    "/event-rules": { event_rules: [] },
+    "/event-types": { event_types: [] },
+    "/severity-levels": { severity_levels: SEEDED_LEVELS },
+    "/calc-rules": { calc_rules: [] },
+    "/components": { components: [] },
+    ...routes,
+  }));
+  const r = render(() => (
+    <QueryClientProvider client={qc}>
+      <SignedIn><Products /></SignedIn>
+    </QueryClientProvider>
+  ));
+  await server.settle();
+  return Object.assign(r, { qc, server });
 }
 
-describe("Products page", () => {
-  afterEach(() => vi.restoreAllMocks());
+// The blade of the row just clicked, once its own reads have landed.
+const bladeOf = async () => {
+  const el = await waitFor(() => {
+    const el = asides()[0];
+    if (!el) throw new Error("no blade yet");
+    return el as HTMLElement;
+  });
+  await current.settle();
+  return el;
+};
 
+describe("Products page", () => {
   it("lists a seeded product, an official row shows the read-only note, and create opens for an admin", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Crestron TSW-1070")).toBeInTheDocument();
 
     // official row: the pair renders greyed with the official reason
     fireEvent.click(screen.getByText("Crestron TSW-1070"));
-    const blade = await waitFor(() => {
-      const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
-      return el as HTMLElement;
-    });
+    const blade = await bladeOf();
     expect(within(blade).getByTestId("footer-note").textContent).toBe("Official, read-only");
     expect(within(blade).queryByLabelText("Edit")).toBeNull();
     expect(within(blade).queryByText("Delete")).toBeNull();
@@ -106,31 +120,26 @@ describe("Products page", () => {
     // create is available to an admin. The label match is anchored because the
     // Name field's hint mentions the label too.
     fireEvent.click(screen.getByRole("button", { name: /new product/i }));
+    await current.settle();
     expect(screen.getByLabelText(/^Name/)).toBeInTheDocument();
   });
 
   it("a custom (non-official) row carries edit and delete", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Acme Panel"));
-    const blade = await waitFor(() => {
-      const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
-      return el as HTMLElement;
-    });
+    const blade = await bladeOf();
     expect(within(blade).getByLabelText("Edit")).toBeInTheDocument();
     fireEvent.click(within(blade).getByLabelText("Edit"));
+    await current.settle();
     expect(within(blade).getByRole("button", { name: /delete/i })).toBeInTheDocument();
   });
 
   it("editing a custom row exposes the vendor and driver pickers", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Acme Panel"));
-    const blade = await waitFor(() => {
-      const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
-      return el as HTMLElement;
-    });
+    const blade = await bladeOf();
     fireEvent.click(within(blade).getByLabelText("Edit"));
+    await current.settle();
     // vendor + driver selects both offer the seeded catalog rows
     expect(within(blade).getByRole("option", { name: "Crestron" })).toBeInTheDocument();
     expect(within(blade).getByRole("option", { name: "Crestron CT" })).toBeInTheDocument();
@@ -143,22 +152,16 @@ describe("Products page", () => {
   // saving reverted on the refetch.
   it("sends the clear when an operator picks None for the vendor and the driver", async () => {
     let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes("/products/")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ ...seed[1], vendor: undefined, vendor_id: undefined }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ products: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount(admin, false, seed, {
+      "PATCH /products/{namespace}/{id}": (req: Req) => {
+        sent = req.body;
+        return { ...seed[1], vendor: undefined, vendor_id: undefined };
+      },
     });
-    mount();
     fireEvent.click(screen.getByText("Acme Panel"));
-    const blade = await waitFor(() => {
-      const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
-      return el as HTMLElement;
-    });
+    const blade = await bladeOf();
     fireEvent.click(within(blade).getByLabelText("Edit"));
+    await current.settle();
     const vendor = within(blade).getByLabelText("Vendor") as HTMLSelectElement;
     expect(vendor.value).toBe(uuidFor("ven-acme-av"));
     fireEvent.change(vendor, { target: { value: "" } });
@@ -171,22 +174,16 @@ describe("Products page", () => {
 
   it("sends a chosen vendor by its uuid, the one row it names", async () => {
     let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes("/products/")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify(seed[1]), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ products: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount(admin, false, seed, {
+      "PATCH /products/{namespace}/{id}": (req: Req) => {
+        sent = req.body;
+        return seed[1];
+      },
     });
-    mount();
     fireEvent.click(screen.getByText("Acme Panel"));
-    const blade = await waitFor(() => {
-      const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
-      return el as HTMLElement;
-    });
+    const blade = await bladeOf();
     fireEvent.click(within(blade).getByLabelText("Edit"));
+    await current.settle();
     fireEvent.change(within(blade).getByLabelText("Vendor"), { target: { value: uuidFor("ven-crestron") } });
     fireEvent.click(within(blade).getByText("Save"));
     await waitFor(() => expect(sent).toBeTruthy());
@@ -202,20 +199,18 @@ describe("Products page", () => {
     // <select> holds no value it has no option for, so the vendor read "None" on
     // a product that has one, and saving in that window would have posted the
     // fallback (#772). The catalogs land by hand below, never on a timer.
-    const { qc } = mount(admin, true);
+    const { qc, server } = await mount(admin, true);
     fireEvent.click(screen.getByText("Acme Panel"));
-    const blade = await waitFor(() => {
-      const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
-      return el as HTMLElement;
-    });
+    const blade = await bladeOf();
     fireEvent.click(within(blade).getByLabelText("Edit"));
+    await current.settle();
     const vendor = () => within(blade).getByLabelText("Vendor") as HTMLSelectElement;
     expect(vendor().options.length).toBe(1); // "None" alone
 
-    qc.setQueryData([...VENDORS_KEY], vendors);
-    qc.setQueryData([...DRIVERS_KEY], drivers);
-    qc.setQueryData([...COMPONENT_TYPES_KEY], componentTypes);
+    server.set("/vendors", { vendors });
+    server.set("/drivers", { drivers });
+    server.set("/component-types", { component_types: componentTypes });
+    await server.reload(qc);
 
     await waitFor(() => expect(vendor().options.length).toBeGreaterThan(1));
     expect(vendor().value).toBe(uuidFor("ven-acme-av"));
@@ -225,13 +220,9 @@ describe("Products page", () => {
   // the contract panels' declare picker and per-line edit/withdraw included,
   // appears only after the pencil flips the blade into edit mode.
   it("keeps the contract's declare/edit/withdraw controls out of read mode until the pencil flips edit", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Acme Panel"));
-    const blade = await waitFor(() => {
-      const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
-      return el as HTMLElement;
-    });
+    const blade = await bladeOf();
     // Read mode: the declared line renders as a fact row...
     expect(within(blade).getByText("serial-number")).toBeInTheDocument();
     expect(within(blade).getByText("required")).toBeInTheDocument();
@@ -242,6 +233,7 @@ describe("Products page", () => {
     expect(within(blade).queryByLabelText("Withdraw serial-number")).not.toBeInTheDocument();
     // The pencil enters edit mode; the existing controls return as they were.
     fireEvent.click(within(blade).getByLabelText("Edit"));
+    await current.settle();
     expect(within(blade).getByLabelText("Property to declare")).toBeInTheDocument();
     expect(within(blade).getByLabelText("Edit serial-number")).toBeInTheDocument();
     expect(within(blade).getByLabelText("Withdraw serial-number")).toBeInTheDocument();
@@ -251,13 +243,9 @@ describe("Products page", () => {
   // the pencil renders greyed (naming the missing permission) and there is
   // still no route into the controls.
   it("gives a viewer a greyed pencil and no contract controls on a custom row", async () => {
-    mount(viewer);
+    await mount(viewer);
     fireEvent.click(screen.getByText("Acme Panel"));
-    const blade = await waitFor(() => {
-      const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
-      return el as HTMLElement;
-    });
+    const blade = await bladeOf();
     expect(within(blade).getByText("serial-number")).toBeInTheDocument();
     const editBtn = within(blade).getByLabelText("Edit") as HTMLButtonElement;
     expect(editBtn.disabled).toBe(true);
@@ -266,8 +254,8 @@ describe("Products page", () => {
     expect(within(blade).queryByLabelText("Withdraw serial-number")).not.toBeInTheDocument();
   });
 
-  it("hides New product for a caller without product:create", () => {
-    mount(viewer);
+  it("hides New product for a caller without product:create", async () => {
+    await mount(viewer);
     expect(screen.queryByText(/New product/i)).toBeNull();
   });
 });
@@ -277,11 +265,10 @@ describe("Products page", () => {
 // derivation from kind. The picker offers the seeded tree, indented by depth,
 // so a nested type (interactive-display under display) reads as nested.
 describe("Products type picker (#614)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("renders the seeded component_type tree, a child option after its parent", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByRole("button", { name: /new product/i }));
+    await current.settle();
     const options = await openTree(await screen.findByLabelText("Type"));
     expect(options.map((o) => o.textContent)).toEqual(["Display", "Interactive Display", "Touch Panel"]);
     // The child is indented by inline padding (drawn, not typed, so the closed
@@ -293,8 +280,9 @@ describe("Products type picker (#614)", () => {
   });
 
   it("blocks Create product until a type is chosen, even with a label and a kind", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByRole("button", { name: /new product/i }));
+    await current.settle();
     const display = screen.getByPlaceholderText("Kestrel VRoom") as HTMLInputElement;
     fireEvent.input(display, { target: { value: "Acme Screen" } });
     const submit = screen.getByRole("button", { name: /create product/i }) as HTMLButtonElement;
@@ -305,16 +293,14 @@ describe("Products type picker (#614)", () => {
 
   it("sends the chosen component_type on create", async () => {
     let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes("/products")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ ...seed[1], name: "acme-screen", component_type: "display" }), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ products: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount(admin, false, [], {
+      "POST /products": (req: Req) => {
+        sent = req.body;
+        return reply({ ...seed[1], name: "acme-screen", component_type: "display" }, 201);
+      },
     });
-    mount();
     fireEvent.click(screen.getByRole("button", { name: /new product/i }));
+    await current.settle();
     fireEvent.input(screen.getByPlaceholderText("Kestrel VRoom"), { target: { value: "Acme Screen" } });
     await pickTree(await screen.findByLabelText("Type"), "Display");
     fireEvent.click(screen.getByRole("button", { name: /create product/i }));
@@ -326,8 +312,9 @@ describe("Products type picker (#614)", () => {
 // #614: kind narrows to device/app/service; vm folds into app.
 describe("Products kind options (#614/ADR-0086)", () => {
   it("offers device, app, and service, and never vm", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByRole("button", { name: /new product/i }));
+    await current.settle();
     const kindSelect = screen.getByLabelText("Kind") as HTMLSelectElement;
     const values = Array.from(kindSelect.options).map((o) => o.value);
     expect(values).toEqual(["device", "app", "service"]);
@@ -338,11 +325,10 @@ describe("Products kind options (#614/ADR-0086)", () => {
 // "product.icon becomes an override" clause). The preview resolves the type's
 // icon until the operator sets one, then resolves the override instead.
 describe("Products icon fallback and override (#614)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("previews the classified type's icon on the create form until an override is typed", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByRole("button", { name: /new product/i }));
+    await current.settle();
     await pickTree(await screen.findByLabelText("Type"), "Display");
     // No override yet: the icon input carries the type's icon as its
     // placeholder, not a value (nothing has been typed).
@@ -356,27 +342,9 @@ describe("Products icon fallback and override (#614)", () => {
 
   it("shows a custom row's own icon in the blade, not the type's, once one is set", async () => {
     const withOverride: Product = { ...seed[1], icon: "tv" };
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...PRODUCTS_KEY], [seed[0], withOverride]);
-    qc.setQueryData([...COMPONENT_TYPES_KEY], componentTypes);
-    qc.setQueryData([...VENDORS_KEY], vendors);
-    qc.setQueryData([...DRIVERS_KEY], drivers);
-      qc.setQueryData([...PROPERTIES_KEY], propertyCatalog);
-    qc.setQueryData([...METRICS_KEY], []);
-    qc.setQueryData([...classifierPropertiesKey("product", { namespace: "local", id: "acme-panel" })], contract);
-    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "acme-panel" })], []);
-    qc.setQueryData([...ME_KEY], admin);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Products />
-      </QueryClientProvider>
-    ));
+    await mount(admin, false, [seed[0], withOverride]);
     fireEvent.click(await screen.findByText("Acme Panel"));
-    const blade = await waitFor(() => {
-      const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
-      return el as HTMLElement;
-    });
+    const blade = await bladeOf();
     // Read mode: the icon key text is the override, not the type's monitor.
     expect(within(blade).getByText("tv")).toBeInTheDocument();
     expect(within(blade).queryByText("monitor")).not.toBeInTheDocument();
@@ -387,10 +355,8 @@ describe("Products icon fallback and override (#614)", () => {
 // shows it, and the substring filter matches it. With uuid-shaped fixture ids
 // these fail when the page feeds the uuid anywhere an operator reads or types.
 describe("Products addressing honesty (#469)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("shows the handle in the Name column and finds the row by it in the filter", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Acme Panel")).toBeInTheDocument();
     const cell = screen.getByText("Acme Panel").closest("td")!;
     expect(within(cell).getByText("acme-panel")).toBeInTheDocument();
@@ -405,10 +371,8 @@ describe("Products addressing honesty (#469)", () => {
 // The reference cells join on what the wire carries: vendor/driver cells show
 // the name, never the uuid.
 describe("Products reference honesty (#470)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("renders the vendor and driver handles in the catalog cells, never uuids", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Crestron TSW-1070")).toBeInTheDocument();
     const row = screen.getByText("Crestron TSW-1070").closest("tr")!;
     expect(within(row).getByText("crestron")).toBeInTheDocument();
@@ -424,7 +388,7 @@ describe("Products reference honesty (#470)", () => {
 // column went with it: the cell already renders both.
 describe("Products identity column", () => {
   it("carries both identities under one Name header", async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Acme Panel")).toBeInTheDocument();
     const heads = screen.getAllByRole("columnheader").map((h) => h.textContent);
     expect(heads).toContain("Name");
@@ -445,9 +409,10 @@ describe("Products identity column", () => {
 // value property no longer tracks the signal).
 describe("Products create identity", () => {
   const fields = async () => {
-    mount();
+    await mount();
     expect(await screen.findByText("Acme Panel")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /new product/i }));
+    await current.settle();
     const display = screen.getByPlaceholderText("Kestrel VRoom") as HTMLInputElement;
     const key = screen.getByPlaceholderText("kestrel-vroom") as HTMLInputElement;
     return { display, key };

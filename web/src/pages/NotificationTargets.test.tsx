@@ -4,18 +4,18 @@ import { render, screen, waitFor, fireEvent, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import NotificationTargets from "./NotificationTargets";
-import { ME_KEY, type Me } from "../lib/auth";
-import { NOTIFICATION_TARGETS_KEY, type NotificationTarget } from "../lib/notification_targets";
-import { ACTION_RULES_KEY, recentNotificationsKey, type ActionRule, type Notification } from "../lib/action_rules";
-import { SECRETS_KEY, type Secret } from "../lib/secrets";
-import { GROUPS_KEY } from "../lib/groups";
+import { type Me } from "../lib/auth";
+import { type NotificationTarget } from "../lib/notification_targets";
+import { type ActionRule, type Notification } from "../lib/action_rules";
+import { type Secret } from "../lib/secrets";
+import { reply, serve, type Table, type Req } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // Notification targets (#1346): a FlatList over /notification-targets, admin
 // only. The blade reveals a webhook's URL (one audited call per click), tests
 // a webhook or mailbox and shows what the receiver answered, names the rules
-// sending here, and lists what was recently sent. The list and its neighbours
-// are seeded into the query cache; fetch answers the writes and refuses
-// anything else.
+// sending here, and lists what was recently sent. The fake server answers the list
+// and its neighbours, and the writes a test drives; it refuses anything else.
 const at = "2026-10-29T00:00:00Z";
 const admin: Me = { user: { id: uuidFor("u-root"), kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [{ role: "owner", scope_kind: "all" }] };
 // Reads targets, may change nothing: a grant that carries only the read.
@@ -45,52 +45,52 @@ const sent: Notification = {
 };
 const signing = { id: uuidFor("s-1"), name: "ops-chat-signing", secret_type: "hmac-key", owner_kind: "platform", fields: [] } as Secret;
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+// over adds or replaces routes: what a write answers, or the list after it.
+// The server the last mount started; a blade's own reads land after it opens.
+let current!: ReturnType<typeof serve>;
 
-function mount(me: Me = admin) {
+async function mount(me: Me = admin, over: Table = {}) {
+  const server = serve({
+    "/auth/me": me,
+    "/notification-targets": { notification_targets: [opsChat, onCall, admins] },
+    "/action-rules": { action_rules: [pageOps] },
+    "/notifications": (req: Req) => ({ notifications: req.query.get("target") === "ops-chat" ? [sent] : [] }),
+    "/secrets": { secrets: [signing] },
+    "/user-groups": { groups: [{ id: uuidFor("g-1"), name: "on-call", label: "On call" }] },
+    ...over,
+  });
+  current = server;
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...NOTIFICATION_TARGETS_KEY], [opsChat, onCall, admins]);
-  qc.setQueryData([...ACTION_RULES_KEY], [pageOps]);
-  qc.setQueryData([...recentNotificationsKey({ target: "ops-chat" })], [sent]);
-  qc.setQueryData([...recentNotificationsKey({ target: "on-call-page" })], []);
-  qc.setQueryData([...recentNotificationsKey({ target: "platform-admins" })], []);
-  qc.setQueryData([...SECRETS_KEY], [signing]);
-  qc.setQueryData([...GROUPS_KEY], [{ id: uuidFor("g-1"), name: "on-call", label: "On call" }]);
   window.history.pushState({}, "", "/notification-targets");
   render(() => (
     <QueryClientProvider client={qc}>
       <Router>
-        <Route path="/notification-targets" component={NotificationTargets} />
+        <Route path="/notification-targets" component={() => <SignedIn><NotificationTargets /></SignedIn>} />
       </Router>
     </QueryClientProvider>
   ));
-  return qc;
+  await server.settle();
+  return server;
 }
-
-function stubFetch(handle: (req: Request) => Response | Promise<Response>) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => handle(input as Request));
-}
-const refuse = (r: Request): Response => { throw new Error(`unexpected ${r.method} ${r.url}`); };
 
 async function openBlade(label: string): Promise<HTMLElement> {
   fireEvent.click(screen.getByText(label));
-  return await waitFor(() => {
+  const blade = await waitFor(() => {
     const el = document.querySelector("aside[data-blade]");
     if (!el) throw new Error("no blade yet");
     return el as HTMLElement;
   });
+  await current.settle();
+  return blade;
 }
 
 describe("NotificationTargets", () => {
   afterEach(() => {
-    vi.restoreAllMocks();
     window.history.pushState({}, "", "/");
   });
 
-  it("lists each target with its kind, where it sends and its status", () => {
-    stubFetch(refuse);
-    mount();
+  it("lists each target with its kind, where it sends and its status", async () => {
+    await mount();
     expect(screen.getByText("Ops chat")).toBeTruthy();
     expect(screen.getByText("https://chat.example.com/…")).toBeTruthy();
     expect(screen.getByText("User group")).toBeTruthy();
@@ -98,34 +98,25 @@ describe("NotificationTargets", () => {
     expect(screen.getByText("disabled")).toBeTruthy();
   });
 
-  it("offers New target only to a caller who may create one", () => {
-    stubFetch(refuse);
-    mount(reader);
+  it("offers New target only to a caller who may create one", async () => {
+    await mount(reader);
     expect(screen.queryByText("New target")).toBeNull();
   });
 
   it("reveals the whole URL with one audited call, and hides it again", async () => {
-    const spy = stubFetch(async (req) => {
-      if (req.method === "POST" && req.url.endsWith("/notification-targets/ops-chat:reveal")) return json({ name: "ops-chat", url: "https://chat.example.com/hooks/ops?token=abc" });
-      return refuse(req);
-    });
-    mount();
+    const server = await mount(admin, { "POST /notification-targets/ops-chat:reveal": { name: "ops-chat", url: "https://chat.example.com/hooks/ops?token=abc" } });
     const blade = await openBlade("Ops chat");
     expect(within(blade).getByTestId("target-url").textContent).toBe("https://chat.example.com/…");
-    expect(spy).not.toHaveBeenCalled();
+    expect(server.calls.filter((c) => c.method === "POST")).toEqual([]);
     fireEvent.click(within(blade).getByText("Reveal"));
     await waitFor(() => expect(within(blade).getByTestId("target-url").textContent).toBe("https://chat.example.com/hooks/ops?token=abc"));
-    expect(spy).toHaveBeenCalledTimes(1);
+    expect(server.calls.filter((c) => c.method === "POST")).toHaveLength(1);
     fireEvent.click(within(blade).getByText("Hide"));
     expect(within(blade).getByTestId("target-url").textContent).toBe("https://chat.example.com/…");
   });
 
   it("tests a webhook and shows what the receiver answered", async () => {
-    stubFetch(async (req) => {
-      if (req.method === "POST" && req.url.endsWith("/notification-targets/ops-chat:test")) return json({ ok: false, status: 401, reason: "the receiver answered 401" });
-      return refuse(req);
-    });
-    mount();
+    await mount(admin, { "POST /notification-targets/ops-chat:test": { ok: false, status: 401, reason: "the receiver answered 401" } });
     const blade = await openBlade("Ops chat");
     fireEvent.click(within(blade).getByText("Send a test"));
     const result = await within(blade).findByTestId("target-test-result");
@@ -134,8 +125,7 @@ describe("NotificationTargets", () => {
   });
 
   it("names the rules that send here and shows what was recently sent, with a failure's reason", async () => {
-    stubFetch(refuse);
-    mount();
+    await mount();
     const blade = await openBlade("Ops chat");
     expect(within(blade).getByTestId("target-used-by").textContent).toContain("Page ops");
     const row = within(blade).getByTestId("recent-notification");
@@ -144,16 +134,14 @@ describe("NotificationTargets", () => {
   });
 
   it("offers no test for a group: people are told only about alarms", async () => {
-    stubFetch(refuse);
-    mount();
+    await mount();
     const blade = await openBlade("On-call page");
     expect(within(blade).queryByTestId("target-test")).toBeNull();
     expect(within(blade).getByText("on-call")).toBeTruthy();
   });
 
   it("shows a role target's role and channels, and offers no test (#1987)", async () => {
-    stubFetch(refuse);
-    mount();
+    await mount();
     expect(screen.getByText("Role")).toBeTruthy();
     const blade = await openBlade("Platform admins");
     expect(within(blade).getByTestId("target-role").textContent).toBe("admin");
@@ -161,8 +149,7 @@ describe("NotificationTargets", () => {
   });
 
   it("offers a shipped target's switch and label, never its delete or its channels (#1987)", async () => {
-    stubFetch(refuse);
-    mount();
+    await mount();
     const blade = await openBlade("Platform admins");
     expect(within(blade).getByTestId("target-official").textContent).toBe("official");
     expect(within(blade).getByText("Disable")).toBeTruthy();
@@ -174,68 +161,59 @@ describe("NotificationTargets", () => {
   });
 
   it("offers a custom target's delete in the kebab", async () => {
-    stubFetch(refuse);
-    mount();
+    await mount();
     const blade = await openBlade("Ops chat");
     fireEvent.click(within(blade).getByLabelText("More actions"));
     expect(within(blade).getByText("Delete")).toBeTruthy();
   });
 
   it("disables a target from its blade footer", async () => {
-    let body: unknown;
-    stubFetch(async (req) => {
-      if (req.method === "PATCH" && req.url.endsWith("/notification-targets/ops-chat")) {
-        body = await req.json();
-        return json({ ...opsChat, enabled: false });
-      }
-      if (req.method === "GET" && req.url.endsWith("/notification-targets")) return json({ notification_targets: [{ ...opsChat, enabled: false }, onCall] });
-      return refuse(req);
+    let off = false;
+    const server = await mount(admin, {
+      "PATCH /notification-targets/ops-chat": () => {
+        off = true;
+        return { ...opsChat, enabled: false };
+      },
+      "/notification-targets": () => ({ notification_targets: [{ ...opsChat, enabled: !off }, onCall] }),
     });
-    mount();
     const blade = await openBlade("Ops chat");
     fireEvent.click(within(blade).getByText("Disable"));
-    await waitFor(() => expect(body).toEqual({ enabled: false }));
+    await waitFor(() => expect(server.callsTo("PATCH", "/notification-targets/ops-chat")).toHaveLength(1));
+    expect(server.callsTo("PATCH", "/notification-targets/ops-chat")[0].body).toEqual({ enabled: false });
   });
 
   it("creates a group target with only the fields a group reads", async () => {
-    let body: unknown;
-    stubFetch(async (req) => {
-      if (req.method === "POST" && req.url.endsWith("/notification-targets")) {
-        body = await req.json();
-        return json({ ...onCall, name: "night-shift", label: "Night shift", enabled: true });
-      }
-      if (req.method === "GET" && req.url.endsWith("/notification-targets")) return json({ notification_targets: [opsChat, onCall] });
-      return refuse(req);
+    const server = await mount(admin, {
+      "POST /notification-targets": () => reply({ ...onCall, name: "night-shift", label: "Night shift", enabled: true }, 200),
+      "/notification-targets": { notification_targets: [opsChat, onCall] },
     });
-    mount();
     fireEvent.click(screen.getByText("New target"));
     const kind = (await screen.findByTestId("target-kind-select")) as HTMLSelectElement;
     fireEvent.change(kind, { target: { value: "user_group" } });
+    await current.settle();
     fireEvent.input(screen.getByPlaceholderText("Ops chat"), { target: { value: "Night shift" } });
     const group = (await screen.findByText("Choose a user group")).closest("select") as HTMLSelectElement;
     fireEvent.change(group, { target: { value: "on-call" } });
     const submit = screen.getByRole("button", { name: /Create target/ });
     await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(submit);
-    await waitFor(() =>
-      expect(body).toEqual({ name: "night-shift", label: "Night shift", kind: "user_group", enabled: true, user_group: "on-call", channels: ["inbox"] }),
-    );
+    await waitFor(() => expect(server.callsTo("POST", "/notification-targets")).toHaveLength(1));
+    expect(server.callsTo("POST", "/notification-targets")[0].body).toEqual({ name: "night-shift", label: "Night shift", kind: "user_group", enabled: true, user_group: "on-call", channels: ["inbox"] });
   });
 
   it("opens a fresh form with nothing in red", async () => {
-    stubFetch(refuse);
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New target"));
     await screen.findByPlaceholderText("ops-chat");
     expect(screen.queryByText("A webhook needs the URL it posts to.")).toBeNull();
   });
 
   it("keeps the group picked across a kind switch, shown as picked (bindSelectValue)", async () => {
-    stubFetch(refuse);
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New target"));
     const kind = (await screen.findByTestId("target-kind-select")) as HTMLSelectElement;
     fireEvent.change(kind, { target: { value: "user_group" } });
+    await current.settle();
     fireEvent.change(await screen.findByTestId("target-group-select"), { target: { value: "on-call" } });
     fireEvent.change(kind, { target: { value: "webhook" } });
     fireEvent.change(kind, { target: { value: "user_group" } });
@@ -243,8 +221,7 @@ describe("NotificationTargets", () => {
   });
 
   it("refuses to create a webhook without a URL, saying why", async () => {
-    stubFetch(refuse);
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New target"));
     fireEvent.input(await screen.findByPlaceholderText("ops-chat"), { target: { value: "ops-two" } });
     expect((screen.getByRole("button", { name: /Create target/ }) as HTMLButtonElement).disabled).toBe(true);

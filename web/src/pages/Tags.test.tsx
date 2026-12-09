@@ -3,12 +3,14 @@ import { render, screen, within, fireEvent, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Tags, { CreateTagForm } from "./Tags";
 import Drawer from "../components/Drawer";
-import { TAGS_KEY, type Tag } from "../lib/tags";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Tag } from "../lib/tags";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
+import { serve } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
-// The Tags page is a single FlatList over the /tags key catalog. Data is seeded
-// into the query cache so no server is needed.
+// The Tags page is a single FlatList over the /tags key catalog. A fake API
+// server answers the reads.
 //
 // The identity column is the thing worth pinning here. A tag gained a label in
 // #613, so the shared cell stacks the label over the key on a labelled row and
@@ -27,37 +29,38 @@ const seed: Tag[] = [
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
-function mount(me: Me = admin, rows: Tag[] = seed) {
+async function mount(me: Me = admin, rows: Tag[] = seed) {
+  const server = serve({ "/tags": { tags: rows }, "/auth/me": me });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...TAGS_KEY], rows);
-  qc.setQueryData([...ME_KEY], me);
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
-      <Tags />
+      <SignedIn><Tags /></SignedIn>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return r;
 }
 
 describe("Tags page", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("lists the seeded tags", () => {
-    mount();
+  it("lists the seeded tags", async () => {
+    await mount();
     expect(screen.getByText("environment")).toBeTruthy();
     expect(screen.getByText("icmp-rtt-avg")).toBeTruthy();
   });
 
   // One header word everywhere. A tag's name is validated as a dotted keyspace key
   // rather than kebab, which is a validation difference and not a second concept.
-  it("heads the identity column Name", () => {
-    mount();
+  it("heads the identity column Name", async () => {
+    await mount();
     const head = screen.getAllByRole("columnheader").map((th) => th.textContent?.trim());
     expect(head[0]).toContain("Name");
   });
 
   // One cell, two lines, no repetition: the label over the key it belongs to.
-  it("renders each name exactly once, under its label where there is one", () => {
-    mount();
+  it("renders each name exactly once, under its label where there is one", async () => {
+    await mount();
     expect(screen.getAllByText("environment")).toHaveLength(1);
     expect(screen.getAllByText("icmp-rtt-avg")).toHaveLength(1);
     const row = screen.getByText("Environment").closest("tr")!;
@@ -67,8 +70,8 @@ describe("Tags page", () => {
 
   // The name renders VERBATIM on a key with no label: nothing re-cases
   // `icmp-rtt-avg` into "Icmp Rtt Avg" to fill the gap (#613).
-  it("falls back to the key verbatim where a tag has no label", () => {
-    mount();
+  it("falls back to the key verbatim where a tag has no label", async () => {
+    await mount();
     const row = screen.getByText("icmp-rtt-avg").closest("tr")!;
     expect(within(row).queryByText(/Icmp/)).toBeNull();
   });
@@ -77,12 +80,12 @@ describe("Tags page", () => {
   // unlabelled last, so the page renders the rows as received: a page that sorted
   // again would put "Alpha" ahead of "Zulu" here, and a second comparator is a
   // second place for the rule to drift.
-  it("renders the rows in the order the server sent them, without re-sorting", () => {
+  it("renders the rows in the order the server sent them, without re-sorting", async () => {
     const sent: Tag[] = [
       { id: uuidFor("tag-zulu"), name: "zulu", label: "Zulu", applies_to: [], propagates: true, allowed_values: [] },
       { id: uuidFor("tag-alpha"), name: "alpha", label: "Alpha", applies_to: [], propagates: true, allowed_values: [] },
     ];
-    mount(admin, sent);
+    await mount(admin, sent);
     const cells = screen.getAllByRole("row").slice(1).map((tr) => tr.textContent ?? "");
     expect(cells[0]).toContain("Zulu");
     expect(cells[1]).toContain("Alpha");
@@ -90,8 +93,8 @@ describe("Tags page", () => {
 
   // The server's order puts an unlabelled key below a labelled one; the page
   // keeps it there.
-  it("keeps an unlabelled key below a labelled one", () => {
-    mount();
+  it("keeps an unlabelled key below a labelled one", async () => {
+    await mount();
     const cells = screen.getAllByRole("row").slice(1).map((tr) => tr.textContent ?? "");
     const labelled = cells.findIndex((c) => c.includes("Environment"));
     const unlabelled = cells.findIndex((c) => c.includes("aaa-region"));
@@ -99,8 +102,8 @@ describe("Tags page", () => {
     expect(unlabelled).toBeGreaterThan(labelled);
   });
 
-  it("keeps the governance columns beside the key", () => {
-    mount();
+  it("keeps the governance columns beside the key", async () => {
+    await mount();
     const head = screen.getAllByRole("columnheader").map((th) => th.textContent?.trim());
     expect(head.some((h) => h?.includes("Applies to"))).toBe(true);
     expect(head.some((h) => h?.includes("Binding"))).toBe(true);
@@ -109,13 +112,13 @@ describe("Tags page", () => {
     expect(within(row).getByText("flat")).toBeTruthy();
   });
 
-  it("shows New tag for a caller holding tag:create", () => {
-    mount(admin);
+  it("shows New tag for a caller holding tag:create", async () => {
+    await mount(admin);
     expect(screen.getByText("New tag")).toBeTruthy();
   });
 
-  it("hides New tag from a read-only viewer", () => {
-    mount(viewer);
+  it("hides New tag from a read-only viewer", async () => {
+    await mount(viewer);
     expect(screen.queryByText("New tag")).toBeNull();
   });
 });

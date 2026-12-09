@@ -3,9 +3,11 @@ import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Notifications, { componentOption } from "./Notifications";
 import * as lib from "../lib/notification_types";
-import { NOTIFICATION_TYPES_KEY, type NotificationTypeRow } from "../lib/notification_types";
-import { COMPONENTS_KEY, type Component } from "../lib/components";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type NotificationTypeRow } from "../lib/notification_types";
+import { type Component } from "../lib/components";
+import { useMe, type Me } from "../lib/auth";
+import { Show, type JSX } from "solid-js";
+import { serve, type Server } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 
 // The Notifications page (#618) is a FlatList over the /notification-types
@@ -25,48 +27,59 @@ const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username:
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
 
-function mount(me: Me = admin) {
+// The app mounts a page once the caller is known (the route guard), and this
+// page builds its New button from the caller when it mounts.
+function Known(p: { children: JSX.Element }) {
+  const me = useMe();
+  return <Show when={me.data}>{p.children}</Show>;
+}
+
+let current: Server;
+
+async function mount(me: Me = admin) {
+  const server = (current = serve({ "/auth/me": me, "/notification-types": { notification_types: seed }, "/components": { components: comps }, "/action-rules": { action_rules: [] } }));
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...NOTIFICATION_TYPES_KEY], seed);
-  qc.setQueryData([...COMPONENTS_KEY], comps);
-  qc.setQueryData([...ME_KEY], me);
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
-      <Notifications />
+      <Known><Notifications /></Known>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return r;
 }
 
 async function openBlade(label: string): Promise<HTMLElement> {
   fireEvent.click(screen.getByText(label));
-  return await waitFor(() => {
+  const blade = await waitFor(() => {
     const el = asides()[0];
     if (!el) throw new Error("no blade yet");
     return el as HTMLElement;
   });
+  await current.settle();
+  return blade;
 }
 
 describe("Notifications page", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("lists the notification types with their subject and origin", () => {
-    mount();
+  it("lists the notification types with their subject and origin", async () => {
+    await mount();
     expect(screen.getByText("alarm-raised")).toBeTruthy();
     expect(screen.getByText("page-oncall")).toBeTruthy();
     expect(screen.getByText("{{.Severity | upper}} {{.Component}}")).toBeTruthy();
     expect(screen.getAllByText("official").length).toBe(2);
   });
 
-  it("offers New notification type to a writer and hides it from a viewer", () => {
-    const { unmount } = mount(admin);
+  it("offers New notification type to a writer and hides it from a viewer", async () => {
+    const { unmount } = await mount(admin);
     expect(screen.getByText("New notification type")).toBeTruthy();
     unmount();
-    mount(viewer);
+    await mount(viewer);
     expect(screen.queryByText("New notification type")).toBeNull();
   });
 
   it("greys Edit on an official type", async () => {
-    mount(admin);
+    await mount(admin);
     const blade = await openBlade("Alarm raised");
     expect(within(blade).getByTestId("footer-note").textContent).toBe("Official, read-only");
     expect(within(blade).queryByLabelText("Edit")).toBeNull();
@@ -80,7 +93,7 @@ describe("Notifications page", () => {
       transition: "raised",
       facts: [{ name: "Component", value: "display-1" }, { name: "Location", value: "" }],
     } as lib.NotificationPreview);
-    mount(admin);
+    await mount(admin);
     const blade = await openBlade("Page on-call");
     const picker = within(blade).getByLabelText("Component") as HTMLSelectElement;
     fireEvent.change(picker, { target: { value: uuidFor("display-1") } });
@@ -95,7 +108,7 @@ describe("Notifications page", () => {
     const spy = vi.spyOn(lib, "previewNotificationType").mockResolvedValue({
       subject: "x", text: "y", transition: "cleared", facts: [],
     } as lib.NotificationPreview);
-    mount(admin);
+    await mount(admin);
     const blade = await openBlade("Page on-call");
     fireEvent.click(within(blade).getByLabelText("Edit"));
     const subject = within(blade).getByLabelText("Subject") as HTMLInputElement;
@@ -109,7 +122,7 @@ describe("Notifications page", () => {
 });
 
 describe("the preview's component picker", () => {
-  it("tells two components with one generated label apart by name", () => {
+  it("tells two components with one generated label apart by name", async () => {
     expect(componentOption({ name: "aud-dsp", label: "DSP" })).toBe("DSP (aud-dsp)");
     expect(componentOption({ name: "panel-2" })).toBe("panel-2");
   });
