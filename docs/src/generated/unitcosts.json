@@ -1047,19 +1047,19 @@
           "steps": [
             {
               "systems": 3000,
-              "utilization": 0.273,
+              "utilization": 0.2152,
               "delay_ratio": 0.3131,
               "met": true
             },
             {
               "systems": 6000,
-              "utilization": 0.546,
+              "utilization": 0.2046,
               "delay_ratio": 0.48,
               "met": true
             },
             {
               "systems": 12000,
-              "utilization": 1.0921,
+              "utilization": 0.2954,
               "delay_ratio": 0.7812,
               "met": true
             }
@@ -1109,19 +1109,19 @@
           "steps": [
             {
               "systems": 3000,
-              "utilization": 0.0185,
+              "utilization": 0.1253,
               "delay_ratio": 0.0014,
               "met": true
             },
             {
               "systems": 6000,
-              "utilization": 0.0371,
+              "utilization": 0.1222,
               "delay_ratio": 0.0013,
               "met": true
             },
             {
               "systems": 12000,
-              "utilization": 0.0742,
+              "utilization": 0.1654,
               "delay_ratio": 0.0015,
               "met": true
             }

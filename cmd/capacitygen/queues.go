@@ -39,7 +39,25 @@ const capacityNeed = "make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,600
 // with none, or no deadline the bench reads, is missing with its fallback
 // named.
 func queueRows(eb evalBench, f capacity.UnitCostFile, source string) []capacity.QueueRow {
-	costs := capacity.SizingFromFile(f)
+	maxima := latestSaturation(eb)
+	steps, stepRun := latestSteps(eb)
+	var out []capacity.QueueRow
+	for _, tq := range tableQueues {
+		row := capacity.QueueRow{Queue: string(tq.queue), Unit: tq.unit, FallbackTarget: tq.fallback, Max: []capacity.MaxRow{}, Steps: []capacity.StepRow{}}
+		for _, m := range maxima[string(tq.queue)] {
+			fig := calibrated(m.perS, source, fmt.Sprintf("%s %d systems", m.run, m.systems))
+			row.Max = append(row.Max, capacity.MaxRow{Systems: m.systems, PerSecond: fig, Reached: m.reached})
+		}
+		if len(row.Max) == 0 {
+			row.Note = "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+		}
+		out = append(out, row)
+	}
+	// The model the steps are read with carries the maxima, so a step's
+	// utilization is on the scale the model reads.
+	fm := f
+	fm.Classes = append(append([]capacity.ClassCosts{}, f.Classes...), capacity.ClassCosts{Host: capacity.HostRecord{Name: "maxima"}, Queues: out})
+	costs := capacity.SizingFromFile(fm)
 	dep := capacity.DefaultDeployment()
 	dep.EvaluatorConcurrency = storage.PipelineWorkers
 	utilAt := func(q capacity.Queue, systems int) float64 {
@@ -55,18 +73,8 @@ func queueRows(eb evalBench, f capacity.UnitCostFile, source string) []capacity.
 		return 0
 	}
 
-	maxima, maxRun := latestSaturation(eb)
-	steps, stepRun := latestSteps(eb)
-	var out []capacity.QueueRow
-	for _, tq := range tableQueues {
-		row := capacity.QueueRow{Queue: string(tq.queue), Unit: tq.unit, FallbackTarget: tq.fallback, Max: []capacity.MaxRow{}, Steps: []capacity.StepRow{}}
-		for _, m := range maxima[string(tq.queue)] {
-			fig := calibrated(m.perS, source, fmt.Sprintf("%s %d systems", maxRun, m.systems))
-			row.Max = append(row.Max, capacity.MaxRow{Systems: m.systems, PerSecond: fig, Reached: m.reached})
-		}
-		if len(row.Max) == 0 {
-			row.Note = "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
-		}
+	for i, tq := range tableQueues {
+		row := &out[i]
 		fallback := fmt.Sprintf("the hand-picked fallback of %.0f percent stands", 100*tq.fallback)
 		switch {
 		case !tq.deadline:
@@ -88,7 +96,6 @@ func queueRows(eb evalBench, f capacity.UnitCostFile, source string) []capacity.
 				row.Target = missing("no capacity step fell late with one that met its deadline under it, so the bench has not found where this queue falls late: " + fallback)
 			}
 		}
-		out = append(out, row)
 	}
 	return out
 }
@@ -97,51 +104,54 @@ type benchMax struct {
 	systems int
 	perS    float64
 	reached bool
+	date    string
+	run     string
 }
 
-// latestSaturation is the latest one-replica saturation run of the
-// production candidate's maxima, by queue, by fleet size ascending.
-func latestSaturation(eb evalBench) (map[string][]benchMax, string) {
-	out, run, best := map[string][]benchMax{}, "", ""
+// latestSaturation is the one-replica saturation runs of the production
+// candidate's maxima, by queue, by fleet size ascending: each fleet size
+// its latest measurement, so a later run at a new size adds a point and a
+// later run at a measured size replaces it.
+func latestSaturation(eb evalBench) map[string][]benchMax {
+	by := map[string]map[int]benchMax{}
 	for _, s := range eb.Sections {
 		if !s.Measurement {
 			continue
 		}
 		for _, r := range s.Runs {
-			if !r.Measurement || r.Date < best {
+			if !r.Measurement {
 				continue
 			}
 			for _, sat := range r.Saturation {
-				if sat.Candidate != productionCandidate || sat.Replicas > 1 || len(sat.Fleets) == 0 {
+				if sat.Candidate != productionCandidate || sat.Replicas > 1 {
 					continue
 				}
-				// Runs of one date are one measurement, a fleet size a
-				// run: their fleets add up; a later date starts afresh.
-				if r.Date > best {
-					out = map[string][]benchMax{}
-				}
-				best, run = r.Date, fmt.Sprintf("%s %s %s saturation", s.ID, r.Date, sat.Candidate)
+				run := fmt.Sprintf("%s %s %s saturation", s.ID, r.Date, sat.Candidate)
 				for _, fl := range sat.Fleets {
 					for _, m := range fl.Max {
 						if m.PerS <= 0 {
 							continue
 						}
-						kept := out[m.Queue][:0]
-						for _, have := range out[m.Queue] {
-							if have.systems != fl.Systems {
-								kept = append(kept, have)
-							}
+						if by[m.Queue] == nil {
+							by[m.Queue] = map[int]benchMax{}
 						}
-						out[m.Queue] = append(kept, benchMax{fl.Systems, m.PerS, m.Reached})
+						if have, ok := by[m.Queue][fl.Systems]; ok && have.date > r.Date {
+							continue
+						}
+						by[m.Queue][fl.Systems] = benchMax{fl.Systems, m.PerS, m.Reached, r.Date, run}
 					}
 				}
 			}
 		}
 	}
-	for q := range out {
+	out := map[string][]benchMax{}
+	for q, pts := range by {
+		for _, p := range pts {
+			out[q] = append(out[q], p)
+		}
 		sort.Slice(out[q], func(i, j int) bool { return out[q][i].systems < out[q][j].systems })
 	}
-	return out, run
+	return out
 }
 
 // benchStep is one capacity step's delays: by queue when the run recorded

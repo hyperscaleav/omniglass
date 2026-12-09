@@ -35,6 +35,11 @@ type QueueResult struct {
 	// can (estimated). In the queue's own unit: samples, evaluations,
 	// passes, or database seconds a second. 0 when not priced.
 	MaxPerSecond float64
+	// MaxMeasured is true when MaxPerSecond is the most the bench saw the
+	// queue complete driven flat out at this fleet's size (by fleet size,
+	// see MaxCurve), read on this host by its per-core speed; false when it
+	// comes from a unit cost.
+	MaxMeasured bool
 	// Target is the utilization the queue is sized to: measured
 	// (TargetMeasured: the busiest the bench ran it while its p99 delay met
 	// its deadline), else the named fallback (FallbackTargetFor). ScaleAt is

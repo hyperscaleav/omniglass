@@ -1,6 +1,7 @@
 package capacity
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -180,5 +181,47 @@ func TestSizingReadsTheQueueRows(t *testing.T) {
 	}
 	if c.SpeedLoopNanos != 5e6 {
 		t.Errorf("bench speed loop %v, want the host's 5 ms", c.SpeedLoopNanos)
+	}
+}
+
+// Once the bench has driven the pipeline flat out, its 100 percent is the
+// most the bench saw it complete at the fleet's size, not its light-load
+// unit cost: the measured maximum rises with the fleet as batches fill, is
+// held past the largest fleet measured, and is read on a slower host by its
+// per-core speed.
+func TestThePipelinesMaximumIsWhatTheBenchMeasuredFlatOut(t *testing.T) {
+	c := unitCosts()
+	curve, _ := FitMax([]MaxPoint{{Systems: 3000, PerSecond: 108}, {Systems: 6000, PerSecond: 228}, {Systems: 12000, PerSecond: 316, Reached: true}})
+	c.Queues[QueueEvaluation] = QueueCapacity{Max: curve}
+	at := func(n int, d Deployment) QueueResult { return q(Model(benchVolume(n), c, d, nil), QueueEvaluation) }
+	if e := at(9000, planDep()); !e.MaxMeasured || !approx(e.MaxPerSecond, 272) || !approx(e.Forecast, 90.0/272) || e.Basis != BasisSerial {
+		t.Fatalf("pipeline at 9,000 %+v, want 90 evaluations a second over the measured 272", e)
+	}
+	if e := at(24000, planDep()); !approx(e.MaxPerSecond, 316) {
+		t.Errorf("past the largest fleet measured the maximum is %.1f, want it held at 316", e.MaxPerSecond)
+	}
+	slow := planDep()
+	slow.Speed = HostSpeed{Ratio: 2, From: SpeedFromCalibrationLoop}
+	if e := at(9000, slow); !approx(e.MaxPerSecond, 136) {
+		t.Errorf("on a core half as fast the maximum is %.1f, want 136", e.MaxPerSecond)
+	}
+	// 0.01 a system against 316: 100 percent at 31,600 systems.
+	if e := at(9000, planDep()); e.FullAtSystems != 31600 {
+		t.Errorf("cannot keep up at %d systems, want 31,600", e.FullAtSystems)
+	}
+}
+
+// Under the smallest fleet the bench drove, a rising maximum falls with the
+// fleet, but never below what the light-load unit cost says the worker
+// completes: with no systems at all, the platform's own evaluations still
+// read a finite utilization.
+func TestAMeasuredMaximumNeverFallsUnderTheUnitCost(t *testing.T) {
+	c := unitCosts()
+	curve, _ := FitMax([]MaxPoint{{Systems: 3000, PerSecond: 108}, {Systems: 12000, PerSecond: 316}})
+	c.Queues[QueueEvaluation] = QueueCapacity{Max: curve}
+	v := Volume{Rates: EvaluationRates{PerSystem: 0.01, PlatformPerSecond: 2, From: EvaluationsMeasured}}
+	e := q(Model(v, c, planDep(), nil), QueueEvaluation)
+	if math.IsInf(e.Forecast, 0) || math.IsNaN(e.Forecast) || !approx(e.MaxPerSecond, 1/0.005) {
+		t.Fatalf("pipeline with no systems %+v, want the unit cost's 200 a second as its floor", e)
 	}
 }

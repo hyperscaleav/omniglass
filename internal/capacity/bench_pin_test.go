@@ -52,6 +52,14 @@ func pinSystems(sps, held, broke int) string {
 	return ""
 }
 
+// fellAt says where the bench first fell behind, or that it never did.
+func fellAt(n int) string {
+	if n <= 0 {
+		return "no step fell behind"
+	}
+	return fmt.Sprintf("fell behind at %d", n)
+}
+
 func TestThePinCatchesAModelOffTheBench(t *testing.T) {
 	c := unitCosts()
 	at := func(n int) Forecast { return Model(benchVolume(n), c, planDep(), nil) }
@@ -200,21 +208,23 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	if msg := pinSystems(f.SystemsPerServer, held, brokeAt); msg != "" {
 		t.Error(msg)
 	} else {
-		t.Logf("systems one server holds: %d, the bench held %d and fell behind at %d", f.SystemsPerServer, held, brokeAt)
+		t.Logf("systems one server holds: %d, the bench held %d and %s", f.SystemsPerServer, held, fellAt(brokeAt))
 	}
-	// The units must predict the bench's first failing step: the fleet at
+	// The model must predict the bench's first failing step: the fleet at
 	// which the pipeline's one worker reaches 100 percent lies past the
-	// largest step the bench held and short of the first it did not.
-	if full := q(f, QueueEvaluation).FullAtSystems; brokeAt > 0 {
+	// largest step the bench held (within maxFactor) and short of the first
+	// it did not.
+	full := q(f, QueueEvaluation).FullAtSystems
+	t.Logf("the pipeline cannot keep up at %d systems", full)
+	if full > 0 || brokeAt > 0 {
 		if msg := pinSystems(full, held, brokeAt); msg != "" {
 			t.Errorf("the pipeline's 100 percent: %s", msg)
-		} else {
-			t.Logf("the pipeline cannot keep up at %d systems, the bench held %d and fell behind at %d", full, held, brokeAt)
 		}
 	}
-	// The pipeline's 100 percent, from its units on the bench's host, held
-	// to the maximum the bench measured driving it flat out; with no
-	// saturation run committed, the looser check below stands in.
+	// The pipeline's 100 percent held to the maximum the bench measured
+	// driving it flat out at each fleet size; with no saturation run
+	// committed, it comes from its units, and the looser check below
+	// stands in.
 	pipe := costs.Queues[QueueEvaluation]
 	measured := pipe.Max.Known()
 	if measured {
@@ -227,6 +237,9 @@ func TestModelHoldsToTheBench(t *testing.T) {
 		for _, e := range pinMeasured(QueueEvaluation, pipe.Max.Points, at) {
 			t.Error(e)
 		}
+		for _, p := range pipe.Max.Points {
+			t.Logf("pipeline at %d systems: the model's 100%% is %.1f a second, the bench measured %.1f (%.2fx)", p.Systems, q0(at(p.Systems).Queues, QueueEvaluation).MaxPerSecond, p.PerSecond, q0(at(p.Systems).Queues, QueueEvaluation).MaxPerSecond/p.PerSecond)
+		}
 	} else {
 		t.Log("the committed table has no saturation run of the pipeline: its 100 percent, from its units, is held to the bench's first failing step within 2x below")
 	}
@@ -238,11 +251,11 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	// evaluation queue is busy all the time. The bench's flat-out figure for
 	// the pipeline is the evaluations a second at the first step it did not
 	// hold, on each replica: there its ticks fell behind.
-	if broke == nil {
-		t.Fatal("the bench's capacity run held every step, so it says no flat-out rate")
-	}
 	if f.Bottleneck != QueueEvaluation {
 		t.Fatalf("bottleneck %q at the bench's first step, want the evaluation queue", f.Bottleneck)
+	}
+	if broke == nil && !measured {
+		t.Fatal("the bench's capacity run held every step and no saturation run is committed, so nothing says the pipeline's flat-out rate")
 	}
 	if !measured {
 		within(t, "evaluations a second at saturation, one server", f.EvaluationsPerSecondCeiling, broke.EvaluationsPerS/float64(replicas))

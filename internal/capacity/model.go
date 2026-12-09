@@ -190,6 +190,12 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	cores := map[Queue]float64{}
 	growth := map[Queue]func(float64) float64{}
 	n0 := float64(systems)
+	// measuredMax is the queues whose maximum, once the bench has driven
+	// them flat out, is read in place of their unit cost: the evaluation
+	// pipeline's one worker and ingest's landing slots, neither of which
+	// grows with the cores. The database's runs on the bench's own database
+	// host, so its flat-out figure is a check, not a size for another.
+	measuredMax := func(q Queue) bool { return q == QueueEvaluation || q == QueueIngest }
 	// add prices queue q from measured unit costs: arrival times the service
 	// time of one item over the workers that serve it at once, 100 percent
 	// being every worker busy the whole time. fixed is the part of arrival
@@ -200,7 +206,48 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		qr := QueueResult{Queue: q, Action: ScaleNone, Basis: basis}
 		qr.Target, qr.ScaleAt, qr.TargetMeasured = costs.targetFor(q)
 		arrival, fixed = nonNegative(arrival), math.Min(nonNegative(fixed), nonNegative(arrival))
-		if calibrated {
+		m, hasMax := costs.Queues[q]
+		hasMax = hasMax && m.Max.Known() && measuredMax(q)
+		// unitMax is the most the unit cost says the workers complete at n
+		// systems: a floor under the measured curve below the smallest fleet
+		// the bench drove, where the curve is only extrapolated and a
+		// light-load cost is the dearest an item gets.
+		unitMax := func(n float64) float64 {
+			if !calibrated || !positive(svc) || workers <= 0 {
+				return 0
+			}
+			w := float64(workers)
+			return math.Max(0, (w-extra*n/math.Max(n0, 1))/svc)
+		}
+		if hasMax && m.Max.At(systems)/scaleFor(q) <= 0 && unitMax(n0) <= 0 {
+			hasMax = false
+		}
+		if hasMax {
+			// The most the queue completed when the bench drove it flat out
+			// at this fleet's size, read on this host by the same scale as a
+			// unit cost: the sweep's and the calc tick's time on the
+			// pipeline's worker are inside it.
+			sc := scaleFor(q)
+			smallest := float64(m.Max.Points[0].Systems)
+			maxAt := func(n float64) float64 {
+				v := m.Max.At(int(math.Round(n))) / sc
+				if n < smallest {
+					v = math.Max(v, unitMax(n))
+				}
+				return v
+			}
+			qr.Calibrated, qr.MaxMeasured = true, true
+			if basis == BasisEstimated {
+				qr.Basis = BasisSerial
+			}
+			qr.MaxPerSecond = maxAt(n0)
+			qr.Forecast = StepUtilization(arrival, qr.MaxPerSecond)
+			busy[q] = arrival*svc + extra
+			if systems > 0 {
+				growth[q] = func(n float64) float64 { return StepUtilization(fixed+(arrival-fixed)*n/n0, maxAt(n)) }
+			}
+			qr.Headroom = HeadroomTo(qr.Forecast, qr.Target)
+		} else if calibrated {
 			qr.Calibrated = true
 			w := float64(max(workers, 1))
 			qr.Forecast = Utilization(arrival, svc, workers) + extra/w

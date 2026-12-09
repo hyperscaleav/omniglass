@@ -7,54 +7,59 @@ import (
 
 func approx(a, b float64) bool { return math.Abs(a-b) <= 1e-6*math.Max(1, math.Abs(b)) }
 
-func TestFitMaxIsALineThroughThePoints(t *testing.T) {
-	// The pipeline's worker loses time to the sweep as the fleet grows, so
-	// its maximum falls in a straight line: 150 at none, 5 fewer a thousand.
-	pts := []MaxPoint{{Systems: 3000, PerSecond: 135, Reached: true}, {Systems: 6000, PerSecond: 120, Reached: true}, {Systems: 12000, PerSecond: 90, Reached: true}}
+func TestFitMaxRunsThroughEveryMeasuredPoint(t *testing.T) {
+	// The bench's pipeline: its batches fill as the fleet grows, so the
+	// most it completes rises with the fleet.
+	pts := []MaxPoint{{Systems: 12000, PerSecond: 316}, {Systems: 3000, PerSecond: 108}, {Systems: 6000, PerSecond: 228}}
 	c, ok := FitMax(pts)
 	if !ok {
-		t.Fatal("three points fit no line")
-	}
-	if !approx(c.Intercept, 150) || !approx(c.PerSystem, -0.005) {
-		t.Fatalf("line %+v, want 150 - 0.005 a system", c)
+		t.Fatal("three points gave no curve")
 	}
 	for _, p := range pts {
 		if !approx(c.At(p.Systems), p.PerSecond) {
-			t.Errorf("at %d systems %.3f, want %.3f", p.Systems, c.At(p.Systems), p.PerSecond)
+			t.Errorf("at %d systems %.3f, want the measured %.3f", p.Systems, c.At(p.Systems), p.PerSecond)
 		}
 	}
-	if got := c.At(40000); got != 0 {
-		t.Errorf("past where the line crosses zero it reads %.3f, want 0", got)
+	if got := c.At(9000); !approx(got, 272) {
+		t.Errorf("between 6,000 and 12,000 it reads %.2f, want 272 on the straight line between them", got)
 	}
 }
 
 func TestFitMaxHoldsOneMeasurementFlat(t *testing.T) {
 	c, ok := FitMax([]MaxPoint{{Systems: 3000, PerSecond: 80, Reached: true}})
-	if !ok || c.At(100) != 80 || c.At(50000) != 80 {
-		t.Fatalf("one point: %+v ok %v, want 80 at every size", c, ok)
+	if !ok || c.At(5000) != 80 || c.At(50000) != 80 {
+		t.Fatalf("one point: %+v ok %v, want 80 at and past it", c, ok)
 	}
 	if _, ok := FitMax(nil); ok {
-		t.Error("no points fit a line")
+		t.Error("no points fit a curve")
 	}
 	if _, ok := FitMax([]MaxPoint{{Systems: 3000, PerSecond: 0}}); ok {
 		t.Error("a maximum of zero is no measurement")
 	}
 }
 
+// Outside the fleets measured the curve never promises more than it saw:
+// past the largest a rising maximum is held at its last value (a fuller
+// batch is not assumed to keep paying), a falling one keeps falling; under
+// the smallest a rising maximum falls in proportion to the fleet (the same
+// utilization as at the smallest), a falling one is held.
 func TestFitMaxNeverPromisesMoreThanItMeasured(t *testing.T) {
-	// A line that rises with the fleet (noise, or a queue whose batches fill)
-	// is not carried past the largest fleet measured, nor below the smallest
-	// where it falls: outside the measured sizes it holds the end it had.
-	c, _ := FitMax([]MaxPoint{{Systems: 3000, PerSecond: 2000}, {Systems: 6000, PerSecond: 2300}})
-	if got, want := c.At(12000), c.At(6000); !approx(got, want) {
-		t.Errorf("past the largest fleet %.1f, want it held at %.1f", got, want)
+	rising, _ := FitMax([]MaxPoint{{Systems: 3000, PerSecond: 108}, {Systems: 12000, PerSecond: 316}})
+	if got := rising.At(36000); got != 316 {
+		t.Errorf("past the largest fleet a rising maximum reads %.1f, want it held at 316", got)
 	}
-	if got := c.At(1000); got >= c.At(3000) || got <= 0 {
-		t.Errorf("under the smallest fleet a rising line reads %.1f: it may fall there, as it did", got)
+	if got := rising.At(1500); !approx(got, 54) {
+		t.Errorf("under the smallest fleet a rising maximum reads %.1f, want 54, in proportion", got)
 	}
-	f, _ := FitMax([]MaxPoint{{Systems: 3000, PerSecond: 135}, {Systems: 6000, PerSecond: 120}})
-	if got, want := f.At(100), f.At(3000); !approx(got, want) {
-		t.Errorf("under the smallest fleet a falling line reads %.1f, want it held at %.1f", got, want)
+	falling, _ := FitMax([]MaxPoint{{Systems: 3000, PerSecond: 135}, {Systems: 6000, PerSecond: 120}})
+	if got := falling.At(100); got != 135 {
+		t.Errorf("under the smallest fleet a falling maximum reads %.1f, want it held at 135", got)
+	}
+	if got := falling.At(9000); !approx(got, 105) {
+		t.Errorf("past the largest fleet a falling maximum reads %.1f, want 105, still falling", got)
+	}
+	if got := falling.At(100000); got != 0 {
+		t.Errorf("far past it the maximum reads %.1f, want 0, never below", got)
 	}
 }
 
@@ -107,8 +112,9 @@ func TestSystemsReachingFindsWhereAQueueCrossesItsMark(t *testing.T) {
 	}
 	// A maximum that falls as the fleet grows brings the crossing nearer:
 	// arrival 0.01 a system over 150 - 0.005 a system reaches 1 at 10000.
-	c := MaxCurve{Intercept: 150, PerSystem: -0.005, lo: 0, hi: 1e9}
-	falls := func(n float64) float64 { return StepUtilization(0.01*n, c.At(int(n))) }
+	c, _ := FitMax([]MaxPoint{{Systems: 0, PerSecond: 150}, {Systems: 30000, PerSecond: 0.0001}})
+	falls := func(n float64) float64 { return StepUtilization(0.01*n, 150-0.005*n) }
+	_ = c
 	if n := SystemsReaching(1, falls); n < 9999 || n > 10000 {
 		t.Errorf("1 at %d, want 10000", n)
 	}

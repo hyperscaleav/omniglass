@@ -28,6 +28,7 @@ type ViewQueue struct {
 	// LateAtSystems and CountedIn are the model's (see QueueResult).
 	Basis          QueueBasis
 	MaxPerSecond   float64
+	MaxMeasured    bool
 	Target         float64
 	TargetMeasured bool
 	ScaleAt        float64
@@ -241,7 +242,7 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 	for _, mq := range f.Queues {
 		vq := ViewQueue{Queue: mq.Queue, Forecast: mq.Forecast, Headroom: mq.Headroom,
 			Bottleneck: mq.Bottleneck, Action: mq.Action, Calibrated: mq.Calibrated,
-			Basis: mq.Basis, MaxPerSecond: mq.MaxPerSecond, Target: mq.Target, TargetMeasured: mq.TargetMeasured,
+			Basis: mq.Basis, MaxPerSecond: mq.MaxPerSecond, MaxMeasured: mq.MaxMeasured, Target: mq.Target, TargetMeasured: mq.TargetMeasured,
 			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, CountedIn: mq.CountedIn}
 		if r, ok := byQueue[mq.Queue]; ok {
 			vq.Actual, vq.HasActual = finite(r.Utilization()), true

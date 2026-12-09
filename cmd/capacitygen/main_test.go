@@ -579,9 +579,9 @@ func withSaturation(t *testing.T) Inputs {
 	return in
 }
 
-// A second saturation run of the same date, at another fleet size, adds
-// its fleet: one run a size is one measurement.
-func TestSaturationRunsOfOneDateAddUp(t *testing.T) {
+// A later saturation run at another fleet size adds its fleet: each size
+// keeps its latest measurement.
+func TestALaterSaturationRunAddsItsFleet(t *testing.T) {
 	in := withSaturation(t)
 	var eb map[string]any
 	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
@@ -590,7 +590,7 @@ func TestSaturationRunsOfOneDateAddUp(t *testing.T) {
 	for _, s := range eb["sections"].([]any) {
 		sec := s.(map[string]any)
 		if sec["id"] == "capacity" {
-			sec["runs"] = append(sec["runs"].([]any), map[string]any{"date": "2026-12-09", "measurement": true, "saturation": []any{map[string]any{
+			sec["runs"] = append(sec["runs"].([]any), map[string]any{"date": "2026-12-10", "measurement": true, "saturation": []any{map[string]any{
 				"candidate": "production", "replicas": 1, "fleets": []any{map[string]any{"systems": 8000, "max": []any{
 					map[string]any{"queue": "evaluation", "unit": "evaluations", "per_s": 60, "reached": true}}}}}}})
 		}
@@ -676,5 +676,16 @@ func TestNoCapacityRunLeavesTheFallbackTargets(t *testing.T) {
 	}
 	if c := capacity.SizingFromFile(f); len(c.Queues) != 0 {
 		t.Errorf("sizing read targets %+v from a table with none", c.Queues)
+	}
+}
+
+// With the pipeline measured flat out, a step's utilization is read on the
+// same scale the model reads: arrival over the measured maximum there.
+func TestStepUtilizationReadsTheMeasuredMaximum(t *testing.T) {
+	e := queueRow(t, class(t, build(t, withSaturation(t)), 8, 16), "evaluation")
+	for _, s := range e.Steps {
+		if s.Systems == 1000 && s.Utilization != round4(30.0/120) {
+			t.Fatalf("step at 1,000 systems reads %.4f, want 30 evaluations a second over the measured 120", s.Utilization)
+		}
 	}
 }

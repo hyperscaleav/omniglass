@@ -1,6 +1,9 @@
 package capacity
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 // Measured capacity (#3281, #3353): what 100 percent and the target mean,
 // read from the evaluation bench rather than estimated.
@@ -29,68 +32,72 @@ type MaxPoint struct {
 	Reached   bool
 }
 
-// MaxCurve is a queue's maximum as the fleet grows: the least-squares line
-// through its measured points. Outside the fleet sizes measured it never
-// promises more than it measured: a line that rises with the fleet is held
-// flat past the largest fleet, and one that falls is held flat under the
-// smallest.
+// MaxCurve is a queue's maximum as the fleet grows: straight lines between
+// its measured points, by fleet size. Outside the fleets measured it never
+// promises more than it saw. Past the largest, a maximum that rose is held at
+// its last value (a fuller batch is not assumed to keep paying) and one that
+// fell keeps falling along its last line, never below zero. Under the
+// smallest, a maximum that rises with the fleet falls in proportion to the
+// fleet (the utilization stays what it was at the smallest), and one that
+// falls is held.
 type MaxCurve struct {
-	// Intercept is the line's items a second at no systems, PerSystem its
-	// change for each system more (below zero when a larger fleet takes the
-	// worker's time).
-	Intercept float64
-	PerSystem float64
-	// Points are the measurements the line was fitted to.
+	// Points are the measurements, by fleet size ascending.
 	Points []MaxPoint
-	// lo and hi are the smallest and largest fleet measured.
-	lo, hi float64
 }
 
-// FitMax fits the line through points, leaving out any whose maximum is not
-// above zero. One point gives a flat line; none gives false.
+// FitMax is the curve through points, leaving out any whose maximum is not
+// above zero; a fleet measured twice keeps its later point. False when no
+// point is left.
 func FitMax(points []MaxPoint) (MaxCurve, bool) {
-	var pts []MaxPoint
+	by := map[int]MaxPoint{}
 	for _, p := range points {
 		if positive(p.PerSecond) && p.Systems >= 0 {
-			pts = append(pts, p)
+			by[p.Systems] = p
 		}
 	}
-	if len(pts) == 0 {
+	if len(by) == 0 {
 		return MaxCurve{}, false
 	}
-	c := MaxCurve{Points: pts, lo: math.Inf(1), hi: math.Inf(-1)}
-	var sx, sy float64
-	for _, p := range pts {
-		x := float64(p.Systems)
-		sx += x
-		sy += p.PerSecond
-		c.lo, c.hi = math.Min(c.lo, x), math.Max(c.hi, x)
+	c := MaxCurve{}
+	for _, p := range by {
+		c.Points = append(c.Points, p)
 	}
-	n := float64(len(pts))
-	mx, my := sx/n, sy/n
-	var sxx, sxy float64
-	for _, p := range pts {
-		dx := float64(p.Systems) - mx
-		sxx += dx * dx
-		sxy += dx * (p.PerSecond - my)
-	}
-	if sxx > 0 {
-		c.PerSystem = sxy / sxx
-	}
-	c.Intercept = my - c.PerSystem*mx
+	sort.Slice(c.Points, func(i, j int) bool { return c.Points[i].Systems < c.Points[j].Systems })
 	return c, true
 }
 
 // At is the maximum at systems systems, never below zero.
 func (c MaxCurve) At(systems int) float64 {
-	x := float64(systems)
-	switch {
-	case c.PerSystem > 0 && x > c.hi:
-		x = c.hi
-	case c.PerSystem < 0 && x < c.lo:
-		x = c.lo
+	ps := c.Points
+	if len(ps) == 0 {
+		return 0
 	}
-	return math.Max(0, c.Intercept+c.PerSystem*x)
+	x := float64(systems)
+	line := func(a, b MaxPoint) float64 {
+		return a.PerSecond + (b.PerSecond-a.PerSecond)*(x-float64(a.Systems))/float64(b.Systems-a.Systems)
+	}
+	first, last := ps[0], ps[len(ps)-1]
+	switch {
+	case len(ps) == 1:
+		return first.PerSecond
+	case x <= float64(first.Systems):
+		if ps[1].PerSecond > first.PerSecond && first.Systems > 0 {
+			return first.PerSecond * x / float64(first.Systems)
+		}
+		return first.PerSecond
+	case x >= float64(last.Systems):
+		prev := ps[len(ps)-2]
+		if last.PerSecond < prev.PerSecond {
+			return math.Max(0, line(prev, last))
+		}
+		return last.PerSecond
+	}
+	for i := 1; i < len(ps); i++ {
+		if x <= float64(ps[i].Systems) {
+			return line(ps[i-1], ps[i])
+		}
+	}
+	return last.PerSecond
 }
 
 // Known reports whether the curve was fitted to a measurement.
