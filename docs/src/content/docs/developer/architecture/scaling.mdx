@@ -290,6 +290,7 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 
 ## Limits today
 
+- **Calc-heavy systems fall behind early.** A fleet whose systems run many calculations that change often falls behind on the 1 s calc tick well before the server is busy: on the bench, university classrooms fall behind at 1,000 systems, while the corporate fleet holds 6,000. Tracked in [#3419](https://github.com/hyperscaleav/omniglass/issues/3419).
 - **Embedded Postgres.** The server does not bring Postgres up itself: every install points at an external Postgres, and the lab runs one as a container. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
 - **One server in the chart.** The server tier can run as several replicas against one bus and one database, but rule evaluation is not yet held per system, so two replicas would each evaluate the samples they land, and the Helm chart runs one replica until it deploys several. Tracked in [#3218](https://github.com/hyperscaleav/omniglass/issues/3218) and [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).
 - **The evaluation bench's two replicas.** The bench splits evaluation keys between two replicas by a static hash, because the placement leader that hands keys out and moves them is not built, so no key moves during a run. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
