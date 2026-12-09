@@ -19,8 +19,40 @@ A **queue** is a pool of workers that work arrives at. Three figures describe it
 - **service time**: how long one worker spends on one item, waiting excluded;
 - **workers**: how many items it serves at once.
 
-**Utilization** is arrival times service time over workers. At 0 the queue is idle, at 1 every worker is
-busy all the time, and above 1 work arrives faster than it is served and the queue grows without bound.
+**Utilization** is arrival times service time over workers. At 0 the queue is idle. At 1 (100 percent)
+the queue is at the very limit of what it can keep up with: every worker is busy all the time. Above 1
+work arrives faster than it is served, and the queue's backlog grows without end.
+
+## What 100 percent means
+
+Every utilization on the page, in the API and in the forecast reads on one scale: 100 percent is the
+most the queue can keep up with on this machine. There are two kinds of limit, and the model prices each
+from units the bench measured, carried over to this host:
+
+- **A serial limit** is one worker that more cores do not help. The rule evaluation pipeline is one:
+  one worker runs the evaluations, the calculation tick and the 5 second sweep's passes. Its unit is
+  the wall time one item holds that worker, measured on the bench. 100 percent is the worker busy for
+  the whole of every second. On another host the times are scaled by how fast one core is there
+  against the bench's (a short timing loop the server runs when it starts), never by how many cores
+  it has.
+- **A resource limit** grows with the host: the server's CPU and the database's cores. Its unit is
+  the measured cost of one item (CPU milliseconds, database milliseconds). 100 percent is all of the
+  resource in use: every core busy.
+
+Each queue says which it is (`basis`: `serial`, `resource`, or `estimated` for a figure that is not yet
+a clean unit of either), the arrival a second at 100 percent (`max_per_second`), and the systems at
+which it gets there (`full_at_systems`).
+
+**A growing backlog is the ground truth.** The server reports how deep its backlogs are (the calc
+pipeline's pending marks, the outbox's queued rows). When a backlog grew over the last five minutes, the
+queue is not keeping up now: past 100 percent on this machine, whatever the forecast says. The page puts
+that first, marks the queue *Falling behind* and makes it the bottleneck.
+
+**The bench checks the model.** The evaluation bench can drive each queue flat out at a fleet size and
+read the most it completes while its backlog holds (`-saturate-paces`). Priced from its units on the
+bench's own host, the model's 100 percent for the pipeline must land within 1.25 times of that
+measured maximum, and the fleet at which it says the pipeline cannot keep up must lie past the largest
+fleet the bench held and short of the first it did not.
 
 Five queues are measured: ingest, evaluation (one row per rule kind), the calculation tick, the outbox
 and the database connection pool. Each server reports them as platform metrics, `queue-arrival-rate`,
@@ -69,26 +101,26 @@ Only when no rate is known at all (no reading and no bench rate) is every sample
 evaluation. That is an upper bound, far above what the server runs, and the page labels the figure
 *upper bound, every sample counted*.
 
-The **sweep** is a queue of its own. Every 5 seconds one pass walks the component event rules' streaks
-held for their sustain and promotes the ones that came due. A pass takes longer the more systems it
-covers, so its forecast is the systems times a pass's wall time per system, over the 5 seconds. That
-wall time is the slowest pass (p99) the bench saw while it kept up, on one replica, over its systems,
-so it includes the pass's waits for the evaluation pipeline. The sweep runs on one server and more
-servers do not split it yet, so over its 50 percent target the plan names it as a gap. The server does not report
-the sweep's live utilization yet, so it has a forecast and no actual.
+The **sweep** runs on the pipeline's one worker. Every 5 seconds one pass walks the component event
+rules' streaks held for their sustain and promotes the ones that came due. A pass takes longer the more
+systems it covers: the systems times a pass's wall time per system, over the 5 seconds. That wall time
+is the slowest pass (p99) the bench saw while it kept up, on one replica, over its systems. The sweep
+and the calculation tick are shown as rows of their own, marked as part of rule evaluation, and their
+time is counted in the pipeline's. The server does not report the sweep's live utilization yet, so it
+has a forecast and no actual.
 
 Each queue's forecast is its rate times its **service time**, the time one item holds a worker (the
 cost's wall time: its CPU and its waits on the database), over its workers. That is the unit the live
 utilization is in, so the two bars compare. The server's cores are sized from the CPU instead.
 
 The bench pins the model: sized for the bench's 3,000 systems from the generated table alone, the CPU
-and the database time it forecasts are within 2 times of what the bench measured there, and the systems
-it says one server holds are within 2 times of the largest fleet the bench held. The evaluations a
-second at which the evaluation queue is busy all the time (one worker over the mean wall time of the four
-rule kinds, each kind's batch wall time over its evaluations) are within 2 times of the rate at which the
-bench's one-replica pipeline first fell behind, and the systems one server holds must be fewer than
-the first step the bench did not hold. A run of the bench that moves the costs moves the
-check with them.
+and the database time it forecasts are within 2 times of what the bench measured there. The systems one
+server holds must be at least the largest fleet the bench held (within 1.25 times) and fewer than the
+first it did not, and the fleet at which the pipeline reaches 100 percent must lie between the two.
+Until a saturation run is committed, the evaluations a second at which the pipeline reaches 100 percent
+are held within 2 times of the rate at which the bench's one-replica pipeline first fell behind; once
+one is, within 1.25 times of the maximum it measured flat out. A run of the bench that moves the costs
+moves the check with them.
 
 <UnitCosts part="rates" />
 
@@ -151,24 +183,32 @@ from: *measured on this install*, *at the bench's rate per system*, or *upper bo
 counted*. The calibrated reference under the ceiling is the evaluations a second at which the
 bottleneck would fill.
 
-**Systems per server** is how many systems one server holds before a queue reaches its target or its
-CPU reaches 70 percent. The model grows each queue straight with the systems, so it is the systems now
-times the target over the utilization, for whichever queue gets there first. It is left out when the
+**Systems per server** is how many systems one server holds before one of its queues (ingest, the
+pipeline, the server's CPU) reaches its target. The model grows each queue with the systems: a fixed part,
+the platform's own rules, plus a part that grows straight with them. It is left out when the
 model cannot say: no systems, no evaluation cost, or no evaluation rate.
 
 ## Targets
 
-Each queue is sized to a **target** utilization, the busiest it should run:
+A queue's **target** is the busiest it should run: where its work starts to land late. It is
+measured, not picked. The bench steps the fleet up (3,000, 6,000, 12,000 systems) and reads, at each
+step, the queue's utilization (the model's, from the table's units on the bench's host) and its p99 delay
+against its deadline: the calculation tick's second and the sweep's 5 seconds for the pipeline, the
+second a landing is due for ingest. The target is the highest utilization among the steps whose delay
+met its deadline, kept under every step that did not. It is measured only once a step fell late, so the
+bench has found where the queue does.
 
-- **50 percent for the rule evaluation pipeline**: evaluation, the calculation tick and the sweep. They
-  share one worker on one server. On the bench that worker kept up at about half busy and fell behind
-  its ticks at about 71 percent, so 70 percent would leave no room. A pipeline queue gets a scale
-  action at 60 percent.
-- **70 percent for every other queue** (ingest, the database pool) and for the CPU. These queues get a
-  scale action at 80 percent.
+A queue the bench has no target for reads a **fallback**: 50 percent for the rule evaluation pipeline
+and 70 percent for every other queue and for the CPU. These are hand-picked, not measured, and the page
+and the answer say so (`target_measured` false, and the queue's `<queue>:target` in `estimated`). A
+queue with a measured target gets a scale action at it; one on a fallback gets one at 60 percent
+(pipeline) or 80 percent (the others).
 
-The target sets each queue's headroom (the room left before it), which queue is the bottleneck (the
-one nearest its target), the plan, and the systems one server holds.
+Each queue's row then says plainly where it **can't keep up** (100 percent) and where it **falls late**
+(its target), in systems. The target sets each queue's headroom (the room left before it), which queue
+is the bottleneck (the one nearest its target), the plan, and the systems one server holds.
+
+<UnitCosts part="queues" />
 
 ## The forecast alarm
 
@@ -177,9 +217,8 @@ seeded platform rules read them, raising one alarm per queue:
 
 - `queue-forecast-high` fires when the forecast reaches the `capacity-forecast-threshold` variable (80
   percent by default) and clears 5 points under it. The one variable applies to every queue, the
-  pipeline's included, so by default this alarm raises on a pipeline queue only past the 71 percent at
-  which the bench's worker fell behind. The page and the plan warn on a pipeline queue from 60 percent;
-  to have the alarm do the same, set the variable to 0.6, which moves it for every queue.
+  pipeline's included, so it does not follow each queue's measured target; the page and the plan warn
+  at the target. To have the alarm warn earlier, lower the variable, which moves it for every queue.
 - `queue-saturating` fires when the straight line through the queue's daily utilization over the last 14
   days reaches 100 percent within `capacity-saturation-horizon-days` (7 by default), and clears a day
   past it. The line is fitted once 3 days of data exist; before that the figure is not written.
@@ -190,8 +229,8 @@ thresholds](/user-guide/platform/capacity/#set-the-forecast-thresholds).
 ## Admission and the plan limit
 
 A write that adds load (creating a system, binding a standard to one, attaching a driver, setting a
-product's driver) is forecast before it runs. If it takes a queue to its scale threshold or past it (80
-percent, or 60 for a pipeline queue), the write
+product's driver) is forecast before it runs. If it takes a queue to its scale point or past it (its
+measured target, or with none 80 percent, 60 for a pipeline queue), the write
 still lands and its response carries `capacity_warnings`: each queue with its utilization before and
 after. A figure counted at what a driver declares, because no poll of it has run, is marked as a lower
 bound.
@@ -205,7 +244,9 @@ written. A queue with no forecast neither warns nor refuses. See
 ## Sizing
 
 From the forecast the model gives each role (server, database, outpost) the cores, memory and disk to
-run the load at its target (see [Targets](#targets)). The same model answers a what-if over volumes you name,
+run the load under its targets (see [Targets](#targets)). Cores are still an estimate: the CPU the load
+takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet,
+and the answer lists `server:cores` style figures as estimated. The same model answers a what-if over volumes you name,
 without changing anything.
 
 Each figure (cores, memory, disk) carries its own state. *Calibrated* means the number is a size: every cost
@@ -214,13 +255,13 @@ not a size and the console shows those words in its place. *Not used* means the 
 figure, for example disk on the server, and the console says *Not used*. Cores are whole numbers.
 
 The answer also gives the **plan**: the deployment that brings every calibrated queue under its
-target. The ingest splits between servers, so the servers are the ingest's forecast over 70 percent,
+target. The ingest splits between servers, so the servers are the ingest's forecast over its target,
 rounded up, and each server's cores are its share of the ingest plus the evaluation pipeline. The
 database is one host: its cores are its time a second over 70 percent, and each server's pool opens
 enough connections that the servers together reach every core. Rule evaluation and the calc tick run on
 one worker on one server, and more servers do not split them until evaluation is held per system
-([#3218](https://github.com/hyperscaleav/omniglass/issues/3218)), so a pipeline queue over 50 percent is
-not a server count: the plan names it as a gap, with the workers it would need and why.
+([#3218](https://github.com/hyperscaleav/omniglass/issues/3218)), so the pipeline over its target is not a
+server count: the plan names it as a gap, with the workers it would need and why.
 
 Each role's size is its **idle footprint** (what it holds before any load) plus what the load adds:
 

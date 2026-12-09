@@ -18,13 +18,19 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   inputs did not change is skipped. The line under it says where the rate came from: *measured on this
   install*, *at the bench's rate per system* (no reading yet), or *upper bound, every sample counted*
   (no rate known at all).
-- **Systems per server**: how many systems one server holds before a queue reaches its target: 50
-  percent for rule evaluation, the calc tick and the sweep, which share one worker that falls behind at
-  about 71 percent, and 70 percent for the rest. It takes no space when the model cannot say.
+- **Falling behind**: a red line at the top when a queue's backlog grew over the last five minutes. It
+  is not keeping up now, past 100 percent on this machine, whatever the forecast says. Its row is marked
+  *Falling behind* and it is the bottleneck.
+- **Systems per server**: how many systems one server holds before one of its queues reaches its target,
+  where its work starts to land late. It takes no space when the model cannot say.
 - **Queues**: a row per queue, with the **Actual** bar (the latest window) beside the **Forecast** bar
-  (the fleet's configured volumes), the headroom left before the queue's target, and a scale action
-  once the forecast reaches 80 percent (60 for rule evaluation, the calc tick and the sweep): add workers or replicas, or for the database a bigger host. The **Bottleneck** badge marks the
-  queue that saturates first.
+  (the fleet's configured volumes). 100 percent is the most the queue can keep up with. Under the bars,
+  each queue says where it **can't keep up** and where it **falls late**, in systems, and its target:
+  *measured on the bench*, or *a fallback, not measured yet*. Then the headroom left before the target,
+  and a scale action once the forecast reaches it: add workers or replicas, or for the database a
+  bigger host. The calc tick and the sweep run on rule evaluation's one worker, so their rows say *Part
+  of evaluation* and are read through it. A row marked *Estimated* is not yet priced from a clean unit.
+  The **Bottleneck** badge marks the queue nearest its target.
 - **Sizing**: the deployment that brings every queue under its target, in one line (how many servers,
   the cores each needs, and the database's cores and pool), then the cores, memory and disk each role
   needs at the forecast load. A server's cores are each server's. When adding servers cannot bring a
@@ -34,6 +40,10 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   lanes and how fast the disk grows at first. A figure the role never needs reads *Not used*. A line
   under it names the machines the costs were measured on, and says when one is not the kind this server
   runs on.
+- **Estimated**: the figures that still lean on an estimate (a fallback target, a queue not yet priced
+  from a clean unit, this host's speed not read), shown so nothing estimated hides. A line under it
+  names the cores the figures are read against and how fast one core of this host is against the
+  bench's.
 - **Not measured yet**, **Not forecast yet**, **Not yet calibrated**: what the page leaves out and why.
   An empty list takes no space. **Not yet calibrated** groups the missing figures in words (queue
   costs, server memory, database disk, idle footprint); **Exact keys** opens the names the API uses.
@@ -87,7 +97,6 @@ omniglass variable update capacity-saturation-horizon-days --value 14
 ```
 
 `capacity-forecast-threshold` is the forecast utilization that raises **Queue forecast high** (0.8
-by default). It is one line for every queue. Rule evaluation, the calc tick and the sweep share one
-worker that falls behind at about 71 percent, so the page warns on them from 60 percent; set the
-variable to 0.6 to have the alarm do the same, for every queue. `capacity-saturation-horizon-days` is how near a projected saturation raises **Queue
+by default). It is one line for every queue, while the page warns each queue at its own target; lower
+the variable to have the alarm warn earlier, for every queue. `capacity-saturation-horizon-days` is how near a projected saturation raises **Queue
 saturating** (7 by default).

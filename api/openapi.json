@@ -319,7 +319,7 @@
             "type": "string"
           },
           "capacity_warnings": {
-            "description": "The queues the new system takes to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)",
+            "description": "The queues the new system takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)",
             "items": {
               "$ref": "#/components/schemas/CapacityWarningBody"
             },
@@ -1833,7 +1833,7 @@
             "type": "string"
           },
           "capacity_warnings": {
-            "description": "The queues this batch's systems together take to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound; absent when none does. Refused whole (409) only under a configured plan limit (capacity.plan_limit)",
+            "description": "The queues this batch's systems together take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound; absent when none does. Refused whole (409) only under a configured plan limit (capacity.plan_limit)",
             "items": {
               "$ref": "#/components/schemas/CapacityWarningBody"
             },
@@ -2765,6 +2765,16 @@
               "null"
             ]
           },
+          "estimated": {
+            "description": "Figures that still lean on an estimate, shown and marked: a queue priced by a figure that is not yet a clean unit (its name), a queue sized to a hand-picked fallback target (queue:target), and speed_ratio when this host's per-core speed was not read",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "evaluations_per_second": {
             "description": "The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land",
             "format": "double",
@@ -2773,6 +2783,20 @@
           "evaluations_per_second_label": {
             "description": "Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)",
             "type": "string"
+          },
+          "falling_behind": {
+            "description": "Queues whose backlog is growing now: not keeping up on this machine, whatever the forecast says",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "host_facts": {
+            "$ref": "#/components/schemas/CapacityHostFactsBody",
+            "description": "The facts about the hosts the forecast read: cores, memory and the per-core speed against the bench's host"
           },
           "not_forecast_yet": {
             "description": "Driver tasks that have not been polled, whose samples per poll are unknown",
@@ -2806,7 +2830,7 @@
           },
           "plan": {
             "$ref": "#/components/schemas/CapacityPlanBody",
-            "description": "The deployment that brings every calibrated queue under its target (50 percent for the pipeline's queues, 70 for the others): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"
+            "description": "The deployment that brings every calibrated queue under its target (each queue's target field): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"
           },
           "queues": {
             "description": "Every measured queue, with a per-kind evaluation row after evaluation",
@@ -2834,7 +2858,7 @@
             ]
           },
           "systems_per_server": {
-            "description": "How many systems one server holds before a queue reaches its target (50 percent for the rule evaluation pipeline's queues, where the bench's one worker held; it fell behind at about 71 percent; 70 percent for the others) or its CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate)",
+            "description": "How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate)",
             "format": "int64",
             "type": "integer"
           }
@@ -2845,6 +2869,9 @@
           "queues",
           "not_measured",
           "not_yet_calibrated",
+          "falling_behind",
+          "host_facts",
+          "estimated",
           "not_forecast_yet",
           "roles",
           "evaluations_per_second",
@@ -2953,7 +2980,7 @@
             "type": "number"
           },
           "queue": {
-            "description": "The queue more servers do not bring under its target (50 percent for a pipeline queue)",
+            "description": "The queue more servers do not bring under its target",
             "examples": [
               "evaluation"
             ],
@@ -3016,6 +3043,42 @@
         ],
         "type": "object"
       },
+      "CapacityHostFactsBody": {
+        "additionalProperties": false,
+        "properties": {
+          "database_cores": {
+            "description": "The cores the database's time is read against",
+            "format": "int64",
+            "type": "integer"
+          },
+          "server_cores": {
+            "description": "The cores the server's CPU is read against",
+            "format": "int64",
+            "type": "integer"
+          },
+          "server_ram_bytes": {
+            "description": "The server host's memory in bytes; 0 when unknown",
+            "format": "int64",
+            "type": "integer"
+          },
+          "speed_from": {
+            "description": "Where the speed ratio came from; empty when it was not read, and the bench's times are used as they are (listed in estimated)",
+            "type": "string"
+          },
+          "speed_ratio": {
+            "description": "How much slower one core of this host is than one of the bench's: 2 means each serial item takes twice the bench's time. 1 when it was not read",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "server_cores",
+          "server_ram_bytes",
+          "database_cores",
+          "speed_ratio"
+        ],
+        "type": "object"
+      },
       "CapacityLaneBody": {
         "additionalProperties": false,
         "properties": {
@@ -3054,7 +3117,7 @@
         "additionalProperties": false,
         "properties": {
           "database_cores": {
-            "description": "The database host's cores at 70 percent; 0 while the database costs are not measured",
+            "description": "The database host's cores: an estimate, its time a second over a hand-picked 70 percent; 0 while the database costs are not measured",
             "format": "int64",
             "type": "integer"
           },
@@ -3083,7 +3146,7 @@
             "type": "integer"
           },
           "servers": {
-            "description": "Servers that carry the ingest at 70 percent; at least 1",
+            "description": "Servers that carry the ingest under its target; at least 1",
             "format": "int64",
             "type": "integer"
           }
@@ -3144,8 +3207,26 @@
             "format": "double",
             "type": "number"
           },
+          "backlog_growing": {
+            "description": "True when the queue's backlog grew across the latest five minutes of its depth readings: it is not keeping up now, over 100 percent on this machine whatever the forecast says. Read this first",
+            "type": "boolean"
+          },
+          "backlog_per_second": {
+            "description": "How fast the backlog grew, items a second; present while backlog_growing",
+            "format": "double",
+            "type": "number"
+          },
+          "basis": {
+            "description": "What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast",
+            "enum": [
+              "serial",
+              "resource",
+              "estimated"
+            ],
+            "type": "string"
+          },
           "bottleneck": {
-            "description": "True on the queue with the highest forecast utilization, the one that saturates first",
+            "description": "True on the queue nearest its target, the one that falls late first",
             "type": "boolean"
           },
           "calibrated": {
@@ -3157,38 +3238,73 @@
             "format": "double",
             "type": "number"
           },
+          "counted_in": {
+            "description": "The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue",
+            "type": "string"
+          },
           "forecast_utilization": {
-            "description": "The model's utilization at the deployment's current volumes; absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue",
+            "description": "The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue",
             "format": "double",
             "type": "number"
           },
+          "full_at_systems": {
+            "description": "The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there",
+            "format": "int64",
+            "type": "integer"
+          },
           "headroom": {
-            "description": "The room left before the queue's target utilization, never below 0: 50 percent for the rule evaluation pipeline's queues (evaluation, calc_tick, sweep), which share one worker, and 70 percent for the others; absent with the forecast",
+            "description": "The room left before the queue's target, never below 0; absent with the forecast",
+            "format": "double",
+            "type": "number"
+          },
+          "late_at_systems": {
+            "description": "The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there",
+            "format": "int64",
+            "type": "integer"
+          },
+          "max_per_second": {
+            "description": "The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast",
             "format": "double",
             "type": "number"
           },
           "queue": {
-            "description": "The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, sweep (forecast only), outbox or database_pool",
+            "description": "The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick and sweep (parts of that worker, forecast only), outbox, database_pool or server_cpu (forecast only)",
             "examples": [
               "ingest"
             ],
             "type": "string"
           },
           "scale_action": {
-            "description": "What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 60 percent on a pipeline queue (evaluation, calc_tick, sweep) or 80 percent on any other",
+            "description": "What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches scale_at",
             "enum": [
               "none",
               "scale_out",
               "scale_up"
             ],
             "type": "string"
+          },
+          "scale_at": {
+            "description": "The forecast at which the queue gets a scale action and a write that raises it warns: its measured target, or with none the fallback's threshold (60 percent for a pipeline queue, 80 for the others). Absent with the forecast",
+            "format": "double",
+            "type": "number"
+          },
+          "target": {
+            "description": "The utilization the queue is sized to: the busiest the bench ran it while its p99 delay still met its deadline (target_measured), else a hand-picked fallback (50 percent for a pipeline queue, 70 for the others). Past it the queue keeps up but its work lands late. Absent with the forecast",
+            "format": "double",
+            "type": "number"
+          },
+          "target_measured": {
+            "description": "True when target was measured on the bench; false when it is the hand-picked fallback",
+            "type": "boolean"
           }
         },
         "required": [
           "queue",
+          "target_measured",
           "bottleneck",
           "scale_action",
-          "calibrated"
+          "calibrated",
+          "backlog_growing"
         ],
         "type": "object"
       },
@@ -3196,7 +3312,7 @@
         "additionalProperties": false,
         "properties": {
           "cores": {
-            "description": "Cores to run the forecast load at 70 percent utilization; read it only when cores_state is calibrated",
+            "description": "Cores to run the forecast load: an estimate, the CPU the unit costs say it takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet (listed in estimated); read it only when cores_state is calibrated",
             "format": "int64",
             "type": "integer"
           },
@@ -8214,7 +8330,7 @@
             "type": "string"
           },
           "capacity_warnings": {
-            "description": "On a driver attach: the queues this attach takes to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), from the driver's poll tasks at their cadence, each with its utilization before and after. The attach has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)",
+            "description": "On a driver attach: the queues this attach takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), from the driver's poll tasks at their cadence, each with its utilization before and after. The attach has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)",
             "items": {
               "$ref": "#/components/schemas/CapacityWarningBody"
             },
@@ -16461,7 +16577,7 @@
             "type": "string"
           },
           "capacity_warnings": {
-            "description": "On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)",
+            "description": "On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)",
             "items": {
               "$ref": "#/components/schemas/CapacityWarningBody"
             },
@@ -21344,7 +21460,7 @@
             ]
           },
           "capacity_warnings": {
-            "description": "On a create, or an update that binds a standard: the queues this write takes to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after. The write has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)",
+            "description": "On a create, or an update that binds a standard: the queues this write takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after. The write has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)",
             "items": {
               "$ref": "#/components/schemas/CapacityWarningBody"
             },
@@ -38425,7 +38541,7 @@
     },
     "/outposts/{outpost}/simulation/systems": {
       "post": {
-        "description": "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system takes to its scale threshold (80 percent of forecast, 60 for the rule evaluation pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
+        "description": "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system takes to its scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
         "operationId": "add-outpost-simulation-system",
         "parameters": [
           {
@@ -45373,7 +45489,7 @@
     },
     "/systems:batchCreate": {
       "post": {
-        "description": "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems are checked together, so capacity_warnings names the queues they take to their scale threshold (80 percent of forecast, 60 for the rule evaluation pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.",
+        "description": "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.",
         "operationId": "batch-create-systems",
         "requestBody": {
           "content": {

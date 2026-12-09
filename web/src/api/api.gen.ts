@@ -318,7 +318,7 @@ export type AddSimSystemOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The queues the new system takes to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * The queues the new system takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -1423,7 +1423,7 @@ export type SystemBody = {
      */
   actions?: string[] | null;
   /**
-     * On a create, or an update that binds a standard: the queues this write takes to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after. The write has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * On a create, or an update that binds a standard: the queues this write takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after. The write has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -1481,7 +1481,7 @@ export type BatchCreateSystemsOutputBody = {
   /** The batch id every audit row of this call carries as from_batch; omitted on a dry run */
   batch_id?: string;
   /**
-     * The queues this batch's systems together take to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound; absent when none does. Refused whole (409) only under a configured plan limit (capacity.plan_limit)
+     * The queues this batch's systems together take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound; absent when none does. Refused whole (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -1918,10 +1918,23 @@ export type CapacityHostBody = {
   same_as_this_host: boolean;
 };
 
+export type CapacityHostFactsBody = {
+  /** The cores the database's time is read against */
+  database_cores: number;
+  /** The cores the server's CPU is read against */
+  server_cores: number;
+  /** The server host's memory in bytes; 0 when unknown */
+  server_ram_bytes: number;
+  /** Where the speed ratio came from; empty when it was not read, and the bench's times are used as they are (listed in estimated) */
+  speed_from?: string;
+  /** How much slower one core of this host is than one of the bench's: 2 means each serial item takes twice the bench's time. 1 when it was not read */
+  speed_ratio: number;
+};
+
 export type CapacityGapBody = {
   /** Its forecast utilization */
   forecast: number;
-  /** The queue more servers do not bring under its target (50 percent for a pipeline queue) */
+  /** The queue more servers do not bring under its target */
   queue: string;
   /** Why adding servers does not bring it under, in plain words */
   why: string;
@@ -1932,7 +1945,7 @@ export type CapacityGapBody = {
 };
 
 export type CapacityPlanBody = {
-  /** The database host's cores at 70 percent; 0 while the database costs are not measured */
+  /** The database host's cores: an estimate, its time a second over a hand-picked 70 percent; 0 while the database costs are not measured */
   database_cores: number;
   /** Connections each server's pool opens, so the servers together reach every database core */
   database_pool_per_server: number;
@@ -1945,12 +1958,24 @@ export type CapacityPlanBody = {
   gaps: CapacityGapBody[] | null;
   /** Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole */
   server_cores: number;
-  /** Servers that carry the ingest at 70 percent; at least 1 */
+  /** Servers that carry the ingest under its target; at least 1 */
   servers: number;
 };
 
 /**
- * What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 60 percent on a pipeline queue (evaluation, calc_tick, sweep) or 80 percent on any other
+ * What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast
+ */
+export type CapacityQueueBodyBasis = typeof CapacityQueueBodyBasis[keyof typeof CapacityQueueBodyBasis];
+
+
+export const CapacityQueueBodyBasis = {
+  serial: 'serial',
+  resource: 'resource',
+  estimated: 'estimated',
+} as const;
+
+/**
+ * What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches scale_at
  */
 export type CapacityQueueBodyScaleAction = typeof CapacityQueueBodyScaleAction[keyof typeof CapacityQueueBodyScaleAction];
 
@@ -1964,20 +1989,40 @@ export const CapacityQueueBodyScaleAction = {
 export type CapacityQueueBody = {
   /** The latest window's utilization, arrival times service time over workers, 1 meaning every worker busy; absent when the queue reported nothing */
   actual_utilization?: number;
-  /** True on the queue with the highest forecast utilization, the one that saturates first */
+  /** True when the queue's backlog grew across the latest five minutes of its depth readings: it is not keeping up now, over 100 percent on this machine whatever the forecast says. Read this first */
+  backlog_growing: boolean;
+  /** How fast the backlog grew, items a second; present while backlog_growing */
+  backlog_per_second?: number;
+  /** What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast */
+  basis?: CapacityQueueBodyBasis;
+  /** True on the queue nearest its target, the one that falls late first */
   bottleneck: boolean;
   /** False while the unit-cost table has no measured figure to forecast this queue from */
   calibrated: boolean;
   /** The live service time over the calibrated one, computed on this read and never stored; absent while the queue is under the 10 percent utilization floor or has no calibrated cost */
   calibration_factor?: number;
-  /** The model's utilization at the deployment's current volumes; absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
+  /** The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue */
+  counted_in?: string;
+  /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
   forecast_utilization?: number;
-  /** The room left before the queue's target utilization, never below 0: 50 percent for the rule evaluation pipeline's queues (evaluation, calc_tick, sweep), which share one worker, and 70 percent for the others; absent with the forecast */
+  /** The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there */
+  full_at_systems?: number;
+  /** The room left before the queue's target, never below 0; absent with the forecast */
   headroom?: number;
-  /** The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, sweep (forecast only), outbox or database_pool */
+  /** The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there */
+  late_at_systems?: number;
+  /** The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast */
+  max_per_second?: number;
+  /** The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick and sweep (parts of that worker, forecast only), outbox, database_pool or server_cpu (forecast only) */
   queue: string;
-  /** What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 60 percent on a pipeline queue (evaluation, calc_tick, sweep) or 80 percent on any other */
+  /** What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches scale_at */
   scale_action: CapacityQueueBodyScaleAction;
+  /** The forecast at which the queue gets a scale action and a write that raises it warns: its measured target, or with none the fallback's threshold (60 percent for a pipeline queue, 80 for the others). Absent with the forecast */
+  scale_at?: number;
+  /** The utilization the queue is sized to: the busiest the bench ran it while its p99 delay still met its deadline (target_measured), else a hand-picked fallback (50 percent for a pipeline queue, 70 for the others). Past it the queue keeps up but its work lands late. Absent with the forecast */
+  target?: number;
+  /** True when target was measured on the bench; false when it is the hand-picked fallback */
+  target_measured: boolean;
 };
 
 /**
@@ -2040,7 +2085,7 @@ export const CapacityRoleBodyRole = {
 } as const;
 
 export type CapacityRoleBody = {
-  /** Cores to run the forecast load at 70 percent utilization; read it only when cores_state is calibrated */
+  /** Cores to run the forecast load: an estimate, the CPU the unit costs say it takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet (listed in estimated); read it only when cores_state is calibrated */
   cores: number;
   /** calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it */
   cores_state: CapacityRoleBodyCoresState;
@@ -2081,10 +2126,22 @@ export type CapacityBody = {
      * @nullable
      */
   cost_hosts: CapacityHostBody[] | null;
+  /**
+     * Figures that still lean on an estimate, shown and marked: a queue priced by a figure that is not yet a clean unit (its name), a queue sized to a hand-picked fallback target (queue:target), and speed_ratio when this host's per-core speed was not read
+     * @nullable
+     */
+  estimated: string[] | null;
   /** The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land */
   evaluations_per_second: number;
   /** Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all) */
   evaluations_per_second_label: string;
+  /**
+     * Queues whose backlog is growing now: not keeping up on this machine, whatever the forecast says
+     * @nullable
+     */
+  falling_behind: string[] | null;
+  /** The facts about the hosts the forecast read: cores, memory and the per-core speed against the bench's host */
+  host_facts: CapacityHostFactsBody;
   /**
      * Driver tasks that have not been polled, whose samples per poll are unknown
      * @nullable
@@ -2100,7 +2157,7 @@ export type CapacityBody = {
      * @nullable
      */
   not_yet_calibrated: string[] | null;
-  /** The deployment that brings every calibrated queue under its target (50 percent for the pipeline's queues, 70 for the others): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why */
+  /** The deployment that brings every calibrated queue under its target (each queue's target field): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why */
   plan: CapacityPlanBody;
   /**
      * Every measured queue, with a per-kind evaluation row after evaluation
@@ -2114,7 +2171,7 @@ export type CapacityBody = {
      * @nullable
      */
   roles: CapacityRoleBody[] | null;
-  /** How many systems one server holds before a queue reaches its target (50 percent for the rule evaluation pipeline's queues, where the bench's one worker held; it fell behind at about 71 percent; 70 percent for the others) or its CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) */
+  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) */
   systems_per_server?: number;
 };
 
@@ -5134,7 +5191,7 @@ export type EndpointBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * On a driver attach: the queues this attach takes to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), from the driver's poll tasks at their cadence, each with its utilization before and after. The attach has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * On a driver attach: the queues this attach takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), from the driver's poll tasks at their cadence, each with its utilization before and after. The attach has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -7133,7 +7190,7 @@ export type ProductBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -23985,7 +24042,7 @@ export const getAddOutpostSimulationSystemUrl = (outpost: string,) => {
 }
 
 /**
- * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system takes to its scale threshold (80 percent of forecast, 60 for the rule evaluation pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).
+ * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system takes to its scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).
  * @summary Add a simulated system
  */
 export const addOutpostSimulationSystem = async (outpost: string,
@@ -30056,7 +30113,7 @@ export const getBatchCreateSystemsUrl = () => {
 }
 
 /**
- * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems are checked together, so capacity_warnings names the queues they take to their scale threshold (80 percent of forecast, 60 for the rule evaluation pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.
+ * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.
  * @summary Create many systems in one write
  */
 export const batchCreateSystems = async (batchCreateSystemsInputBody: NonReadonly<BatchCreateSystemsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<batchCreateSystemsResponse> => {

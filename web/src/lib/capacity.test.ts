@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costHostsText, diskWhen, fmtCores, missingGroups, notMeasuredName, planText, queueName, queueTip, toneOf } from "./capacity";
+import { costHostsText, diskWhen, fmtCores, keepUpText, missingGroups, notMeasuredName, planText, queueName, queueTip, targetText, toneOf, type CapacityQueue } from "./capacity";
 
 // The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
 // order the server lists them.
@@ -89,11 +89,23 @@ describe("the sweep queue", () => {
 });
 
 describe("toneOf", () => {
-  it("warns a pipeline queue from 60% and any other from 80%", () => {
-    expect(toneOf(0.65, "evaluation")).toBe("near");
-    expect(toneOf(0.65, "sweep")).toBe("near");
-    expect(toneOf(0.65, "ingest")).toBe("ok");
-    expect(toneOf(0.85, "ingest")).toBe("near");
-    expect(toneOf(1.1, "ingest")).toBe("full");
+  it("warns at the queue's own scale point and is full past 100%", () => {
+    expect(toneOf(0.56, 0.55)).toBe("near");
+    expect(toneOf(0.5, 0.55)).toBe("ok");
+    expect(toneOf(0.85)).toBe("near");
+    expect(toneOf(1.1, 0.55)).toBe("full");
+  });
+});
+
+describe("keepUpText and targetText", () => {
+  const q = (over: Partial<CapacityQueue>): CapacityQueue => ({ queue: "evaluation", bottleneck: false, calibrated: true, scale_action: "none", target_measured: false, backlog_growing: false, ...over });
+  it("says where a queue cannot keep up and where it falls late, in systems", () => {
+    expect(keepUpText(q({ full_at_systems: 10859, late_at_systems: 5999 }))).toBe("Can't keep up at 10,859 systems; falls late at 5,999 systems.");
+    expect(keepUpText(q({ full_at_systems: -1 }))).toBe("Can't keep up never.");
+    expect(keepUpText(q({}))).toBeUndefined();
+  });
+  it("says where the target came from", () => {
+    expect(targetText(q({ target: 0.5525, target_measured: true }))).toBe("Target 55%, measured on the bench");
+    expect(targetText(q({ target: 0.7 }))).toBe("Target 70%, a fallback, not measured yet");
   });
 });

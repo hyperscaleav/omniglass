@@ -19,6 +19,7 @@ import {
   BASIS_OPTIONS,
   CAPACITY_KEY,
   SCALE_TEXT,
+  BASIS_TEXT,
   barWidth,
   capacityRefusal,
   capacityView,
@@ -30,6 +31,7 @@ import {
   fmtRate,
   gapText,
   isKindRow,
+  keepUpText,
   missingGroups,
   NOT_USED_TEXT,
   notMeasuredName,
@@ -39,6 +41,7 @@ import {
   queueTip,
   retryCapacity,
   sizeCapacity,
+  targetText,
   toneOf,
   whatIfBody,
   whatIfErrors,
@@ -50,6 +53,15 @@ import {
   type TypeRow,
   type WhatIfKey,
 } from "../lib/capacity";
+
+// estimatedName turns an estimated figure's key ("server_cpu:target",
+// "speed_ratio") into plain words.
+function estimatedName(key: string): string {
+  if (key === "speed_ratio") return "This host's speed (the bench's times used as they are)";
+  const [q, what] = key.split(":");
+  if (what === "target") return `${queueName(q)} target (a fallback)`;
+  return queueName(q);
+}
 
 // Capacity (#3281): how much load Omniglass carries and how much more it takes.
 // Each queue is a worker pool, drawn as its actual utilization beside the
@@ -93,6 +105,11 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
       <Show when={props.whatIf}>
         <p class="text-sm text-muted" data-testid="whatif-basis">Sized {b().basis_label}.</p>
       </Show>
+      <Show when={(b().falling_behind ?? []).length > 0}>
+        <div role="alert" class="alert alert-error alert-soft text-sm" data-testid="falling-behind">
+          {(b().falling_behind ?? []).map(queueName).join(", ")} {(b().falling_behind ?? []).length === 1 ? "is" : "are"} falling behind now: the backlog grew over the last five minutes. That is past 100% on this machine, whatever the forecast says.
+        </div>
+      </Show>
       <div class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
         <Show when={!props.whatIf}>
           <Ceiling body={b()} />
@@ -101,7 +118,7 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
         <SystemsPerServer body={b()} />
       </div>
       <Show when={(b().queues ?? []).length > 0}>
-        <Card testid="queues" label="Queues" action={props.onWhatIf && <Button icon={Sliders} size="sm" onClick={props.onWhatIf}>What if</Button>} hint="Each queue is a pool of workers. Utilization is arrival rate times service time over workers; at 100% every worker is busy.">
+        <Card testid="queues" label="Queues" action={props.onWhatIf && <Button icon={Sliders} size="sm" onClick={props.onWhatIf}>What if</Button>} hint="100% is the most a queue can keep up with: past it, its backlog grows without end. Its target is where its work starts to land late: the busiest the bench ran it while it still met its deadline.">
           <ul class="flex flex-col divide-y divide-base-300">
             <For each={b().queues ?? []}>{(q) => <QueueRow queue={q} />}</For>
           </ul>
@@ -112,6 +129,14 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
       </Show>
       <NameList testid="not-measured" label="Not measured yet" hint="Queues the platform does not report utilization for yet." items={b().not_measured} name={notMeasuredName} />
       <NameList testid="not-forecast" label="Not forecast yet" hint="Driver tasks that have not been polled, so their samples per poll are unknown and none is guessed." items={b().not_forecast_yet} />
+      <NameList testid="estimated" label="Estimated" hint="Figures that still lean on an estimate: a queue not yet priced from a clean unit, a target that is a fallback, or this host's speed not read. They are shown, not hidden." items={b().estimated} name={estimatedName} />
+      <Show when={b().host_facts}>
+        {(h) => (
+          <p class="text-xs text-faint" data-testid="host-facts">
+            Read against {fmtCount(h().server_cores)} server cores, {fmtCount(h().database_cores)} database cores, and one core {h().speed_from ? `${h().speed_ratio.toFixed(2)} times the bench's time` : "taken as fast as the bench's (not read)"}.
+          </p>
+        )}
+      </Show>
       <NotCalibrated keys={b().not_yet_calibrated} />
     </div>
   );
@@ -204,7 +229,7 @@ function SystemsPerServer(props: { body: Capacity }) {
         <Fact
           testid="systems-per-server"
           label="Systems per server"
-          hint="How many systems one server holds before a queue reaches the point it is sized to: 50% for rule evaluation, the calc tick and the sweep, which share one worker that falls behind at about 71% busy; 70% for the other queues and the CPU."
+          hint="How many systems one server holds before one of its queues reaches its target, where its work starts to land late."
           sub="before a queue reaches its target"
         >
           <span class="font-data tnum">{fmtCount(n())}</span>
@@ -225,8 +250,14 @@ function QueueRow(props: { queue: CapacityQueue }) {
         <Show when={q().bottleneck}>
           <span class="badge badge-sm badge-soft badge-warning" data-testid="bottleneck">Bottleneck</span>
         </Show>
+        <Show when={q().backlog_growing}>
+          <span class="badge badge-sm badge-soft badge-error" data-testid="backlog-growing">Falling behind</span>
+        </Show>
+        <Show when={q().basis === "estimated"}>
+          <span class="badge badge-sm badge-ghost" data-testid="queue-estimated" title={BASIS_TEXT.estimated}>Estimated</span>
+        </Show>
       </div>
-      <Bar label="Actual" ratio={q().actual_utilization} testid="actual" queue={q().queue} />
+      <Bar label="Actual" ratio={q().actual_utilization} testid="actual" scaleAt={q().scale_at} />
       <Show
         when={q().forecast_utilization !== undefined}
         fallback={
@@ -235,10 +266,19 @@ function QueueRow(props: { queue: CapacityQueue }) {
           </Show>
         }
       >
-        <Bar label="Forecast" ratio={q().forecast_utilization} testid="forecast" queue={q().queue} />
+        <Bar label="Forecast" ratio={q().forecast_utilization} testid="forecast" scaleAt={q().scale_at} />
       </Show>
       <div class="flex min-w-0 flex-col text-xs">
-        <Show when={q().headroom !== undefined}>
+        <Show when={q().counted_in}>
+          {(c) => <span class="text-muted" data-testid="counted-in">Part of {queueName(c()).toLowerCase()}</span>}
+        </Show>
+        <Show when={!q().counted_in && keepUpText(q())}>
+          {(t) => <span data-testid="keep-up">{t()}</span>}
+        </Show>
+        <Show when={!q().counted_in && targetText(q())}>
+          {(t) => <span class="text-muted" data-testid="target">{t()}</span>}
+        </Show>
+        <Show when={q().headroom !== undefined && !q().counted_in}>
           <span><span class="text-muted">Headroom </span><span class="font-data tnum" data-testid="headroom">{pct(q().headroom!)}</span></span>
         </Show>
         <Show when={SCALE_TEXT[q().scale_action]}>
@@ -249,7 +289,7 @@ function QueueRow(props: { queue: CapacityQueue }) {
   );
 }
 
-function Bar(props: { label: string; ratio?: number; testid: string; queue: string }) {
+function Bar(props: { label: string; ratio?: number; testid: string; scaleAt?: number }) {
   return (
     <Show when={props.ratio !== undefined}>
       <div class="flex min-w-0 flex-col gap-1" data-testid={props.testid}>
@@ -258,7 +298,7 @@ function Bar(props: { label: string; ratio?: number; testid: string; queue: stri
           <span class="font-data tnum" data-testid={`${props.testid}-value`}>{pct(props.ratio!)}</span>
         </div>
         <div class="h-2 overflow-hidden rounded-full bg-base-300" role="meter" aria-label={props.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(props.ratio! * 100)}>
-          <div class={`h-full rounded-full ${FILL[toneOf(props.ratio!, props.queue)]}`} style={{ width: barWidth(props.ratio!) }} />
+          <div class={`h-full rounded-full ${FILL[toneOf(props.ratio!, props.scaleAt)]}`} style={{ width: barWidth(props.ratio!) }} />
         </div>
       </div>
     </Show>
@@ -287,7 +327,7 @@ function Roles(props: { body: Capacity }) {
   const gaps = () => plan()?.gaps ?? [];
   const disk = () => (props.body.roles ?? []).map(diskNote).find((n) => n);
   return (
-    <Card testid="roles" label="Sizing" hint="What each role needs to run the forecast load at its target: 50% busy for the rule evaluation pipeline, 70% for the rest. A server's cores are each server's.">
+    <Card testid="roles" label="Sizing" hint="What each role needs to run the forecast load under each queue's target. Cores are an estimate today: the CPU the load takes over 70%. A server's cores are each server's.">
       <Show when={plan()}>
         {(p) => <p class="text-sm" data-testid="plan">{planText(p())}</p>}
       </Show>

@@ -56,20 +56,45 @@ export function barWidth(ratio: number): string {
 
 export type Tone = "ok" | "near" | "full";
 
-// The rule evaluation pipeline's queues share one worker, which the bench saw
-// fall behind at about 71 percent busy: the server sizes them to 50 percent and
-// gives them a scale action at 60, against 70 and 80 for every other queue.
-export function isPipelineQueue(queue: string): boolean {
-  return queue === "evaluation" || queue === "calc_tick" || queue === "sweep" || queue.startsWith("evaluation:");
-}
-
-// The tone is the model's own scale point for the queue: 60 percent on a
-// pipeline queue, 80 on any other.
-export function toneOf(ratio: number, queue = ""): Tone {
+// The tone is the queue's own scale point, the server's scale_at: its target
+// measured on the bench, or with none its fallback. Past 100 percent the queue
+// cannot keep up. With no scale point given, 80 percent.
+export function toneOf(ratio: number, scaleAt?: number): Tone {
   if (ratio >= 1) return "full";
-  if (ratio >= (isPipelineQueue(queue) ? 0.6 : 0.8)) return "near";
+  if (ratio >= (scaleAt ?? 0.8)) return "near";
   return "ok";
 }
+
+// systemsText renders where a queue reaches a mark, in systems: -1 means it
+// never gets there at this deployment.
+function systemsText(n: number): string {
+  return n < 0 ? "never" : `at ${fmtCount(n)} systems`;
+}
+
+// keepUpText is where a queue cannot keep up (100 percent) and where its work
+// starts to land late (its target), in plain words; undefined when the server
+// cannot say either.
+export function keepUpText(q: CapacityQueue): string | undefined {
+  const parts: string[] = [];
+  if (q.full_at_systems !== undefined) parts.push(`Can't keep up ${systemsText(q.full_at_systems)}`);
+  if (q.late_at_systems !== undefined) parts.push(`falls late ${systemsText(q.late_at_systems)}`);
+  if (parts.length === 0) return undefined;
+  const s = parts.join("; ");
+  return `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
+}
+
+// targetText says what the queue is sized to and where that came from.
+export function targetText(q: CapacityQueue): string | undefined {
+  if (q.target === undefined) return undefined;
+  return `Target ${pct(q.target)}, ${q.target_measured ? "measured on the bench" : "a fallback, not measured yet"}`;
+}
+
+// BASIS_TEXT says, per queue, what its 100 percent is.
+export const BASIS_TEXT: Record<string, string> = {
+  serial: "One worker; more cores do not help. 100% is that worker busy all the time.",
+  resource: "Grows with the host. 100% is all of it in use.",
+  estimated: "Estimated: not yet priced from a clean unit.",
+};
 
 export function fmtRate(n: number): string {
   if (n >= 100) return fmtCount(Math.round(n));
@@ -112,6 +137,7 @@ const QUEUE_NAME: Record<string, string> = {
   sweep: "Sweep",
   outbox: "Outbox",
   database_pool: "Database pool",
+  server_cpu: "Server CPU",
 };
 
 // kindLabel turns an evaluation kind id ("component_calc") into plain words
@@ -148,11 +174,12 @@ export const NOT_USED_TEXT = "Not used";
 
 const QUEUE_TIP: Record<string, string> = {
   ingest: "Counts samples landing in storage; bounded by the ingest slots and the database's write rate.",
-  evaluation: "Counts the rule evaluations the server runs, not the samples: a rule whose inputs did not change is skipped. Bounded by the evaluator workers and the server's cores.",
-  calc_tick: "Counts calc rules recomputed on each tick; bounded by how long a tick takes against its interval.",
-  sweep: "Counts one pass every 5 seconds over the event rules' streaks held for their sustain; bounded by how long a pass takes against those 5 seconds. Forecast only: the server does not report it yet.",
+  evaluation: "Counts the rule evaluations the server runs, not the samples: a rule whose inputs did not change is skipped. One worker runs them, the calc tick and the sweep, so this is that worker's whole time; more cores do not help it.",
+  calc_tick: "Counts calc rules recomputed on each tick. Part of the evaluation worker's time.",
+  sweep: "Counts one pass every 5 seconds over the event rules' streaks held for their sustain. Part of the evaluation worker's time. Forecast only: the server does not report it yet.",
   outbox: "Counts queued notifications waiting to be delivered; bounded by the outbox workers.",
-  database_pool: "Counts database connections in use; bounded by the pool's maximum size.",
+  database_pool: "Counts the database time the load holds a second; bounded by the database's cores and the pool's size.",
+  server_cpu: "Counts the cores' worth of CPU the load takes; bounded by the server's cores.",
 };
 
 export function queueTip(queue: string): string {
@@ -297,8 +324,7 @@ export function costHostsText(hosts: readonly { name: string; same_as_this_host:
 // ---- the deployment that fits, and the disk over time ----
 
 // planText is the deployment the server says brings every queue under its
-// target (50% for the pipeline's queues, 70% for the others),
-// in one plain sentence.
+// target, in one plain sentence.
 export function planText(p: CapacityPlanBody): string {
   const servers = p.servers === 1 ? "1 server" : `${fmtCount(p.servers)} servers`;
   const each = p.servers === 1 ? "" : " each";
@@ -312,7 +338,7 @@ export function planText(p: CapacityPlanBody): string {
 // gapText names a queue more servers cannot bring under its target, the workers it
 // needs, and why.
 export function gapText(g: { queue: string; workers_needed: number; workers_now: number; why: string }): string {
-  return `${queueName(g.queue)} needs ${fmtCount(g.workers_needed)} workers to run at ${isPipelineQueue(g.queue) ? "50%" : "70%"} and has ${fmtCount(g.workers_now)}. ${g.why}`;
+  return `${queueName(g.queue)} needs ${fmtCount(g.workers_needed)} workers to run under its target and has ${fmtCount(g.workers_now)}. ${g.why}`;
 }
 
 // diskWhen says when a role's disk reaches its figure: once every lane holds
