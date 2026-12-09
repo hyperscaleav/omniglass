@@ -61,8 +61,8 @@ type View struct {
 	// ground truth over any forecast.
 	FallingBehind []Queue
 	// Host is the facts about the hosts the forecast read.
-	Host HostFacts
-	Roles      []RoleSize
+	Host  HostFacts
+	Roles []RoleSize
 	// EvaluationsPerSecond is the rule evaluations a second the forecast
 	// counts, labelled EvaluationsLabel by where its rate came from.
 	EvaluationsPerSecond float64
