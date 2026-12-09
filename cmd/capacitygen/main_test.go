@@ -579,6 +579,29 @@ func withSaturation(t *testing.T) Inputs {
 	return in
 }
 
+// A second saturation run of the same date, at another fleet size, adds
+// its fleet: one run a size is one measurement.
+func TestSaturationRunsOfOneDateAddUp(t *testing.T) {
+	in := withSaturation(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range eb["sections"].([]any) {
+		sec := s.(map[string]any)
+		if sec["id"] == "capacity" {
+			sec["runs"] = append(sec["runs"].([]any), map[string]any{"date": "2026-12-09", "measurement": true, "saturation": []any{map[string]any{
+				"candidate": "production", "replicas": 1, "fleets": []any{map[string]any{"systems": 8000, "max": []any{
+					map[string]any{"queue": "evaluation", "unit": "evaluations", "per_s": 60, "reached": true}}}}}}})
+		}
+	}
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	e := queueRow(t, class(t, build(t, in), 8, 16), "evaluation")
+	if len(e.Max) != 3 || e.Max[2].Systems != 8000 {
+		t.Fatalf("maxima %+v, want 1,000, 4,000 and 8,000", e.Max)
+	}
+}
+
 // The bench's maxima, measured flat out, are written per fleet size as the
 // check on the model; the timing loop rides on the host.
 func TestQueueRowsCarryTheBenchsMaxima(t *testing.T) {

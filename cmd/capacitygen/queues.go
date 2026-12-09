@@ -115,12 +115,24 @@ func latestSaturation(eb evalBench) (map[string][]benchMax, string) {
 				if sat.Candidate != productionCandidate || sat.Replicas > 1 || len(sat.Fleets) == 0 {
 					continue
 				}
-				best, run, out = r.Date, fmt.Sprintf("%s %s %s saturation", s.ID, r.Date, sat.Candidate), map[string][]benchMax{}
+				// Runs of one date are one measurement, a fleet size a
+				// run: their fleets add up; a later date starts afresh.
+				if r.Date > best {
+					out = map[string][]benchMax{}
+				}
+				best, run = r.Date, fmt.Sprintf("%s %s %s saturation", s.ID, r.Date, sat.Candidate)
 				for _, fl := range sat.Fleets {
 					for _, m := range fl.Max {
-						if m.PerS > 0 {
-							out[m.Queue] = append(out[m.Queue], benchMax{fl.Systems, m.PerS, m.Reached})
+						if m.PerS <= 0 {
+							continue
 						}
+						kept := out[m.Queue][:0]
+						for _, have := range out[m.Queue] {
+							if have.systems != fl.Systems {
+								kept = append(kept, have)
+							}
+						}
+						out[m.Queue] = append(kept, benchMax{fl.Systems, m.PerS, m.Reached})
 					}
 				}
 			}
