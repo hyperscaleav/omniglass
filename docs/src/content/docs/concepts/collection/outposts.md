@@ -203,8 +203,10 @@ The outpost sends **at-least-once** and the platform lands each batch **once**
   ([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). The connection buffers
   nothing across a reconnect and reconnects without limit. At shutdown the outpost keeps sending until the
   spool is empty or its bound ends.
-- **Kept on disk.** Each batch is written to the outpost's **spool folder** before it is queued, one
-  file a batch, and its file is removed once a server has it. So what the outpost has not sent survives
+- **Kept on disk.** Each batch is written to the outpost's **spool folder** as it is queued, one
+  file a batch, and its file is removed once a server has it. The write happens outside the spool's
+  lock, so a slow disk slows only that write: the queue, the other lanes and the shipper go on, and a
+  batch can ship from memory while its file is still being written. So what the outpost has not sent survives
   a restart, a crash or an upgrade: the next start sends it first, under the id and bytes it was
   minted with, and the receipt keeps a batch the server already had from landing twice. The folder is
   `spool/<name>` under the data folder (`OMNIGLASS_DATA_DIR`, `/var/lib/omniglass` in the image), or
