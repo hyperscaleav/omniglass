@@ -1,0 +1,30 @@
+title: The account card names every role you hold
+description: A viewer is made an admin, and the card in the sidebar lists both roles.
+setup:
+  - post: /users
+    body: { username: ada, password: "Quartz-river-4821", label: Ada }
+  - post: /users/ada:enable
+    body: {}
+  - post: /users/ada/grants
+    body: { role: viewer, scope_kind: all }
+steps:
+  - goto: /
+    caption: The console, signed in as the lab owner.
+  - click: { role: button, name: Sign out }
+    caption: Sign in as Ada, who is a viewer.
+  - type: { target: '#login-username', text: ada }
+    caption: Her username.
+  - type: { target: '#login-password', text: "Quartz-river-4821" }
+    caption: Her password.
+  - press: Enter
+    caption: Sign in.
+  - wait: { selector: '[data-testid="identity-role"]:has-text("viewer")' }
+    caption: The card under her name says Viewer.
+    hold: 1500
+  - cli: { run: omniglass user grant create ada --role admin --scope-kind all, shows: admin }
+    caption: An admin gives Ada the admin role too.
+  - goto: /
+    caption: Ada reloads the console.
+  - wait: { selector: '[data-testid="identity-role"]:has-text("viewer, admin")' }
+    caption: The card now names both roles, Viewer and Admin.
+    hold: 2500
