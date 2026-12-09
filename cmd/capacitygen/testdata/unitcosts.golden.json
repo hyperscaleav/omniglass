@@ -914,6 +914,114 @@
             "run": "capacity 2026-12-07 production 1000 systems, the samples it landed a second over its systems"
           }
         }
+      ],
+      "queues": [
+        {
+          "queue": "evaluation",
+          "unit": "evaluations",
+          "max_per_second": [],
+          "steps": [
+            {
+              "systems": 1000,
+              "utilization": 0.103,
+              "delay_ratio": 0.04,
+              "met": true
+            },
+            {
+              "systems": 2000,
+              "utilization": 0.206,
+              "delay_ratio": 0,
+              "met": false
+            },
+            {
+              "systems": 2500,
+              "utilization": 0.2575,
+              "delay_ratio": 0.05,
+              "met": true
+            },
+            {
+              "systems": 4000,
+              "utilization": 0.412,
+              "delay_ratio": 0,
+              "met": true
+            }
+          ],
+          "target": {
+            "value": 0.103,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production steps",
+            "note": "the busiest step whose p99 delay met its deadline, under every step that did not"
+          },
+          "fallback_target": 0.5,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        },
+        {
+          "queue": "ingest",
+          "unit": "samples",
+          "max_per_second": [],
+          "steps": [
+            {
+              "systems": 1000,
+              "utilization": 0.009,
+              "delay_ratio": 0,
+              "met": true
+            },
+            {
+              "systems": 2000,
+              "utilization": 0.018,
+              "delay_ratio": 0,
+              "met": false
+            },
+            {
+              "systems": 2500,
+              "utilization": 0.0225,
+              "delay_ratio": 0,
+              "met": true
+            },
+            {
+              "systems": 4000,
+              "utilization": 0.036,
+              "delay_ratio": 0,
+              "met": true
+            }
+          ],
+          "target": {
+            "value": 0.009,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production steps",
+            "note": "the busiest step whose p99 delay met its deadline, under every step that did not"
+          },
+          "fallback_target": 0.7,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        },
+        {
+          "queue": "database_pool",
+          "unit": "database seconds",
+          "max_per_second": [],
+          "steps": [],
+          "target": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reads no deadline for this queue, so no target is measured: the hand-picked fallback of 70 percent stands"
+          },
+          "fallback_target": 0.7,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        },
+        {
+          "queue": "server_cpu",
+          "unit": "cores of work",
+          "max_per_second": [],
+          "steps": [],
+          "target": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reads no deadline for this queue, so no target is measured: the hand-picked fallback of 70 percent stands"
+          },
+          "fallback_target": 0.7,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        }
       ]
     },
     {

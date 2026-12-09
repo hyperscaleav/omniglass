@@ -536,3 +536,122 @@ func TestSweepPassIsTheSlowestHeldPassPerSystem(t *testing.T) {
 	}
 	t.Fatal("no sweep pass row")
 }
+
+func queueRow(t *testing.T, c capacity.ClassCosts, q string) capacity.QueueRow {
+	t.Helper()
+	for _, r := range c.Queues {
+		if r.Queue == q {
+			return r
+		}
+	}
+	t.Fatalf("no %s queue row in %+v", q, c.Queues)
+	return capacity.QueueRow{}
+}
+
+// withSaturation adds a one-replica saturation run of the production
+// candidate to the capacity section's last run.
+func withSaturation(t *testing.T) Inputs {
+	t.Helper()
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	eb["host_class"].(map[string]any)["speed_loop_ns"] = 4.5e6
+	for _, s := range eb["sections"].([]any) {
+		sec := s.(map[string]any)
+		if sec["id"] != "capacity" {
+			continue
+		}
+		runs := sec["runs"].([]any)
+		runs = append(runs, map[string]any{"date": "2026-12-09", "measurement": true, "saturation": []any{map[string]any{
+			"candidate": "production", "replicas": 1, "fleets": []any{
+				map[string]any{"systems": 1000, "max": []any{
+					map[string]any{"queue": "evaluation", "unit": "evaluations", "per_s": 120, "reached": true},
+					map[string]any{"queue": "ingest", "unit": "samples", "per_s": 9000, "reached": false},
+					map[string]any{"queue": "database_pool", "unit": "database seconds", "per_s": 3.5, "reached": true}}},
+				map[string]any{"systems": 4000, "max": []any{
+					map[string]any{"queue": "evaluation", "unit": "evaluations", "per_s": 80, "reached": true}}},
+			}}}})
+		sec["runs"] = runs
+	}
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	return in
+}
+
+// The bench's maxima, measured flat out, are written per fleet size as the
+// check on the model; the timing loop rides on the host.
+func TestQueueRowsCarryTheBenchsMaxima(t *testing.T) {
+	c := class(t, build(t, withSaturation(t)), 8, 16)
+	if c.Host.SpeedLoopNanos != 4.5e6 {
+		t.Errorf("speed loop %v, want the bench host's 4.5 ms", c.Host.SpeedLoopNanos)
+	}
+	e := queueRow(t, c, "evaluation")
+	if len(e.Max) != 2 || e.Max[0].Systems != 1000 || e.Max[0].PerSecond.Value != 120 || !e.Max[0].Reached ||
+		e.Max[1].Systems != 4000 || e.Max[1].PerSecond.State != capacity.Calibrated || e.Max[1].PerSecond.Run == "" {
+		t.Fatalf("evaluation maxima %+v, want 120 at 1,000 and 80 at 4,000, sourced", e.Max)
+	}
+	if i := queueRow(t, c, "ingest"); len(i.Max) != 1 || i.Max[0].Reached {
+		t.Errorf("ingest maxima %+v, want one, not reached", i.Max)
+	}
+	if s := queueRow(t, c, "server_cpu"); len(s.Max) != 0 {
+		t.Errorf("server CPU maxima %+v: the bench does not drive the CPU on its own", s.Max)
+	}
+}
+
+// Each capacity step of the one-replica run is written with the queue's
+// utilization there, read by the model from the table's own units, and
+// whether its delay met its deadline; the target is the busiest step that
+// met it, under every step that did not.
+func TestQueueTargetIsTheBusiestStepThatMetItsDeadline(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	e := queueRow(t, c, "evaluation")
+	if len(e.Steps) != 4 {
+		t.Fatalf("steps %+v, want the one-replica run's four", e.Steps)
+	}
+	late := 0.0
+	best := 0.0
+	for _, s := range e.Steps {
+		if s.Utilization <= 0 {
+			t.Errorf("step %+v has no utilization", s)
+		}
+		if !s.Met && (late == 0 || s.Utilization < late) {
+			late = s.Utilization
+		}
+	}
+	for _, s := range e.Steps {
+		if s.Met && s.Utilization < late && s.Utilization > best {
+			best = s.Utilization
+		}
+	}
+	if e.Target.State != capacity.Calibrated || e.Target.Value != round4(best) || e.FallbackTarget != capacity.FallbackPipelineTarget {
+		t.Fatalf("target %+v (fallback %v), want the measured %.4f", e.Target, e.FallbackTarget, best)
+	}
+	for _, q := range []string{"database_pool", "server_cpu"} {
+		if r := queueRow(t, c, q); r.Target.State != capacity.Missing || r.Target.Note == "" || r.FallbackTarget != capacity.FallbackTarget {
+			t.Errorf("%s target %+v, want missing with the fallback named", q, r.Target)
+		}
+	}
+}
+
+// With no capacity run, no target is measured: each queue reads its
+// fallback, named as such, and the table still parses and sizes.
+func TestNoCapacityRunLeavesTheFallbackTargets(t *testing.T) {
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	secs := eb["sections"].([]any)
+	eb["sections"] = secs[:len(secs)-1]
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	f := build(t, in)
+	for _, r := range class(t, f, 8, 16).Queues {
+		if r.Target.State != capacity.Missing || !strings.Contains(r.Target.Note, "fallback") || r.FallbackTarget == 0 {
+			t.Errorf("%s target %+v, want missing with its fallback named", r.Queue, r.Target)
+		}
+	}
+	if c := capacity.SizingFromFile(f); len(c.Queues) != 0 {
+		t.Errorf("sizing read targets %+v from a table with none", c.Queues)
+	}
+}

@@ -115,12 +115,29 @@ type QueueRow struct {
 	// whole, its calc tick and sweep included), ingest or database_pool.
 	Queue string `json:"queue"`
 	// Unit is what one item is: evaluations, samples or database seconds.
-	Unit           string   `json:"unit"`
-	Max            []MaxRow `json:"max_per_second"`
-	Target         Figure   `json:"target"`
-	FallbackTarget float64  `json:"fallback_target"`
+	Unit string `json:"unit"`
+	// Max is the most the bench saw the queue complete a second when it
+	// drove it flat out, by fleet size: the check the model's 100 percent,
+	// from its units, is held to.
+	Max []MaxRow `json:"max_per_second"`
+	// Steps are the bench's capacity steps as this queue saw them: its
+	// utilization there and whether its delay met its deadline. Target is
+	// read from them.
+	Steps          []StepRow `json:"steps"`
+	Target         Figure    `json:"target"`
+	FallbackTarget float64   `json:"fallback_target"`
 	// Note says, when nothing is measured, which bench run fills the row.
 	Note string `json:"note,omitempty"`
+}
+
+// StepRow is one capacity step as a queue saw it: the model's utilization
+// at the step's fleet on the bench's host, its p99 delay over its deadline
+// (0 when the step did not record it), and whether it met it.
+type StepRow struct {
+	Systems     int     `json:"systems"`
+	Utilization float64 `json:"utilization"`
+	DelayRatio  float64 `json:"delay_ratio"`
+	Met         bool    `json:"met"`
 }
 
 // MaxRow is a queue's maximum at one fleet size. Reached is false when no

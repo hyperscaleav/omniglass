@@ -110,38 +110,36 @@ func StepUtilization(arrivalPerSecond, maxPerSecond float64) float64 {
 	return a / maxPerSecond
 }
 
-// StepLoad is one capacity step as one queue saw it: the fleet, the items a
-// second that arrived, and its p99 delay over its deadline (1 or less met
-// it).
-type StepLoad struct {
-	Systems          int
-	ArrivalPerSecond float64
-	DelayRatio       float64
+// StepPoint is one capacity step as one queue saw it: the fleet, the
+// queue's utilization there (the model's, from the table's units on the
+// bench's host), and its p99 delay over its deadline (1 or less met it).
+type StepPoint struct {
+	Systems     int
+	Utilization float64
+	DelayRatio  float64
+	Met         bool
 }
 
-// Met reports whether the step's p99 delay stayed within its deadline.
-func (s StepLoad) Met() bool { return s.DelayRatio <= 1 }
-
-// MeasuredTarget is the busiest the queue ran while its delay met its
-// deadline: the highest utilization (arrival over the curve's maximum at the
-// step's fleet) among the steps that met it, kept under the lowest
-// utilization of any step that did not, so a step that fell late is never
-// hidden by a busier one that held. False when the curve is not measured or
-// no step meets the rule.
-func MeasuredTarget(steps []StepLoad, c MaxCurve) (float64, bool) {
-	if !c.Known() {
-		return 0, false
-	}
+// TargetFromSteps is the busiest a queue ran while its delay met its
+// deadline: the highest utilization among the steps that met it, kept under
+// the lowest utilization of any step that did not, so a step that fell late
+// is never hidden by a busier one that held. False when no step meets the
+// rule, and when no step fell late: the bench has then not found where the
+// queue does, and the busiest step it held is only a floor under that.
+func TargetFromSteps(steps []StepPoint) (float64, bool) {
 	late := math.Inf(1)
 	for _, s := range steps {
-		if !s.Met() {
-			late = math.Min(late, StepUtilization(s.ArrivalPerSecond, c.At(s.Systems)))
+		if !s.Met {
+			late = math.Min(late, s.Utilization)
 		}
+	}
+	if math.IsInf(late, 1) {
+		return 0, false
 	}
 	best, ok := 0.0, false
 	for _, s := range steps {
-		u := StepUtilization(s.ArrivalPerSecond, c.At(s.Systems))
-		if s.Met() && positive(u) && u < late && u > best && !math.IsInf(u, 1) {
+		u := s.Utilization
+		if s.Met && positive(u) && u < late && u > best && !math.IsInf(u, 1) {
 			best, ok = u, true
 		}
 	}

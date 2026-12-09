@@ -1006,6 +1006,100 @@
             "run": "capacity 2026-12-08 production 3000 systems, the samples it landed a second over its systems"
           }
         }
+      ],
+      "queues": [
+        {
+          "queue": "evaluation",
+          "unit": "evaluations",
+          "max_per_second": [],
+          "steps": [
+            {
+              "systems": 3000,
+              "utilization": 0.2763,
+              "delay_ratio": 0.2885,
+              "met": true
+            },
+            {
+              "systems": 6000,
+              "utilization": 0.5525,
+              "delay_ratio": 0.4118,
+              "met": true
+            },
+            {
+              "systems": 12000,
+              "utilization": 1.1051,
+              "delay_ratio": 1.0445,
+              "met": false
+            }
+          ],
+          "target": {
+            "value": 0.5525,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-08 production steps",
+            "note": "the busiest step whose p99 delay met its deadline, under every step that did not"
+          },
+          "fallback_target": 0.5,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        },
+        {
+          "queue": "ingest",
+          "unit": "samples",
+          "max_per_second": [],
+          "steps": [
+            {
+              "systems": 3000,
+              "utilization": 0.0186,
+              "delay_ratio": 0.0018,
+              "met": true
+            },
+            {
+              "systems": 6000,
+              "utilization": 0.0372,
+              "delay_ratio": 0.0016,
+              "met": true
+            },
+            {
+              "systems": 12000,
+              "utilization": 0.0744,
+              "delay_ratio": 0.0026,
+              "met": true
+            }
+          ],
+          "target": {
+            "value": 0,
+            "state": "missing",
+            "note": "no capacity step fell late with one that met its deadline under it, so the bench has not found where this queue falls late: the hand-picked fallback of 70 percent stands"
+          },
+          "fallback_target": 0.7,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        },
+        {
+          "queue": "database_pool",
+          "unit": "database seconds",
+          "max_per_second": [],
+          "steps": [],
+          "target": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reads no deadline for this queue, so no target is measured: the hand-picked fallback of 70 percent stands"
+          },
+          "fallback_target": 0.7,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        },
+        {
+          "queue": "server_cpu",
+          "unit": "cores of work",
+          "max_per_second": [],
+          "steps": [],
+          "target": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reads no deadline for this queue, so no target is measured: the hand-picked fallback of 70 percent stands"
+          },
+          "fallback_target": 0.7,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        }
       ]
     },
     {

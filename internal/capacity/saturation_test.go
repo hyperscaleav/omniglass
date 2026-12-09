@@ -73,28 +73,29 @@ func TestStepUtilizationIsArrivalOverTheMaximum(t *testing.T) {
 	}
 }
 
-func TestMeasuredTargetIsTheBusiestStepThatMetItsDeadline(t *testing.T) {
-	c, _ := FitMax([]MaxPoint{{Systems: 3000, PerSecond: 100, Reached: true}})
-	steps := []StepLoad{
-		{Systems: 3000, ArrivalPerSecond: 25, DelayRatio: 0.3},
-		{Systems: 6000, ArrivalPerSecond: 55, DelayRatio: 0.8},
-		{Systems: 12000, ArrivalPerSecond: 95, DelayRatio: 1.4},
+func TestTargetIsTheBusiestStepThatMetItsDeadline(t *testing.T) {
+	steps := []StepPoint{
+		{Systems: 3000, Utilization: 0.25, Met: true},
+		{Systems: 6000, Utilization: 0.55, Met: true},
+		{Systems: 12000, Utilization: 0.95, Met: false},
 	}
-	got, ok := MeasuredTarget(steps, c)
+	got, ok := TargetFromSteps(steps)
 	if !ok || !approx(got, 0.55) {
 		t.Fatalf("target %v ok %v, want 0.55: the busiest step whose p99 delay met its deadline", got, ok)
 	}
 	// A step that fell late at a lower utilization than one that held caps
 	// the target under it: a busier step that held does not hide it.
-	steps = append(steps, StepLoad{Systems: 4000, ArrivalPerSecond: 40, DelayRatio: 1.1})
-	if got, _ := MeasuredTarget(steps, c); got >= 0.4 || got < 0.25 {
+	steps = append(steps, StepPoint{Systems: 4000, Utilization: 0.40, Met: false})
+	if got, _ := TargetFromSteps(steps); !approx(got, 0.25) {
 		t.Errorf("target %v with a late step at 0.40, want the busiest held step under it (0.25)", got)
 	}
-	if _, ok := MeasuredTarget([]StepLoad{{Systems: 3000, ArrivalPerSecond: 90, DelayRatio: 2}}, c); ok {
+	if _, ok := TargetFromSteps([]StepPoint{{Systems: 3000, Utilization: 0.9}}); ok {
 		t.Error("no step met its deadline, yet a target was measured")
 	}
-	if _, ok := MeasuredTarget(steps, MaxCurve{}); ok {
-		t.Error("no maximum measured, yet a target was")
+	// Every step held: where the queue falls late is not found yet, and
+	// the busiest step is only a floor, not a target.
+	if _, ok := TargetFromSteps(steps[:2]); ok {
+		t.Error("no step fell late, yet a target was measured")
 	}
 }
 

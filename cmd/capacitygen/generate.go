@@ -37,6 +37,9 @@ type evalBench struct {
 		CPU       string  `json:"cpu"`
 		Cores     int     `json:"cores"`
 		MemoryGiB float64 `json:"memory_gib"`
+		// SpeedLoopNanos is the bench host's time for the model's timing
+		// work, which a server reads its per-core speed against.
+		SpeedLoopNanos float64 `json:"speed_loop_ns"`
 	} `json:"host_class"`
 	Sections []struct {
 		ID          string `json:"id"`
@@ -50,6 +53,24 @@ type evalBench struct {
 				Entity        string  `json:"entity"`
 				BytesPerEntry float64 `json:"bytes_per_entry"`
 			} `json:"entity_ram"`
+			Settings struct {
+				CalcEvery  int `json:"calc_tick_every_s"`
+				SweepEvery int `json:"sweep_every_s"`
+			} `json:"settings"`
+			// Saturation is the saturation mode's maxima: each queue driven
+			// flat out at each fleet size.
+			Saturation []struct {
+				Candidate string `json:"candidate"`
+				Replicas  int    `json:"replicas"`
+				Fleets    []struct {
+					Systems int `json:"systems"`
+					Max     []struct {
+						Queue   string  `json:"queue"`
+						PerS    float64 `json:"per_s"`
+						Reached bool    `json:"reached"`
+					} `json:"max"`
+				} `json:"fleets"`
+			} `json:"saturation"`
 			// Capacity is the capacity mode's steps: the fleet grown on the
 			// wall clock, each step's evaluations a second over its systems.
 			Capacity []struct {
@@ -63,6 +84,20 @@ type evalBench struct {
 					SweepLag        *struct {
 						P99Ms float64 `json:"p99_ms"`
 					} `json:"sweep_lag"`
+					CalcTickLag *struct {
+						P99Ms float64 `json:"p99_ms"`
+					} `json:"calc_tick_lag"`
+					IngestStartLag *struct {
+						P99Ms float64 `json:"p99_ms"`
+					} `json:"ingest_start_lag"`
+					Failed string `json:"failed"`
+					// Queues are the step as each queue saw it, on runs
+					// that record them.
+					Queues []struct {
+						Queue      string  `json:"queue"`
+						DelayRatio float64 `json:"delay_ratio"`
+						Met        bool    `json:"met"`
+					} `json:"queues"`
 				} `json:"steps"`
 			} `json:"capacity"`
 			Candidates []struct {
@@ -170,9 +205,14 @@ type classes struct {
 	by map[string]*capacity.ClassCosts
 }
 
+// className is a host class's name.
+func className(cpu string, cores int, gib float64) string {
+	return fmt.Sprintf("%d cores, %d GiB, %s", cores, int(math.Round(gib)), cpu)
+}
+
 func (c *classes) of(cpu string, cores int, gib float64) *capacity.ClassCosts {
 	g := int(math.Round(gib))
-	name := fmt.Sprintf("%d cores, %d GiB, %s", cores, g, cpu)
+	name := className(cpu, cores, gib)
 	if cc, ok := c.by[name]; ok {
 		return cc
 	}
@@ -216,6 +256,10 @@ func Generate(in Inputs) ([]byte, error) {
 	}
 	sort.Strings(names)
 	f := capacity.UnitCostFile{GeneratedBy: capacity.UnitCostsGeneratedBy}
+	evalClass := ""
+	if eb, err := readEvalBench(in.EvalBench); err == nil {
+		evalClass = className(eb.HostClass.CPU, eb.HostClass.Cores, eb.HostClass.MemoryGiB)
+	}
 	for _, n := range names {
 		c := cs.by[n]
 		sort.SliceStable(c.Operations, func(i, j int) bool {
@@ -229,7 +273,23 @@ func Generate(in Inputs) ([]byte, error) {
 		sort.SliceStable(c.Retention, func(i, j int) bool { return c.Retention[i].Kind < c.Retention[j].Kind })
 		f.Classes = append(f.Classes, *c)
 	}
+	// The queues' rows read the model over the table built so far: a
+	// step's utilization is the model's, from these units.
+	for i := range f.Classes {
+		if f.Classes[i].Host.Name == evalClass {
+			eb, _ := readEvalBench(in.EvalBench)
+			f.Classes[i].Queues = queueRows(eb, f, in.EvalBench.Path)
+		}
+	}
 	return f.JSON()
+}
+
+func readEvalBench(src NamedBytes) (evalBench, error) {
+	var eb evalBench
+	if err := json.Unmarshal(src.Data, &eb); err != nil {
+		return evalBench{}, fmt.Errorf("%s: %w", src.Path, err)
+	}
+	return eb, nil
 }
 
 // opLess keeps the rule kinds in their bench order and the rest by name.
@@ -269,6 +329,7 @@ func addEval(cs *classes, src NamedBytes) error {
 		return fmt.Errorf("%s: %w", src.Path, err)
 	}
 	cc := cs.of(eb.HostClass.CPU, eb.HostClass.Cores, eb.HostClass.MemoryGiB)
+	cc.Host.SpeedLoopNanos = eb.HostClass.SpeedLoopNanos
 
 	// The production candidate's costs, from the latest single-replica
 	// measurement that ran it.

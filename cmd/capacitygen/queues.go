@@ -1,0 +1,227 @@
+package main
+
+import (
+	"fmt"
+	"math"
+	"sort"
+
+	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+)
+
+// tableQueue is a queue the table writes a capacity row for: its model
+// name, the unit of one item, and its fallback target.
+type tableQueue struct {
+	queue    capacity.Queue
+	unit     string
+	fallback float64
+	// deadline says whether the bench's capacity steps read the queue's
+	// delay against a deadline, the only way its target is measured.
+	deadline bool
+}
+
+var tableQueues = []tableQueue{
+	{capacity.QueueEvaluation, "evaluations", capacity.FallbackPipelineTarget, true},
+	{capacity.QueueIngest, "samples", capacity.FallbackTarget, true},
+	{capacity.QueueDatabasePool, "database seconds", capacity.FallbackTarget, false},
+	{capacity.QueueServerCPU, "cores of work", capacity.FallbackTarget, false},
+}
+
+// capacityNeed names the runs that fill a queue row.
+const capacityNeed = "make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -candidates production\""
+
+// queueRows are the queues' capacity rows: the maxima the latest one-replica
+// saturation run of the production candidate measured, by fleet size (the
+// check on the model), and the steps of the latest one-replica capacity run
+// with the model's utilization of the queue at each, from the table f's own
+// units on the bench's host, and whether its delay met its deadline. The
+// target is the busiest step that met it (capacity.TargetFromSteps); a queue
+// with none, or no deadline the bench reads, is missing with its fallback
+// named.
+func queueRows(eb evalBench, f capacity.UnitCostFile, source string) []capacity.QueueRow {
+	costs := capacity.SizingFromFile(f)
+	dep := capacity.DefaultDeployment()
+	dep.EvaluatorConcurrency = storage.PipelineWorkers
+	utilAt := func(q capacity.Queue, systems int) float64 {
+		v, ok := capacity.AtBenchRate(capacity.Volume{SystemsByType: map[string]int{"corporate": systems}}, costs)
+		if !ok {
+			return 0
+		}
+		for _, r := range capacity.Model(v, costs, dep, nil).Queues {
+			if r.Queue == q && r.Calibrated {
+				return r.Forecast
+			}
+		}
+		return 0
+	}
+
+	maxima, maxRun := latestSaturation(eb)
+	steps, stepRun := latestSteps(eb)
+	var out []capacity.QueueRow
+	for _, tq := range tableQueues {
+		row := capacity.QueueRow{Queue: string(tq.queue), Unit: tq.unit, FallbackTarget: tq.fallback, Max: []capacity.MaxRow{}, Steps: []capacity.StepRow{}}
+		for _, m := range maxima[string(tq.queue)] {
+			fig := calibrated(m.perS, source, fmt.Sprintf("%s %d systems", maxRun, m.systems))
+			row.Max = append(row.Max, capacity.MaxRow{Systems: m.systems, PerSecond: fig, Reached: m.reached})
+		}
+		if len(row.Max) == 0 {
+			row.Note = "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+		}
+		fallback := fmt.Sprintf("the hand-picked fallback of %.0f percent stands", 100*tq.fallback)
+		switch {
+		case !tq.deadline:
+			row.Target = missing("the bench reads no deadline for this queue, so no target is measured: " + fallback)
+		case len(steps) == 0:
+			row.Target = missing("needs a capacity run of the production candidate on one replica (" + capacityNeed + "): " + fallback)
+		default:
+			var pts []capacity.StepPoint
+			for _, st := range steps {
+				ratio, met := st.delay(string(tq.queue))
+				u := round4(utilAt(tq.queue, st.systems))
+				row.Steps = append(row.Steps, capacity.StepRow{Systems: st.systems, Utilization: u, DelayRatio: round4(ratio), Met: met})
+				pts = append(pts, capacity.StepPoint{Systems: st.systems, Utilization: u, DelayRatio: ratio, Met: met})
+			}
+			if t, ok := capacity.TargetFromSteps(pts); ok {
+				row.Target = calibrated(round4(t), source, stepRun)
+				row.Target.Note = "the busiest step whose p99 delay met its deadline, under every step that did not"
+			} else {
+				row.Target = missing("no capacity step fell late with one that met its deadline under it, so the bench has not found where this queue falls late: " + fallback)
+			}
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+type benchMax struct {
+	systems int
+	perS    float64
+	reached bool
+}
+
+// latestSaturation is the latest one-replica saturation run of the
+// production candidate's maxima, by queue, by fleet size ascending.
+func latestSaturation(eb evalBench) (map[string][]benchMax, string) {
+	out, run, best := map[string][]benchMax{}, "", ""
+	for _, s := range eb.Sections {
+		if !s.Measurement {
+			continue
+		}
+		for _, r := range s.Runs {
+			if !r.Measurement || r.Date < best {
+				continue
+			}
+			for _, sat := range r.Saturation {
+				if sat.Candidate != productionCandidate || sat.Replicas > 1 || len(sat.Fleets) == 0 {
+					continue
+				}
+				best, run, out = r.Date, fmt.Sprintf("%s %s %s saturation", s.ID, r.Date, sat.Candidate), map[string][]benchMax{}
+				for _, fl := range sat.Fleets {
+					for _, m := range fl.Max {
+						if m.PerS > 0 {
+							out[m.Queue] = append(out[m.Queue], benchMax{fl.Systems, m.PerS, m.Reached})
+						}
+					}
+				}
+			}
+		}
+	}
+	for q := range out {
+		sort.Slice(out[q], func(i, j int) bool { return out[q][i].systems < out[q][j].systems })
+	}
+	return out, run
+}
+
+// benchStep is one capacity step's delays: by queue when the run recorded
+// them, else read from its lags against the run's ticks, else its held.
+type benchStep struct {
+	systems int
+	held    bool
+	byQueue map[string][2]float64 // ratio, met (1 or 0)
+	calc    *float64
+	sweep   *float64
+	ingest  *float64
+	calcS   float64
+	sweepS  float64
+}
+
+// delay is the step's p99 delay over its deadline for queue q, and whether
+// it met it.
+func (b benchStep) delay(q string) (float64, bool) {
+	if v, ok := b.byQueue[q]; ok {
+		return v[0], v[1] == 1
+	}
+	var ratio float64
+	known := false
+	switch q {
+	case string(capacity.QueueEvaluation):
+		if b.calc != nil {
+			ratio, known = *b.calc/(1000*b.calcS), true
+		}
+		if b.sweep != nil {
+			ratio, known = math.Max(ratio, *b.sweep/(1000*b.sweepS)), true
+		}
+	case string(capacity.QueueIngest):
+		if b.ingest != nil {
+			ratio, known = *b.ingest/1000, true
+		}
+	}
+	if !known {
+		return 0, b.held
+	}
+	return ratio, ratio <= 1
+}
+
+// latestSteps are the steps of the latest one-replica capacity run of the
+// production candidate that ran, by fleet size ascending.
+func latestSteps(eb evalBench) ([]benchStep, string) {
+	var out []benchStep
+	run, best := "", ""
+	for _, s := range eb.Sections {
+		if !s.Measurement {
+			continue
+		}
+		for _, r := range s.Runs {
+			if !r.Measurement || r.Date < best {
+				continue
+			}
+			calcS, sweepS := float64(max(r.Settings.CalcEvery, 1)), float64(max(r.Settings.SweepEvery, 5))
+			if r.Settings.SweepEvery > 0 {
+				sweepS = float64(r.Settings.SweepEvery)
+			}
+			for _, c := range r.Capacity {
+				if c.Candidate != productionCandidate || c.Replicas > 1 || len(c.Steps) == 0 {
+					continue
+				}
+				best, run, out = r.Date, fmt.Sprintf("%s %s %s steps", s.ID, r.Date, c.Candidate), nil
+				for _, st := range c.Steps {
+					if st.Failed != "" || st.Systems <= 0 {
+						continue
+					}
+					b := benchStep{systems: st.Systems, held: st.Held, calcS: calcS, sweepS: sweepS, byQueue: map[string][2]float64{}}
+					for _, q := range st.Queues {
+						met := 0.0
+						if q.Met {
+							met = 1
+						}
+						b.byQueue[q.Queue] = [2]float64{q.DelayRatio, met}
+					}
+					if st.CalcTickLag != nil {
+						b.calc = &st.CalcTickLag.P99Ms
+					}
+					if st.SweepLag != nil {
+						b.sweep = &st.SweepLag.P99Ms
+					}
+					if st.IngestStartLag != nil {
+						b.ingest = &st.IngestStartLag.P99Ms
+					}
+					out = append(out, b)
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].systems < out[j].systems })
+	return out, run
+}
+
+func round4(v float64) float64 { return math.Round(v*10000) / 10000 }

@@ -202,6 +202,16 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	} else {
 		t.Logf("systems one server holds: %d, the bench held %d and fell behind at %d", f.SystemsPerServer, held, brokeAt)
 	}
+	// The units must predict the bench's first failing step: the fleet at
+	// which the pipeline's one worker reaches 100 percent lies past the
+	// largest step the bench held and short of the first it did not.
+	if full := q(f, QueueEvaluation).FullAtSystems; brokeAt > 0 {
+		if msg := pinSystems(full, held, brokeAt); msg != "" {
+			t.Errorf("the pipeline's 100 percent: %s", msg)
+		} else {
+			t.Logf("the pipeline cannot keep up at %d systems, the bench held %d and fell behind at %d", full, held, brokeAt)
+		}
+	}
 	// The pipeline's 100 percent, from its units on the bench's host, held
 	// to the maximum the bench measured driving it flat out; with no
 	// saturation run committed, the looser check below stands in.
