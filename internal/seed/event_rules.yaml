@@ -167,6 +167,30 @@ rules:
     severity: high
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
+  # An outpost on the wrong release (#3421, ADR-3403): the server's check-in
+  # timer writes each outpost's release-skew beside its checkin-age. 2 means the
+  # outpost does not work with this server and its collection is paused; 1 means
+  # it works but is a patch apart, the yellow mark on the Outposts page.
+  - name: outpost-upgrade-required
+    label: Outpost upgrade required
+    description: An outpost runs a release that does not work with this server, so its collection is paused until it is upgraded.
+    sample_key: release-skew
+    fire_criteria: { expr: 'value >= 2' }
+    clear_criteria: { expr: 'value < 2' }
+    severity: high
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  - name: outpost-version-differs
+    label: Outpost version differs
+    description: An outpost works with this server but runs a different version of it, a patch apart. Nothing is paused; put both on the same version when you can.
+    sample_key: release-skew
+    fire_criteria: { expr: 'value == 1' }
+    # Clears at 0, and at 2 too: an outpost that falls out of step needs an
+    # upgrade, and outpost-upgrade-required takes over rather than both open.
+    clear_criteria: { expr: 'value != 1' }
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
   # A server whose event rule sweep has stopped (#1986): the sweep settles
   # sustained streaks and wakes silent ones, so a stalled one leaves rules
   # that need time unable to fire or clear. rule-sweep-age is the seconds since
