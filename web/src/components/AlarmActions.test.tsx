@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
-import { render, cleanup } from "@solidjs/testing-library";
+import { render, cleanup } from "../testing/render";
 import { Show, createSignal } from "solid-js";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmActions from "./AlarmActions";
@@ -12,7 +12,7 @@ import { COMMAND_TYPES_KEY } from "../lib/command_types";
 import { PROPERTIES_KEY } from "../lib/properties";
 import { METRICS_KEY } from "../lib/metric_types";
 import { uuidFor } from "../lib/testids";
-import { fireEvent, screen } from "@solidjs/testing-library";
+import { fireEvent, screen } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 
 const me = (permissions: string[]): Me => ({ user: { id: "p", kind: "person" }, person: { username: "ada" }, permissions, grants: [] });

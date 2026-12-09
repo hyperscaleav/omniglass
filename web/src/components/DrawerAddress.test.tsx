@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
-import { render, fireEvent, screen, waitFor, cleanup } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor, cleanup } from "../testing/render";
 import { Router, Route, useLocation } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import FlatList from "./FlatList";

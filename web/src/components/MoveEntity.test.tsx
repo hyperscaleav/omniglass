@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import MoveEntity from "./MoveEntity";
 import { pickInPicker } from "./ui/Picker.testkit";

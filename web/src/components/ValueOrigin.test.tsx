@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@solidjs/testing-library";
+import { render, screen, fireEvent } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import type { ValueOriginBody } from "../api/api.gen";

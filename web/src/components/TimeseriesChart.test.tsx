@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, cleanup, fireEvent } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent } from "../testing/render";
 import TimeseriesChart from "./TimeseriesChart";
 import { CursorProvider, useCursor } from "../lib/cursor";
 

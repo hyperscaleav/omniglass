@@ -1,4 +1,4 @@
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "../testing/render";
 import { describe, expect, it } from "vitest";
 import { IdentityCell, identityColumn } from "./IdentityCell";
 

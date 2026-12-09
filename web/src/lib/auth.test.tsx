@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook } from "@solidjs/testing-library";
+import { renderHook } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import type { JSX } from "solid-js";
 import { useLogin, useTokenLogin, useLogout, useUpdateProfile, useChangePassword, can, type Me } from "./auth";

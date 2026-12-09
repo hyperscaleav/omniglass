@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "@solidjs/testing-library";
+import { render } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import HealthBadge from "./HealthBadge";
 import { systemHealthKey, locationHealthKey, type FleetHealth } from "../lib/health";

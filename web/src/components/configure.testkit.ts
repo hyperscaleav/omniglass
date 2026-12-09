@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@solidjs/testing-library";
+import { fireEvent, screen, within } from "../testing/render";
 
 // Delete lives in the Configure actions' ⋯ menu (#2439), whose panel portals to
 // the body: open the menu inside `scope`, then press Delete wherever it landed.

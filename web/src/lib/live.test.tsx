@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { renderHook } from "@solidjs/testing-library";
+import { renderHook } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import type { JSX } from "solid-js";
 import { LIVE_DEBOUNCE_MS, ViewHub, liveQuery, type TopicListener, type Visibility } from "./live";

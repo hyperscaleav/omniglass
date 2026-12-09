@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor } from "../../testing/render";
 import Menu from "./Menu";
 
 // The keyboard contract (Kobalte opens a menu on pointerdown for a mouse,

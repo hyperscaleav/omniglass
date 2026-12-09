@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "../testing/render";
 import LabBanner from "./LabBanner";
 
 afterEach(cleanup);

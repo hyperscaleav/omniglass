@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { For, createSignal } from "solid-js";
-import { render } from "@solidjs/testing-library";
+import { render } from "../testing/render";
 import { bindSelectValue } from "./selectvalue";
 
 // A stand-in for every blade that pairs a stored value with an option list the

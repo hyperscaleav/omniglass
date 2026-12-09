@@ -1,7 +1,7 @@
 import { uuidFor } from "../lib/testids";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { MemoryRouter, Route, useLocation } from "@solidjs/router";
 import CommandPalette from "./CommandPalette";

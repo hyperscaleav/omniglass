@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "@solidjs/testing-library";
+import { render } from "../testing/render";
 import { createSignal } from "solid-js";
 import BladeField from "./BladeField";
 import { BladeEditContext, createEditSlot, type BladeEdit } from "../lib/blades";

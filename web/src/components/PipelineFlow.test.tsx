@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
-import { fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { fireEvent, render, screen, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import PipelineFlow from "./PipelineFlow";
 import type { PlatformPipeline, PlatformPipelineHop } from "../lib/platformhealth";

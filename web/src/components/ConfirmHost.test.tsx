@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { fireEvent, screen, waitFor, within } from "../testing/render";
 import { confirmAction, confirmDelete } from "../lib/confirm";
 import { uuidFor } from "../lib/testids";
 

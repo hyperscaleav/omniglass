@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { fireEvent, screen, waitFor } from "./testing/render";
 import { expect } from "vitest";
 
 // tipOf reveals an element's Tooltip the way a keyboard user does (a Tab, then

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SnoozeButton, { SnoozedBadge, SNOOZE_TIP } from "./SnoozeButton";
 import { ME_KEY, type Me } from "../lib/auth";

@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it } from "vitest";
 import { createSignal } from "solid-js";
-import { fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { fireEvent, render, screen, within } from "../testing/render";
 import FlatTable from "./FlatTable";
 import { NAME_MIN_W } from "./TreeList";
 

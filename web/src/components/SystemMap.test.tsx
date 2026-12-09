@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import SystemMap from "./SystemMap";
 import { rectsOverlap, type MapMarker, type Rect, type StandardMapDecl } from "../lib/system_map";

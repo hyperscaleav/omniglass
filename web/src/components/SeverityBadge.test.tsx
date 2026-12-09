@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render } from "@solidjs/testing-library";
+import { render } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SeverityBadge from "./SeverityBadge";
 import { MAJOR_LEVEL, SEEDED_LEVELS, seedSeverityLevels } from "../lib/testseverity";

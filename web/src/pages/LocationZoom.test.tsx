@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent, within, cleanup, waitFor } from "@solidjs/testing-library";
+import { render, screen, fireEvent, within, cleanup, waitFor } from "../testing/render";
 import { A, Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Locations from "./Locations";

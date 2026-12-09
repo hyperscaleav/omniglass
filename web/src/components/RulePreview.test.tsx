@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, within } from "@solidjs/testing-library";
+import { render, screen, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { PreviewAnswerView } from "./RulePreview";
 import { fromEventPreview } from "../lib/rule_preview";
