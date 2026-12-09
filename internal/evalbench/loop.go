@@ -62,7 +62,7 @@ type loop struct {
 	// the stream was cut short (Config.AbortLate).
 	ingestLate []time.Duration
 	aborted    string
-	res          *meter
+	res        *meter
 	// burstChanges are the samples that changed in the burst's second.
 	burstChanges int
 	// act is the action rules' state (#3354); nil with actions off.
@@ -794,6 +794,8 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	}
 	if c.Actions != nil {
 		c.Actions.Taken = all[PhaseDrain][kindAction].evaluations.Load()
+		// A burst sized as a share reports the units it faulted.
+		c.Actions.BurstUnits = l.cfg.Stream.burstUnits(l.fleet.Units)
 		l.act.mu.Lock()
 		burst := l.act.burstWall
 		l.act.mu.Unlock()
