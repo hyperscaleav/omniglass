@@ -78,6 +78,9 @@ const (
 	SelfLogOverflow Outcome = "self-log-overflow"
 	// EncodeFailed is an item in a group or batch the outpost could not encode.
 	EncodeFailed Outcome = "encode-failed"
+	// SpoolUnreadable is an item in a batch the outpost kept on disk and could
+	// not read back to send (#3413).
+	SpoolUnreadable Outcome = "spool-unreadable"
 )
 
 // The sim hop's outcomes (#1694). The sim hop counts requests a simulated
@@ -127,7 +130,7 @@ var IngestOutcomes = []Outcome{
 
 // OutpostOutcomes is every outcome of the outpost hop, out first, then loss.
 var OutpostOutcomes = []Outcome{
-	Shipped, SpoolOverflow, SpoolExpired, BusRefused, SelfLogOverflow, EncodeFailed,
+	Shipped, SpoolOverflow, SpoolExpired, BusRefused, SelfLogOverflow, EncodeFailed, SpoolUnreadable,
 }
 
 // Outcomes is every item outcome of every hop: the ingest hop's, then the

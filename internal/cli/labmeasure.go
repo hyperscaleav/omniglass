@@ -161,7 +161,8 @@ func newLabMeasureCmd() *cobra.Command {
 			"for the push lane) shipped against what was stored. A healthy lab reads loss 0 for every kind on both hops; " +
 			"a boot that did not settle prints unsettled with its outpost (or as the push lane), and no ratio is read from " +
 			"it. A boot its outpost followed with another boot (the outpost restarted with batches still spooled) is read as " +
-			"far as it landed and prints unshipped: what it held never shipped, and nothing landed says how much.\n\n" +
+			"far as it landed and prints unshipped: the next boot sends what it held on disk, but nothing landed says whether " +
+			"all of it did.\n\n" +
 			"Every database read the measure makes runs under what its run has left, and never longer than ten minutes: " +
 			"the database itself stops a read at that bound, and a run that is interrupted cancels the read in flight, so " +
 			"no measure leaves a query running against the lab it measured.\n\n" +

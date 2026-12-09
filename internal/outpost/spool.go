@@ -212,14 +212,21 @@ func refused(err error) bool {
 	return errors.Is(err, nats.ErrMaxPayload) || errors.Is(err, nats.ErrBadSubject) || errors.Is(err, collection.ErrAckRefused)
 }
 
-// spooledBatch is one encoded batch, the Nats-Msg-Id it was minted with, its
-// delivery seq, its items per kind, and when it was queued.
+// spooledBatch is one encoded batch, the Nats-Msg-Id it was minted with, the
+// boot and delivery seq that minted it, its items per kind, and when it was
+// queued. A batch kept on disk (#3413) holds no bytes here: size is its length,
+// and the spool reads it back to send it. A carried batch is one an earlier run
+// of the outpost minted and left on disk.
 type spooledBatch struct {
-	id     string
-	seq    uint64
-	data   []byte
-	kinds  map[delivery.Kind]int
-	queued time.Time
+	id      string
+	boot    string
+	seq     uint64
+	data    []byte
+	size    int
+	kinds   map[delivery.Kind]int
+	queued  time.Time
+	onDisk  bool
+	carried bool
 }
 
 // telemetrySpool is the outpost's every telemetry send (#453, #454, #3300): a
@@ -271,6 +278,8 @@ type telemetrySpool struct {
 	flushBytes int                                 // the pending group bytes that flush at once
 	afterFunc  func(time.Duration, func()) stopper // the flush timer, a test's to fake
 	tally      *collection.RequestTally            // counts each batch acknowledged or dropped (#1639); nil counts nothing
+	store      batchStore                          // keeps the batches on disk (#3413); nil keeps them in memory alone
+	storeErr   bool                                // the last put failed and was told: told again only once one works
 
 	mu         sync.Mutex
 	masks      map[string][]string // each task's secrets, masked out of its groups (setMasks)
@@ -436,8 +445,13 @@ func fieldSize(n int) int {
 func (s *telemetrySpool) queueLocked(data []byte, kinds map[delivery.Kind]int) bool {
 	started := s.expireLocked()
 	resolved := s.ledgerLocked().Last()
-	if len(s.queue) > 0 {
-		resolved = s.queue[0].seq - 1
+	// A batch carried from an earlier run has that run's seqs, not this one's:
+	// what this run has resolved is below its own oldest batch still queued.
+	for _, b := range s.queue {
+		if !b.carried {
+			resolved = b.seq - 1
+			break
+		}
 	}
 	stamp := s.ledger.Mint(kinds, s.now().UTC(), resolved)
 	l, err := proto.Marshal(stamp.Proto())
@@ -449,7 +463,7 @@ func (s *telemetrySpool) queueLocked(data []byte, kinds map[delivery.Kind]int) b
 	} else {
 		data = protowire.AppendBytes(protowire.AppendTag(data, ledgerField, protowire.BytesType), l)
 	}
-	if s.enqueueLocked(spooledBatch{id: collection.NewBatchID(), seq: stamp.Seq, data: data, kinds: kinds, queued: s.now()}) {
+	if s.enqueueLocked(spooledBatch{id: collection.NewBatchID(), boot: s.ledger.Boot(), seq: stamp.Seq, data: data, size: len(data), kinds: kinds, queued: s.now()}) {
 		started = true
 	}
 	return started
@@ -601,11 +615,19 @@ func (s *telemetrySpool) tellOverflowStart() {
 
 // dropLocked drops the queued batch at i (never one with the stream) for
 // cause and counts it, on the ledger so the next batch minted names the drop
-// (#1692), reporting whether this drop began an overflow.
+// (#1692), reporting whether this drop began an overflow. A carried batch's
+// seqs are an earlier run's, so its items count as lost on this run's
+// ledger rather than as a run of this run's seqs.
 func (s *telemetrySpool) dropLocked(i int, cause delivery.Outcome) bool {
-	s.bytes -= len(s.queue[i].data)
-	s.flow.Lost(s.queue[i].kinds)
-	s.ledgerLocked().Drop(cause, s.queue[i].seq, s.queue[i].kinds)
+	b := s.queue[i]
+	s.bytes -= b.size
+	s.flow.Lost(b.kinds)
+	if b.carried {
+		s.ledgerLocked().Lose(cause, b.kinds)
+	} else {
+		s.ledgerLocked().Drop(cause, b.seq, b.kinds)
+	}
+	s.forgetLocked(b)
 	s.queue = append(s.queue[:i], s.queue[i+1:]...)
 	s.dropped++
 	s.tally.BatchDropped()
@@ -636,13 +658,72 @@ func (s *telemetrySpool) expireLocked() bool {
 // overflow, so the caller tells it once.
 func (s *telemetrySpool) enqueueLocked(b spooledBatch) bool {
 	started := false
-	for s.sent < len(s.queue) && (len(s.queue)+1 > s.maxBatches || s.bytes+len(b.data) > s.maxBytes) {
+	for s.sent < len(s.queue) && (len(s.queue)+1 > s.maxBatches || s.bytes+b.size > s.maxBytes) {
+		if s.dropLocked(s.sent, delivery.SpoolOverflow) {
+			started = true
+		}
+	}
+	s.keepLocked(&b)
+	s.queue = append(s.queue, b)
+	s.bytes += b.size
+	return started
+}
+
+// keepLocked puts a newly queued batch on disk. A batch the disk will not take
+// (it is full, or gone) stays in memory and still ships; the failure is told
+// once, and again only after a put has worked.
+func (s *telemetrySpool) keepLocked(b *spooledBatch) {
+	if s.store == nil {
+		return
+	}
+	if err := s.store.put(b); err != nil {
+		if !s.storeErr {
+			s.storeErr = true
+			slog.Warn("could not keep a batch on disk; it is held in memory and is lost if the outpost stops before a server takes it",
+				"facility", "delivery", "error", err.Error())
+		}
+		return
+	}
+	s.storeErr = false
+}
+
+// forgetLocked removes a batch that has left the spool from disk.
+func (s *telemetrySpool) forgetLocked(b spooledBatch) {
+	if s.store != nil && b.onDisk {
+		s.store.remove(b)
+	}
+}
+
+// useStore keeps the spool's batches in st from now on and queues the batches
+// an earlier run left there, oldest first, ahead of anything new, dropping the
+// oldest past the caps. Call it before the first send.
+func (s *telemetrySpool) useStore(st batchStore, carried []spooledBatch) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.store = st
+	started := false
+	for _, b := range carried {
+		if s.enqueueCarriedLocked(b) {
+			started = true
+		}
+	}
+	if started {
+		s.mu.Unlock()
+		s.tellOverflowStart()
+		s.mu.Lock()
+	}
+}
+
+// enqueueCarriedLocked queues a carried batch, already on disk, at the caps.
+func (s *telemetrySpool) enqueueCarriedLocked(b spooledBatch) bool {
+	started := false
+	for s.sent < len(s.queue) && (len(s.queue)+1 > s.maxBatches || s.bytes+b.size > s.maxBytes) {
 		if s.dropLocked(s.sent, delivery.SpoolOverflow) {
 			started = true
 		}
 	}
 	s.queue = append(s.queue, b)
-	s.bytes += len(b.data)
+	s.bytes += b.size
 	return started
 }
 
@@ -682,7 +763,15 @@ func (s *telemetrySpool) ship() {
 		s.sent++
 		s.mu.Unlock()
 
-		wait, err := s.publish(s.subject, b.data, b.id)
+		data := b.data
+		if data == nil {
+			var lerr error
+			if data, lerr = s.store.load(b); lerr != nil {
+				s.unreadable(b, lerr)
+				continue
+			}
+		}
+		wait, err := s.publish(s.subject, data, b.id)
 		if err == nil {
 			timeout := s.ackTimeout
 			if timeout <= 0 {
@@ -697,15 +786,23 @@ func (s *telemetrySpool) ship() {
 		if err == nil || refused(err) {
 			// The head was with a server, so nothing dropped it: it is
 			// still queue[0].
-			s.bytes -= len(s.queue[0].data)
+			head := s.queue[0]
+			s.bytes -= head.size
 			if err == nil {
-				s.flow.Delivered(s.queue[0].kinds)
-				s.ledgerLocked().Stored(s.queue[0].seq)
+				s.flow.Delivered(head.kinds)
+				if !head.carried {
+					s.ledgerLocked().Stored(head.seq)
+				}
 			} else {
-				s.flow.Lost(s.queue[0].kinds)
-				s.ledgerLocked().Drop(delivery.BusRefused, s.queue[0].seq, s.queue[0].kinds)
+				s.flow.Lost(head.kinds)
+				if head.carried {
+					s.ledgerLocked().Lose(delivery.BusRefused, head.kinds)
+				} else {
+					s.ledgerLocked().Drop(delivery.BusRefused, head.seq, head.kinds)
+				}
 			}
-			size := len(s.queue[0].data)
+			s.forgetLocked(head)
+			size := head.size
 			s.queue[0] = spooledBatch{}
 			s.queue = s.queue[1:]
 			s.sent--
@@ -735,6 +832,38 @@ func (s *telemetrySpool) ship() {
 		}
 		return
 	}
+}
+
+// unreadable drops the batch the shipper just took, whose bytes could not be
+// read back from disk: it cannot be sent, so it would hold the queue forever.
+// It counts as spool-unreadable and is told; the batches behind it go on.
+func (s *telemetrySpool) unreadable(b spooledBatch, err error) {
+	s.mu.Lock()
+	st := s.store
+	s.sent--
+	for i := range s.queue {
+		if s.queue[i].id == b.id {
+			cause := delivery.SpoolUnreadable
+			b := s.queue[i]
+			s.bytes -= b.size
+			s.flow.Lost(b.kinds)
+			if b.carried {
+				s.ledgerLocked().Lose(cause, b.kinds)
+			} else {
+				s.ledgerLocked().Drop(cause, b.seq, b.kinds)
+			}
+			s.queue = append(s.queue[:i], s.queue[i+1:]...)
+			s.tally.BatchDropped()
+			s.overflowed = true
+			break
+		}
+	}
+	s.mu.Unlock()
+	where := ""
+	if st != nil {
+		where = st.setAsideBatch(b, err)
+	}
+	slog.Warn("a held batch could not be read back from disk, dropped", "facility", "delivery", "batch", b.id, "error", err.Error(), "file", where)
 }
 
 // scheduleRetryLocked is called when a send has failed: with a backoff set it

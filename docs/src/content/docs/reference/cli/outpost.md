@@ -206,6 +206,9 @@ Runs the edge outpost: claims its NATS credential with the enrollment token, pul
 | `--server` | string | (none) | Omniglass server base URL (env OMNIGLASS_SERVER) |
 | `--session-dials` | int | `16` | how many held sessions make their first dial and handshake at once (a redial takes no slot); a session waiting for a slot reads establishing (env OMNIGLASS_OUTPOST_SESSION_DIALS) |
 | `--simulate` | bool | `false` | also run the simulator in this process, serving the simulated components placed on this outpost on its own loopback |
+| `--spool-dir` | string | (none) | the folder this outpost keeps the data it has not sent yet in, so it survives a restart or an upgrade; give each outpost its own, on a volume that outlives its container (env OMNIGLASS_OUTPOST_SPOOL_DIR; default spool/<name> under OMNIGLASS_DATA_DIR) |
+| `--spool-max-age` | duration | `12h0m0s` | how long the spool keeps data no server has taken, at most 20h, so a batch sent again is still known to the server (env OMNIGLASS_OUTPOST_SPOOL_MAX_AGE) |
+| `--spool-max-mib` | int | `256` | the most data, in MiB, the spool folder keeps; past it the oldest is dropped and counted (env OMNIGLASS_OUTPOST_SPOOL_MAX_MIB) |
 | `--token` | string | (none) | enrollment token from POST /outposts/{name}:enroll (env OMNIGLASS_OUTPOST_TOKEN) |
 | `--worklist-every` | duration | `30s` | how often the outpost pulls its worklist, apart from the heartbeat; a change to the outpost's worklist nudges it to pull at once, and only a lost nudge waits for this pull |
 
