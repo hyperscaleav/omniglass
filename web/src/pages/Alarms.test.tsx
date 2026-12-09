@@ -199,7 +199,7 @@ describe("Alarms page", () => {
     });
 
     it("shows a failed history read with Retry, not an endless spinner", async () => {
-      await await mountTwins();
+      await mountTwins();
       server.set("/components/{name}/alarms/{id}:timeline", reply({ detail: "down" }, 500));
       fireEvent.click(await screen.findByText("link flap"));
       expect(await screen.findByRole("button", { name: "Retry" })).toBeInTheDocument();
