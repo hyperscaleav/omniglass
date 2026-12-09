@@ -184,3 +184,9 @@ func (e productionEvaluator) Sweep(ctx context.Context, now time.Time) error {
 func (e productionEvaluator) Start(ctx context.Context) error { return e.pl.Start(ctx) }
 
 func (e productionEvaluator) Stats() EvaluatorStats { return e.pl.Stats() }
+
+// PipelineWorkers is how many goroutines serve the evaluation pipeline at
+// once (#3281): one. The tick's event, calc and system passes run in turn on
+// the server's calc tick goroutine, and a landing's inline settle takes the
+// same lock (evMu). It is the worker count of every rule kind's queue.
+const PipelineWorkers = 1

@@ -157,6 +157,17 @@ func scanNotification(row pgx.Row) (*Notification, error) {
 
 // --- the queue: written in the alarm transition's transaction ---------------
 
+type outboxWriteKey struct{}
+
+// OutboxWriteOf reports whether ctx belongs to an alarm transition's outbox
+// write (the action rules read and the notification rows inserted, #3354), so
+// a query tracer can price it apart from the evaluation whose transaction it
+// runs in. It marks nothing else and changes no behavior.
+func OutboxWriteOf(ctx context.Context) bool {
+	v, _ := ctx.Value(outboxWriteKey{}).(bool)
+	return v
+}
+
 // queuedRule is one enabled action rule that fires on a transition, with its
 // type's templates (the rule's own, else the official one for the
 // transition) and its enabled targets.
@@ -204,6 +215,7 @@ func (p *PG) queueSystemNotificationsTx(ctx context.Context, tx pgx.Tx, systemID
 }
 
 func (p *PG) queueOwnerNotificationsTx(ctx context.Context, tx pgx.Tx, owner alarmOwner, alarmID, transition string) error {
+	ctx = context.WithValue(ctx, outboxWriteKey{}, true)
 	// Everything a notification writes runs under a savepoint: whatever goes
 	// wrong in it (a rule deleted between the read and the insert, a value
 	// the database refuses) rolls back to here and is logged, and the alarm

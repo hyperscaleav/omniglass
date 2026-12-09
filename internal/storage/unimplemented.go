@@ -882,6 +882,10 @@ func (UnimplementedGateway) RetentionWindows(context.Context) (settings.Retentio
 func (UnimplementedGateway) RecordWebhookCounts(context.Context, []WebhookCount) error {
 	return nil
 }
+func (UnimplementedGateway) CapacitySettings(context.Context) (settings.CapacitySettings, error) {
+	return settings.CapacitySettings{}, nil
+}
+
 func (UnimplementedGateway) CollectionSettings(context.Context) (settings.CollectionSettings, error) {
 	return settings.CollectionSettings{}, nil
 }
@@ -919,6 +923,14 @@ func (UnimplementedGateway) PlatformAlarmCount(context.Context) (int, error) { r
 func (UnimplementedGateway) AuditHeartbeat(context.Context, string, bool, int, string) error {
 	return nil
 }
+func (UnimplementedGateway) QueueForecastInputs(context.Context, time.Time) (QueueForecastInputs, error) {
+	return QueueForecastInputs{}, nil
+}
+
+func (UnimplementedGateway) SeedPlatformVariable(context.Context, string, string, string, json.RawMessage) error {
+	return nil
+}
+
 func (UnimplementedGateway) OutpostCheckins(context.Context) ([]OutpostCheckin, error) {
 	return nil, nil
 }
@@ -1122,6 +1134,14 @@ func (UnimplementedGateway) FleetProjection(context.Context, scope.Set, scope.Se
 
 func (UnimplementedGateway) SearchFleet(context.Context, string, int, scope.Set, scope.Set, scope.Set) (*FleetSearchResult, error) {
 	return &FleetSearchResult{}, nil
+}
+
+func (UnimplementedGateway) CountProductComponents(context.Context, string) (int, error) {
+	return 0, nil
+}
+
+func (UnimplementedGateway) CapacityInputs(context.Context) (*CapacityInputs, error) {
+	return &CapacityInputs{SystemsByType: map[string]int{}}, nil
 }
 
 func (UnimplementedGateway) PlatformView(context.Context, scope.Set, scope.Set, scope.Set) (*PlatformView, error) {

@@ -1,0 +1,3 @@
+{"host":{"cpu":"Test CPU","cores":8,"memory_gib":8,"go":"go1"},"date":"2026-11-14","build":"abc","kinds":[
+ {"kind":"http","interval":"30s","memory_per_task_kib":{"median":6,"n":2},"cpu_per_run_ms":{"median":3.5,"n":2},"millicores_per_task":{"median":0.1,"n":2}},
+ {"kind":"ssh"}]}

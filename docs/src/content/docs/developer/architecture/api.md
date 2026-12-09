@@ -206,6 +206,33 @@ location, system and a dot per component, for Explore), `GET /views/platform` (f
 and `GET /search` (the command palette). Each is read-only, resolves its own scope per tier, and serves
 the values the platform already recorded, so two surfaces cannot disagree about one room.
 
+Capacity has two routes beside them. `GET /platform/capacity` is the live read: each measured queue's
+actual utilization from the latest window of the `queue-*` platform metrics, its forecast from the
+deployment's current volumes and the generated unit-cost table, the headroom, the bottleneck and the
+ceiling (withheld below the 10 percent utilization floor, with the calibrated reference labelled), and
+the queues it does not measure and the figures not yet calibrated listed by name. The evaluations a
+second figure is what the pipeline runs, labelled by where its rate came from (measured on this install,
+or the bench's per system), and `systems_per_server` says how many systems one server holds. `POST /platform/capacity:size` is the what-if: volumes in the
+body, the same shape back, nothing read from the database and nothing written. Both are gated by
+`platform:read` at the fleet-wide scope, as Platform health is, since the figures describe the whole
+deployment.
+
+The writes that add load check the same model before they run: `POST /systems`, `POST /systems:batchCreate`
+and `POST /outposts/{outpost}/simulation/systems` (each system added, with the driver each of its slots'
+components is attached to), `PATCH /systems/{name}` when it
+binds a standard whose calc rules the system does not already run, `POST /endpoints` when it attaches a
+driver, and `PATCH /products/{namespace}/{id}` when it sets a driver (every component of the product
+gains the polls). The check is a read after the route's permission gate and before the write, never a
+reason for the write to fail on its own: if a queue the write loads reaches its scale threshold (the queue's
+`scale_at`: its measured target, or with none 80 percent of its forecast utilization, 60 for the rule
+evaluation pipeline), the write lands and its response carries `capacity_warnings`, each entry a `queue` with its
+`utilization_before` and `utilization_after`, with `lower_bound` when a table poll's rows are not yet known. Only the instance setting `capacity.plan_limit` refuses, with
+a `409` problem of type `.../problems/plan-limit-exceeded` whose body adds `limit` (`max_utilization` or
+`max_systems`), the `queue`, the `ceiling` and what the write would have brought it to (`projected`); the
+setting is empty by default, so a stock install never refuses. A queue the unit-cost table does not price
+yet neither warns nor counts against a limit. See
+[the plan limit](/admin-guide/values/settings/#the-plan-limit).
+
 A read nobody could write a route for in advance (a dashboard widget pointed at anything, an agent's
 question) goes through a [view binding](/developer/architecture/views/) instead: `POST /views:run` for history
 and `GET /views:watch` for the live tail, the scoped reads of the sample store, beside one more:

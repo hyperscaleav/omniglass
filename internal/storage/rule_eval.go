@@ -476,7 +476,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		if !on {
 			continue
 		}
-		evalCounted(ctx)
+		evalRuleCountedOn(ctx, rule.ID, key)
 		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
 		if err != nil {
 			return nil, err
@@ -1246,7 +1246,7 @@ type dueStreak struct {
 func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
-	evalCounted(ctx)
+	evalRuleCountedOn(ctx, d.rule.ID, d.rule.SampleKey)
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin rule sweep: %w", err)

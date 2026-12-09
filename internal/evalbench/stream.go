@@ -26,6 +26,12 @@ type StreamConfig struct {
 	// FaultHold is how long a faulted unit stays faulted, and how long any
 	// unit holds after a change: a multiple of Cadence.
 	FaultHold int `json:"fault_hold_s"`
+	// BurstUnits is how many faultable units the script faults at once, at
+	// second BurstAt, whatever their phase (#3354): many faults, and so many
+	// alarms and action rows, in one second. Zero scripts no burst. Their
+	// samples land that second, and each recovers as any fault does.
+	BurstUnits int `json:"burst_units,omitempty"`
+	BurstAt    int `json:"burst_at_s,omitempty"`
 }
 
 // Sample is one series sampled at one second: its level, and whether that
@@ -46,6 +52,9 @@ type Stream struct {
 	until []int // a faulted unit's recovery second, -1 for none
 	next  []int // the first second a unit may change again
 	last  []int // each series' last emitted level, -1 for none
+	// burst marks the units the burst faulted this step, so their samples are
+	// emitted off their phase second.
+	burst map[int]bool
 }
 
 // NewStream starts the stream over units (whose Series index nSeries
@@ -98,13 +107,36 @@ func (s *Stream) Step(sec int) []Sample {
 			s.level[ui], s.until[ui] = 1, sec+s.cfg.FaultHold
 		}
 	}
+	s.burst = s.burstAt(sec)
 	var out []Sample
 	for ui, u := range s.units {
-		if ui%cadence == sec%cadence {
+		if ui%cadence == sec%cadence || s.burst[ui] {
 			out = s.emit(out, ui, u)
 		}
 	}
 	return out
+}
+
+// burstAt faults, at second sec == BurstAt, the first BurstUnits units that
+// may fault (an event unit at level 0 past its hold), by index, so the same
+// seed and fleet script the same burst. It returns them, nil at any other
+// second.
+func (s *Stream) burstAt(sec int) map[int]bool {
+	if s.cfg.BurstUnits < 1 || sec != s.cfg.BurstAt {
+		return nil
+	}
+	hit := map[int]bool{}
+	for ui, u := range s.units {
+		if len(hit) >= s.cfg.BurstUnits {
+			break
+		}
+		if u.Kind == unitSystemCalc || u.Levels < 2 || s.level[ui] != 0 || sec < s.next[ui] {
+			continue
+		}
+		s.level[ui], s.until[ui], s.next[ui] = 1, sec+s.cfg.FaultHold, sec+s.cfg.FaultHold
+		hit[ui] = true
+	}
+	return hit
 }
 
 // faultHold is the hold the driven rules need: the longest sustain among

@@ -51,3 +51,14 @@ func per(total float64, n int64) float64 {
 func millis(d time.Duration) float64 { return round2(float64(d) / float64(time.Millisecond)) }
 
 func round2(v float64) float64 { return math.Round(v*100) / 100 }
+
+// per4 is per to four places: CPU per evaluation is a fraction of a
+// millisecond.
+func per4(total float64, n int64) float64 {
+	if n == 0 {
+		return 0
+	}
+	return round4(total / float64(n))
+}
+
+func round4(v float64) float64 { return math.Round(v*10000) / 10000 }

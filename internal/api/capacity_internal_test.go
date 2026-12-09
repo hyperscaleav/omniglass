@@ -1,0 +1,126 @@
+package api
+
+import (
+	"encoding/json"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
+)
+
+// TestLiveReadingsPriceAPollAtItsCadence: the forecast is of the tasks at
+// their configured cadence. A task polled every 5 minutes runs at once when
+// the server starts, so the first 60 s window counts one poll: read as one in
+// 60 s that is five times its cadence, the startup swing the page showed. With
+// its cadence known the task is priced at 1/300 a second; with none the
+// window's count stands.
+func TestLiveReadingsPriceAPollAtItsCadence(t *testing.T) {
+	t.Parallel()
+	in := &storage.CapacityInputs{
+		ReportSeconds: 60,
+		Figures: []storage.PlatformInstanceFigure{
+			{Key: writerclass.TaskPollSamples, Instance: "slow", Value: 10},
+			{Key: writerclass.TaskPollCount, Instance: "slow", Value: 1},
+			{Key: writerclass.TaskPollSamples, Instance: "unknown", Value: 10},
+			{Key: writerclass.TaskPollCount, Instance: "unknown", Value: 3},
+		},
+		PollTasks:        []string{"slow", "unknown"},
+		TaskEverySeconds: map[string]float64{"slow": 300},
+	}
+	_, polls := liveReadings(in)
+	got := map[string]float64{}
+	for _, p := range polls {
+		got[p.Task] = p.PollsPerSecond
+	}
+	if math.Abs(got["slow"]-1.0/300) > 1e-12 {
+		t.Errorf("slow task polls a second = %v, want 1/300 (its cadence), not the window's 1/60", got["slow"])
+	}
+	if math.Abs(got["unknown"]-3.0/60) > 1e-12 {
+		t.Errorf("task with no cadence polls a second = %v, want the window's 3/60", got["unknown"])
+	}
+}
+
+// TestLiveVolumeReadsTheMeasuredEvaluationRate: the install's own pipeline
+// says how many evaluations it ran (the evaluation:<kind> arrivals, the
+// skipped ones not among them), and the forecast prices those, per system,
+// scaled from the samples landing now to the samples the tasks' cadence asks
+// for. With no evaluation reading the volume brings no rate, and the model
+// reads the bench's.
+func TestLiveVolumeReadsTheMeasuredEvaluationRate(t *testing.T) {
+	t.Parallel()
+	in := &storage.CapacityInputs{
+		ReportSeconds: 60,
+		SystemsByType: map[string]int{"meeting": 10, "huddle": 10},
+		Figures: []storage.PlatformInstanceFigure{
+			{Key: writerclass.QueueArrivalRate, Instance: "evaluation:component_event", Value: 8},
+			{Key: writerclass.QueueArrivalRate, Instance: "evaluation:system_calc", Value: 2},
+			{Key: writerclass.IngestSampleCount, Value: 6000}, // 100 a second
+			{Key: writerclass.TaskPollSamples, Instance: "t", Value: 150},
+			{Key: writerclass.TaskPollCount, Instance: "t", Value: 60},
+		},
+		PollTasks:        []string{"t"},
+		TaskEverySeconds: map[string]float64{"t": 1}, // 150 samples a second asked
+	}
+	_, v := liveVolume(in)
+	if v.Rates.From != capacity.EvaluationsMeasured {
+		t.Fatalf("rates = %+v, want measured", v.Rates)
+	}
+	// 10 evaluations a second over 20 systems, scaled by 150 / 100.
+	if math.Abs(v.Rates.PerSystem-10*1.5/20) > 1e-12 || math.Abs(v.Rates.CalcPerSystem-2*1.5/20) > 1e-12 {
+		t.Errorf("rates = %+v, want 0.75 and 0.15 per system", v.Rates)
+	}
+
+	in.Figures = in.Figures[2:]
+	if _, v := liveVolume(in); v.Rates.Known() {
+		t.Errorf("no evaluation reading measured %+v", v.Rates)
+	}
+}
+
+// TestLiveVolumeHoldsThePlatformsOwnEvaluationsApart: the platform's own
+// rules (on the server's and the outposts' platform components) run whatever
+// the fleet's size, so the pipeline counts them apart and the live volume
+// takes them out of the rate per system and keeps them as a fixed load.
+func TestLiveVolumeHoldsThePlatformsOwnEvaluationsApart(t *testing.T) {
+	t.Parallel()
+	in := &storage.CapacityInputs{
+		ReportSeconds: 60,
+		SystemsByType: map[string]int{"meeting": 20},
+		Figures: []storage.PlatformInstanceFigure{
+			{Key: writerclass.QueueArrivalRate, Instance: "evaluation:component_event", Value: 14},
+			{Key: writerclass.QueueArrivalRate, Instance: "evaluation:system_calc", Value: 2},
+			// 360 of the window's component event evaluations, 6 a second,
+			// were the platform's own.
+			{Key: writerclass.EvalPlatformEvaluatedCount, Instance: "evaluation:component_event", Value: 360},
+		},
+	}
+	_, v := liveVolume(in)
+	if v.Rates.From != capacity.EvaluationsMeasured {
+		t.Fatalf("rates = %+v, want measured", v.Rates)
+	}
+	if math.Abs(v.Rates.PerSystem-10.0/20) > 1e-12 || math.Abs(v.Rates.PlatformPerSecond-6) > 1e-12 {
+		t.Errorf("rates = %+v, want 0.5 per system and 6 a second of the platform's own", v.Rates)
+	}
+}
+
+// TestACapacityAnswerCarriesNoNonFiniteFigure: a queue whose maximum reads
+// zero forecasts +Inf, and encoding/json refuses +Inf, so the 200 would carry
+// "error marshaling response". The answer leaves such a figure out instead.
+func TestACapacityAnswerCarriesNoNonFiniteFigure(t *testing.T) {
+	t.Parallel()
+	v := capacity.View{Queues: []capacity.ViewQueue{{Queue: capacity.QueueIngest, Calibrated: true,
+		Forecast: math.Inf(1), Headroom: math.Inf(-1), MaxPerSecond: 0, Target: 0.8, ScaleAt: 0.8}}}
+	b := toCapacityBody(v, nil, capacity.BasisBench, time.Unix(0, 0))
+	if _, err := json.Marshal(b); err != nil {
+		t.Fatalf("the answer does not encode: %v", err)
+	}
+	if q := b.Queues[0]; q.ForecastUtilization != nil || q.Headroom != nil {
+		t.Errorf("forecast %v, headroom %v: want both left out", q.ForecastUtilization, q.Headroom)
+	}
+	w := warningsOf(capacity.Admission{Warnings: []capacity.QueueImpact{{Queue: capacity.QueueIngest, Before: 0.9, After: math.Inf(1)}}})
+	if _, err := json.Marshal(w); err != nil {
+		t.Fatalf("the warnings do not encode: %v", err)
+	}
+}

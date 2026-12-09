@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
+	"github.com/hyperscaleav/omniglass/internal/notifier"
 	"github.com/hyperscaleav/omniglass/internal/platformmetric"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -138,4 +140,22 @@ func dbSizeSampler(gw serverMetricsStore) platformmetric.Sampler {
 		}
 		r.Gauge(writerclass.DBSize, "", float64(n))
 	}
+}
+
+// queueSampler measures the five queues the capacity model reads (#3281):
+// the bus's ingest pool, evaluation per rule kind and calc tick, the
+// notification outbox (a row delivered is an arrival, its delivery the
+// service, one worker) and the database pool (a connection use is an
+// arrival, the time it was held the service, the pool's size the workers).
+func queueSampler(gw interface{ PoolStat() storage.PoolStat }, busSrv interface{ RegisterQueues(*platformmetric.Queues) }, notif interface {
+	Tally() (int64, time.Duration)
+}) platformmetric.Sampler {
+	q := platformmetric.NewQueues()
+	busSrv.RegisterQueues(q)
+	q.Register(capacity.QueueOutbox, func() platformmetric.QueueTally {
+		rows, busy := notif.Tally()
+		return platformmetric.QueueTally{Arrivals: rows, Service: busy, Workers: notifier.Workers}
+	})
+	q.Register(capacity.QueueDatabasePool, func() platformmetric.QueueTally { return platformmetric.PoolTally(gw.PoolStat()) })
+	return q.Sampler()
 }

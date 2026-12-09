@@ -42,7 +42,7 @@ func TestSoakVerdictReadsThePlatformThroughItsAPI(t *testing.T) {
 			return json.Unmarshal(body, into)
 		}
 	}
-	get := getAs(setupAllViewer(t, r.ctx, r.dsn, "soak-judge"))
+	get := getAs(userWithGrants(t, r.ctx, r.dsn, "soak-evaluate", []grant{{role: "admin", scopeKind: "all"}}))
 
 	record := func(loss bool) {
 		t.Helper()

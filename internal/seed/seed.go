@@ -35,6 +35,9 @@ var severityLevelsYAML []byte
 //go:embed event_rules.yaml
 var eventRulesYAML []byte
 
+//go:embed platform_variables.yaml
+var platformVariablesYAML []byte
+
 //go:embed location_types.yaml
 var locationTypesYAML []byte
 
@@ -270,6 +273,11 @@ func Run(ctx context.Context, gw storage.Gateway) error {
 	if err := seedActionRules(ctx, gw); err != nil {
 		return err
 	}
+	// The variables the rules read before the rules: a rule's criteria are
+	// checked against the variable catalog at write.
+	if err := seedPlatformVariables(ctx, gw); err != nil {
+		return err
+	}
 	// The official event rules after the catalogs their keys and levels
 	// name.
 	if err := seedEventRules(ctx, gw); err != nil {
@@ -377,6 +385,54 @@ func seedMetricTypes(ctx context.Context, gw storage.Gateway) error {
 	return nil
 }
 
+type platformVariablesDoc struct {
+	Variables []struct {
+		Name      string  `yaml:"name"`
+		Label     string  `yaml:"label"`
+		ValueType string  `yaml:"value_type"`
+		Value     float64 `yaml:"value"`
+	} `yaml:"variables"`
+}
+
+func parsePlatformVariables() (platformVariablesDoc, error) {
+	var doc platformVariablesDoc
+	dec := yaml.NewDecoder(bytes.NewReader(platformVariablesYAML))
+	dec.KnownFields(true)
+	if err := dec.Decode(&doc); err != nil {
+		return doc, fmt.Errorf("seed: parse platform_variables: %w", err)
+	}
+	return doc, nil
+}
+
+// SeededPlatformVariableCount is how many platform-tier variables the seed
+// creates, so a test that lists variables derives its expectation from it.
+func SeededPlatformVariableCount() int {
+	doc, err := parsePlatformVariables()
+	if err != nil {
+		panic(err)
+	}
+	return len(doc.Variables)
+}
+
+// seedPlatformVariables creates the platform-tier variables the official rules
+// read (#3281), insert only: an operator's value stands across boots.
+func seedPlatformVariables(ctx context.Context, gw storage.Gateway) error {
+	doc, err := parsePlatformVariables()
+	if err != nil {
+		return err
+	}
+	for _, v := range doc.Variables {
+		val, err := json.Marshal(v.Value)
+		if err != nil {
+			return fmt.Errorf("seed: platform variable %s: %w", v.Name, err)
+		}
+		if err := gw.SeedPlatformVariable(ctx, v.Name, v.Label, v.ValueType, val); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // seedEventRules installs the official event rules, authoritative on
 // conflict; an operator's own rules are untouched.
 func seedEventRules(ctx context.Context, gw storage.Gateway) error {
@@ -406,6 +462,17 @@ func seedEventRules(ctx context.Context, gw storage.Gateway) error {
 		}
 	}
 	return nil
+}
+
+// OfficialEventRuleCount is how many event rules the seed ships, so a test
+// that lists them derives its expectation from the seed, not a literal.
+// A parse failure is a build-time bug in an embedded asset, so it panics.
+func OfficialEventRuleCount() int {
+	doc, err := parseEventRules(eventRulesYAML)
+	if err != nil {
+		panic(err)
+	}
+	return len(doc.Rules)
 }
 
 // eventRulesDoc is event_rules.yaml, read by the seeder and the facts render.

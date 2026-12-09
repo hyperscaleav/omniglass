@@ -422,6 +422,80 @@ metric_types:
     data_type: int
     label: Evaluations Skipped
     description: Rule evaluations skipped over the report window because their inputs had not changed since the last evaluation. Per pass, divide by the pass count.
+  # The capacity model's live figures (#3281). A queue is read at its name as
+  # the instance ("evaluation:<kind>" for a rule kind).
+  - name: queue-arrival-rate
+    data_type: float
+    unit: /s
+    label: Queue Arrivals
+    description: Items arriving at each measured queue a second over the report window, by queue (ingest batches landed, evaluations, calc passes, notifications delivered, database connection uses).
+  - name: queue-service-time
+    data_type: float
+    unit: ms
+    label: Queue Service Time
+    description: Mean time one worker spent on one item of each measured queue over the report window, by queue, queueing time excluded. Not written for a queue with no arrival.
+  - name: queue-workers
+    data_type: int
+    label: Queue Workers
+    description: Workers serving each measured queue at the end of the report window, by queue.
+  - name: queue-utilization
+    data_type: float
+    unit: ratio
+    label: Queue Utilization
+    description: Arrival rate times service time over workers for each measured queue over the report window, by queue; 1 is every worker busy all the time and above 1 the queue grows.
+  - name: queue-forecast-utilization
+    data_type: float
+    unit: ratio
+    label: Queue Forecast Utilization
+    description: Utilization each measured queue is forecast to reach at the driver tasks' configured cadence, by queue. The ingest queue's latest utilization scaled by the sample rate the tasks ask for against the rate landing now, never below the measured reading; the other queues read their latest utilization. A forecast at the capacity-forecast-threshold variable (80 percent by default) opens an alarm.
+  - name: queue-saturation-days
+    data_type: float
+    unit: d
+    label: Queue Saturation Days
+    description: Days until the straight line through each queue's daily utilization over the last 14 days reaches 100 percent, by queue; 0 when the line is already there and 365 when it never gets there within a year. Not written for a queue with fewer than 3 days of data. A projection within the capacity-saturation-horizon-days variable (7 by default) opens an alarm.
+  - name: eval-rule-duration
+    data_type: float
+    unit: ms
+    label: Rule Evaluation Time
+    description: Mean time one evaluation of a rule took over the report window, by rule id, for the 200 costliest rules of the window. A unit's time is shared among the rules it evaluated by their evaluations.
+  - name: eval-rule-evaluated-count
+    data_type: int
+    label: Rule Evaluations
+    description: Evaluations of a rule over the report window, by rule id, for the 200 costliest rules of the window.
+  - name: eval-tail-duration
+    data_type: float
+    unit: ms
+    label: Other Rules Evaluation Time
+    description: Mean time one evaluation took over the report window for the rules below the 200 costliest, by rule kind.
+  - name: eval-tail-evaluated-count
+    data_type: int
+    label: Other Rules Evaluations
+    description: Evaluations over the report window by the rules below the 200 costliest, by rule kind.
+  - name: eval-platform-evaluated-count
+    data_type: int
+    label: Platform Rule Evaluations
+    description: Evaluations over the report window of the platform's own rules, the ones on the server's and the outposts' health, by rule kind. The capacity forecast counts them as a fixed load, since they do not grow with the fleet.
+  - name: task-poll-samples
+    data_type: float
+    label: Samples per Poll
+    description: Mean samples one poll of a driver task returned over the report window, by task id, for the 200 tasks that returned the most.
+  - name: task-poll-count
+    data_type: int
+    label: Task Polls
+    description: Polls of a driver task that landed over the report window, by task id, for the 200 tasks that returned the most samples.
+  - name: task-tail-poll-samples
+    data_type: float
+    label: Other Tasks Samples per Poll
+    description: Mean samples one poll returned over the report window for the tasks below the 200 that returned the most, by transport.
+  - name: task-tail-poll-count
+    data_type: int
+    label: Other Tasks Polls
+    description: Polls that landed over the report window for the tasks below the 200 that returned the most samples, by transport.
+  - name: series-bytes
+    data_type: float
+    unit: bytes
+    label: Bytes per Series
+    description: Stored bytes one metric series costs, sampled each report window, from the series table, the hot partitions and the rollups, indexes included, over the series held.
   - name: calc-served-count
     data_type: int
     label: Calcs Served

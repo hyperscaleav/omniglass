@@ -529,6 +529,11 @@ type ScaleReport struct {
 	SamplesPerBatch  float64 `json:"samples_per_batch"`
 	BatchesPerSecond float64 `json:"batches_per_second"`
 
+	// UnitCosts are the capacity model's cost per evaluation by rule kind, as
+	// the gate's figures name them (unit_cost_<figure>/<kind>); absent on a
+	// run that read no evaluation bench (#3281).
+	UnitCosts map[string]float64 `json:"unit_costs,omitempty"`
+
 	Containers []ScaleContainer `json:"containers"`
 	IngestLag  Quantiles        `json:"ingest_lag_ms"`
 	// IngestLagGap is set, and IngestLag zero, when no lag was measured.

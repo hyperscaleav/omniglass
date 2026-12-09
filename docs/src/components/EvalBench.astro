@@ -5,7 +5,7 @@
 import facts from '../generated/eval-bench.json';
 
 interface Props {
-  part: 'host' | 'latency' | 'cost' | 'drops' | 'replicas' | 'correctness' | 'notes';
+  part: 'host' | 'latency' | 'cost' | 'resources' | 'window' | 'entities' | 'actions' | 'capacity' | 'drops' | 'replicas' | 'correctness' | 'notes';
 }
 
 const { part } = Astro.props;
@@ -18,6 +18,9 @@ type Cost = Cand['costs'][number];
 const sectionFor: Record<string, string> = {
   latency: 'single_replica',
   cost: 'single_replica',
+  resources: 'single_replica',
+  window: 'single_replica',
+  entities: 'single_replica',
   drops: 'wake_drops',
   replicas: 'two_replicas',
   correctness: 'correctness',
@@ -32,6 +35,12 @@ const need = (id: string): Section => {
   return s;
 };
 const section = sectionFor[part] ? need(sectionFor[part]) : undefined;
+// The capacity, resource and entity figures arrive with a bench run that
+// measured them; until then their tables say so rather than render empty.
+const optional = (id: string): Section | undefined => {
+  const s = byId.get(id);
+  return s && s.runs.length && s.measurement ? s : undefined;
+};
 if (part === 'host') for (const s of facts.sections) need(s.id);
 
 const kinds = ['component_event', 'system_event', 'component_calc', 'system_calc'] as const;
@@ -41,7 +50,7 @@ const kindLabel: Record<string, string> = {
   component_calc: 'Component calc',
   system_calc: 'System calc',
 };
-const candidatesOf = (s: Section) => s.runs.flatMap((r) => r.candidates.map((c) => ({ run: r, c })));
+const candidatesOf = (s: Section) => s.runs.flatMap((r) => (r.candidates ?? []).map((c) => ({ run: r, c })));
 const ms = (v: number) => (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v).toLocaleString('en-US'));
 const count = (v: number) => Math.round(v).toLocaleString('en-US');
 const outcome = (c: Cand, k: string) => c.outcome_latency.find((o) => o.kind === k);
@@ -62,6 +71,26 @@ const perEval = (c: Cand, k: string) => {
     wal: sum((r) => r.wal_bytes),
   };
 };
+// The production candidate's costs in the single-replica section: CPU
+// (milliseconds an evaluation takes, which is millicores at one a second) and
+// I/O per evaluation by kind, then by window class, and the entity RAM.
+// Fields a run did not measure are undefined, shown as blank.
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+const productionRuns = (): Array<{ run: Any; c: Any }> =>
+  (byId.get('single_replica')?.runs ?? []).flatMap((r: Any) =>
+    ((r.candidates ?? []) as Any[]).filter((c) => c.name === 'production').map((c) => ({ run: r, c })),
+  );
+const latestProduction = () => productionRuns().at(-1);
+const cpuPerEval = (c: Any, k: string) => {
+  const rows = (c.costs as Any[]).filter((r) => r.kind === k && (r.role === 'evaluation' || r.role === 'claim_overhead'));
+  const evals = rows.filter((r) => r.role === 'evaluation').reduce((n, r) => n + r.evaluations, 0);
+  if (!evals || rows.some((r) => r.cpu_ms === undefined)) return undefined;
+  const all = (f: string) => (rows.every((r) => r[f] !== undefined) ? rows.reduce((n, r) => n + r[f], 0) / evals : undefined);
+  return { evaluator: rows.reduce((n, r) => n + r.cpu_ms, 0) / evals, server: all('pg_cpu_ms'), io: all('io_bytes') };
+};
+const fixed = (v: number | undefined, d = 2) => (v === undefined ? '' : v.toFixed(d));
+const windowClassLabel: Record<string, string> = { none: 'None', short: 'Short', long: 'Long' };
+const notYet = 'No bench run has measured this yet.';
 const digestOf = (c: Cand) => c.digest.sha256.slice(0, 12);
 const check = ({ digest_check: d }: Cand) => (d.reason ? `${d.result} (${d.reason})` : d.result);
 // An outcome reached inside the landing's own transaction times as zero:
@@ -76,12 +105,12 @@ const p50 = (o?: Cand['outcome_latency'][number]) =>
 // measured until the next bench run replaces it.
 const kept = facts.candidates_in_code;
 const removed = [
-  ...new Set(facts.sections.flatMap((s) => s.runs.flatMap((r) => r.candidates.map((c) => c.name)))),
+  ...new Set(facts.sections.flatMap((s) => s.runs.flatMap((r) => (r.candidates ?? []).map((c) => c.name)))),
 ].filter((n) => !kept.includes(n));
 const dropsOf = (r: Run) => r.settings.drop_wakes_percent;
 const runLine = (r: Run) =>
   [
-    `${count(r.settings.systems)} systems for ${r.settings.stream_seconds} s on the ${r.settings.clock} clock`,
+    `${r.settings.capacity_steps ? `steps of ${r.settings.capacity_steps.map(count).join(', ')} systems` : `${count(r.settings.systems)} systems`} for ${r.settings.stream_seconds} s on the ${r.settings.clock} clock`,
     `${r.settings.replicas} replica${r.settings.replicas > 1 ? 's' : ''}`,
     ...(dropsOf(r) ? [`${dropsOf(r)}% of wake-ups dropped`] : []),
     `commit round trip ${r.host.commit_round_trip_ms} ms`,
@@ -203,6 +232,220 @@ const runLine = (r: Run) =>
         </div>
       </>
     )
+  }
+
+  {
+    part === 'resources' &&
+      (() => {
+        const p = latestProduction();
+        const rows = p ? kinds.map((k) => ({ k, e: cpuPerEval(p.c, k) })).filter((r) => r.e) : [];
+        if (!rows.length) return <p>{notYet}</p>;
+        return (
+          <div class="eval-bench-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Rule kind</th>
+                  <th>Evaluator CPU</th>
+                  <th>Server CPU</th>
+                  <th>Database I/O</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map(({ k, e }) => (
+                  <tr>
+                    <td>{kindLabel[k]}</td>
+                    <td>{fixed(e!.evaluator, 3)}</td>
+                    <td>{fixed(e!.server, 3)}</td>
+                    <td>{e!.io === undefined ? '' : count(e!.io)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()
+  }
+
+  {
+    part === 'window' &&
+      (() => {
+        const p = latestProduction();
+        const rows: Any[] = (p?.c.window_costs as Any[] | undefined) ?? [];
+        if (!rows.length) return <p>{notYet}</p>;
+        return (
+          <div class="eval-bench-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Rule kind</th>
+                  <th>Window</th>
+                  <th>Evaluations</th>
+                  <th>Wall ms</th>
+                  <th>Database ms</th>
+                  <th>Statements</th>
+                  <th>CPU ms</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows
+                  .filter((w) => w.window_class !== 'unclassified')
+                  .map((w) => (
+                    <tr>
+                      <td>{kindLabel[w.kind]}</td>
+                      <td>{windowClassLabel[w.window_class]}</td>
+                      <td>{count(w.evaluations)}</td>
+                      <td>{ms(w.wall_ms_per_evaluation)}</td>
+                      <td>{ms(w.db_ms_per_evaluation)}</td>
+                      <td>{w.statements_per_evaluation.toFixed(1)}</td>
+                      <td>{fixed(w.cpu_ms_per_evaluation, 3)}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()
+  }
+
+  {
+    part === 'entities' &&
+      (() => {
+        const ram: Any[] = (latestProduction()?.run.entity_ram as Any[] | undefined) ?? [];
+        if (!ram.length) return <p>{notYet}</p>;
+        return (
+          <div class="eval-bench-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Entry</th>
+                  <th>Held as</th>
+                  <th>Bytes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ram.map((e) => (
+                  <tr>
+                    <td>
+                      <code>{e.entity}</code>
+                    </td>
+                    <td class="eval-bench-wrap">{e.structure}</td>
+                    <td>{Math.round(e.bytes_per_entry)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()
+  }
+
+  {
+    part === 'actions' &&
+      (() => {
+        const p = latestProduction();
+        const a: Any | undefined = p?.c.actions;
+        if (!a) return <p>{notYet}</p>;
+        const row = (role: string): Any | undefined => (p!.c.costs as Any[]).find((r) => r.kind === 'action_rule' && r.role === role);
+        const write = row('outbox_write');
+        const send = row('delivery');
+        const cost = (r?: Any) =>
+          r && r.evaluations
+            ? `${r.statements_per_evaluation.toFixed(1)} / ${ms(r.db_ms_per_evaluation)} / ${count(r.wal_bytes_per_evaluation)} / ${fixed(r.cpu_ms_per_evaluation, 3)}`
+            : '';
+        // The same run without action rules, when the file holds one: what the
+        // action rules did to the evaluators' own tick lag.
+        const bare = (byId.get('no_actions')?.runs ?? []).flatMap((r: Any) => ((r.candidates ?? []) as Any[]).filter((c) => c.name === 'production')).at(-1);
+        const lag = (c?: Any) => (c ? `${ms(c.calc_tick_lag.p99_ms)} / ${ms(c.sweep_lag.p99_ms)}` : '');
+        const l = a.delivery_latency;
+        const b = a.backlog;
+        return (
+          <div class="eval-bench-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Figure</th>
+                  <th>Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Outbox write per action row: statements / database ms / WAL bytes / CPU ms</td>
+                  <td>{cost(write)}</td>
+                </tr>
+                <tr>
+                  <td>Delivery per row sent: statements / database ms / WAL bytes / CPU ms</td>
+                  <td>{cost(send)}</td>
+                </tr>
+                <tr>
+                  <td>Alarm transition to webhook received, p50 / p99 / max ms</td>
+                  <td>{l.n ? `${ms(l.p50_ms)} / ${ms(l.p99_ms)} / ${ms(l.max_ms)}` : ''}</td>
+                </tr>
+                <tr>
+                  <td>Outbox depth after a burst of {count(a.burst_units)} faults, and seconds to empty</td>
+                  <td>{`${count(b.peak_depth)}, ${b.drained ? `${b.drain_s} s` : `not empty after ${b.drain_s} s`}`}</td>
+                </tr>
+                <tr>
+                  <td>Production calc tick / sweep lag p99 in ms, with action rules</td>
+                  <td>{lag(p!.c)}</td>
+                </tr>
+                <tr>
+                  <td>The same, without action rules</td>
+                  <td>{lag(bare)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        );
+      })()
+  }
+
+  {
+    part === 'capacity' &&
+      (() => {
+        const s = optional('capacity');
+        const results: Any[] = (s?.runs ?? [])
+          .flatMap((r: Any) => (r.capacity ?? []) as Any[])
+          .sort((a, b) => a.candidate.localeCompare(b.candidate) || a.replicas - b.replicas);
+        if (!results.length) return <p>{notYet}</p>;
+        const next = (r: Any) => r.bottleneck as Any | undefined;
+        return (
+          <div class="eval-bench-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Candidate</th>
+                  <th>Replicas</th>
+                  <th>Largest fleet that held</th>
+                  <th>Next step</th>
+                  <th>Lagged first</th>
+                  <th>Its database ms/s of all</th>
+                  <th>Evaluator / server millicores</th>
+                </tr>
+              </thead>
+              <tbody>
+                {results.map((r) => (
+                  <tr>
+                    <td>
+                      <code>{r.candidate}</code>
+                    </td>
+                    <td>{r.replicas}</td>
+                    <td>{r.largest_held_systems ? `${count(r.largest_held_systems)} systems` : 'none'}</td>
+                    <td>{next(r) ? count(next(r).systems) : 'all held'}</td>
+                    <td>{next(r) ? `${next(r).phase}, ${next(r).lag_ratio}x its tick` : ''}</td>
+                    <td>{next(r) ? `${count(next(r).phase_db_ms_per_s)} of ${count(next(r).total_db_ms_per_s)}` : ''}</td>
+                    <td>
+                      {next(r)
+                        ? `${count(next(r).evaluator_millicores)} / ${next(r).postgres_millicores === undefined ? 'not read' : count(next(r).postgres_millicores)}`
+                        : ''}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()
   }
 
   {

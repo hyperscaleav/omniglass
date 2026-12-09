@@ -237,6 +237,43 @@ const (
 	EvalPassCount      = "eval-pass-count"
 	EvalEvaluatedCount = "eval-evaluated-count"
 	EvalSkippedCount   = "eval-skipped-count"
+	// The capacity model's live figures (#3281). Per queue (instance = the
+	// queue's name, "evaluation:<kind>" for a rule kind): arrivals a second,
+	// the mean service time of one arrival in ms, the workers serving, and
+	// utilization, arrival x service / workers, 1 meaning every worker busy.
+	QueueArrivalRate = "queue-arrival-rate"
+	QueueServiceTime = "queue-service-time"
+	QueueWorkers     = "queue-workers"
+	QueueUtilization = "queue-utilization"
+	// The forecast (#3281), written by the capacity forecast timer from the
+	// history above (instance = the queue): the utilization expected at the
+	// polling tasks' configured cadence, and the days until the fitted daily
+	// trend reaches 1 (365 when it never does; not written before three
+	// days of data). The seeded queue-forecast-high and queue-saturating
+	// rules read them.
+	QueueForecastUtilization = "queue-forecast-utilization"
+	QueueSaturationDays      = "queue-saturation-days"
+	// Live cost attribution (#3281). Per rule (instance = the rule's id, the
+	// costliest 200 of the window) the mean ms one evaluation took and the
+	// evaluations; the rules below that cut roll up per rule kind (instance =
+	// the kind) in the tail keys. A driver task reads the same way: the mean
+	// samples one poll returned and the polls, the tail rolled up by the
+	// task's transport. SeriesBytes is the stored bytes one series costs.
+	EvalRuleDuration       = "eval-rule-duration"
+	EvalRuleEvaluatedCount = "eval-rule-evaluated-count"
+	EvalTailDuration       = "eval-tail-duration"
+	EvalTailEvaluatedCount = "eval-tail-evaluated-count"
+	// EvalPlatformEvaluatedCount is the evaluations of the window that were
+	// the platform's own rules (those on a platform key, on the server's and
+	// the outposts' platform components), by rule kind (instance = the
+	// queue's name, "evaluation:<kind>"). The capacity forecast holds them
+	// apart: they do not grow with the fleet.
+	EvalPlatformEvaluatedCount = "eval-platform-evaluated-count"
+	TaskPollSamples            = "task-poll-samples"
+	TaskPollCount              = "task-poll-count"
+	TaskTailPollSamples        = "task-tail-poll-samples"
+	TaskTailPollCount          = "task-tail-poll-count"
+	SeriesBytes                = "series-bytes"
 	// The push lane's one publisher (#1746): every caller that waited for
 	// the publish turn, those whose wait ran out (answered 503, minting
 	// nothing), and the wait itself, its p99 and its largest.
@@ -426,6 +463,22 @@ var platform = map[string]string{
 	EvalPassCount:                  serverPipelineWriter,
 	EvalEvaluatedCount:             serverPipelineWriter,
 	EvalSkippedCount:               serverPipelineWriter,
+	QueueArrivalRate:               serverPipelineWriter,
+	QueueServiceTime:               serverPipelineWriter,
+	QueueWorkers:                   serverPipelineWriter,
+	QueueUtilization:               serverPipelineWriter,
+	QueueForecastUtilization:       "the server's capacity forecast timer",
+	QueueSaturationDays:            "the server's capacity forecast timer",
+	EvalRuleDuration:               serverPipelineWriter,
+	EvalRuleEvaluatedCount:         serverPipelineWriter,
+	EvalPlatformEvaluatedCount:     serverPipelineWriter,
+	EvalTailDuration:               serverPipelineWriter,
+	EvalTailEvaluatedCount:         serverPipelineWriter,
+	TaskPollSamples:                serverPipelineWriter,
+	TaskPollCount:                  serverPipelineWriter,
+	TaskTailPollSamples:            serverPipelineWriter,
+	TaskTailPollCount:              serverPipelineWriter,
+	SeriesBytes:                    serverSelfWriter,
 	PushLanePublishCount:           serverPipelineWriter,
 	PushLaneRefusalCount:           serverPipelineWriter,
 	PushLaneTurnWaitP99:            serverPipelineWriter,
@@ -463,6 +516,14 @@ func ProcessSelf(key string) bool { return platform[key] == processSelfWriter }
 // outpostSelf reports a writer whose keys an outpost reports of itself.
 func outpostSelf(by string) bool {
 	return by == outpostSelfWriter || by == processSelfWriter || by == deliveryWriter
+}
+
+// IsPlatformKey reports whether key, exactly as stored, is a platform key:
+// one the platform's own writers write to its own components. Unlike
+// Reserved it does no case folding, for a hot path that holds the stored name.
+func IsPlatformKey(key string) bool {
+	_, ok := platform[key]
+	return ok
 }
 
 // PlatformKeys is every platform key, whoever writes it, sorted.
