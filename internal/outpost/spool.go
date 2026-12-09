@@ -282,6 +282,8 @@ type telemetrySpool struct {
 	storeErr   bool                                // the last put failed and was told: told again only once one works
 	owedPuts   []spooledBatch                      // queued batches not yet written to disk, written by unlock
 	owedRemove []spooledBatch                      // batches gone from the queue whose files unlock removes
+	diskBusy   int                                 // callers doing owed disk work now
+	diskIdle   chan struct{}                       // closed when diskBusy falls to zero; drain waits on it
 
 	mu         sync.Mutex
 	masks      map[string][]string // each task's secrets, masked out of its groups (setMasks)
@@ -698,13 +700,28 @@ func (s *telemetrySpool) forgetLocked(b spooledBatch) {
 // told once, and again only after a put has worked. Every holder of the lock
 // that may queue or drop a batch releases it through unlock.
 func (s *telemetrySpool) unlock() {
+	busy := false
 	for {
 		st, puts, removes := s.store, s.owedPuts, s.owedRemove
-		s.owedPuts, s.owedRemove = nil, nil
-		s.mu.Unlock()
 		if st == nil || len(puts)+len(removes) == 0 {
+			if busy {
+				s.diskBusy--
+				if s.diskBusy == 0 {
+					close(s.diskIdle)
+				}
+			}
+			s.mu.Unlock()
 			return
 		}
+		if !busy {
+			busy = true
+			if s.diskBusy == 0 {
+				s.diskIdle = make(chan struct{})
+			}
+			s.diskBusy++
+		}
+		s.owedPuts, s.owedRemove = nil, nil
+		s.mu.Unlock()
 		for _, b := range removes {
 			st.remove(b)
 		}
@@ -729,6 +746,22 @@ func (s *telemetrySpool) unlock() {
 				s.owedRemove = append(s.owedRemove, b)
 			}
 		}
+	}
+}
+
+// waitDisk waits until no caller is doing owed disk work, or ctx ends.
+func (s *telemetrySpool) waitDisk(ctx context.Context) error {
+	s.mu.Lock()
+	busy, idle := s.diskBusy > 0, s.diskIdle
+	s.mu.Unlock()
+	if !busy {
+		return nil
+	}
+	select {
+	case <-idle:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("outpost: the spool folder was still being written: %w", ctx.Err())
 	}
 }
 
@@ -979,7 +1012,7 @@ func (s *telemetrySpool) drain(ctx context.Context) error {
 		s.mu.Lock()
 		if len(s.queue) == 0 && !s.shipping {
 			s.unlock()
-			return nil
+			return s.waitDisk(ctx)
 		}
 		if !s.shipping {
 			s.held = false
@@ -997,7 +1030,7 @@ func (s *telemetrySpool) drain(ctx context.Context) error {
 		backoff := s.backoff != nil
 		s.unlock()
 		if n == 0 {
-			return nil
+			return s.waitDisk(ctx)
 		}
 		if held {
 			if !backoff {

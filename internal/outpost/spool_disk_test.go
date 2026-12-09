@@ -2,6 +2,7 @@ package outpost
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -449,5 +450,46 @@ func TestABatchDroppedDuringItsWriteIsRemovedFromDisk(t *testing.T) {
 	}
 	if s.pending() != 1 {
 		t.Fatalf("%d batches held, want 1", s.pending())
+	}
+}
+
+// drain, a stopping outpost's last word, waits for the disk work still in
+// flight too: a batch that shipped from memory while its file was being
+// written has that file written and then removed before drain returns, so
+// the folder is settled before the outpost lets it go.
+func TestDrainWaitsForAWriteInFlight(t *testing.T) {
+	t.Parallel()
+	pub := &stubPublisher{}
+	st := &slowStore{entered: make(chan string, 1), release: make(chan struct{})}
+	s := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", pub.publish)
+	s.useStore(st, nil)
+
+	go func() { _ = s.send(selfLog("last batch")) }()
+	var id string
+	select {
+	case id = <-st.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the batch was never written")
+	}
+	waitIdle(t, s)
+
+	drained := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		drained <- s.drain(ctx)
+	}()
+	select {
+	case err := <-drained:
+		close(st.release)
+		t.Fatalf("drain returned (%v) while a write was in flight", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(st.release)
+	if err := <-drained; err != nil {
+		t.Fatal(err)
+	}
+	if got := st.removedIDs(); len(got) != 1 || got[0] != id {
+		t.Fatalf("removed %v at drain, want the shipped batch %s", got, id)
 	}
 }
