@@ -81,3 +81,113 @@ func TestCheckinAgeGrowsWhileTheOutpostIsSilent(t *testing.T) {
 		t.Errorf("outpost-b rows = %d, want none: it was never claimed", others)
 	}
 }
+
+// The release skew (#3421) is the server's account of whether an outpost's
+// release works with its own: 0 the same, 1 a patch apart, 2 needs an upgrade.
+func TestReleaseSkewReadsTheOneCompatibilityRule(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		server, outpost string
+		want            float64
+	}{
+		{"v0.2.0", "v0.2.0", 0},
+		{"v0.2.0", "0.2.0", 0},
+		{"v0.2.3", "v0.2.0", 1},
+		{"v0.2.0", "v0.3.0", 2},
+		{"v0.2.0", "v0.1.9", 2},
+		{"5e65a1ca8", "5e65a1ca8", 0},
+		{"v0.2.0", "5e65a1ca8", 2},
+	} {
+		if got := releaseSkew(c.server, c.outpost); got != c.want {
+			t.Errorf("releaseSkew(%q, %q) = %v, want %v", c.server, c.outpost, got, c.want)
+		}
+	}
+}
+
+func TestReleaseSkewsSkipAnOutpostThatNamesNoVersionOrNeverSpoke(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	got := releaseSkews("v0.2.0", []storage.OutpostCheckin{
+		{Outpost: "a", ComponentID: "ca", Release: "v0.3.0", Heard: true},
+		{Outpost: "b", ComponentID: "cb", Release: "v0.3.0", Heard: false}, // never checked in
+		{Outpost: "c", ComponentID: "cc", Release: "", Heard: true},        // names no version
+		{Outpost: "d", ComponentID: "cd", Release: "v0.2.1", Heard: true},
+	}, now)
+	want := []storage.PlatformMetric{
+		{ComponentID: "ca", Key: writerclass.ReleaseSkew, Value: 2, TS: now},
+		{ComponentID: "cd", Key: writerclass.ReleaseSkew, Value: 1, TS: now},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("release skews = %+v, want %+v", got, want)
+	}
+}
+
+// TestReleaseSkewRaisesAndClearsTheSeededRules runs the real check-in pass
+// against a real database: an incompatible outpost raises "Outpost upgrade
+// required" within one pass and reporting a compatible release clears it; a
+// patch apart raises "Outpost version differs", and the same version neither.
+func TestReleaseSkewRaisesAndClearsTheSeededRules(t *testing.T) {
+	f := newTickFixture(t)
+	f.srv.release = "v0.2.3"
+	conn, err := pgx.Connect(f.ctx, f.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(f.ctx)
+	beat := func(outpost, release string) {
+		t.Helper()
+		if _, err := conn.Exec(f.ctx, `update outpost set enrolled_at = coalesce(enrolled_at, now()),
+			last_heartbeat_at = now(), release_version = nullif($2, '') where name = $1`, outpost, release); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func(outpost, rule string) int {
+		t.Helper()
+		if err := f.srv.recordCheckinAges(f.ctx, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.gw.SweepEventRules(f.ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		alarms, err := f.gw.ListAlarms(f.ctx, outpost, storage.AlarmFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, a := range alarms {
+			if a.RaisedByRule != nil && *a.RaisedByRule == rule {
+				if rule == "outpost-upgrade-required" && a.Severity != "high" || rule == "outpost-version-differs" && a.Severity != "warning" {
+					t.Errorf("%s raised at %q", rule, a.Severity)
+				}
+				n++
+			}
+		}
+		return n
+	}
+
+	beat("outpost-a", "v0.3.0") // needs an upgrade
+	beat("outpost-b", "v0.2.3") // the server's own version
+	if n := open("outpost-a", "outpost-upgrade-required"); n != 1 {
+		t.Fatalf("an incompatible outpost has %d upgrade-required alarms, want 1", n)
+	}
+	if n := open("outpost-a", "outpost-version-differs"); n != 0 {
+		t.Errorf("an incompatible outpost has %d version-differs alarms, want 0", n)
+	}
+	for _, rule := range []string{"outpost-upgrade-required", "outpost-version-differs"} {
+		if n := open("outpost-b", rule); n != 0 {
+			t.Errorf("an outpost on the server's version has %d %s alarms, want 0", n, rule)
+		}
+	}
+
+	beat("outpost-a", "v0.2.0") // upgraded, but a patch apart
+	if n := open("outpost-a", "outpost-upgrade-required"); n != 0 {
+		t.Errorf("after the upgrade %d upgrade-required alarms stay open, want 0", n)
+	}
+	if n := open("outpost-a", "outpost-version-differs"); n != 1 {
+		t.Fatalf("a patch-apart outpost has %d version-differs alarms, want 1", n)
+	}
+	beat("outpost-a", "v0.2.3")
+	if n := open("outpost-a", "outpost-version-differs"); n != 0 {
+		t.Errorf("matching versions leave %d version-differs alarms open, want 0", n)
+	}
+}

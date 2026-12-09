@@ -100,6 +100,11 @@ Some outpost figures are the server's, because they must keep moving when the ou
   seeded `outpost-silent` rule opens a `high` alarm on the outpost's component past 90 s, three missed
   heartbeats, cleared by the next one
   ([ADR-1707](/developer/architecture/decisions/adr-1707/)).
+- **`release-skew`**: in the same pass the server writes how far each outpost's version is from its
+  own: 0 the same, 1 a patch apart, 2 needs an upgrade, using the one rule both sides apply
+  ([ADR-3403](/developer/architecture/decisions/adr-3403/)). Nothing is written for an outpost that
+  has not checked in or names no version. The seeded `outpost-upgrade-required` rule opens a `high`
+  alarm at 2, and `outpost-version-differs` a warning at 1.
   The seeded `worklist-stale` rule likewise opens a warning when `worklist-pull-loss-ratio` holds at 1
   for two minutes.
 - **The command queue.** Every 15 s the server reads each outpost's queue and writes its depth, oldest

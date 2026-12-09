@@ -153,9 +153,13 @@ on-demand runs, and the server accepts none of its data: it answers "paused", so
 batch in its spool folder rather than dropping it, and sends it once the two run compatible versions,
 even across the restart an upgrade makes. Both
 sides log a warning, and the outpost repeats its own every 15 minutes. Its components stay placed on it.
+An outpost that needs an upgrade also raises a high alarm, **Outpost upgrade required**, on its own
+component, so it shows in Alarms and reaches whoever is subscribed. The alarm clears once the outpost
+is upgraded.
 
 An outpost only a patch apart from the server (0.2.0 with 0.2.1) works as usual. The console marks its
-version in yellow as a reminder to put both on the same version when you can.
+version in yellow as a reminder to put both on the same version when you can. It also raises a
+warning alarm, **Outpost version differs**, which clears when the versions match.
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
 The decentralized nkey and JWT model is deferred

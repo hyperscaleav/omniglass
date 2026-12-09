@@ -75,6 +75,10 @@ metric_types:
     unit: s
     label: Check-in Age
     description: Seconds since the outpost's last heartbeat reached the server (since its enrollment, before its first), written by the server every platform tick; keeps growing while the outpost is silent.
+  - name: release-skew
+    data_type: int
+    label: Release Skew
+    description: How far an outpost's release is from the server's, written by the server every platform tick. 0 is the same version, 1 is a patch apart (it still works), 2 means it needs an upgrade and its collection is paused. Not written for an outpost that has not checked in or names no version.
   - name: rule-sweep-age
     data_type: float
     unit: s

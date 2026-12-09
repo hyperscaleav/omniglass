@@ -109,6 +109,10 @@ type OutpostCheckin struct {
 	Outpost     string
 	ComponentID string
 	Since       time.Time
+	// Release is the release the outpost's last heartbeat named, empty when it
+	// named none; Heard is whether it has sent a heartbeat at all (#3421).
+	Release string
+	Heard   bool
 }
 
 // OutpostCheckins reads every claimed outpost that has a platform component, in
@@ -118,7 +122,8 @@ type OutpostCheckin struct {
 // platform) has nowhere to land its age until the next boot adopts it.
 func (p *PG) OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error) {
 	rows, err := p.pool.Query(ctx, `
-		select name, platform_component_id::text, coalesce(last_heartbeat_at, enrolled_at)
+		select name, platform_component_id::text, coalesce(last_heartbeat_at, enrolled_at),
+			coalesce(release_version, ''), last_heartbeat_at is not null
 		from outpost
 		where enrolled_at is not null and platform_component_id is not null
 		order by name`)
@@ -127,7 +132,7 @@ func (p *PG) OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error) {
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (OutpostCheckin, error) {
 		var c OutpostCheckin
-		err := r.Scan(&c.Outpost, &c.ComponentID, &c.Since)
+		err := r.Scan(&c.Outpost, &c.ComponentID, &c.Since, &c.Release, &c.Heard)
 		return c, err
 	})
 	if err != nil {

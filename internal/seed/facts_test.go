@@ -216,7 +216,7 @@ func TestSeedFactsSeverityAndRules(t *testing.T) {
 		names = append(names, r.Name)
 		rules[r.Name] = r
 	}
-	want := []string{"reachability-lost", "port-link-down", "light-source-worn", "filter-due", "battery-low", "storage-full", "recorder-failed", "lamp-out", "agent-stale", "ingest-lag-high", "outpost-silent", "rule-sweep-stalled", "worklist-stale", "disk-nearly-full", "retention-behind",
+	want := []string{"reachability-lost", "port-link-down", "light-source-worn", "filter-due", "battery-low", "storage-full", "recorder-failed", "lamp-out", "agent-stale", "ingest-lag-high", "outpost-silent", "outpost-upgrade-required", "outpost-version-differs", "rule-sweep-stalled", "worklist-stale", "disk-nearly-full", "retention-behind",
 		"process-heap-growing", "process-goroutines-growing", "db-size-growing"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Fatalf("event_rules = %v, want the official rules %v in file order", names, want)
@@ -227,6 +227,10 @@ func TestSeedFactsSeverityAndRules(t *testing.T) {
 		// An outpost three 30 s heartbeats quiet fires at once: the age already
 		// is the sustain (#1707).
 		{Name: "outpost-silent", SampleKey: "checkin-age", Fire: "value > 90", Clear: "value <= 90", Severity: "high"},
+		// An outpost on a release the server cannot work with, and one a patch
+		// apart (#3421).
+		{Name: "outpost-upgrade-required", SampleKey: "release-skew", Fire: "value >= 2", Clear: "value < 2", Severity: "high"},
+		{Name: "outpost-version-differs", SampleKey: "release-skew", Fire: "value == 1", Clear: "value == 0", Severity: "warning"},
 		// Every worklist pull refused for a sustained stretch, so the outpost
 		// runs its last worklist (#1868).
 		{Name: "worklist-stale", SampleKey: "worklist-pull-loss-ratio", Fire: "value == 1", Clear: "value < 1", FireSustain: "2m", Severity: "warning"},
