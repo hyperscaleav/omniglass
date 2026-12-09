@@ -76,7 +76,7 @@ async function measure(page: Page, path: string, n: number) {
   // while measuring, and the layout unchanged for a run of consecutive frames.
   // A read that lands, or a shift that lands late (the alarm opening, the map
   // sizing), starts the measurement again, so it is waited for, never slept past.
-  let layout = await stillLayout(page);
+  let layout: Awaited<ReturnType<typeof stillLayout>>;
   for (;;) {
     await expect.poll(() => api.open(), { message: "the page's API reads never finished", timeout: 30_000 }).toBe(0);
     const before = api.done();
