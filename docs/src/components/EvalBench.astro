@@ -50,7 +50,7 @@ const kindLabel: Record<string, string> = {
   component_calc: 'Component calc',
   system_calc: 'System calc',
 };
-const candidatesOf = (s: Section) => s.runs.flatMap((r) => r.candidates.map((c) => ({ run: r, c })));
+const candidatesOf = (s: Section) => s.runs.flatMap((r) => (r.candidates ?? []).map((c) => ({ run: r, c })));
 const ms = (v: number) => (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : Math.round(v).toLocaleString('en-US'));
 const count = (v: number) => Math.round(v).toLocaleString('en-US');
 const outcome = (c: Cand, k: string) => c.outcome_latency.find((o) => o.kind === k);
@@ -78,7 +78,7 @@ const perEval = (c: Cand, k: string) => {
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 const productionRuns = (): Array<{ run: Any; c: Any }> =>
   (byId.get('single_replica')?.runs ?? []).flatMap((r: Any) =>
-    (r.candidates as Any[]).filter((c) => c.name === 'production').map((c) => ({ run: r, c })),
+    ((r.candidates ?? []) as Any[]).filter((c) => c.name === 'production').map((c) => ({ run: r, c })),
   );
 const latestProduction = () => productionRuns().at(-1);
 const cpuPerEval = (c: Any, k: string) => {
@@ -105,7 +105,7 @@ const p50 = (o?: Cand['outcome_latency'][number]) =>
 // measured until the next bench run replaces it.
 const kept = facts.candidates_in_code;
 const removed = [
-  ...new Set(facts.sections.flatMap((s) => s.runs.flatMap((r) => r.candidates.map((c) => c.name)))),
+  ...new Set(facts.sections.flatMap((s) => s.runs.flatMap((r) => (r.candidates ?? []).map((c) => c.name)))),
 ].filter((n) => !kept.includes(n));
 const dropsOf = (r: Run) => r.settings.drop_wakes_percent;
 const runLine = (r: Run) =>
@@ -355,7 +355,7 @@ const runLine = (r: Run) =>
             : '';
         // The same run without action rules, when the file holds one: what the
         // action rules did to the evaluators' own tick lag.
-        const bare = (byId.get('no_actions')?.runs ?? []).flatMap((r: Any) => (r.candidates as Any[]).filter((c) => c.name === 'production')).at(-1);
+        const bare = (byId.get('no_actions')?.runs ?? []).flatMap((r: Any) => ((r.candidates ?? []) as Any[]).filter((c) => c.name === 'production')).at(-1);
         const lag = (c?: Any) => (c ? `${ms(c.calc_tick_lag.p99_ms)} / ${ms(c.sweep_lag.p99_ms)}` : '');
         const l = a.delivery_latency;
         const b = a.backlog;
