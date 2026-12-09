@@ -93,6 +93,7 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 	}
 	checkNewFigures(t, rep, c)
 	checkActionFigures(t, c, false)
+	checkFootprint(t, c, cfg.Systems)
 
 	second, err := Run(ctx, cfg)
 	if err != nil {
@@ -694,5 +695,34 @@ func TestCapacityStepThatFailsKeepsTheStepsBefore(t *testing.T) {
 	}
 	if len(rep.NotMeasured) == 0 || !strings.Contains(rep.NotMeasured[0].What, "21 systems") {
 		t.Errorf("not_measured %+v, want the failed step first", rep.NotMeasured)
+	}
+}
+
+// checkFootprint holds a run's footprint to what the capacity model reads
+// (#3281): an idle footprint of the process and the database, and a figure a
+// sample for each lane the stream grows (the metric lane and the trend; the
+// stream lands no property).
+func checkFootprint(t *testing.T, c Candidate, systems int) {
+	t.Helper()
+	f := c.Footprint
+	if f == nil {
+		t.Fatal("no footprint on the candidate")
+	}
+	if f.Idle.ProcessRSSBytes == nil || *f.Idle.ProcessRSSBytes <= 0 || f.Idle.DatabaseBytes <= 0 ||
+		f.Idle.DatabaseSharedMemoryBytes == nil || *f.Idle.DatabaseSharedMemoryBytes <= 0 || f.Idle.Systems != systems {
+		t.Fatalf("idle footprint %+v, want the process's memory, the database's size and shared memory, and the fleet", f.Idle)
+	}
+	by := map[string]LaneBytes{}
+	for _, l := range f.Lanes {
+		by[l.Lane] = l
+	}
+	for _, lane := range []string{LaneMetric, LaneTrend} {
+		l, ok := by[lane]
+		if !ok || l.BytesPerSample == nil || *l.BytesPerSample <= 0 || l.Samples != c.Samples {
+			t.Errorf("lane %s = %+v, want a figure a sample over the run's %d samples", lane, l, c.Samples)
+		}
+	}
+	if _, ok := by[LaneProperty]; !ok {
+		t.Errorf("lanes %+v, want the property lane named", f.Lanes)
 	}
 }

@@ -157,6 +157,9 @@ type Candidate struct {
 	// the wake-ups), its replicas' combined; nil when it has
 	// none.
 	Own *OwnFigures `json:"own,omitempty"`
+	// Footprint is the idle footprint and the retention lanes' disk per
+	// landed sample (#3281); nil on a report from before it was measured.
+	Footprint *Footprint `json:"footprint,omitempty"`
 	// DigestCheck is the digest held to the baseline's: the run's first
 	// candidate in a run's report (digestCheck), per-mark-serial in a merged
 	// file (holdBaselines, which recomputes it).

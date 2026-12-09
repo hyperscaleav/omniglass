@@ -79,6 +79,11 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	defer func() { _ = obs.Close(ctx) }()
+	// The idle footprint, before the evaluator is built or a sample lands.
+	idle, err := readIdle(ctx, obs, cfg.Systems)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
 	act, closeAct, err := openActions(ctx, cfg, dsn, obs)
 	if err != nil {
 		return Candidate{}, 0, err
@@ -129,6 +134,10 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	if err != nil {
 		return Candidate{}, 0, err
 	}
+	sizes0, metricID0, err := readLaneSizes(ctx, obs)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
 	l.res = newMeter(ctx, obs)
 	l.res.begin(ctx)
 	var wall, drain time.Duration
@@ -150,9 +159,19 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	if l.c.Resources != nil {
 		cfg.logf("candidate %s: %s", name, l.c.Resources)
 	}
+	sizes1, _, err := readLaneSizes(ctx, obs)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
+	trend, err := storage.MeasureMetricTrendFootprint(ctx, obs, metricID0)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
 	if err := l.finish(ctx, wall, stat); err != nil {
 		return Candidate{}, 0, err
 	}
+	l.c.Footprint = &Footprint{Idle: idle, Lanes: lanes(sizes0, sizes1, trend, l.c.Samples, float64(cfg.SimSeconds))}
+	cfg.logf("candidate %s: %s", name, l.c.Footprint)
 	return l.c, rtt, nil
 }
 
