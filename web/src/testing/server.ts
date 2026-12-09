@@ -92,7 +92,11 @@ export function serve(table?: Table): Server;
 // A table built elsewhere (typed Record<string, unknown>) is taken as it is.
 export function serve(table: Record<string, unknown>): Server;
 export function serve(table: Record<string, unknown> = {}): Server {
-  active?.restore();
+  if (active) {
+    // A test that serves twice still hears about what the first server missed.
+    active.restore();
+    assertAnswered(active.server);
+  }
   const routes = new Map<string, Route>();
   for (const [key, answer] of Object.entries(table)) {
     const r = compile(key, answer as Answer);
