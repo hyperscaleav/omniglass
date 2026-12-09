@@ -149,6 +149,14 @@ Where each queue's cost comes from:
   the `sweep_pass` row.
 - **Outbox**: not forecast yet (see [Limits today](/developer/architecture/scaling/#limits-today)).
 
+The database's time and the server's CPU per item fall as the fleet grows, since bigger batches spread
+each statement over more work. The unit costs are measured at one fleet size, so each capacity step
+of the bench also records what it measured of both against what the unit costs price at its fleet
+(`cost_factor`), and the model reads that factor at the forecast's fleet: straight lines between the
+steps, held at the nearest step outside them. The factors are single runs and move between steps (at
+12,000 systems the database's time came in at half what its neighbours say), so they are shown in the
+table below.
+
 The CPU figures are the bench's own process, which lands the samples and runs the evaluator, and the
 database's only when it ran on the same host; each figure's tooltip says which. The database queue
 prices the database's work as database time.
@@ -200,12 +208,17 @@ model cannot say: no systems, no evaluation cost, or no evaluation rate.
 ## Targets
 
 A queue's **target** is the busiest it should run: where its work starts to land late. It is
-measured, not picked. The bench steps the fleet up (3,000, 6,000, 12,000 systems) and reads, at each
-step, the queue's utilization (the model's, from the table's units on the bench's host) and its p99 delay
+measured, not picked. The bench steps the fleet up (3,000 systems and on) and reads, at each step, the queue's utilization (the model's, from the table's units on the bench's host) and its p99 delay
 against its deadline: the calculation tick's second and the sweep's 5 seconds for the pipeline, the
 second a landing is due for ingest. The target is the highest utilization among the steps whose delay
 met its deadline, kept under every step that did not. It is measured only once a step fell late, so the
-bench has found where the queue does.
+bench has found where the queue does. The answer names what made that step late (`late_cause`: the calc tick running
+past its second, the sweep past its 5 seconds, or a landing starting past its second), and the page says
+it in words.
+
+A queue that falls late still keeps up: late is a deadline, 100 percent is throughput. So the fleet
+where a queue falls late lies before the bench's first late step, while the fleet where it cannot keep
+up may lie past it, bounded by the maxima the bench measured flat out.
 
 A queue the bench has no target for reads a **fallback**: 50 percent for the rule evaluation pipeline
 and 70 percent for every other queue and for the CPU. These are hand-picked, not measured, and the page

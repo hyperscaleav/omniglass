@@ -71,6 +71,13 @@ function systemsText(n: number): string {
   return n < 0 ? "never" : `at ${fmtCount(n)} systems`;
 }
 
+// LATE_CAUSE says what made the bench's first late step late, in plain words.
+const LATE_CAUSE: Record<string, string> = {
+  calc_tick: "when its calc tick runs past its second",
+  sweep: "when its sweep runs past its 5 seconds",
+  ingest: "when a landing starts past its second",
+};
+
 // keepUpText is where a queue cannot keep up (100 percent) and where its work
 // starts to land late (its target), in plain words; undefined when the server
 // cannot say either. A figure the server capped at the largest fleet the bench
@@ -85,7 +92,8 @@ export function keepUpText(q: CapacityQueue): string | undefined {
     parts.push(q.full_at_least ? `keeps up at least to ${fmtCount(q.full_at_systems)}${measured}` : `can't keep up ${systemsText(q.full_at_systems)}`);
   }
   if (q.late_at_systems !== undefined) {
-    parts.push(q.late_at_least ? `on time at least to ${fmtCount(q.late_at_systems)}${measured}` : `falls late ${systemsText(q.late_at_systems)}`);
+    const cause = !q.late_at_least && q.late_cause ? LATE_CAUSE[q.late_cause] : undefined;
+    parts.push(q.late_at_least ? `on time at least to ${fmtCount(q.late_at_systems)}${measured}` : `falls late ${systemsText(q.late_at_systems)}${cause ? `, ${cause}` : ""}`);
   }
   if (parts.length === 0) return undefined;
   const s = parts.join("; ");

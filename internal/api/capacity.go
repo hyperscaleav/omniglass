@@ -111,6 +111,7 @@ type capacityQueueBody struct {
 	LateAtSystems       *int     `json:"late_at_systems,omitempty" doc:"The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there"`
 	FullAtLeast         bool     `json:"full_at_least" doc:"True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed"`
 	LateAtLeast         bool     `json:"late_at_least" doc:"True when late_at_systems is the largest fleet the bench has measured, not where the queue reaches its target: it is not late at least that far, and nothing larger is claimed"`
+	LateCause           string   `json:"late_cause,omitempty" enum:"calc_tick,sweep,ingest" doc:"What made the bench's first late step late for this queue: calc_tick (a calc tick ran past its second), sweep (a sweep ran past its 5 seconds) or ingest (a landing started past its second); absent when no step fell late"`
 	CountedIn           string   `json:"counted_in,omitempty" doc:"The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue"`
 	Headroom            *float64 `json:"headroom,omitempty" doc:"The room left before the queue's target, never below 0; absent with the forecast"`
 	Bottleneck          bool     `json:"bottleneck" doc:"True on the queue nearest its target, the one that falls late first"`
@@ -253,7 +254,7 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 			out.Basis, out.MaxPerSecond, out.MaxMeasured = string(q.Basis), floatPtr(q.MaxPerSecond), q.MaxMeasured
 			out.Target, out.TargetMeasured, out.ScaleAt = floatPtr(q.Target), q.TargetMeasured, floatPtr(q.ScaleAt)
 			out.CountedIn = string(q.CountedIn)
-			out.FullAtLeast, out.LateAtLeast = q.FullAtLeast, q.LateAtLeast
+			out.FullAtLeast, out.LateAtLeast, out.LateCause = q.FullAtLeast, q.LateAtLeast, q.LateCause
 			if q.FullAtSystems != 0 {
 				out.FullAtSystems = intPtr(q.FullAtSystems)
 			}

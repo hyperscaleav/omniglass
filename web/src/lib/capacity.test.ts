@@ -111,6 +111,11 @@ describe("keepUpText and targetText", () => {
       "Keeps up at least to 12,000 systems, the largest the bench has measured; falls late at 9,000 systems.",
     );
   });
+  it("says what makes a queue late, in plain words", () => {
+    expect(keepUpText(q({ full_at_systems: 24000, full_at_least: true, late_at_systems: 11997, late_cause: "calc_tick" }))).toBe(
+      "Keeps up at least to 24,000 systems, the largest the bench has measured; falls late at 11,997 systems, when its calc tick runs past its second.",
+    );
+  });
   it("says where the target came from", () => {
     expect(targetText(q({ target: 0.5525, target_measured: true }))).toBe("Target 55%, measured on the bench");
     expect(targetText(q({ target: 0.7 }))).toBe("Target 70%, a fallback, not measured yet");

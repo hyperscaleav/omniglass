@@ -1975,6 +1975,18 @@ export const CapacityQueueBodyBasis = {
 } as const;
 
 /**
+ * What made the bench's first late step late for this queue: calc_tick (a calc tick ran past its second), sweep (a sweep ran past its 5 seconds) or ingest (a landing started past its second); absent when no step fell late
+ */
+export type CapacityQueueBodyLateCause = typeof CapacityQueueBodyLateCause[keyof typeof CapacityQueueBodyLateCause];
+
+
+export const CapacityQueueBodyLateCause = {
+  calc_tick: 'calc_tick',
+  sweep: 'sweep',
+  ingest: 'ingest',
+} as const;
+
+/**
  * What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches scale_at
  */
 export type CapacityQueueBodyScaleAction = typeof CapacityQueueBodyScaleAction[keyof typeof CapacityQueueBodyScaleAction];
@@ -2015,6 +2027,8 @@ export type CapacityQueueBody = {
   late_at_least: boolean;
   /** The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there */
   late_at_systems?: number;
+  /** What made the bench's first late step late for this queue: calc_tick (a calc tick ran past its second), sweep (a sweep ran past its 5 seconds) or ingest (a landing started past its second); absent when no step fell late */
+  late_cause?: CapacityQueueBodyLateCause;
   /** True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost */
   max_measured: boolean;
   /** The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast */

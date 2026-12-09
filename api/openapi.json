@@ -3285,6 +3285,15 @@
             "format": "int64",
             "type": "integer"
           },
+          "late_cause": {
+            "description": "What made the bench's first late step late for this queue: calc_tick (a calc tick ran past its second), sweep (a sweep ran past its 5 seconds) or ingest (a landing started past its second); absent when no step fell late",
+            "enum": [
+              "calc_tick",
+              "sweep",
+              "ingest"
+            ],
+            "type": "string"
+          },
           "max_measured": {
             "description": "True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost",
             "type": "boolean"
