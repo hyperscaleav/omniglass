@@ -153,9 +153,8 @@ warning carries `lower_bound: true`, meaning the real load is at least what it s
 
 ## Limits today
 
-- **The plan limit checks only the queues the unit-cost table prices.** A queue with no calibrated
-  figure has no forecast, so it neither warns nor counts against `max_utilization`; the capacity page
-  lists it as not yet calibrated, and the shipped table prices few queues until the bench run that
-  calibrates the evaluation and ingest costs lands
-  ([#3353](https://github.com/hyperscaleav/omniglass/issues/3353)). `max_systems` needs no
-  calibration.
+- **The plan limit checks only the queues the unit-cost table prices.** The outbox queue has no
+  forecast yet, so it neither warns nor counts against `max_utilization`; the capacity page lists it as
+  not yet calibrated ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)). `max_systems`
+  needs no calibration.
+- **Events, closed alarms and the audit log are never pruned.** Each is kept indefinitely; there is no window for events, closed alarms or the audit log. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).
