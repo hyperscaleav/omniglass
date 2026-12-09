@@ -11,18 +11,18 @@ import { ME_KEY, type Me } from "../lib/auth";
 // cache and the self avatar endpoint is stubbed on fetch, so no server is needed.
 const jpegB64 = "/9j/4AAQSkZJRg==";
 
-function meWith(hasAvatar: boolean): Me {
+function meWith(hasAvatar: boolean, roles: string[] = []): Me {
   return {
     user: { id: "u-me", kind: "person" },
     person: { username: "ada", label: "Ada Lovelace", has_avatar: hasAvatar },
     permissions: [">"],
-    grants: [],
+    grants: roles.map((role) => ({ role, scope_kind: "all" })),
   };
 }
 
-function mount(hasAvatar: boolean) {
+function mount(hasAvatar: boolean, roles: string[] = []) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], meWith(hasAvatar));
+  qc.setQueryData([...ME_KEY], meWith(hasAvatar, roles));
   return render(() => (
     <QueryClientProvider client={qc}>
       <Router>
@@ -92,5 +92,29 @@ describe("Sidebar catalog entry", () => {
   it("keeps the Catalog leaf for a *:read floor viewer", () => {
     mountPerms(["*:read"]);
     expect(document.querySelector('a[href="/catalog"]')).toBeTruthy();
+  });
+});
+
+// The card under the name says which roles the person holds. It must not stop at the
+// first grant: a viewer who was later made an admin reads "viewer, admin" (#3473).
+describe("Sidebar identity role", () => {
+  it("names every role held, in grant order", () => {
+    mount(false, ["viewer", "admin"]);
+    expect(screen.getByTestId("identity-role").textContent).toBe("viewer, admin");
+  });
+
+  it("names a role once when it is held on two scopes", () => {
+    mount(false, ["viewer", "viewer", "admin"]);
+    expect(screen.getByTestId("identity-role").textContent).toBe("viewer, admin");
+  });
+
+  it("names a single role as before", () => {
+    mount(false, ["admin"]);
+    expect(screen.getByTestId("identity-role").textContent).toBe("admin");
+  });
+
+  it("falls back to the user kind with no grants", () => {
+    mount(false);
+    expect(screen.getByTestId("identity-role").textContent).toBe("person");
   });
 });
