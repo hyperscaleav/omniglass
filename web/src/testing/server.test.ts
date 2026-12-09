@@ -80,6 +80,13 @@ describe("serve", () => {
     expect(server.calls.map((c) => c.path)).toEqual(["/first", "/second"]);
   });
 
+  it("serving again still fails on a read the first server left unanswered", async () => {
+    const first = serve({});
+    await get("/missed");
+    expect(() => serve({})).toThrow(/did not answer:\n {2}GET \/missed$/);
+    first.unmatched.length = 0; // reported above, so the end-of-test check stays quiet
+  });
+
   it("rejects a route key that is not a path", () => {
     expect(() => serve({ locations: {} })).toThrow(/not "\/path"/);
   });
