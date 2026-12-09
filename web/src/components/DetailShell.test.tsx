@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, fireEvent, screen } from "@solidjs/testing-library";
+import { render, fireEvent, screen } from "../testing/render";
 import { RelatedList, type RelatedItem } from "./DetailShell";
 import { uuidFor } from "../lib/testids";
 

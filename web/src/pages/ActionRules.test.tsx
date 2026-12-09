@@ -1,6 +1,6 @@
 import { uuidFor } from "../lib/testids";
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "@solidjs/testing-library";
+import { render, screen, waitFor, fireEvent, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ActionRules from "./ActionRules";

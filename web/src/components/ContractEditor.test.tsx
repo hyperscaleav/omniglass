@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ContractEditor from "./ContractEditor";
 import { classifierPropertiesKey, type ClassifierKind, type ClassifierProperty } from "../lib/classifier_properties";

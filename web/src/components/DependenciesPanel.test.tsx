@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, waitFor, within, screen } from "@solidjs/testing-library";
+import { render, fireEvent, waitFor, within, screen } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import DependenciesPanel from "./DependenciesPanel";

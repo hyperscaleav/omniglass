@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, screen, cleanup, fireEvent, waitFor } from "../testing/render";
 import { Router, Route, useSearchParams } from "@solidjs/router";
 import { configureTab, createTabState, resolveTab, type TabDef } from "./tabstate";
 import type { Me } from "./auth";

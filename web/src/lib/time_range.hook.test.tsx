@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "../testing/render";
 import { Route, Router, useLocation } from "@solidjs/router";
 import { useHostTimeRange, useTimeRange } from "./time_range";
 

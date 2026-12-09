@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ComponentTypes from "./ComponentTypes";
 import { COMPONENT_TYPES_KEY, type ComponentType } from "../lib/component_types";

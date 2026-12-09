@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, within, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, screen, within, fireEvent, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Tags, { CreateTagForm } from "./Tags";
 import Drawer from "../components/Drawer";

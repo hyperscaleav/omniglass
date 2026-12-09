@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "@solidjs/testing-library";
+import { render } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ReconciliationPanel from "./ReconciliationPanel";
 import type { ValueOriginBody } from "../api/api.gen";

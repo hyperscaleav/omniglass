@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "../testing/render";
 import AlarmDuration from "./AlarmDuration";
 
 // How long an alarm was raised (#2426): fixed for a cleared alarm, live for an

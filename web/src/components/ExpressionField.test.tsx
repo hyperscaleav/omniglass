@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, waitFor, screen } from "@solidjs/testing-library";
+import { render, waitFor, screen } from "../testing/render";
 import { createSignal } from "solid-js";
 import { EditorView } from "@codemirror/view";
 import { currentCompletions, startCompletion } from "@codemirror/autocomplete";

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import Breadcrumb from "./Breadcrumb";
 import type { Crumb } from "../lib/breadcrumb";

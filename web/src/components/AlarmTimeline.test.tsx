@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, fireEvent, waitFor, within } from "@solidjs/testing-library";
+import { render, fireEvent, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmTimeline from "./AlarmTimeline";
 import { ME_KEY, type Me } from "../lib/auth";

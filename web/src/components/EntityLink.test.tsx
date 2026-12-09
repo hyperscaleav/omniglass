@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "../testing/render";
 import { MemoryRouter, Route } from "@solidjs/router";
 import EntityLink from "./EntityLink";
 import { drawerHref } from "../lib/drawer_address";

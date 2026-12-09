@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "../testing/render";
 import { createSignal } from "solid-js";
 import KeyedFor from "./KeyedFor";
 

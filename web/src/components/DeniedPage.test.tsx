@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import DeniedPage from "./DeniedPage";
 

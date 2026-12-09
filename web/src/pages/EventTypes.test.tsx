@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import EventTypes from "./EventTypes";
 import { EVENT_TYPES_KEY, type EventTypeRow } from "../lib/event_types";

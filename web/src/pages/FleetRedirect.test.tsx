@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup } from "@solidjs/testing-library";
+import { render, screen, cleanup } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import FleetRedirect from "./FleetRedirect";
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { render, fireEvent } from "@solidjs/testing-library";
+import { render, fireEvent } from "../testing/render";
 import GrantBuilder from "./GrantBuilder";
 import type { TreeNode } from "../lib/treeselect";
 import type { ExistingGrant } from "../lib/grantdraft";

@@ -1,5 +1,5 @@
 import { describe, expect, it, afterEach } from "vitest";
-import { render, cleanup } from "@solidjs/testing-library";
+import { render, cleanup } from "../testing/render";
 import { CursorProvider, createCursor, useCursor, type Cursor } from "./cursor";
 
 // The shared cursor (#2424): one instant, or none, that every chart under a

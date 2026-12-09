@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@solidjs/testing-library";
+import { render, screen, fireEvent } from "../testing/render";
 import LabelPenField, { seedLabelPen } from "./LabelPenField";
 import { createPen } from "../lib/namegen";
 import { type Labelled } from "../lib/entities";

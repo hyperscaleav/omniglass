@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor } from "@solidjs/testing-library";
+import { render, fireEvent, screen, waitFor } from "../../testing/render";
 import { Toaster, clearToasts, dismissToast, toast, toasts, MAX_TOASTS } from "./Toast";
 
 // The toast (#1155, #2485): any surface raises a notice, the shell's one

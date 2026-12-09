@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "@solidjs/testing-library";
+import { render } from "../testing/render";
 import NotificationStatusPill from "./NotificationStatusPill";
 import { PILL_NEUTRAL } from "../lib/subscriptions";
 import { tipOf } from "../test-tip";

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { createSignal } from "solid-js";
-import { render, screen, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, screen, fireEvent, waitFor } from "../testing/render";
 import { createBladeController, useBladeEdit, type BladeDef } from "../lib/blades";
 import { OFFICIAL_LOCK } from "../lib/catalog";
 import BladeStack from "./BladeStack";

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "../testing/render";
 import HealthHistory from "./HealthHistory";
 import type { HealthTransition } from "../lib/health";
 import { fmtTime } from "../lib/format";

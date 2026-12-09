@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, cleanup, within, fireEvent } from "@solidjs/testing-library";
+import { render, screen, cleanup, within, fireEvent } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import OmnibotStep, { STEP_RENDERERS } from "./OmnibotStep";
 import type { Step } from "../lib/assistant";

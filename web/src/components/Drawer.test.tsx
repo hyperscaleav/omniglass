@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, fireEvent, screen } from "@solidjs/testing-library";
+import { render, fireEvent, screen } from "../testing/render";
 import { createSignal, Show } from "solid-js";
 import Drawer from "./Drawer";
 import { useFormActions } from "../lib/formactions";
