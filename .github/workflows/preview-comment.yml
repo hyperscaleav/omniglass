@@ -21,6 +21,7 @@ concurrency:
 jobs:
   comment:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Upsert the preview comment
         env:
