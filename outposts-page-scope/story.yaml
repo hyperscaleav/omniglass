@@ -1,0 +1,21 @@
+title: The Outposts page needs access to the whole fleet
+description: A person who reads outposts only at some locations no longer sees a page that fails.
+steps:
+  - goto: /outposts
+    caption: The owner can read the whole fleet, so Outposts lists every outpost.
+  - wait: { text: Outposts, timeout: 15000 }
+    caption: Outposts sits under Admin in the sidebar.
+  - click: { role: button, name: Sign out }
+    caption: Sign out, then sign in as someone who reads only headquarters.
+  - type: { target: '#login-username', text: viewer-hq }
+    caption: This person reads only the headquarters.
+  - type: { target: '#login-password', text: dev }
+    caption: Sign in.
+  - click: { role: button, name: Sign in }
+    caption: Sign in.
+  - wait: { selector: '[data-testid=home-systems]', timeout: 15000 }
+    caption: The sidebar no longer offers Outposts to this person.
+  - goto: /outposts
+    caption: Opening the Outposts address directly...
+  - wait: { text: held for the whole fleet, timeout: 15000 }
+    caption: ...shows why it is closed. The outposts list needs access to the whole fleet.
