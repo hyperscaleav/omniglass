@@ -232,7 +232,7 @@ had left the spool when this one was minted), and per kind the items it carries 
 boot minted before it. A retry resends the same bytes, so a missing batch leaves a hole in `seq` whose
 size the neighbors' offsets give, whatever order they arrived in. The spool names its own losses on
 the ledger too: the runs of seqs it dropped, each with its cause (`spool-overflow`, `spool-expired`,
-`bus-refused`, `self-log-overflow`, `encode-failed`), carried until a later batch is acked.
+`bus-refused`, `self-log-overflow`, `encode-failed`, `spool-unreadable`), carried until a later batch is acked.
 A hole the outpost does not account for was shipped and never landed, and reads at ingest as
 `missing`.
 
@@ -269,9 +269,13 @@ sum), and a boot whose gaps could still fill reads **unsettled**, with no ratio.
 `omniglass lab measure` prints the table ([lab](/developer/contributing/lab/measuring/#reading-the-delivery-table)), and
 [Platform health](/user-guide/platform/platform-health/#where-work-is-lost) reads the same hops live.
 
-An outpost's spool is memory, so an outpost that restarts with batches in it loses them, and nothing
-that landed says how many items they held. The read names such a boot's unshipped tail beside the
-table; counting it on the outpost hop is not built.
+An outpost's spool is kept on disk, so an outpost that restarts with batches in it sends them on its
+next start, under the boot that minted them, and a carried batch the next boot drops is counted as lost
+on that boot's ledger ([outposts](/concepts/collection/outposts/#delivery-a-batch-lands-once)). The old
+boot still never settles: no batch it minted later says its tail is complete. The read names such a
+boot's unshipped tail beside the table. What an outpost held only in memory, because it could not use
+its spool folder, still goes with the process, and nothing that landed says how many items it held;
+counting that on the outpost hop is not built.
 
 ## Non-durable hot-path state
 

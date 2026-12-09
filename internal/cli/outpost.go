@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -40,6 +41,8 @@ func newOutpostRunCmd(version string) *cobra.Command {
 		// sessionDials bounds the held sessions dialing at once (#1636).
 		sessionDials int
 		once         bool
+		// The spool's folder and caps (#3413).
+		spool spoolFlags
 		// The simulator in process (--simulate) and its own settings, which
 		// mean nothing without it.
 		simulate    bool
@@ -90,8 +93,17 @@ func newOutpostRunCmd(version string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			sp, err := spoolSettingsFrom(spoolFlags{
+				dir: spool.dir, dirSet: cmd.Flags().Changed("spool-dir"),
+				mib: spool.mib, mibSet: cmd.Flags().Changed("spool-max-mib"),
+				age: spool.age, ageSet: cmd.Flags().Changed("spool-max-age"),
+			}, name, config.Get)
+			if err != nil {
+				return err
+			}
 			outpostCfg := outpost.Config{
 				ServerURL: serverURL, Name: name, Token: token, Version: version,
+				SpoolDir: sp.dir, SpoolMaxBytes: sp.maxBytes, SpoolMaxAge: sp.maxAge,
 				HeartbeatEvery: heartbeat, ProbeEvery: probeEvery, LaneWorkers: lanes, WorklistEvery: worklistEvery,
 				SessionDials: dials, Once: once,
 			}
@@ -134,6 +146,9 @@ func newOutpostRunCmd(version string) *cobra.Command {
 	cmd.Flags().StringVar(&laneWorkers, "lane-workers", laneWorkersAuto, "how many endpoint lanes run at once, each sending one request to its endpoint at a time, an operator's ahead of the scheduled; auto sizes them from the CPU and memory the outpost may use (env OMNIGLASS_LANE_WORKERS)")
 	cmd.Flags().DurationVar(&worklistEvery, "worklist-every", outpost.DefaultWorklistEvery, "how often the outpost pulls its worklist, apart from the heartbeat; a change to the outpost's worklist nudges it to pull at once, and only a lost nudge waits for this pull")
 	cmd.Flags().IntVar(&sessionDials, "session-dials", outpost.DefaultSessionDials, "how many held sessions make their first dial and handshake at once (a redial takes no slot); a session waiting for a slot reads establishing (env OMNIGLASS_OUTPOST_SESSION_DIALS)")
+	cmd.Flags().StringVar(&spool.dir, "spool-dir", "", "the folder this outpost keeps the data it has not sent yet in, so it survives a restart or an upgrade; give each outpost its own, on a volume that outlives its container (env OMNIGLASS_OUTPOST_SPOOL_DIR; default spool/<name> under OMNIGLASS_DATA_DIR)")
+	cmd.Flags().IntVar(&spool.mib, "spool-max-mib", outpost.DefaultSpoolMaxBytes>>20, "the most data, in MiB, the spool folder keeps; past it the oldest is dropped and counted (env OMNIGLASS_OUTPOST_SPOOL_MAX_MIB)")
+	cmd.Flags().DurationVar(&spool.age, "spool-max-age", outpost.DefaultSpoolMaxAge, "how long the spool keeps data no server has taken, at most 20h, so a batch sent again is still known to the server (env OMNIGLASS_OUTPOST_SPOOL_MAX_AGE)")
 	cmd.Flags().BoolVar(&once, "once", false, "run a single claim + pull + heartbeat cycle and exit")
 	cmd.Flags().BoolVar(&simulate, "simulate", false, "also run the simulator in this process, serving the simulated components placed on this outpost on its own loopback")
 	cmd.Flags().BoolVar(&impairments, "impairments", false, "with --simulate: apply impairments (unplug, latency, loss) and truthful ping by rewriting the firewall and traffic shaping of this network namespace; needs NET_ADMIN, and is meant for a namespace of the outpost's own (a container)")
@@ -182,4 +197,72 @@ func sessionDialsFrom(flag int, changed bool, env string) (int, error) {
 		return 0, fmt.Errorf("outpost: %s is %d; it must be at least 1", from, n)
 	}
 	return n, nil
+}
+
+// spoolFlags is the spool's flags as given, and whether each was.
+type spoolFlags struct {
+	dir    string
+	dirSet bool
+	mib    int
+	mibSet bool
+	age    time.Duration
+	ageSet bool
+}
+
+// spoolSettings is the folder and caps the outpost's spool runs with.
+type spoolSettings struct {
+	dir      string
+	maxBytes int
+	maxAge   time.Duration
+}
+
+// spoolSettingsFrom resolves the spool's folder and caps (#3413): each flag
+// when given, else its env, else the default. The default folder is
+// spool/<name> under the data folder, so outposts on one machine each have
+// their own. A cap that cannot work is refused with the reason.
+func spoolSettingsFrom(f spoolFlags, name string, env func(string) string) (spoolSettings, error) {
+	dataDir := env("OMNIGLASS_DATA_DIR")
+	if dataDir == "" {
+		dataDir = config.DefaultDataDir
+	}
+	out := spoolSettings{dir: filepath.Join(dataDir, "spool", name), maxBytes: outpost.DefaultSpoolMaxBytes, maxAge: outpost.DefaultSpoolMaxAge}
+	if f.dirSet {
+		out.dir = f.dir
+	} else if v := env("OMNIGLASS_OUTPOST_SPOOL_DIR"); v != "" {
+		out.dir = v
+	}
+
+	mib, from := outpost.DefaultSpoolMaxBytes>>20, "--spool-max-mib"
+	if f.mibSet {
+		mib = f.mib
+	} else if v := env("OMNIGLASS_OUTPOST_SPOOL_MAX_MIB"); v != "" {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return out, fmt.Errorf("outpost: OMNIGLASS_OUTPOST_SPOOL_MAX_MIB %q is not a whole number of MiB", v)
+		}
+		mib, from = n, "OMNIGLASS_OUTPOST_SPOOL_MAX_MIB"
+	}
+	if mib < 1 {
+		return out, fmt.Errorf("outpost: %s is %d: the spool needs at least 1 MiB to hold anything", from, mib)
+	}
+	out.maxBytes = mib << 20
+
+	age, from := outpost.DefaultSpoolMaxAge, "--spool-max-age"
+	if f.ageSet {
+		age = f.age
+	} else if v := env("OMNIGLASS_OUTPOST_SPOOL_MAX_AGE"); v != "" {
+		d, err := time.ParseDuration(strings.TrimSpace(v))
+		if err != nil {
+			return out, fmt.Errorf("outpost: OMNIGLASS_OUTPOST_SPOOL_MAX_AGE %q is not a duration such as 12h", v)
+		}
+		age, from = d, "OMNIGLASS_OUTPOST_SPOOL_MAX_AGE"
+	}
+	if age <= 0 {
+		return out, fmt.Errorf("outpost: %s is %s: the spool must keep data longer than zero", from, age)
+	}
+	if age > outpost.MaxSpoolAge {
+		return out, fmt.Errorf("outpost: %s is %s, and may be at most %dh: the server remembers the batches it saved for 24 hours, so one kept longer could land twice", from, age, int(outpost.MaxSpoolAge.Hours()))
+	}
+	out.maxAge = age
+	return out, nil
 }

@@ -52,7 +52,7 @@
    "key": "OMNIGLASS_DATA_DIR",
    "default": ".omniglass",
    "scope": "server",
-   "doc": "local non-Postgres server state (notably the fallback encryption key)"
+   "doc": "local non-Postgres state: the server's (notably the fallback encryption key), and an outpost's spool folder, spool/\u003cname\u003e, unless OMNIGLASS_OUTPOST_SPOOL_DIR is set"
   },
   {
    "key": "OMNIGLASS_SETTINGS_FILE",
@@ -179,6 +179,24 @@
    "default": "16",
    "scope": "outpost",
    "doc": "how many held sessions omniglass outpost run lets make their first dial and handshake at once when --session-dials is omitted (a redial takes no slot); a session waiting for a slot reads establishing"
+  },
+  {
+   "key": "OMNIGLASS_OUTPOST_SPOOL_DIR",
+   "default": "spool/\u003cname\u003e under OMNIGLASS_DATA_DIR",
+   "scope": "outpost",
+   "doc": "the folder omniglass outpost run keeps the data it has not sent yet in, when --spool-dir is omitted, so it survives a restart or an upgrade; give each outpost its own, on a volume that outlives its container"
+  },
+  {
+   "key": "OMNIGLASS_OUTPOST_SPOOL_MAX_MIB",
+   "default": "256",
+   "scope": "outpost",
+   "doc": "the most data, in MiB, omniglass outpost run keeps in its spool folder when --spool-max-mib is omitted; past it the oldest is dropped and counted"
+  },
+  {
+   "key": "OMNIGLASS_OUTPOST_SPOOL_MAX_AGE",
+   "default": "12h",
+   "scope": "outpost",
+   "doc": "how long omniglass outpost run keeps data no server has taken when --spool-max-age is omitted, at most 20h"
   },
   {
    "key": "OMNIGLASS_LANE_WORKERS",

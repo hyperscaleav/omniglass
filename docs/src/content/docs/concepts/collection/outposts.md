@@ -150,7 +150,8 @@ An outpost on a version that does not work with the server is **paused**, and it
 **upgrade required**. It still checks in, so you can
 see it, and it keeps collecting with the work it already had. But it gets no new work, commands or
 on-demand runs, and the server accepts none of its data: it answers "paused", so the outpost holds each
-batch in its spool rather than dropping it, and sends it once the two run compatible versions. Both
+batch in its spool folder rather than dropping it, and sends it once the two run compatible versions,
+even across the restart an upgrade makes. Both
 sides log a warning, and the outpost repeats its own every 15 minutes. Its components stay placed on it.
 
 An outpost only a patch apart from the server (0.2.0 with 0.2.1) works as usual. The console marks its
@@ -202,11 +203,26 @@ The outpost sends **at-least-once** and the platform lands each batch **once**
   ([messaging](/developer/architecture/messaging/#delivery-a-batch-lands-once)). The connection buffers
   nothing across a reconnect and reconnects without limit. At shutdown the outpost keeps sending until the
   spool is empty or its bound ends.
-- **Bounded, and told.** The spool is memory, capped at 10,000 batches, 16 MiB or 12 hours. Past a cap
+- **Kept on disk.** Each batch is written to the outpost's **spool folder** before it is queued, one
+  file a batch, and its file is removed once a server has it. So what the outpost has not sent survives
+  a restart, a crash or an upgrade: the next start sends it first, under the id and bytes it was
+  minted with, and the receipt keeps a batch the server already had from landing twice. The folder is
+  `spool/<name>` under the data folder (`OMNIGLASS_DATA_DIR`, `/var/lib/omniglass` in the image), or
+  `--spool-dir`. Give each outpost its own, on a volume that outlives its container: one outpost locks
+  its folder, and a second is refused it. The queue keeps only a short record of each batch in memory and reads
+  its bytes back to send it. A file the outpost cannot read is never dropped quietly: one a newer
+  outpost wrote is left for that outpost, a damaged one is moved to `unreadable/` in the folder, and
+  each is named in a warning at start. An outpost that cannot write its folder still runs, holding in
+  memory at the memory caps below, and says so in a warning.
+- **Bounded, and told.** On disk the spool keeps at most 256 MiB (`--spool-max-mib`) or 12 hours
+  (`--spool-max-age`, at most 20), and 50,000 batches; in memory, 10,000 batches, 16 MiB or 12 hours.
+  A batch carried over a restart ages from when it was first queued. Past a cap
   it drops the oldest batch not in flight, says so once when it starts and once with the count when it
   drains, and makes the next tick resend current state (each held session's state and auth result,
   each listener's faults), so the server never keeps showing a session up that went down meanwhile.
-  The 12-hour cap sits inside the receipt's 24-hour horizon. A batch the bus can never take (over its
+  The 12-hour cap, and the 20-hour most it may be set to, sit inside the receipt's 24-hour horizon. A
+  held batch whose file cannot be read back when its turn comes is dropped as `spool-unreadable` and
+  told, and the batches behind it go on. A batch the bus can never take (over its
   payload limit, which the cut leaves only to a single oversized sample, or one a server refuses for
   good) is dropped and told rather than blocking every batch behind it.
   One edge sits at the caps: a batch in flight when the age or overflow cap drops it may still be
@@ -460,9 +476,6 @@ so an outpost keeping its schedule logs nothing.
 - **One reply carries the whole worklist.** An outpost's worklist is capped by the bus's `max_payload` (1 MB), so one outpost can run only so much. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).
 - **A command waits for the heartbeat.** The outpost pulls commands on its heartbeat, so a command can wait up to one heartbeat before it runs. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **A killed boot's tail is uncounted.** Batches spooled when an outpost is killed never settle, and the loss read cannot say how many items they held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
-- **Held data lives in memory.** An outpost that needs an upgrade holds its data in its spool, which keeps at most 16 MiB
-  or 12 hours and is lost when the outpost restarts. Updating an outpost restarts it, so what it held
-  while paused is lost when you upgrade it. Tracked in [#3413](https://github.com/hyperscaleav/omniglass/issues/3413).
 - **Secrets travel unencrypted on the bus.** An endpoint's secrets ride the worklist over the bus, which does not use TLS, and the outpost holds them in memory. Tracked in [#1250](https://github.com/hyperscaleav/omniglass/issues/1250).
 - **Enrollment is per outpost.** Each outpost needs its own enrollment token; there is no shared token for a fleet. Tracked in [#1025](https://github.com/hyperscaleav/omniglass/issues/1025).
 - **Push listeners sit on one side.** A webhook is received only by the server; syslog, SNMP traps and shared-port tcp and udp listeners are not built. Tracked in [#1157](https://github.com/hyperscaleav/omniglass/issues/1157) and [#1158](https://github.com/hyperscaleav/omniglass/issues/1158).

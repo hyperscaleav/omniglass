@@ -305,7 +305,8 @@ push lane's follow, its publish row ahead of its ingest rows:
   reads 0 unless one sample alone passes the bus's payload), `self-log-overflow` (the outpost's self-log
   buffer dropped lines before it could ship them: the buffer holds 2,000 lines, asks the run loop to ship at 250 rather than
   waiting for the report window, and only a stalled drain reaches the cap, where the oldest are dropped,
-  counted here, and named on the lane by a warning line carrying the count) and `encode-failed`.
+  counted here, and named on the lane by a warning line carrying the count), `encode-failed` and
+  `spool-unreadable` (a batch the outpost kept on disk could not be read back to send).
 - The **ingest** row is what was shipped against what the server accounted for. On the outpost lane its
   **in** is exactly the outpost row's **out**; on the push lane it is the items the server minted as it
   published each push (the batches' ledgers, plus the items of any batch that never landed), and it
@@ -389,8 +390,8 @@ carried one (the sample's push lane has pushed no log line).
   close, so the `--settle-timeout` of 5 minutes is spent only on a boot that stopped.
 
 - **unshipped** names an outpost boot that will never settle because its outpost started again while its spool
-  still held batches: the spool is memory, so they went with the process. The boot is read as far as
-  it landed, and the line gives its last landed seq and when the next boot began:
+  still held batches. The next boot sends what the spool kept on disk, under the old boot, but no later
+  batch of the old boot says its tail is complete. The boot is read as far as it landed, and the line gives its last landed seq and when the next boot began:
 
   ```
   unshipped   outpost edge-1, boot 0193...: last seq 412 landed, boot 0193... began 2026-11-10T14:02:11Z; anything after 412 never shipped, uncounted

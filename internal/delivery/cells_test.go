@@ -134,6 +134,7 @@ var outcomeCodes = map[delivery.Outcome]int32{
 	delivery.RefusedMetadata: 16, delivery.Abandoned: 17, delivery.Missing: 18,
 	delivery.Shipped: 19, delivery.SpoolOverflow: 20, delivery.SpoolExpired: 21,
 	delivery.BusRefused: 22, delivery.SelfLogOverflow: 23, delivery.EncodeFailed: 24,
+	delivery.SpoolUnreadable: 25,
 }
 
 // TestEveryOutcomeHasItsPinnedCode: every item outcome packs, under its
