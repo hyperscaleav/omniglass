@@ -483,7 +483,8 @@ func TestAFootprintRunCalibratesTheServerAndDatabase(t *testing.T) {
 }
 
 // The evaluation rates are the production candidate's smallest held step in
-// the latest capacity run, its evaluations a second over its systems; the
+// the latest one-replica capacity run (a later two-replica run, whose servers
+// each evaluate every system, is not read), its evaluations a second over its systems; the
 // calc share is the cost run's (system_calc's 200 of the 300 evaluations),
 // and the samples a second per system the same step's samples over its
 // systems. A report with no capacity run leaves all three missing, never zero.

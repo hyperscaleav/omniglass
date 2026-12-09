@@ -947,7 +947,7 @@
         {
           "kind": "evaluation",
           "per_system_per_second": {
-            "value": 0.016576666666666667,
+            "value": 0.00782,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-08 production 3000 systems"
@@ -956,7 +956,7 @@
         {
           "kind": "calc_evaluation",
           "per_system_per_second": {
-            "value": 0.0069951896892958484,
+            "value": 0.0032999628013448746,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-08 production 3000 systems, the calc share of the cost run's evaluations"
@@ -965,7 +965,7 @@
         {
           "kind": "sample",
           "per_system_per_second": {
-            "value": 0.17845666666666668,
+            "value": 0.17844333333333334,
             "state": "calibrated",
             "source": "docs/src/generated/eval-bench.json",
             "run": "capacity 2026-12-08 production 3000 systems, the samples it landed a second over its systems"

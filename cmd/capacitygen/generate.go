@@ -54,6 +54,7 @@ type evalBench struct {
 			// wall clock, each step's evaluations a second over its systems.
 			Capacity []struct {
 				Candidate string `json:"candidate"`
+				Replicas  int    `json:"replicas"`
 				Steps     []struct {
 					Systems         int     `json:"systems"`
 					Held            bool    `json:"held"`
@@ -433,7 +434,8 @@ func addEval(cs *classes, src NamedBytes) error {
 
 // rateRows are the evaluations a second one system brings on the bench's
 // fleet: the production candidate's smallest step that held in the latest
-// capacity run (the run that says how many systems one server holds), its
+// one-replica capacity run (the run that says how many systems one server
+// holds), its
 // evaluations a second over its systems. The calc rules' share of them is the
 // share the cost run's own evaluations had (sums, by kind). The samples a
 // second one system lands are the same step's samples over its systems. A
@@ -451,7 +453,10 @@ func rateRows(eb evalBench, sums map[string]*cost, source string) []capacity.Rat
 				continue
 			}
 			for _, c := range r.Capacity {
-				if c.Candidate != productionCandidate {
+				// A run of two or more replicas is not a rate per system:
+				// each server holds every partition today and evaluates every
+				// system (#3269), so its evaluations count twice.
+				if c.Candidate != productionCandidate || c.Replicas > 1 {
 					continue
 				}
 				smallest := 0

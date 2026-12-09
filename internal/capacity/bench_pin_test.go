@@ -10,9 +10,8 @@ import (
 
 // benchFactor is how far the model may stand from what the evaluation bench
 // measured, either way. The bench's own runs of one fleet differ by about
-// this much (two capacity runs on one day, on one replica and on two,
-// counted 23 and 50 evaluations a second at 3,000 systems), so a closer pin
-// would pin the noise.
+// this much (its CPU and database time move by up to 1.8x between runs of
+// one fleet), so a closer pin would pin the noise.
 const benchFactor = 2.0
 
 // benchStep is one capacity step of the bench's production candidate.
@@ -26,8 +25,10 @@ type benchStep struct {
 }
 
 // latestCapacitySteps reads the production candidate's steps from the latest
-// capacity run in the committed bench report, the run the generator reads its
-// rate per system from, and the replicas that run had.
+// one-replica capacity run in the committed bench report, the run the
+// generator reads its rate per system from, and the replicas it had. A run of
+// two replicas evaluates every system on each server today (#3269), so it is
+// not read.
 func latestCapacitySteps(t *testing.T) ([]benchStep, int) {
 	t.Helper()
 	b, err := os.ReadFile("../../docs/src/generated/eval-bench.json")
@@ -63,7 +64,7 @@ func latestCapacitySteps(t *testing.T) ([]benchStep, int) {
 				continue
 			}
 			for _, c := range r.Capacity {
-				if c.Candidate == "production" && len(c.Steps) > 0 {
+				if c.Candidate == "production" && c.Replicas <= 1 && len(c.Steps) > 0 {
 					best, steps, replicas = r.Date, c.Steps, max(c.Replicas, 1)
 				}
 			}
