@@ -188,6 +188,9 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	if tally == nil {
 		tally = collection.NewRequestTally()
 	}
+	// What the outpost knows of the server's version (#3403): it holds its
+	// data while the two do not work together.
+	gate := newReleaseGate(cfg.Version, logger)
 	spool := newTelemetrySpool(collection.TelemetrySubject(cfg.Name), cfg.Name, requestPublish(nc, cfg.Version))
 	spool.backoff = jitteredAckBackoff
 	spool.tally = tally
@@ -417,7 +420,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// account of itself each tick, as the run loop does after: an outpost the
 	// server refuses reads as alive and refused, not silent (#1882).
 	pull := func(ctx context.Context) (collection.WorklistReply, error) {
-		return pullWorklist(ctx, nc, cfg.Name, cfg.Version)
+		return pullWorklist(ctx, nc, cfg.Name, gate)
 	}
 	wl, ok, err := awaitFirstWorklist(heartbeat, func() (collection.WorklistReply, bool, error) {
 		return firstWorklist(ctx, pull, cfg.Once, logger, self)
@@ -509,7 +512,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	worklists := make(chan collection.WorklistReply, 1)
 	pctx, stopPulls := context.WithCancel(ctx)
 	var pulls sync.WaitGroup
-	pulls.Go(func() { pullWorklists(pctx, nc, cfg.Name, cfg.Version, pullEvery, nudges, logger, self, worklists) })
+	pulls.Go(func() { pullWorklists(pctx, nc, cfg.Name, gate, pullEvery, nudges, logger, self, worklists) })
 	defer func() { stopPulls(); pulls.Wait() }()
 
 	// Commands are pulled each heartbeat on a goroutine of their own, one
@@ -699,16 +702,17 @@ func jitteredAckBackoff(attempt int) time.Duration {
 // request states the outpost's budget, so the server drops a pull it reaches only
 // after the outpost stopped waiting (#1577); a reply the server refused is an
 // error, never an empty worklist.
-func pullWorklist(ctx context.Context, nc *nats.Conn, name, release string) (collection.WorklistReply, error) {
+func pullWorklist(ctx context.Context, nc *nats.Conn, name string, gate *releaseGate) (collection.WorklistReply, error) {
 	rctx, cancel := context.WithTimeout(ctx, worklistTimeout)
 	defer cancel()
 	req := nats.NewMsg(collection.WorklistSubject(name))
 	req.Header.Set(collection.WorklistTimeoutHeader, worklistTimeout.String())
-	req.Header.Set(collection.ReleaseHeader, release)
+	req.Header.Set(collection.ReleaseHeader, gate.own)
 	msg, err := nc.RequestMsgWithContext(rctx, req)
 	if err != nil {
 		return collection.WorklistReply{}, fmt.Errorf("outpost: pull worklist: %w", err)
 	}
+	gate.observe(msg.Header.Get(collection.ServerReleaseHeader))
 	reply, err := collection.DecodeWorklistReply(msg.Header, msg.Data)
 	if err != nil {
 		return collection.WorklistReply{}, fmt.Errorf("outpost: pull worklist: %w", err)
@@ -798,7 +802,7 @@ func awaitFirstWorklist(every time.Duration, first func() (collection.WorklistRe
 // not cut short; the outpost runs the worklist it has meanwhile (#1577). Each
 // pull, served or refused, is tallied on self toward the window's worklist
 // pull loss (#1868).
-func pullWorklists(ctx context.Context, nc *nats.Conn, name, release string, every time.Duration, nudges <-chan struct{}, logger *slog.Logger, self *outpostReport, out chan collection.WorklistReply) {
+func pullWorklists(ctx context.Context, nc *nats.Conn, name string, gate *releaseGate, every time.Duration, nudges <-chan struct{}, logger *slog.Logger, self *outpostReport, out chan collection.WorklistReply) {
 	attempt, failures := 0, 0
 	var earliest time.Time
 	for wait := jitterInterval(every, rand.Float64()); ; {
@@ -810,7 +814,7 @@ func pullWorklists(ctx context.Context, nc *nats.Conn, name, release string, eve
 			return
 		}
 		earliest = time.Now().Add(nudgeGap)
-		next, err := pullWorklist(ctx, nc, name, release)
+		next, err := pullWorklist(ctx, nc, name, gate)
 		if err != nil {
 			if ctx.Err() != nil {
 				return

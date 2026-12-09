@@ -58,7 +58,7 @@ import { confirmDelete } from "../lib/confirm";
 const NEUTRAL_PILL = "bg-base-content/10 text-base-content/70 border-transparent";
 const STATUS: Record<OutpostStatus, { label: string; badge: string }> = {
   up: { label: "up", badge: "badge-soft badge-success" },
-  "needs-update": { label: "needs update", badge: "badge-soft badge-warning" },
+  paused: { label: "paused", badge: "badge-soft badge-warning" },
   down: { label: "down", badge: "badge-soft badge-error" },
   never: { label: "never", badge: NEUTRAL_PILL },
 };

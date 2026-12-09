@@ -16,7 +16,7 @@ func TestReleaseRefusal(t *testing.T) {
 			t.Errorf("server %s, outpost %s refused: %s", pair[0], pair[1], r)
 		}
 	}
-	for _, outpost := range []string{"v0.1.0", "v0.2.1", ""} {
+	for _, outpost := range []string{"v0.1.0", "v0.3.0", ""} {
 		r := ReleaseRefusal("v0.2.0", outpost)
 		if !strings.Contains(r, "update the outpost to v0.2.0") {
 			t.Errorf("outpost %q: refusal %q does not say what to upgrade to", outpost, r)
@@ -53,8 +53,8 @@ func TestDecodeHeartbeatRelease(t *testing.T) {
 // the releases differ.
 func TestReleaseRefusalSaysWhatHappens(t *testing.T) {
 	r := ReleaseRefusal("v0.2.0", "v0.1.0")
-	if !strings.Contains(r, "none of its data is saved") {
-		t.Errorf("refusal %q does not say its data is not saved", r)
+	if !strings.Contains(r, "the outpost holds it") {
+		t.Errorf("refusal %q does not say the outpost holds its data", r)
 	}
 }
 
@@ -71,5 +71,35 @@ func TestReleaseURL(t *testing.T) {
 		if got := ReleaseURL(in); got != want {
 			t.Errorf("ReleaseURL(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Before 1.0 two releases work together when their major and minor match: a
+// patch changes no message (#3403). A development build matches only itself.
+func TestReleasesCompatible(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		server, outpost string
+		want            bool
+	}{
+		{"v0.2.0", "v0.2.0", true},
+		{"v0.2.0", "0.2.0", true},
+		{"v0.2.0", "v0.2.7", true},
+		{"v0.2.3", "v0.2.0-rc.1", true},
+		{"v0.2.0", "v0.1.9", false},
+		{"v0.2.0", "v0.3.0", false},
+		{"v1.2.0", "v2.2.0", false},
+		{"5e65a1ca8", "5e65a1ca8", true},
+		{"5e65a1ca8", "a76353a5a", false},
+		{"v0.2.0", "5e65a1ca8", false},
+		{"v0.2.0", "", false},
+		{"", "v0.1.0", true},
+	} {
+		if got := Compatible(c.server, c.outpost); got != c.want {
+			t.Errorf("Compatible(%q, %q) = %v, want %v", c.server, c.outpost, got, c.want)
+		}
+	}
+	if r := ReleaseRefusal("v0.2.0", "v0.2.9"); r != "" {
+		t.Errorf("a patch apart is refused: %s", r)
 	}
 }

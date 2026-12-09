@@ -59,9 +59,11 @@ pod fails there rather than serve on a schema it does not know ([how it boots](/
 Only `migrate` changes the schema. The server refuses a database that is behind, so an upgrade outside the
 chart is: stop the server, run `migrate` with the new release, start it.
 
-Upgrade the server first, then every outpost to the same release, in the same window. Until an outpost
-is updated it gets no work and the server saves none of its data
-([versions](/concepts/collection/outposts/#versions)). It holds data it cannot send only in memory, so
+Upgrade the server first, then every outpost, in the same window. An outpost on a version that does not
+work with the server's (a different major or minor version) is paused until you update it: it keeps
+collecting and holds its data, and the server accepts none of it
+([versions](/concepts/collection/outposts/#versions)). What it held is lost when the update restarts it
+([#3413](https://github.com/hyperscaleav/omniglass/issues/3413)). It holds data it cannot send only in memory, so
 do not restart an outpost while the server is down.
 
 Migrations only move forward. Back up the database before an upgrade; a `helm rollback` to an image older

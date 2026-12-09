@@ -86,3 +86,35 @@ func TestAForeignReplyAloneIsNoAnswerAndCountsNoAttempt(t *testing.T) {
 		t.Fatalf("attempt headers %v, want 1 then 1: a foreign reply counts no failed landing", attempts)
 	}
 }
+
+// A server that does not work with this outpost's version answers paused
+// (#3403): the batch is held, its release is sent, and however long the pause
+// lasts it counts no failed landing, so it is never abandoned.
+func TestAPausedAnswerHoldsTheBatchAndCountsNoAttempt(t *testing.T) {
+	t.Parallel()
+	var attempts, releases []string
+	nc := telemetryResponder(t, func(m *nats.Msg) {
+		attempts = append(attempts, m.Header.Get(collection.AttemptHeader))
+		releases = append(releases, m.Header.Get(collection.ReleaseHeader))
+		_ = m.Respond([]byte(collection.AckPaused))
+	})
+	publish := requestPublish(nc, "v0.1.0")
+	for range 3 {
+		wait, err := publish("og.v1.telemetry.edge", []byte("batch"), "b-3")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = wait(ctx)
+		cancel()
+		if !errors.Is(err, collection.ErrAckPaused) {
+			t.Fatalf("paused read as %v, want ErrAckPaused", err)
+		}
+	}
+	if len(attempts) != 3 || attempts[2] != "1" {
+		t.Fatalf("attempt headers %v, want 1 each time: a pause counts no failed landing", attempts)
+	}
+	if releases[0] != "v0.1.0" {
+		t.Fatalf("the batch carried release %q, want v0.1.0", releases[0])
+	}
+}

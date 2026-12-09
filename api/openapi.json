@@ -13752,7 +13752,7 @@
             "type": "integer"
           },
           "release_refusal": {
-            "description": "Why the server sends this outpost no work or commands and saves none of its data: it runs another release. Absent when the releases match, or before its first heartbeat",
+            "description": "Why the outpost is paused: it runs a version the server does not work with, so the server sends it no work or commands and accepts none of its data, which the outpost holds. Absent when the releases match, or before its first heartbeat",
             "type": "string"
           },
           "release_version": {

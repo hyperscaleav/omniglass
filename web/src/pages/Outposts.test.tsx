@@ -24,7 +24,7 @@ const now = Date.now();
 const seed: Outpost[] = [
   { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
   { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: new Date(now - 11 * 60_000).toISOString(), release_version: "v9.0.0", release_refusal: "x", server_release: "v0.4.0", tags: {} }, // down (stale), on another release
-  { name: "edge-old", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // needs update
+  { name: "edge-old", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // paused
   { name: "edge-new", enrolled: false, tags: {} }, // never checked in, no label -> labels by key
 ];
 const locSeed: Location[] = [
@@ -92,10 +92,10 @@ describe("Outposts page", () => {
     expect(getByText("up")).toBeTruthy();
     expect(getByText("down")).toBeTruthy();
     expect(getByText("never")).toBeTruthy();
-    expect(getByText("needs update")).toBeTruthy();
+    expect(getByText("paused")).toBeTruthy();
   });
 
-  it("shows each outpost's version, and says when it needs an update", async () => {
+  it("shows each outpost's version, and says when it is paused for it", async () => {
     const { getByText, queryByText } = mount(owner);
     expect(getByText("v0.4.0")).toBeTruthy();
     expect(getByText("v9.0.0")).toBeTruthy();
@@ -104,7 +104,7 @@ describe("Outposts page", () => {
     mount(owner);
     const blade = await screen.findByRole("dialog");
     const alert = within(blade).getByRole("alert");
-    expect(alert.textContent).toContain("Update this outpost to v0.4.0. Until then, it gets no work and none of its data is saved.");
+    expect(alert.textContent).toContain("This outpost runs v0.1.0, which does not work with the server's v0.4.0. The server will not accept its data until they run compatible versions. Until then, the outpost keeps collecting and holds the data.");
     expect(within(alert).getByRole("link", { name: /Download v0\.4\.0/ }).getAttribute("href")).toBe("https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0");
     expect(within(alert).getByRole("link", { name: /How to update/ }).getAttribute("href")).toBe("https://docs.omniglass.hyperscaleav.com/deployment/production/#upgrades-and-rollback");
   });

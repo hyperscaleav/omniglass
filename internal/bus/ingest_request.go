@@ -114,11 +114,12 @@ func (s *Server) onTelemetryRequest(msg *nats.Msg) {
 		_ = respond(collection.AckRefused)
 		return
 	}
-	// Before 1.0 the server trusts no data from an outpost on another release
-	// (#3403): refused for good, so the outpost drops it rather than resend.
+	// The server takes no data from an outpost on a version it does not work
+	// with (#3403): paused, so the outpost holds the batch until the two run
+	// compatible versions, and nothing is lost or saved wrongly.
 	if reason := collection.ReleaseRefusal(s.release, msg.Header.Get(collection.ReleaseHeader)); reason != "" {
 		s.warnRelease(outpost, reason)
-		_ = respond(collection.AckRefused)
+		_ = respond(collection.AckPaused)
 		return
 	}
 	release, ok, closed := s.takeLanding()

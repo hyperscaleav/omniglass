@@ -1,20 +1,25 @@
 ---
-title: "Before 1.0, an outpost gets work only from a server on its own release"
+title: "Before 1.0, an outpost works only with a server on the same minor version"
 date: 2026-12-08
 status: Accepted
-summary: "The server sends no worklist, commands or on-demand runs to an outpost on another release, saves none of its data, and says what to update to. Its components stay placed on it"
-refs: [3403, 3319, 3402, 3221]
+summary: "Server and outpost apply one rule: major and minor must match, a patch may differ, a development build matches only itself. An outpost on another is paused: no work, and the server accepts none of its data, which the outpost holds. Its components stay placed on it"
+refs: [3403, 3319, 3402, 3221, 3413]
 ---
 
 - **Date:** 2026-12-08 | **Status:** Accepted | **Pages:** [outposts](/concepts/collection/outposts/), [running in production](/deployment/production/)
-- **Decision:** Until 1.0 the outpost-server messages carry no compatibility promise. An outpost sends
-  its release; unless it matches the server's exactly, it gets no worklist, commands or on-demand
-  runs, and the server saves none of its data: data from another release cannot be trusted to mean
-  what this release reads it as. Its components stay placed on it, so they collect again the moment
-  it is updated; unplacing them would make the operator place each one again.
+- **Decision:** Until 1.0 the outpost-server messages may change in any minor release. Server and
+  outpost apply one rule (`collection.Compatible`): two tagged releases work together when their major
+  and minor match, so a patch may differ; a development build works only with itself. The outpost sends
+  its version and the server names its own, so each side checks for itself. An outpost on a version
+  the server does not work with is paused: it gets no worklist, commands or on-demand runs, and the
+  server accepts none of its data, answering "paused" so the outpost holds each batch rather than
+  drop it. It keeps collecting with the work it had, and its components stay placed on it. Changing the
+  promise at 1.0 (only a major release breaks) is a change to that one rule.
 - **Context:** Outposts from 0.1.0 cannot deliver to a later server, because #3319 changed how
   delivery is acknowledged. Nothing told the operator. Rejected: a protocol number apart from the
   release (it works only if someone raises it each time the messages change), warning without
-  refusing (a pairing that cannot work would still be sent work), and keeping the data of an outpost
-  that is refused work (half on, half off, and the data may be misread). A promise that mixed releases work
+  refusing (a pairing that cannot work would still be sent work), an exact release match (a patch
+  changes no message), saving the data of an outpost that is refused work (it may be misread), and
+  dropping it (the data is lost). The held data is in memory and lost when the outpost restarts, which
+  an update does (#3413). A promise that mixed releases work
   is a decision for 1.0.

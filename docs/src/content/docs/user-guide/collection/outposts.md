@@ -18,13 +18,14 @@ occurrences the outpost ships back. This page walks the console surfaces; the mo
 fleet-wide, so a location-scoped operator cannot list outposts) is the collection-daemon
 list. Each row reads the way every list in the console reads: the outpost's **label** on the
 first line and its **name** beneath it (shown only when the two differ), then a **liveness pill** (up,
-needs update, down, or never, derived from its last heartbeat against the server's down window), the
-relative last-heartbeat time, the **version** it runs, and its tags. **Needs update** means the outpost
-runs another version than the server: it gets no work and none of its data is saved until you update it
-([versions](/concepts/collection/outposts/#versions)). A row opens the outpost's detail. For an outpost
-that needs an update, the detail says which version to update to and links to that version's download (a
-development build has none) and to [how to update](/deployment/production/#upgrades-and-rollback). Its
-components say "its outpost needs an update" in place of their collection state.
+paused, down, or never, derived from its last heartbeat against the server's down window), the relative
+last-heartbeat time, the **version** it runs, and its tags. **Paused** means the outpost runs a version
+that does not work with the server's: the server accepts none of its data, and the outpost keeps
+collecting and holds it until they run compatible versions
+([versions](/concepts/collection/outposts/#versions)). A row opens the outpost's detail. For a paused
+outpost the detail names both versions and links to the server's version to download (a development
+build has none) and to [how to update](/deployment/production/#upgrades-and-rollback). Its components
+show "outpost paused: incompatible version" in place of their collection state.
 
 - With `outpost:create` and `outpost:enroll`, **New outpost** registers an outpost (the name is its
   fleet address) and mints its **enrollment token**. The form also takes an optional

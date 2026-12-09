@@ -139,14 +139,18 @@ subject carrying its own name, which its credential alone is permitted:
 
 ### Versions
 
-Keep the server and its outposts on the **same release**. Before 1.0 the messages between them can change
-in any release ([ADR-3403](/developer/architecture/decisions/adr-3403/)). An outpost sends its release on
-its heartbeat and with each worklist pull, command pull and batch of data.
+Keep the server and its outposts on **compatible versions**. Before 1.0 the messages between them can
+change in any minor release, so the major and minor version must match: 0.2.0 and 0.2.5 work together,
+0.2.x and 0.3.x do not. A development build works only with itself
+([ADR-3403](/developer/architecture/decisions/adr-3403/)). The server and the outpost apply the same
+rule: the outpost sends its version with its heartbeat, its pulls and its data, and the server names its
+own on each worklist reply.
 
-An outpost on another release still checks in, so you can see it, but nothing else works: it gets no
-worklist, no commands and no on-demand runs, and the server saves none of its data. Both sides log why,
-and the console shows it as **needs update**. Its components stay placed on it, so they start collecting
-again as soon as you update it.
+An outpost on a version that does not work with the server is **paused**. It still checks in, so you can
+see it, and it keeps collecting with the work it already had. But it gets no new work, commands or
+on-demand runs, and the server accepts none of its data: it answers "paused", so the outpost holds each
+batch in its spool rather than dropping it, and sends it once the two run compatible versions. Both
+sides log a warning, and the outpost repeats its own every 15 minutes. Its components stay placed on it.
 
 The credential is a shared secret: the enrollment token is exchanged for the outpost's bus password.
 The decentralized nkey and JWT model is deferred
@@ -452,6 +456,9 @@ so an outpost keeping its schedule logs nothing.
 - **One reply carries the whole worklist.** An outpost's worklist is capped by the bus's `max_payload` (1 MB), so one outpost can run only so much. Tracked in [#2606](https://github.com/hyperscaleav/omniglass/issues/2606).
 - **A command waits for the heartbeat.** The outpost pulls commands on its heartbeat, so a command can wait up to one heartbeat before it runs. Tracked in [#1635](https://github.com/hyperscaleav/omniglass/issues/1635).
 - **A killed boot's tail is uncounted.** Batches spooled when an outpost is killed never settle, and the loss read cannot say how many items they held. Tracked in [#1733](https://github.com/hyperscaleav/omniglass/issues/1733).
+- **Held data lives in memory.** A paused outpost holds its data in its spool, which keeps at most 16 MiB
+  or 12 hours and is lost when the outpost restarts. Updating an outpost restarts it, so what it held
+  while paused is lost when you update it. Tracked in [#3413](https://github.com/hyperscaleav/omniglass/issues/3413).
 - **Secrets travel unencrypted on the bus.** An endpoint's secrets ride the worklist over the bus, which does not use TLS, and the outpost holds them in memory. Tracked in [#1250](https://github.com/hyperscaleav/omniglass/issues/1250).
 - **Enrollment is per outpost.** Each outpost needs its own enrollment token; there is no shared token for a fleet. Tracked in [#1025](https://github.com/hyperscaleav/omniglass/issues/1025).
 - **Push listeners sit on one side.** A webhook is received only by the server; syslog, SNMP traps and shared-port tcp and udp listeners are not built. Tracked in [#1157](https://github.com/hyperscaleav/omniglass/issues/1157) and [#1158](https://github.com/hyperscaleav/omniglass/issues/1158).

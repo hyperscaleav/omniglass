@@ -295,7 +295,7 @@ func (s *Server) subscribe() error {
 			return
 		}
 		now := time.Now()
-		s.queueWorklistPull(pullOf(outpost, msg, worklistDeadline(msg.Header, now)))
+		s.queueWorklistPull(pullOf(outpost, msg, worklistDeadline(msg.Header, now), s.release))
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe worklist: %w", err)

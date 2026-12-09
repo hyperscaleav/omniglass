@@ -39,11 +39,11 @@ export type CollectionState = {
   // delivering, and freshness alone would read collecting. A gate the probe
   // set with no session held reads rejected too where it holds the polls
   // (#1110, lib/session's pollsHeld).
-  // outpost-needs-update (#3403): the outpost runs another version than the
-  // server, which saves none of its data until it is updated.
+  // outpost-paused (#3403): the outpost runs a version the server does not
+  // work with, so the server takes none of its data and the outpost holds it.
   // listening: a push endpoint (#1024), which the server hosts and a sender
   // posts to; silence is never read as down, so it has no other state.
-  kind: "collecting" | "component-or-path" | "outpost-offline" | "outpost-needs-update" | "no-outpost" | "down" | "no-answer" | "port-closed" | "rejected" | "session-down" | "unknown" | "listening";
+  kind: "collecting" | "component-or-path" | "outpost-offline" | "outpost-paused" | "no-outpost" | "down" | "no-answer" | "port-closed" | "rejected" | "session-down" | "unknown" | "listening";
   outpost?: string;
 };
 
@@ -59,9 +59,9 @@ export function collectionState(iface: ReachEndpoint, outpost: Outpost | undefin
   // does not exist cannot have stopped heartbeating.
   const missing = !outpost;
   const status = outpost ? outpostStatus(outpost, now) : undefined;
-  // The server saves nothing from an outpost on another version (#3403), so
-  // no sample says anything until it is updated.
-  if (status === "needs-update") return { kind: "outpost-needs-update", outpost: iface.outpost };
+  // The server takes no data from a paused outpost (#3403), so no sample says
+  // anything until the two run compatible versions.
+  if (status === "paused") return { kind: "outpost-paused", outpost: iface.outpost };
   const outpostDown = status === "down" || status === "never";
   const last = lastSeenAt(iface) ?? iface.reachability?.ts ?? null;
   if (!last) return { kind: missing ? "no-outpost" : outpostDown ? "outpost-offline" : "unknown", outpost: iface.outpost };

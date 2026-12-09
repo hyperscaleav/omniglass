@@ -603,7 +603,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                       collecting: "collecting",
                                       "component-or-path": "stale sample; the outpost is healthy, so check the component or the path",
                                       "outpost-offline": "outpost offline",
-                                      "outpost-needs-update": "its outpost needs an update",
+                                      "outpost-paused": "outpost paused: incompatible version",
                                       "no-outpost": "no outpost collecting it",
                                       down: "component reports down",
                                       "no-answer": "no answer (silence over a datagram transport: host off, agent stopped, wrong v2c community, or filtered)",

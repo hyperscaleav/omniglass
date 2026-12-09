@@ -23,7 +23,7 @@ type outpostBody struct {
 	LastHeartbeatAt  *time.Time        `json:"last_heartbeat_at,omitempty"`
 	EnrolledAt       *time.Time        `json:"enrolled_at,omitempty"`
 	ReleaseVersion   *string           `json:"release_version,omitempty" doc:"The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say"`
-	ReleaseRefusal   string            `json:"release_refusal,omitempty" doc:"Why the server sends this outpost no work or commands and saves none of its data: it runs another release. Absent when the releases match, or before its first heartbeat"`
+	ReleaseRefusal   string            `json:"release_refusal,omitempty" doc:"Why the outpost is paused: it runs a version the server does not work with, so the server sends it no work or commands and accepts none of its data, which the outpost holds. Absent when the releases match, or before its first heartbeat"`
 	ServerRelease    string            `json:"server_release,omitempty" doc:"The release the server runs, which this outpost must be updated to. Present only with release_refusal"`
 	ServerReleaseURL string            `json:"server_release_url,omitempty" doc:"The page to download server_release from. Present only with release_refusal, and only when the server runs a tagged release, not a development build"`
 	OrphanedBatches  int64             `json:"orphaned_batches" doc:"How many of this outpost's telemetry batches the server dropped because their task is not placed on this outpost (moved to another outpost, or unknown): the confinement fence, counted rather than silent. A rising count means the outpost is collecting for a task it no longer holds"`
