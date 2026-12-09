@@ -154,8 +154,7 @@ func (p *PG) recomputeAtSeverityLevel(ctx context.Context, tx pgx.Tx, level stri
 	if err != nil {
 		return fmt.Errorf("storage: components at severity level %q: %w", level, err)
 	}
-	var ids []string
-	var systems []ownerRef
+	var comps, systems []ownerRef
 	for rows.Next() {
 		var id, sys string
 		if err := rows.Scan(&id, &sys); err != nil {
@@ -166,21 +165,17 @@ func (p *PG) recomputeAtSeverityLevel(ctx context.Context, tx pgx.Tx, level stri
 			systems = append(systems, ownerRef{ID: sys})
 			continue
 		}
-		ids = append(ids, id)
+		comps = append(comps, ownerRef{ID: id})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if err := p.RecomputeHealth(ctx, tx, id); err != nil {
-			return fmt.Errorf("storage: recompute health after changing %q: %w", level, err)
-		}
-	}
-	if len(systems) > 0 {
-		if err := p.recomputeChain(ctx, tx, nil, systems, nil); err != nil {
-			return fmt.Errorf("storage: recompute system health after changing %q: %w", level, err)
-		}
+	// One recompute over every owner, so the health locks are taken once in
+	// their order: one per component took the next component's lock after
+	// the last one's locations (#3489).
+	if err := p.recomputeChain(ctx, tx, comps, systems, nil); err != nil {
+		return fmt.Errorf("storage: recompute health after changing %q: %w", level, err)
 	}
 	return nil
 }

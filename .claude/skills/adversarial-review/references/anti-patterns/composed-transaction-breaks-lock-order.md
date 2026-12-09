@@ -48,3 +48,15 @@
   locks on the rules it found reaching a system, then re-read the bindings in later statements and
   evaluated a rule a binding had just added, unlocked; that rule's edit then deadlocked with it.
   Re-read the set after locking and lock newcomers until it is stable, and evaluate only what is held.
+- **Instance (#3489):** the health recompute's order (components, then systems, then locations, each by
+  id) holds inside one `recomputeChain` call only. A system batch writing each fire of an explained rule
+  on its own recomputed each system's chain at once, so it took room B's system lock after room A's
+  location lock, while the event rule sweep's raise on a room B member took room B's lock and then the
+  location's: 40P01 on the capacity bench. Fixed by the batch deferring every recompute its writes ask for
+  (`deferHealth`, carried on ctx so the single-transition paths it reuses defer too) and recomputing once
+  at its end (`TestASystemBatchTakesNoSystemsHealthLockAfterALocations`). The same shape, found by tracing
+  every health lock a transaction takes across the storage suite: an unassign whose replaced-alarm clear
+  recomputed the system before the member's own recompute, and a severity effect edit recomputing one
+  component at a time (`TestAnUnassignTakesNoComponentsHealthLockAfterItsSystems`,
+  `TestASeverityEffectEditTakesNoComponentsHealthLockAfterALocations`). Cue: two `recomputeChain` calls,
+  however indirect, in one transaction.

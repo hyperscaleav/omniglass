@@ -134,7 +134,12 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		return err
 	}
 	seenBy := map[string]map[string]bool{}
-	ctx, tb := withTransitions(ctx)
+	// Every transition's recompute, and the correlation's, waits for the one
+	// below, so the batch takes its health locks once, in their order: a
+	// fire written on its own recomputed its system's chain at once, and the
+	// next system's lock came after the first one's locations (#3489).
+	hctx, deferred := deferHealth(ctx)
+	ctx, tb := withTransitions(hctx)
 	for _, id := range live {
 		seen, err := p.evaluateOneOfBatch(ctx, tx, id, evaluated[id], b, now)
 		if err != nil {
@@ -146,6 +151,9 @@ func (p *PG) evaluateSystemRulesBatchIn(ctx context.Context, tx pgx.Tx, systems 
 		return err
 	}
 	if err := p.correlateSystemAlarmsMany(immediate(ctx), tx, live); err != nil {
+		return err
+	}
+	if err := deferred.flush(ctx, p, tx); err != nil {
 		return err
 	}
 	return dropStaleStreaks(ctx, tx, seenBy, writes)
