@@ -6,7 +6,7 @@ import Page from "../components/Page";
 import { fleetView, FLEET_VIEW_KEY } from "../lib/fleet";
 import { listLocations, LOCATIONS_KEY } from "../lib/locations";
 import { listOutposts, OUTPOSTS_KEY } from "../lib/outposts";
-import { can, useMe } from "../lib/auth";
+import { can, canFleet, useMe } from "../lib/auth";
 import { HEALTH_HUE, healthOf } from "../lib/health";
 import { ATTENTION_CHIP, attentionCount, attentionPhrase, fleetAttentionRows } from "../lib/attention";
 import { notUpCount, platformView, PLATFORM_VIEW_KEY, retryPlatformView } from "../lib/platformhealth";
@@ -20,7 +20,10 @@ export default function Home() {
   const me = useMe();
   const locs = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
   const fleet = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
-  const readsOutposts = () => can(me.data, "outpost", "read");
+  // The outposts list is fleet-wide: the server lists it only to an outpost read
+  // that reaches the whole fleet (#3449), so a read held at some locations
+  // neither asks for it nor shows the tile.
+  const readsOutposts = () => canFleet(me.data, "outpost", "read");
   const readsPlatform = () => can(me.data, "platform", "read");
   // The Outposts tile counts the outposts list, which the outpost read opens.
   const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: listOutposts, enabled: readsOutposts() }));
