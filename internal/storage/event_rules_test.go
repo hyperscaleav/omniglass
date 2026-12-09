@@ -99,7 +99,7 @@ func TestEventRules(t *testing.T) {
 		t.Fatalf("a scoped delete: err %v, want ErrEventRuleForbidden", err)
 	}
 	if list, _ := gw.ListEventRules(ctx, all); len(list) != 22 {
-		t.Fatalf("an all-scope reader lists %d rules, want 20 (the two authored and the official reachability-lost, port-link-down, light-source-worn, filter-due, battery-low, storage-full, recorder-failed, lamp-out, agent-stale, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing, db-size-growing, outpost-upgrade-required and outpost-version-differs)", len(list))
+		t.Fatalf("an all-scope reader lists %d rules, want 22 (the two authored and the official reachability-lost, port-link-down, light-source-worn, filter-due, battery-low, storage-full, recorder-failed, lamp-out, agent-stale, ingest-lag-high, outpost-silent, worklist-stale, rule-sweep-stalled, disk-nearly-full, retention-behind, process-heap-growing, process-goroutines-growing, db-size-growing, outpost-upgrade-required and outpost-version-differs)", len(list))
 	}
 
 	// An update bumps the version; disabling is an update.
