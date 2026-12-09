@@ -82,7 +82,8 @@ omniglass platform capacity size --systems-by-type '{"meeting":1000}' --basis be
 
 ## Set a plan limit
 
-By default a write that would load a queue past 80 percent warns and lands. To refuse instead, set
+By default a write that would load a queue to its scale threshold (its measured target, or with none 80
+percent) warns and lands. To refuse instead, set
 `capacity.plan_limit`:
 
 ```sh

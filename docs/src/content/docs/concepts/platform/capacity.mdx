@@ -54,8 +54,9 @@ while its backlog holds. For the rule evaluation pipeline and ingest, that measu
 queue's 100 percent once a run is committed (`max_measured`), because a light-load unit cost misses
 what the bench found: the pipeline's batches fill as the fleet grows, so the most it completes rises
 with the fleet. Between the fleet sizes measured the model reads a straight line; past the largest it
-holds the last figure and never assumes it keeps rising; under the smallest it falls in proportion to
-the fleet. On another host the figure is scaled by its per-core speed, as a unit cost is. The
+holds a rising figure and never assumes it keeps rising, and lets a falling one keep falling; under the
+smallest it falls in proportion to the fleet. Outside the sizes measured it never reads under what the
+light-load unit cost says the queue completes. On another host the figure is scaled by its per-core speed, as a unit cost is. The
 database's flat-out figure is measured too, but on the bench's own database host, so it is a check, not
 a size for another; the database stays priced from its units.
 
@@ -138,7 +139,7 @@ Where each queue's cost comes from:
 
 - **Ingest**: the bench's landing work (CPU, statements, write-ahead log and I/O) divided by the samples
   it landed. This is the `sample_landing` row.
-- **Evaluation**: one rule evaluated at one owner, a row for each rule kind, the work of claiming it
+- **Evaluation**: one rule evaluated for one system or component, a row for each rule kind, the work of claiming it
   included. The queue reads the mean of the four rule kinds.
 - **Calculation tick**: one calc rule evaluated on the tick, the component and system calc rules' work
   together. This is the `calc_tick` row.
@@ -236,8 +237,9 @@ is the bottleneck (the one nearest its target), the plan, and the systems one se
 
 ## The forecast alarm
 
-Each server writes `queue-forecast-utilization` and `queue-saturation-days` for every queue, and two
-seeded platform rules read them, raising one alarm per queue:
+One server writes `queue-forecast-utilization` and `queue-saturation-days` for every queue, on its own
+component: the one holding the forecast job's lease, every five minutes. Two seeded platform rules read
+them, raising one alarm per queue:
 
 - `queue-forecast-high` fires when the forecast reaches the `capacity-forecast-threshold` variable (80
   percent by default) and clears 5 points under it. The one variable applies to every queue, the
@@ -253,7 +255,8 @@ thresholds](/user-guide/platform/capacity/#set-the-forecast-thresholds).
 ## Admission and the plan limit
 
 A write that adds load (creating a system, binding a standard to one, attaching a driver, setting a
-product's driver) is forecast before it runs. If it takes a queue to its scale point or past it (its
+product's driver) is forecast before it runs. A system created with its components counts the driver
+each one is attached to. If it takes a queue to its scale point or past it (its
 measured target, or with none 80 percent, 60 for a pipeline queue), the write
 still lands and its response carries `capacity_warnings`: each queue with its utilization before and
 after. A figure counted at what a driver declares, because no poll of it has run, is marked as a lower
