@@ -689,3 +689,72 @@ func TestStepUtilizationReadsTheMeasuredMaximum(t *testing.T) {
 		}
 	}
 }
+
+// The database's time and the server's CPU per item fall with the fleet:
+// each capacity step writes, for both, what it measured over what the unit
+// costs price at its fleet, so the model reads back what the step measured.
+// A step that fell late names what made it late.
+func TestStepsCarryTheResourcesMeasuredAndTheLateCause(t *testing.T) {
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range eb["sections"].([]any) {
+		sec := s.(map[string]any)
+		if sec["id"] != "capacity" {
+			continue
+		}
+		for _, r := range sec["runs"].([]any) {
+			run := r.(map[string]any)
+			if run["date"] != "2026-12-07" {
+				continue
+			}
+			for _, c := range run["capacity"].([]any) {
+				cap := c.(map[string]any)
+				if cap["candidate"] != "production" {
+					continue
+				}
+				for _, st := range cap["steps"].([]any) {
+					step := st.(map[string]any)
+					if step["systems"].(float64) == 1000 {
+						step["db_ms_per_s"] = map[string]any{"calc_tick": 30.0, "ingest": 10.0}
+						step["evaluator_millicores"] = 25.0
+					}
+					if step["systems"].(float64) == 2000 {
+						step["calc_tick_lag"] = map[string]any{"p99_ms": 1500.0}
+					}
+				}
+			}
+		}
+	}
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	f := build(t, in)
+	c := class(t, f, 8, 16)
+	db := queueRow(t, c, "database_pool")
+	found := false
+	for _, s := range db.Steps {
+		if s.Systems == 1000 {
+			found = s.CostFactor > 0
+		}
+	}
+	if !found {
+		t.Fatalf("database steps %+v, want a cost factor at 1,000 systems", db.Steps)
+	}
+	costs := capacity.SizingFromFile(f)
+	dep := capacity.DefaultDeployment()
+	dep.EvaluatorConcurrency = 1
+	v, _ := capacity.AtBenchRate(capacity.Volume{SystemsByType: map[string]int{"corporate": 1000}}, costs)
+	m := capacity.Model(v, costs, dep, nil)
+	if d := m.DatabaseSecondsPerSecond; d < 0.0399 || d > 0.0401 {
+		t.Errorf("database time at 1,000 systems %.4f, want the 0.04 the step measured", d)
+	}
+	if cpu := m.ServerCPUCores; cpu < 0.0249 || cpu > 0.0251 {
+		t.Errorf("server CPU at 1,000 systems %.4f, want the 0.025 the step measured", cpu)
+	}
+	for _, s := range queueRow(t, c, "evaluation").Steps {
+		if s.Systems == 2000 && (s.Met || s.Phase != "calc_tick") {
+			t.Errorf("step at 2,000 %+v, want late on its calc tick", s)
+		}
+	}
+}

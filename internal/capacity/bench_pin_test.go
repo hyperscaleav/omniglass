@@ -217,20 +217,25 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	} else {
 		t.Logf("systems one server holds: %d, the bench held %d and %s", f.SystemsPerServer, held, fellAt(brokeAt))
 	}
-	// The model must predict the bench's first failing step: the fleet at
-	// which the pipeline's one worker reaches 100 percent lies past the
-	// largest step the bench held (within maxFactor) and short of the first
-	// it did not.
-	full := q(f, QueueEvaluation).FullAtSystems
-	if q(f, QueueEvaluation).FullAtLeast {
-		t.Logf("the pipeline keeps up at least to %d systems, the largest fleet measured", full)
+	// The model must predict the bench's first failing step, by what each
+	// figure means. A step fails by falling late (a deadline), so where the
+	// pipeline falls late lies past the largest step held (within
+	// maxFactor) and short of the first that fell late. Where it cannot
+	// keep up (100 percent, its throughput) may lie past that step: a queue
+	// that is late still completes its work. That figure is bounded by the
+	// measured maxima and never past the largest fleet measured.
+	e := q(f, QueueEvaluation)
+	if msg := pinSystems(e.LateAtSystems, held, brokeAt); msg != "" {
+		t.Errorf("where the pipeline falls late: %s", msg)
 	} else {
-		t.Logf("the pipeline cannot keep up at %d systems", full)
+		t.Logf("the pipeline falls late at %d systems (%s), the bench held %d and %s", e.LateAtSystems, e.LateCause, held, fellAt(brokeAt))
 	}
-	if full > 0 || brokeAt > 0 {
-		if msg := pinSystems(full, held, brokeAt); msg != "" {
-			t.Errorf("the pipeline's 100 percent: %s", msg)
-		}
+	if e.FullAtSystems > costs.MeasuredUpTo || float64(e.FullAtSystems) < float64(held)/maxFactor {
+		t.Errorf("the pipeline's 100 percent at %d systems: want at least the %d held (within %.2fx) and at most the %d measured", e.FullAtSystems, held, maxFactor, costs.MeasuredUpTo)
+	} else if e.FullAtLeast {
+		t.Logf("the pipeline keeps up at least to %d systems, the largest fleet measured", e.FullAtSystems)
+	} else {
+		t.Logf("the pipeline cannot keep up at %d systems", e.FullAtSystems)
 	}
 	// The pipeline's 100 percent held to the maximum the bench measured
 	// driving it flat out at each fleet size; with no saturation run

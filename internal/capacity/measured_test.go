@@ -262,3 +262,48 @@ func TestSizingReadsHowFarTheBenchMeasured(t *testing.T) {
 		t.Errorf("measured up to %d, want the largest step, 36,000", got)
 	}
 }
+
+// The database's time and the server's CPU per item fall as the fleet grows
+// (bigger batches): the bench's capacity steps say by how much against the
+// unit costs, by fleet size, and the model reads that factor at the
+// forecast's fleet, held past the largest step and under the smallest.
+func TestCostFactorsByFleetSizeScaleTheResources(t *testing.T) {
+	c := unitCosts()
+	base := Model(benchVolume(12000), c, planDep(), nil)
+	c.Queues[QueueDatabasePool] = QueueCapacity{Factors: []FleetPoint{{Systems: 3000, Value: 1}, {Systems: 12000, Value: 0.5}}}
+	c.Queues[QueueServerCPU] = QueueCapacity{Factors: []FleetPoint{{Systems: 3000, Value: 1}, {Systems: 12000, Value: 0.6}}}
+	f := Model(benchVolume(12000), c, planDep(), nil)
+	if !approx(f.DatabaseSecondsPerSecond, base.DatabaseSecondsPerSecond*0.5) {
+		t.Errorf("database time %.4f, want half of %.4f", f.DatabaseSecondsPerSecond, base.DatabaseSecondsPerSecond)
+	}
+	if !approx(f.ServerCPUCores, base.ServerCPUCores*0.6) {
+		t.Errorf("server CPU %.4f, want 0.6 of %.4f", f.ServerCPUCores, base.ServerCPUCores)
+	}
+	if got := FleetFactorAt([]FleetPoint{{Systems: 3000, Value: 1}, {Systems: 12000, Value: 0.5}}, 7500); !approx(got, 0.75) {
+		t.Errorf("between the steps %.3f, want 0.75", got)
+	}
+	if got := FleetFactorAt([]FleetPoint{{Systems: 3000, Value: 1}, {Systems: 12000, Value: 0.5}}, 36000); got != 0.5 {
+		t.Errorf("past the largest step %.3f, want it held at 0.5", got)
+	}
+	if got := FleetFactorAt(nil, 100); got != 1 {
+		t.Errorf("no steps %.3f, want 1", got)
+	}
+}
+
+// A queue whose target was measured from a step that fell late names what
+// made it late, so the page can say it in plain words.
+func TestTheLateCauseIsTheStepThatFellLate(t *testing.T) {
+	src := Figure{Value: 0.31, State: Calibrated, Source: "s", Run: "r"}
+	f := UnitCostFile{Classes: []ClassCosts{{Host: HostRecord{Name: "h"}, Queues: []QueueRow{
+		{Queue: "evaluation", Target: src, Steps: []StepRow{{Systems: 12000, Met: true}, {Systems: 18000, Phase: "calc_tick", DelayRatio: 1.67}, {Systems: 24000, Phase: "sweep", DelayRatio: 2}}},
+	}}}}
+	c := SizingFromFile(f)
+	if got := c.Queues[QueueEvaluation].LateCause; got != "calc_tick" {
+		t.Fatalf("late cause %q, want the first step that fell late's calc_tick", got)
+	}
+	c.Rates = EvaluationRates{PerSystem: 0.01, From: EvaluationsBench}
+	c.UnitCosts = unitCosts().UnitCosts
+	if r := q(Model(benchVolume(3000), c, planDep(), nil), QueueEvaluation); r.LateCause != "calc_tick" {
+		t.Errorf("pipeline %+v, want its late cause", r)
+	}
+}

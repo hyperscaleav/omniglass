@@ -241,6 +241,46 @@ type QueueCapacity struct {
 	Max            MaxCurve
 	Target         float64
 	TargetMeasured bool
+	// LateCause names what made the first step that fell late late (a
+	// phase: calc_tick, sweep, ingest); empty when none did.
+	LateCause string
+	// Factors are, by fleet size, what the bench's capacity steps measured
+	// of this resource (the database's time, the server's CPU) over what
+	// the unit costs price for the same fleet: below 1 where bigger batches
+	// make each item cheaper. See FleetFactorAt.
+	Factors []FleetPoint
+}
+
+// FleetPoint is one figure at one fleet size.
+type FleetPoint struct {
+	Systems int
+	Value   float64
+}
+
+// FleetFactorAt is the factor at systems systems: straight lines between the
+// fleet sizes measured, held at the nearest end outside them (a cost that
+// fell with the fleet is not assumed to keep falling). 1 with no points.
+func FleetFactorAt(points []FleetPoint, systems int) float64 {
+	var ps []FleetPoint
+	for _, p := range points {
+		if positive(p.Value) {
+			ps = append(ps, p)
+		}
+	}
+	if len(ps) == 0 {
+		return 1
+	}
+	sort.Slice(ps, func(i, j int) bool { return ps[i].Systems < ps[j].Systems })
+	if systems <= ps[0].Systems {
+		return ps[0].Value
+	}
+	for i := 1; i < len(ps); i++ {
+		if systems <= ps[i].Systems {
+			a, b := ps[i-1], ps[i]
+			return a.Value + (b.Value-a.Value)*float64(systems-a.Systems)/float64(b.Systems-a.Systems)
+		}
+	}
+	return ps[len(ps)-1].Value
 }
 
 // targetFor is q's target and the forecast at which it gets a scale action:

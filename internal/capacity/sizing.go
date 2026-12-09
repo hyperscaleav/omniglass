@@ -95,7 +95,16 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 			if qr.Target.State == Calibrated && positive(qr.Target.Value) {
 				qc.Target, qc.TargetMeasured = qr.Target.Value, true
 			}
-			if curve.Known() || qc.TargetMeasured {
+			late := 0
+			for _, st := range qr.Steps {
+				if !st.Met && st.Phase != "" && (late == 0 || st.Systems < late) {
+					late, qc.LateCause = st.Systems, st.Phase
+				}
+				if positive(st.CostFactor) {
+					qc.Factors = append(qc.Factors, FleetPoint{Systems: st.Systems, Value: st.CostFactor})
+				}
+			}
+			if curve.Known() || qc.TargetMeasured || len(qc.Factors) > 0 || qc.LateCause != "" {
 				queues[Queue(qr.Queue)] = qc
 			}
 		}

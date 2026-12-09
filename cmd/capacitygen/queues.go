@@ -60,17 +60,40 @@ func queueRows(eb evalBench, f capacity.UnitCostFile, source string) []capacity.
 	costs := capacity.SizingFromFile(fm)
 	dep := capacity.DefaultDeployment()
 	dep.EvaluatorConcurrency = storage.PipelineWorkers
-	utilAt := func(q capacity.Queue, systems int) float64 {
+	modelAt := func(systems int) (capacity.Forecast, bool) {
 		v, ok := capacity.AtBenchRate(capacity.Volume{SystemsByType: map[string]int{"corporate": systems}}, costs)
+		if !ok {
+			return capacity.Forecast{}, false
+		}
+		return capacity.Model(v, costs, dep, nil), true
+	}
+	utilAt := func(q capacity.Queue, systems int) float64 {
+		m, ok := modelAt(systems)
 		if !ok {
 			return 0
 		}
-		for _, r := range capacity.Model(v, costs, dep, nil).Queues {
+		for _, r := range m.Queues {
 			if r.Queue == q && r.Calibrated {
 				return r.Forecast
 			}
 		}
 		return 0
+	}
+	// measuredOver is, for a resource, what a step measured over what the
+	// unit costs price at its fleet: the database's time a second, or the
+	// server's CPU in cores.
+	measuredOver := func(q capacity.Queue, st benchStep) (float64, bool) {
+		m, ok := modelAt(st.systems)
+		if !ok {
+			return 0, false
+		}
+		switch {
+		case q == capacity.QueueDatabasePool && st.dbS > 0 && m.DatabaseSecondsPerSecond > 0:
+			return st.dbS / m.DatabaseSecondsPerSecond, true
+		case q == capacity.QueueServerCPU && st.cpu > 0 && m.ServerCPUCores > 0:
+			return st.cpu / m.ServerCPUCores, true
+		}
+		return 0, false
 	}
 
 	for i, tq := range tableQueues {
@@ -79,14 +102,20 @@ func queueRows(eb evalBench, f capacity.UnitCostFile, source string) []capacity.
 		switch {
 		case !tq.deadline:
 			row.Target = missing("the bench reads no deadline for this queue, so no target is measured: " + fallback)
+			for _, st := range steps {
+				if f, ok := measuredOver(tq.queue, st); ok {
+					u := round4(utilAt(tq.queue, st.systems) * f)
+					row.Steps = append(row.Steps, capacity.StepRow{Systems: st.systems, Utilization: u, Met: true, CostFactor: round4(f)})
+				}
+			}
 		case len(steps) == 0:
 			row.Target = missing("needs a capacity run of the production candidate on one replica (" + capacityNeed + "): " + fallback)
 		default:
 			var pts []capacity.StepPoint
 			for _, st := range steps {
-				ratio, met := st.delay(string(tq.queue))
+				ratio, met, phase := st.delay(string(tq.queue))
 				u := round4(utilAt(tq.queue, st.systems))
-				row.Steps = append(row.Steps, capacity.StepRow{Systems: st.systems, Utilization: u, DelayRatio: round4(ratio), Met: met})
+				row.Steps = append(row.Steps, capacity.StepRow{Systems: st.systems, Utilization: u, DelayRatio: round4(ratio), Met: met, Phase: phase})
 				pts = append(pts, capacity.StepPoint{Systems: st.systems, Utilization: u, DelayRatio: ratio, Met: met})
 			}
 			if t, ok := capacity.TargetFromSteps(pts); ok {
@@ -160,44 +189,51 @@ type benchStep struct {
 	systems int
 	held    bool
 	byQueue map[string][2]float64 // ratio, met (1 or 0)
-	calc    *float64
-	sweep   *float64
-	ingest  *float64
-	calcS   float64
-	sweepS  float64
+	phase   map[string]string
+	// dbS is the database's time a second the step measured, every phase's
+	// together, and cpu the evaluator's CPU in cores; 0 when not read.
+	dbS, cpu float64
+	calc     *float64
+	sweep    *float64
+	ingest   *float64
+	calcS    float64
+	sweepS   float64
 }
 
-// delay is the step's p99 delay over its deadline for queue q, and whether
-// it met it.
-func (b benchStep) delay(q string) (float64, bool) {
+// delay is the step's p99 delay over its deadline for queue q, whether it
+// met it, and the phase it was read from.
+func (b benchStep) delay(q string) (float64, bool, string) {
 	if v, ok := b.byQueue[q]; ok {
-		return v[0], v[1] == 1
+		return v[0], v[1] == 1, b.phase[q]
 	}
 	var ratio float64
-	known := false
+	phase := ""
 	switch q {
 	case string(capacity.QueueEvaluation):
 		if b.calc != nil {
-			ratio, known = *b.calc/(1000*b.calcS), true
+			ratio, phase = *b.calc/(1000*b.calcS), "calc_tick"
 		}
 		if b.sweep != nil {
-			ratio, known = math.Max(ratio, *b.sweep/(1000*b.sweepS)), true
+			if r := *b.sweep / (1000 * b.sweepS); phase == "" || r > ratio {
+				ratio, phase = r, "sweep"
+			}
 		}
 	case string(capacity.QueueIngest):
 		if b.ingest != nil {
-			ratio, known = *b.ingest/1000, true
+			ratio, phase = *b.ingest/1000, "ingest"
 		}
 	}
-	if !known {
-		return 0, b.held
+	if phase == "" {
+		return 0, b.held, ""
 	}
-	return ratio, ratio <= 1
+	return ratio, ratio <= 1, phase
 }
 
-// latestSteps are the steps of the latest one-replica capacity run of the
-// production candidate that ran, by fleet size ascending.
+// latestSteps are the steps of the latest date's one-replica capacity runs
+// of the production candidate, by fleet size ascending: the runs of one date
+// add up, a fleet size its last run's.
 func latestSteps(eb evalBench) ([]benchStep, string) {
-	var out []benchStep
+	by := map[int]benchStep{}
 	run, best := "", ""
 	for _, s := range eb.Sections {
 		if !s.Measurement {
@@ -207,7 +243,7 @@ func latestSteps(eb evalBench) ([]benchStep, string) {
 			if !r.Measurement || r.Date < best {
 				continue
 			}
-			calcS, sweepS := float64(max(r.Settings.CalcEvery, 1)), float64(max(r.Settings.SweepEvery, 5))
+			calcS, sweepS := float64(max(r.Settings.CalcEvery, 1)), 5.0
 			if r.Settings.SweepEvery > 0 {
 				sweepS = float64(r.Settings.SweepEvery)
 			}
@@ -215,18 +251,26 @@ func latestSteps(eb evalBench) ([]benchStep, string) {
 				if c.Candidate != productionCandidate || c.Replicas > 1 || len(c.Steps) == 0 {
 					continue
 				}
-				best, run, out = r.Date, fmt.Sprintf("%s %s %s steps", s.ID, r.Date, c.Candidate), nil
+				if r.Date > best {
+					by = map[int]benchStep{}
+				}
+				best, run = r.Date, fmt.Sprintf("%s %s %s steps", s.ID, r.Date, c.Candidate)
 				for _, st := range c.Steps {
 					if st.Failed != "" || st.Systems <= 0 {
 						continue
 					}
-					b := benchStep{systems: st.Systems, held: st.Held, calcS: calcS, sweepS: sweepS, byQueue: map[string][2]float64{}}
+					b := benchStep{systems: st.Systems, held: st.Held, calcS: calcS, sweepS: sweepS,
+						byQueue: map[string][2]float64{}, phase: map[string]string{}, cpu: st.EvaluatorMillicores / 1000}
+					for _, v := range st.DBMsPerS {
+						b.dbS += v / 1000
+					}
 					for _, q := range st.Queues {
 						met := 0.0
 						if q.Met {
 							met = 1
 						}
 						b.byQueue[q.Queue] = [2]float64{q.DelayRatio, met}
+						b.phase[q.Queue] = q.Phase
 					}
 					if st.CalcTickLag != nil {
 						b.calc = &st.CalcTickLag.P99Ms
@@ -237,10 +281,14 @@ func latestSteps(eb evalBench) ([]benchStep, string) {
 					if st.IngestStartLag != nil {
 						b.ingest = &st.IngestStartLag.P99Ms
 					}
-					out = append(out, b)
+					by[st.Systems] = b
 				}
 			}
 		}
+	}
+	var out []benchStep
+	for _, b := range by {
+		out = append(out, b)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].systems < out[j].systems })
 	return out, run

@@ -925,7 +925,8 @@
               "systems": 1000,
               "utilization": 0.103,
               "delay_ratio": 0.04,
-              "met": true
+              "met": true,
+              "phase": "sweep"
             },
             {
               "systems": 2000,
@@ -937,7 +938,8 @@
               "systems": 2500,
               "utilization": 0.2575,
               "delay_ratio": 0.05,
-              "met": true
+              "met": true,
+              "phase": "sweep"
             },
             {
               "systems": 4000,

@@ -1056,16 +1056,32 @@
           ],
           "steps": [
             {
+              "systems": 3000,
+              "utilization": 0.2264,
+              "delay_ratio": 0.3131,
+              "met": true,
+              "phase": "calc_tick"
+            },
+            {
+              "systems": 6000,
+              "utilization": 0.2151,
+              "delay_ratio": 0.48,
+              "met": true,
+              "phase": "calc_tick"
+            },
+            {
               "systems": 12000,
               "utilization": 0.3107,
               "delay_ratio": 0.7668,
-              "met": true
+              "met": true,
+              "phase": "calc_tick"
             },
             {
               "systems": 18000,
               "utilization": 0.4892,
               "delay_ratio": 1.6708,
-              "met": false
+              "met": false,
+              "phase": "calc_tick"
             }
           ],
           "target": {
@@ -1124,16 +1140,32 @@
           ],
           "steps": [
             {
+              "systems": 3000,
+              "utilization": 0.1283,
+              "delay_ratio": 0.0014,
+              "met": true,
+              "phase": "ingest"
+            },
+            {
+              "systems": 6000,
+              "utilization": 0.1252,
+              "delay_ratio": 0.0013,
+              "met": true,
+              "phase": "ingest"
+            },
+            {
               "systems": 12000,
               "utilization": 0.1695,
               "delay_ratio": 0.0013,
-              "met": true
+              "met": true,
+              "phase": "ingest"
             },
             {
               "systems": 18000,
               "utilization": 0.2637,
               "delay_ratio": 0.0014,
-              "met": true
+              "met": true,
+              "phase": "ingest"
             }
           ],
           "target": {
@@ -1188,7 +1220,36 @@
               "reached": false
             }
           ],
-          "steps": [],
+          "steps": [
+            {
+              "systems": 3000,
+              "utilization": 0.0589,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 1.0734
+            },
+            {
+              "systems": 6000,
+              "utilization": 0.1058,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 0.9635
+            },
+            {
+              "systems": 12000,
+              "utilization": 0.1078,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 0.491
+            },
+            {
+              "systems": 18000,
+              "utilization": 0.3156,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 0.9582
+            }
+          ],
           "target": {
             "value": 0,
             "state": "missing",
@@ -1200,7 +1261,36 @@
           "queue": "server_cpu",
           "unit": "cores of work",
           "max_per_second": [],
-          "steps": [],
+          "steps": [
+            {
+              "systems": 3000,
+              "utilization": 0.0096,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 1.2279
+            },
+            {
+              "systems": 6000,
+              "utilization": 0.0173,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 1.1087
+            },
+            {
+              "systems": 12000,
+              "utilization": 0.0173,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 0.5521
+            },
+            {
+              "systems": 18000,
+              "utilization": 0.0477,
+              "delay_ratio": 0,
+              "met": true,
+              "cost_factor": 1.0176
+            }
+          ],
           "target": {
             "value": 0,
             "state": "missing",

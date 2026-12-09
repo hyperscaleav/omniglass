@@ -60,6 +60,9 @@ type QueueResult struct {
 	// claim further.
 	FullAtLeast bool
 	LateAtLeast bool
+	// LateCause names what made the bench's first late step late for this
+	// queue (calc_tick, sweep, ingest); empty when no step fell late.
+	LateCause string
 	// CountedIn names the queue whose measured maximum already holds this
 	// one's work (the calc tick and the sweep, in the evaluation pipeline's
 	// one worker): it is shown, and read through that queue.

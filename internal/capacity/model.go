@@ -205,6 +205,9 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	add := func(q Queue, calibrated bool, arrival, fixed, svc float64, workers int, extra float64, basis QueueBasis) *QueueResult {
 		qr := QueueResult{Queue: q, Action: ScaleNone, Basis: basis}
 		qr.Target, qr.ScaleAt, qr.TargetMeasured = costs.targetFor(q)
+		if qr.TargetMeasured {
+			qr.LateCause = costs.Queues[q].LateCause
+		}
 		arrival, fixed = nonNegative(arrival), math.Min(nonNegative(fixed), nonNegative(arrival))
 		m, hasMax := costs.Queues[q]
 		hasMax = hasMax && m.Max.Known() && measuredMax(q)
@@ -325,7 +328,13 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	// The database is a resource: database time a second against the
 	// database host's cores, bounded again by the pool.
 	dbWorkers := min(dep.CoresByRole[RoleDatabase], dep.DatabasePoolMax)
+	// A live calibration reads this install's own database; without one,
+	// the bench's steps say how the database's time per item moves with
+	// the fleet against the unit costs.
 	dbFactor := factorFor(calibration, QueueDatabasePool)
+	if _, live := calibration[QueueDatabasePool]; !live {
+		dbFactor = FleetFactorAt(costs.Queues[QueueDatabasePool].Factors, systems)
+	}
 	dbSeconds := (samples*costs.Database.LandingDBMs + evaluations*costs.Database.EvaluationDBMs) / 1000 * dbFactor
 	dbFixed := ownEvals * costs.Database.EvaluationDBMs / 1000 * dbFactor
 	add(QueueDatabasePool, dbCalibrated && dbWorkers > 0, dbSeconds, dbFixed, 1, dbWorkers, 0, BasisResource)
@@ -333,6 +342,12 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		f.DatabaseSecondsPerSecond = dbSeconds
 	}
 
+	// The bench's steps say how the CPU per item moves with the fleet
+	// against the unit costs.
+	cpuFactor := FleetFactorAt(costs.Queues[QueueServerCPU].Factors, systems)
+	for _, qq := range []Queue{QueueIngest, QueueEvaluation, QueueCalcTick} {
+		cores[qq] *= cpuFactor
+	}
 	serverOK := true
 	for _, qq := range []Queue{QueueIngest, QueueEvaluation, QueueCalcTick} {
 		if _, ok := busy[qq]; !ok {
@@ -343,7 +358,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	// The server's CPU is a resource: the cores the load's measured CPU
 	// takes against the cores the server has; 100 percent is every core
 	// busy. Its items are cores' worth of work a second.
-	fixedCores := ownEvals * cpu(evalRows, QueueEvaluation)
+	fixedCores := ownEvals * cpu(evalRows, QueueEvaluation) * cpuFactor
 	add(QueueServerCPU, serverOK && dep.CoresByRole[RoleServer] > 0, f.ServerCPUCores, fixedCores, 1, dep.CoresByRole[RoleServer], 0, BasisResource)
 
 	for i := range f.Queues {

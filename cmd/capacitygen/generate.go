@@ -91,10 +91,15 @@ type evalBench struct {
 						P99Ms float64 `json:"p99_ms"`
 					} `json:"ingest_start_lag"`
 					Failed string `json:"failed"`
+					// DBMsPerS is each phase's database time a second, and
+					// EvaluatorMillicores the evaluator's CPU over the step.
+					DBMsPerS            map[string]float64 `json:"db_ms_per_s"`
+					EvaluatorMillicores float64            `json:"evaluator_millicores"`
 					// Queues are the step as each queue saw it, on runs
 					// that record them.
 					Queues []struct {
 						Queue      string  `json:"queue"`
+						Phase      string  `json:"phase"`
 						DelayRatio float64 `json:"delay_ratio"`
 						Met        bool    `json:"met"`
 					} `json:"queues"`

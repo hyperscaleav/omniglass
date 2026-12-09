@@ -36,6 +36,7 @@ type ViewQueue struct {
 	LateAtSystems  int
 	FullAtLeast    bool
 	LateAtLeast    bool
+	LateCause      string
 	CountedIn      Queue
 	// Factor is the calibration read against the live service time (live
 	// over calibrated), HasFactor false while the queue is under the
@@ -251,7 +252,7 @@ func BuildViewWith(live []QueueReading, volumes Volume, costs SizingCosts, dep D
 		vq := ViewQueue{Queue: mq.Queue, Forecast: mq.Forecast, Headroom: mq.Headroom,
 			Bottleneck: mq.Bottleneck, Action: mq.Action, Calibrated: mq.Calibrated,
 			Basis: mq.Basis, MaxPerSecond: mq.MaxPerSecond, MaxMeasured: mq.MaxMeasured, Target: mq.Target, TargetMeasured: mq.TargetMeasured,
-			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, FullAtLeast: mq.FullAtLeast, LateAtLeast: mq.LateAtLeast, CountedIn: mq.CountedIn}
+			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, FullAtLeast: mq.FullAtLeast, LateAtLeast: mq.LateAtLeast, LateCause: mq.LateCause, CountedIn: mq.CountedIn}
 		if r, ok := byQueue[mq.Queue]; ok {
 			vq.Actual, vq.HasActual = finite(r.Utilization()), true
 		}

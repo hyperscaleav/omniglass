@@ -138,6 +138,13 @@ type StepRow struct {
 	Utilization float64 `json:"utilization"`
 	DelayRatio  float64 `json:"delay_ratio"`
 	Met         bool    `json:"met"`
+	// Phase is what the step's delay was read from (calc_tick, sweep,
+	// ingest): for a step that fell late, what made it late.
+	Phase string `json:"phase,omitempty"`
+	// CostFactor is, for a resource (the database's time, the server's
+	// CPU), what the step measured over what the unit costs price at its
+	// fleet; 0 when not read.
+	CostFactor float64 `json:"cost_factor,omitempty"`
 }
 
 // MaxRow is a queue's maximum at one fleet size. Reached is false when no
