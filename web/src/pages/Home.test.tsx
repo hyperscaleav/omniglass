@@ -69,7 +69,7 @@ async function mount(me: Me, platform: PlatformView | null = view, fleetData: Fl
     </QueryClientProvider>
   ));
   await server.settle();
-  return { path: () => path(), search: () => search() };
+  return { server, path: () => path(), search: () => search() };
 }
 
 afterEach(() => {
@@ -118,15 +118,10 @@ describe("Home count tiles", () => {
   // outpost read that reaches only some locations, so the home page neither
   // asks for it nor shows the tile.
   it("leaves out the Outposts tile, and its request, for a location-scoped outpost read", async () => {
-    const fetched: string[] = [];
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
-      fetched.push(String(input));
-      return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
-    }));
-    mount(scopedWith(["location:read", "outpost:read", "system:read"]));
+    const { server } = await mount(scopedWith(["location:read", "outpost:read", "system:read"]));
     await waitFor(() => expect(screen.getByTestId("home-systems")).toHaveTextContent("3"));
     expect(screen.queryByTestId("home-outposts")).toBeNull();
-    expect(fetched.filter((u) => u.includes("/outposts"))).toEqual([]);
+    expect(server.calls.filter((c) => c.path.includes("/outposts"))).toEqual([]);
   });
 
   it("opens the Systems and Outposts lists on click", async () => {
