@@ -94,7 +94,7 @@ func NewSpeedTracker(first float64, now time.Time) *SpeedTracker {
 }
 
 func (t *SpeedTracker) observe(nanos float64, now time.Time) {
-	if positive(nanos) && (t.n == 0 || nanos < t.best) {
+	if positive(nanos) && (t.best == 0 || nanos < t.best) {
 		t.best = nanos
 	}
 	t.n++

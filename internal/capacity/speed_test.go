@@ -74,3 +74,16 @@ func TestSpeedResampleAfterGrowsToACap(t *testing.T) {
 		t.Errorf("wait %v never reached the cap %v", prev, SpeedResampleMax)
 	}
 }
+
+func TestSpeedTrackerRecoversFromAnUnusableFirstTiming(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
+	tr := NewSpeedTracker(0, t0)
+	if tr.Best() != 0 {
+		t.Fatalf("best %v after an unusable timing, want 0", tr.Best())
+	}
+	tr.Observe(800, t0.Add(time.Minute))
+	if tr.Best() != 800 {
+		t.Errorf("best %v, want the first usable timing 800", tr.Best())
+	}
+}
