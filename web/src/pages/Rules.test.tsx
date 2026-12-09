@@ -16,6 +16,7 @@ import { pickInPicker, typeInPicker } from "../components/ui/Picker.testkit";
 import { expressionText, typeExpression, warmExpressionEditor } from "../components/ExpressionField.testing";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { tipOf } from "../test-tip";
+import { ago, freezeClock } from "../testing/clock";
 import { reply, serve, type Req, type Server, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 
@@ -31,7 +32,7 @@ const reach: EventRule = {
   fire_criteria: { expr: 'value == "down"' }, clear_criteria: { expr: 'value == "up"' },
   fire_sustain: "15s", clear_sustain: "0s", sample_window: "0s", severity: "high",
   fire_event_type: "rule-fired", clear_event_type: "rule-cleared", enabled: true, namespace: "builtin", official: true, version: 1,
-  open_alarms: 1, pending_streaks: 1, firing: 1, variables: [], last_judged_at: new Date(Date.now() - 30_000).toISOString(),
+  open_alarms: 1, pending_streaks: 1, firing: 1, variables: [], last_judged_at: ago(30_000),
 };
 const hot: EventRule = {
   id: uuidFor("rule-too-hot"), name: "too-hot", label: "Too hot",
@@ -64,10 +65,10 @@ const locationOwner: Me = {
 
 const display = uuidFor("comp-display-1");
 const reachState = {
-  firings: [{ component: "display-1", component_id: display, instance: "icmp", since: new Date(Date.now() - 60_000).toISOString() }],
-  open: [{ alarm_id: uuidFor("alarm-1"), component: "display-1", component_id: display, instance: "icmp", severity: "high", raised_at: new Date(Date.now() - 60_000).toISOString() }],
-  pending: [{ component: "codec-1", component_id: uuidFor("comp-codec-1"), instance: "http", pending: "fire" as const, since: new Date(Date.now() - 5_000).toISOString() }],
-  last_judged_at: new Date(Date.now() - 10_000).toISOString(),
+  firings: [{ component: "display-1", component_id: display, instance: "icmp", since: ago(60_000) }],
+  open: [{ alarm_id: uuidFor("alarm-1"), component: "display-1", component_id: display, instance: "icmp", severity: "high", raised_at: ago(60_000) }],
+  pending: [{ component: "codec-1", component_id: uuidFor("comp-codec-1"), instance: "http", pending: "fire" as const, since: ago(5_000) }],
+  last_judged_at: ago(10_000),
 };
 
 const eventTypes: EventTypeRow[] = [
@@ -85,7 +86,7 @@ const watch: EventRule = {
   open_alarms: 0, pending_streaks: 0, firing: 1, variables: [],
 };
 const watchState = {
-  firings: [{ component: "display-1", component_id: display, instance: "tcp", since: new Date(Date.now() - 90_000).toISOString() }],
+  firings: [{ component: "display-1", component_id: display, instance: "tcp", since: ago(90_000) }],
   open: [], pending: [],
 };
 
@@ -191,6 +192,9 @@ function exprRoutes(preview: unknown = { owners: [], owners_judged: 0, owners_to
   return reqs;
 }
 
+// The clock stands still (#3482), so every age on the page is exact on a busy machine.
+freezeClock();
+
 describe("Rules page", () => {
   afterEach(() => {
     extra = {};
@@ -275,7 +279,7 @@ describe("Rules page", () => {
     const tip = screen.getByRole("button", { name: "More about when reachability-lost last evaluated a sample" });
     fireEvent.keyDown(document.body, { key: "Tab" });
     tip.focus();
-    expect(await screen.findByText(/^Last evaluated a sample 3\ds ago \(to within 5s\)$/)).toBeTruthy();
+    expect(await screen.findByText("Last evaluated a sample 30s ago (to within 5s)")).toBeTruthy();
     fireEvent.click(tip);
     expect(asides()).toHaveLength(0);
     const never = screen.getByRole("button", { name: "More about when too-hot last evaluated a sample" });
@@ -297,8 +301,7 @@ describe("Rules page", () => {
     expect(within(pending).getByText(/^held \d+s$/)).toBeTruthy();
     expect(within(b).getByTestId("rule-fire").textContent).toBe("reads down for 15s");
     // The state's own stamp (polled faster than the list) says when it last evaluated.
-    // (fixtures are stamped at load, so the age is matched, not pinned)
-    expect(within(b).getByTestId("rule-judged").textContent).toMatch(/^1\ds ago$/);
+    expect(within(b).getByTestId("rule-judged").textContent).toBe("10s ago");
     // The level it raises at links to the severity catalog beside the rules.
     expect(within(b).getByRole("link", { name: "All levels" }).getAttribute("href")).toBe("/severity-levels");
   });
@@ -520,10 +523,10 @@ describe("Rules page", () => {
     const reqs = exprRoutes({
       owners: [
         { owner: "display-1", owner_id: display, evaluated: true,
-          in_force: [{ instance: "tcp", since: new Date(Date.now() - 3_600_000).toISOString() }],
+          in_force: [{ instance: "tcp", since: ago(3_600_000) }],
           edges: [
-            { instance: "tcp", at: new Date(Date.now() - 7_200_000).toISOString(), kind: "fire" },
-            { instance: "tcp", at: new Date(Date.now() - 5_400_000).toISOString(), kind: "clear" },
+            { instance: "tcp", at: ago(7_200_000), kind: "fire" },
+            { instance: "tcp", at: ago(5_400_000), kind: "clear" },
           ],
           state_unknown: [] },
         { owner: "codec-1", owner_id: uuidFor("comp-codec-1"), evaluated: false, in_force: [], edges: [], state_unknown: [{ instance: "tcp" }] },
@@ -955,8 +958,8 @@ describe("the rule form, found and explained (#2432)", () => {
   it("previews in words that match what was entered, naming the series and the sustain", async () => {
     exprRoutes({
       owners: [{ owner: "display-1", owner_id: uuidFor("d1a"), evaluated: true,
-        in_force: [{ since: new Date(Date.now() - 3_600_000).toISOString() }],
-        edges: [{ at: new Date(Date.now() - 7_200_000).toISOString(), kind: "fire" }], state_unknown: [] }],
+        in_force: [{ since: ago(3_600_000) }],
+        edges: [{ at: ago(7_200_000), kind: "fire" }], state_unknown: [] }],
       owners_judged: 2, owners_total: 2, owner_cap: 200, truncated: false,
     });
     await mount(admin, [reach, hot], opts);
