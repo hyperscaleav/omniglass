@@ -13,7 +13,6 @@
   "components/CreatePage.test.tsx",
   "components/DependenciesPanel.test.tsx",
   "components/EffectiveRules.test.tsx",
-  "components/EndpointDetail.test.tsx",
   "components/EntityForm.test.tsx",
   "components/HealthBadge.test.tsx",
   "components/IdentitiesPanel.test.tsx",

@@ -6,15 +6,13 @@ import EndpointDetail from "./EndpointDetail";
 import ReachabilityPanel from "./ReachabilityPanel";
 import { endpointBlade } from "./endpointBlades";
 import { BladeEditContext, BladesContext, createEditSlot, type BladeController } from "../lib/blades";
-import { ENDPOINTS_KEY, type Endpoint } from "../lib/endpoints";
-import { DRIVERS_KEY, type Driver } from "../lib/drivers";
-import { REACHABILITY_KEY, type Reachability } from "../lib/reachability";
-import { effectiveMetricsKey } from "../lib/component_metrics";
-import { ME_KEY, type Me } from "../lib/auth";
-import { effectivePropertiesKey } from "../lib/component_properties";
-import { METRICS_KEY } from "../lib/metric_types";
+import { type Endpoint } from "../lib/endpoints";
+import { type Driver } from "../lib/drivers";
+import { type Reachability } from "../lib/reachability";
+import { type Me } from "../lib/auth";
 import { ENDPOINT_FIELDS } from "../lib/endpoint_detail";
 import { uuidFor } from "../lib/testids";
+import { serve } from "../testing/server";
 
 // EndpointDetail (#2436): the drawer never shows less than the page, because
 // the page's expanded row and the drawer render this one body.
@@ -60,22 +58,29 @@ const metrics = [
   { data_type: "float", from_contract: true, instance: "ssh", instance_count: 1, is_sampled: true, metric_type_id: "m2", metric_type_name: "packet-loss", required: false, unit: "ratio", value: 0.04, sample_value: 0.04 },
 ];
 
-function client() {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...ENDPOINTS_KEY], [ep]);
-  qc.setQueryData([...DRIVERS_KEY], [driver]);
-  qc.setQueryData([...METRICS_KEY], []);
-  qc.setQueryData([...REACHABILITY_KEY(cid)], reach);
-  qc.setQueryData([...effectiveMetricsKey(cid)], metrics);
-  qc.setQueryData([...effectivePropertiesKey(cid)], []);
-  return qc;
+// What the API answers: the endpoint, its driver, its reachability and metrics.
+function api(over: Record<string, unknown> = {}) {
+  return serve({
+    "/auth/me": me,
+    "/endpoints": { endpoints: [ep] },
+    "/drivers": { drivers: [driver] },
+    "/metric-types": { metric_types: [] },
+    "/components/{name}/reachability": reach,
+    "/components/{name}/metrics": { metrics },
+    "/components/{name}/properties": { properties: [] },
+    ...over,
+  });
 }
 
-function mountDrawer() {
+function client() {
+  return new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+}
+
+async function mountDrawer() {
+  const server = api();
   const slot = createEditSlot();
   const blades = { pop: () => {} } as unknown as BladeController;
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={client()}>
       <BladesContext.Provider value={blades}>
         <BladeEditContext.Provider value={slot}>
@@ -84,15 +89,20 @@ function mountDrawer() {
       </BladesContext.Provider>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return r;
 }
 
-function mountRow() {
+async function mountRow() {
+  const server = api();
   const r = render(() => (
     <QueryClientProvider client={client()}>
       <Router><Route path="/*" component={() => <ReachabilityPanel name={cid} />} /></Router>
     </QueryClientProvider>
   ));
+  await server.settle();
   fireEvent.click(screen.getByRole("button", { expanded: false }));
+  await server.settle();
   return r;
 }
 
@@ -101,40 +111,40 @@ const fields = (root: ParentNode) => [...root.querySelectorAll("[data-field]")].
 afterEach(cleanup);
 
 describe("EndpointDetail", () => {
-  it("renders every field id in the drawer and in the expanded row, the same ones", () => {
-    const d = mountDrawer();
+  it("renders every field id in the drawer and in the expanded row, the same ones", async () => {
+    const d = await mountDrawer();
     const drawer = fields(d.container);
     d.unmount();
-    const r = mountRow();
+    const r = await mountRow();
     const row = fields(r.container);
     expect(row).toEqual(drawer);
     expect([...row].sort()).toEqual([...ENDPOINT_FIELDS].sort());
   });
 
-  it("states the driver as a link into its drawer, with its version", () => {
-    mountDrawer();
+  it("states the driver as a link into its drawer, with its version", async () => {
+    await mountDrawer();
     const link = within(document.querySelector('[data-field="driver"]') as HTMLElement).getByRole("link", { name: "panel-ssh" });
     expect(link.getAttribute("href")).toBe("/drivers?open=panel-ssh");
     expect(screen.getByText("v1.4.0")).toBeTruthy();
   });
 
-  it("shows availability with the uptime figure and the rungs with their times", () => {
-    mountDrawer();
+  it("shows availability with the uptime figure and the rungs with their times", async () => {
+    await mountDrawer();
     expect(within(document.querySelector('[data-field="availability"]') as HTMLElement).getByText(/% up/)).toBeTruthy();
     const ladder = document.querySelector('[data-field="ladder"]') as HTMLElement;
     expect(within(ladder).getByText("icmp-reachable")).toBeTruthy();
     expect(ladder.textContent).toMatch(/\d+s ago/);
   });
 
-  it("lists held gate reasons beside the session", () => {
-    mountDrawer();
+  it("lists held gate reasons beside the session", async () => {
+    await mountDrawer();
     const reasons = screen.getByTestId("gate-reasons");
     expect(reasons.textContent).toMatch(/disrupted/);
     expect(reasons.textContent).toMatch(/held since/);
   });
 
-  it("gives parameters and inputs their provenance, and the secret as a name only", () => {
-    mountDrawer();
+  it("gives parameters and inputs their provenance, and the secret as a name only", async () => {
+    await mountDrawer();
     const inputs = document.querySelector('[data-field="inputs"]') as HTMLElement;
     expect(inputs.textContent).toMatch(/port.*22.*driver default/);
     expect(inputs.textContent).toMatch(/host.*10\.0\.0\.5.*set on this endpoint/);
@@ -143,13 +153,13 @@ describe("EndpointDetail", () => {
     expect(within(secrets).getByText("sim-panel-login")).toBeTruthy();
   });
 
-  it("says the endpoint is out of band", () => {
-    mountDrawer();
+  it("says the endpoint is out of band", async () => {
+    await mountDrawer();
     expect((document.querySelector('[data-field="out-of-band"]') as HTMLElement).textContent).toMatch(/management path/);
   });
 
-  it("draws each poll with its interval and last read, and the poll test beside it", () => {
-    mountDrawer();
+  it("draws each poll with its interval and last read, and the poll test beside it", async () => {
+    await mountDrawer();
     const row = screen.getByTestId("poll-row");
     expect(row.textContent).toMatch(/status/);
     expect(row.textContent).toMatch(/every 30s/);
@@ -161,8 +171,8 @@ describe("EndpointDetail", () => {
     expect(screen.getByTestId("poll-test")).toBeTruthy();
   });
 
-  it("collapses a long section to its one-line summary and opens it again", () => {
-    mountDrawer();
+  it("collapses a long section to its one-line summary and opens it again", async () => {
+    await mountDrawer();
     const params = document.querySelector('[data-field="parameters"]') as HTMLElement;
     const trigger = within(params).getByRole("button");
     expect(trigger.textContent).toMatch(/Parameters/);
@@ -173,23 +183,25 @@ describe("EndpointDetail", () => {
     expect(trigger.textContent).toMatch(/2 · target, port/);
   });
 
-  it("says so when the endpoint is gone", () => {
-    const qc = client();
-    qc.setQueryData([...ENDPOINTS_KEY], []);
+  it("says so when the endpoint is gone", async () => {
+    const server = api({ "/endpoints": { endpoints: [] } });
     render(() => (
-      <QueryClientProvider client={qc}><Router><Route path="/*" component={() => <EndpointDetail id={eid} host="blade" />} /></Router></QueryClientProvider>
+      <QueryClientProvider client={client()}><Router><Route path="/*" component={() => <EndpointDetail id={eid} host="blade" />} /></Router></QueryClientProvider>
     ));
+    await server.settle();
     expect(screen.getByText(/no longer available/)).toBeTruthy();
   });
 });
 
 describe("the endpoint row", () => {
-  it("lights the whole row on hover, not the toggle alone", () => {
+  it("lights the whole row on hover, not the toggle alone", async () => {
+    const server = api();
     render(() => (
       <QueryClientProvider client={client()}>
         <Router><Route path="/*" component={() => <ReachabilityPanel name={cid} />} /></Router>
       </QueryClientProvider>
     ));
+    await server.settle();
     const toggle = screen.getByRole("button", { expanded: false });
     expect(toggle.className).not.toMatch(/hover:bg/);
     expect((toggle.parentElement as HTMLElement).className).toMatch(/hover:bg-base-content\/5/);
