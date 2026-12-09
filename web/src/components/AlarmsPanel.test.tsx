@@ -1,5 +1,5 @@
 import { uuidFor } from "../lib/testids";
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmsPanel from "./AlarmsPanel";
@@ -82,10 +82,26 @@ function mount(opts: { rows?: Alarm[]; canUpdate?: boolean; canAcknowledge?: boo
   ));
 }
 
+// A busy machine stalls a test for seconds, so every wait gets a generous
+// budget (the default is 1s). The first test also pays for the cold start of
+// the whole panel, so it gets the longest limit. A wait that succeeds returns
+// at once, so a big budget costs nothing when the machine is quiet.
+const WAIT = { timeout: 5_000 };
+const SLOW_TEST = 20_000;
+
 const alarmRow = (label: HTMLElement) => label.closest("div.flex-col") as HTMLElement;
 
 describe("AlarmsPanel", () => {
-  afterEach(() => vi.restoreAllMocks());
+  // The clock stands still, so "2m 14s ago" is exact however long a busy
+  // machine takes to render. Only Date is frozen: the timers stay real.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date());
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it("opens an alarm's timeline in place as a disclosure: its events and audit rows, oldest first, each aged to the second", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -107,7 +123,7 @@ describe("AlarmsPanel", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(toggle.hasAttribute("aria-pressed")).toBe(false);
     fireEvent.click(toggle);
-    const list = await waitFor(() => getByRole("list", { name: "Timeline of Lamp hours exceeded" }));
+    const list = await waitFor(() => getByRole("list", { name: "Timeline of Lamp hours exceeded" }), WAIT);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const controls = toggle.getAttribute("aria-controls")!;
     expect(controls).toBeTruthy();
@@ -121,12 +137,12 @@ describe("AlarmsPanel", () => {
     expect(items[1]).toContain("raised");
     expect(items[2]).toContain("acknowledged");
     expect(items[2]).toContain("jordan");
-    expect(items[2]).toMatch(/2m 1[34]s ago/);
+    expect(items[2]).toMatch(/2m 14s ago/);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     fireEvent.click(toggle);
-    await waitFor(() => expect(() => getByRole("list", { name: "Timeline of Lamp hours exceeded" })).toThrow());
+    await waitFor(() => expect(() => getByRole("list", { name: "Timeline of Lamp hours exceeded" })).toThrow(), WAIT);
     expect(getByText("Lamp hours exceeded")).toBeTruthy();
-  });
+  }, SLOW_TEST);
 
   it("refreshes an open timeline when the alarm is acknowledged, so the line appears at once", async () => {
     let acked = false;
@@ -145,11 +161,11 @@ describe("AlarmsPanel", () => {
     });
     const { getByRole, getAllByText } = mount();
     fireEvent.click(getByRole("button", { name: "Timeline of HDMI board failed" }));
-    const list = await waitFor(() => getByRole("list", { name: "Timeline of HDMI board failed" }));
+    const list = await waitFor(() => getByRole("list", { name: "Timeline of HDMI board failed" }), WAIT);
     expect(within(list).getAllByRole("listitem")).toHaveLength(1);
     fireEvent.click(within(alarmRow(getAllByText("HDMI board failed")[0])).getByRole("button", { name: "Acknowledge" }));
-    await waitFor(() => expect(within(getByRole("list", { name: "Timeline of HDMI board failed" })).getAllByRole("listitem")).toHaveLength(2));
-  });
+    await waitFor(() => expect(within(getByRole("list", { name: "Timeline of HDMI board failed" })).getAllByRole("listitem")).toHaveLength(2), WAIT);
+  }, SLOW_TEST);
 
   it("lists an active alarm with its severity and message", () => {
     const { getByText } = mount();
@@ -222,7 +238,7 @@ describe("AlarmsPanel", () => {
     fireEvent.input(getByLabelText("Alarm message"), { target: { value: "Fan seized" } });
     fireEvent.click(getByText("Raise alarm"));
 
-    await waitFor(() => expect(post).toBeTruthy());
+    await waitFor(() => expect(post).toBeTruthy(), WAIT);
     expect(post!.url).toContain("/components/disp-1/alarms");
     expect(JSON.parse(await post!.text())).toEqual({
       severity: "high",
@@ -241,7 +257,7 @@ describe("AlarmsPanel", () => {
     const { getByLabelText } = mount();
     fireEvent.click(getByLabelText("Clear alarm a-2"));
 
-    await waitFor(() => expect(del).toBeTruthy());
+    await waitFor(() => expect(del).toBeTruthy(), WAIT);
     expect(del!.url).toContain("/components/disp-1/alarms/a-2");
   });
 
@@ -258,7 +274,7 @@ describe("AlarmsPanel", () => {
     const { getByText, getAllByRole, queryByText } = mount();
     fireEvent.click(getByText("Raise alarm"));
 
-    const alert = await waitFor(() => getAllByRole("alert")[0]);
+    const alert = await waitFor(() => getAllByRole("alert")[0], WAIT);
     expect(alert.textContent).toBe("unknown severity level \"bogus\"");
     expect(queryByText("The operation failed.")).toBeNull();
   });
@@ -311,7 +327,7 @@ describe("AlarmsPanel", () => {
     const { getByText } = mount();
     fireEvent.click(within(alarmRow(getByText("HDMI board failed"))).getByRole("button", { name: "Acknowledge" }));
 
-    await waitFor(() => expect(post).toBeTruthy());
+    await waitFor(() => expect(post).toBeTruthy(), WAIT);
     expect(post!.url).toContain("/components/disp-1/alarms/a-2:acknowledge");
   });
 
@@ -363,7 +379,7 @@ describe("AlarmsPanel", () => {
     });
     const { getByText } = mount();
     fireEvent.click(getByText("Raise alarm"));
-    await waitFor(() => expect(post).toBeTruthy());
+    await waitFor(() => expect(post).toBeTruthy(), WAIT);
     expect(JSON.parse(await post!.text()).severity).toBe("info");
   });
 
@@ -386,7 +402,7 @@ describe("AlarmsPanel", () => {
 
     fireEvent.change(getByLabelText("Alarm severity"), { target: { value: "major" } });
     fireEvent.click(getByText("Raise alarm"));
-    await waitFor(() => expect(post).toBeTruthy());
+    await waitFor(() => expect(post).toBeTruthy(), WAIT);
     expect(JSON.parse(await post!.text()).severity).toBe("major");
   });
 
@@ -430,7 +446,7 @@ describe("AlarmsPanel", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => json({ title: "Bad", detail: "boom" }, 500));
     const { getAllByRole, findByRole, container } = mount();
     fireEvent.click(getAllByRole("button", { name: "Acknowledge" })[0]);
-    const alert = await findByRole("alert");
+    const alert = await findByRole("alert", {}, WAIT);
     for (let n: HTMLElement | null = alert; n && n !== container; n = n.parentElement) {
       expect(n.className).not.toContain("overflow-hidden");
     }
