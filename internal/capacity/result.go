@@ -57,6 +57,40 @@ type RoleSize struct {
 	CoresState FigureState
 	RAMState   FigureState
 	DiskState  FigureState
+	// DiskLanes is the database's disk lane by lane: the days each keeps
+	// and the bytes it holds once full. Empty for a role with no lanes.
+	DiskLanes []LaneDisk
+}
+
+// LaneDisk is one retention lane's disk: the bytes it grows by a day at the
+// forecast's samples, and the bytes it holds once it keeps Days of them.
+// A lane stops growing once it is full, so the database's disk reaches its
+// total once the longest lane is full.
+type LaneDisk struct {
+	Lane        string
+	Days        int
+	BytesPerDay int64
+	Bytes       int64
+}
+
+// DiskFullAfterDays is the days until every lane of a role is full, when
+// its disk reaches DiskBytes: the longest lane's retention. 0 with no lanes.
+func (r RoleSize) DiskFullAfterDays() int {
+	n := 0
+	for _, l := range r.DiskLanes {
+		n = max(n, l.Days)
+	}
+	return n
+}
+
+// DiskBytesPerDay is how fast a role's disk grows at first, every lane
+// filling: the sum of the lanes' bytes a day. 0 with no lanes.
+func (r RoleSize) DiskBytesPerDay() int64 {
+	var n int64
+	for _, l := range r.DiskLanes {
+		n += l.BytesPerDay
+	}
+	return n
 }
 
 // Result is what the capacity model returns for one Volume.
@@ -81,4 +115,7 @@ type Result struct {
 	// busiest queue reaches the sizing target (see systemsPerServer); 0 when
 	// it cannot be said.
 	SystemsPerServer int
+	// Plan is the deployment that brings every calibrated queue under
+	// TargetUtilization, or names the queue it cannot (see PlanFor).
+	Plan Plan
 }

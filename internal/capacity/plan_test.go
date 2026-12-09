@@ -1,0 +1,169 @@
+package capacity
+
+import (
+	"strings"
+	"testing"
+)
+
+func planQueues(ingest, eval, calc, db float64) []QueueResult {
+	return []QueueResult{
+		{Queue: QueueIngest, Forecast: ingest, Calibrated: true},
+		{Queue: QueueEvaluation, Forecast: eval, Calibrated: true},
+		{Queue: QueueCalcTick, Forecast: calc, Calibrated: true},
+		{Queue: QueueOutbox},
+		{Queue: QueueDatabasePool, Forecast: db, Calibrated: true},
+	}
+}
+
+func planDep() Deployment {
+	d := DefaultDeployment()
+	d.EvaluatorConcurrency = 1
+	return d
+}
+
+// A load every queue holds under the target needs one server, the cores its
+// load takes, and fits.
+func TestPlanForUnderTheTargetIsOneServer(t *testing.T) {
+	p := PlanFor(planQueues(0.2, 0.3, 0.01, 0.1), 0.5, 0.2, 0.4, planDep())
+	if p.Servers != 1 || !p.Fits || len(p.Gaps) != 0 {
+		t.Fatalf("plan %+v, want one server that fits", p)
+	}
+	if p.ServerCores != 1 || p.DatabaseCores != 1 || p.DatabasePoolPerServer != 4 {
+		t.Fatalf("plan %+v, want 1 server core, 1 database core, the stock pool of 4", p)
+	}
+}
+
+// The ingest splits between servers: a forecast of 1.5 needs three servers
+// at 70% each, and each server's cores are its share of the ingest plus the
+// whole pipeline.
+func TestPlanForSplitsTheIngestBetweenServers(t *testing.T) {
+	p := PlanFor(planQueues(1.5, 0.1, 0.01, 0.1), 6, 0.7, 0.1, planDep())
+	if p.Servers != 3 {
+		t.Fatalf("servers %d, want 3 (1.5 / 0.7 rounded up)", p.Servers)
+	}
+	// 6 / 3 + 0.7 = 2.7 cores busy, 2.7 / 0.7 = 3.86: 4 cores each.
+	if p.ServerCores != 4 {
+		t.Fatalf("server cores %d, want 4", p.ServerCores)
+	}
+	if !p.Fits {
+		t.Fatalf("plan %+v, want it to fit", p)
+	}
+	for _, q := range []float64{1.5 / 3, 0.1, 0.01} {
+		if q > TargetUtilization {
+			t.Fatalf("a queue stays over the target at %.2f", q)
+		}
+	}
+}
+
+// An evaluation queue over the target is a gap, named with the workers it
+// needs, never a server count: the pipeline runs on one server.
+func TestPlanForEvaluationOverTheTargetIsAGap(t *testing.T) {
+	p := PlanFor(planQueues(0.15, 0.955, 0.0045, 0.29), 0.2, 0.3, 1.18, planDep())
+	if p.Fits || len(p.Gaps) != 1 {
+		t.Fatalf("plan %+v, want one gap", p)
+	}
+	g := p.Gaps[0]
+	if g.Queue != QueueEvaluation || g.WorkersNow != 1 || g.WorkersNeeded != 2 {
+		t.Fatalf("gap %+v, want evaluation needing 2 workers of 1", g)
+	}
+	if !strings.Contains(g.Why, "#3218") || !strings.Contains(g.Why, "adding servers does not") {
+		t.Fatalf("gap why %q does not say plainly that servers do not help", g.Why)
+	}
+	if p.Servers != 1 {
+		t.Fatalf("servers %d, want 1: adding servers does not help the gap", p.Servers)
+	}
+}
+
+// A gap always asks for more workers than it has, even when the forecast is
+// just over the target.
+func TestPlanForGapAsksForMoreWorkers(t *testing.T) {
+	d := planDep()
+	d.EvaluatorConcurrency = 4
+	p := PlanFor(planQueues(0.1, 0.71, 0.01, 0.1), 0, 0, 0.1, d)
+	if len(p.Gaps) != 1 || p.Gaps[0].WorkersNeeded != 5 || p.Gaps[0].WorkersNow != 4 {
+		t.Fatalf("gaps %+v, want 5 workers of 4 (0.71 x 4 / 0.7 = 4.06)", p.Gaps)
+	}
+}
+
+// The database answers its red with a host and a pool that reach its time:
+// 3.5 database seconds a second needs 5 cores at 70%, and the stock pool of 4
+// cannot keep 5 cores busy, so each of one server's pools opens 5.
+func TestPlanForDatabaseGrowsThePoolWithTheCores(t *testing.T) {
+	p := PlanFor(planQueues(0.1, 0.1, 0.01, 0.875), 0, 0, 3.5, planDep())
+	if p.DatabaseCores != 5 || p.DatabasePoolPerServer != 5 {
+		t.Fatalf("plan %+v, want 5 database cores and a pool of 5", p)
+	}
+	if u := 3.5 / float64(min(p.DatabaseCores, p.Servers*p.DatabasePoolPerServer)); u > TargetUtilization {
+		t.Fatalf("the database stays over the target at %.2f", u)
+	}
+	// With the ingest on three servers, each pool opens its share.
+	p = PlanFor(planQueues(1.5, 0.1, 0.01, 0.875), 0, 0, 14, planDep())
+	if p.DatabaseCores != 20 || p.DatabasePoolPerServer != 7 {
+		t.Fatalf("plan %+v, want 20 database cores and pools of 7 on 3 servers", p)
+	}
+}
+
+// A queue with no calibrated cost is not sized from: the database's cores
+// stay 0 and an uncalibrated evaluation queue is no gap.
+func TestPlanForSkipsUncalibratedQueues(t *testing.T) {
+	qs := []QueueResult{{Queue: QueueEvaluation, Forecast: 5}, {Queue: QueueDatabasePool, Forecast: 5}}
+	p := PlanFor(qs, 0, 0, 9, planDep())
+	if p.DatabaseCores != 0 || len(p.Gaps) != 0 || !p.Fits {
+		t.Fatalf("plan %+v, want nothing sized from uncalibrated queues", p)
+	}
+}
+
+// The model carries the plan, and the sizing table's server cores are the
+// plan's, each server's.
+func TestModelCarriesThePlan(t *testing.T) {
+	costs := fullCosts()
+	v := Volume{SystemsByType: map[string]int{"corporate": 500},
+		Polls: []PollVolume{{Driver: "d", Task: "t", SamplesPerPoll: 10, PollsPerSecond: 500.0 / 30, State: PollObserved}},
+		Rates: EvaluationRates{PerSystem: 0.25, From: EvaluationsMeasured}}
+	dep := planDep()
+	f := Model(v, costs, dep, nil)
+	if f.Plan.Servers < 1 {
+		t.Fatalf("plan %+v, want at least one server", f.Plan)
+	}
+	for _, r := range f.Roles {
+		if r.Role == RoleServer && r.CoresState == FigureCalibrated && r.Cores != f.Plan.ServerCores {
+			t.Fatalf("server cores %d, plan says %d", r.Cores, f.Plan.ServerCores)
+		}
+	}
+}
+
+// The database's disk is its lanes' disk once each is full, and grows at
+// first by every lane's bytes a day.
+func TestModelDiskIsByLane(t *testing.T) {
+	costs := fullCosts()
+	costs.Retention = []RetentionCost{
+		{Kind: LaneMetric, BytesPerDay: 10, State: Calibrated},
+		{Kind: LaneProperty, BytesPerDay: 2, State: Calibrated},
+		{Kind: LaneTrend, BytesPerDay: 1, State: Calibrated},
+	}
+	v := Volume{SystemsByType: map[string]int{"corporate": 1},
+		Polls: []PollVolume{{Driver: "d", Task: "t", SamplesPerPoll: 1, PollsPerSecond: 1, State: PollObserved}}}
+	f := Model(v, costs, planDep(), nil)
+	var db RoleSize
+	for _, r := range f.Roles {
+		if r.Role == RoleDatabase {
+			db = r
+		}
+	}
+	if got := db.DiskFullAfterDays(); got != 730 {
+		t.Fatalf("full after %d days, want 730 (the trend lane)", got)
+	}
+	if got, want := db.DiskBytesPerDay(), int64((10+2+1)*86400); got != want {
+		t.Fatalf("bytes a day %d, want %d", got, want)
+	}
+	held := int64(0)
+	for _, l := range db.DiskLanes {
+		held += l.Bytes
+	}
+	if want := int64((10*14 + 2*90 + 1*730) * 86400); held != want {
+		t.Fatalf("lanes hold %d, want %d", held, want)
+	}
+	if db.DiskBytes != held+costs.Base[RoleDatabase].DiskBytes {
+		t.Fatalf("disk %d is not the lanes %d plus the base", db.DiskBytes, held)
+	}
+}

@@ -234,6 +234,14 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	f.SystemsPerServer = systemsPerServer(f.Queues, fixed, f.ServerCPUCores, fixedCores, dep.CoresByRole[RoleServer], systems, known)
 
 	f.Roles = roles(&f, volumes, costs, dep, samples, pollsPerSecond, serverOK, busy)
+	f.Plan = PlanFor(f.Queues, cores[QueueIngest], cores[QueueEvaluation]+cores[QueueCalcTick], busy[QueueDatabasePool], dep)
+	// The sizing table reads the plan: each server's cores once the ingest
+	// is split between the servers it names.
+	for i := range f.Roles {
+		if f.Roles[i].Role == RoleServer && serverOK {
+			f.Roles[i].Cores = f.Plan.ServerCores
+		}
+	}
 	return f
 }
 
@@ -358,6 +366,7 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples, po
 	// day, times the samples landed a day, times the lane's retention days.
 	// A row that is not a lane's (a whole-fleet growth figure) is not read.
 	disk := int64(0)
+	var laneDisk []LaneDisk
 	lanes := make([]string, 0, len(dep.RetentionDaysByLane))
 	for lane, days := range dep.RetentionDaysByLane {
 		if days > 0 {
@@ -376,7 +385,11 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples, po
 			diskGap = true
 			continue
 		}
-		disk += int64(math.Ceil(r.BytesPerDay * samples * 86400 * float64(dep.RetentionDaysByLane[lane])))
+		days := dep.RetentionDaysByLane[lane]
+		perDay := r.BytesPerDay * samples * 86400
+		held := int64(math.Ceil(perDay * float64(days)))
+		disk += held
+		laneDisk = append(laneDisk, LaneDisk{Lane: lane, Days: days, BytesPerDay: int64(math.Ceil(perDay)), Bytes: held})
 	}
 
 	outpostBusy, outpostOK := 0.0, false
@@ -397,7 +410,7 @@ func roles(f *Forecast, v Volume, costs SizingCosts, dep Deployment, samples, po
 	_, dbOK := busy[QueueDatabasePool]
 	out := []RoleSize{
 		{Role: RoleServer, Cores: coresFor(f.ServerCPUCores), RAMBytes: ram, CoresState: state(serverOK)},
-		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), DiskBytes: disk, CoresState: state(dbOK)},
+		{Role: RoleDatabase, Cores: coresFor(busy[QueueDatabasePool]), DiskBytes: disk, CoresState: state(dbOK), DiskLanes: laneDisk},
 		{Role: RoleOutpost, Cores: coresFor(outpostBusy), RAMBytes: outpostRAM, CoresState: state(outpostOK)},
 	}
 	for i := range out {

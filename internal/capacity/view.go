@@ -47,6 +47,9 @@ type View struct {
 	// Result.SystemsPerServer); 0 when it cannot be said.
 	SystemsPerServer int
 	Ceiling          CeilingResult
+	// Plan is the deployment that brings every calibrated queue under
+	// TargetUtilization (see Result.Plan).
+	Plan Plan
 }
 
 // ServiceSeconds is the calibrated service time of one arrival at q, the
@@ -198,6 +201,7 @@ func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deplo
 		Roles:            f.Roles,
 		EvaluationsLabel: f.EvaluationsLabel,
 		SystemsPerServer: f.SystemsPerServer,
+		Plan:             f.Plan,
 	}
 	v.EvaluationsPerSecond = f.EvaluationsPerSecond
 	for _, mq := range f.Queues {
