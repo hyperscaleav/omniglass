@@ -349,8 +349,9 @@ GO_TEST_PART ?= 1
 # shard that is many packages rather than one slow one (test-go-rest, the
 # NET_ADMIN tier): dealt out in turn in the order given (go list's sorted order
 # for the rest shard), so a new package joins a part on its own. The order is
-# kept, not re-sorted: the NET_ADMIN packages run one after another in one
-# network namespace, and sim/impair must still run before internal/e2e (#3381).
+# kept, not re-sorted. It no longer matters to the NET_ADMIN packages, which
+# share one network namespace: each test cleans up after itself, and
+# internal/e2e fails the run if one does not (#3381).
 # With one part, every package.
 go_pkgs_part = $(if $(filter 1,$(GO_TEST_PARTS)),$(1),$(shell printf '%s\n' $(1) | awk -v n=$(GO_TEST_PARTS) -v k=$(GO_TEST_PART) '(NR-1)%n==k-1'))
 

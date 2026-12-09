@@ -1,6 +1,6 @@
 // Package migrate applies the embedded dbmate migration set. It is extracted
-// from the CLI so tests (and the server boot path) can migrate an ephemeral
-// database without going through the cobra layer.
+// from the CLI so tests can migrate an ephemeral database without going through
+// the cobra layer.
 package migrate
 
 import (
@@ -14,8 +14,8 @@ import (
 )
 
 // Run applies all pending migrations against dsn. It first refuses a database
-// a newer build migrated (ErrSchemaAhead), so an older image never boots, or
-// applies its own migrations, on a schema it does not know (#1289). Guard and
+// a newer build migrated (ErrSchemaAhead), so an older image never
+// applies its own migrations on a schema it does not know (#1289). Guard and
 // migrations run under one advisory lock (withLock), so concurrent runs
 // against one database take turns: the first migrates, the rest wait, then
 // judge the schema the first left and find nothing to do (#1288).
@@ -27,6 +27,27 @@ func Run(dsn string) error {
 			}
 			return mate.Migrate()
 		})
+	})
+}
+
+// Check reports whether the database dsn names has the schema this binary
+// needs, and applies nothing. Everything but `omniglass migrate` calls it
+// before opening the database: ErrSchemaBehind when a migration is pending,
+// ErrSchemaAhead when a newer build migrated it (#3402).
+func Check(dsn string) error {
+	return withDBMate(dsn, func(mate *dbmate.DB) error {
+		applied, err := appliedVersions(mate)
+		if err != nil {
+			return err
+		}
+		known, err := knownVersions()
+		if err != nil {
+			return err
+		}
+		if err := checkHead(applied, known); err != nil {
+			return err
+		}
+		return checkApplied(applied, known)
 	})
 }
 
@@ -89,7 +110,7 @@ func RollbackBelow(dsn, version string) error {
 
 func withDBMate(dsn string, fn func(*dbmate.DB) error) error {
 	// Through redact: a DSN carries the database password, which url.Parse's
-	// error quotes, and every direct-database command migrates first.
+	// error quotes, and every direct-database command reads it here.
 	u, err := redact.ParseURL(dsn, "the database DSN ($OMNIGLASS_DSN or $DATABASE_URL)")
 	if err != nil {
 		return fmt.Errorf("migrate: %w", err)

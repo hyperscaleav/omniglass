@@ -1152,6 +1152,11 @@
       "nullable": true,
       "fk": true,
       "fk_target": "component.id"
+     },
+     {
+      "name": "release_version",
+      "type": "text",
+      "nullable": true
      }
     ],
     "uniques": [

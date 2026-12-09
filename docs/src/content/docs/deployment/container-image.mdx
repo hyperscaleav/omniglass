@@ -86,9 +86,10 @@ The outpost process reads its own small set (the CLI-scope variables surface thr
 
 ## Running it
 
-Apply the schema once, then run the server. (The server also applies pending
-migrations itself on boot, so the separate `migrate` run is optional; it is
-still useful to surface a schema problem before the server starts.)
+Apply the schema, then run the server. `migrate` is the only command that changes the
+schema. The server, `bootstrap` and `token` refuse an empty database, or one an older
+release migrated, and say to run `migrate`
+([ADR-3402](/developer/architecture/decisions/adr-3402/)).
 
 ```bash
 DSN='postgres://user:pass@host:5432/omniglass?sslmode=require'
@@ -110,6 +111,9 @@ docker run --rm -e OMNIGLASS_DSN="$DSN" \
 docker run --rm -e OMNIGLASS_DSN="$DSN" \
   ghcr.io/hyperscaleav/omniglass:latest token alice --description "alice laptop"
 ```
+
+To upgrade, stop the server, run `migrate` with the new image, then start the new
+server.
 
 ## Building it locally
 

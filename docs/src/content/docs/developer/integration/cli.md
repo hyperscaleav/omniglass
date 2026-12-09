@@ -224,7 +224,8 @@ A **username and password** is the path for a human at the web console: the serv
 it and sets an httpOnly session cookie. The CLI itself always uses a bearer token.
 
 The first owner is created directly against the database with `bootstrap` (the trusted lane,
-no running server needed):
+no running server needed). Run `omniglass migrate` first: `bootstrap`, `token` and `set-password`
+refuse a database that is empty or behind.
 
 ```sh
 # Mints a bearer credential (the token is printed once) and, with --password, a password

@@ -240,7 +240,16 @@ jobs:
             mode=queue
             NUMBER=$(printf '%s' "$QUEUE_REF" | sed -nE 's#^(refs/heads/)?gh-readonly-queue/.+/pr-([0-9]+)-[0-9a-f]{40}$#\2#p')
             [ -n "$NUMBER" ] || { echo "::error::agent-review: cannot read the PR from the queue ref $QUEUE_REF"; exit 1; }
-            HEAD_SHA=$(gh pr view "$NUMBER" --repo "$REPO" --json headRefOid --jq .headRefOid)
+            pr=$(gh pr view "$NUMBER" --repo "$REPO" --json headRefOid,author)
+            HEAD_SHA=$(jq -r .headRefOid <<<"$pr")
+            # A Dependabot PR is never reviewed (its PR run skips it), so its queue
+            # entry has no verdict to read: it skips here too, and the check reads
+            # the same on the PR and in the queue (#3406). gh names the author
+            # app/dependabot; the PR event names it dependabot[bot].
+            case "$(jq -r '.author.login // ""' <<<"$pr")" in
+              app/dependabot | dependabot | "dependabot[bot]")
+                mode=skip; why="a dependabot PR is not reviewed, so its queue entry has no verdict to read" ;;
+            esac
           fi
           # A head that already has a completed review is not reviewed again
           # (#2277), before any wait or model call. A PR run re-reads the verdict

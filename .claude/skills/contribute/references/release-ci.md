@@ -136,6 +136,15 @@ a workflow that reports a required check lacks `merge_group`, or when no workflo
 required names are a list in the test, kept in step with the rulesets on `main` by hand: a check
 made required there is added to the list in the same change, or the queue would wait on it forever.
 
+## Every job has a time limit
+
+Every job sets `timeout-minutes` (#3415), so a stuck job fails in minutes and says so, rather than
+holding a PR or the merge queue for GitHub's 6-hour default. The limit is about twice the job's
+slowest recent successful run, at least 5 minutes, and above any bounded wait inside the job (the
+lab's 20-minute start, for `e2e`, `smoke-lab` and the docs-shots recapture). A new job sets one
+too: `scripts/job_timeouts_test.go` fails a job without it. If a job starts hitting its limit
+because the work grew, raise the limit in the same PR that grew it and say why.
+
 ## Pinned actions and Dependabot
 
 Every action a workflow uses, first-party `actions/*` included, is pinned to a full commit SHA

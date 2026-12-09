@@ -115,6 +115,31 @@ type footprintFixture struct {
 
 func newFootprintFixture(tb testing.TB) *footprintFixture {
 	tb.Helper()
+	return newFootprintFixtureAt(tb, time.Now())
+}
+
+// footprintStart is when the workload's first check is stamped, for a run that
+// starts at now: an hour back, so every sample is on time. The measurement
+// window is one check after another, 30 s apart, and every row of it must
+// land in one day's partition. A window that crossed UTC midnight would put
+// rows in two partitions, which leaves a part-filled heap page in the middle
+// of the window and a second partition's index overhead in the per-row
+// figure (#3382). So when the hour-back start is within the window of
+// midnight, the start moves forward to midnight, which is still in the past.
+func footprintStart(now time.Time) time.Time {
+	start := now.UTC().Add(-time.Hour).Truncate(time.Second)
+	end := start.Add(footprintTicks * 30 * time.Second)
+	if midnight := end.Truncate(24 * time.Hour); midnight.After(start) {
+		return midnight
+	}
+	return start
+}
+
+// newFootprintFixtureAt is the fixture for a run that starts at now. The
+// tests pass the real clock; one passes a moment just before UTC midnight, the
+// edge the window's partition turns on.
+func newFootprintFixtureAt(tb testing.TB, now time.Time) *footprintFixture {
+	tb.Helper()
 	if testing.Short() {
 		tb.Skip("integration test needs Postgres")
 	}
@@ -192,7 +217,7 @@ func newFootprintFixture(tb testing.TB) *footprintFixture {
 		work: footprint.Workload{
 			Mix:     footprint.StandardMix,
 			Cadence: 30 * time.Second,
-			Start:   time.Now().UTC().Add(-time.Hour).Truncate(time.Second),
+			Start:   footprintStart(now),
 		},
 	}
 }
@@ -317,7 +342,41 @@ func (f *footprintFixture) walLSN(tb testing.TB) string {
 // fails here with the number, and the PR that moves it on purpose (batched
 // writes, #1274; narrow rows, #1275) updates the pin and says why.
 func TestIngestFootprint(t *testing.T) {
-	f := newFootprintFixture(t)
+	measureIngestFootprint(t, time.Now())
+}
+
+// TestIngestFootprintJustBeforeMidnight runs the measurement as a run that
+// starts a minute before the hour past UTC midnight, when the hour-back start
+// falls seconds before midnight and the second check is the last of its day.
+// The run in #3382 did, and its window put rows in two day partitions. The
+// window must still sit in one.
+func TestIngestFootprintJustBeforeMidnight(t *testing.T) {
+	now := time.Now().UTC().Truncate(24 * time.Hour).Add(time.Hour - 32*time.Second)
+	measureIngestFootprint(t, now)
+}
+
+// TestFootprintStartStaysInOneDay holds footprintStart to its promise at every
+// 10 s of a day: the window's first and last check are in the same UTC day,
+// and the window is in the past.
+func TestFootprintStartStaysInOneDay(t *testing.T) {
+	day := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	window := footprintTicks * 30 * time.Second
+	for at := day; at.Before(day.AddDate(0, 0, 1)); at = at.Add(10 * time.Second) {
+		start := footprintStart(at)
+		if !start.Truncate(24 * time.Hour).Equal(start.Add(window).Truncate(24 * time.Hour)) {
+			t.Fatalf("a run at %s starts its window at %s, which ends in another UTC day", at.Format(time.RFC3339), start.Format(time.RFC3339))
+		}
+		if start.Add(window).After(at) {
+			t.Fatalf("a run at %s starts its window at %s, which ends in the future", at.Format(time.RFC3339), start.Format(time.RFC3339))
+		}
+		if at.Sub(start) < time.Hour-window || at.Sub(start) > time.Hour+time.Second {
+			t.Fatalf("a run at %s starts its window at %s, not about an hour back", at.Format(time.RFC3339), start.Format(time.RFC3339))
+		}
+	}
+}
+
+func measureIngestFootprint(t *testing.T, now time.Time) {
+	f := newFootprintFixtureAt(t, now)
 	ctx := context.Background()
 
 	// The warm-up check lands every property's first value and the endpoints'

@@ -19,6 +19,7 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Pass in the merge queue (the title was linted on the PR)
         if: github.event_name == 'merge_group'

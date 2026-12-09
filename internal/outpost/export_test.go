@@ -35,7 +35,7 @@ func NewHopRig(t *testing.T, maxBatches int) *HopRig {
 		t.Fatalf("connect as the outpost: %v", err)
 	}
 	t.Cleanup(nc.Close)
-	real := requestPublish(nc)
+	real := requestPublish(nc, "")
 	r := &HopRig{Conn: f.conn}
 	r.spool = newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", func(subject string, data []byte, id string) (ackWait, error) {
 		r.mu.Lock()

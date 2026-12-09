@@ -168,6 +168,9 @@ func (w WorklistReply) ReportEvery() time.Duration {
 type Heartbeat struct {
 	Outpost string    `json:"outpost"`
 	At      time.Time `json:"at"`
+	// Version is the release the outpost runs (#3403). An outpost from before
+	// it sends none.
+	Version string `json:"version,omitempty"`
 }
 
 // CommandDelivery is one command rendered for an outpost's queue (#815): what to
@@ -227,6 +230,8 @@ type SettleWatch struct {
 // CommandPullReply is the server's response to a command queue pull.
 type CommandPullReply struct {
 	Commands []CommandDelivery `json:"commands"`
+	// Refused is why the server sent no commands (#3403).
+	Refused string `json:"refused,omitempty"`
 }
 
 // CommandStatus is an outpost's execution report for one command: an empty Error

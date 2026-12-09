@@ -296,3 +296,63 @@ func TestADrainThatRunsOutItsBoundTakesNoBatchAfterTheBootReturns(t *testing.T) 
 		t.Fatalf("stream state exists=%v msgs=%d err=%v, want the stream kept with the %d batches not landed", exists, msgs, err, stored-atReturn)
 	}
 }
+
+// A landing that is still running when the bound falls finishes before the boot
+// returns (#3388). The stop used to trust the pull loop's "closed" signal, which
+// can fire while a landing is mid-write, so the boot came back and the batch
+// committed after it. Here the first landing is held shut until the bound has
+// passed, then released; the boot must wait for it, and the receipt count must
+// not change once the boot has returned.
+func TestADrainWaitsForALandingInFlightWhenItsBoundFalls(t *testing.T) {
+	r := newLedgerRig(t)
+	dir := t.TempDir()
+	const stored = 5
+	seqs := make([]uint64, stored)
+	for i := range seqs {
+		seqs[i] = uint64(i + 1)
+	}
+	legacyInstall(t, r, dir, seqs...)
+	defer bus.SetLegacyDrainWait(500 * time.Millisecond)()
+	defer bus.PauseAfterLaneStop(200 * time.Millisecond)()
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	store := &hookStore{PG: r.gw, before: func(ctx context.Context, _ storage.IngestBatch) error {
+		once.Do(func() {
+			close(started)
+			<-release
+		})
+		return nil
+	}}
+	booted := make(chan error, 1)
+	go func() {
+		srv, err := bus.New(bus.Config{Host: "127.0.0.1", Port: -1, StoreDir: dir}, store)
+		if err == nil {
+			defer srv.Shutdown()
+		}
+		booted <- err
+		if err == nil {
+			<-release
+		}
+	}()
+	<-started
+	// Let the bound fall and the stop begin while the landing is held.
+	select {
+	case err := <-booted:
+		t.Fatalf("the boot returned (err=%v) while a landing was still in flight", err)
+	case <-time.After(1500 * time.Millisecond):
+	}
+	if n := r.receipts(t); n != 0 {
+		t.Fatalf("%d batches landed while the first was held", n)
+	}
+	close(release)
+	if err := <-booted; err != nil {
+		t.Fatalf("boot over the legacy stream: %v", err)
+	}
+	atReturn := r.receipts(t)
+	time.Sleep(500 * time.Millisecond)
+	if later := r.receipts(t); later != atReturn {
+		t.Fatalf("%d batches landed after the boot returned", later-atReturn)
+	}
+}

@@ -597,12 +597,13 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
                                 <Show when={lastSeenAt(iface())}>
                                   {(ts) => <span class="text-faint">{iface().webhook ? "last heard" : "last seen"} {ageWords(ts(), pageNow())}</span>}
                                 </Show>
-                                <span data-testid={`collection-${iface().endpoint}`} class="rounded border border-base-content/20 px-1.5 py-0.5">
+                                <span data-testid={`collection-${iface().endpoint}`} class={`rounded border px-1.5 py-0.5 ${state().kind === "outpost-upgrade" ? "badge-soft badge-error border-transparent" : "border-base-content/20"}`}>
                                   {
                                     {
                                       collecting: "collecting",
                                       "component-or-path": "stale sample; the outpost is healthy, so check the component or the path",
                                       "outpost-offline": "outpost offline",
+                                      "outpost-upgrade": "outpost upgrade required",
                                       "no-outpost": "no outpost collecting it",
                                       down: "component reports down",
                                       "no-answer": "no answer (silence over a datagram transport: host off, agent stopped, wrong v2c community, or filtered)",

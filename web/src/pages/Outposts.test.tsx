@@ -22,8 +22,10 @@ import { answerConfirms } from "../lib/confirm.testkit";
 // test drives them.
 const now = Date.now();
 const seed: Outpost[] = [
-  { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: new Date(now).toISOString(), tags: { environment: "prod" } }, // up
-  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: new Date(now - 11 * 60_000).toISOString(), tags: {} }, // down (stale)
+  { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
+  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: new Date(now - 11 * 60_000).toISOString(), release_version: "v9.0.0", release_refusal: "x", server_release: "v0.4.0", tags: {} }, // down (stale), on another release
+  { name: "edge-old", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // upgrade required
+  { name: "edge-patch", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.1", release_mismatch: true, server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // up, a patch apart
   { name: "edge-new", enrolled: false, tags: {} }, // never checked in, no label -> labels by key
 ];
 const locSeed: Location[] = [
@@ -88,9 +90,45 @@ describe("Outposts page", () => {
     // reads once rather than twice.
     expect(getAllByText("edge-new").length).toBe(1);
     // Status is derived from last_heartbeat_at against the down window.
-    expect(getByText("up")).toBeTruthy();
+    expect(getAllByText("up").length).toBe(2);
     expect(getByText("down")).toBeTruthy();
     expect(getByText("never")).toBeTruthy();
+    // An outpost the server will not work with wears a red badge.
+    expect(getByText("upgrade required").className).toContain("badge-error");
+  });
+
+  it("shows each outpost's version: red when it does not work, yellow when only a patch apart", async () => {
+    const { getByText } = mount(owner);
+    // A matching version sits in a clear badge, so every version lines up.
+    expect(getByText("v0.4.0").className).toContain("bg-transparent");
+    expect(getByText("v0.4.0").className).not.toContain("badge-error");
+    expect(getByText("v0.1.0").className).toContain("badge-error");
+    expect(getByText("v0.4.1").className).toContain("badge-warning");
+    window.history.pushState({}, "", "/outposts?n=edge-old");
+    mount(owner);
+    const blade = await screen.findByRole("dialog");
+    const alert = within(blade).getByRole("alert");
+    expect(alert.className).toContain("alert-error");
+    expect(alert.textContent).toContain("This outpost runs v0.1.0, which does not work with the server's v0.4.0. The server will not accept its data until they run compatible versions. Until then, the outpost keeps collecting and holds the data.");
+    expect(within(alert).getByRole("link", { name: /Download v0\.4\.0/ }).getAttribute("href")).toBe("https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0");
+    expect(within(alert).getByRole("link", { name: /How to upgrade/ }).getAttribute("href")).toBe("https://docs.omniglass.hyperscaleav.com/deployment/production/#upgrades-and-rollback");
+  });
+
+  it("warns, in yellow, about an outpost a patch apart", async () => {
+    window.history.pushState({}, "", "/outposts?n=edge-patch");
+    mount(owner);
+    const alert = within(await screen.findByRole("dialog")).getByRole("alert");
+    expect(alert.className).toContain("alert-warning");
+    expect(alert.textContent).toContain("This outpost runs v0.4.1 and the server runs v0.4.0. They still work together. Put both on the same version when you can.");
+    expect(within(alert).getByRole("link", { name: /How to upgrade/ })).toBeTruthy();
+  });
+
+  it("offers no download for a server on a development build", async () => {
+    window.history.pushState({}, "", "/outposts?n=edge-east");
+    mount(owner);
+    const alert = within(await screen.findByRole("dialog")).getByRole("alert");
+    expect(within(alert).queryByRole("link", { name: /Download / })).toBeNull();
+    expect(within(alert).getByRole("link", { name: /How to upgrade/ })).toBeTruthy();
   });
 
   it("hides the create affordance without outpost:create, shows it with", () => {

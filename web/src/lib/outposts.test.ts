@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { listOutposts, getOutpost, createOutpost, enrollOutpost, outpostStatus, OUTPOST_DOWN_AFTER_MS, outpostFilterKeys, type Outpost } from "./outposts";
+import { listOutposts, getOutpost, createOutpost, enrollOutpost, outpostStatus, releaseNotice, mismatchNotice, outpostStatusLabel, OUTPOST_DOWN_AFTER_MS, outpostFilterKeys, type Outpost } from "./outposts";
 import { buildPredicate, type Chip } from "./predicate";
 
 // The data layer is the unit under test; fetch is the seam we fake, so these
@@ -111,6 +111,39 @@ describe("outpostFilterKeys", () => {
   });
   it("offers the status value catalog", () => {
     const byKey = Object.fromEntries(outpostFilterKeys.map((k) => [k.key, k]));
-    expect(byKey.status.values!(outposts)).toEqual(["down", "never", "up"]);
+    expect(byKey.status.values!(outposts)).toEqual(["down", "never", "up", "upgrade-required"]);
+  });
+});
+
+// An outpost on a version the server does not work with still checks in, but
+// the server takes none of its data and the outpost holds it (#3403): its
+// status is upgrade-required. A silent one is down whatever its version.
+describe("outposts that need an upgrade", () => {
+  const now = Date.parse("2026-07-07T12:00:00Z");
+  const recent = new Date(now - 1_000).toISOString();
+  const stale = new Date(now - (OUTPOST_DOWN_AFTER_MS + 1_000)).toISOString();
+  const old = (last: string, release?: string): Outpost => ({
+    name: "n", enrolled: true, last_heartbeat_at: last, release_version: release,
+    release_refusal: "x", server_release: "v0.2.0", tags: {},
+  });
+
+  it("is `upgrade-required` when it checks in on a version that does not work", () => {
+    expect(outpostStatus(old(recent, "v0.1.0"), now)).toBe("upgrade-required");
+  });
+  it("reads as words on a pill", () => {
+    expect(outpostStatusLabel("upgrade-required")).toBe("upgrade required");
+    expect(outpostStatusLabel("up")).toBe("up");
+  });
+  it("is still `up` when it is only a patch apart", () => {
+    const patch: Outpost = { name: "n", enrolled: true, last_heartbeat_at: recent, release_version: "v0.2.0", release_mismatch: true, server_release: "v0.2.1", tags: {} };
+    expect(outpostStatus(patch, now)).toBe("up");
+    expect(mismatchNotice(patch)).toBe("This outpost runs v0.2.0 and the server runs v0.2.1. They still work together. Put both on the same version when you can.");
+  });
+  it("is `down` when it is silent, whatever its version", () => {
+    expect(outpostStatus(old(stale, "v0.1.0"), now)).toBe("down");
+  });
+  it("says both versions, what the server does, and that the data is held", () => {
+    expect(releaseNotice(old(recent, "v0.1.0"))).toBe("This outpost runs v0.1.0, which does not work with the server\'s v0.2.0. The server will not accept its data until they run compatible versions. Until then, the outpost keeps collecting and holds the data.");
+    expect(releaseNotice(old(recent))).toContain("This outpost runs an older version, which does not work with the server's v0.2.0.");
   });
 });

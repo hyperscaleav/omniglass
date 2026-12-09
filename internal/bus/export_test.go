@@ -123,6 +123,16 @@ func SetLegacyDrainWait(d time.Duration) (restore func()) {
 	return func() { legacyDrainWait = prior }
 }
 
+// PauseAfterLaneStop makes the drain's stop wait d after it has signalled the
+// pull loop and before it waits for the loop to finish, so the loop has time to
+// unsubscribe first (the order that hid a landing still in flight, #3388); it
+// returns the restore.
+func PauseAfterLaneStop(d time.Duration) (restore func()) {
+	prior := laneStopPause
+	laneStopPause = func() { time.Sleep(d) }
+	return func() { laneStopPause = prior }
+}
+
 // TelemetryStreamState reads OG_TELEMETRY over the server's own client: whether
 // it exists, the subjects it captures and the messages it holds.
 func (s *Server) TelemetryStreamState(ctx context.Context) (exists bool, subjects []string, msgs uint64, err error) {
