@@ -407,3 +407,47 @@ func TestASlowDiskDoesNotHoldUpTheSpool(t *testing.T) {
 		t.Fatalf("%d batches still held", s.pending())
 	}
 }
+
+// A batch the cap drops while its write is still in flight has its file
+// removed once the write lands, so a restart does not send a batch that was
+// counted as dropped.
+func TestABatchDroppedDuringItsWriteIsRemovedFromDisk(t *testing.T) {
+	t.Parallel()
+	pub := &stubPublisher{down: true}
+	st := &slowStore{entered: make(chan string, 2), release: make(chan struct{})}
+	s := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", pub.publish)
+	s.useStore(st, nil)
+	s.mu.Lock()
+	s.held = true
+	s.maxBatches = 1
+	s.mu.Unlock()
+
+	first := make(chan error, 1)
+	go func() { first <- s.send(selfLog("dropped while written")) }()
+	var dropped string
+	select {
+	case dropped = <-st.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the first batch was never written")
+	}
+	second := make(chan error, 1)
+	go func() { second <- s.send(selfLog("takes its place")) }()
+	select {
+	case <-st.entered:
+	case <-time.After(5 * time.Second):
+		close(st.release)
+		t.Fatal("the second batch waited on the first one's write")
+	}
+	close(st.release)
+	for _, c := range []chan error{first, second} {
+		if err := <-c; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := st.removedIDs(); len(got) != 1 || got[0] != dropped {
+		t.Fatalf("removed %v, want the dropped batch %s removed once its write landed", got, dropped)
+	}
+	if s.pending() != 1 {
+		t.Fatalf("%d batches held, want 1", s.pending())
+	}
+}
