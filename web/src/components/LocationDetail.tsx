@@ -74,7 +74,7 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
   const tabState = createTabState(props.host, tabs);
   const tab = tabState.active;
 
-  const { destructive, err } = useEntityDelete({
+  const { destructive } = useEntityDelete({
     kindLabel: "location",
     id: props.id,
     name: () => row()?.name,
@@ -94,9 +94,6 @@ export default function LocationDetail(props: { id: string; host: DetailHost }) 
       onRetry={() => void view.refetch()}
     >
       <div data-testid="location-detail" data-host={props.host} class="@container flex flex-col gap-3">
-        <Show when={err()}>
-          <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
-        </Show>
         <section data-testid="location-subject" class="card overflow-hidden border border-base-300 bg-base-200 p-0">
           <div data-testid="location-header" class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-base-300 px-4 py-3 text-sm">
             <Eyebrow label="Location" hint="A location is a folder and its facts. The systems in it, and in the locations beneath it, are what Omniglass monitors; its health is the worst of theirs." />

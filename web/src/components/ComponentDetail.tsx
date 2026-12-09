@@ -305,7 +305,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // Delete leaves by the host's own way out. A blade is page-level, so it may
   // sit over a system workspace whose slot cards and health read their own
   // keys: refresh those too, or the deleted component's card stays.
-  const { destructive, err } = useEntityDelete({
+  const { destructive } = useEntityDelete({
     kindLabel: "component",
     id: props.id,
     name: () => component()?.name,
@@ -334,9 +334,6 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
       onRetry={() => { void components.refetch(); }}
     >
       <div data-testid="component-detail" data-host={props.host} class="@container flex flex-col gap-3">
-        <Show when={err()}>
-          <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
-        </Show>
         {/* In the room a system it serves makes, the location and the system
             are one thing, named under Systems it serves. A blade has no
             breadcrumb, so its card says where the location sits. */}
