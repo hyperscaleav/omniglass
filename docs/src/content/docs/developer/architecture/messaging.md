@@ -269,9 +269,13 @@ sum), and a boot whose gaps could still fill reads **unsettled**, with no ratio.
 `omniglass lab measure` prints the table ([lab](/developer/contributing/lab/measuring/#reading-the-delivery-table)), and
 [Platform health](/user-guide/platform/platform-health/#where-work-is-lost) reads the same hops live.
 
-An outpost's spool is memory, so an outpost that restarts with batches in it loses them, and nothing
-that landed says how many items they held. The read names such a boot's unshipped tail beside the
-table; counting it on the outpost hop is not built.
+An outpost's spool is kept on disk, so an outpost that restarts with batches in it sends them on its
+next start, under the boot that minted them, and a carried batch the next boot drops is counted as lost
+on that boot's ledger ([outposts](/concepts/collection/outposts/#delivery-a-batch-lands-once)). The old
+boot still never settles: no batch it minted later says its tail is complete. The read names such a
+boot's unshipped tail beside the table. What an outpost held only in memory, because it could not use
+its spool folder, still goes with the process, and nothing that landed says how many items it held;
+counting that on the outpost hop is not built.
 
 ## Non-durable hot-path state
 

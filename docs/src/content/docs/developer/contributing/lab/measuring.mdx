@@ -390,8 +390,8 @@ carried one (the sample's push lane has pushed no log line).
   close, so the `--settle-timeout` of 5 minutes is spent only on a boot that stopped.
 
 - **unshipped** names an outpost boot that will never settle because its outpost started again while its spool
-  still held batches: the spool is memory, so they went with the process. The boot is read as far as
-  it landed, and the line gives its last landed seq and when the next boot began:
+  still held batches. The next boot sends what the spool kept on disk, under the old boot, but no later
+  batch of the old boot says its tail is complete. The boot is read as far as it landed, and the line gives its last landed seq and when the next boot began:
 
   ```
   unshipped   outpost edge-1, boot 0193...: last seq 412 landed, boot 0193... began 2026-11-10T14:02:11Z; anything after 412 never shipped, uncounted
