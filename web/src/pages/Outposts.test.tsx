@@ -99,7 +99,9 @@ describe("Outposts page", () => {
 
   it("shows each outpost's version: red when it does not work, yellow when only a patch apart", async () => {
     const { getByText } = mount(owner);
-    expect(getByText("v0.4.0").className).not.toContain("badge");
+    // A matching version sits in a clear badge, so every version lines up.
+    expect(getByText("v0.4.0").className).toContain("bg-transparent");
+    expect(getByText("v0.4.0").className).not.toContain("badge-error");
     expect(getByText("v0.1.0").className).toContain("badge-error");
     expect(getByText("v0.4.1").className).toContain("badge-warning");
     window.history.pushState({}, "", "/outposts?n=edge-old");

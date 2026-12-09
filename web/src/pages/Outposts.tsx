@@ -68,10 +68,12 @@ const STATUS: Record<OutpostStatus, { label: string; badge: string }> = {
 // The version reads plain when it matches the server, in a yellow badge when it
 // is only a patch apart (it still works), and in a red one when it does not.
 function VersionCell(props: { outpost: Outpost }) {
-  const tone = () => (props.outpost.release_refusal ? "badge badge-sm badge-soft badge-error" : props.outpost.release_mismatch ? "badge badge-sm badge-soft badge-warning" : "text-muted");
+  // Every version sits in the same badge box (clear when it matches), so the
+  // text lines up down the column whether or not it is marked.
+  const tone = () => (props.outpost.release_refusal ? "badge-soft badge-error" : props.outpost.release_mismatch ? "badge-soft badge-warning" : "border-transparent bg-transparent text-muted");
   return (
     <Show when={props.outpost.release_version} fallback={<span class="text-faint">-</span>}>
-      <span class={`font-data ${tone()}`}>{props.outpost.release_version}</span>
+      <span class={`badge badge-sm font-data ${tone()}`}>{props.outpost.release_version}</span>
     </Show>
   );
 }
