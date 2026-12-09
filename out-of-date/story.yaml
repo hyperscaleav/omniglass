@@ -1,5 +1,5 @@
 title: See which outposts need an upgrade
-description: An outpost on an older release gets no work until you upgrade it.
+description: An outpost on a version that does not work with the server needs an upgrade. It holds its data until then.
 steps:
   - goto: /outposts
     caption: The Outposts page now shows each version.
@@ -9,16 +9,16 @@ steps:
     caption: Add an outpost.
   - cli:
       run: old-outpost edge-old
-      shows: upgrade the outpost
-    caption: Run it on release v0.1.0. It is told to upgrade.
+      shows: update the outpost
+    caption: Run it on v0.1.0. It is told to update.
   - goto: /outposts
     caption: Look again.
-  - wait: { text: out of date }
-    caption: The old one is marked out of date.
+  - wait: { text: v0.1.0 }
+    caption: It needs an upgrade.
     hold: 1500
     poster: true
   - click: 'tr:has-text("edge-old")'
     caption: Open it.
   - wait: { text: "How to upgrade" }
-    caption: It says why, and how to upgrade.
+    caption: It says what to do.
     hold: 2000
