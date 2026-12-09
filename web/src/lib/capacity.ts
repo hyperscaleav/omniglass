@@ -65,45 +65,63 @@ export function toneOf(ratio: number, scaleAt?: number): Tone {
   return "ok";
 }
 
-// systemsText renders where a queue reaches a mark, in systems: -1 means it
-// never gets there at this deployment.
-function systemsText(n: number): string {
-  return n < 0 ? "never" : `at ${fmtCount(n)} systems`;
-}
-
 // LATE_CAUSE says what made the bench's first late step late, in plain words.
 const LATE_CAUSE: Record<string, string> = {
-  calc_tick: "when its calc tick runs past its second",
-  sweep: "when its sweep runs past its 5 seconds",
-  ingest: "when a landing starts past its second",
+  calc_tick: "its calc tick runs late",
+  sweep: "its sweep runs late",
+  ingest: "its landings start late",
 };
 
-// keepUpText is where a queue cannot keep up (100 percent) and where its work
-// starts to land late (its target), in plain words; undefined when the server
-// cannot say either. A figure the server capped at the largest fleet the bench
-// measured reads "at least": nothing past it is claimed.
+// keepUpText is the one short line of limit facts under a queue's bars: where it
+// keeps up to, where it stays on time to, and what runs late after that; only
+// numbers and the late cause. What the figures mean lives in limitTip. A figure
+// the server capped at the largest fleet the bench measured reads "N+": nothing
+// past it is claimed. Undefined when the server cannot say either.
 export function keepUpText(q: CapacityQueue): string | undefined {
-  const measured = " systems, the largest the bench has measured";
-  if (q.full_at_least && q.late_at_least && q.full_at_systems !== undefined) {
-    return `Keeps up and on time at least to ${fmtCount(q.full_at_systems)}${measured}.`;
+  const full = q.full_at_systems;
+  const late = q.late_at_systems;
+  if (q.full_at_least && q.late_at_least && full !== undefined) {
+    return `Keeps up and on time to ${fmtCount(full)}+ systems.`;
   }
   const parts: string[] = [];
-  if (q.full_at_systems !== undefined) {
-    parts.push(q.full_at_least ? `keeps up at least to ${fmtCount(q.full_at_systems)}${measured}` : `can't keep up ${systemsText(q.full_at_systems)}`);
+  if (full !== undefined && q.full_at_least) parts.push(`keeps up to ${fmtCount(full)}+ systems`);
+  if (late !== undefined) {
+    if (late < 0) parts.push("never falls late");
+    else if (q.late_at_least) parts.push(`on time to ${fmtCount(late)}+`);
+    else {
+      const cause = q.late_cause ? LATE_CAUSE[q.late_cause] : undefined;
+      parts.push(`on time to ${fmtCount(late)}${cause ? `, then ${cause}` : ""}`);
+    }
   }
-  if (q.late_at_systems !== undefined) {
-    const cause = !q.late_at_least && q.late_cause ? LATE_CAUSE[q.late_cause] : undefined;
-    parts.push(q.late_at_least ? `on time at least to ${fmtCount(q.late_at_systems)}${measured}` : `falls late ${systemsText(q.late_at_systems)}${cause ? `, ${cause}` : ""}`);
+  if (full !== undefined && !q.full_at_least) {
+    parts.push(full < 0 ? "never runs out of room" : `can't keep up at ${fmtCount(full)} systems`);
   }
   if (parts.length === 0) return undefined;
-  const s = parts.join("; ");
+  const s = parts.join(parts.length > 2 || (full !== undefined && !q.full_at_least && late !== undefined) ? "; " : ", ");
   return `${s.charAt(0).toUpperCase()}${s.slice(1)}.`;
 }
 
-// targetText says what the queue is sized to and where that came from.
+// targetText is the queue's target as a number; a fallback is marked "(fallback)".
 export function targetText(q: CapacityQueue): string | undefined {
   if (q.target === undefined) return undefined;
-  return `Target ${pct(q.target)}, ${q.target_measured ? "measured on the bench" : "a fallback, not measured yet"}`;
+  return `Target ${pct(q.target)}${q.target_measured ? "" : " (fallback)"}`;
+}
+
+// limitTip is the plain-words meaning of a queue's limit line, for its InfoTip.
+export function limitTip(q: CapacityQueue): string {
+  const out: string[] = [];
+  const hasLimit = q.full_at_systems !== undefined || q.late_at_systems !== undefined;
+  if (hasLimit) {
+    out.push("Keeps up is how many systems one server holds before the queue is full. On time is how many it holds before the target, where work starts to land late.");
+  }
+  if (q.full_at_least || q.late_at_least) {
+    out.push("A figure ending in + is the largest fleet the bench has measured; nothing past it is claimed.");
+  }
+  if (q.target !== undefined) {
+    out.push(q.target_measured ? `Target ${pct(q.target)} was measured on the bench.` : `Target ${pct(q.target)} is a fallback, not measured yet.`);
+  }
+  if (q.max_measured) out.push("100% was measured flat out on the bench.");
+  return out.join(" ");
 }
 
 // BASIS_TEXT says, per queue, what its 100 percent is.

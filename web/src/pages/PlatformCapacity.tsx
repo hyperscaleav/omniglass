@@ -32,6 +32,7 @@ import {
   gapText,
   isKindRow,
   keepUpText,
+  limitTip,
   missingGroups,
   NOT_USED_TEXT,
   notMeasuredName,
@@ -257,7 +258,7 @@ function QueueRow(props: { queue: CapacityQueue }) {
     <li class="grid grid-cols-1 items-center gap-x-4 gap-y-2 py-3 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,9rem)]" data-testid="queue" data-queue={q().queue} data-bottleneck={q().bottleneck ? "true" : undefined}>
       <div class="flex min-w-0 items-center gap-1.5" classList={{ "pl-4": kind() }}>
         <span class="truncate text-sm font-medium" classList={{ "font-normal text-muted": kind() }}>{queueName(q().queue)}</span>
-        <InfoTip text={queueTip(q().queue)} label={queueName(q().queue)} />
+        <InfoTip text={q().counted_in ? queueTip(q().queue) : [queueTip(q().queue), limitTip(q())].filter(Boolean).join(" ")} label={queueName(q().queue)} />
         <Show when={q().bottleneck}>
           <span class="badge badge-sm badge-soft badge-warning" data-testid="bottleneck">Bottleneck</span>
         </Show>
@@ -283,15 +284,6 @@ function QueueRow(props: { queue: CapacityQueue }) {
         <Show when={q().counted_in}>
           {(c) => <span class="text-muted" data-testid="counted-in">Part of {queueName(c()).toLowerCase()}</span>}
         </Show>
-        <Show when={!q().counted_in && keepUpText(q())}>
-          {(t) => <span data-testid="keep-up">{t()}</span>}
-        </Show>
-        <Show when={!q().counted_in && q().max_measured}>
-          <span class="text-muted" data-testid="max-measured">100% measured flat out on the bench</span>
-        </Show>
-        <Show when={!q().counted_in && targetText(q())}>
-          {(t) => <span class="text-muted" data-testid="target">{t()}</span>}
-        </Show>
         <Show when={q().headroom !== undefined && !q().counted_in}>
           <span><span class="text-muted">Headroom </span><span class="font-data tnum" data-testid="headroom">{pct(q().headroom!)}</span></span>
         </Show>
@@ -299,6 +291,12 @@ function QueueRow(props: { queue: CapacityQueue }) {
           {(t) => <span class="font-medium" data-testid="scale-action">{t()}</span>}
         </Show>
       </div>
+      <Show when={!q().counted_in && (keepUpText(q()) || targetText(q()))}>
+        <p class="text-xs md:col-span-full" data-testid="queue-limit">
+          <Show when={keepUpText(q())}>{(t) => <span data-testid="keep-up">{t()}</span>}</Show>
+          <Show when={targetText(q())}>{(t) => <span class="text-muted" data-testid="target">{keepUpText(q()) ? " " : ""}{t()}</span>}</Show>
+        </p>
+      </Show>
     </li>
   );
 }

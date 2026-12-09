@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costHostsText, diskWhen, fmtCores, keepUpText, missingGroups, notMeasuredName, planText, queueName, queueTip, targetText, toneOf, type CapacityQueue } from "./capacity";
+import { costHostsText, diskWhen, fmtCores, keepUpText, limitTip, missingGroups, notMeasuredName, planText, queueName, queueTip, targetText, toneOf, type CapacityQueue } from "./capacity";
 
 // The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
 // order the server lists them.
@@ -99,25 +99,24 @@ describe("toneOf", () => {
 
 describe("keepUpText and targetText", () => {
   const q = (over: Partial<CapacityQueue>): CapacityQueue => ({ queue: "evaluation", bottleneck: false, calibrated: true, scale_action: "none", target_measured: false, max_measured: false, full_at_least: false, late_at_least: false, backlog_growing: false, ...over });
-  it("says where a queue cannot keep up and where it falls late, in systems", () => {
-    expect(keepUpText(q({ full_at_systems: 10859, late_at_systems: 5999 }))).toBe("Can't keep up at 10,859 systems; falls late at 5,999 systems.");
-    expect(keepUpText(q({ full_at_systems: -1 }))).toBe("Can't keep up never.");
+  it("says where a queue keeps up, stays on time, and runs late, in one short line", () => {
+    expect(keepUpText(q({ full_at_systems: 10859, late_at_systems: 5999 }))).toBe("On time to 5,999; can't keep up at 10,859 systems.");
+    expect(keepUpText(q({ full_at_systems: -1 }))).toBe("Never runs out of room.");
     expect(keepUpText(q({}))).toBeUndefined();
     // Past the largest fleet the bench measured nothing is claimed.
-    expect(keepUpText(q({ full_at_systems: 12000, full_at_least: true, late_at_systems: 12000, late_at_least: true }))).toBe(
-      "Keeps up and on time at least to 12,000 systems, the largest the bench has measured.",
-    );
-    expect(keepUpText(q({ full_at_systems: 12000, full_at_least: true, late_at_systems: 9000 }))).toBe(
-      "Keeps up at least to 12,000 systems, the largest the bench has measured; falls late at 9,000 systems.",
-    );
-  });
-  it("says what makes a queue late, in plain words", () => {
-    expect(keepUpText(q({ full_at_systems: 24000, full_at_least: true, late_at_systems: 11997, late_cause: "calc_tick" }))).toBe(
-      "Keeps up at least to 24,000 systems, the largest the bench has measured; falls late at 11,997 systems, when its calc tick runs past its second.",
+    expect(keepUpText(q({ full_at_systems: 24000, full_at_least: true, late_at_systems: 24000, late_at_least: true }))).toBe("Keeps up and on time to 24,000+ systems.");
+    expect(keepUpText(q({ full_at_systems: 12000, full_at_least: true, late_at_systems: 9000 }))).toBe("Keeps up to 12,000+ systems, on time to 9,000.");
+    expect(keepUpText(q({ full_at_systems: 24000, full_at_least: true, late_at_systems: 13416, late_cause: "calc_tick" }))).toBe(
+      "Keeps up to 24,000+ systems, on time to 13,416, then its calc tick runs late.",
     );
   });
-  it("says where the target came from", () => {
-    expect(targetText(q({ target: 0.5525, target_measured: true }))).toBe("Target 55%, measured on the bench");
-    expect(targetText(q({ target: 0.7 }))).toBe("Target 70%, a fallback, not measured yet");
+  it("marks a fallback target and keeps the explanation for the tip", () => {
+    expect(targetText(q({ target: 0.5525, target_measured: true }))).toBe("Target 55%");
+    expect(targetText(q({ target: 0.7 }))).toBe("Target 70% (fallback)");
+    const tip = limitTip(q({ target: 0.7, full_at_systems: 24000, full_at_least: true, max_measured: true }));
+    expect(tip).toContain("largest fleet the bench has measured");
+    expect(tip).toContain("Target 70% is a fallback, not measured yet.");
+    expect(tip).toContain("100% was measured flat out on the bench.");
+    expect(limitTip(q({ target: 0.55, target_measured: true }))).toContain("Target 55% was measured on the bench.");
   });
 });

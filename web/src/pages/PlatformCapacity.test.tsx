@@ -237,7 +237,7 @@ describe("PlatformCapacity page", () => {
     expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 500 }, basis: "bench" });
   });
 
-  it("puts a growing backlog first, and says where each queue cannot keep up and falls late", () => {
+  it("puts a growing backlog first, and says where each queue cannot keep up and falls late", async () => {
     mount({
       ...live,
       falling_behind: ["evaluation"],
@@ -253,12 +253,19 @@ describe("PlatformCapacity page", () => {
     expect(screen.getByTestId("falling-behind")).toHaveTextContent("Evaluation is falling behind now");
     const rows = screen.getAllByTestId("queue");
     expect(within(rows[0]).getByTestId("backlog-growing")).toHaveTextContent("Falling behind");
-    expect(within(rows[0]).getByTestId("keep-up")).toHaveTextContent("Can't keep up at 10,859 systems; falls late at 5,999 systems.");
-    expect(within(rows[0]).getByTestId("target")).toHaveTextContent("Target 55%, measured on the bench");
-    expect(within(rows[0]).getByTestId("max-measured")).toHaveTextContent("100% measured flat out on the bench");
-    expect(within(rows[2]).queryByTestId("max-measured")).toBeNull();
+    const limit = within(rows[0]).getByTestId("queue-limit");
+    expect(limit).toHaveTextContent("On time to 5,999; can't keep up at 10,859 systems. Target 55%");
+    expect(limit.tagName).toBe("P");
+    expect(limit.parentElement).toBe(rows[0]);
+    expect(within(limit).getByTestId("keep-up")).toBeInTheDocument();
+    expect(within(rows[0]).queryByTestId("max-measured")).toBeNull();
+    expect(within(rows[2]).getByTestId("target")).toHaveTextContent("Target 70% (fallback)");
+    expect(within(rows[1]).queryByTestId("queue-limit")).toBeNull();
     expect(within(rows[1]).getByTestId("counted-in")).toHaveTextContent("Part of evaluation");
     expect(within(rows[1]).queryByTestId("keep-up")).toBeNull();
+    // The explanation lives in the row's tip, not inline.
+    fireEvent.focus(within(rows[0]).getByRole("button", { name: /Evaluation/ }));
+    expect(await screen.findByText(/measured on the bench\./)).toBeInTheDocument();
     expect(within(rows[2]).getByTestId("queue-estimated")).toBeInTheDocument();
     expect(screen.getByTestId("estimated")).toHaveTextContent("Server CPU target (a fallback)");
     expect(screen.getByTestId("host-facts")).toHaveTextContent("8 server cores");
