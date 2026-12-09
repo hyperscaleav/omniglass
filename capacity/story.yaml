@@ -1,0 +1,34 @@
+# The capacity page (#3281): open Platform health > Capacity, read a queue's
+# load, then size a bigger deployment with What if.
+title: Check how much load the platform carries
+description: Open Capacity, read how busy each queue is, then ask what a bigger deployment would need.
+ready:
+  goto: /platform/capacity
+  wait: { selector: '[data-testid=queues] [data-testid=queue]', timeout: 30000 }
+steps:
+  - goto: /platform/capacity
+    caption: Capacity shows how busy the platform is. Each queue is a pool of workers, and the bar is how much of that pool is in use.
+    hold: 500
+  - hover: '[data-testid=queue][data-queue=ingest]'
+    caption: Take the ingest queue. This bar is its actual load right now. A full bar means every worker is busy.
+    hold: 500
+  - click: { role: button, name: What if }
+    caption: To plan ahead, ask a what if. Nothing changes on the server.
+  - select: { target: { role: combobox, name: System type, exact: true }, value: Board Meeting }
+    caption: Pick a type of system to add.
+  - type: { target: { role: textbox, name: Count, exact: true }, text: '500' }
+    caption: Say how many systems in all. Here we try 500.
+  - click: { role: radio, name: "The bench's corporate load" }
+    caption: Choose the bench's corporate load, what a typical corporate system brings.
+  - click: { role: button, name: Size it }
+    caption: Size it.
+  - wait: { selector: '[data-testid=whatif-result] [data-testid=queue]', timeout: 15000 }
+    caption: The queues show how busy each one would be with a fleet of 500 systems.
+    hold: 500
+  - hover: '[data-testid=whatif-result] [data-testid=roles]'
+    caption: Sizing gives a plan, and the cores, memory and disk each part needs to run that load.
+    hold: 500
+  - wait: { selector: '[data-testid=whatif-result] [data-testid=roles]', timeout: 15000 }
+    caption: Figures we have not measured yet say so, and are left out of the totals.
+    poster: true
+    hold: 800
