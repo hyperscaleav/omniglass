@@ -16,7 +16,8 @@ occurrences the outpost ships back. This page walks the console surfaces; the mo
 
 **Outposts** under Admin in the sidebar (with `outpost:read`, which must be **all-scope**, since an outpost is
 fleet-wide, so a location-scoped operator cannot list outposts) is the collection-daemon
-list. Each row reads the way every list in the console reads: the outpost's **label** on the
+list. A person who holds `outpost:read` only at some locations does not see the entry, and opening its address
+shows a page that names the permission and says it must be held for the whole fleet. Each row reads the way every list in the console reads: the outpost's **label** on the
 first line and its **name** beneath it (shown only when the two differ), then a **liveness pill** (up,
 upgrade required, down, or never, derived from its last heartbeat against the server's down window), the relative
 last-heartbeat time, the **version** it runs, and its tags. A red **upgrade required** means the outpost runs a

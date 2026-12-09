@@ -9,7 +9,7 @@ import { Ban } from "./icons";
 // the person's own access is listed. It discloses nothing about what exists behind
 // the page: no count, no name, no hint of content. The console only explains here;
 // the server's permission check is the control and has already refused.
-export default function DeniedPage(props: { section: string; needs?: string[] }) {
+export default function DeniedPage(props: { section: string; needs?: string[]; fleet?: boolean }) {
   return (
     <section data-testid="denied-page" role="alert" class="mx-auto flex max-w-xl flex-col items-start gap-3 py-10">
       <div class="flex items-center gap-2 text-muted">
@@ -27,7 +27,7 @@ export default function DeniedPage(props: { section: string; needs?: string[] })
               </>
             )}
           </For>
-          . Ask an administrator for a role that carries it.
+          {props.fleet ? ", held for the whole fleet, not only some places" : ""}. Ask an administrator for a role that carries it.
         </p>
       </Show>
       <div class="flex gap-3 text-sm">

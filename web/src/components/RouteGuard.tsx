@@ -1,7 +1,7 @@
 import { Show, type ParentComponent, createMemo } from "solid-js";
 import { useLocation } from "@solidjs/router";
-import { useMe, can } from "../lib/auth";
-import { routeAllowed, routeNeeds, sectionLabel } from "../lib/nav";
+import { useMe } from "../lib/auth";
+import { navAllow, routeAllowed, routeFleet, routeNeeds, sectionLabel } from "../lib/nav";
 import DeniedPage from "./DeniedPage";
 
 // RouteGuard blocks a direct hit on a route the caller cannot read. Route access
@@ -25,11 +25,11 @@ export const RouteGuard: ParentComponent = (props) => {
   const allowed = createMemo(() => {
     const m = me.data;
     if (!m) return true; // still resolving; AuthGuard holds the loader
-    return routeAllowed(location.pathname, (tokens) => can(m, ...tokens));
+    return routeAllowed(location.pathname, navAllow(m));
   });
 
   return (
-    <Show when={allowed()} fallback={<DeniedPage section={sectionLabel(location.pathname) || "this page"} needs={routeNeeds(location.pathname)} />}>
+    <Show when={allowed()} fallback={<DeniedPage section={sectionLabel(location.pathname) || "this page"} needs={routeNeeds(location.pathname)} fleet={routeFleet(location.pathname)} />}>
       {props.children}
     </Show>
   );

@@ -1,5 +1,6 @@
 import type { Component } from "solid-js";
 import * as Icons from "../components/icons";
+import { can, canFleet, type Me } from "./auth";
 
 // The operator console IA, from the "Omniglass Console" design. Routes are flat
 // and identity-based (a page addresses its entity, never its menu cluster); the
@@ -21,6 +22,11 @@ export type NavChild = {
   // requires the admin tier `audit:read:admin`). Takes precedence over `resource`,
   // so the sidebar hides the tab from exactly whoever the server would 403.
   perm?: string;
+  // The gate must be held over the whole fleet, not only at some locations,
+  // because the page lists something fleet-wide the server shows only to such
+  // a grant (#3451: the outposts list). A grant at some locations neither
+  // shows the door nor opens the route.
+  fleet?: boolean;
   // The section this entry sits under inside its group. A section is named for
   // the fleet noun it serves; the entry keeps the catalog's own word (and where
   // the catalog's only word is "type", the entry is Types). The sidebar renders
@@ -44,6 +50,11 @@ export type NavItem = {
   issue?: number;
   resource?: string;
   perm?: string;
+  // The gate must be held over the whole fleet, not only at some locations,
+  // because the page lists something fleet-wide the server shows only to such
+  // a grant (#3451: the outposts list). A grant at some locations neither
+  // shows the door nor opens the route.
+  fleet?: boolean;
   // An any-of gate: the entry (and its route) opens for a user who can
   // read ANY of these resources. For the one entry that replaced several
   // sidebar doors (#798: Fleet swallowed the Components/Systems/Locations
@@ -119,12 +130,23 @@ export const navItems: NavItem[] = [
       // (#1767), Outposts behind outpost:read, Platform health behind platform:read.
       // The door, the top bar and the page heading all say "Platform health"
       // (#2446): one name, not the one-word "Status" the door wore before.
-      { label: "Outposts", path: "/outposts", live: true, resource: "outpost", hint: "Collection daemons: their health, enrollment, and the collection tasks assigned to each." },
+      { label: "Outposts", path: "/outposts", live: true, resource: "outpost", fleet: true, hint: "Collection daemons: their health, enrollment, and the collection tasks assigned to each." },
       { label: "Platform health", path: "/platform", live: true, resource: "platform", hint: "Whether Omniglass itself is well: the build running, how long it has been up, and each outpost's check-in, schedule and command queue." },
       { label: "Settings", path: "/settings", live: true, resource: "settings", hint: "Platform preferences resolved down the cascade: the theme, defaults, and keybindings, each with its provenance and lock state." },
     ],
   },
 ];
+
+// NavAllow answers whether the user holds a gate's permission tokens; with
+// fleet set, the permission must be held over the whole fleet.
+export type NavAllow = (tokens: string[], fleet?: boolean) => boolean;
+
+// navAllow is the one NavAllow every surface uses (the sidebar, the route
+// guard, the command palette), so a fleet-wide gate is judged the same way on
+// each: canFleet for a fleet gate, can otherwise.
+export function navAllow(me: Me | null | undefined): NavAllow {
+  return (tokens, fleet) => (fleet ? canFleet(me, ...tokens) : can(me, ...tokens));
+}
 
 // filterNav drops the tabs a user cannot reach: an ungated leaf is always
 // kept; a gated leaf is kept only when `allow` passes its required permission
@@ -132,13 +154,13 @@ export const navItems: NavItem[] = [
 // has at least one kept child (with its children filtered). The server gates the
 // route regardless; this hides what the caller cannot use. `allow` takes the token
 // path so a sensitive tab can require a deeper tier (e.g. `audit:read:admin`).
-export function filterNav(items: NavItem[], allow: (tokens: string[]) => boolean): NavItem[] {
-  const ok = (n: { resource?: string; perm?: string; anyResource?: string[] }) =>
+export function filterNav(items: NavItem[], allow: NavAllow): NavItem[] {
+  const ok = (n: { resource?: string; perm?: string; anyResource?: string[]; fleet?: boolean }) =>
     n.anyResource
-      ? n.anyResource.some((r) => allow([r, "read"]))
+      ? n.anyResource.some((r) => allow([r, "read"], n.fleet))
       : n.perm
-        ? allow(n.perm.split(":"))
-        : !n.resource || allow([n.resource, "read"]);
+        ? allow(n.perm.split(":"), n.fleet)
+        : !n.resource || allow([n.resource, "read"], n.fleet);
   const out: NavItem[] = [];
   for (const item of items) {
     if (item.children) {
@@ -276,19 +298,24 @@ export function sectionTrail(pathname: string): string {
   return group;
 }
 
+// RouteGate is a route's gate: its alternatives (any one opens it) and whether
+// the permission must be held over the whole fleet.
+type RouteGate = { alts: string[][]; fleet: boolean };
+
 // navPerms maps a gated route path to the permission tokens it requires, from the
 // SAME nav config that hides the sidebar button (an explicit `perm`, else
 // `<resource>:read`), plus the off-rail pages, whose gates outlive their rail
 // entries. An ungated path (Home, Profile) is absent. This is the
 // single source both the sidebar (hide the button) and the route guard (block
 // the URL) read, so the two can never diverge.
-const navPerms: Record<string, string[][]> = (() => {
-  const m: Record<string, string[][]> = {};
-  const add = (n: { path?: string; resource?: string; perm?: string; anyResource?: string[] }) => {
+const navPerms: Record<string, RouteGate> = (() => {
+  const m: Record<string, RouteGate> = {};
+  const add = (n: { path?: string; resource?: string; perm?: string; anyResource?: string[]; fleet?: boolean }) => {
     if (!n.path) return;
-    if (n.anyResource) m[n.path] = n.anyResource.map((r) => [r, "read"]);
-    else if (n.perm) m[n.path] = [n.perm.split(":")];
-    else if (n.resource) m[n.path] = [[n.resource, "read"]];
+    const fleet = !!n.fleet;
+    if (n.anyResource) m[n.path] = { alts: n.anyResource.map((r) => [r, "read"]), fleet };
+    else if (n.perm) m[n.path] = { alts: [n.perm.split(":")], fleet };
+    else if (n.resource) m[n.path] = { alts: [[n.resource, "read"]], fleet };
   };
   for (const item of navItems) {
     add(item);
@@ -305,36 +332,42 @@ const navPerms: Record<string, string[][]> = (() => {
 // authority, this only keeps the console from rendering a page the caller cannot
 // use (and, under impersonation, from painting stale cross-user data).
 export function routeTokens(pathname: string): string[] | null {
-  const alts = routeAlternatives(pathname);
-  return alts ? alts[0] : null;
+  const gate = routeGate(pathname);
+  return gate ? gate.alts[0] : null;
+}
+
+// routeFleet says whether a route's permission must be held over the whole
+// fleet (#3451), so the denied face can say so.
+export function routeFleet(pathname: string): boolean {
+  return routeGate(pathname)?.fleet ?? false;
 }
 
 // routeAllowed is the guard's question: may this user open this route?
 // True for an ungated route; for a gated one, true when `allow` passes ANY of
 // the route's alternatives (a simple gate has exactly one). Built on the same
 // nav map as routeTokens and the sidebar, so the three cannot diverge.
-export function routeAllowed(pathname: string, allow: (tokens: string[]) => boolean): boolean {
-  const alts = routeAlternatives(pathname);
-  return !alts || alts.some(allow);
+export function routeAllowed(pathname: string, allow: NavAllow): boolean {
+  const gate = routeGate(pathname);
+  return !gate || gate.alts.some((t) => allow(t, gate.fleet));
 }
 
 // routeNeeds is routeTokens for every alternative, each as its
 // <resource>:<action> string (an empty list for an ungated route): what the denied
 // face names, so a person reads which permission opens the page.
 export function routeNeeds(pathname: string): string[] {
-  return (routeAlternatives(pathname) ?? []).map((t) => t.join(":"));
+  return (routeGate(pathname)?.alts ?? []).map((t) => t.join(":"));
 }
 
-function routeAlternatives(pathname: string): string[][] | null {
+function routeGate(pathname: string): RouteGate | null {
   const path = relative(pathname);
-  let alts: string[][] | null = null;
+  let gate: RouteGate | null = null;
   let best = -1;
   for (const [p, need] of Object.entries(navPerms)) {
     const hit = path === p || path.startsWith(`${p}/`);
     if (hit && p.length > best) {
-      alts = need;
+      gate = need;
       best = p.length;
     }
   }
-  return alts;
+  return gate;
 }

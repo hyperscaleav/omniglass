@@ -2,7 +2,7 @@ import { batch, createMemo, createSignal, createEffect, onCleanup } from "solid-
 import ModalDialog, { DialogHeading } from "./ui/ModalDialog";
 import Search, { type SearchOption } from "./ui/Search";
 import { useNavigate } from "@solidjs/router";
-import { navItems, filterNav } from "../lib/nav";
+import { navItems, filterNav, navAllow, type NavAllow } from "../lib/nav";
 import { entryHref, visibleGroups } from "../lib/catalog";
 import { useMe, can } from "../lib/auth";
 import { type DrawerKind, drawerHref } from "../lib/drawer_address";
@@ -35,7 +35,7 @@ export const commandPath = (c: Command): string => (c.entity ? drawerHref(c.enti
 // A catalog wears its catalog group as a section, so the group tag reads
 // `Catalog · Telemetry` and a lane name finds its catalogs. Every entry
 // is a built page and a destination.
-export function buildCommands(allow: (tokens: string[]) => boolean): Command[] {
+export function buildCommands(allow: NavAllow): Command[] {
   const rail: Command[] = filterNav(navItems, allow).flatMap((item) =>
     item.path
       ? [{ label: item.label, path: item.path }]
@@ -66,7 +66,7 @@ const PER_KIND = 6;
 export default function CommandPalette(props: { open: boolean; onClose: () => void; onAsk?: (prompt: string) => void }) {
   const navigate = useNavigate();
   const me = useMe();
-  const commands = createMemo(() => buildCommands((tokens) => can(me.data, ...tokens)));
+  const commands = createMemo(() => buildCommands(navAllow(me.data)));
   const [query, setQuery] = createSignal("");
   const [found, setFound] = createSignal<SearchResult | undefined>();
   const [searching, setSearching] = createSignal(false);
