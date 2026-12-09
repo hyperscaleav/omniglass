@@ -1,5 +1,5 @@
 import { tipOf } from "../test-tip";
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, within, waitFor, cleanup } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";

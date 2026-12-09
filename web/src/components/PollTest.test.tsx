@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import PollTest from "./PollTest";

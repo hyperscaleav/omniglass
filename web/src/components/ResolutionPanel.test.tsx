@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, waitFor } from "../testing/render";
+import { describe, it, expect } from "vitest";
+import { render, fireEvent } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ResolutionPanel from "./ResolutionPanel";
 import { type Member } from "../lib/members";
