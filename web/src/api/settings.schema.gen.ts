@@ -81,6 +81,11 @@ export const settingsSchema = {
       "type": "boolean"
     }
   },
+  "capacity": {
+    "plan_limit": {
+      "type": "object"
+    }
+  },
   "collection": {
     "report_seconds": {
       "description": "Seconds each endpoint's collection telemetry covers: its polls' mean duration and failures, and the pushes its listeners claimed or did not, reported once a window",

@@ -17,9 +17,13 @@ import (
 
 // The sections a merged report holds, in the page's order.
 const (
-	SectionSingle      = "single_replica"
-	SectionDrops       = "wake_drops"
-	SectionReplicas    = "two_replicas"
+	SectionSingle   = "single_replica"
+	SectionDrops    = "wake_drops"
+	SectionReplicas = "two_replicas"
+	SectionCapacity = "capacity"
+	// SectionNoActions is the one-replica run with no action rule bound
+	// (-actions=false): what the evaluators cost without them (#3354).
+	SectionNoActions   = "no_actions"
 	SectionCorrectness = "correctness"
 )
 
@@ -28,12 +32,14 @@ var sectionTitles = map[string]string{
 	SectionSingle:      "One replica",
 	SectionDrops:       "Wake-ups dropped",
 	SectionReplicas:    "Two replicas",
+	SectionCapacity:    "Capacity",
+	SectionNoActions:   "Without action rules",
 	SectionCorrectness: "Correctness",
 }
 
 // SectionOrder is the sections in the page's order.
 func SectionOrder() []string {
-	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCorrectness}
+	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCapacity, SectionNoActions, SectionCorrectness}
 }
 
 // Merged is the generated file.
@@ -68,6 +74,10 @@ type HostClass struct {
 	// CommitRoundTripMs is the mean of the runs' single-row commit round
 	// trips (each run's p50).
 	CommitRoundTripMs float64 `json:"commit_round_trip_ms"`
+	// SpeedLoopNanos is the host's time for the capacity model's timing
+	// work, from the first run that read it: a server reads its per-core
+	// speed against it.
+	SpeedLoopNanos float64 `json:"speed_loop_ns,omitempty"`
 }
 
 // Section is one question the runs answer.
@@ -78,7 +88,7 @@ type Section struct {
 	Measurement bool `json:"measurement"`
 	// DigestBaseline names the per-mark-serial digest the section's
 	// candidates are held to: the section's own, or another wall-clock
-	// section's when it ran none.
+	// section's when it ran none. Empty for the capacity section.
 	DigestBaseline string   `json:"digest_baseline"`
 	Runs           []Report `json:"runs"`
 }
@@ -139,6 +149,13 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 	if sync {
 		m.HostClass.StandbyOn = standbyOn
 	}
+	for _, sec := range m.Sections {
+		for _, r := range sec.Runs {
+			if m.HostClass.SpeedLoopNanos == 0 && r.Host.SpeedLoopNanos > 0 {
+				m.HostClass.SpeedLoopNanos = r.Host.SpeedLoopNanos
+			}
+		}
+	}
 	m.HostClass.Summary = hostSummary(m.HostClass)
 	return m, nil
 }
@@ -195,6 +212,11 @@ func findBaseline(secs []Section, si int, wallOnly bool) (baselineRef, bool) {
 func holdBaselines(secs []Section) error {
 	for si := range secs {
 		sec := &secs[si]
+		if sec.ID == SectionCapacity {
+			// A capacity run holds no candidate run to digest: it steps a fleet
+			// size, and its correctness is the other sections'.
+			continue
+		}
 		version := sec.Runs[0].DigestVersion
 		for _, r := range sec.Runs[1:] {
 			if v := r.DigestVersion; v != version {
@@ -202,6 +224,11 @@ func holdBaselines(secs []Section) error {
 			}
 		}
 		base, own := findBaseline(secs, si, false)
+		if !own && sec.ID == SectionNoActions {
+			// A fleet with no action rule leaves no deliveries, so its digest
+			// is never held to a run that had them.
+			return fmt.Errorf("evalbench merge: section %s ran no %s: a run without action rules is held to a %s of its own, as its digest has no deliveries", sec.ID, baselineName, baselineName)
+		}
 		if !own {
 			found := false
 			for sj := range secs {

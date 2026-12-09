@@ -25,8 +25,17 @@ type Report struct {
 	Settings      Settings    `json:"settings"`
 	Fleet         FleetReport `json:"fleet"`
 	Candidates    []Candidate `json:"candidates"`
-	Accounting    Overhead    `json:"accounting_overhead"`
-	NotMeasured   []Omission  `json:"not_measured"`
+	// EntityRAM is the heap per entry of each structure the production
+	// evaluator holds, built at the fleet's scale in this process.
+	EntityRAM []storage.EntityRAM `json:"entity_ram,omitempty"`
+	// Capacity is the capacity mode's result per candidate, set only by a
+	// run given -capacity-steps (which holds no Candidates of its own).
+	Capacity []CapacityResult `json:"capacity,omitempty"`
+	// Saturation is the saturation mode's result per candidate, set only
+	// by a run given -saturate-paces.
+	Saturation  []SaturationResult `json:"saturation,omitempty"`
+	Accounting  Overhead           `json:"accounting_overhead"`
+	NotMeasured []Omission         `json:"not_measured"`
 }
 
 // Host is the hardware class the figures came from: a cost is exact only
@@ -40,6 +49,10 @@ type Host struct {
 	CommitRoundTripMs float64 `json:"commit_round_trip_ms"`
 	// Standby is set when the run named a standby.
 	Standby *Standby `json:"standby,omitempty"`
+	// SpeedLoopNanos is one core's time for the capacity model's fixed
+	// timing work (capacity.SpeedLoopNanos): a server reads its own per-core
+	// speed against it.
+	SpeedLoopNanos float64 `json:"speed_loop_ns,omitempty"`
 }
 
 // Standby is the standby as the run read it.
@@ -66,9 +79,17 @@ type Settings struct {
 	Replicas        int          `json:"replicas"`
 	EvalBatch       int          `json:"eval_batch"`
 	DropWakes       float64      `json:"drop_wakes_percent"`
-	Connection      string       `json:"connection"`
-	Candidates      []string     `json:"candidates"`
-	DrainLimitS     int          `json:"drain_limit_s"`
+	// Actions is whether the action rules were bound and the outbox worker
+	// driven (#3354).
+	Actions     bool     `json:"actions"`
+	Connection  string   `json:"connection"`
+	Candidates  []string `json:"candidates"`
+	DrainLimitS int      `json:"drain_limit_s"`
+	// CapacitySteps are the fleet sizes a capacity run stepped through.
+	CapacitySteps []int `json:"capacity_steps,omitempty"`
+	// SaturatePaces and SaturateSeconds are a saturation run's levels.
+	SaturatePaces   []float64 `json:"saturate_paces,omitempty"`
+	SaturateSeconds int       `json:"saturate_seconds,omitempty"`
 }
 
 // FleetReport is the fleet the run seeded and what it drives.
@@ -83,6 +104,8 @@ type FleetReport struct {
 
 // Candidate is one evaluator's run.
 type Candidate struct {
+	// probes are the saturation mode's readings a second, not reported.
+	probes      []probePoint
 	Name        string  `json:"name"`
 	Replicas    int     `json:"replicas"`
 	WallSeconds float64 `json:"wall_seconds"`
@@ -106,6 +129,11 @@ type Candidate struct {
 	Ingest       Latency            `json:"ingest_latency"`
 	CalcTickLag  Latency            `json:"calc_tick_lag"`
 	SweepLag     Latency            `json:"sweep_lag"`
+	// SteadySweepLag is the sweeps outside a scripted burst (from its start
+	// until its queue drained), and SweepBurst the burst's own; both nil
+	// with no burst. The capacity verdict reads the steady state.
+	SteadySweepLag *Latency    `json:"steady_sweep_lag,omitempty"`
+	SweepBurst     *SweepBurst `json:"sweep_burst,omitempty"`
 	// OverBudget and SweepOverBudget are the calc and sweep passes that took
 	// longer than their cadence.
 	OverBudget      int `json:"ticks_over_budget"`
@@ -119,7 +147,21 @@ type Candidate struct {
 	// Costs are per phase and rule kind: what one evaluation cost.
 	Costs  []KindCost  `json:"costs"`
 	Phases []PhaseCost `json:"phases"`
-	Digest Digest      `json:"digest"`
+	// WindowCosts are the same costs split by the window class of the rule
+	// evaluated (none, short, long): wall time as measured per rule, the rest
+	// by each class's share of its kind's wall time.
+	WindowCosts []WindowCost `json:"window_costs,omitempty"`
+	// Resources are the run's CPU and I/O, whole.
+	Resources *Resources `json:"resources,omitempty"`
+	// IngestStartLag is how late each second's ingest started against its
+	// schedule, the lag the capacity mode holds to one tick.
+	IngestStartLag Latency `json:"ingest_start_lag"`
+	// Aborted says why a capacity step's stream was cut short (ingest
+	// further behind than the abort limit); empty for a run that finished.
+	Aborted string `json:"aborted,omitempty"`
+	Digest  Digest `json:"digest"`
+	// Actions are the action rules' figures, nil with actions off.
+	Actions *ActionReport `json:"actions,omitempty"`
 	// PerReplica are each replica's own figures on a run of more than one;
 	// the candidate's figures are the replicas' combined.
 	PerReplica []ReplicaFigures `json:"per_replica,omitempty"`
@@ -127,6 +169,9 @@ type Candidate struct {
 	// the wake-ups), its replicas' combined; nil when it has
 	// none.
 	Own *OwnFigures `json:"own,omitempty"`
+	// Footprint is the idle footprint and the retention lanes' disk per
+	// landed sample (#3281); nil on a report from before it was measured.
+	Footprint *Footprint `json:"footprint,omitempty"`
 	// DigestCheck is the digest held to the baseline's: the run's first
 	// candidate in a run's report (digestCheck), per-mark-serial in a merged
 	// file (holdBaselines, which recomputes it).
@@ -169,6 +214,18 @@ type KindCost struct {
 	DBMsPerEval   float64 `json:"db_ms_per_evaluation"`
 	StmtsPerEval  float64 `json:"statements_per_evaluation"`
 	WALPerEval    float64 `json:"wal_bytes_per_evaluation"`
+	// CPUMs is the evaluator process's CPU, PGCPUMs the Postgres server's
+	// (when its processes are visible to the bench) and IOBytes the database's
+	// block reads and writes (pg_stat_io, WAL excluded), each the run's
+	// apportioned to the row by its share of the run's statements, as the WAL
+	// is. CPUMsPerEval is CPU milliseconds per evaluation, which is
+	// millicores at one evaluation a second.
+	CPUMs          float64  `json:"cpu_ms"`
+	PGCPUMs        *float64 `json:"pg_cpu_ms,omitempty"`
+	IOBytes        *float64 `json:"io_bytes,omitempty"`
+	CPUMsPerEval   float64  `json:"cpu_ms_per_evaluation"`
+	PGCPUMsPerEval *float64 `json:"pg_cpu_ms_per_evaluation,omitempty"`
+	IOPerEval      *float64 `json:"io_bytes_per_evaluation,omitempty"`
 }
 
 // PhaseCost is one phase of the loop in total.

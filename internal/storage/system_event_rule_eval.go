@@ -675,7 +675,7 @@ func (p *PG) evaluateSystemRulesIn(ctx context.Context, tx pgx.Tx, systemID stri
 				identity := b.identity(r.evaluate.SlotsRead())
 				key := standardRuleDedup(r.ID, identity)
 				seen[key] = true
-				evalCounted(ctx)
+				evalRuleCounted(ctx, r.ID)
 				action := rules.Hold
 				if b.missing == "" {
 					a, _, err := r.evaluate.Decide(b.values, vars)

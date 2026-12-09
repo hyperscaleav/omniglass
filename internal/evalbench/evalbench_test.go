@@ -237,7 +237,7 @@ func TestRuleValuesFindAClearAndAFireValue(t *testing.T) {
 	t.Parallel()
 	r := componentRule{name: "storage-full", lane: "metric", key: "storage-utilization",
 		fire: []byte(`{"expr": "value > 0.95"}`), clear: []byte(`{"expr": "value <= 0.9"}`)}
-	vals, want, why := ruleValues(r)
+	vals, want, _, why := ruleValues(r)
 	if why != "" || len(vals) != 2 || vals[0].(float64) > 0.9 || vals[1].(float64) <= 0.95 || want[1] != 1 {
 		t.Fatalf("values %v, want %v, why %q; want a clearing then a firing value", vals, want, why)
 	}
@@ -245,8 +245,33 @@ func TestRuleValuesFindAClearAndAFireValue(t *testing.T) {
 		t.Fatal("decideWant does not read the rule's fire, clear and hold")
 	}
 	window := componentRule{name: "w", lane: "metric", key: "k", fire: []byte(`{"expr": "growth(window) > 0.25"}`), clear: []byte("null")}
-	if _, _, why := ruleValues(window); why == "" {
-		t.Fatal("a rule reading a window was taken as drivable")
+	vals, want, steady, why := ruleValues(window)
+	if why != "" || want != nil || len(vals) != 1 || steady == "" {
+		t.Fatalf("a rule reading a window: values %v, want %v, steady %q, why %q; want its key landed steadily and no firing expected", vals, want, steady, why)
+	}
+}
+
+// Each key is landed by the writer class that owns it: the push lane for a
+// collected key, an outpost's probe lane under an endpoint, the process for a
+// platform key; a probe key bound where no endpoint names an instance, and a
+// command's lifecycle event, have none.
+func TestEachKeyIsLandedByItsWriterClass(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		key, instance string
+		want          Writer
+		refused       bool
+	}{
+		{"storage-utilization", "", WriterPush, false},
+		{"endpoint-reachable", "icmp", WriterProbe, false},
+		{"endpoint-reachable", "", 0, true},
+		{"checkin-age", "", WriterPlatform, false},
+		{"command-settled", "", 0, true},
+	} {
+		got, why := writerOf(componentRule{key: c.key, instance: c.instance})
+		if (why != "") != c.refused || (!c.refused && got != c.want) {
+			t.Errorf("%s on %q: writer %d, why %q; want writer %d, refused %v", c.key, c.instance, got, why, c.want, c.refused)
+		}
 	}
 }
 

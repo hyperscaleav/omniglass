@@ -19,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/statebench"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -68,7 +69,34 @@ type Config struct {
 	// purpose, to measure its fallback to the durable marks.
 	DropWakes float64
 	BatchRows int
-	Stream    StreamConfig
+	// Actions binds the action rules (an outbox write per alarm transition,
+	// a webhook delivered to a receiver the bench starts, and a person's
+	// inbox) and drives the outbox worker (#3354). Off, the fleet has no
+	// action rule, for the run that shows the evaluators' figures without
+	// them.
+	Actions bool
+	Stream  StreamConfig
+	// CapacitySteps, when set, runs the capacity mode: the fleet sizes to step
+	// through, ascending, each run on the wall clock until a size does not
+	// hold one tick (Systems is then the first step's).
+	CapacitySteps []int
+	// SaturatePaces, when set, runs the saturation mode at each fleet size
+	// of CapacitySteps (or at Systems): levels of the stream at these paces,
+	// ascending, each SaturateSeconds on the wall clock, until the pipeline's
+	// and ingest's backlogs have both grown.
+	SaturatePaces   []float64
+	SaturateSeconds int
+	// pace is the stream's seconds a wall second (0 or 1: the real cadence),
+	// ingestWorkers the landing slots each replica lands on at once (0 or 1:
+	// one), and probe whether the run reads its queues every second: the
+	// saturation mode's knobs.
+	pace          float64
+	ingestWorkers int
+	probe         bool
+	// AbortLate is how far behind its schedule ingest may start before a
+	// capacity step's stream is cut short; zero takes defaultAbortLate in the
+	// capacity mode and never aborts otherwise.
+	AbortLate time.Duration
 	// Candidates are storage.EvaluatorNames to run; empty runs them all.
 	Candidates []string
 	// PrimaryDSN names the server to run on (the VM run); empty starts a
@@ -87,14 +115,18 @@ type Config struct {
 	// long on the wall: the package's test that a slow evaluator on the
 	// simulated clock loses nothing.
 	slowSweep time.Duration
+	// saturateWarmup, when set, is the seconds of a saturation level left
+	// out of its figures in place of defaultSaturationWarmup: the package's
+	// test, whose 20-system fleet fills its queues at once.
+	saturateWarmup int
 }
 
 // DefaultConfig is make eval-bench's: the 3,000-system goal at the 30 s
 // production cadence.
 func DefaultConfig() Config {
 	return Config{Systems: 3000, Clock: ClockWall, SimSeconds: 600, BatchRows: 500, DrainLimit: 300,
-		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery, EvalBatch: 200,
-		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600}}
+		CalcEvery: serverCalcEvery, SweepEvery: serverSweepEvery, EvalBatch: 200, Actions: true,
+		Stream: StreamConfig{Seed: 3340, Cadence: 30, ChangeEvery: 600, BurstUnits: 200}}
 }
 
 func (c Config) logf(format string, a ...any) {
@@ -113,6 +145,23 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	cfg.Replicas = max(1, cfg.Replicas)
 	if cfg.Replicas > 2 {
 		return Report{}, fmt.Errorf("evalbench: %d replicas: the report holds one or two (the two_replicas section)", cfg.Replicas)
+	}
+	if cfg.Stream.BurstUnits > 0 && cfg.Stream.BurstAt == 0 {
+		// The burst lands mid-stream, a recovery's hold before the end at
+		// the latest, so the queue is seen to empty.
+		cfg.Stream.BurstAt = cfg.SimSeconds / 2
+	}
+	if len(cfg.CapacitySteps) > 0 || len(cfg.SaturatePaces) > 0 {
+		if cfg.Clock != ClockWall {
+			return Report{}, errors.New("evalbench: the capacity and saturation modes need the wall clock")
+		}
+		if len(cfg.CapacitySteps) == 0 {
+			cfg.CapacitySteps = []int{cfg.Systems}
+		}
+		if err := validSteps(cfg.CapacitySteps); err != nil {
+			return Report{}, err
+		}
+		cfg.Systems = cfg.CapacitySteps[0]
 	}
 	if cfg.Replicas > 1 && cfg.Clock != ClockWall {
 		return Report{}, fmt.Errorf("evalbench: %d replicas need the wall clock", cfg.Replicas)
@@ -150,7 +199,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		Measurement:   cfg.Clock == ClockWall,
 		DigestVersion: DigestVersion,
 		Settings: Settings{Systems: cfg.Systems, Clock: cfg.Clock, SimSeconds: cfg.SimSeconds, Speed: cfg.Speed, BatchRows: cfg.BatchRows,
-			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Connection: conn, Candidates: names,
+			CalcEvery: cfg.CalcEvery, SweepEvery: cfg.SweepEvery, Replicas: cfg.Replicas, EvalBatch: cfg.EvalBatch, DropWakes: cfg.DropWakes, Actions: cfg.Actions, Connection: conn, Candidates: names,
 			DrainLimitS: cfg.DrainLimit},
 		Accounting:  measureOverhead(100000),
 		NotMeasured: notMeasured(),
@@ -169,7 +218,14 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 	}
 
-	fleetDB := fmt.Sprintf("evalbench_fleet_%d", cfg.Systems)
+	rep.Host.SpeedLoopNanos = capacity.SpeedLoopNanos()
+	if len(cfg.SaturatePaces) > 0 {
+		return runSaturation(ctx, cfg, rep, db, admin, names)
+	}
+	if len(cfg.CapacitySteps) > 0 {
+		return runCapacity(ctx, cfg, rep, db, admin, names)
+	}
+	fleetDB := fleetDBFor(cfg.Systems)
 	if err := ensureDatabase(ctx, admin, fleetDB, ""); err != nil {
 		return Report{}, err
 	}
@@ -201,6 +257,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 	}
 	rep.Fleet.Units, rep.Fleet.Series = len(fleet.Units), len(fleet.Series)
 	rep.Fleet.BoundOwners, rep.Fleet.Driven, rep.Fleet.Undriven = fleet.BoundOwners, fleet.Driven, fleet.Undriven
+	rep.EntityRAM = storage.MeasureEntityRAM(entityCount(fleet))
 	cfg.logf("fleet: %d units, %d series; bound owners %v; fault hold %d s (longest sustain %.0f s)",
 		len(fleet.Units), len(fleet.Series), fleet.BoundOwners, cfg.Stream.FaultHold, fleet.LongestSustain)
 
@@ -228,6 +285,13 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		rep.Candidates = append(rep.Candidates, c)
 	}
 	return rep, nil
+}
+
+// entityCount is how many entries each structure is built with for the
+// entity-RAM figures: the fleet's own series, but never so few that a heap
+// reading is noise.
+func entityCount(f *Fleet) int {
+	return min(max(len(f.Series), 100_000), 3_000_000)
 }
 
 // The results of a candidate's digest check against the reference's.
@@ -303,6 +367,11 @@ func notMeasured() []Omission {
 		{"Set-based event writes beyond the streaks", "production batches each batch's event rule streak writes (one upsert and one delete per table) and reads each rule's calc bindings for the batch in one statement, but starts and ends firings, writes their events and raises and clears their alarms per mark: whether a firing starts decides whether its alarm is raised, and a raise or clear carries its audit row, the alarm's dedup, root correlation, notifications and the health recompute, each reading what the one before wrote under the series and health locks in the documented order, so a single statement per table would change what they read"},
 		{"Outcomes the digest leaves out", "the digest covers the alarms, rule events, calc state, each calc output's newest sample and the firings held at the end, not when they came nor how many output samples a calc rule wrote (on the wall clock that count is timing: a first calc tick that beats the first landing writes the seeded value first); a metric calc output that holds steady is written again once its newest row is 12 hours old, which no run of this length reaches, so that rewrite is in no digest"},
 		{"WAL per phase", "ingest, the calc tick and the sweep run at once, so a WAL position read around one phase counts the others' writes; the run's WAL is measured whole and put on each cost row by its share of the statements"},
+		{"CPU and I/O per evaluation", "the evaluator's CPU is this process's whole run (it includes the bench's own stream, observers and accounting), the server's is its processes' user and system time when they share this host (absent for a container or another host) and the I/O is pg_stat_io's relation block reads and writes for every backend type, WAL excluded; each is the run's, put on the cost rows by their share of the run's statements as the WAL is, so a kind's figure is its statements' share of the run, not a measured per-evaluation CPU"},
+		{"Cost by window class", "a statement carries its rule kind but not its rule, so a class's wall time is measured (a unit's time shared among its rules by evaluations) and its statements, database time, WAL, CPU and I/O are its kind's, split by the class's share of the kind's wall time"},
+		{"Entity RAM", "each entry is built in this process (the evaluation key map, the owner fingerprints, the owner skip and the evaluated-series map) at ids shaped like the fleet's and read as the live heap after a collection, before and after, over the entries: the structures' own cost, not the process's resident size, which the Go runtime and its garbage collector's headroom add to"},
+		{"Action rules beyond notify", "an action rule's only step is notify, so no command to a simulated target is bound; the bench binds a webhook (delivered over loopback to a receiver in this process, which answers at once, so a real receiver's latency and a retry's backoff are not in the figures) and a person's inbox (written sent in the alarm's own transaction), and drives the outbox worker as the server does, one row at a time on its two-second tick; email is not bound (no mail relay)"},
+		{"Delivery latency's start", "an action row is stamped when its alarm transition's transaction began (the database's now), so the latency from the alarm to the receiver includes that transaction's own duration; the database's clock is read against this process's before the run, so a database on another host is corrected for its skew to about the round trip"},
 		{"Outpost-probe and platform keys", "rules on keys the push lane cannot write (reachability, the platform's own) are bound but not driven; the undriven list names them"},
 	}
 }

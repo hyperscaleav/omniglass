@@ -13,6 +13,7 @@ import (
 // scope and no fit check: a test's rule on a key no contract declares.
 func ExportBindRule(ctx context.Context, p *PG, rule string, spec EventRuleBindingSpec) error {
 	all := scope.Set{All: true}
+	spec.VariableRead = all
 	_, err := p.createBinding(ctx, "", rule, spec, all, all, false)
 	return err
 }

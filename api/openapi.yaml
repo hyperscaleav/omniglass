@@ -238,6 +238,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        capacity_warnings:
+          description: "The queues the new system takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"
+          items:
+            $ref: "#/components/schemas/CapacityWarningBody"
+          type:
+            - array
+            - "null"
         components:
           items:
             $ref: "#/components/schemas/AddSimSystemComponentBody"
@@ -1355,6 +1362,13 @@ components:
         batch_id:
           description: The batch id every audit row of this call carries as from_batch; omitted on a dry run
           type: string
+        capacity_warnings:
+          description: "The queues this batch's systems together take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound; absent when none does. Refused whole (409) only under a configured plan limit (capacity.plan_limit)"
+          items:
+            $ref: "#/components/schemas/CapacityWarningBody"
+          type:
+            - array
+            - "null"
         systems:
           description: The systems created, each as POST /systems answers it (with the components of its slots when given slots), in request order
           items:
@@ -2018,6 +2032,627 @@ components:
       required:
         - rule
         - rule_id
+      type: object
+    CapacityBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CapacityBody.json
+          format: uri
+          readOnly: true
+          type: string
+        basis:
+          description: "The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install"
+          enum:
+            - install
+            - bench
+          type: string
+        basis_label:
+          description: The basis in plain words
+          type: string
+        beyond_measured:
+          description: "True when the fleet this answer is for is larger than measured_up_to: its utilizations are extrapolated past anything the bench measured"
+          type: boolean
+        bottleneck:
+          description: The queue that saturates first at the current volumes; absent when no queue is calibrated
+          type: string
+        ceiling:
+          $ref: "#/components/schemas/CapacityCeilingBody"
+          description: How much more load the bottleneck takes, from its live utilization
+        cost_hosts:
+          description: Each machine class the unit costs this answer read were measured on, and whether it is this server's class
+          items:
+            $ref: "#/components/schemas/CapacityHostBody"
+          type:
+            - array
+            - "null"
+        estimated:
+          description: "Figures that still lean on an estimate, shown and marked: a queue priced by a figure that is not yet a clean unit (its name), a queue sized to a hand-picked fallback target (queue:target), and speed_ratio when this host's per-core speed was not read"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        evaluations_per_second:
+          description: "The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land"
+          format: double
+          type: number
+        evaluations_per_second_label:
+          description: "Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)"
+          type: string
+        falling_behind:
+          description: "Queues whose backlog is growing now: not keeping up on this machine, whatever the forecast says"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        host_facts:
+          $ref: "#/components/schemas/CapacityHostFactsBody"
+          description: "The facts about the hosts the forecast read: cores, memory and the per-core speed against the bench's host"
+        measured_up_to:
+          description: The largest fleet, in systems, the evaluation bench has measured (a capacity step or a flat-out run); absent when the cost table records none
+          format: int64
+          type: integer
+        not_forecast_yet:
+          description: Driver tasks that have not been polled, whose samples per poll are unknown
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        not_measured:
+          description: "Queues the platform does not measure yet: the worklist pool and the outpost poll pools"
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        not_yet_calibrated:
+          description: Figures the unit-cost table has no measurement for; each is left out of the forecast, never counted as free
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        plan:
+          $ref: "#/components/schemas/CapacityPlanBody"
+          description: "The deployment that brings every calibrated queue under its target (each queue's target field): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"
+        queues:
+          description: Every measured queue, with a per-kind evaluation row after evaluation
+          items:
+            $ref: "#/components/schemas/CapacityQueueBody"
+          type:
+            - array
+            - "null"
+        read_at:
+          description: When the view was read
+          format: date-time
+          type: string
+        roles:
+          description: The cores, memory and disk each role needs at the current volumes
+          items:
+            $ref: "#/components/schemas/CapacityRoleBody"
+          type:
+            - array
+            - "null"
+        systems_per_server:
+          description: How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate)
+          format: int64
+          type: integer
+        systems_per_server_at_least:
+          description: "True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed"
+          type: boolean
+      required:
+        - read_at
+        - cost_hosts
+        - queues
+        - not_measured
+        - not_yet_calibrated
+        - falling_behind
+        - host_facts
+        - estimated
+        - not_forecast_yet
+        - roles
+        - evaluations_per_second
+        - evaluations_per_second_label
+        - systems_per_server_at_least
+        - beyond_measured
+        - ceiling
+        - plan
+        - basis
+        - basis_label
+      type: object
+    CapacityCeilingBody:
+      additionalProperties: false
+      properties:
+        bottleneck:
+          description: The queue the ceiling is read at
+          type: string
+        message:
+          description: Why the ceiling is withheld
+          type: string
+        rate_per_second:
+          description: The arrival rate that saturates the bottleneck, derived from its live utilization; absent when withheld
+          format: double
+          type: number
+        reference_label:
+          description: Labels the reference figure as calibrated, not live
+          type: string
+        reference_per_second:
+          description: The calibrated reference rate, shown only while the live ceiling is withheld
+          format: double
+          type: number
+        withheld:
+          description: True when the bottleneck runs under the 10 percent utilization floor, where a live ceiling would be noise
+          type: boolean
+      required:
+        - bottleneck
+        - withheld
+      type: object
+    CapacityDeploymentInput:
+      additionalProperties: false
+      properties:
+        calc_rules_per_system:
+          description: Calc rules bound to each system
+          format: double
+          minimum: 0
+          type: number
+        cores_by_role:
+          additionalProperties:
+            format: int64
+            type: integer
+          description: Cores per role (server, database, outpost)
+          type: object
+        database_pool_max:
+          description: The most connections the database pool opens
+          format: int64
+          minimum: 1
+          type: integer
+        evaluator_concurrency:
+          description: Goroutines serving the evaluation pipeline
+          format: int64
+          minimum: 1
+          type: integer
+        ingest_slots:
+          description: Batches landed at once; default is the stock install's
+          format: int64
+          minimum: 1
+          type: integer
+        outbox_workers:
+          description: Rows the notification drain delivers at once
+          format: int64
+          minimum: 1
+          type: integer
+        retention_days_by_lane:
+          additionalProperties:
+            format: int64
+            type: integer
+          description: Days kept per lane (metric, property, trend)
+          type: object
+      type: object
+    CapacityGapBody:
+      additionalProperties: false
+      properties:
+        forecast:
+          description: Its forecast utilization
+          format: double
+          type: number
+        queue:
+          description: The queue more servers do not bring under its target
+          examples:
+            - evaluation
+          type: string
+        why:
+          description: Why adding servers does not bring it under, in plain words
+          type: string
+        workers_needed:
+          description: The workers that would serve it at its target
+          format: int64
+          type: integer
+        workers_now:
+          description: The workers it has
+          format: int64
+          type: integer
+      required:
+        - queue
+        - forecast
+        - workers_needed
+        - workers_now
+        - why
+      type: object
+    CapacityHostBody:
+      additionalProperties: false
+      properties:
+        cores:
+          description: Its cores
+          format: int64
+          type: integer
+        name:
+          description: The machine class the costs were measured on
+          examples:
+            - 8 cores, 16 GiB, QEMU Virtual CPU version 2.5+
+          type: string
+        ram_bytes:
+          description: Its memory in bytes
+          format: int64
+          type: integer
+        same_as_this_host:
+          description: "True when this server runs on the same class (the same cores and memory to the nearest GiB). False means the costs were measured on another machine and are read as they are: a cost per operation hardly moves with the core count"
+          type: boolean
+      required:
+        - name
+        - cores
+        - ram_bytes
+        - same_as_this_host
+      type: object
+    CapacityHostFactsBody:
+      additionalProperties: false
+      properties:
+        database_cores:
+          description: The cores the database's time is read against
+          format: int64
+          type: integer
+        server_cores:
+          description: The cores the server's CPU is read against
+          format: int64
+          type: integer
+        server_ram_bytes:
+          description: The server host's memory in bytes; 0 when unknown
+          format: int64
+          type: integer
+        speed_from:
+          description: Where the speed ratio came from; empty when it was not read, and the bench's times are used as they are (listed in estimated)
+          type: string
+        speed_ratio:
+          description: "How much slower one core of this host is than one of the bench's: 2 means each serial item takes twice the bench's time. 1 when it was not read"
+          format: double
+          type: number
+      required:
+        - server_cores
+        - server_ram_bytes
+        - database_cores
+        - speed_ratio
+      type: object
+    CapacityLaneBody:
+      additionalProperties: false
+      properties:
+        bytes:
+          description: Bytes the lane holds once full
+          format: int64
+          type: integer
+        bytes_per_day:
+          description: Bytes the lane grows by a day until it is full
+          format: int64
+          type: integer
+        days:
+          description: The days the lane keeps
+          format: int64
+          type: integer
+        lane:
+          description: "The retention lane: metric, property or trend"
+          examples:
+            - metric
+          type: string
+      required:
+        - lane
+        - days
+        - bytes_per_day
+        - bytes
+      type: object
+    CapacityPlanBody:
+      additionalProperties: false
+      properties:
+        database_cores:
+          description: "The database host's cores: an estimate, its time a second over a hand-picked 70 percent; 0 while the database costs are not measured"
+          format: int64
+          type: integer
+        database_pool_per_server:
+          description: Connections each server's pool opens, so the servers together reach every database core
+          format: int64
+          type: integer
+        fits:
+          description: True when this deployment brings every calibrated queue under its target
+          type: boolean
+        gaps:
+          description: Queues adding servers does not bring under their target, each with the reason
+          items:
+            $ref: "#/components/schemas/CapacityGapBody"
+          type:
+            - array
+            - "null"
+        server_cores:
+          description: "Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole"
+          format: int64
+          type: integer
+        servers:
+          description: Servers that carry the ingest under its target; at least 1
+          format: int64
+          type: integer
+      required:
+        - servers
+        - server_cores
+        - database_cores
+        - database_pool_per_server
+        - fits
+        - gaps
+      type: object
+    CapacityPollInput:
+      additionalProperties: false
+      properties:
+        driver:
+          description: The driver the task belongs to
+          examples:
+            - snmp-switch
+          type: string
+        polls_per_second:
+          description: Polls a second across every target of the task, 1 over the cadence times the targets
+          format: double
+          minimum: 0
+          type: number
+        samples_per_poll:
+          description: Samples one poll returns
+          format: double
+          minimum: 0
+          type: number
+        task:
+          description: The driver task
+          examples:
+            - status
+          type: string
+      required:
+        - driver
+        - task
+        - samples_per_poll
+        - polls_per_second
+      type: object
+    CapacityQueueBody:
+      additionalProperties: false
+      properties:
+        actual_utilization:
+          description: The latest window's utilization, arrival times service time over workers, 1 meaning every worker busy; absent when the queue reported nothing
+          format: double
+          type: number
+        backlog_growing:
+          description: "True when the queue's backlog grew across the latest five minutes of its depth readings: it is not keeping up now, over 100 percent on this machine whatever the forecast says. Read this first"
+          type: boolean
+        backlog_per_second:
+          description: How fast the backlog grew, items a second; present while backlog_growing
+          format: double
+          type: number
+        basis:
+          description: "What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast"
+          enum:
+            - serial
+            - resource
+            - estimated
+          type: string
+        bottleneck:
+          description: True on the queue nearest its target, the one that falls late first
+          type: boolean
+        calibrated:
+          description: False while the unit-cost table has no measured figure to forecast this queue from
+          type: boolean
+        calibration_factor:
+          description: The live service time over the calibrated one, computed on this read and never stored; absent while the queue is under the 10 percent utilization floor or has no calibrated cost
+          format: double
+          type: number
+        counted_in:
+          description: "The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue"
+          type: string
+        forecast_utilization:
+          description: "The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"
+          format: double
+          type: number
+        full_at_least:
+          description: "True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed"
+          type: boolean
+        full_at_systems:
+          description: The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there
+          format: int64
+          type: integer
+        headroom:
+          description: The room left before the queue's target, never below 0; absent with the forecast
+          format: double
+          type: number
+        late_at_least:
+          description: "True when late_at_systems is the largest fleet the bench has measured, not where the queue reaches its target: it is not late at least that far, and nothing larger is claimed"
+          type: boolean
+        late_at_systems:
+          description: The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there
+          format: int64
+          type: integer
+        late_cause:
+          description: "What made the bench's first late step late for this queue: calc_tick (a calc tick ran past its second), sweep (a sweep ran past its 5 seconds) or ingest (a landing started past its second); absent when no step fell late"
+          enum:
+            - calc_tick
+            - sweep
+            - ingest
+          type: string
+        max_measured:
+          description: True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost
+          type: boolean
+        max_per_second:
+          description: "The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast"
+          format: double
+          type: number
+        queue:
+          description: "The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick and sweep (parts of that worker, forecast only), outbox, database_pool or server_cpu (forecast only)"
+          examples:
+            - ingest
+          type: string
+        scale_action:
+          description: "What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches scale_at"
+          enum:
+            - none
+            - scale_out
+            - scale_up
+          type: string
+        scale_at:
+          description: "The forecast at which the queue gets a scale action and a write that raises it warns: its measured target, or with none the fallback's threshold (60 percent for a pipeline queue, 80 for the others). Absent with the forecast"
+          format: double
+          type: number
+        target:
+          description: "The utilization the queue is sized to: the busiest the bench ran it while its p99 delay still met its deadline (target_measured), else a hand-picked fallback (50 percent for a pipeline queue, 70 for the others). Past it the queue keeps up but its work lands late. Absent with the forecast"
+          format: double
+          type: number
+        target_measured:
+          description: True when target was measured on the bench; false when it is the hand-picked fallback
+          type: boolean
+      required:
+        - queue
+        - max_measured
+        - target_measured
+        - full_at_least
+        - late_at_least
+        - bottleneck
+        - scale_action
+        - calibrated
+        - backlog_growing
+      type: object
+    CapacityRoleBody:
+      additionalProperties: false
+      properties:
+        cores:
+          description: "Cores to run the forecast load: an estimate, the CPU the unit costs say it takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet (listed in estimated); read it only when cores_state is calibrated"
+          format: int64
+          type: integer
+        cores_state:
+          description: "calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it"
+          enum:
+            - calibrated
+            - not_yet_calibrated
+            - not_used
+          type: string
+        disk_bytes:
+          description: "Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated"
+          format: int64
+          type: integer
+        disk_bytes_per_day:
+          description: How many bytes the disk grows by a day at first, while every lane fills. Absent for a role with no lanes
+          format: int64
+          type: integer
+        disk_full_after_days:
+          description: "The days until every lane holds its full retention, when the disk reaches disk_bytes: the longest lane's retention. Absent for a role with no lanes"
+          format: int64
+          type: integer
+        disk_lanes:
+          description: "The disk lane by lane: the days each keeps and the bytes it holds once full"
+          items:
+            $ref: "#/components/schemas/CapacityLaneBody"
+          type:
+            - array
+            - "null"
+        disk_state:
+          description: calibrated, not_yet_calibrated or not_used, as cores_state
+          enum:
+            - calibrated
+            - not_yet_calibrated
+            - not_used
+          type: string
+        ram_bytes:
+          description: "Memory in bytes: the role's base footprint plus the entities held; read it only when ram_state is calibrated"
+          format: int64
+          type: integer
+        ram_state:
+          description: calibrated, not_yet_calibrated or not_used, as cores_state
+          enum:
+            - calibrated
+            - not_yet_calibrated
+            - not_used
+          type: string
+        role:
+          description: The role sized
+          enum:
+            - server
+            - database
+            - outpost
+          type: string
+      required:
+        - role
+        - cores
+        - cores_state
+        - ram_bytes
+        - ram_state
+        - disk_bytes
+        - disk_state
+      type: object
+    CapacitySettings:
+      additionalProperties: false
+      properties:
+        plan_limit:
+          $ref: "#/components/schemas/PlanLimit"
+          description: "The plan an install is sold at: a write that adds load (creating a system, binding a standard to one, attaching a driver) is refused with a 409 naming the limit when it would push a queue's forecast utilization past max_utilization or the install past max_systems. Empty, the default, refuses nothing: a write that would pass 80 percent of a queue only warns"
+      type: object
+    CapacitySizeInputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/CapacitySizeInputBody.json
+          format: uri
+          readOnly: true
+          type: string
+        basis:
+          default: install
+          description: "The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system)"
+          enum:
+            - install
+            - bench
+          type: string
+        deployment:
+          $ref: "#/components/schemas/CapacityDeploymentInput"
+          description: Overrides of the deployment the model sizes; a field left out keeps the running server's
+        drivers:
+          description: Drivers in use; left out, the fleet's
+          format: int64
+          minimum: 0
+          type: integer
+        polls:
+          description: Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for
+          items:
+            $ref: "#/components/schemas/CapacityPollInput"
+          type:
+            - array
+            - "null"
+        standards:
+          description: Standards bound to each system; left out, the fleet's
+          format: int64
+          minimum: 0
+          type: integer
+        systems_by_type:
+          additionalProperties:
+            format: int64
+            type: integer
+          description: Systems to size for, by system type name
+          type: object
+      type: object
+    CapacityWarningBody:
+      additionalProperties: false
+      properties:
+        lower_bound:
+          description: "True when part of the write's load is counted at what a driver's spec declares because no poll of that driver has run yet to show how many rows its table returns: the utilization is at least this"
+          type: boolean
+        queue:
+          description: "The queue the write loads: ingest, evaluation, calc_tick, outbox or database_pool"
+          examples:
+            - calc_tick
+          type: string
+        utilization_after:
+          description: The queue's forecast utilization with this write, at or past its scale threshold (scale_at on GET /platform/capacity)
+          format: double
+          type: number
+        utilization_before:
+          description: The queue's forecast utilization before this write, 1 meaning every worker busy
+          format: double
+          type: number
+      required:
+        - queue
+        - utilization_before
+        - utilization_after
       type: object
     ChangePasswordInputBody:
       additionalProperties: false
@@ -5660,6 +6295,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        capacity_warnings:
+          description: "On a driver attach: the queues this attach takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), from the driver's poll tasks at their cadence, each with its utilization before and after. The attach has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"
+          items:
+            $ref: "#/components/schemas/CapacityWarningBody"
+          type:
+            - array
+            - "null"
         component:
           description: The owning component name; absent for a server-hosted endpoint
           type: string
@@ -10408,6 +11050,89 @@ components:
         - created_at
         - updated_at
       type: object
+    PlanLimit:
+      additionalProperties: false
+      properties:
+        max_systems:
+          description: The most systems the install may hold; absent has no limit
+          format: int64
+          minimum: 1
+          type: integer
+        max_utilization:
+          additionalProperties:
+            format: double
+            type: number
+          description: The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, outbox, database_pool), 1 meaning every worker busy; a queue not named has no limit
+          type: object
+      type: object
+    PlanLimitRefusal:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - /api/v1/schemas/PlanLimitRefusal.json
+          format: uri
+          readOnly: true
+          type: string
+        ceiling:
+          description: "The configured ceiling: a utilization for max_utilization, a count of systems for max_systems"
+          format: double
+          type: number
+        detail:
+          description: A human-readable explanation specific to this occurrence of the problem.
+          examples:
+            - Property foo is required but is missing.
+          type: string
+        errors:
+          description: Optional list of individual error details
+          items:
+            $ref: "#/components/schemas/ErrorDetail"
+          type:
+            - array
+            - "null"
+        instance:
+          description: A URI reference that identifies the specific occurrence of the problem.
+          examples:
+            - https://example.com/error-log/abc123
+          format: uri
+          type: string
+        limit:
+          description: Which part of the plan limit the write exceeds
+          enum:
+            - max_utilization
+            - max_systems
+          type: string
+        projected:
+          description: What the write would bring it to
+          format: double
+          type: number
+        queue:
+          description: For max_utilization, the queue the write would push past its ceiling
+          type: string
+        status:
+          description: HTTP status code
+          examples:
+            - 400
+          format: int64
+          type: integer
+        title:
+          description: A short, human-readable summary of the problem type. This value should not change between occurrences of the error.
+          examples:
+            - Bad Request
+          type: string
+        type:
+          default: about:blank
+          description: A URI reference to human-readable documentation for the error.
+          examples:
+            - https://example.com/errors/example
+          format: uri
+          type: string
+      required:
+        - limit
+        - ceiling
+        - projected
+      type: object
     PlanSimComponentOutputBody:
       additionalProperties: false
       properties:
@@ -11683,6 +12408,13 @@ components:
           format: uri
           readOnly: true
           type: string
+        capacity_warnings:
+          description: "On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"
+          items:
+            $ref: "#/components/schemas/CapacityWarningBody"
+          type:
+            - array
+            - "null"
         component_type:
           description: The component_type this product is classified under (mic, camera, ...); the taxonomy above product
           type: string
@@ -14133,6 +14865,8 @@ components:
           $ref: "#/components/schemas/AssistantSettings"
         auth:
           $ref: "#/components/schemas/AuthSettings"
+        capacity:
+          $ref: "#/components/schemas/CapacitySettings"
         collection:
           $ref: "#/components/schemas/CollectionSettings"
         database:
@@ -14164,6 +14898,7 @@ components:
         - heartbeat
         - sso
         - auth
+        - capacity
       type: object
     SettingsMeOutputBody:
       additionalProperties: false
@@ -15283,6 +16018,13 @@ components:
           description: The scope-aware actions the caller may perform on this row (create a child, update, delete); a UI hint, the server still enforces.
           items:
             type: string
+          type:
+            - array
+            - "null"
+        capacity_warnings:
+          description: "On a create, or an update that binds a standard: the queues this write takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after. The write has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"
+          items:
+            $ref: "#/components/schemas/CapacityWarningBody"
           type:
             - array
             - "null"
@@ -23617,7 +24359,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: endpoint:read
     post:
-      description: "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Gated by endpoint:create."
+      description: "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create."
       operationId: create-endpoint
       requestBody:
         content:
@@ -23632,6 +24374,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/EndpointBody"
           description: Created
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/PlanLimitRefusal"
+          description: "Refused: the write conflicts with the name or state it names, or, with a PlanLimitRefusal body, it would exceed the install's configured plan limit (capacity.plan_limit)."
         default:
           content:
             application/problem+json:
@@ -26878,7 +27626,7 @@ paths:
       x-omniglass-permission: simulation:read
   /outposts/{outpost}/simulation/systems:
     post:
-      description: "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422."
+      description: "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded)."
       operationId: add-outpost-simulation-system
       parameters:
         - description: The outpost whose simulator serves the system's components
@@ -26901,6 +27649,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/AddSimSystemOutputBody"
           description: Created
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/PlanLimitRefusal"
+          description: "Refused: the write conflicts with the name or state it names, or, with a PlanLimitRefusal body, it would exceed the install's configured plan limit (capacity.plan_limit)."
         default:
           content:
             application/problem+json:
@@ -26947,6 +27701,50 @@ paths:
           description: Internal Server Error
       summary: Claim an outpost identity in exchange for its NATS credential
       x-omniglass-plaintext: true
+  /platform/capacity:
+    get:
+      description: Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+      operationId: get-platform-capacity
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapacityBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Read how much load Omniglass has and how much it can take
+      x-omniglass-permission: platform:read
+  /platform/capacity:size:
+    post:
+      description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide."
+      operationId: size-platform-capacity
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CapacitySizeInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CapacityBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Size a deployment for volumes you name
+      x-omniglass-permission: platform:read
   /products:
     get:
       description: Lists the product catalog, ordered alphabetically by label. Each product carries its vendor, driver, kind, and component_type. declares_metric and declares_property narrow it to the products whose contract declares that key. Gated by product:read.
@@ -27076,7 +27874,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: product:read
     patch:
-      description: "Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Gated by product:update."
+      description: "Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update."
       operationId: update-product
       parameters:
         - description: "The namespace the key is read in: builtin for the platform's shipped rows, local for the operator's (ADR-0318)"
@@ -27108,6 +27906,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProductBody"
           description: OK
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/PlanLimitRefusal"
+          description: "Refused: the write conflicts with the name or state it names, or, with a PlanLimitRefusal body, it would exceed the install's configured plan limit (capacity.plan_limit)."
         default:
           content:
             application/problem+json:
@@ -29976,7 +30780,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: system:read
     post:
-      description: "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it."
+      description: "Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it."
       operationId: create-system
       requestBody:
         content:
@@ -29991,6 +30795,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/SystemBody"
           description: Created
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/PlanLimitRefusal"
+          description: "Refused: the write conflicts with the name or state it names, or, with a PlanLimitRefusal body, it would exceed the install's configured plan limit (capacity.plan_limit)."
         default:
           content:
             application/problem+json:
@@ -30059,7 +30869,7 @@ paths:
       x-omniglass-mcp: {}
       x-omniglass-permission: system:read
     patch:
-      description: "Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Gated by system:update; read and update scopes drive the 404 versus 403 split."
+      description: "Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split."
       operationId: update-system
       parameters:
         - description: The system's name, or a dotted address (e.g. boi.17c.$sys.av)
@@ -30082,6 +30892,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/SystemBody"
           description: OK
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/PlanLimitRefusal"
+          description: "Refused: the write conflicts with the name or state it names, or, with a PlanLimitRefusal body, it would exceed the install's configured plan limit (capacity.plan_limit)."
         default:
           content:
             application/problem+json:
@@ -31393,7 +32209,7 @@ paths:
       x-omniglass-permission: system:update
   /systems:batchCreate:
     post:
-      description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names)."
+      description: "Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed."
       operationId: batch-create-systems
       requestBody:
         content:
@@ -31414,6 +32230,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/BatchCreateSystemsOutputBody"
           description: Created
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/PlanLimitRefusal"
+          description: "Refused: the write conflicts with the name or state it names, or, with a PlanLimitRefusal body, it would exceed the install's configured plan limit (capacity.plan_limit)."
         default:
           content:
             application/problem+json:
@@ -33686,7 +34508,7 @@ paths:
       x-omniglass-permission: location:read
   /views/platform:
     get:
-      description: "Returns the read behind the Platform health page: the server clock (read_at), whether this is a lab, the platform system and its health, each server's running build, start time and panels (Requests, Ingest, Queues and Retention: each key's catalog facts and its latest sample per instance, a ranked key cut to the ten highest of its newest window in the database, and the open alarms on the server component with the key each one's rule samples), the outpost table's column groups with each key's catalog facts, and one row per outpost with its last heartbeat, its platform component's current figure per key (a gauge's latest sample, a window count only while its window is the newest) and its loss over its own hops, and the pipeline: each hop an item crosses, in order, with its in, out and loss per kind and per component, newest window and last hour, and the end to end. The rows need a fleet-wide outpost:read, so a location-scoped holder is refused rather than shown an empty table. The platform components are unplaced, so the figures, health and servers (with their panels) need a fleet-wide component:read and the system a fleet-wide system:read; short of that each (the pipeline and the outpost loss with them) is left out, never zeroed. Gated by outpost:read."
+      description: "Returns the read behind the Platform health page: the server clock (read_at), whether this is a lab, the platform system and its health, each server's running build, start time and panels (Requests, Ingest, Queues and Retention: each key's catalog facts and its latest sample per instance, a ranked key cut to the ten highest of its newest window in the database, and the open alarms on the server component with the key each one's rule samples), the outpost table's column groups with each key's catalog facts, and one row per outpost with its last heartbeat, its platform component's current figure per key (a gauge's latest sample, a window count only while its window is the newest) and its loss over its own hops, and the pipeline: each hop an item crosses, in order, with its in, out and loss per kind and per component, newest window and last hour, and the end to end. The read needs a fleet-wide platform:read, so a location-scoped holder is refused rather than shown an empty table. The platform components are unplaced, so the figures, health and servers (with their panels) need a fleet-wide component:read and the system a fleet-wide system:read; short of that each (the pipeline and the outpost loss with them) is left out, never zeroed. Gated by platform:read."
       operationId: get-platform-view
       responses:
         "200":
@@ -33702,7 +34524,7 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Read Omniglass's own health in one call
-      x-omniglass-permission: outpost:read
+      x-omniglass-permission: platform:read
   /views/platform/simulation:
     get:
       description: "Returns the read behind the Platform health page's simulation section: one row per outpost with a connected simulator, read over a sliding window the server brackets each minute by default (bracket_seconds). Each gap is a loss ratio (count over what went into the hop, 0 healthy, null when nothing did), its masking term and how to read it: impaired under an applied impairment, restarted while the window holds a restart or a change to the fleet the simulator serves, otherwise loss. Beside them, the receipts counted for the window, each protocol's received and answered counts, service-time quantiles and in-flight high water, and each simulated component's requests. An outpost reads warming up until the server holds a full window. The devices are unplaced simulator state, so the read needs a fleet-wide component:read; short of that it answers not found. Gated by simulation:read."

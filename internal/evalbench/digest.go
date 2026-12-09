@@ -26,7 +26,11 @@ import (
 //     rules wrote.
 //   - component_calc and system_calc: per calc rule and owner, its final
 //     recorded state, the value rounded to its output's precision, and its
-//     error.
+//     error. The windowed rules the bench adds to cost reads by window class
+//     (windowCalcPrefix) are left out here and in the output sections: they
+//     are costed, not asserted, and their value depends on whether the
+//     digest is read before or after a window's boundary, which no run
+//     waits for.
 //   - component_calc_output and system_calc_output: per calc rule and owner
 //     that wrote its output (raw metric or property rows naming the rule as
 //     their source rule), the newest output sample's value, rounded to the
@@ -36,6 +40,14 @@ import (
 //     the wall clock it is timing (a run whose first calc tick beats the
 //     first landing writes the fleet's seeded value first, one row more),
 //     not an outcome.
+//   - deliveries: per action rule, owner (a component's or system's name),
+//     transition, channel and status, how many notification rows the action
+//     rules wrote and where each stood at the end. Sent and suppressed are
+//     hashed as one settled state: whether a row is suppressed or sent is
+//     decided again when it is delivered (#3100), so the same outcome can
+//     end either way by timing alone. Queued, failed and any other status
+//     stay apart, so a run that queued a row the others did not, or left
+//     one undelivered, differs.
 //   - component_event_firings and system_event_firings: per rule and owner
 //     (and instance, on a component), the firings held at the end.
 //
@@ -50,7 +62,7 @@ import (
 // DigestVersion is what the digest covers, bumped whenever a section is
 // added or a section's rows change: digests of two versions are never
 // compared.
-const DigestVersion = 2
+const DigestVersion = 5
 
 // calcValueSQL is a calc state's value, rounded to its output metric's
 // precision (six places when the type names none), else its text.
@@ -64,17 +76,28 @@ func calcValueSQL(state, metric string) string {
 // owner's table and the owner column a sample names it by) and each owner
 // it wrote its output on, the newest output sample's value, metric and
 // property lanes alike (a rule's output is on one).
-func calcOutputSQL(ruleTable, ownerTable, ownerCol string) string {
+// where is a condition on the rule r, "true" for every rule.
+func calcOutputSQL(ruleTable, ownerTable, ownerCol, where string) string {
 	return `select r.name, o.name, (array_agg(round(m.value::numeric, coalesce(mt.precision, 6))::text order by m.ts desc, m.id desc))[1]
 		from metric m join metric_series s on s.id = m.series_id join ` + ruleTable + ` r on r.id = m.source_rule_id
 		join ` + ownerTable + ` o on o.id = s.` + ownerCol + ` join metric_type mt on mt.id = s.metric_type_id
+		where ` + where + `
 		group by 1, 2
 		union all
 		select r.name, o.name, (array_agg(p.value::text order by p.ts desc, p.id desc))[1]
 		from property p join ` + ruleTable + ` r on r.id = p.source_rule_id join ` + ownerTable + ` o on o.id = p.` + ownerCol + `
+		where ` + where + `
 		group by 1, 2
 		order by 1, 2`
 }
+
+// assertedCalcSQL is the condition on a component calc rule r that it is
+// asserted: not one of the bench's windowed rules, which are costed only.
+const assertedCalcSQL = `r.name not like '` + windowCalcPrefix + `%'`
+
+// settledStatusSQL is a notification row's status in the digest: sent and
+// suppressed are one settled state, every other status its own.
+const settledStatusSQL = `case when n.status in ('sent', 'suppressed') then 'settled' else n.status end`
 
 // alarmInstanceSQL is the instance of the alarm aliased a: its dedup key
 // past the rule's id ("rule:<id>:<instance>" on a component rule's,
@@ -106,13 +129,17 @@ var digestSections = []struct{ name, sql string }{
 	{"component_calc", `select r.name, c.name, ` + calcValueSQL("st", "m") + `, coalesce(st.error, '')
 		from component_calc_rule_state st join component_calc_rule r on r.id = st.rule_id join component c on c.id = st.component_id
 		left join metric_type m on m.id = r.output_metric_type_id
+		where ` + assertedCalcSQL + `
 		order by 1, 2`},
 	{"system_calc", `select r.name, s.name, ` + calcValueSQL("st", "m") + `, coalesce(st.error, '')
 		from system_calc_rule_state st join system_calc_rule r on r.id = st.rule_id join system s on s.id = st.system_id
 		left join metric_type m on m.id = r.output_metric_type_id
 		order by 1, 2`},
-	{"component_calc_output", calcOutputSQL("component_calc_rule", "component", "component_id")},
-	{"system_calc_output", calcOutputSQL("system_calc_rule", "system", "system_id")},
+	{"component_calc_output", calcOutputSQL("component_calc_rule", "component", "component_id", assertedCalcSQL)},
+	{"system_calc_output", calcOutputSQL("system_calc_rule", "system", "system_id", "true")},
+	{"deliveries", `select n.rule_name, coalesce(c.name, s.name, ''), n.transition, n.channel, ` + settledStatusSQL + `, count(*)::text
+		from notification n left join component c on c.id = n.component_id left join system s on s.id = n.system_id
+		group by 1, 2, 3, 4, 5 order by 1, 2, 3, 4, 5`},
 	{"component_event_firings", `select r.name, c.name, f.instance
 		from component_event_rule_firing f join component_event_rule r on r.id = f.rule_id join component c on c.id = f.component_id
 		order by 1, 2, 3`},
@@ -133,28 +160,36 @@ func readDigest(ctx context.Context, conn *pgx.Conn) (Digest, error) {
 	names := make([]string, len(digestSections))
 	for i, sec := range digestSections {
 		names[i] = sec.name
-		rows, err := conn.Query(ctx, sec.sql)
+		lines, err := readSection(ctx, conn, sec.sql)
 		if err != nil {
 			return Digest{}, fmt.Errorf("evalbench: digest %s: %w", sec.name, err)
 		}
-		for rows.Next() {
-			vals, err := rows.Values()
-			if err != nil {
-				rows.Close()
-				return Digest{}, err
-			}
-			fields := make([]string, len(vals))
-			for j, v := range vals {
-				fields[j] = fmt.Sprint(v)
-			}
-			sections[i] = append(sections[i], strings.Join(fields, "\t"))
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return Digest{}, err
-		}
+		sections[i] = lines
 	}
 	return hashSections(names, sections), nil
+}
+
+// readSection is a section query's rows, each one line of its fields
+// joined by tabs.
+func readSection(ctx context.Context, conn *pgx.Conn, sql string) ([]string, error) {
+	rows, err := conn.Query(ctx, sql)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var lines []string
+	for rows.Next() {
+		vals, err := rows.Values()
+		if err != nil {
+			return nil, err
+		}
+		fields := make([]string, len(vals))
+		for j, v := range vals {
+			fields[j] = fmt.Sprint(v)
+		}
+		lines = append(lines, strings.Join(fields, "\t"))
+	}
+	return lines, rows.Err()
 }
 
 // hashSections hashes named sections of lines, each section headed by its

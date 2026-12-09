@@ -24,16 +24,20 @@ const (
 	PhaseIngest Phase = iota // landing a batch, with what is evaluated at ingest
 	PhaseCalc                // one calc tick
 	PhaseSweep               // one rule sweep
+	PhaseDrain               // one pass of the outbox worker (#3354)
 	nPhases
 )
 
 func (p Phase) String() string {
-	return [...]string{"ingest", "calc_tick", "sweep"}[p]
+	return [...]string{"ingest", "calc_tick", "sweep", "outbox_drain"}[p]
 }
 
 // kindIndex is a statement's bucket: 0 for none (the phase's own work, a
 // landing's writes or a tick's claims), else the rule kind's.
 func kindIndex(k storage.EvalKind) int {
+	if k == ActionKind {
+		return kindAction
+	}
 	for i, kk := range storage.EvalKinds() {
 		if kk == k {
 			return i + 1
@@ -42,9 +46,26 @@ func kindIndex(k storage.EvalKind) int {
 	return 0
 }
 
-const nKinds = 5
+// ActionKind is the action rule's bucket and rows (#3354): not one of the
+// evaluator's four rule kinds (storage.EvalKinds), it is priced by the outbox
+// write an alarm transition makes and the delivery of the row it queued.
+const ActionKind storage.EvalKind = "action_rule"
+
+// kindAction is the action bucket's index, after the four rule kinds'.
+const kindAction = 5
+
+const nKinds = 6
 
 type phaseKey struct{}
+
+// drainCallKey carries the drainCall one of the outbox worker's calls into
+// the store books its statements on.
+type drainCallKey struct{}
+
+// drainCall is the statements and database time one call of the outbox
+// worker made, counted on the call so the ledger can book them to a delivery
+// when the call took a row and to the drain's idle passes when it found none.
+type drainCall struct{ statements, nanos atomic.Int64 }
 
 type queryStart struct{}
 
@@ -71,6 +92,53 @@ func (b *bucket) add(o *bucket) {
 // account per phase.
 type ledger struct {
 	b [nPhases][nKinds]bucket
+	// classes is each rule's window class by rule id (Fleet.RuleClasses), and
+	// cls the evaluations and wall time of each kind in each class.
+	classes map[string]string
+	cls     [nKinds][nClasses]classBucket
+}
+
+// classBucket is one kind's evaluations in one window class.
+type classBucket struct{ evaluations, nanos atomic.Int64 }
+
+// classTotals reads l's class buckets into t, added to what t holds.
+func (l *ledger) addClassTotals(t *[nKinds][nClasses]classTotals) {
+	for k := range nKinds {
+		for c := range nClasses {
+			t[k][c].evaluations += l.cls[k][c].evaluations.Load()
+			t[k][c].nanos += l.cls[k][c].nanos.Load()
+		}
+	}
+}
+
+// bookClasses shares one evaluation unit's wall time among its rules by
+// evaluations, each booked to its rule's window class; a unit that named no
+// rule is booked to the unclassified class whole.
+func (l *ledger) bookClasses(c storage.EvalCost) {
+	ki := kindIndex(c.Kind)
+	if ki == 0 || c.Evaluations == 0 {
+		return
+	}
+	total := 0
+	for _, n := range c.Rules {
+		total += n
+	}
+	if total == 0 {
+		b := &l.cls[ki][classIndex(WindowUnclassified)]
+		b.evaluations.Add(int64(c.Evaluations))
+		b.nanos.Add(int64(c.Took))
+		return
+	}
+	for id, n := range c.Rules {
+		b := &l.cls[ki][classIndex(l.classes[id])]
+		b.evaluations.Add(int64(n))
+		b.nanos.Add(int64(c.Took) * int64(n) / int64(max(total, c.Evaluations)))
+	}
+	if rest := c.Evaluations - total; rest > 0 {
+		b := &l.cls[ki][classIndex(WindowUnclassified)]
+		b.evaluations.Add(int64(rest))
+		b.nanos.Add(int64(c.Took) * int64(rest) / int64(c.Evaluations))
+	}
 }
 
 // on puts phase and its account on ctx.
@@ -98,11 +166,40 @@ func (l *ledger) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQuer
 	if !ok {
 		return
 	}
-	k, _ := storage.EvalKindOf(ctx)
-	b := &l.b[p][kindIndex(k)]
-	b.statements.Add(1)
+	var took int64
 	if t, ok := ctx.Value(queryStart{}).(time.Time); ok {
-		b.dbNanos.Add(int64(time.Since(t)))
+		took = int64(time.Since(t))
+	}
+	if dc, ok := ctx.Value(drainCallKey{}).(*drainCall); ok {
+		dc.statements.Add(1)
+		dc.nanos.Add(took)
+		return
+	}
+	ki := kindAction
+	if !storage.OutboxWriteOf(ctx) {
+		k, _ := storage.EvalKindOf(ctx)
+		ki = kindIndex(k)
+	}
+	b := &l.b[p][ki]
+	b.statements.Add(1)
+	b.dbNanos.Add(took)
+}
+
+// bookDrain books one call of the outbox worker: its statements to a
+// delivery when it took a row (ok), else to the drain's idle passes, and the
+// call's wall time to the delivery.
+func (l *ledger) bookDrain(dc *drainCall, ok bool, wall time.Duration) {
+	ki := 0
+	if ok {
+		ki = kindAction
+	}
+	b := &l.b[PhaseDrain][ki]
+	b.statements.Add(dc.statements.Load())
+	b.dbNanos.Add(dc.nanos.Load())
+	if ok {
+		b.calls.Add(1)
+		b.evaluations.Add(1)
+		b.evalNanos.Add(int64(wall))
 	}
 }
 
@@ -119,6 +216,7 @@ func (a phaseAccount) Evaluated(c storage.EvalCost) {
 	b.transitions.Add(int64(c.Transitions))
 	b.skips.Add(int64(c.Skips))
 	b.evalNanos.Add(int64(c.Took))
+	a.l.bookClasses(c)
 }
 
 // Overhead is what the accounting itself costs, measured in process: one

@@ -55,11 +55,12 @@ type addSimSystemComponentBody struct {
 
 type addSimSystemOutput struct {
 	Body struct {
-		System     string                      `json:"system"`
-		SystemID   string                      `json:"system_id" doc:"The new system's id, the stable address a link to it uses."`
-		Outpost    string                      `json:"outpost"`
-		Components []addSimSystemComponentBody `json:"components"`
-		Unstaffed  []simSlotFillBody           `json:"unstaffed" doc:"The slots nothing simulated could fill, left short."`
+		System           string                      `json:"system"`
+		SystemID         string                      `json:"system_id" doc:"The new system's id, the stable address a link to it uses."`
+		Outpost          string                      `json:"outpost"`
+		Components       []addSimSystemComponentBody `json:"components"`
+		Unstaffed        []simSlotFillBody           `json:"unstaffed" doc:"The slots nothing simulated could fill, left short."`
+		CapacityWarnings []capacityWarningBody       `json:"capacity_warnings,omitempty" doc:"The queues the new system takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"`
 	}
 }
 
@@ -177,7 +178,7 @@ func fillBody(f simfleet.SlotFill) simSlotFillBody {
 	return simSlotFillBody{Slot: f.Slot, Alternate: f.Alternate, Product: f.Product, Count: f.Count, Missing: f.Missing, Reason: f.Reason}
 }
 
-func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, hub SimHub) {
+func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway, hub SimHub, adm *admission) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "plan-simulation-system",
 		Method:      http.MethodGet,
@@ -206,14 +207,14 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		return out, nil
 	})
 
-	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gated(withPlanLimitRefusal(api, huma.Operation{
 		OperationID:   "add-outpost-simulation-system",
 		Method:        http.MethodPost,
 		Path:          "/outposts/{outpost}/simulation/systems",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Add a simulated system",
-		Description:   "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.",
-	}, "simulation", "update"), "secret", "bind"), func(ctx context.Context, in *addSimSystemInput) (*addSimSystemOutput, error) {
+		Description:   "Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).",
+	}), "simulation", "update"), "secret", "bind"), func(ctx context.Context, in *addSimSystemInput) (*addSimSystemOutput, error) {
 		needs := [][2]string{{"system", "create"}, {"system", "update"}, {"system", "read"}, {"component", "create"}, {"component", "update"}, {"endpoint", "create"}, {"outpost", "read"}}
 		if in.Body.Location != nil && *in.Body.Location != "" {
 			needs = append(needs, [2]string{"location", "read"})
@@ -255,7 +256,14 @@ func registerSimSystemRoutes(api huma.API, a *authenticator, gw storage.Gateway,
 		}
 		drivers := simDrivers(products)
 		attachable := simAttachable(ctx, a, gw)
+		// Each staffed component is attached to its product's driver, so the
+		// system is admitted with those attaches, as POST /endpoints admits one.
+		warnings, err := adm.checkSimSystem(ctx, in.Body.SystemType, plan, drivers, attachable)
+		if err != nil {
+			return nil, err
+		}
 		out := &addSimSystemOutput{}
+		out.Body.CapacityWarnings = warnings
 		out.Body.Outpost = in.Outpost
 		out.Body.Unstaffed = []simSlotFillBody{}
 		for _, f := range plan.Slots {

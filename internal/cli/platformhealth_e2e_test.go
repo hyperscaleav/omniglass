@@ -54,7 +54,7 @@ func newPlatformHealthRig(t *testing.T) *platformHealthRig {
 	}
 	t.Cleanup(func() { conn.Close(ctx) })
 	// The narrow role goes in before the handler loads its role index.
-	if _, err := conn.Exec(ctx, `insert into role (name, official, permissions, inherits) values ('outpost-reader', false, '{outpost:read}', '{}')`); err != nil {
+	if _, err := conn.Exec(ctx, `insert into role (name, official, permissions, inherits) values ('outpost-reader', false, '{outpost:read,platform:read}', '{}')`); err != nil {
 		t.Fatalf("insert role: %v", err)
 	}
 	server, err := gw.EnsureServerComponent(ctx, "lab-server")
@@ -79,7 +79,7 @@ func (r *platformHealthRig) health(t *testing.T, tok string, args ...string) (st
 	return runCLI(t, append(append([]string{"platform", "health"}, args...), "--server", r.url, "--token", tok)...)
 }
 
-// outpostReader mints a service user granted only outpost:read at the all
+// outpostReader mints a service user granted only outpost:read and platform:read at the all
 // scope: it may open the platform view but read none of its figures.
 func (r *platformHealthRig) outpostReader(t *testing.T) string {
 	t.Helper()
@@ -171,7 +171,7 @@ func TestPlatformHealthExitsNonzeroOnAnOpenAlarm(t *testing.T) {
 	}
 }
 
-// TestPlatformHealthSaysWhatTheCallerCannotSee: a token with outpost:read alone
+// TestPlatformHealthSaysWhatTheCallerCannotSee: a token with platform:read and outpost:read alone
 // opens the view but reads no figures; the table says each hidden part is not
 // visible rather than printing it empty, and the command fails, since a reading
 // that cannot see the platform cannot vouch for it.

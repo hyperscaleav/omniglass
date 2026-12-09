@@ -324,3 +324,33 @@ rules:
     severity: average
     fire_event_type: rule-fired
     clear_event_type: rule-cleared
+  # A queue forecast to run out of room (#3281): its forecast utilization at
+  # or over the capacity-forecast-threshold platform variable (80 percent by
+  # default; a variable at a component, or a write to the platform one, moves
+  # it). It holds until the forecast is 5 points under the threshold, so a
+  # forecast sitting at the line does not flap (capacity.ForecastAlarm). One
+  # alarm per queue, raised on the server's platform component.
+  - name: queue-forecast-high
+    label: Queue forecast high
+    description: A queue is forecast to run at or over its capacity-forecast-threshold (80 percent by default) of its workers, so it will fall behind as the estate grows into its configured cadence.
+    sample_key: queue-forecast-utilization
+    fire_criteria: { expr: 'value >= var["capacity-forecast-threshold"]' }
+    clear_criteria: { expr: 'value < var["capacity-forecast-threshold"] - 0.05' }
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared
+  # A queue whose daily utilization is climbing to saturation (#3281): the
+  # fitted line reaches 100 percent within the capacity-saturation-horizon-days
+  # platform variable (7 by default). It holds until the projection is more
+  # than a day past the horizon (capacity.SaturationAlarm). queue-saturation-days
+  # is written only once three days of history arm the trend, and reads 365
+  # when the line never gets there.
+  - name: queue-saturating
+    label: Queue saturating
+    description: A queue's daily utilization is climbing toward saturation and the trend reaches every worker busy within capacity-saturation-horizon-days (7 by default).
+    sample_key: queue-saturation-days
+    fire_criteria: { expr: 'value <= var["capacity-saturation-horizon-days"]' }
+    clear_criteria: { expr: 'value > var["capacity-saturation-horizon-days"] + 1' }
+    severity: warning
+    fire_event_type: rule-fired
+    clear_event_type: rule-cleared

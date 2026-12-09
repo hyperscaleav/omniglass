@@ -28,6 +28,14 @@ func mergeRun(name string, wall bool, rtt float64, more ...string) Report {
 	return r
 }
 
+// capacityRun is a capacity run on the VM class: results, no candidates.
+func capacityRun(rtt float64) Report {
+	r := mergeRun("production", true, rtt)
+	r.Candidates = nil
+	r.Capacity = []CapacityResult{{Candidate: "production", Replicas: 1, LargestHeld: 3000}}
+	return r
+}
+
 // checkOf is the merged digest check of candidate name in section id.
 func checkOf(t *testing.T, m Merged, id, name string) Candidate {
 	t.Helper()
@@ -164,6 +172,8 @@ func TestMergeIsDeterministic(t *testing.T) {
 		{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.35), mergeRun("eval-key-map", true, 2.46)}},
 		{SectionDrops, []Report{mergeRun("wake-carried", true, 2.32)}},
 		{SectionReplicas, []Report{mergeRun("set-batch-skip", true, 2.43)}},
+		{SectionCapacity, []Report{capacityRun(2.3)}},
+		{SectionNoActions, []Report{mergeRun("per-mark-serial", true, 2.3, "production")}},
 		{SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}},
 	}
 	dir := t.TempDir()
@@ -214,6 +224,28 @@ func TestMergeRefusesAMixedHostClass(t *testing.T) {
 	}
 	if _, err := Merge([]SectionInput{{SectionSingle, nil}}, "", ""); err == nil {
 		t.Fatal("a section with no run was merged")
+	}
+}
+
+// A run with no action rules leaves no deliveries, so its digest is held to a
+// per-mark-serial of its own, never to a run that had them (#3354).
+func TestMergeHoldsARunWithoutActionsToItsOwnBaseline(t *testing.T) {
+	t.Parallel()
+	with := mergeRun("per-mark-serial", true, 2, "production")
+	bare := mergeRun("production", true, 2)
+	_, err := Merge([]SectionInput{{SectionSingle, []Report{with}}, {SectionNoActions, []Report{bare}}}, "", "")
+	if err == nil || !strings.Contains(err.Error(), SectionNoActions) {
+		t.Fatalf("a no_actions section with no per-mark-serial merged (%v), want it refused", err)
+	}
+	bare = mergeRun("per-mark-serial", true, 2, "production")
+	bare.Candidates[1].Digest.SHA256 = "no-deliveries"
+	bare.Candidates[0].Digest.SHA256 = "no-deliveries"
+	m, err := Merge([]SectionInput{{SectionSingle, []Report{with}}, {SectionNoActions, []Report{bare}}}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := checkOf(t, m, SectionNoActions, "production").DigestCheck.Result; got != DigestMatch {
+		t.Errorf("production without actions = %s, want match against its own section's baseline", got)
 	}
 }
 

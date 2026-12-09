@@ -98,6 +98,30 @@
       "about": "samples a landed batch carries"
     },
     {
+      "family": "unit_cost_statements_per_evaluation",
+      "class": "host-independent",
+      "tolerance": 0.1,
+      "two_sided": false,
+      "unit": "statements",
+      "about": "database statements one evaluation of a rule kind issues, claim overhead included (the capacity model's unit costs, #3281)"
+    },
+    {
+      "family": "unit_cost_wal_bytes_per_evaluation",
+      "class": "host-independent",
+      "tolerance": 0.1,
+      "two_sided": false,
+      "unit": "bytes",
+      "about": "WAL one evaluation of a rule kind writes, claim overhead included; moves with checkpoint timing, so its tolerance is wider than a count's"
+    },
+    {
+      "family": "unit_cost_db_ms_per_evaluation",
+      "class": "host-dependent",
+      "tolerance": 0.2,
+      "two_sided": false,
+      "unit": "ms",
+      "about": "database time one evaluation of a rule kind takes, claim overhead included"
+    },
+    {
       "family": "endpoint_latency_p95_ms",
       "class": "host-dependent",
       "tolerance": 0.2,
