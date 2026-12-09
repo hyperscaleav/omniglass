@@ -27,8 +27,8 @@ const seed: Tag[] = [
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], grants: [] };
 
-function mount(me: Me = admin, rows: Tag[] = seed) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+function mount(me: Me = admin, rows: Tag[] = seed, client?: QueryClient) {
+  const qc = client ?? new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   qc.setQueryData([...TAGS_KEY], rows);
   qc.setQueryData([...ME_KEY], me);
   return render(() => (
@@ -147,5 +147,19 @@ describe("CreateTagForm binding", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create tag" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0]).toMatchObject({ name: "cost-center", propagates: false });
+  });
+});
+
+// The caller's permissions can change while the page is open (the session
+// refetches). The New tag button follows them (#3465).
+describe("Tags page create button follows the session", () => {
+  it("appears when the session gains tag:create, and goes when it is lost", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    mount(viewer, seed, qc);
+    expect(screen.queryByText("New tag")).toBeNull();
+    qc.setQueryData([...ME_KEY], admin);
+    expect(await screen.findByText("New tag")).toBeTruthy();
+    qc.setQueryData([...ME_KEY], viewer);
+    await waitFor(() => expect(screen.queryByText("New tag")).toBeNull());
   });
 });
