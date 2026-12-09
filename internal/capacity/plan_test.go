@@ -49,7 +49,7 @@ func TestPlanForSplitsTheIngestBetweenServers(t *testing.T) {
 		t.Fatalf("plan %+v, want it to fit", p)
 	}
 	for _, q := range []float64{1.5 / 3, 0.1, 0.01} {
-		if q > TargetUtilization {
+		if q > FallbackTarget {
 			t.Fatalf("a queue stays over the target at %.2f", q)
 		}
 	}
@@ -93,7 +93,7 @@ func TestPlanForDatabaseGrowsThePoolWithTheCores(t *testing.T) {
 	if p.DatabaseCores != 5 || p.DatabasePoolPerServer != 5 {
 		t.Fatalf("plan %+v, want 5 database cores and a pool of 5", p)
 	}
-	if u := 3.5 / float64(min(p.DatabaseCores, p.Servers*p.DatabasePoolPerServer)); u > TargetUtilization {
+	if u := 3.5 / float64(min(p.DatabaseCores, p.Servers*p.DatabasePoolPerServer)); u > CPUTargetUtilization {
 		t.Fatalf("the database stays over the target at %.2f", u)
 	}
 	// With the ingest on three servers, each pool opens its share.
@@ -182,20 +182,25 @@ func TestModelSweepIsAPassAgainstItsTick(t *testing.T) {
 		t.Fatalf("sweep forecast %.4f, want %.4f", got, want)
 	}
 	f := at(30000)
-	if !q(f, QueueSweep).Calibrated || q(f, QueueSweep).Forecast <= PipelineTargetUtilization {
-		t.Fatalf("sweep at 30,000 = %+v, want over the target", q(f, QueueSweep))
+	if !q(f, QueueSweep).Calibrated || q(f, QueueSweep).Forecast <= FallbackPipelineTarget || q(f, QueueSweep).CountedIn != QueueEvaluation {
+		t.Fatalf("sweep at 30,000 = %+v, want over the target, read through the pipeline", q(f, QueueSweep))
 	}
+	// The sweep's passes take the pipeline's one worker: the pipeline is
+	// the gap, not the sweep on its own.
 	found := false
 	for _, g := range f.Plan.Gaps {
 		if g.Queue == QueueSweep {
-			found = g.Why == SweepOneServerWhy && g.WorkersNeeded >= 2
+			t.Fatalf("the sweep is a gap of its own: %+v", g)
+		}
+		if g.Queue == QueueEvaluation {
+			found = g.Why == PipelineOneServerWhy(FallbackPipelineTarget) && g.WorkersNeeded >= 2
 		}
 	}
 	if !found {
-		t.Fatalf("gaps %+v, want the sweep", f.Plan.Gaps)
+		t.Fatalf("gaps %+v, want the pipeline", f.Plan.Gaps)
 	}
 	// One server holds the systems at which a pass takes 70% of its tick.
-	if n := at(6000).SystemsPerServer; float64(n) > PipelineTargetUtilization*SweepTickSeconds*1000/0.162 {
+	if n := at(6000).SystemsPerServer; float64(n) > FallbackPipelineTarget*SweepTickSeconds*1000/0.162 {
 		t.Fatalf("systems per server %d past the sweep's limit", n)
 	}
 }
@@ -204,13 +209,13 @@ func TestModelSweepIsAPassAgainstItsTick(t *testing.T) {
 // other queue to 70 and scales at 80.
 func TestTargetsByQueue(t *testing.T) {
 	for _, q := range []Queue{QueueEvaluation, EvaluationQueue("system_calc"), QueueCalcTick, QueueSweep} {
-		if TargetFor(q) != 0.5 || ScaleThresholdFor(q) != 0.6 {
-			t.Errorf("%s: target %.2f, scale at %.2f; want 0.5 and 0.6", q, TargetFor(q), ScaleThresholdFor(q))
+		if FallbackTargetFor(q) != 0.5 || FallbackScaleThresholdFor(q) != 0.6 {
+			t.Errorf("%s: target %.2f, scale at %.2f; want 0.5 and 0.6", q, FallbackTargetFor(q), FallbackScaleThresholdFor(q))
 		}
 	}
 	for _, q := range []Queue{QueueIngest, QueueDatabasePool, QueueOutbox} {
-		if TargetFor(q) != 0.7 || ScaleThresholdFor(q) != 0.8 {
-			t.Errorf("%s: target %.2f, scale at %.2f; want 0.7 and 0.8", q, TargetFor(q), ScaleThresholdFor(q))
+		if FallbackTargetFor(q) != 0.7 || FallbackScaleThresholdFor(q) != 0.8 {
+			t.Errorf("%s: target %.2f, scale at %.2f; want 0.7 and 0.8", q, FallbackTargetFor(q), FallbackScaleThresholdFor(q))
 		}
 	}
 	if !near(HeadroomTo(0.3, 0.5), 0.2) || HeadroomTo(0.9, 0.5) != 0 {

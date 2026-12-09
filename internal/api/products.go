@@ -32,7 +32,7 @@ type productBody struct {
 	Namespace       string `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official        bool   `json:"official"`
 	// Set only on an update that sets a driver.
-	CapacityWarnings []capacityWarningBody `json:"capacity_warnings,omitempty" doc:"On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"`
+	CapacityWarnings []capacityWarningBody `json:"capacity_warnings,omitempty" doc:"On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"`
 }
 
 // derefStr reads an optional string pointer as its value, "" when nil, so the

@@ -37,6 +37,8 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	landingDB, evalDB, evalRows := 0.0, 0.0, 0
 	landingOK := false
 	samples := 0.0
+	queues := map[Queue]QueueCapacity{}
+	var out0 SizingCosts
 	for _, c := range f.Classes {
 		cu := c.UnitCosts()
 		u.Operations = append(u.Operations, cu.Operations...)
@@ -67,6 +69,28 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 				samples = r.PerSystemPerSecond.Value
 			}
 		}
+		if c.Host.SpeedLoopNanos > 0 && out0.SpeedLoopNanos == 0 {
+			out0.SpeedLoopNanos = c.Host.SpeedLoopNanos
+		}
+		for _, qr := range c.Queues {
+			if _, have := queues[Queue(qr.Queue)]; have {
+				continue
+			}
+			var pts []MaxPoint
+			for _, m := range qr.Max {
+				if m.PerSecond.State == Calibrated {
+					pts = append(pts, MaxPoint{Systems: m.Systems, PerSecond: m.PerSecond.Value, Reached: m.Reached})
+				}
+			}
+			curve, _ := FitMax(pts)
+			qc := QueueCapacity{Max: curve}
+			if qr.Target.State == Calibrated && positive(qr.Target.Value) {
+				qc.Target, qc.TargetMeasured = qr.Target.Value, true
+			}
+			if curve.Known() || qc.TargetMeasured {
+				queues[Queue(qr.Queue)] = qc
+			}
+		}
 		for _, b := range c.Bases {
 			if _, have := base[b.Role]; have || !b.RAMBytes.settled() || !b.DiskBytes.settled() {
 				continue
@@ -93,6 +117,10 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 		out.Rates = rates
 	}
 	out.SamplesPerSystem = samples
+	out.SpeedLoopNanos = out0.SpeedLoopNanos
+	if len(queues) > 0 {
+		out.Queues = queues
+	}
 	if len(base) > 0 {
 		out.Base = base
 	}

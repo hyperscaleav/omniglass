@@ -68,6 +68,9 @@ type HostRecord struct {
 	Cores    int    `json:"cores"`
 	RAMBytes int64  `json:"ram_bytes"`
 	Storage  string `json:"storage,omitempty"`
+	// SpeedLoopNanos is one core's time for the fixed work SpeedLoopNanos
+	// times, on this host: a server reads its per-core speed against it.
+	SpeedLoopNanos float64 `json:"speed_loop_ns,omitempty"`
 }
 
 // RateRow is how often work of one kind arrives per system, measured by the
@@ -97,6 +100,35 @@ type ClassCosts struct {
 	Retention  []RetentionRow `json:"retention"`
 	Bases      []BaseRow      `json:"bases"`
 	Rates      []RateRow      `json:"rates,omitempty"`
+	// Queues are the queues the bench drives flat out: each one's measured
+	// maximum by fleet size and its measured target.
+	Queues []QueueRow `json:"queues,omitempty"`
+}
+
+// QueueRow is one queue's measured capacity (#3281, #3353): the most it
+// completes a second, flat out, at each fleet size the bench ran, and its
+// target, the busiest the bench's capacity steps ran it while its p99 delay
+// met its deadline. A queue with no target measured reads FallbackTarget, a
+// hand-picked figure, and its Target is missing with the reason.
+type QueueRow struct {
+	// Queue is the model's queue: evaluation (the evaluation pipeline as a
+	// whole, its calc tick and sweep included), ingest or database_pool.
+	Queue string `json:"queue"`
+	// Unit is what one item is: evaluations, samples or database seconds.
+	Unit           string   `json:"unit"`
+	Max            []MaxRow `json:"max_per_second"`
+	Target         Figure   `json:"target"`
+	FallbackTarget float64  `json:"fallback_target"`
+	// Note says, when nothing is measured, which bench run fills the row.
+	Note string `json:"note,omitempty"`
+}
+
+// MaxRow is a queue's maximum at one fleet size. Reached is false when no
+// level of the drive made its backlog grow: the queue does at least this.
+type MaxRow struct {
+	Systems   int    `json:"systems"`
+	PerSecond Figure `json:"per_second"`
+	Reached   bool   `json:"reached"`
 }
 
 // UnitCostFile is docs/src/generated/unitcosts.json.
@@ -150,6 +182,16 @@ func ParseUnitCosts(b []byte) (UnitCostFile, error) {
 		for _, r := range c.Rates {
 			if err := r.PerSystemPerSecond.check(); err != nil {
 				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s rate %s: %w", c.Host.Name, r.Kind, err)
+			}
+		}
+		for _, qr := range c.Queues {
+			if err := qr.Target.check(); err != nil {
+				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s queue %s target: %w", c.Host.Name, qr.Queue, err)
+			}
+			for _, m := range qr.Max {
+				if err := m.PerSecond.check(); err != nil {
+					return UnitCostFile{}, fmt.Errorf("parse unit costs: %s queue %s at %d systems: %w", c.Host.Name, qr.Queue, m.Systems, err)
+				}
 			}
 		}
 		for _, b := range c.Bases {

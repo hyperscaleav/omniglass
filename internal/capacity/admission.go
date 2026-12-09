@@ -58,7 +58,7 @@ type Admission struct {
 	// Impacts are the calibrated queues the write moves.
 	Impacts []QueueImpact
 	// Warnings are the impacts that rise to or past their queue's scale
-	// threshold (ScaleThresholdFor): the write adds load to a queue the
+	// threshold (QueueResult.ScaleAt: its measured target, or the fallback's threshold): the write adds load to a queue the
 	// forecast says to scale.
 	Warnings []QueueImpact
 	// LowerBound is set when part of the write's load is counted at its
@@ -71,7 +71,7 @@ type Admission struct {
 
 // Admit forecasts the volumes with and without the write's delta and checks
 // the change. A queue warns when the write raises it to its scale threshold
-// (ScaleThresholdFor) or more; a configured limit refuses when the write raises a queue past its
+// (QueueResult.ScaleAt: its measured target, or the fallback's threshold) or more; a configured limit refuses when the write raises a queue past its
 // MaxUtilization, or the systems past MaxSystems. A write that does not
 // raise a queue is never held against it, however loaded it already is, and
 // an uncalibrated queue has no forecast to warn or refuse on.
@@ -85,12 +85,12 @@ func Admit(volumes, delta Volume, costs SizingCosts, dep Deployment, calibration
 	}
 	for _, r := range after.Queues {
 		b := prior[r.Queue]
-		if !r.Calibrated || !b.Calibrated || r.Forecast <= b.Forecast {
+		if !r.Calibrated || !b.Calibrated || r.CountedIn != "" || r.Forecast <= b.Forecast {
 			continue
 		}
 		imp := QueueImpact{Queue: r.Queue, Before: b.Forecast, After: r.Forecast}
 		a.Impacts = append(a.Impacts, imp)
-		if r.Forecast >= ScaleThresholdFor(r.Queue) {
+		if r.Forecast >= r.ScaleAt {
 			a.Warnings = append(a.Warnings, imp)
 		}
 		if max, ok := limit.MaxUtilization[r.Queue]; ok && positive(max) && r.Forecast > max && a.Refusal == nil {

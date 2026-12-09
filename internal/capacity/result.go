@@ -23,8 +23,36 @@ type QueueResult struct {
 	// Actual is the utilization measured live, valid only when HasActual.
 	Actual    float64
 	HasActual bool
-	// Headroom is 1 - Forecast, floored at 0 (see Headroom).
+	// Headroom is the room before the queue's target, Target - Forecast,
+	// floored at 0 (see HeadroomTo).
 	Headroom float64
+	// Basis says what Forecast is read against: BasisMeasured, the queue's
+	// maximum measured flat out on the bench at this fleet's size, or
+	// BasisEstimated, a unit cost's service time over the workers.
+	Basis QueueBasis
+	// MaxPerSecond is the arrival at which Forecast is 1: the most the queue
+	// completes a second (measured), or what the estimate says its workers
+	// can (estimated). In the queue's own unit: samples, evaluations,
+	// passes, or database seconds a second. 0 when not priced.
+	MaxPerSecond float64
+	// Target is the utilization the queue is sized to: measured
+	// (TargetMeasured: the busiest the bench ran it while its p99 delay met
+	// its deadline), else the named fallback (FallbackTargetFor). ScaleAt is
+	// the forecast at which it gets a scale action: the measured target, or
+	// the fallback's threshold.
+	Target         float64
+	TargetMeasured bool
+	ScaleAt        float64
+	// FullAtSystems is the systems at which the queue reaches 100 percent
+	// (it cannot keep up), and LateAtSystems the systems at which it reaches
+	// its target (its work starts to land late). 0 when it cannot be said, -1
+	// when the queue never gets there.
+	FullAtSystems int
+	LateAtSystems int
+	// CountedIn names the queue whose measured maximum already holds this
+	// one's work (the calc tick and the sweep, in the evaluation pipeline's
+	// one worker): it is shown, and read through that queue.
+	CountedIn Queue
 	// Bottleneck marks the queue with the highest forecast utilization: the
 	// one that limits the deployment first.
 	Bottleneck bool
@@ -115,7 +143,7 @@ type Result struct {
 	// busiest queue reaches the sizing target (see systemsPerServer); 0 when
 	// it cannot be said.
 	SystemsPerServer int
-	// Plan is the deployment that brings every calibrated queue under
-	// TargetUtilization, or names the queue it cannot (see PlanFor).
+	// Plan is the deployment that brings every calibrated queue under its
+	// target, or names the queue it cannot (see PlanFor).
 	Plan Plan
 }

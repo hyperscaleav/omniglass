@@ -24,6 +24,16 @@ type ViewQueue struct {
 	Bottleneck bool
 	Action     ScaleAction
 	Calibrated bool
+	// Basis, MaxPerSecond, Target, TargetMeasured, ScaleAt, FullAtSystems,
+	// LateAtSystems and CountedIn are the model's (see QueueResult).
+	Basis          QueueBasis
+	MaxPerSecond   float64
+	Target         float64
+	TargetMeasured bool
+	ScaleAt        float64
+	FullAtSystems  int
+	LateAtSystems  int
+	CountedIn      Queue
 	// Factor is the calibration read against the live service time (live
 	// over calibrated), HasFactor false while the queue is under the
 	// utilization floor or has no calibrated cost.
@@ -37,7 +47,10 @@ type View struct {
 	NotMeasured      []Queue
 	NotYetCalibrated []string
 	NotForecastYet   []string
-	Bottleneck       Queue
+	// Estimated is the figures not yet read against a measured maximum
+	// (see Forecast.Estimated).
+	Estimated  []string
+	Bottleneck Queue
 	Roles            []RoleSize
 	// EvaluationsPerSecond is the rule evaluations a second the forecast
 	// counts, labelled EvaluationsLabel by where its rate came from.
@@ -48,7 +61,7 @@ type View struct {
 	SystemsPerServer int
 	Ceiling          CeilingResult
 	// Plan is the deployment that brings every calibrated queue under
-	// TargetUtilization (see Result.Plan).
+	// its target (see Result.Plan).
 	Plan Plan
 }
 
@@ -197,6 +210,7 @@ func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deplo
 		NotMeasured:      NotMeasured(),
 		NotYetCalibrated: f.NotYetCalibrated,
 		NotForecastYet:   f.NotForecastYet,
+		Estimated:        f.Estimated,
 		Bottleneck:       f.Bottleneck,
 		Roles:            f.Roles,
 		EvaluationsLabel: f.EvaluationsLabel,
@@ -206,7 +220,9 @@ func BuildView(live []QueueReading, volumes Volume, costs SizingCosts, dep Deplo
 	v.EvaluationsPerSecond = f.EvaluationsPerSecond
 	for _, mq := range f.Queues {
 		vq := ViewQueue{Queue: mq.Queue, Forecast: mq.Forecast, Headroom: mq.Headroom,
-			Bottleneck: mq.Bottleneck, Action: mq.Action, Calibrated: mq.Calibrated}
+			Bottleneck: mq.Bottleneck, Action: mq.Action, Calibrated: mq.Calibrated,
+			Basis: mq.Basis, MaxPerSecond: mq.MaxPerSecond, Target: mq.Target, TargetMeasured: mq.TargetMeasured,
+			ScaleAt: mq.ScaleAt, FullAtSystems: mq.FullAtSystems, LateAtSystems: mq.LateAtSystems, CountedIn: mq.CountedIn}
 		if r, ok := byQueue[mq.Queue]; ok {
 			vq.Actual, vq.HasActual = finite(r.Utilization()), true
 		}

@@ -30,6 +30,11 @@ type Deployment struct {
 	// CalcRulesPerSystem is the calc rules bound to each system; calc tick
 	// arrival is systems x this / CalcTickSeconds (0 = unknown).
 	CalcRulesPerSystem float64
+	// RAMBytesByRole is the memory each role's host has, 0 when unknown.
+	RAMBytesByRole map[string]int64
+	// Speed is one core of this host against one of the bench's (see
+	// HostSpeed); zero reads the bench's times as they are.
+	Speed HostSpeed
 }
 
 // DefaultDeployment is today's configuration of a stock install. Each figure
@@ -99,6 +104,14 @@ type SizingCosts struct {
 	// bench's fleet, what a size at the bench's rate polls (see
 	// AtBenchRate). Zero is no measured rate.
 	SamplesPerSystem float64
+	// Queues is each queue the bench measured flat out: its maximum by fleet
+	// size and its target. A queue absent here is estimated from its unit
+	// costs and sized to its fallback target.
+	Queues map[Queue]QueueCapacity
+	// SpeedLoopNanos is the bench host's time for the fixed timing work
+	// (SpeedLoopNanos), which a server's own is read against; 0 when the
+	// table has none.
+	SpeedLoopNanos float64
 }
 
 // PollsAtCadence returns the polls per second of a task run on `instances`

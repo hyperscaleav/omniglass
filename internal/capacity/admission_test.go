@@ -30,7 +30,7 @@ func TestAdmitTable(t *testing.T) {
 		{name: "small write warns nothing", delta: load(10)},
 		{name: "a write past 80 percent warns the queue it loads", delta: load(6000), wantWarn: []Queue{QueueDatabasePool}},
 		{name: "an empty limit never refuses a saturating write", delta: load(60000),
-			wantWarn: []Queue{QueueIngest, QueueEvaluation, QueueDatabasePool}},
+			wantWarn: []Queue{QueueIngest, QueueEvaluation, QueueDatabasePool, QueueServerCPU}},
 		{name: "a limit above the projection does not refuse", delta: load(6000),
 			limit: PlanLimit{MaxUtilization: map[Queue]float64{QueueDatabasePool: 0.99}}, wantWarn: []Queue{QueueDatabasePool}},
 		{name: "a limit below the projection refuses naming the queue", delta: load(6000),
@@ -66,8 +66,8 @@ func TestAdmitTable(t *testing.T) {
 				}
 			}
 			for _, w := range a.Warnings {
-				if w.After < ScaleThreshold || w.After <= w.Before {
-					t.Errorf("warning %+v is not a rise past %v", w, ScaleThreshold)
+				if w.After < FallbackScaleThresholdFor(w.Queue) || w.After <= w.Before {
+					t.Errorf("warning %+v is not a rise past %v", w, FallbackScaleThresholdFor(w.Queue))
 				}
 			}
 			switch {
@@ -143,10 +143,18 @@ func TestBindDeltaLoadsTheCalcTick(t *testing.T) {
 	for _, i := range a.Impacts {
 		imp = i
 	}
-	// 200 rules at 10 ms every 30 s over 8 workers.
-	if len(a.Impacts) != 1 || imp.Queue != QueueCalcTick || !near(imp.After-imp.Before, 200/30.0*0.010/8) {
-		t.Errorf("impacts = %+v, want the calc tick up by 200 rules", a.Impacts)
+	// 200 rules at 10 ms every 30 s over 8 workers, on the pipeline's
+	// workers (the calc tick is read through the pipeline), and their CPU.
+	var pipe QueueImpact
+	for _, i := range a.Impacts {
+		if i.Queue == QueueEvaluation {
+			pipe = i
+		}
 	}
+	if len(a.Impacts) != 2 || !near(pipe.After-pipe.Before, 200/30.0*0.010/8) {
+		t.Errorf("impacts = %+v, want the pipeline up by 200 calc rules, and the CPU", a.Impacts)
+	}
+	_ = imp
 	if got := Admit(base, BindDelta(-3), fullCosts(), deployment(), nil, PlanLimit{}); len(got.Impacts) != 0 {
 		t.Errorf("a negative bind moved %+v", got.Impacts)
 	}

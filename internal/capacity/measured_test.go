@@ -1,0 +1,182 @@
+package capacity
+
+import (
+	"strings"
+	"testing"
+)
+
+// unitCosts is a table priced from measured units: 5 ms of the pipeline's
+// worker an evaluation, 0.1 ms of a landing slot a sample, a sweep pass of
+// 0.05 ms a system, and the bench's rate of 0.01 evaluations a second a
+// system. Its targets were measured: 60 percent for the pipeline, 80 for
+// ingest; the database and the CPU have none.
+func unitCosts() SizingCosts {
+	c := fullCosts()
+	c.Operations = []OperationCost{op("ingest", 0.1), op("evaluation:threshold", 5), op("calc_tick", 5), op("poll", 5),
+		{Kind: SweepPassKind, WallMs: 0.05, State: Calibrated, Host: host}}
+	c.Rates = EvaluationRates{PerSystem: 0.01, CalcPerSystem: 0.001, From: EvaluationsBench}
+	c.Queues = map[Queue]QueueCapacity{
+		QueueEvaluation: {Target: 0.6, TargetMeasured: true},
+		QueueIngest:     {Target: 0.8, TargetMeasured: true},
+	}
+	return c
+}
+
+func benchVolume(systems int) Volume {
+	return Volume{SystemsByType: map[string]int{"corporate": systems},
+		Polls: []PollVolume{{Driver: "d", Task: "t", SamplesPerPoll: 1, PollsPerSecond: 0.2 * float64(systems), State: PollObserved}}}
+}
+
+// The pipeline is one worker: its evaluations and the sweep's passes take
+// its time, and 100 percent is that worker busy the whole of every second.
+func TestThePipelineIsOneWorkersWholeTime(t *testing.T) {
+	f := Model(benchVolume(6000), unitCosts(), planDep(), nil)
+	e := q(f, QueueEvaluation)
+	// 60 evaluations x 5 ms = 0.3 s, plus a 0.3 s pass every 5 s = 0.06.
+	if e.Basis != BasisSerial || !approx(e.Forecast, 0.36) {
+		t.Fatalf("pipeline %+v, want serial at 0.36 of its one worker", e)
+	}
+	// The evaluations a second at 100 percent: the worker's second less the
+	// sweep's share, over 5 ms.
+	if !approx(e.MaxPerSecond, (1-0.06)/0.005) {
+		t.Errorf("max %.2f a second, want %.2f", e.MaxPerSecond, (1-0.06)/0.005)
+	}
+	if e.Target != 0.6 || !e.TargetMeasured || e.ScaleAt != 0.6 || !approx(e.Headroom, 0.24) {
+		t.Fatalf("pipeline %+v, want its measured 60%% target for headroom and the scale point", e)
+	}
+	for _, name := range []Queue{QueueCalcTick, QueueSweep} {
+		if r := q(f, name); r.CountedIn != QueueEvaluation || r.Bottleneck || r.Action != ScaleNone || r.Basis != BasisSerial {
+			t.Errorf("%s %+v, want a serial part of the pipeline, read through it", name, r)
+		}
+	}
+}
+
+// A slower core takes longer on every serial item, whatever the core count;
+// a host with more cores is not faster for the one worker.
+func TestASlowerCoreSlowsTheSerialWorker(t *testing.T) {
+	d := planDep()
+	base := q(Model(benchVolume(6000), unitCosts(), d, nil), QueueEvaluation).Forecast
+	d.Speed = HostSpeed{Ratio: 2, From: SpeedFromCalibrationLoop}
+	if got := q(Model(benchVolume(6000), unitCosts(), d, nil), QueueEvaluation).Forecast; !approx(got, 2*base) {
+		t.Errorf("at half the speed %.3f, want %.3f", got, 2*base)
+	}
+	d = planDep()
+	d.CoresByRole = map[string]int{RoleServer: 64, RoleDatabase: 8}
+	if got := q(Model(benchVolume(6000), unitCosts(), d, nil), QueueEvaluation).Forecast; !approx(got, base) {
+		t.Errorf("with 64 cores %.3f, want %.3f: more cores do not split one worker", got, base)
+	}
+}
+
+// The server's CPU is a resource: the load's measured CPU over the cores.
+func TestTheServersCPUIsItsCoresUsed(t *testing.T) {
+	f := Model(benchVolume(6000), unitCosts(), planDep(), nil)
+	c := q(f, QueueServerCPU)
+	if c.Basis != BasisResource || !approx(c.Forecast, f.ServerCPUCores/8) || c.TargetMeasured || c.Target != FallbackTarget {
+		t.Fatalf("server CPU %+v, want its cores used over 8, at the fallback target", c)
+	}
+	if d := q(f, QueueDatabasePool); d.Basis != BasisResource {
+		t.Errorf("database %+v, want a resource", d)
+	}
+	if f.Host.ServerCores != 8 {
+		t.Errorf("host facts %+v, want the server's 8 cores", f.Host)
+	}
+}
+
+// What leans on an estimate is listed, never hidden: a fallback target, an
+// estimated queue, and no speed read for this host.
+func TestEstimatedFiguresAreListed(t *testing.T) {
+	f := Model(benchVolume(6000), unitCosts(), planDep(), nil)
+	got := strings.Join(f.Estimated, ",")
+	for _, want := range []string{"ingest", "server_cpu:target", "database_pool:target", "speed_ratio"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("estimated %v, want %s", f.Estimated, want)
+		}
+	}
+	if strings.Contains(got, "evaluation") {
+		t.Errorf("estimated %v names the pipeline, whose target was measured", f.Estimated)
+	}
+}
+
+// With no measured target, a queue is sized to its named fallback.
+func TestAnUnmeasuredTargetIsTheFallback(t *testing.T) {
+	f := Model(vol(100, 10, 12), fullCosts(), deployment(), nil)
+	e := q(f, QueueEvaluation)
+	if e.TargetMeasured || e.Target != FallbackPipelineTarget || e.ScaleAt != FallbackPipelineScaleThreshold {
+		t.Fatalf("evaluation %+v, want the fallback 50%% target, scaling at 60%%", e)
+	}
+	if i := q(f, QueueIngest); i.Target != FallbackTarget || i.ScaleAt != ScaleThreshold {
+		t.Fatalf("ingest %+v, want the fallback 70%%, scaling at 80%%", i)
+	}
+}
+
+// Each queue says where it cannot keep up (100 percent) and where it falls
+// late (its target), in systems; one server holds the fewest of the
+// latter.
+func TestEachQueueSaysWhereItCannotKeepUpAndFallsLate(t *testing.T) {
+	f := Model(benchVolume(3000), unitCosts(), planDep(), nil)
+	e := q(f, QueueEvaluation)
+	// 0.01 x 5 ms + 0.05 ms / 5 = 0.00006 of the worker a system: 1 at
+	// 16,666, 0.6 at 10,000.
+	if e.FullAtSystems != 16666 {
+		t.Errorf("cannot keep up at %d systems, want 16,666", e.FullAtSystems)
+	}
+	if e.LateAtSystems != 9999 && e.LateAtSystems != 10000 {
+		t.Errorf("falls late at %d systems, want 10,000", e.LateAtSystems)
+	}
+	if f.SystemsPerServer > e.LateAtSystems || f.SystemsPerServer <= 0 {
+		t.Errorf("one server holds %d, past where the pipeline falls late (%d)", f.SystemsPerServer, e.LateAtSystems)
+	}
+}
+
+// A write warns at a queue's own scale point: its measured target.
+func TestAdmissionWarnsAtTheMeasuredTarget(t *testing.T) {
+	a := Admit(benchVolume(3000), benchVolume(8000), unitCosts(), planDep(), nil, PlanLimit{})
+	found := false
+	for _, w := range a.Warnings {
+		if w.Queue == QueueEvaluation {
+			found = w.After >= 0.6
+		}
+		if w.Queue == QueueCalcTick || w.Queue == QueueSweep {
+			t.Errorf("a part of the pipeline warned on its own: %+v", w)
+		}
+	}
+	if !found {
+		t.Fatalf("warnings %+v, want the pipeline past its measured 60%%", a.Warnings)
+	}
+}
+
+// The plan's gap for the pipeline names its target, not a fixed 50%.
+func TestThePlansGapNamesTheTarget(t *testing.T) {
+	f := Model(benchVolume(12000), unitCosts(), planDep(), nil)
+	var why string
+	for _, g := range f.Plan.Gaps {
+		if g.Queue == QueueEvaluation {
+			why = g.Why
+		}
+	}
+	if !strings.Contains(why, "60%") {
+		t.Fatalf("gap %q, want it to name the 60%% target", why)
+	}
+}
+
+// The unit-cost file's queue rows become the model's targets and the bench's
+// maxima (the check); a queue with no measurement stays at its fallback.
+func TestSizingReadsTheQueueRows(t *testing.T) {
+	src := func(v float64) Figure { return Figure{Value: v, State: Calibrated, Source: "eval-bench.json", Run: "capacity x"} }
+	f := UnitCostFile{Classes: []ClassCosts{{Host: HostRecord{Name: "h", SpeedLoopNanos: 5e6}, Queues: []QueueRow{
+		{Queue: string(QueueEvaluation), Unit: "evaluations", Max: []MaxRow{{Systems: 3000, PerSecond: src(135), Reached: true}, {Systems: 12000, PerSecond: src(90), Reached: true}},
+			Target: src(0.55), FallbackTarget: FallbackPipelineTarget},
+		{Queue: string(QueueIngest), Unit: "samples", Max: []MaxRow{}, Target: Figure{State: Missing, Note: "n"}, FallbackTarget: FallbackTarget},
+	}}}}
+	c := SizingFromFile(f)
+	e, ok := c.Queues[QueueEvaluation]
+	if !ok || !approx(e.Max.At(6000), 120) || e.Target != 0.55 || !e.TargetMeasured {
+		t.Fatalf("pipeline %+v, want the line through 135 and 90 and the measured 55%%", e)
+	}
+	if i := c.Queues[QueueIngest]; i.Max.Known() || i.TargetMeasured {
+		t.Fatalf("ingest %+v, want no measurement", i)
+	}
+	if c.SpeedLoopNanos != 5e6 {
+		t.Errorf("bench speed loop %v, want the host's 5 ms", c.SpeedLoopNanos)
+	}
+}

@@ -154,21 +154,23 @@ func IsPipeline(q Queue) bool {
 	return len(q) > len(QueueEvaluation)+1 && q[:len(QueueEvaluation)+1] == QueueEvaluation+":"
 }
 
-// TargetFor is the utilization q is sized to: PipelineTargetUtilization for
-// the pipeline's queues, TargetUtilization for every other.
-func TargetFor(q Queue) float64 {
+// FallbackTargetFor is the target q is sized to while the bench has measured
+// no target for it: FallbackPipelineTarget for the pipeline's queues,
+// FallbackTarget for every other. These are hand-picked, not measured; a
+// measured target replaces them (SizingCosts.targetFor).
+func FallbackTargetFor(q Queue) float64 {
 	if IsPipeline(q) {
-		return PipelineTargetUtilization
+		return FallbackPipelineTarget
 	}
-	return TargetUtilization
+	return FallbackTarget
 }
 
-// ScaleThresholdFor is the forecast at which q gets a scale action and a
-// write that raises it warns: PipelineScaleThreshold for the pipeline's
-// queues, ScaleThreshold for every other.
-func ScaleThresholdFor(q Queue) float64 {
+// FallbackScaleThresholdFor is the forecast at which q gets a scale action
+// while it has no measured target: FallbackPipelineScaleThreshold for the
+// pipeline's queues, ScaleThreshold for every other.
+func FallbackScaleThresholdFor(q Queue) float64 {
 	if IsPipeline(q) {
-		return PipelineScaleThreshold
+		return FallbackPipelineScaleThreshold
 	}
 	return ScaleThreshold
 }

@@ -19,8 +19,8 @@ import (
 
 // Admission (#3281, S7): the writes that add load (create a system, bind a
 // standard to one, attach a driver) are checked against the capacity model
-// before they run. Past a queue's scale threshold (80 percent, 60 for a
-// pipeline queue) the write proceeds and
+// before they run. Past a queue's scale point (its measured target, or with none the
+// fallback threshold, 80 percent, 60 for a pipeline queue) the write proceeds and
 // its response carries capacity_warnings; only a configured plan limit
 // (capacity.plan_limit) refuses, with a typed 409. The check is a read made
 // after the route's permission gate and before the write; it never blocks on

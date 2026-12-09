@@ -52,19 +52,27 @@ func capacityDeployment(set *capacity.Deployment) capacity.Deployment {
 }
 
 type capacityQueueBody struct {
-	Queue               string   `json:"queue" doc:"The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, sweep (forecast only), outbox or database_pool" example:"ingest"`
+	Queue               string   `json:"queue" doc:"The queue: ingest, evaluation (the rule evaluation pipeline as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick, sweep (forecast only), outbox or database_pool" example:"ingest"`
 	ActualUtilization   *float64 `json:"actual_utilization,omitempty" doc:"The latest window's utilization, arrival times service time over workers, 1 meaning every worker busy; absent when the queue reported nothing"`
-	ForecastUtilization *float64 `json:"forecast_utilization,omitempty" doc:"The model's utilization at the deployment's current volumes; absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"`
-	Headroom            *float64 `json:"headroom,omitempty" doc:"The room left before the queue's target utilization, never below 0: 50 percent for the rule evaluation pipeline's queues (evaluation, calc_tick, sweep), which share one worker, and 70 percent for the others; absent with the forecast"`
-	Bottleneck          bool     `json:"bottleneck" doc:"True on the queue with the highest forecast utilization, the one that saturates first"`
-	ScaleAction         string   `json:"scale_action" enum:"none,scale_out,scale_up" doc:"What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 60 percent on a pipeline queue (evaluation, calc_tick, sweep) or 80 percent on any other"`
+	ForecastUtilization *float64 `json:"forecast_utilization,omitempty" doc:"The model's utilization at the deployment's current volumes, read against max_per_second: 1 (100 percent) is the most the queue can keep up with. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"`
+	Basis               string   `json:"basis,omitempty" enum:"measured,estimated" doc:"What the forecast is read against: measured (the most the queue completed a second when the evaluation bench drove it flat out at this fleet's size, so past 100 percent it cannot keep up) or estimated (a unit cost's service time over the workers, not yet measured flat out). Absent with the forecast"`
+	MaxPerSecond        *float64 `json:"max_per_second,omitempty" doc:"The arrival a second at 100 percent: the most the queue completes, in its own unit (samples, evaluations, passes or database seconds). Absent with the forecast"`
+	Target              *float64 `json:"target,omitempty" doc:"The utilization the queue is sized to: the busiest the bench ran it while its p99 delay still met its deadline (target_measured), else a hand-picked fallback (50 percent for a pipeline queue, 70 for the others). Past it the queue keeps up but its work lands late. Absent with the forecast"`
+	TargetMeasured      bool     `json:"target_measured" doc:"True when target was measured on the bench; false when it is the hand-picked fallback"`
+	ScaleAt             *float64 `json:"scale_at,omitempty" doc:"The forecast at which the queue gets a scale action and a write that raises it warns: its measured target, or with none the fallback's threshold (60 percent for a pipeline queue, 80 for the others). Absent with the forecast"`
+	FullAtSystems       *int     `json:"full_at_systems,omitempty" doc:"The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there"`
+	LateAtSystems       *int     `json:"late_at_systems,omitempty" doc:"The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there"`
+	CountedIn           string   `json:"counted_in,omitempty" doc:"The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue"`
+	Headroom            *float64 `json:"headroom,omitempty" doc:"The room left before the queue's target, never below 0; absent with the forecast"`
+	Bottleneck          bool     `json:"bottleneck" doc:"True on the queue nearest its target, the one that falls late first"`
+	ScaleAction         string   `json:"scale_action" enum:"none,scale_out,scale_up" doc:"What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches scale_at"`
 	Calibrated          bool     `json:"calibrated" doc:"False while the unit-cost table has no measured figure to forecast this queue from"`
 	CalibrationFactor   *float64 `json:"calibration_factor,omitempty" doc:"The live service time over the calibrated one, computed on this read and never stored; absent while the queue is under the 10 percent utilization floor or has no calibrated cost"`
 }
 
 type capacityRoleBody struct {
 	Role              string             `json:"role" enum:"server,database,outpost" doc:"The role sized"`
-	Cores             int                `json:"cores" doc:"Cores to run the forecast load at 70 percent utilization; read it only when cores_state is calibrated"`
+	Cores             int                `json:"cores" doc:"Cores to run the forecast load: an estimate, the CPU the unit costs say it takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet (listed in estimated); read it only when cores_state is calibrated"`
 	CoresState        string             `json:"cores_state" enum:"calibrated,not_yet_calibrated,not_used" doc:"calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it"`
 	RAMBytes          int64              `json:"ram_bytes" doc:"Memory in bytes: the role's base footprint plus the entities held; read it only when ram_state is calibrated"`
 	RAMState          string             `json:"ram_state" enum:"calibrated,not_yet_calibrated,not_used" doc:"calibrated, not_yet_calibrated or not_used, as cores_state"`
@@ -83,7 +91,7 @@ type capacityLaneBody struct {
 }
 
 type capacityGapBody struct {
-	Queue         string  `json:"queue" doc:"The queue more servers do not bring under its target (50 percent for a pipeline queue)" example:"evaluation"`
+	Queue         string  `json:"queue" doc:"The queue more servers do not bring under its target" example:"evaluation"`
 	Forecast      float64 `json:"forecast" doc:"Its forecast utilization"`
 	WorkersNeeded int     `json:"workers_needed" doc:"The workers that would serve it at its target"`
 	WorkersNow    int     `json:"workers_now" doc:"The workers it has"`
@@ -91,9 +99,9 @@ type capacityGapBody struct {
 }
 
 type capacityPlanBody struct {
-	Servers               int               `json:"servers" doc:"Servers that carry the ingest at 70 percent; at least 1"`
+	Servers               int               `json:"servers" doc:"Servers that carry the ingest under its target; at least 1"`
 	ServerCores           int               `json:"server_cores" doc:"Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole"`
-	DatabaseCores         int               `json:"database_cores" doc:"The database host's cores at 70 percent; 0 while the database costs are not measured"`
+	DatabaseCores         int               `json:"database_cores" doc:"The database host's cores: an estimate, its time a second over a hand-picked 70 percent; 0 while the database costs are not measured"`
 	DatabasePoolPerServer int               `json:"database_pool_per_server" doc:"Connections each server's pool opens, so the servers together reach every database core"`
 	Fits                  bool              `json:"fits" doc:"True when this deployment brings every calibrated queue under its target"`
 	Gaps                  []capacityGapBody `json:"gaps" doc:"Queues adding servers does not bring under their target, each with the reason"`
@@ -121,14 +129,15 @@ type capacityBody struct {
 	Queues                    []capacityQueueBody `json:"queues" doc:"Every measured queue, with a per-kind evaluation row after evaluation"`
 	NotMeasured               []string            `json:"not_measured" doc:"Queues the platform does not measure yet: the worklist pool and the outpost poll pools"`
 	NotYetCalibrated          []string            `json:"not_yet_calibrated" doc:"Figures the unit-cost table has no measurement for; each is left out of the forecast, never counted as free"`
+	Estimated                 []string            `json:"estimated" doc:"Figures not yet read against a measured maximum: queues whose 100 percent is an estimate from unit costs (not where the bench saw them stop keeping up), and each role's cores (role:cores), sized from estimated CPU"`
 	NotForecastYet            []string            `json:"not_forecast_yet" doc:"Driver tasks that have not been polled, whose samples per poll are unknown"`
 	Bottleneck                string              `json:"bottleneck,omitempty" doc:"The queue that saturates first at the current volumes; absent when no queue is calibrated"`
 	Roles                     []capacityRoleBody  `json:"roles" doc:"The cores, memory and disk each role needs at the current volumes"`
 	EvaluationsPerSecond      float64             `json:"evaluations_per_second" doc:"The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land"`
 	EvaluationsPerSecondLabel string              `json:"evaluations_per_second_label" doc:"Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)"`
-	SystemsPerServer          *int                `json:"systems_per_server,omitempty" doc:"How many systems one server holds before a queue reaches its target (50 percent for the rule evaluation pipeline's queues, where the bench's one worker held; it fell behind at about 71 percent; 70 percent for the others) or its CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate)"`
+	SystemsPerServer          *int                `json:"systems_per_server,omitempty" doc:"How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate)"`
 	Ceiling                   capacityCeilingBody `json:"ceiling" doc:"How much more load the bottleneck takes, from its live utilization"`
-	Plan                      capacityPlanBody    `json:"plan" doc:"The deployment that brings every calibrated queue under its target (50 percent for the pipeline's queues, 70 for the others): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"`
+	Plan                      capacityPlanBody    `json:"plan" doc:"The deployment that brings every calibrated queue under its target (each queue's target field): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"`
 	Basis                     string              `json:"basis" enum:"install,bench" doc:"The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install"`
 	BasisLabel                string              `json:"basis_label" doc:"The basis in plain words"`
 }
@@ -142,7 +151,7 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 	b := capacityBody{
 		Basis: string(basis), BasisLabel: basis.Label(), Plan: toPlanBody(v.Plan),
 		ReadAt: at, CostHosts: []capacityHostBody{}, Queues: []capacityQueueBody{}, NotMeasured: []string{},
-		NotYetCalibrated: nonNil(v.NotYetCalibrated), NotForecastYet: nonNil(v.NotForecastYet),
+		NotYetCalibrated: nonNil(v.NotYetCalibrated), NotForecastYet: nonNil(v.NotForecastYet), Estimated: nonNil(v.Estimated),
 		Bottleneck: string(v.Bottleneck), Roles: []capacityRoleBody{},
 		EvaluationsPerSecond: v.EvaluationsPerSecond, EvaluationsPerSecondLabel: v.EvaluationsLabel,
 	}
@@ -163,6 +172,15 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 		}
 		if q.Calibrated {
 			out.ForecastUtilization, out.Headroom = floatPtr(q.Forecast), floatPtr(q.Headroom)
+			out.Basis, out.MaxPerSecond = string(q.Basis), floatPtr(q.MaxPerSecond)
+			out.Target, out.TargetMeasured, out.ScaleAt = floatPtr(q.Target), q.TargetMeasured, floatPtr(q.ScaleAt)
+			out.CountedIn = string(q.CountedIn)
+			if q.FullAtSystems != 0 {
+				out.FullAtSystems = intPtr(q.FullAtSystems)
+			}
+			if q.LateAtSystems != 0 {
+				out.LateAtSystems = intPtr(q.LateAtSystems)
+			}
 		}
 		if q.HasFactor {
 			out.CalibrationFactor = floatPtr(q.Factor)
@@ -192,6 +210,8 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 }
 
 func floatPtr(v float64) *float64 { return &v }
+
+func intPtr(v int) *int { return &v }
 
 func toPlanBody(p capacity.Plan) capacityPlanBody {
 	out := capacityPlanBody{Servers: p.Servers, ServerCores: p.ServerCores, DatabaseCores: p.DatabaseCores,

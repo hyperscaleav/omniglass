@@ -2,6 +2,7 @@ package capacity
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"testing"
 
@@ -13,6 +14,63 @@ import (
 // this much (its CPU and database time move by up to 1.8x between runs of
 // one fleet), so a closer pin would pin the noise.
 const benchFactor = 2.0
+
+// maxFactor is how far the model's 100 percent, priced from measured units on
+// the bench's host, may stand from the maximum the bench measured by driving
+// the queue flat out at a fleet size, either way.
+const maxFactor = 1.25
+
+// pinMeasured holds a queue's 100 percent to the bench: at each fleet size
+// the bench drove it flat out, the model's maximum (the arrival at 100
+// percent, from its units) must be within maxFactor of what the bench
+// measured. model is the forecast at a fleet size.
+func pinMeasured(q Queue, points []MaxPoint, model func(systems int) Forecast) []string {
+	var errs []string
+	for _, p := range points {
+		r := q0(model(p.Systems).Queues, q)
+		if !r.Calibrated {
+			errs = append(errs, fmt.Sprintf("%s at %d systems is not priced", q, p.Systems))
+			continue
+		}
+		if r.MaxPerSecond > p.PerSecond*maxFactor || r.MaxPerSecond < p.PerSecond/maxFactor {
+			errs = append(errs, fmt.Sprintf("%s at %d systems: the model's 100%% is %.4g a second, the bench measured %.4g: not within %.2fx", q, p.Systems, r.MaxPerSecond, p.PerSecond, maxFactor))
+		}
+	}
+	return errs
+}
+
+// pinSystems holds the systems one server holds to the bench's capacity
+// steps: at least the largest step that held (within maxFactor, for the line
+// through the maxima) and fewer than the first that did not.
+func pinSystems(sps, held, broke int) string {
+	if held > 0 && float64(sps) < float64(held)/maxFactor {
+		return fmt.Sprintf("the model says one server holds %d systems, under the %d the bench held", sps, held)
+	}
+	if broke > 0 && sps >= broke {
+		return fmt.Sprintf("the model says one server holds %d systems, at or past %d, where the bench fell behind", sps, broke)
+	}
+	return ""
+}
+
+func TestThePinCatchesAModelOffTheBench(t *testing.T) {
+	c := unitCosts()
+	at := func(n int) Forecast { return Model(benchVolume(n), c, planDep(), nil) }
+	// The model's own maxima, as a bench that agrees with it would measure.
+	var pts []MaxPoint
+	for _, n := range []int{3000, 12000} {
+		pts = append(pts, MaxPoint{Systems: n, PerSecond: q(at(n), QueueEvaluation).MaxPerSecond * 1.2, Reached: true})
+	}
+	if errs := pinMeasured(QueueEvaluation, pts, at); len(errs) != 0 {
+		t.Fatalf("a model within 1.2x of the bench: %v", errs)
+	}
+	off := []MaxPoint{{Systems: 3000, PerSecond: q(at(3000), QueueEvaluation).MaxPerSecond / 2.25}}
+	if errs := pinMeasured(QueueEvaluation, off, at); len(errs) != 1 {
+		t.Fatalf("a model 2.25x off the bench passed: %v", errs)
+	}
+	if pinSystems(7000, 6000, 12000) != "" || pinSystems(12000, 6000, 12000) == "" || pinSystems(4000, 6000, 12000) == "" {
+		t.Error("systems per server is held between the largest held step and the first that did not")
+	}
+}
 
 // benchStep is one capacity step of the bench's production candidate.
 type benchStep struct {
@@ -132,11 +190,35 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	}
 	within(t, "server CPU, cores", f.ServerCPUCores, first.EvaluatorMillicores/1000)
 	within(t, "database time, seconds a second", f.DatabaseSecondsPerSecond, db/1000)
-	within(t, "systems one server holds", float64(f.SystemsPerServer), float64(held))
-	// Sizing must not promise what the bench could not run: one server
-	// holds fewer systems than the first step the bench did not hold.
-	if broke != nil && f.SystemsPerServer >= broke.Systems {
-		t.Errorf("the model says one server holds %d systems, at or past %d, where the bench fell behind", f.SystemsPerServer, broke.Systems)
+	// Sizing must not promise what the bench could not run, nor less than
+	// it held: one server holds at least the largest step that held and
+	// fewer than the first that did not.
+	brokeAt := 0
+	if broke != nil {
+		brokeAt = broke.Systems
+	}
+	if msg := pinSystems(f.SystemsPerServer, held, brokeAt); msg != "" {
+		t.Error(msg)
+	} else {
+		t.Logf("systems one server holds: %d, the bench held %d and fell behind at %d", f.SystemsPerServer, held, brokeAt)
+	}
+	// The pipeline's 100 percent, from its units on the bench's host, held
+	// to the maximum the bench measured driving it flat out; with no
+	// saturation run committed, the looser check below stands in.
+	pipe := costs.Queues[QueueEvaluation]
+	measured := pipe.Max.Known()
+	if measured {
+		at := func(n int) Forecast {
+			vn := v
+			vn.SystemsByType = map[string]int{"corporate": n}
+			vn.Polls = []PollVolume{{Driver: "bench", Task: "stream", SamplesPerPoll: first.SamplesPerS / polls, PollsPerSecond: polls * float64(n) / float64(first.Systems), State: PollObserved}}
+			return Model(vn, costs, dep, nil)
+		}
+		for _, e := range pinMeasured(QueueEvaluation, pipe.Max.Points, at) {
+			t.Error(e)
+		}
+	} else {
+		t.Log("the committed table has no saturation run of the pipeline: its 100 percent, from its units, is held to the bench's first failing step within 2x below")
 	}
 	if !q(f, QueueSweep).Calibrated {
 		t.Error("the sweep queue is not priced from the committed table")
@@ -152,5 +234,7 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	if f.Bottleneck != QueueEvaluation {
 		t.Fatalf("bottleneck %q at the bench's first step, want the evaluation queue", f.Bottleneck)
 	}
-	within(t, "evaluations a second at saturation, one server", f.EvaluationsPerSecondCeiling, broke.EvaluationsPerS/float64(replicas))
+	if !measured {
+		within(t, "evaluations a second at saturation, one server", f.EvaluationsPerSecondCeiling, broke.EvaluationsPerS/float64(replicas))
+	}
 }
