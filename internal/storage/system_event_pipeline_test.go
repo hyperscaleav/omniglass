@@ -469,3 +469,45 @@ func TestTheSystemEventPassRunsOnATickWhoseCalcDrainSpendsItsBudget(t *testing.T
 		t.Fatalf("%d owners computed, want %d", n, len(r.projectors))
 	}
 }
+
+// A batch whose fires belong to a rule another rule explains writes them as a
+// batch, not one transition at a time (#3447): forty no-picture alarms raised
+// at once cost what they cost with no rule explaining them, plus a fixed
+// handful for the batch (the reads that find their roots, and a second round
+// of writes for each system's second raise), never a handful a raise.
+func TestFiresOfAnExplainedRuleAreWrittenAsABatch(t *testing.T) {
+	t.Parallel()
+	const systems = 20
+	plain := statementsRaising(t, systems, false)
+	explained := statementsRaising(t, systems, true)
+	t.Logf("%d statements raising %d alarms, %d with a rule explaining them", plain, systems*2, explained)
+	if explained > plain+10 {
+		t.Fatalf("%d statements raising %d alarms of an explained rule, against %d of a rule nothing explains: the fires were written one at a time", explained, systems*2, plain)
+	}
+}
+
+// statementsRaising is how many statements the tick that raises a no-picture
+// alarm on each projector of systems systems takes, with a rule bound that
+// explains no-picture (and does not fire) when explains is set.
+func statementsRaising(t *testing.T, systems int, explains bool) int {
+	t.Helper()
+	r := newSysTickRig(t, systems, 0)
+	if explains {
+		if _, err := createBoundRule(r.ctx, r.gw, "bench-std", storage.SystemEventRuleSpec{ComponentRead: scope.Set{All: true}, Name: "input-nine",
+			FireCriteria: sp(`slot.projection["video-input"] == "hdmi9"`), ClearCriteria: sp(`slot.projection["video-input"] != "hdmi9"`),
+			Severity: sp("high"), Explains: []string{"no-picture"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		r.tick(t)
+	}
+	r.land(t, "absent")
+	r.counter.Reset()
+	r.tick(t)
+	n := len(r.counter.Summary())
+	if got := r.openAlarms(t); got != systems*2 {
+		t.Fatalf("%d alarms open, want %d", got, systems*2)
+	}
+	return n
+}

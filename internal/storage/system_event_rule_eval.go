@@ -1119,26 +1119,11 @@ func (p *PG) reconcileStandardMarks(ctx context.Context) error {
 // is open; a cleared root leaves the explainer itself as the root. The
 // earliest explainer; "" for none.
 func explainingRoot(ctx context.Context, q querier, systemID, rule string, slots []AlarmSlot) (string, error) {
-	names, comps := make([]string, len(slots)), make([]string, len(slots))
-	for i, s := range slots {
-		names[i], comps[i] = s.Slot, s.ComponentID
-	}
-	var root string
-	err := q.QueryRow(ctx, `select (case when a.promoted_at is null and ra.cleared_at is null and ra.id is not null then ra.id else a.id end)::text
-		from alarm a
-		left join alarm ra on ra.id = a.root_alarm_id
-		join system_event_rule sr on sr.id = a.system_event_rule_id
-		join alarm_slot x on x.alarm_id = a.id
-		join unnest($3::text[], $4::uuid[]) as t(slot, comp) on t.slot = x.slot_name and t.comp = x.component_id
-		where a.system_id = $1::uuid and a.cleared_at is null and $2 = any(sr.explains)
-		order by a.raised_at, a.id limit 1`, systemID, rule, names, comps).Scan(&root)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
+	roots, err := explainingRoots(ctx, q, []rootAsk{{systemID, rule, slots}})
 	if err != nil {
-		return "", fmt.Errorf("storage: explaining root: %w", err)
+		return "", err
 	}
-	return root, nil
+	return roots[0], nil
 }
 
 // correlateSystemAlarms keeps the system's alarms' roots true (#3209, onto
@@ -1190,7 +1175,9 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 	moved := map[string]bool{}
 	// A rule no other rule explains has no root to find: the names rules
 	// explain are read once for the batch, so an alarm of one asks nothing.
+	// The rest ask for their roots in one statement (explainingRoots).
 	var explained map[string]bool
+	var asking []cand
 	for _, c := range cs {
 		if c.rooted && !c.rootCleared {
 			continue
@@ -1207,14 +1194,22 @@ func (p *PG) correlateSystemAlarmsMany(ctx context.Context, tx pgx.Tx, systems [
 				continue
 			}
 		}
+		asking = append(asking, c)
+	}
+	asks := make([]rootAsk, len(asking))
+	for i, c := range asking {
 		slots := make([]AlarmSlot, len(c.slots))
-		for i := range c.slots {
-			slots[i] = AlarmSlot{Slot: c.slots[i], ComponentID: c.comps[i]}
+		for j := range c.slots {
+			slots[j] = AlarmSlot{Slot: c.slots[j], ComponentID: c.comps[j]}
 		}
-		root, err := explainingRoot(ctx, tx, c.system, c.rule, slots)
-		if err != nil {
-			return err
-		}
+		asks[i] = rootAsk{c.system, c.rule, slots}
+	}
+	roots, err := explainingRoots(ctx, tx, asks)
+	if err != nil {
+		return err
+	}
+	for i, c := range asking {
+		root := roots[i]
 		if root == c.id {
 			root = ""
 		}
