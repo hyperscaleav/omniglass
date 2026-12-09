@@ -102,8 +102,12 @@ func saturationLevel(ctx context.Context, cfg Config, db *database, admin *pgx.C
 		return SaturationLevel{}, fmt.Errorf("saturation: %s at %d systems, pace %.2f: %w", name, size, pace, err)
 	}
 	lv := SaturationLevel{Pace: pace, Seconds: float64(c.SimSeconds), Aborted: l.Aborted}
+	warmup := defaultSaturationWarmup
+	if cfg.saturateWarmup > 0 {
+		warmup = cfg.saturateWarmup
+	}
 	for _, q := range saturationQueues {
-		lv.Queues = append(lv.Queues, levelQueue(q, l.probes, defaultSaturationWarmup))
+		lv.Queues = append(lv.Queues, levelQueue(q, l.probes, warmup))
 	}
 	return lv, nil
 }

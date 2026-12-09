@@ -205,10 +205,12 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 }
 
 // TestASlowRunOnTheSimulatedClockLosesNothing runs the reference on the
-// simulated clock as fast as the database allows and again with a sweep
-// that takes far longer than a simulated second on the wall, so the slow
-// run falls well behind the wall: every second still waits for its work,
-// every outcome still comes, and the slow run leaves the fast run's digest.
+// simulated clock as fast as the database allows and again paced at five
+// simulated seconds a wall second with a sweep that takes far longer than
+// its fifth of a second, so the slow run falls well behind its pace: every
+// second still waits for its work, every outcome still comes, and the slow
+// run leaves the fast run's digest. A clock read off the wall would skip
+// seconds here as it would at one second a second; the pace keeps it short.
 func TestASlowRunOnTheSimulatedClockLosesNothing(t *testing.T) {
 	// Serial: two containers, one run held back on purpose.
 	if testing.Short() {
@@ -229,7 +231,7 @@ func TestASlowRunOnTheSimulatedClockLosesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.slowSweep = 2500 * time.Millisecond
+	cfg.Speed, cfg.slowSweep = 5, 500*time.Millisecond
 	slow, err := Run(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -237,8 +239,8 @@ func TestASlowRunOnTheSimulatedClockLosesNothing(t *testing.T) {
 	f, s := fast.Candidates[0], slow.Candidates[0]
 	t.Logf("fast: %.1f s wall, %.0f simulated; slow: %.1f s wall, %.0f simulated", f.WallSeconds+f.DrainSeconds, f.SimulatedSeconds,
 		s.WallSeconds+s.DrainSeconds, s.SimulatedSeconds)
-	if s.WallSeconds < 2*float64(cfg.SimSeconds) {
-		t.Fatalf("the slow run's %d simulated seconds took %.1f s on the wall; want it well behind the wall", cfg.SimSeconds, s.WallSeconds)
+	if paced := float64(cfg.SimSeconds) / cfg.Speed; s.WallSeconds < 2*paced {
+		t.Fatalf("the slow run's %d simulated seconds took %.1f s on the wall; want it well behind its pace's %.0f s", cfg.SimSeconds, s.WallSeconds, paced)
 	}
 	// A second a step: the slow run's clock spans its stream and at most
 	// its drain, never the wall time its steps took.
@@ -675,7 +677,9 @@ func TestCapacityStepThatFailsKeepsTheStepsBefore(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 12, 20
 	cfg.CapacitySteps = []int{20, 21}
-	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	// The server's 5 s sweep, not a 1 s one: the first step must hold, and a
+	// sweep that waits a second on a health lock would pass a 1 s tick.
+	cfg.sustainCap = time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
@@ -741,7 +745,7 @@ func TestSaturationDrivesTheQueuesAndReadsTheirMaxima(t *testing.T) {
 	defer cancel()
 	cfg := DefaultConfig()
 	cfg.Systems, cfg.DrainLimit = 20, 0
-	cfg.SaturatePaces, cfg.SaturateSeconds = []float64{1, 4}, defaultSaturationWarmup+10
+	cfg.SaturatePaces, cfg.SaturateSeconds, cfg.saturateWarmup = []float64{1, 4}, 13, 3
 	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.Candidates = []string{storage.EvaluatorNames()[1]}

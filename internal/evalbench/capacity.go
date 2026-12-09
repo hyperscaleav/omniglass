@@ -409,6 +409,13 @@ func growFleet(ctx context.Context, cfg Config, rep *Report, db *database, admin
 		return nil, "", fmt.Errorf("evalbench: %s holds %d systems, not %d: drop it so the step grows from the one before", fleetDB, rep.Fleet.Seed.Systems, size)
 	}
 	cfg.logf("fleet: ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
+	// A test's cap (Config.sustainCap) holds on every step's fleet, the
+	// grown systems' rules included, as it does on a single run's.
+	if cfg.sustainCap > 0 {
+		if err := capSustains(ctx, fleetDSN, cfg.sustainCap); err != nil {
+			return nil, "", err
+		}
+	}
 	fleet, err := discoverAt(ctx, fleetDSN)
 	if err != nil {
 		return nil, "", err

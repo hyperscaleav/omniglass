@@ -115,6 +115,10 @@ type Config struct {
 	// long on the wall: the package's test that a slow evaluator on the
 	// simulated clock loses nothing.
 	slowSweep time.Duration
+	// saturateWarmup, when set, is the seconds of a saturation level left
+	// out of its figures in place of defaultSaturationWarmup: the package's
+	// test, whose 20-system fleet fills its queues at once.
+	saturateWarmup int
 }
 
 // DefaultConfig is make eval-bench's: the 3,000-system goal at the 30 s
