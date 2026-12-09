@@ -16,7 +16,7 @@ import { PLATFORM_HEALTH_NAME } from "../lib/nav";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
 import { healthOf } from "../lib/health";
-import type { OutpostStatus } from "../lib/outposts";
+import { outpostStatusLabel, type OutpostStatus } from "../lib/outposts";
 import { drawerHref } from "../lib/drawer_address";
 import { createViewBinding } from "../lib/binding";
 import { OPEN_PARAM, isSectionOpen, outpostsSummary, pipelineSummary, serverSummary, setSectionOpen } from "../lib/platform_sections";
@@ -76,6 +76,7 @@ import Tooltip from "../components/ui/Tooltip";
 const NEUTRAL_PILL = "bg-base-content/10 text-base-content/70 border-transparent";
 const PILL: Record<OutpostStatus, string> = {
   up: "badge-soft badge-success",
+  "upgrade-required": "badge-soft badge-error",
   down: "badge-soft badge-error",
   never: NEUTRAL_PILL,
 };
@@ -259,7 +260,7 @@ function OutpostCards(props: { view: PlatformView }) {
                 <Show when={n().component} fallback={<span class="font-medium">{entityLabel(n())}</span>}>
                   <A href={`/components/${n().component}`} class="font-medium hover:underline">{entityLabel(n())}</A>
                 </Show>
-                <span class={`badge badge-sm ${PILL[pill()]}`}>{pill()}</span>
+                <span class={`badge badge-sm ${PILL[pill()]}`}>{outpostStatusLabel(pill())}</span>
                 <Show when={rowHealth()}>{(h) => <HealthBadge health={h()} size="xs" />}</Show>
                 <A href={`/outposts?n=${encodeURIComponent(n().name)}`} class="btn btn-quiet btn-xs btn-square ml-auto" aria-label={`Open ${n().name} in Outposts`}>
                   <ArrowUpRight size={14} />
@@ -318,7 +319,7 @@ function OutpostRow(props: { outpost: PlatformOutpost; view: PlatformView }) {
       </td>
       <td>
         <div class="flex flex-col items-start gap-1">
-          <span class={`badge badge-sm ${PILL[pill()]}`}>{pill()}</span>
+          <span class={`badge badge-sm ${PILL[pill()]}`}>{outpostStatusLabel(pill())}</span>
           <Show when={rowHealth()}>{(v) => <HealthBadge health={v()} size="xs" />}</Show>
         </div>
       </td>

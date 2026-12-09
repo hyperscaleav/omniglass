@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/platformmetric"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -234,9 +235,22 @@ func (f *failOnce) ok(key string) {
 // per run of failures.
 const heartbeatFailLog = "heartbeat not recorded, the outpost may read as silent"
 
+// warnRelease says why outpost is refused, once until it runs the server's
+// release.
+func (s *Server) warnRelease(outpost, reason string) {
+	if s.releaseRefused.failed(outpost) {
+		slog.Warn("outpost refused", "facility", "bus", "outpost", outpost, "reason", reason)
+	}
+}
+
 // recordHeartbeat records outpost's heartbeat, counting it and its failure.
-func (s *Server) recordHeartbeat(ctx context.Context, outpost string) {
-	err := s.store.RecordHeartbeat(ctx, outpost)
+func (s *Server) recordHeartbeat(ctx context.Context, outpost, release string) {
+	if reason := collection.ReleaseRefusal(s.release, release); reason != "" {
+		s.warnRelease(outpost, reason)
+	} else {
+		s.releaseRefused.ok(outpost)
+	}
+	err := s.store.RecordHeartbeat(ctx, outpost, release)
 	s.request(requestHeartbeat, err)
 	if err != nil {
 		if s.heartbeatFail.failed(outpost) {

@@ -136,7 +136,7 @@ func NewHARig(t *testing.T, servers, pool int) *HARig {
 	})
 	r.nc = r.connect(t, 0)
 	r.waitDiscovered(t, servers-1)
-	r.spool = newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", requestPublish(r.nc))
+	r.spool = newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", requestPublish(r.nc, ""))
 	r.spool.backoff = func(attempt int) time.Duration { return collection.AckBackoff(attempt, 0.5) / 10 }
 	// A request the queue group routed to a server that then died is not
 	// answered, and the outpost's own connection is up: it waits this long.

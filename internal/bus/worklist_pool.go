@@ -57,11 +57,19 @@ type worklistPull struct {
 	subject  string
 	respond  respondFunc
 	deadline time.Time
+	release  string
 }
 
 // pullOf is msg, an outpost's pull on the worklist subject, as the pool holds it.
-func pullOf(outpost string, msg *nats.Msg, deadline time.Time) worklistPull {
-	return worklistPull{outpost: outpost, subject: msg.Subject, deadline: deadline, respond: func(data []byte, hdr nats.Header) error {
+// Each reply, served or refused, names server's release (#3403).
+func pullOf(outpost string, msg *nats.Msg, deadline time.Time, server string) worklistPull {
+	return worklistPull{outpost: outpost, subject: msg.Subject, deadline: deadline, release: msg.Header.Get(collection.ReleaseHeader), respond: func(data []byte, hdr nats.Header) error {
+		if server != "" {
+			if hdr == nil {
+				hdr = nats.Header{}
+			}
+			hdr.Set(collection.ServerReleaseHeader, server)
+		}
 		return msg.RespondMsg(&nats.Msg{Subject: msg.Reply, Data: data, Header: hdr})
 	}}
 }
@@ -116,5 +124,10 @@ func (s *Server) serveWorklistPull(ctx context.Context, p worklistPull, now time
 	}
 	bctx, done := context.WithDeadline(ctx, p.deadline)
 	defer done()
+	if reason := collection.ReleaseRefusal(s.release, p.release); reason != "" {
+		s.warnRelease(p.outpost, reason)
+		s.refuseWorklist(p.outpost, p.subject, reason, p.respond)
+		return
+	}
 	s.answerWorklist(bctx, p.outpost, p.subject, s.nc.MaxPayload(), p.respond, now)
 }

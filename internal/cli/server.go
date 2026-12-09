@@ -363,7 +363,7 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 	// pool, keeping one connection spare (#1577, #3302).
 	return bus.New(bus.Config{
 		Host: host, Port: port, StoreDir: c.NatsStoreDir,
-		DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
+		Release: version, DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
 		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise,
 		ClockJobs: clockJobs(gw, log, c.ServerName, version, notif),
 	}, gw)

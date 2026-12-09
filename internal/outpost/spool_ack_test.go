@@ -227,11 +227,11 @@ func TestSpoolDropsABatchAServerRefusedForGood(t *testing.T) {
 	}
 }
 
-// A busy or retry word holds the spool, as a lost reply does: it is not a
+// A busy, retry or paused word holds the spool, as a lost reply does: it is not a
 // refusal, and the batch stays at the head.
 func TestSpoolHoldsABatchAServerAnsweredBusy(t *testing.T) {
 	t.Parallel()
-	for _, e := range []error{collection.ErrAckBusy, collection.ErrAckRetry, errors.New("nats: timeout")} {
+	for _, e := range []error{collection.ErrAckBusy, collection.ErrAckRetry, collection.ErrAckPaused, errors.New("nats: timeout")} {
 		pub := newGatedPublisher()
 		s := newTelemetrySpool("og.v1.telemetry.edge", "edge", pub.publish)
 		queueTagged(t, s, "b1")

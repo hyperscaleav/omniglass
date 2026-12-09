@@ -6641,6 +6641,16 @@ export type OutpostBody = {
   name: string;
   /** How many of this outpost's telemetry batches the server dropped because their task is not placed on this outpost (moved to another outpost, or unknown): the confinement fence, counted rather than silent. A rising count means the outpost is collecting for a task it no longer holds */
   orphaned_batches: number;
+  /** The outpost works with the server but runs a different version of it (a patch apart). Nothing is paused; put both on the same version when you can */
+  release_mismatch?: boolean;
+  /** Why the outpost needs an upgrade: it runs a version the server does not work with, so the server sends it no work or commands and accepts none of its data, which the outpost holds. Absent when the versions work together, or before its first heartbeat */
+  release_refusal?: string;
+  /** The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say */
+  release_version?: string;
+  /** The release the server runs, which this outpost should be upgraded to. Present only with release_refusal or release_mismatch */
+  server_release?: string;
+  /** The page to download server_release from. Present only with release_refusal or release_mismatch, and only when the server runs a tagged release, not a development build */
+  server_release_url?: string;
 };
 
 export type ListOutpostsOutputBody = {

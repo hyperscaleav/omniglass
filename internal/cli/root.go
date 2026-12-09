@@ -50,7 +50,7 @@ func newRoot(version, imageDigest string) *cobra.Command {
 	// routes the mode would vanish silently, which TestOutpostRunIsReachable
 	// catches.
 	if g, _, err := root.Find([]string{"outpost"}); err == nil && g != root {
-		g.AddCommand(newOutpostRunCmd())
+		g.AddCommand(newOutpostRunCmd(version))
 	}
 
 	rejectUnknownVerbs(root)
