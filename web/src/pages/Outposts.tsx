@@ -17,6 +17,7 @@ import TagPills from "../components/TagPills";
 import { tagFilterKeys } from "../lib/predicate";
 import {
   releaseNotice,
+  mismatchNotice,
   UPGRADE_DOC,
   type Outpost,
   type EnrollOutput,
@@ -58,10 +59,21 @@ import { confirmDelete } from "../lib/confirm";
 const NEUTRAL_PILL = "bg-base-content/10 text-base-content/70 border-transparent";
 const STATUS: Record<OutpostStatus, { label: string; badge: string }> = {
   up: { label: "up", badge: "badge-soft badge-success" },
-  paused: { label: "paused", badge: "badge-soft badge-warning" },
+  "upgrade-required": { label: "upgrade required", badge: "badge-soft badge-error" },
   down: { label: "down", badge: "badge-soft badge-error" },
   never: { label: "never", badge: NEUTRAL_PILL },
 };
+
+// The version reads plain when it matches the server, in a yellow badge when it
+// is only a patch apart (it still works), and in a red one when it does not.
+function VersionCell(props: { outpost: Outpost }) {
+  const tone = () => (props.outpost.release_refusal ? "badge badge-sm badge-soft badge-error" : props.outpost.release_mismatch ? "badge badge-sm badge-soft badge-warning" : "text-muted");
+  return (
+    <Show when={props.outpost.release_version} fallback={<span class="text-faint">-</span>}>
+      <span class={`font-data ${tone()}`}>{props.outpost.release_version}</span>
+    </Show>
+  );
+}
 
 function StatusPill(props: { outpost: Outpost }) {
   const s = () => outpostStatus(props.outpost);
@@ -84,7 +96,7 @@ const columns: FlatColumn<Outpost>[] = [
   },
   {
     key: "version", label: "Version", width: "140px", sortVal: (n) => n.release_version ?? "",
-    cell: (n) => <span class={n.release_version ? "font-data text-muted" : "text-faint"}>{n.release_version ?? "-"}</span>,
+    cell: (n) => <VersionCell outpost={n} />,
   },
   {
     key: "tags", label: "Tags", width: "300px",
@@ -275,10 +287,10 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
           <Show when={err()}>
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
-          <Show when={outpost().release_refusal}>
-            <div role="alert" class="alert alert-warning alert-soft text-sm" data-testid="outpost-release">
+          <Show when={outpost().release_refusal || outpost().release_mismatch}>
+            <div role="alert" class={`alert alert-soft text-sm ${outpost().release_refusal ? "alert-error" : "alert-warning"}`} data-testid="outpost-release">
               <div class="flex flex-col gap-1">
-                <span>{releaseNotice(outpost())}</span>
+                <span>{outpost().release_refusal ? releaseNotice(outpost()) : mismatchNotice(outpost())}</span>
                 <span class="flex flex-wrap gap-x-4">
                   <Show when={outpost().server_release_url}>
                     {(url) => (
@@ -288,7 +300,7 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
                     )}
                   </Show>
                   <a href={UPGRADE_DOC} target="_blank" rel="noopener noreferrer" class="link inline-flex items-center gap-1 font-medium">
-                    How to update <ArrowUpRight size={12} />
+                    How to upgrade <ArrowUpRight size={12} />
                   </a>
                 </span>
               </div>

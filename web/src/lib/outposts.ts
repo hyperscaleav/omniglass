@@ -19,6 +19,8 @@ export type Outpost = {
   // when that is not the server's own (#3403).
   release_version?: string;
   release_refusal?: string;
+  // It works with the server but runs another patch of it: a warning only.
+  release_mismatch?: boolean;
   // The release to upgrade it to, and the page to get it from (a tagged
   // release only), when it is out of date.
   server_release?: string;
@@ -42,12 +44,18 @@ export function outpostLabel(n: Outpost): string {
   return entityLabel(n);
 }
 
-// releaseNotice is what a paused outpost shows (#3403): both versions, what
+// releaseNotice is what an outpost that needs an upgrade shows (#3403): both versions, what
 // the server does, and what the outpost does until they work together.
 export function releaseNotice(n: Outpost): string {
   const runs = n.release_version ?? "an older version";
   const server = n.server_release ?? "version";
   return `This outpost runs ${runs}, which does not work with the server's ${server}. The server will not accept its data until they run compatible versions. Until then, the outpost keeps collecting and holds the data.`;
+}
+
+// mismatchNotice is what an outpost a patch apart from the server shows: it
+// still works, so this is a nudge, not an alarm.
+export function mismatchNotice(n: Outpost): string {
+  return `This outpost runs ${n.release_version ?? "another version"} and the server runs ${n.server_release ?? "another"}. They still work together. Upgrade the outpost when you can.`;
 }
 
 // UPGRADE_DOC is the docs section on updating the server and its outposts.
@@ -114,9 +122,10 @@ export async function enrollOutpost(name: string): Promise<EnrollOutput> {
 // reads down past the same threshold.
 export const OUTPOST_DOWN_AFTER_MS = 90_000;
 
-// paused is an outpost that checks in on a version the server does not work
-// with: the server takes none of its data, and the outpost holds it (#3403).
-export type OutpostStatus = "up" | "paused" | "down" | "never";
+// upgrade-required is an outpost that checks in on a version the server does
+// not work with: the server takes none of its data, and the outpost holds it
+// until it is upgraded (#3403).
+export type OutpostStatus = "up" | "upgrade-required" | "down" | "never";
 
 // outpostStatus derives the liveness pill from last_heartbeat_at against the down
 // window: `never` if it has not checked in, `up` within the window, `down` once
@@ -126,7 +135,7 @@ export function outpostStatus(n: Outpost, now: number = Date.now()): OutpostStat
   if (!n.last_heartbeat_at) return "never";
   const age = now - new Date(n.last_heartbeat_at).getTime();
   if (age > OUTPOST_DOWN_AFTER_MS) return "down";
-  return n.release_refusal ? "paused" : "up";
+  return n.release_refusal ? "upgrade-required" : "up";
 }
 
 // outpostFilterKeys are the faceted-search fields the shared FilterBar/ListShell
@@ -135,6 +144,6 @@ export function outpostStatus(n: Outpost, now: number = Date.now()): OutpostStat
 // lib/predicate.
 export const outpostFilterKeys: FilterKey<Outpost>[] = [
   { key: "name", type: "string", hint: "substring", get: (n) => `${outpostLabel(n)} ${n.name}` },
-  { key: "status", type: "string", hint: "exact", get: (n) => outpostStatus(n), values: () => ["down", "never", "paused", "up"] },
+  { key: "status", type: "string", hint: "exact", get: (n) => outpostStatus(n), values: () => ["down", "never", "up", "upgrade-required"] },
   { key: "location", type: "string", hint: "exact", get: (n) => n.location ?? "", values: (rows) => [...new Set(rows.map((r) => r.location).filter(Boolean) as string[])].sort() },
 ];

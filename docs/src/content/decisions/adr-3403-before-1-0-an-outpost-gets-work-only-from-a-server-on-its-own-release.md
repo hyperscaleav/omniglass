@@ -13,7 +13,9 @@ refs: [3403, 3319, 3402, 3221, 3413]
   its version and the server names its own, so each side checks for itself. An outpost on a version
   the server does not work with is paused: it gets no worklist, commands or on-demand runs, and the
   server accepts none of its data, answering "paused" so the outpost holds each batch rather than
-  drop it. It keeps collecting with the work it had, and its components stay placed on it. Changing the
+  drop it. It keeps collecting with the work it had, and its components stay placed on it. The console
+  shows it as a red "upgrade required"; an outpost only a patch apart works, and its version shows in
+  yellow as a reminder (`collection.ReleaseDiffers`). Changing the
   promise at 1.0 (only a major release breaks) is a change to that one rule.
 - **Context:** Outposts from 0.1.0 cannot deliver to a later server, because #3319 changed how
   delivery is acknowledged. Nothing told the operator. Rejected: a protocol number apart from the

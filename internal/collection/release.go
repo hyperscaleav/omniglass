@@ -51,6 +51,17 @@ func Compatible(server, outpost string) bool {
 	return strings.TrimPrefix(server, "v") == strings.TrimPrefix(outpost, "v")
 }
 
+// ReleaseDiffers reports whether an outpost works with the server but runs a
+// different version of it (a patch apart, before 1.0): not a problem today,
+// and worth a warning so it is updated before the next one is.
+func ReleaseDiffers(server, outpost string) bool {
+	server, outpost = CleanRelease(server), CleanRelease(outpost)
+	if server == "" || outpost == "" || !Compatible(server, outpost) {
+		return false
+	}
+	return strings.TrimPrefix(server, "v") != strings.TrimPrefix(outpost, "v")
+}
+
 // line is a tagged release's major and minor version.
 type line struct{ major, minor int }
 

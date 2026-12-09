@@ -23,9 +23,10 @@ type outpostBody struct {
 	LastHeartbeatAt  *time.Time        `json:"last_heartbeat_at,omitempty"`
 	EnrolledAt       *time.Time        `json:"enrolled_at,omitempty"`
 	ReleaseVersion   *string           `json:"release_version,omitempty" doc:"The release the outpost runs, from its last heartbeat; absent before the first, or when the outpost is too old to say"`
-	ReleaseRefusal   string            `json:"release_refusal,omitempty" doc:"Why the outpost is paused: it runs a version the server does not work with, so the server sends it no work or commands and accepts none of its data, which the outpost holds. Absent when the releases match, or before its first heartbeat"`
-	ServerRelease    string            `json:"server_release,omitempty" doc:"The release the server runs, which this outpost must be updated to. Present only with release_refusal"`
-	ServerReleaseURL string            `json:"server_release_url,omitempty" doc:"The page to download server_release from. Present only with release_refusal, and only when the server runs a tagged release, not a development build"`
+	ReleaseRefusal   string            `json:"release_refusal,omitempty" doc:"Why the outpost needs an upgrade: it runs a version the server does not work with, so the server sends it no work or commands and accepts none of its data, which the outpost holds. Absent when the versions work together, or before its first heartbeat"`
+	ReleaseMismatch  bool              `json:"release_mismatch,omitempty" doc:"The outpost works with the server but runs a different version of it (a patch apart). Nothing is paused; upgrade it when you can"`
+	ServerRelease    string            `json:"server_release,omitempty" doc:"The release the server runs, which this outpost should be upgraded to. Present only with release_refusal or release_mismatch"`
+	ServerReleaseURL string            `json:"server_release_url,omitempty" doc:"The page to download server_release from. Present only with release_refusal or release_mismatch, and only when the server runs a tagged release, not a development build"`
 	OrphanedBatches  int64             `json:"orphaned_batches" doc:"How many of this outpost's telemetry batches the server dropped because their task is not placed on this outpost (moved to another outpost, or unknown): the confinement fence, counted rather than silent. A rising count means the outpost is collecting for a task it no longer holds"`
 	LastOrphanedAt   *time.Time        `json:"last_orphaned_at,omitempty" doc:"When the newest orphaned batch arrived"`
 	EffectiveTags    map[string]string `json:"effective_tags,omitempty" doc:"The resolved effective tags (key -> winning value) on this outpost: its direct bindings plus propagating platform tags. For the Tags column and the blade pills."`
@@ -33,18 +34,20 @@ type outpostBody struct {
 
 func toOutpostBody(n *storage.Outpost, server string) outpostBody {
 	var refusal, updateTo string
+	var mismatch bool
 	if n.LastHeartbeatAt != nil {
 		var release string
 		if n.ReleaseVersion != nil {
 			release = *n.ReleaseVersion
 		}
 		refusal = collection.ReleaseRefusal(server, release)
+		mismatch = collection.ReleaseDiffers(server, release)
 	}
-	if refusal != "" {
+	if refusal != "" || mismatch {
 		updateTo = collection.CleanRelease(server)
 	}
 	return outpostBody{
-		ReleaseVersion: n.ReleaseVersion, ReleaseRefusal: refusal,
+		ReleaseVersion: n.ReleaseVersion, ReleaseRefusal: refusal, ReleaseMismatch: mismatch,
 		ServerRelease: updateTo, ServerReleaseURL: collection.ReleaseURL(updateTo),
 		Name: n.Name, Label: n.Label, Description: n.Description, Location: n.LocationName, LocationID: n.LocationID,
 		Enrolled: n.Enrolled, LastHeartbeatAt: n.LastHeartbeatAt, EnrolledAt: n.EnrolledAt,

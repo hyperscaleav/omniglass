@@ -34,4 +34,15 @@ func TestOutpostBodyNamesTheReleaseToUpgradeTo(t *testing.T) {
 	if b := toOutpostBody(n, "v0.2.0"); b.ReleaseRefusal != "" || b.ServerRelease != "" || b.ServerReleaseURL != "" {
 		t.Errorf("same release: %+v", b)
 	}
+
+	// A patch behind still works: no refusal, but a mismatch naming the server's version.
+	patch := "v0.2.0"
+	n.ReleaseVersion = &patch
+	b = toOutpostBody(n, "v0.2.1")
+	if b.ReleaseRefusal != "" || !b.ReleaseMismatch || b.ServerRelease != "v0.2.1" {
+		t.Errorf("patch behind: refusal %q, mismatch %v, server release %q", b.ReleaseRefusal, b.ReleaseMismatch, b.ServerRelease)
+	}
+	if b := toOutpostBody(n, "v0.3.0"); b.ReleaseMismatch {
+		t.Errorf("a minor difference is a refusal, not a mismatch")
+	}
 }

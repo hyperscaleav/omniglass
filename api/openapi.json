@@ -13751,8 +13751,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "release_mismatch": {
+            "description": "The outpost works with the server but runs a different version of it (a patch apart). Nothing is paused; upgrade it when you can",
+            "type": "boolean"
+          },
           "release_refusal": {
-            "description": "Why the outpost is paused: it runs a version the server does not work with, so the server sends it no work or commands and accepts none of its data, which the outpost holds. Absent when the releases match, or before its first heartbeat",
+            "description": "Why the outpost needs an upgrade: it runs a version the server does not work with, so the server sends it no work or commands and accepts none of its data, which the outpost holds. Absent when the versions work together, or before its first heartbeat",
             "type": "string"
           },
           "release_version": {
@@ -13760,11 +13764,11 @@
             "type": "string"
           },
           "server_release": {
-            "description": "The release the server runs, which this outpost must be updated to. Present only with release_refusal",
+            "description": "The release the server runs, which this outpost should be upgraded to. Present only with release_refusal or release_mismatch",
             "type": "string"
           },
           "server_release_url": {
-            "description": "The page to download server_release from. Present only with release_refusal, and only when the server runs a tagged release, not a development build",
+            "description": "The page to download server_release from. Present only with release_refusal or release_mismatch, and only when the server runs a tagged release, not a development build",
             "type": "string"
           }
         },

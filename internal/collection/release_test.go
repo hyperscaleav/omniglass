@@ -103,3 +103,26 @@ func TestReleasesCompatible(t *testing.T) {
 		t.Errorf("a patch apart is refused: %s", r)
 	}
 }
+
+// A patch difference still works, but is worth a warning: ReleaseDiffers says
+// so only for two versions that work together and are not the same (#3403).
+func TestReleaseDiffersOnlyByPatch(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		server, outpost string
+		want            bool
+	}{
+		{"v0.2.1", "v0.2.0", true},
+		{"v0.2.0", "0.2.3", true},
+		{"v0.2.0", "v0.2.0", false},
+		{"v0.2.0", "0.2.0", false},
+		{"v0.2.0", "v0.1.0", false}, // not compatible: a refusal, not a warning
+		{"v0.2.0", "", false},
+		{"", "v0.2.0", false},
+		{"5e65a1ca8", "5e65a1ca8", false},
+	} {
+		if got := ReleaseDiffers(c.server, c.outpost); got != c.want {
+			t.Errorf("ReleaseDiffers(%q, %q) = %v, want %v", c.server, c.outpost, got, c.want)
+		}
+	}
+}

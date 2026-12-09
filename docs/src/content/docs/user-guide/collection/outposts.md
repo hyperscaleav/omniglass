@@ -18,14 +18,16 @@ occurrences the outpost ships back. This page walks the console surfaces; the mo
 fleet-wide, so a location-scoped operator cannot list outposts) is the collection-daemon
 list. Each row reads the way every list in the console reads: the outpost's **label** on the
 first line and its **name** beneath it (shown only when the two differ), then a **liveness pill** (up,
-paused, down, or never, derived from its last heartbeat against the server's down window), the relative
-last-heartbeat time, the **version** it runs, and its tags. **Paused** means the outpost runs a version
-that does not work with the server's: the server accepts none of its data, and the outpost keeps
-collecting and holds it until they run compatible versions
-([versions](/concepts/collection/outposts/#versions)). A row opens the outpost's detail. For a paused
-outpost the detail names both versions and links to the server's version to download (a development
-build has none) and to [how to update](/deployment/production/#upgrades-and-rollback). Its components
-show "outpost paused: incompatible version" in place of their collection state.
+upgrade required, down, or never, derived from its last heartbeat against the server's down window), the relative
+last-heartbeat time, the **version** it runs, and its tags. A red **upgrade required** means the outpost runs a
+version that does not work with the server's, so its collection is paused: the server accepts none of
+its data, and the outpost keeps collecting and holds it until they run compatible versions
+([versions](/concepts/collection/outposts/#versions)). Its version shows in a red badge too. A version
+in a yellow badge is only a patch apart from the server's: it still works, and is worth upgrading when
+you can. A row opens the outpost's detail. For either, the detail names both versions and links to the
+server's version to download (a development build has none) and to
+[how to upgrade](/deployment/production/#upgrades-and-rollback). The components of an outpost that
+needs an upgrade show "outpost upgrade required" in place of their collection state.
 
 - With `outpost:create` and `outpost:enroll`, **New outpost** registers an outpost (the name is its
   fleet address) and mints its **enrollment token**. The form also takes an optional
