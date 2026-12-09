@@ -226,14 +226,22 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 const replicaAttempts = 3
 
 // voidedBy is the reason the first void digest comparison in rep gives, or
-// "" when every comparison held (matched or not).
+// "" when every comparison held (matched or not) or any one mismatched: a
+// mismatch is checked, and fails, on the run that made it, even beside a
+// void one, so a retry never hides it behind a later run's lag.
 func voidedBy(rep Report) string {
+	void := ""
 	for _, c := range rep.Candidates[1:] {
-		if c.DigestCheck.Result == DigestVoid {
-			return c.Name + ": " + c.DigestCheck.Reason
+		switch c.DigestCheck.Result {
+		case DigestMismatch:
+			return ""
+		case DigestVoid:
+			if void == "" {
+				void = c.Name + ": " + c.DigestCheck.Reason
+			}
 		}
 	}
-	return ""
+	return void
 }
 
 // TestASlowRunOnTheSimulatedClockLosesNothing runs the reference on the

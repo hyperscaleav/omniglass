@@ -413,4 +413,7 @@ func TestVoidedByNamesOnlyAVoidComparison(t *testing.T) {
 	if got := voidedBy(rep(DigestCheck{Result: DigestMatch}, DigestCheck{Result: DigestVoid, Reason: "lagged: x"})); got != "c: lagged: x" {
 		t.Fatalf("a void comparison: %q, want its candidate and reason", got)
 	}
+	if got := voidedBy(rep(DigestCheck{Result: DigestVoid, Reason: "lagged: x"}, DigestCheck{Result: DigestMismatch})); got != "" {
+		t.Fatalf("a mismatch beside a void comparison: %q, want none, so the mismatch fails this run", got)
+	}
 }
