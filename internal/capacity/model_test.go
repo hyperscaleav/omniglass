@@ -3,13 +3,14 @@ package capacity
 import (
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 )
 
 var host = HostClass{Name: "8 cores", Cores: 8, RAMBytes: 16 << 30, Storage: "nvme"}
 
 func op(kind string, millicores float64) OperationCost {
-	return OperationCost{Kind: kind, Millicores: millicores, State: Calibrated, Host: host}
+	return OperationCost{Kind: kind, Millicores: millicores, WallMs: millicores, State: Calibrated, Host: host}
 }
 
 func fullCosts() SizingCosts {
@@ -22,8 +23,15 @@ func fullCosts() SizingCosts {
 			Entities: []EntityCost{
 				{Entity: "binding", RAMBytes: 2000, State: Calibrated, Host: host},
 				{Entity: "fingerprint", RAMBytes: 100, State: Calibrated, Host: host},
+				{Entity: "driver_task/http/30s", RAMBytes: 6000, State: Calibrated, Host: host},
+				{Entity: "driver_task/snmp/30s", RAMBytes: 4000, State: Calibrated, Host: host},
 			},
-			Retention: []RetentionCost{{Kind: LaneMetric, BytesPerDay: 40, State: Calibrated, Host: host}},
+			Retention: []RetentionCost{
+				{Kind: LaneMetric, BytesPerDay: 40, State: Calibrated, Host: host},
+				{Kind: LaneProperty, BytesPerDay: 2, State: Calibrated, Host: host},
+				{Kind: LaneTrend, BytesPerDay: 1, State: Calibrated, Host: host},
+				{Kind: "database_growth_per_system/corporate-300", BytesPerDay: 9e6, State: Calibrated, Host: host},
+			},
 		},
 		Database: DatabaseCosts{EvaluationDBMs: 0.5, LandingDBMs: 0.05, State: Calibrated},
 		Base:     map[string]RoleBase{RoleServer: {RAMBytes: 256 << 20}, RoleDatabase: {RAMBytes: 1 << 30, DiskBytes: 1 << 30}, RoleOutpost: {RAMBytes: 64 << 20}},
@@ -88,8 +96,10 @@ func TestModelUtilizationArithmetic(t *testing.T) {
 		queue Queue
 		want  float64
 	}{
-		{QueueIngest, samples * 0.0002 / 4},     // 4 ingest slots
-		{QueueEvaluation, samples * 0.0005 / 8}, // 8 evaluators, mean 0.5 millicores
+		{QueueIngest, samples * 0.0002 / 4}, // 4 ingest slots
+		// 8 evaluators, mean 0.5 ms, and the calc tick on the same workers
+		// (counted every sample, it is its own load)
+		{QueueEvaluation, samples*0.0005/8 + 230*5/30.0*0.010/8},
 		{QueueCalcTick, 230 * 5 / 30.0 * 0.010 / 8},
 		{QueueDatabasePool, samples * (0.05 + 0.5) / 1000 / 4}, // db cores 8, pool 4: pool binds
 	}
@@ -138,8 +148,8 @@ func TestModelBottleneckAndAction(t *testing.T) {
 	if hot.Bottleneck != QueueDatabasePool || !q(hot, QueueDatabasePool).Bottleneck {
 		t.Fatalf("bottleneck = %q", hot.Bottleneck)
 	}
-	if !near(hot.EvaluationsPerSecondUpperBound, 920/q(hot, QueueDatabasePool).Forecast) {
-		t.Errorf("upper bound = %v", hot.EvaluationsPerSecondUpperBound)
+	if !near(hot.EvaluationsPerSecondCeiling, 920/q(hot, QueueDatabasePool).Forecast) {
+		t.Errorf("upper bound = %v", hot.EvaluationsPerSecondCeiling)
 	}
 	sat := Model(vol(230, 10, 40), fullCosts(), d, nil)
 	if a := q(sat, QueueDatabasePool).Action; a != ScaleUp {
@@ -252,7 +262,7 @@ func TestModelMissingCosts(t *testing.T) {
 		t.Errorf("uncalibrated bottleneck %q", f.Bottleneck)
 	}
 	empty := Model(vol(230, 10, 12), SizingCosts{}, Deployment{}, nil)
-	if empty.Bottleneck != "" || empty.EvaluationsPerSecondUpperBound != 0 || len(empty.NotYetCalibrated) < 8 {
+	if empty.Bottleneck != "" || empty.EvaluationsPerSecondCeiling != 0 || len(empty.NotYetCalibrated) < 8 {
 		t.Errorf("empty: %+v", empty)
 	}
 }
@@ -301,9 +311,15 @@ func TestSizing230SystemsTenComponentsTwelveSamples30s(t *testing.T) {
 	if byRole[RoleDatabase].Cores != 1 {
 		t.Errorf("database cores = %d", byRole[RoleDatabase].Cores)
 	}
-	// disk = base 1 GiB + 40 B x 920/s x 86400 x 14 days.
-	if want := int64(1<<30) + 40*920*86400*14; byRole[RoleDatabase].DiskBytes != want {
+	// disk = base 1 GiB + 920/s x 86400 x (40 B x 14 days + 2 B x 90 days
+	// + 1 B x 730 days); the whole-fleet growth row is no lane's and not read.
+	if want := int64(1<<30) + 920*86400*(40*14+2*90+1*730); byRole[RoleDatabase].DiskBytes != want {
 		t.Errorf("database disk = %d, want %d", byRole[RoleDatabase].DiskBytes, want)
+	}
+	// outpost RAM = base 64 MiB + 2300 tasks (76.7 polls/s x 30 s) x the mean
+	// driver task, 5000 B.
+	if want := int64(64<<20) + 2300*5000; byRole[RoleOutpost].RAMBytes != want {
+		t.Errorf("outpost RAM = %d, want %d", byRole[RoleOutpost].RAMBytes, want)
 	}
 	if byRole[RoleOutpost].Cores != 1 || len(f.Roles) != 3 {
 		t.Errorf("roles = %+v", f.Roles)
@@ -311,7 +327,7 @@ func TestSizing230SystemsTenComponentsTwelveSamples30s(t *testing.T) {
 	if again := Model(vol(230, 10, 12), fullCosts(), deployment(), nil); !reflect.DeepEqual(f, again) {
 		t.Error("sizing not stable")
 	}
-	t.Logf("queues=%+v roles=%+v bottleneck=%s upper=%.0f/s", f.Queues, f.Roles, f.Bottleneck, f.EvaluationsPerSecondUpperBound)
+	t.Logf("queues=%+v roles=%+v bottleneck=%s upper=%.0f/s", f.Queues, f.Roles, f.Bottleneck, f.EvaluationsPerSecondCeiling)
 }
 
 // A row priced for one window class refines its kind's whole-evaluation row;
@@ -327,5 +343,93 @@ func TestWindowClassRowIsNotASecondPrice(t *testing.T) {
 	b := Model(vol(230, 10, 12), withClass, deployment(), nil)
 	if !reflect.DeepEqual(a, b) {
 		t.Errorf("a window class row moved the forecast:\n%+v\n%+v", a, b)
+	}
+}
+
+func roleOf(f Forecast, role string) RoleSize {
+	for _, r := range f.Roles {
+		if r.Role == role {
+			return r
+		}
+	}
+	return RoleSize{}
+}
+
+// Each figure says whether it is a measurement: the per-entity figures
+// (server memory, database disk) and cores calibrated with their costs, a
+// figure the role never needs not used, and a missing cost not yet calibrated.
+func TestRoleFigureStates(t *testing.T) {
+	f := Model(vol(230, 10, 12), fullCosts(), deployment(), nil)
+	want := map[string][3]FigureState{
+		RoleServer:   {FigureCalibrated, FigureCalibrated, FigureNotUsed},
+		RoleDatabase: {FigureCalibrated, FigureCalibrated, FigureCalibrated},
+		RoleOutpost:  {FigureCalibrated, FigureCalibrated, FigureNotUsed},
+	}
+	for role, w := range want {
+		r := roleOf(f, role)
+		if got := [3]FigureState{r.CoresState, r.RAMState, r.DiskState}; got != w {
+			t.Errorf("%s states = %v, want %v", role, got, w)
+		}
+	}
+
+	c := fullCosts()
+	c.Operations[0].State = Missing // ingest: server cores lean on it
+	c.Operations[0].Millicores = 0
+	c.Entities[0].State = Missing // server memory
+	c.Database.State = Missing    // database cores
+	delete(c.Base, RoleOutpost)   // outpost base: every outpost figure
+	g := Model(vol(230, 10, 12), c, deployment(), nil)
+	if r := roleOf(g, RoleServer); r.CoresState != FigureNotYetCalibrated || r.RAMState != FigureNotYetCalibrated || r.DiskState != FigureNotUsed {
+		t.Errorf("server = %+v", r)
+	}
+	if r := roleOf(g, RoleDatabase); r.CoresState != FigureNotYetCalibrated || r.DiskState != FigureCalibrated {
+		t.Errorf("database = %+v", r)
+	}
+	if r := roleOf(g, RoleOutpost); r.RAMState != FigureNotYetCalibrated || r.DiskState != FigureNotYetCalibrated {
+		t.Errorf("outpost = %+v", r)
+	}
+}
+
+// Every lane the deployment keeps rows in is priced: one without a measured
+// row leaves the database's disk not yet calibrated and is named, and a lane
+// kept for no days needs none.
+func TestDiskNeedsEveryLaneKept(t *testing.T) {
+	c := fullCosts()
+	c.Retention = c.Retention[:1] // the metric lane alone
+	f := Model(vol(230, 10, 12), c, deployment(), nil)
+	if r := roleOf(f, RoleDatabase); r.DiskState != FigureNotYetCalibrated {
+		t.Errorf("database disk %s with the property and trend lanes unpriced", r.DiskState)
+	}
+	for _, n := range []string{"database:disk:property", "database:disk:trend"} {
+		if !contains(f.NotYetCalibrated, n) {
+			t.Errorf("%q not listed: %v", n, f.NotYetCalibrated)
+		}
+	}
+	d := deployment()
+	d.RetentionDaysByLane = map[string]int{LaneMetric: 14, LaneProperty: 0, LaneTrend: 0}
+	g := Model(vol(230, 10, 12), c, d, nil)
+	if r := roleOf(g, RoleDatabase); r.DiskState != FigureCalibrated || r.DiskBytes != int64(1<<30)+40*920*86400*14 {
+		t.Errorf("database disk with the metric lane alone kept = %+v", r)
+	}
+}
+
+// A driver task's memory is the outpost's, not the server's: it never leaves
+// the server's memory uncalibrated, and the outpost's memory needs a measured
+// task.
+func TestDriverTaskMemoryIsTheOutposts(t *testing.T) {
+	f := Model(vol(230, 10, 12), fullCosts(), deployment(), nil)
+	for _, n := range f.NotYetCalibrated {
+		if strings.Contains(n, "driver_task") {
+			t.Errorf("listed %q with every driver task measured", n)
+		}
+	}
+	c := fullCosts()
+	c.Entities = c.Entities[:2]
+	g := Model(vol(230, 10, 12), c, deployment(), nil)
+	if r := roleOf(g, RoleServer); r.RAMState != FigureCalibrated {
+		t.Errorf("server memory %s without driver task rows", r.RAMState)
+	}
+	if r := roleOf(g, RoleOutpost); r.RAMState != FigureNotYetCalibrated || !contains(g.NotYetCalibrated, "outpost:ram:driver_task") {
+		t.Errorf("outpost = %+v, not yet calibrated %v; want its memory named missing", r, g.NotYetCalibrated)
 	}
 }

@@ -30,6 +30,11 @@ type Deployment struct {
 	// CalcRulesPerSystem is the calc rules bound to each system; calc tick
 	// arrival is systems x this / CalcTickSeconds (0 = unknown).
 	CalcRulesPerSystem float64
+	// RAMBytesByRole is the memory each role's host has, 0 when unknown.
+	RAMBytesByRole map[string]int64
+	// Speed is one core of this host against one of the bench's (see
+	// HostSpeed); zero reads the bench's times as they are.
+	Speed HostSpeed
 }
 
 // DefaultDeployment is today's configuration of a stock install. Each figure
@@ -75,7 +80,8 @@ type DatabaseCosts struct {
 	State       CostState
 }
 
-// RoleBase is a role's idle footprint from the labfootprint baseline.
+// RoleBase is a role's idle footprint, from the unit-cost file's bases (the
+// evaluation bench's footprint run).
 type RoleBase struct {
 	RAMBytes  int64
 	DiskBytes int64
@@ -93,6 +99,26 @@ type SizingCosts struct {
 	// Work is the cost per unit of each kind of work (#3391), which a
 	// Volume's Load is priced by.
 	Work []WorkCost
+	// Rates is how often evaluations arrive per system on the bench's fleet,
+	// what a size reads when the volume brings no rate of its own (see
+	// Volume.Rates). Zero is no measured rate.
+	Rates EvaluationRates
+	// SamplesPerSystem is the samples a second one system lands on the
+	// bench's fleet, what a size at the bench's rate polls (see
+	// AtBenchRate). Zero is no measured rate.
+	SamplesPerSystem float64
+	// Queues is each queue the bench measured flat out: its maximum by fleet
+	// size and its target. A queue absent here is estimated from its unit
+	// costs and sized to its fallback target.
+	Queues map[Queue]QueueCapacity
+	// SpeedLoopNanos is the bench host's time for the fixed timing work
+	// (SpeedLoopNanos), which a server's own is read against; 0 when the
+	// table has none.
+	SpeedLoopNanos float64
+	// MeasuredUpTo is the largest fleet the bench has measured (a capacity
+	// step or a flat-out run): the model claims no larger fleet than this.
+	// 0 when the table records none.
+	MeasuredUpTo int
 }
 
 // PollsAtCadence returns the polls per second of a task run on `instances`

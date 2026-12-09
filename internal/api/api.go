@@ -279,6 +279,11 @@ func NewHandler(gw storage.Gateway, opts ...Option) http.Handler {
 		http.Redirect(w, req, "/web/", http.StatusMovedPermanently)
 	})
 	r.Handle("/web/*", spa)
+	// The bare address opens the console (#3386): it is the URL a person types.
+	// A 302, so a later landing page can take / without a cached permanent redirect.
+	r.Get("/", func(w http.ResponseWriter, req *http.Request) {
+		http.Redirect(w, req, "/web/", http.StatusFound)
+	})
 
 	// The MCP server (#1162, ADR-1162) at /mcp, beside the API rather than in it:
 	// a protocol endpoint, not an operation. Every tool call is dispatched back
@@ -492,7 +497,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 		admitLog = slog.Default()
 	}
 	capCosts, capCostErr := capacityCostsOf(o.capacityCosts)
-	adm := &admission{gw: gw, costs: capCosts, costErr: capCostErr, dep: capacityDeployment(o.capacityDeployment), log: admitLog}
+	adm := &admission{gw: gw, costs: capCosts, costErr: capCostErr, dep: withThisHost(capacityDeployment(o.capacityDeployment), capCosts), log: admitLog}
 	registerSystemRoutes(api, a, gw, adm)
 	registerStandardRoutes(api, a, gw)
 	// A lab offers its own templates beside the shipped ones (ADR-3250): the
@@ -585,7 +590,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerViewRunRoutes(api, a, gw, viewLog, watch)
 	registerPlatformSimulationView(api, a, gw, o.ring, viewLog)
 	registerCapacityRoutes(api, a, gw, adm, viewLog)
-	registerOutpostRoutes(api, a, gw, o.natsURL, o.simHub)
+	registerOutpostRoutes(api, a, gw, o.natsURL, o.version, o.simHub)
 	registerSecretRoutes(api, a, gw)
 	registerVariableRoutes(api, a, gw)
 	registerPropertyRoutes(api, a, gw)

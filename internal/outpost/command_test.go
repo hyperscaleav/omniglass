@@ -59,7 +59,7 @@ func TestACommandPullFailureIsLoggedOnTheTransition(t *testing.T) {
 	ctx := context.Background()
 	state := newCommandState()
 	pull := func() []slog.Record {
-		return captureLogs(t, func() { runCommands(ctx, nc, "edge-7", nil, nil, nil, state, nil, nil) })
+		return captureLogs(t, func() { runCommands(ctx, nc, "edge-7", "test", nil, nil, nil, state, nil, nil) })
 	}
 	at := func(recs []slog.Record, level slog.Level) []slog.Record {
 		var out []slog.Record
@@ -106,5 +106,54 @@ func TestACommandPullFailureIsLoggedOnTheTransition(t *testing.T) {
 	}
 	if steady := pull(); len(steady) != 0 {
 		t.Fatalf("steady pull logged %v, want nothing", steady)
+	}
+}
+
+// A refusal that follows an outage is still logged: the server was down for
+// the upgrade, and the reason it then gives is the news (#3403).
+func TestACommandRefusalAfterAnOutageIsLogged(t *testing.T) {
+	// Serial: it swaps the slog default to count the pull's log lines.
+	ns, err := server.NewServer(&server.Options{Host: "127.0.0.1", Port: -1, NoLog: true, NoSigs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go ns.Start()
+	t.Cleanup(ns.Shutdown)
+	if !ns.ReadyForConnections(5 * time.Second) {
+		t.Fatal("nats-server not ready")
+	}
+	nc, err := nats.Connect(ns.ClientURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(nc.Close)
+	state := newCommandState()
+	pull := func() []slog.Record {
+		return captureLogs(t, func() {
+			runCommands(context.Background(), nc, "edge-8", "test", nil, nil, nil, state, nil, nil)
+		})
+	}
+	pull() // no responder: the outage
+	sub, err := nc.Subscribe(collection.CommandSubject("edge-8"), func(m *nats.Msg) { _ = m.Respond([]byte(`{"refused":"no such protocol"}`)) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+	if err := nc.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	said := func(recs []slog.Record) (n int) {
+		for _, r := range recs {
+			if r.Message == "command pull refused" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := said(pull()); n != 1 {
+		t.Fatalf("the refusal was logged %d times, want 1", n)
+	}
+	if n := said(pull()); n != 0 {
+		t.Fatalf("the same refusal was logged again")
 	}
 }

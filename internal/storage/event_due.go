@@ -40,6 +40,11 @@ type Wake struct {
 	// Prior is the samples of the series before this one that the same
 	// landing carried, oldest first: the evaluator evaluates them in order.
 	Prior []WakeSample
+	// Unparked is whether the landing found the series' due mark parked
+	// (parkReleasedSQL): what a rule held on the series was released outside
+	// an evaluation, perhaps on another replica, so the holder evaluates the
+	// sample whatever its skip remembers of the series.
+	Unparked bool
 }
 
 // WakeSample is one earlier sample of a wake's series.
@@ -88,7 +93,7 @@ func (p *PG) ReceiveWakes(wakes []Wake) {
 }
 
 func (w Wake) series() (seriesMark, newestSample) {
-	n := newestSample{ts: w.TS, value: w.Value}
+	n := newestSample{ts: w.TS, value: w.Value, unparked: w.Unparked}
 	for _, p := range w.Prior {
 		n.prior = append(n.prior, newestSample{ts: p.TS, value: p.Value})
 	}
@@ -244,7 +249,8 @@ func (p *PG) flushDue(ctx context.Context, tx pgx.Tx, c *dueCollector) error {
 	n := int64(len(wakes))
 	out := make([]Wake, len(wakes))
 	for i, w := range wakes {
-		out[i] = Wake{Lane: w.mark.lane, Component: w.mark.component, Key: w.mark.key, Instance: w.mark.instance, Source: w.mark.source, TS: w.s.ts, Value: w.s.value}
+		out[i] = Wake{Lane: w.mark.lane, Component: w.mark.component, Key: w.mark.key, Instance: w.mark.instance, Source: w.mark.source,
+			TS: w.s.ts, Value: w.s.value, Unparked: w.s.unparked}
 		for _, p := range w.s.prior {
 			out[i].Prior = append(out[i].Prior, WakeSample{TS: p.ts, Value: p.value})
 		}
@@ -292,19 +298,26 @@ func sortedKeys(m map[string]bool) []string {
 // resolveEvalKeys names each wake's evaluation key from the pipeline's
 // component map, a read of the database only for a component it has not seen.
 // A key that cannot be read leaves the wake without one, and its due mark
-// carries it.
+// carries it. The landing has committed, so its deadline no longer applies;
+// the lookups get a bound of their own, so a database gone silent cannot hold
+// the landing's lane.
 func (p *PG) resolveEvalKeys(ctx context.Context, wakes []Wake) {
 	keyMap := p.eventPipeline().e.keyMap
 	if keyMap == nil {
 		return
 	}
-	ctx = context.WithoutCancel(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), evalKeyLookupBound)
+	defer cancel()
 	for i := range wakes {
 		if k, err := keyMap.key(ctx, p.pool, wakes[i].Component); err == nil {
 			wakes[i].EvalKey = k
 		}
 	}
 }
+
+// evalKeyLookupBound is how long a committed landing's eval-key lookups may
+// take, as a worklist change's post-commit read is bounded.
+const evalKeyLookupBound = time.Second
 
 // eventKeysRead is the enabled component event rules' sample keys among keys,
 // each with whether a sample of it that did not change moves nothing: no rule
@@ -345,8 +358,10 @@ func (p *PG) eventKeysRead(ctx context.Context, tx pgx.Tx, keys []string) (map[s
 // no earlier stored sample, one whose earlier sample's value differs, one a
 // rule on it holds a streak on, and one a rule or binding was written after
 // its earlier sample landed (so no evaluation of it stood under the rules as
-// they are) is marked; the rest is unchanged, and evaluating it again would find
-// what the last evaluation did. It returns the marks it wrote.
+// they are), and one a release parked a mark on (parkReleasedSQL: what the rule
+// held on it ended outside an evaluation) is marked; the rest is unchanged, and evaluating it again would find
+// what the last evaluation did. A mark already there keeps its marked_at unless
+// it was parked (dueMarkInsertSQL).
 func dueMarkOnChangeSQL(days string) string {
 	return `insert into component_event_due (component_id, lane, key, instance, source, ts, marked_at, eval_key)
 		select k.c, k.l, k.k, k.i, k.s, k.t, now(), ` + evalKeySQL("'component'", "k.c", "null::uuid", "null::uuid") + `
@@ -362,16 +377,32 @@ func dueMarkOnChangeSQL(days string) string {
 					where st.component_id = k.c and r.enabled and r.sample_key = k.k)
 				or exists (select 1 from component_event_rule r where r.enabled and r.sample_key = k.k and r.updated_at >= p.ts)
 				or exists (select 1 from component_event_rule_binding b join component_event_rule r on r.id = b.rule_id
-					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts))
+					where r.enabled and r.sample_key = k.k and b.updated_at >= p.ts)
+				or exists (select 1 from component_event_due pk where pk.component_id = k.c and pk.lane = k.l and pk.key = k.k
+					and pk.instance = k.i and pk.source = k.s and pk.marked_at = 'infinity'))
 		on conflict (component_id, lane, key, instance, source) do update
-			set ts = greatest(component_event_due.ts, excluded.ts), marked_at = excluded.marked_at, eval_key = excluded.eval_key
-		returning component_id, lane, key, instance, source`
+			set ts = greatest(component_event_due.ts, excluded.ts), eval_key = excluded.eval_key,
+				marked_at = ` + unparkedAtSQL
+}
+
+// unparkedReturning is a due mark upsert that returns each mark it wrote, with
+// whether the mark was parked before it (parkReleasedSQL). The park state is
+// the old row's (RETURNING old, Postgres 18): the version the upsert locked
+// and wrote over, not the one its snapshot read. A park that commits while
+// the upsert waits on its row is the parked row the upsert unparks, so it
+// reports it; a snapshot read would see the ordinary mark from before the
+// wait, report nothing, and the holder would pass the series over as
+// unchanged though the release left it to be evaluated again. A mark the
+// upsert inserts has no old row and was not parked.
+func unparkedReturning(upsert string) string {
+	return upsert + `
+			returning component_id, lane, key, instance, source, coalesce(old.marked_at = 'infinity', false)`
 }
 
 // writeDueMarksOnChange upserts a due mark for each wake whose series needs
 // evaluating again (dueMarkOnChangeSQL), and returns those wakes. safe is the
 // keys a rule reads, with whether an unchanged sample of the key moves
-// nothing (eventKeysRead).
+// nothing (eventKeysRead). A wake whose mark was parked comes back unparked.
 func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake, safe map[string]bool) ([]wake, error) {
 	if len(wakes) == 0 {
 		return nil, nil
@@ -410,23 +441,24 @@ func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake,
 		if days, err = p.metricLaneOf(ctx, tx); err != nil {
 			return nil, err
 		}
-		rows, err = tx.Query(ctx, dueMarkOnChangeSQL(days), comps, lanes, keys, insts, srcs, tss, force, vals, first)
+		rows, err = tx.Query(ctx, unparkedReturning(dueMarkOnChangeSQL(days)), comps, lanes, keys, insts, srcs, tss, force, vals, first)
 	} else {
-		rows, err = tx.Query(ctx, dueMarkInsertSQL+` returning component_id, lane, key, instance, source`, comps, lanes, keys, insts, srcs, tss)
+		rows, err = tx.Query(ctx, unparkedReturning(dueMarkInsertSQL), comps, lanes, keys, insts, srcs, tss)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("storage: write due marks: %w", err)
 	}
-	written := map[seriesMark]bool{}
+	written := map[seriesMark]bool{} // whether the mark was parked
 	for rows.Next() {
 		var m seriesMark
 		var lane string
-		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source); err != nil {
+		var unparked bool
+		if err := rows.Scan(&m.component, &lane, &m.key, &m.instance, &m.source, &unparked); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		m.lane = rules.Lane(lane)
-		written[m] = true
+		written[m] = unparked
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -434,7 +466,8 @@ func (p *PG) writeDueMarksOnChange(ctx context.Context, tx pgx.Tx, wakes []wake,
 	}
 	var out []wake
 	for _, w := range wakes {
-		if written[w.mark] {
+		if unparked, ok := written[w.mark]; ok {
+			w.s.unparked = unparked
 			out = append(out, w)
 		}
 	}

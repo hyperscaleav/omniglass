@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page, type Request } from "@playwright/test";
 
 // The system page holds still when an alarm opens (#2568): the Why slot is sized
 // by layout, so the Components section and the map keep their y and height
@@ -42,19 +42,55 @@ function trimAlarms(body: Json, n: number): Json {
   return body;
 }
 
+// The API requests the page has open, without the live stream (a fetch that
+// stays open for the page's life), and a count of the ones that have finished.
+// The page's sections load from a dozen reads; the At a glance cards land above
+// the Components section and push it down by their height, and on a loaded
+// runner they can land after the layout has looked still for a while (#3376).
+function trackApi(page: Page) {
+  const open = new Set<Request>();
+  let done = 0;
+  const api = (r: Request) => r.url().includes("/api/v1/") && !(r.headers()["accept"] ?? "").includes("text/event-stream");
+  page.on("request", (r) => {
+    if (api(r)) open.add(r);
+  });
+  const end = (r: Request) => {
+    if (open.delete(r)) done++;
+  };
+  page.on("requestfinished", end);
+  page.on("requestfailed", end);
+  return { open: () => open.size, done: () => done };
+}
+
 async function measure(page: Page, path: string, n: number) {
   await page.route(/\/api\/v1\/systems\/[^/?]+\/health(\?.*)?$/, async (route) => {
     const res = await route.fetch();
     await route.fulfill({ response: res, json: trimAlarms(await res.json(), n) });
   });
+  const api = trackApi(page);
   await page.goto(path);
   await expect(page.getByTestId("overview-tab")).toBeVisible();
   if (n > 0) await expect(page.getByTestId("alarm-strip")).toBeVisible();
   else await expect(page.getByTestId("alarm-strip-clear")).toBeVisible();
-  // Settled is a condition, not a delay: the layout is unchanged for a run of
-  // consecutive frames. A shift that lands late (the alarm opening, the map
-  // sizing) restarts the run, so it is measured, never slept past.
-  const layout = await page.evaluate(
+  // Settled is a condition, not a delay: no API read in flight, none finished
+  // while measuring, and the layout unchanged for a run of consecutive frames.
+  // A read that lands, or a shift that lands late (the alarm opening, the map
+  // sizing), starts the measurement again, so it is waited for, never slept past.
+  let layout: Awaited<ReturnType<typeof stillLayout>>;
+  for (;;) {
+    await expect.poll(() => api.open(), { message: "the page's API reads never finished", timeout: 30_000 }).toBe(0);
+    const before = api.done();
+    layout = await stillLayout(page);
+    if (api.open() === 0 && api.done() === before) break;
+  }
+  await page.unroute(/\/api\/v1\/systems\/[^/?]+\/health(\?.*)?$/);
+  return layout;
+}
+
+// stillLayout resolves with the page's measures once they have been unchanged
+// for 45 consecutive frames.
+async function stillLayout(page: Page) {
+  return page.evaluate(
     () =>
       new Promise<{ components: number | null; map: number | null; mapHeight: number | null; why: number | null; scrollWidth: number; vw: number }>((resolve) => {
         const top = (el: Element | null) => (el ? Math.round(el.getBoundingClientRect().top + scrollY) : null);
@@ -77,8 +113,6 @@ async function measure(page: Page, path: string, n: number) {
         requestAnimationFrame(frame);
       }),
   );
-  await page.unroute(/\/api\/v1\/systems\/[^/?]+\/health(\?.*)?$/);
-  return layout;
 }
 
 for (const [label, viewport] of [["desktop", { width: 1320, height: 860 }], ["phone", { width: 390, height: 844 }]] as const) {

@@ -24,6 +24,7 @@ type EvalLedger struct {
 type kindTally struct {
 	evaluations atomic.Int64
 	nanos       atomic.Int64
+	platform    atomic.Int64 // the platform's own evaluations, since the last window
 }
 
 // NewEvalLedger is an empty ledger flushing its costliest top rules by name
@@ -54,6 +55,7 @@ func (l *EvalLedger) Evaluated(c storage.EvalCost) {
 	if i := kindIndex(c.Kind); i >= 0 {
 		l.kinds[i].evaluations.Add(int64(c.Evaluations))
 		l.kinds[i].nanos.Add(int64(c.Took))
+		l.kinds[i].platform.Add(int64(c.Platform))
 	}
 	if c.Evaluations <= 0 {
 		return
@@ -89,13 +91,20 @@ var RuleCostKeys = CostKeys{
 }
 
 // Sampler flushes the window's per-rule cost: the costliest rules by name,
-// the rest per rule kind, the mean in ms per evaluation.
+// the rest per rule kind, the mean in ms per evaluation. It also writes the
+// window's evaluations of the platform's own rules by kind, a zero too, so
+// the capacity forecast's latest figure is never an old window's.
 func (l *EvalLedger) Sampler() Sampler {
 	return func(_ context.Context, rec *Recorder) {
 		if l == nil {
 			return
 		}
 		l.rules.Take().Write(rec, RuleCostKeys, 1000)
+		for _, k := range storage.EvalKinds() {
+			if i := kindIndex(k); i >= 0 {
+				rec.Count(writerclass.EvalPlatformEvaluatedCount, string(capacity.EvaluationQueue(string(k))), float64(l.kinds[i].platform.Swap(0)))
+			}
+		}
 	}
 }
 

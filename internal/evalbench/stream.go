@@ -29,11 +29,15 @@ type StreamConfig struct {
 	// FaultHold is how long a faulted unit stays faulted, and how long any
 	// unit holds after a change: a multiple of Cadence.
 	FaultHold int `json:"fault_hold_s"`
-	// Burst is the share of units moved together at second BurstAt, each
-	// that is free to move (not faulted, not holding after a change),
-	// whatever its phase (#3391). Zero is no burst.
-	Burst   float64 `json:"burst_share,omitempty"`
-	BurstAt int     `json:"burst_at_s,omitempty"`
+	// BurstUnits is how many faultable units the script faults at once, at
+	// second BurstAt, whatever their phase (#3354): many faults, and so many
+	// alarms and action rows, in one second. Zero scripts no burst. Their
+	// samples land that second, and each recovers as any fault does.
+	// BurstShare, when set, sizes the same burst as a share of the faultable
+	// units instead (0 to 1), the load profile's burst dial (#3391).
+	BurstUnits int     `json:"burst_units,omitempty"`
+	BurstShare float64 `json:"burst_share,omitempty"`
+	BurstAt    int     `json:"burst_at_s,omitempty"`
 }
 
 // Sample is one series sampled at one second: its level, and whether that
@@ -54,6 +58,9 @@ type Stream struct {
 	until []int // a faulted unit's recovery second, -1 for none
 	next  []int // the first second a unit may change again
 	last  []int // each series' last emitted level, -1 for none
+	// burst marks the units the burst faulted this step, so their samples are
+	// emitted off their phase second.
+	burst map[int]bool
 }
 
 // NewStream starts the stream over units (whose Series index nSeries
@@ -84,8 +91,6 @@ func (s *Stream) Prime() []Sample {
 // unit order, a unit's series together.
 func (s *Stream) Step(sec int) []Sample {
 	cadence := max(1, s.cfg.Cadence)
-	burst := s.cfg.Burst > 0 && sec == s.cfg.BurstAt
-	moved := make([]bool, len(s.units))
 	for ui, u := range s.units {
 		if u.Levels < 2 {
 			continue
@@ -93,14 +98,6 @@ func (s *Stream) Step(sec int) []Sample {
 		// One draw per second, used only on the unit's phase second: a draw
 		// there moves it once in ChangeEvery seconds on average.
 		draw := s.rng.IntN(max(1, s.cfg.ChangeEvery/cadence))
-		// A burst unit moves now, off its phase, as a change would, when it
-		// is free to (not faulted, not holding); the draw is spent all the
-		// same. One that is not free goes on as any other second.
-		if burst && inBurst(ui, s.cfg.Burst) && (s.level[ui] == 0 || u.Kind == unitSystemCalc) && sec >= s.next[ui] {
-			s.move(ui, u, sec)
-			moved[ui] = true
-			continue
-		}
 		if ui%cadence != sec%cadence {
 			continue
 		}
@@ -114,9 +111,10 @@ func (s *Stream) Step(sec int) []Sample {
 			s.move(ui, u, sec)
 		}
 	}
+	s.burst = s.burstAt(sec)
 	var out []Sample
 	for ui, u := range s.units {
-		if ui%cadence == sec%cadence || moved[ui] {
+		if ui%cadence == sec%cadence || s.burst[ui] {
 			out = s.emit(out, ui, u)
 		}
 	}
@@ -133,10 +131,49 @@ func (s *Stream) move(ui int, u Unit, sec int) {
 	s.level[ui], s.until[ui] = 1, sec+s.cfg.FaultHold
 }
 
-// inBurst is whether unit ui is one of the share of units a burst moves:
-// spread evenly over the units, round(share x units) of them in all.
-func inBurst(ui int, share float64) bool {
-	return math.Floor(float64(ui+1)*share+0.5) > math.Floor(float64(ui)*share+0.5)
+// burstAt faults, at second sec == BurstAt, the first units that may fault
+// (an event unit at level 0 past its hold), by index, so the same seed and
+// fleet script the same burst: BurstUnits of them, or BurstShare of the
+// faultable units. It returns them, nil at any other second.
+func (s *Stream) burstAt(sec int) map[int]bool {
+	n := s.cfg.burstUnits(s.units)
+	if n < 1 || sec != s.cfg.BurstAt {
+		return nil
+	}
+	hit := map[int]bool{}
+	for ui, u := range s.units {
+		if len(hit) >= n {
+			break
+		}
+		if !faultable(u) || s.level[ui] != 0 || sec < s.next[ui] {
+			continue
+		}
+		s.level[ui], s.until[ui], s.next[ui] = 1, sec+s.cfg.FaultHold, sec+s.cfg.FaultHold
+		hit[ui] = true
+	}
+	return hit
+}
+
+// faultable is whether the script can fault unit u: an event unit of two
+// levels or more.
+func faultable(u Unit) bool { return u.Kind != unitSystemCalc && u.Levels >= 2 }
+
+// bursts is whether the stream scripts a burst.
+func (c StreamConfig) bursts() bool { return c.BurstUnits > 0 || c.BurstShare > 0 }
+
+// burstUnits is how many units the burst faults: BurstUnits, or BurstShare
+// of the faultable units among units, rounded.
+func (c StreamConfig) burstUnits(units []Unit) int {
+	if c.BurstShare <= 0 {
+		return c.BurstUnits
+	}
+	n := 0
+	for _, u := range units {
+		if faultable(u) {
+			n++
+		}
+	}
+	return int(math.Round(c.BurstShare * float64(n)))
 }
 
 // EventLines is how many event lines device d lands at second sec, at

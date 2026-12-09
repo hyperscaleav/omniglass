@@ -101,3 +101,6 @@ refs: [3200, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3175, 2
   catalog entry bound to standards and systems, writing system-owned events and opening the system's
   alarm only when it carries a severity; `/standards/{namespace}/{id}/rules` is retired into
   `/system-event-rules` and its bindings ([ADR-3224](/developer/architecture/decisions/adr-3224/)).
+- **Amended (#3356):** point 8 says each due system is evaluated once per sweep tick. Systems are now
+  evaluated on the pipeline's 1 s tick, and a pending streak's `due_at` makes a system due
+  ([ADR-3359](/developer/architecture/decisions/adr-3359/)).

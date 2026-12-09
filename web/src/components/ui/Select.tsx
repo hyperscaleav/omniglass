@@ -14,8 +14,8 @@ import { Select as K } from "@kobalte/core/select";
 // outside it aria-hidden unless the list hides the page itself.
 //
 // options are the caller's objects; optionValue and optionLabel name the
-// fields that key and name them, optionDisabled marks one that is drawn but
-// cannot be chosen. renderOption draws an option's row (the label by default),
+// fields that key and name them, optionDisabled (`disabled` by default) marks
+// one that is drawn but cannot be chosen. renderOption draws an option's row (the label by default),
 // optionStyle styles it (a depth indent), renderValue the closed face.
 // The trigger carries data-field-target, so FieldRow's <label for> finds it,
 // and takes id, aria-labelledby and class.
@@ -47,7 +47,9 @@ export default function Select<T extends object>(props: SelectProps<T>) {
       options={props.options}
       optionValue={props.optionValue}
       optionTextValue={props.optionLabel}
-      optionDisabled={props.optionDisabled}
+      // Name the field ourselves: since 0.13.15 Kobalte no longer reads
+      // `disabled` when this is left out.
+      optionDisabled={props.optionDisabled ?? ("disabled" as keyof T & string)}
       value={props.value}
       onChange={(o) => {
         if (o) props.onChange(o);

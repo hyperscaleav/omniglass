@@ -6,12 +6,14 @@
 // zero. Every calibrated figure names its source file and run in its tooltip.
 //
 // Usage: <UnitCosts part="operations" />, <UnitCosts part="entities" />,
-// <UnitCosts part="retention" /> or <UnitCosts part="work" />, one table per
-// host class.
+// <UnitCosts part="retention" />, <UnitCosts part="bases" />,
+// <UnitCosts part="rates" />, <UnitCosts part="queues" /> or
+// <UnitCosts part="work" />, one table per host class (for rates and queues,
+// per class that has them).
 import facts from '../generated/unitcosts.json';
 
 interface Props {
-  part: 'operations' | 'entities' | 'retention' | 'work';
+  part: 'operations' | 'entities' | 'retention' | 'bases' | 'rates' | 'queues' | 'work';
 }
 
 const { part } = Astro.props;
@@ -28,11 +30,31 @@ interface Fig {
 }
 const num = (v: number) => (v >= 100 ? Math.round(v).toLocaleString('en-US') : v >= 10 ? v.toFixed(1) : v.toFixed(2));
 const text = (f: Fig) => (f.state === 'calibrated' ? num(f.value) : f.state === 'not_applicable' ? 'n/a' : 'not yet calibrated');
+// A rate per system is a small number: three significant figures, not two decimals.
+const rate = (f: Fig) => (f.state === 'calibrated' ? f.value.toPrecision(3) : 'not yet calibrated');
+const RATE_NAME: Record<string, string> = {
+  evaluation: 'Rule evaluations',
+  calc_evaluation: 'Calc rule evaluations',
+  sample: 'Samples landed',
+};
+const classes =
+  part === 'rates'
+    ? facts.classes.filter((c) => (c.rates ?? []).length > 0)
+    : part === 'queues'
+      ? facts.classes.filter((c) => (c.queues ?? []).length > 0)
+      : facts.classes;
+const QUEUE_NAME: Record<string, string> = {
+  evaluation: 'Rule evaluation (one worker)',
+  ingest: 'Ingest',
+  database_pool: 'Database',
+  server_cpu: 'Server CPU',
+};
+const pctOf = (v: number) => `${Math.round(v * 100)}%`;
 const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : (f.note ?? ''));
 ---
 
 {
-  facts.classes.map((c) => (
+  classes.map((c) => (
     <>
       <h4>{c.host.name}</h4>
       {part === 'operations' && (
@@ -41,6 +63,7 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
             <tr>
               <th>Operation</th>
               <th>CPU (ms)</th>
+              <th>Wall (ms)</th>
               <th>Statements</th>
               <th>WAL (bytes)</th>
               <th>I/O (bytes)</th>
@@ -53,7 +76,7 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
                   <code>{o.kind}</code>
                   {o.window_class ? ` (${o.window_class} window)` : ''}
                 </td>
-                {[o.millicores, o.statements, o.wal_bytes, o.io_bytes].map((f: Fig) => (
+                {[o.millicores, o.wall_ms, o.statements, o.wal_bytes, o.io_bytes].map((f: Fig) => (
                   <td title={title(f)}>{text(f)}</td>
                 ))}
               </tr>
@@ -109,8 +132,8 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
         <table class="unit-costs">
           <thead>
             <tr>
-              <th>Kind</th>
-              <th>Disk per day (bytes)</th>
+              <th>Lane or kind</th>
+              <th>Disk a sample keeps a day (bytes)</th>
             </tr>
           </thead>
           <tbody>
@@ -120,6 +143,78 @@ const title = (f: Fig) => (f.state === 'calibrated' ? `${f.source}: ${f.run}` : 
                   <code>{r.kind}</code>
                 </td>
                 <td title={title(r.bytes_per_day as Fig)}>{text(r.bytes_per_day as Fig)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {part === 'rates' && (
+        <table class="unit-costs">
+          <thead>
+            <tr>
+              <th>Work</th>
+              <th>A second, per system</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(c.rates ?? []).map((r) => (
+              <tr>
+                <td>{RATE_NAME[r.kind] ?? r.kind}</td>
+                <td title={title(r.per_system_per_second as Fig)}>{rate(r.per_system_per_second as Fig)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {part === 'queues' && (
+        <table class="unit-costs">
+          <thead>
+            <tr>
+              <th>Queue</th>
+              <th>Target</th>
+              <th>Bench steps: utilization (met its deadline?)</th>
+              <th>Most a second, driven flat out</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(c.queues ?? []).map((q) => (
+              <tr>
+                <td>{QUEUE_NAME[q.queue] ?? q.queue}</td>
+                <td title={title(q.target as Fig)}>
+                  {q.target.state === 'calibrated' ? `${pctOf(q.target.value)} measured` : `${pctOf(q.fallback_target)} fallback`}
+                </td>
+                <td>
+                  {(q.steps ?? []).length === 0
+                    ? 'none'
+                    : (q.steps ?? []).map((s) => `${s.systems.toLocaleString('en-US')}: ${pctOf(s.utilization)} (${s.met ? 'yes' : 'no'})`).join(', ')}
+                </td>
+                <td title={q.note ?? ''}>
+                  {(q.max_per_second ?? []).length === 0
+                    ? 'not measured yet'
+                    : (q.max_per_second ?? [])
+                        .map((m) => `${m.systems.toLocaleString('en-US')}: ${num((m.per_second as Fig).value)} ${q.unit}${m.reached ? '' : ' or more'}`)
+                        .join(', ')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {part === 'bases' && (
+        <table class="unit-costs">
+          <thead>
+            <tr>
+              <th>Role</th>
+              <th>Idle memory (bytes)</th>
+              <th>Idle disk (bytes)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(c.bases ?? []).map((b) => (
+              <tr>
+                <td>{b.role}</td>
+                <td title={title(b.ram_bytes as Fig)}>{text(b.ram_bytes as Fig)}</td>
+                <td title={title(b.disk_bytes as Fig)}>{text(b.disk_bytes as Fig)}</td>
               </tr>
             ))}
           </tbody>

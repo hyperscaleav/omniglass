@@ -46,7 +46,8 @@ another member when one is lost ([a clustered bus](/developer/architecture/messa
 Core NATS needs no quorum, so two servers suffice. Give each server a unique `OMNIGLASS_SERVER_NAME`,
 point `OMNIGLASS_BUS_CLUSTER_ADDR` and `OMNIGLASS_BUS_ROUTES` at each other, and share one
 `OMNIGLASS_BUS_CLUSTER_SECRET`. Keep the route network private: routes carry the secret but are not
-encrypted yet (#3293). The Helm chart does not do this yet (#3274), and several servers are not
+encrypted yet (#3293). If another process already holds a server's bus port or cluster address, that server stops at
+once and its error names the address and says it is in use. The Helm chart does not do this yet (#3274), and several servers are not
 supported until the [high-availability epic](https://github.com/hyperscaleav/omniglass/issues/3218) lands.
 
 ## Upgrades and rollback
@@ -54,6 +55,18 @@ supported until the [high-availability epic](https://github.com/hyperscaleav/omn
 Every rollout is gated on the schema. The `migrate` init container applies pending migrations under a
 Postgres advisory lock, so replicas take turns, and it refuses a database a newer release migrated, so a
 pod fails there rather than serve on a schema it does not know ([how it boots](/deployment/helm/#how-it-boots)).
+
+Only `migrate` changes the schema. The server refuses a database that is behind, so an upgrade outside the
+chart is: stop the server, run `migrate` with the new release, start it.
+
+Upgrade the server first, then every outpost, in the same window. An outpost on a version that does not
+work with the server's (a different major or minor version) is paused, and shows **upgrade required**, until you upgrade it: it keeps
+collecting and holds its data, and the server accepts none of it
+([versions](/concepts/collection/outposts/#versions)). What it held is lost when the update restarts it
+([#3413](https://github.com/hyperscaleav/omniglass/issues/3413)). It holds data it cannot send only in memory, so
+do not restart an outpost while the server is down. An outpost from 0.1.0 is older than this check: it
+cannot deliver to any later server and never shows a version
+([#3319](https://github.com/hyperscaleav/omniglass/issues/3319)). Upgrade it in the same window as the server.
 
 Migrations only move forward. Back up the database before an upgrade; a `helm rollback` to an image older
 than the schema stops at `migrate`, so roll back the image only together with that backup, or roll forward.

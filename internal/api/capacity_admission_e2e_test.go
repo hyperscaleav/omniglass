@@ -28,11 +28,12 @@ type admissionRig struct {
 }
 
 // calibratedCosts prices the calc tick at 10 ms and ingest at 600 s a sample,
-// so with 3000 calc rules a system one system saturates the calc tick, and any
-// driver poll saturates ingest.
+// both as the time one holds its worker and as its CPU, so with 3000 calc
+// rules a system one system saturates the calc tick, and any driver poll
+// saturates ingest.
 func calibratedCosts() capacity.SizingCosts {
 	op := func(kind string, millicores float64) capacity.OperationCost {
-		return capacity.OperationCost{Kind: kind, Millicores: millicores, State: capacity.Calibrated}
+		return capacity.OperationCost{Kind: kind, Millicores: millicores, WallMs: millicores, State: capacity.Calibrated}
 	}
 	return capacity.SizingCosts{UnitCosts: capacity.UnitCosts{Operations: []capacity.OperationCost{op("calc_tick", 10), op("ingest", 600000)}}}
 }
@@ -48,8 +49,15 @@ func newAdmissionRig(t *testing.T, opts ...api.Option) *admissionRig {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
+	return newAdmissionRigOn(t, seededDSN(t), opts...)
+}
+
+// newAdmissionRigOn is newAdmissionRig on the database given (the lab
+// catalog's, for a test that needs its products).
+func newAdmissionRigOn(t *testing.T, dsn string, opts ...api.Option) *admissionRig {
+	t.Helper()
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, seededDSN(t), storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +226,7 @@ func TestAdmissionStandardBind(t *testing.T) {
 	dep := calibratedDeployment()
 	dep.CalcRulesPerSystem = 1
 	costs := calibratedCosts()
-	costs.Operations[0].Millicores = 30000 // one rule on one system saturates the tick: 1/30 x 30 s
+	costs.Operations[0].Millicores, costs.Operations[0].WallMs = 30000, 30000 // one rule on one system saturates the tick: 1/30 x 30 s
 	r := newAdmissionRig(t, api.WithCapacityCosts(costs), api.WithCapacityDeployment(dep))
 	r.c.do(r.owner, http.MethodPost, "/metric-types", map[string]any{"name": "avg-temp", "data_type": "float"}, http.StatusCreated)
 	r.c.do(r.owner, http.MethodPost, "/standards", map[string]any{"name": "bare", "label": "Bare"}, http.StatusCreated)

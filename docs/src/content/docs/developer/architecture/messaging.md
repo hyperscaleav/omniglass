@@ -350,8 +350,8 @@ ticks -> pg: "derived samples · alarms · deliveries"
 
 The edge parses a device's answer into samples, so no raw payload crosses the bus
 ([collection](/concepts/collection/)). The landing pool confines each group to the outpost's own
-tasks and lands it; the landing transaction evaluates the event rules that read the batch's keys and
-marks pending the calc rules it feeds. Everything downstream of the store runs on the server's ticks
+tasks and lands it; the landing transaction writes a due mark for each event rule and calc rule the batch feeds,
+and the holder's evaluation pipeline evaluates them on its tick. Everything downstream of the store runs on the server's ticks
 ([workers](/developer/architecture/workers/)). The landing pool does admission and persistence inline,
 and the record lane's work runs on ticks over Postgres rows
 ([ADR-0618](/developer/architecture/decisions/adr-0618/)).

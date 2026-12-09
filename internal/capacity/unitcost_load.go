@@ -28,8 +28,9 @@ type Figure struct {
 }
 
 // OperationRow is one priced operation: a rule kind's evaluation, a driver
-// poll, a sample landing. DBMs and WallMs are the bench's database and wall
-// time per evaluation, kept for the docs; they are not in UnitCosts.
+// poll, a sample landing. DBMs is the bench's database time per evaluation,
+// read by SizingFromFile; WallMs the time one holds its worker, a queue's
+// service time (UnitCosts carries it when measured).
 type OperationRow struct {
 	Kind        string `json:"kind"`
 	WindowClass string `json:"window_class,omitempty"`
@@ -53,12 +54,23 @@ type RetentionRow struct {
 	BytesPerDay Figure `json:"bytes_per_day"`
 }
 
+// BaseRow is a role's idle footprint: the memory and disk it holds before any
+// load, the base the per-entity and per-sample costs add to.
+type BaseRow struct {
+	Role      string `json:"role"`
+	RAMBytes  Figure `json:"ram_bytes"`
+	DiskBytes Figure `json:"disk_bytes"`
+}
+
 // HostRecord is the machine a class of costs was measured on.
 type HostRecord struct {
 	Name     string `json:"name"`
 	Cores    int    `json:"cores"`
 	RAMBytes int64  `json:"ram_bytes"`
 	Storage  string `json:"storage,omitempty"`
+	// SpeedLoopNanos is one core's time for the fixed work SpeedLoopNanos
+	// times, on this host: a server reads its per-core speed against it.
+	SpeedLoopNanos float64 `json:"speed_loop_ns,omitempty"`
 }
 
 // WorkRow is the cost of one unit of one kind of work (#3391): a sample,
@@ -72,6 +84,25 @@ type WorkRow struct {
 	DBMs       Figure `json:"db_ms"`
 }
 
+// RateRow is how often work of one kind arrives per system, measured by the
+// bench on its fleet: what a size asks for when the install has no rate of
+// its own to read.
+type RateRow struct {
+	// Kind is RateEvaluation (every rule evaluation the pipeline ran, after
+	// it skipped the rules whose inputs had not changed) or
+	// RateCalcEvaluation (the calc rules' share of them) or RateSample (the
+	// samples a second one system lands).
+	Kind               string `json:"kind"`
+	PerSystemPerSecond Figure `json:"per_system_per_second"`
+}
+
+// The kinds of RateRow.
+const (
+	RateEvaluation     = "evaluation"
+	RateCalcEvaluation = "calc_evaluation"
+	RateSample         = "sample"
+)
+
 // ClassCosts is the cost table for one host class.
 type ClassCosts struct {
 	Host       HostRecord     `json:"host"`
@@ -79,6 +110,61 @@ type ClassCosts struct {
 	Entities   []EntityRow    `json:"entities"`
 	Retention  []RetentionRow `json:"retention"`
 	Work       []WorkRow      `json:"work"`
+	Bases      []BaseRow      `json:"bases"`
+	Rates      []RateRow      `json:"rates,omitempty"`
+	// Queues are the queues the bench drives flat out: each one's measured
+	// maximum by fleet size and its measured target.
+	Queues []QueueRow `json:"queues,omitempty"`
+}
+
+// QueueRow is one queue's measured capacity (#3281, #3353): the most it
+// completes a second, flat out, at each fleet size the bench ran, and its
+// target, the busiest the bench's capacity steps ran it while its p99 delay
+// met its deadline. A queue with no target measured reads FallbackTarget, a
+// hand-picked figure, and its Target is missing with the reason.
+type QueueRow struct {
+	// Queue is the model's queue: evaluation (the evaluation pipeline as a
+	// whole, its calc tick and sweep included), ingest or database_pool.
+	Queue string `json:"queue"`
+	// Unit is what one item is: evaluations, samples or database seconds.
+	Unit string `json:"unit"`
+	// Max is the most the bench saw the queue complete a second when it
+	// drove it flat out, by fleet size: the check the model's 100 percent,
+	// from its units, is held to.
+	Max []MaxRow `json:"max_per_second"`
+	// Steps are the bench's capacity steps as this queue saw them: its
+	// utilization there and whether its delay met its deadline. Target is
+	// read from them.
+	Steps          []StepRow `json:"steps"`
+	Target         Figure    `json:"target"`
+	FallbackTarget float64   `json:"fallback_target"`
+	// Note says, when nothing is measured, which bench run fills the row.
+	Note string `json:"note,omitempty"`
+}
+
+// StepRow is one capacity step as a queue saw it: the model's utilization
+// at the step's fleet on the bench's host, its p99 delay over its deadline
+// (0 when the step did not record it), and whether it met it.
+type StepRow struct {
+	Systems     int     `json:"systems"`
+	Utilization float64 `json:"utilization"`
+	DelayRatio  float64 `json:"delay_ratio"`
+	Met         bool    `json:"met"`
+	// Phase is what the step's delay was read from (calc_tick, sweep,
+	// ingest): for a step that fell late, what made it late.
+	Phase string `json:"phase,omitempty"`
+	// CostFactor is, for a resource (the database's time, the server's
+	// CPU), what the step measured over what the unit costs price at its
+	// fleet; 0 when not read.
+	CostFactor float64 `json:"cost_factor,omitempty"`
+}
+
+// MaxRow is a queue's maximum at one fleet size. Reached is false when no
+// level of the drive made its backlog grow: the queue does at least this.
+type MaxRow struct {
+	Systems   int    `json:"systems"`
+	PerSecond Figure `json:"per_second"`
+	Reached   bool   `json:"reached"`
 }
 
 // UnitCostFile is docs/src/generated/unitcosts.json.
@@ -136,6 +222,28 @@ func ParseUnitCosts(b []byte) (UnitCostFile, error) {
 				}
 			}
 		}
+		for _, r := range c.Rates {
+			if err := r.PerSystemPerSecond.check(); err != nil {
+				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s rate %s: %w", c.Host.Name, r.Kind, err)
+			}
+		}
+		for _, qr := range c.Queues {
+			if err := qr.Target.check(); err != nil {
+				return UnitCostFile{}, fmt.Errorf("parse unit costs: %s queue %s target: %w", c.Host.Name, qr.Queue, err)
+			}
+			for _, m := range qr.Max {
+				if err := m.PerSecond.check(); err != nil {
+					return UnitCostFile{}, fmt.Errorf("parse unit costs: %s queue %s at %d systems: %w", c.Host.Name, qr.Queue, m.Systems, err)
+				}
+			}
+		}
+		for _, b := range c.Bases {
+			for name, fig := range map[string]Figure{"ram_bytes": b.RAMBytes, "disk_bytes": b.DiskBytes} {
+				if err := fig.check(); err != nil {
+					return UnitCostFile{}, fmt.Errorf("parse unit costs: %s base %s %s: %w", c.Host.Name, b.Role, name, err)
+				}
+			}
+		}
 	}
 	return f, nil
 }
@@ -173,6 +281,9 @@ func (c ClassCosts) UnitCosts() UnitCosts {
 			row.State = Calibrated
 			row.Millicores, row.Statements, row.WALBytes, row.IOBytes =
 				o.Millicores.Value, o.Statements.Value, o.WALBytes.Value, o.IOBytes.Value
+			if o.WallMs.State == Calibrated {
+				row.WallMs = o.WallMs.Value
+			}
 		}
 		out.Operations = append(out.Operations, row)
 	}

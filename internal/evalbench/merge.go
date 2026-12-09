@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // The merged report: several runs of make eval-bench (each a Report) put
@@ -15,10 +17,13 @@ import (
 
 // The sections a merged report holds, in the page's order.
 const (
-	SectionSingle      = "single_replica"
-	SectionDrops       = "wake_drops"
-	SectionReplicas    = "two_replicas"
-	SectionCapacity    = "capacity"
+	SectionSingle   = "single_replica"
+	SectionDrops    = "wake_drops"
+	SectionReplicas = "two_replicas"
+	SectionCapacity = "capacity"
+	// SectionNoActions is the one-replica run with no action rule bound
+	// (-actions=false): what the evaluators cost without them (#3354).
+	SectionNoActions   = "no_actions"
 	SectionCorrectness = "correctness"
 )
 
@@ -28,12 +33,13 @@ var sectionTitles = map[string]string{
 	SectionDrops:       "Wake-ups dropped",
 	SectionReplicas:    "Two replicas",
 	SectionCapacity:    "Capacity",
+	SectionNoActions:   "Without action rules",
 	SectionCorrectness: "Correctness",
 }
 
 // SectionOrder is the sections in the page's order.
 func SectionOrder() []string {
-	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCapacity, SectionCorrectness}
+	return []string{SectionSingle, SectionDrops, SectionReplicas, SectionCapacity, SectionNoActions, SectionCorrectness}
 }
 
 // Merged is the generated file.
@@ -41,6 +47,10 @@ type Merged struct {
 	GeneratedBy string    `json:"generated_by"`
 	HostClass   HostClass `json:"host_class"`
 	Sections    []Section `json:"sections"`
+	// CandidatesInCode are the candidates the code holds
+	// (storage.EvaluatorNames), so the page can tell a run of one that has
+	// since been removed.
+	CandidatesInCode []string `json:"candidates_in_code"`
 	// Notes are the causes behind figures a reader would ask about, found by
 	// reading the code and small local runs.
 	Notes []Omission `json:"notes"`
@@ -64,6 +74,10 @@ type HostClass struct {
 	// CommitRoundTripMs is the mean of the runs' single-row commit round
 	// trips (each run's p50).
 	CommitRoundTripMs float64 `json:"commit_round_trip_ms"`
+	// SpeedLoopNanos is the host's time for the capacity model's timing
+	// work, from the first run that read it: a server reads its per-core
+	// speed against it.
+	SpeedLoopNanos float64 `json:"speed_loop_ns,omitempty"`
 }
 
 // Section is one question the runs answer.
@@ -91,7 +105,7 @@ type SectionInput struct {
 // which no run can read. Every candidate's digest check is computed afresh
 // against per-mark-serial (holdBaselines), never copied from its run.
 func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
-	m := Merged{GeneratedBy: "evalbench merge (cmd/evalbench)", Notes: mergeNotes()}
+	m := Merged{GeneratedBy: "evalbench merge (cmd/evalbench)", CandidatesInCode: storage.EvaluatorNames(), Notes: mergeNotes()}
 	var first *Report
 	var rtt []float64
 	sync := true
@@ -134,6 +148,13 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 		CommitRoundTripMs: math.Round(sum/float64(len(rtt))*10) / 10}
 	if sync {
 		m.HostClass.StandbyOn = standbyOn
+	}
+	for _, sec := range m.Sections {
+		for _, r := range sec.Runs {
+			if m.HostClass.SpeedLoopNanos == 0 && r.Host.SpeedLoopNanos > 0 {
+				m.HostClass.SpeedLoopNanos = r.Host.SpeedLoopNanos
+			}
+		}
 	}
 	m.HostClass.Summary = hostSummary(m.HostClass)
 	return m, nil
@@ -203,6 +224,11 @@ func holdBaselines(secs []Section) error {
 			}
 		}
 		base, own := findBaseline(secs, si, false)
+		if !own && sec.ID == SectionNoActions {
+			// A fleet with no action rule leaves no deliveries, so its digest
+			// is never held to a run that had them.
+			return fmt.Errorf("evalbench merge: section %s ran no %s: a run without action rules is held to a %s of its own, as its digest has no deliveries", sec.ID, baselineName, baselineName)
+		}
 		if !own {
 			found := false
 			for sj := range secs {
@@ -296,8 +322,8 @@ func WriteMerged(path string, m Merged) error {
 // mergeNotes are the causes behind the figures a reader would ask about.
 func mergeNotes() []Omission {
 	return []Omission{
-		{"A calc outcome's p50 is one tick or none", "ingest lands each second's samples on the second, and every calc tick fires on the same second, so a landing's calc marks are served by the tick that fires with it only when that tick claims them after the landing commits, and otherwise by the next one: a calc outcome takes tens of milliseconds or about a second, and little between. Where the two are near even, the p50 falls between them and moves far on a small change in how long a tick works before it claims. That is why the pipeline's calc p50 was about 600 ms with no wake-up lost and about 80 ms with one in ten lost: its tick claims sooner when it has no due mark to read from Postgres, before most landings commit (about 40 ms with the synchronous standby), and a lost wake-up gives it marks to read first. Local runs at 1,000 systems put about half of the calc outcomes past 500 ms, and delaying each landing by 20 ms put most of them there. The p99, about a second, is the figure the tick sets"},
-		{"Calc outcomes on two replicas", "the same split: each replica's tick holds half the keys and often has nothing to serve, so it claims sooner (a local tick's p50 fell from 21 ms on one replica to 4 ms on two) and more landings commit after it; past half, the p50 moves to the next tick. No claim waited on the other replica (each claims with skip locked and the runs fell no more than about a second behind), and which replica lands a batch does not decide which serves its marks"},
+		{"A calc outcome's p50 is one tick or none", "ingest lands each second's samples on the second, and every calc tick fires on the same second, so a landing's calc marks are served by the tick that fires with it only when that tick claims them after the landing commits, and otherwise by the next one: a calc outcome takes tens of milliseconds or about a tick, and little between. Where the two are near even, the p50 falls between them and moves far on a small change in how long a tick works before it claims, so read the p99, which the tick sets"},
+		{"Calc outcomes on two replicas", "the same split: each replica's tick holds half the keys and often has nothing to serve, so it claims sooner and more landings commit after it, which moves the p50 to the next tick. Each claims with skip locked, so no claim waits on the other replica, and which replica lands a batch does not decide which serves its marks"},
 		{"Component event outcomes near a second", "the pipeline evaluates component event rules on the calc tick, which reads the marks before the landing that fires with it commits, so the outcome comes on the next tick; per-mark-serial evaluates them in the landing's own transaction, which times as zero"},
 	}
 }

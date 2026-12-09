@@ -29,6 +29,47 @@ type Volume struct {
 	// still priced per sample: the systems the Load does not cover. The rest
 	// of the polls are the Load's own samples. Zero prices the Load alone.
 	SampleShare float64
+	// Rates is how many rule evaluations a second each system brings, once
+	// the pipeline has skipped the rules whose inputs did not change: this
+	// install's, measured, when it has them. Left at zero (From empty), the
+	// model reads the bench's rate per system from the cost table.
+	Rates EvaluationRates
+}
+
+// EvaluationSource says where an evaluation rate came from.
+type EvaluationSource string
+
+const (
+	// EvaluationsMeasured is this install's own rate, read from what its
+	// evaluation pipeline ran.
+	EvaluationsMeasured EvaluationSource = "measured"
+	// EvaluationsBench is the evaluation bench's rate per system, from the
+	// generated unit-cost table.
+	EvaluationsBench EvaluationSource = "bench"
+	// EvaluationsEverySample is the fallback with no rate at all: every
+	// sample counted as one evaluation. The pipeline skips unchanged values,
+	// so this is an upper bound, and far above what it runs.
+	EvaluationsEverySample EvaluationSource = "every_sample"
+)
+
+// EvaluationRates is rule evaluations a second per system: all of them, and
+// the calc rules' share of them, which the calc tick runs. The platform's own
+// rules (a process's heap or goroutines growing, on the server's and the
+// outposts' platform components) are held apart: they do not grow with the
+// fleet, so they are a fixed load a second, the same at any count of systems.
+type EvaluationRates struct {
+	PerSystem     float64
+	CalcPerSystem float64
+	// PlatformPerSecond is the platform's own evaluations a second, its calc
+	// rules' among them; PlatformCalcPerSecond is those calc rules' share.
+	PlatformPerSecond     float64
+	PlatformCalcPerSecond float64
+	From                  EvaluationSource
+}
+
+// Known reports whether the rates came from a measurement.
+func (r EvaluationRates) Known() bool {
+	return r.From == EvaluationsMeasured || r.From == EvaluationsBench
 }
 
 // PollState says whether a poll task's samples per poll is known.

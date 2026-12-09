@@ -20,6 +20,13 @@ const (
 	// QueueCalcTick is the calculation tick: derived values recomputed on a
 	// timer. Arrival is ticks per second; service time is one tick's duration.
 	QueueCalcTick Queue = "calc_tick"
+	// QueueSweep is the sweep: every SweepTickSeconds one pass over the
+	// component event rules' streaks held for their sustain, promoting the
+	// ones that came due. Arrival is passes per second; service time is one
+	// pass, which grows with the systems it covers. It runs on one server and
+	// is not split between servers today (#3218). The model forecasts it; it
+	// has no live reporter yet.
+	QueueSweep Queue = "sweep"
 	// QueueOutbox is the outbox and notification worker: rows waiting to be
 	// delivered outward. Arrival is rows enqueued per second.
 	QueueOutbox Queue = "outbox"
@@ -125,6 +132,47 @@ func Headroom(utilization float64) float64 {
 		return 0
 	}
 	return math.Max(0, 1-utilization)
+}
+
+// HeadroomTo is the room a queue has before its target: target -
+// utilization, floored at 0. A NaN utilization returns 0.
+func HeadroomTo(utilization, target float64) float64 {
+	if math.IsNaN(utilization) {
+		return 0
+	}
+	return math.Max(0, target-utilization)
+}
+
+// IsPipeline reports whether q is one of the evaluation pipeline's queues:
+// evaluation (and its per-kind rows), the calc tick and the sweep. They
+// share one worker on one server.
+func IsPipeline(q Queue) bool {
+	switch {
+	case q == QueueEvaluation, q == QueueCalcTick, q == QueueSweep:
+		return true
+	}
+	return len(q) > len(QueueEvaluation)+1 && q[:len(QueueEvaluation)+1] == QueueEvaluation+":"
+}
+
+// FallbackTargetFor is the target q is sized to while the bench has measured
+// no target for it: FallbackPipelineTarget for the pipeline's queues,
+// FallbackTarget for every other. These are hand-picked, not measured; a
+// measured target replaces them (SizingCosts.targetFor).
+func FallbackTargetFor(q Queue) float64 {
+	if IsPipeline(q) {
+		return FallbackPipelineTarget
+	}
+	return FallbackTarget
+}
+
+// FallbackScaleThresholdFor is the forecast at which q gets a scale action
+// while it has no measured target: FallbackPipelineScaleThreshold for the
+// pipeline's queues, ScaleThreshold for every other.
+func FallbackScaleThresholdFor(q Queue) float64 {
+	if IsPipeline(q) {
+		return FallbackPipelineScaleThreshold
+	}
+	return ScaleThreshold
 }
 
 func nonNegative(v float64) float64 {

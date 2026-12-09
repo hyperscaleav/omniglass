@@ -188,7 +188,7 @@ jobs:
         with:
           version: 10
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.gate.outputs.decision == 'run'
         with:
           node-version-file: .nvmrc
@@ -211,7 +211,7 @@ jobs:
       - name: Build the ticket
         id: agent
         if: steps.gate.outputs.decision == 'run'
-        uses: anthropics/claude-code-action@b316733c35db57a22f891345e735bf74e2ed4ac8 # v1.0.291
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
@@ -249,18 +249,29 @@ jobs:
             migration check) and fails if the branch commits the agents' own config.
 
             Open the draft PR once, at the end, after the last push. Until then push to the
-            branch only. gh ignores .github/pull_request_template.md when it is given a
+            branch only. Its title is "<type>: " and then, in plain words, what someone can
+            now do or what is fixed, with no code names (the /ship-slice skill has examples).
+            gh ignores .github/pull_request_template.md when it is given a
             body, so build the body yourself: copy the template to body.md (outside the
             repo) and fill it in its shape: two to four plain sentences a newcomer
             understands (what changed, for whom, why it matters; no code names), a Needs
             you line, a Risk line, "Closes #${{ github.event.issue.number }}", and
-            everything else folded under <details>. A story video is recorded by a
-            maintainer on their machine, so write the line "story: none (agent-built;
-            the story is recorded before merge)" where the clip goes. Then run the body
-            lint on it:
-            PR_BODY="$(cat body.md)" node web/e2e/story.mjs lint
-            Fix the body until it passes, and open the PR with
-            gh pr create --draft --body-file body.md. Never pass --body.
+            everything else folded under <details>. Keep the template's empty clip block
+            where the story video goes; a change with nothing a person can see (test-only,
+            docs-only, internal) writes "story: none (<reason>)" there instead. Open the PR
+            with gh pr create --draft --body-file body.md. Never pass --body.
+
+            Then record its story, the short video at the top of the body (the /ship-slice
+            skill, item 10): write web/e2e/stories/issue-${{ github.event.issue.number }}.yaml
+            (the walkthrough format; a cli step shows a command and what it printed),
+            commit your work, run make story ID=issue-${{ github.event.issue.number }}, read
+            its stills under web/e2e/stories/out/, and fix the script until they show the
+            change plainly. Then make story-publish PR=<the PR number>
+            ID=issue-${{ github.event.issue.number }} puts it on the PR. If that fails on
+            authentication (the run's token expired), write "story: none (recorded, but the
+            run's token expired before it was published)" in the body in the clip's place.
+            Then run the body lint and fix the body until it passes:
+            PR_BODY="$(gh pr view <n> --json body --jq .body)" node web/e2e/story.mjs lint
 
             Before you mark the PR ready, review your own work the way agent-review will, in
             this order, because each reviewer round costs 30 to 40 minutes and what you

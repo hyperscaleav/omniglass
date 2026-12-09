@@ -29,9 +29,10 @@ func TestBaseProfileKeepsTheStream(t *testing.T) {
 		t.Error("the base profile seeds rows the fleet does not hold")
 	}
 	p, s := settle(LoadProfile{}, DefaultConfig().Stream, 600)
-	if p != BaseProfile() || s.Burst != 0 || s.BurstAt != 0 {
-		t.Errorf("the default config settles to %+v, stream %+v; want the base profile and no burst", p, s)
+	if p != BaseProfile() || s != DefaultConfig().Stream {
+		t.Errorf("the default config settles to %+v, stream %+v; want the base profile and the stream as it was", p, s)
 	}
+	_, s = settle(LoadProfile{}, StreamConfig{Seed: 1, Cadence: 30, ChangeEvery: 600}, 600)
 	b, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +47,7 @@ func TestBaseProfileKeepsTheStream(t *testing.T) {
 func TestSettleSetsTheStreamFromTheProfile(t *testing.T) {
 	t.Parallel()
 	p, s := settle(LoadProfile{ChangeEvery: 60, Cadence: 10, Burst: 0.5}, StreamConfig{Seed: 1, Cadence: 30, ChangeEvery: 600}, 300)
-	if s.ChangeEvery != 60 || s.Cadence != 10 || s.Burst != 0.5 || s.BurstAt != 150 || p.RulesPerKey != 1 {
+	if s.ChangeEvery != 60 || s.Cadence != 10 || s.BurstShare != 0.5 || s.BurstUnits != 0 || s.BurstAt != 150 || p.RulesPerKey != 1 {
 		t.Fatalf("settled %+v, stream %+v; want the profile's times, rules per key 1 and the burst at 150 s", p, s)
 	}
 }
@@ -110,9 +111,9 @@ func TestParseDialSteps(t *testing.T) {
 	}
 }
 
-// A burst moves its share of the units in its one second, off their phases,
-// each sampled in that second; the second before and after move only what
-// their phases would.
+// A burst sized as a share faults that share of the faultable units in its
+// one second, off their phases, each sampled in that second; the second
+// before and after move only what their phases would.
 func TestBurstMovesItsShareInOneSecond(t *testing.T) {
 	t.Parallel()
 	units := make([]Unit, 40)
@@ -120,7 +121,7 @@ func TestBurstMovesItsShareInOneSecond(t *testing.T) {
 		units[i] = Unit{Kind: unitComponentKey, Levels: 2, Series: []int{i}}
 	}
 	// No scripted change but the burst: a change every 10^6 s.
-	cfg := StreamConfig{Seed: 5, Cadence: 30, ChangeEvery: 1_000_000, FaultHold: 60, Burst: 0.25, BurstAt: 100}
+	cfg := StreamConfig{Seed: 5, Cadence: 30, ChangeEvery: 1_000_000, FaultHold: 60, BurstShare: 0.25, BurstAt: 100}
 	s := NewStream(cfg, units, len(units))
 	s.Prime()
 	for sec := range 100 {
@@ -148,7 +149,7 @@ func TestBurstMovesItsShareInOneSecond(t *testing.T) {
 		}
 	}
 	// With no burst the same stream moves nothing at second 100.
-	cfg.Burst = 0
+	cfg.BurstShare = 0
 	q := NewStream(cfg, units, len(units))
 	q.Prime()
 	for sec := range 101 {
@@ -157,15 +158,6 @@ func TestBurstMovesItsShareInOneSecond(t *testing.T) {
 				t.Fatalf("no burst, yet unit %d changed at %d", x.Unit, sec)
 			}
 		}
-	}
-	n := 0
-	for ui := range 1000 {
-		if inBurst(ui, 0.1) {
-			n++
-		}
-	}
-	if n != 100 {
-		t.Errorf("a tenth of 1000 units is %d in the burst", n)
 	}
 }
 

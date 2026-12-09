@@ -23,7 +23,7 @@ Read how much load Omniglass has and how much it can take
 omniglass platform capacity get
 ```
 
-Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is an upper bound. Systems built to a standard are priced by their standard's estimated work (its slots' products, their drivers' polls and the rules it binds) and the unit cost of each kind of work, once every kind it makes has one; the rest are priced by the samples their polls land; the response counts the systems priced each way. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
 
 Example:
 
@@ -39,15 +39,16 @@ Size a deployment for volumes you name
 omniglass platform capacity size [flags]
 ```
 
-The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A mix of standards (systems_by_standard, with standard_loads for a standard of your own) sizes from each standard's estimated work per system and the unit cost of each kind of work: a standard in the database is estimated from its slots' products, their drivers' polls and the rules it binds (every sample taken as a change, an upper bound), standard_loads overrides it, and a name the database does not hold takes the lab's shipped estimate; a standard with none is refused with 422. It reads nothing from the database but the standards a mix names, and writes nothing. Gated by platform:read, fleet-wide.
+The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--basis` | string | (none) | The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system) |
 | `--deployment` | string | (none) | Overrides of the deployment the model sizes; a field left out keeps the running server's |
-| `--drivers` | int | `0` | Drivers in use |
-| `--polls` | string | (none) | Driver tasks to size for, each with its samples per poll and polls a second |
+| `--drivers` | int | `0` | Drivers in use; left out, the fleet's |
+| `--polls` | string | (none) | Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for |
 | `--standard-loads` | string | (none) | Your own estimate of a standard's work per system, for a standard with no shipped estimate; it replaces a shipped one of the same name |
-| `--standards` | int | `0` | Standards bound to each system |
+| `--standards` | int | `0` | Standards bound to each system; left out, the fleet's |
 | `--systems-by-standard` | string | (none) | Systems to size for, by standard: each standard's work per system (its estimate, from the products in its slots and the rules it binds) times its count, priced by the unit cost of each kind of work. A standard needs an estimate: the lab's shipped ones, or one in standard_loads |
 | `--systems-by-type` | string | (none) | Systems to size for, by system type name |
 

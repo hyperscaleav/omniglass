@@ -42,6 +42,9 @@ type Config struct {
 	Host     string
 	Port     int
 	StoreDir string
+	// Release is the release this server runs. An outpost on another gets no
+	// worklist, commands or runs (#3403). Empty checks nothing.
+	Release string
 	// MaxPayload is the largest message the server accepts, in bytes; zero
 	// means DefaultMaxPayload.
 	MaxPayload int32
@@ -128,6 +131,8 @@ type Server struct {
 	flow            delivery.Flow              // the server hop's delivery, per window (#1659)
 	jetStream       bool                       // whether the member runs JetStream: only to drain an earlier release's stream (#3302)
 	heartbeatFail   failOnce                   // the outposts whose heartbeat write is failing, warned once a run
+	release         string                     // the release this server runs
+	releaseRefused  failOnce                   // the outposts refused for their release, warned once a run
 	landSlots       chan struct{}              // the landing pool: one slot per batch being landed (#3300)
 	landWG          sync.WaitGroup             // the landings in flight, waited for at shutdown
 	landBusy        laneTally                  // the landing pool's batches and busy time (#3300)
@@ -150,7 +155,7 @@ func New(cfg Config, store Store) (*Server, error) {
 	if _, err := rand.Read(tok); err != nil {
 		return nil, fmt.Errorf("bus: internal token: %w", err)
 	}
-	s := &Server{store: store, internalToken: hex.EncodeToString(tok), sims: simhub.New(), orphans: newOrphanTally(orphanWindow),
+	s := &Server{release: cfg.Release, store: store, internalToken: hex.EncodeToString(tok), sims: simhub.New(), orphans: newOrphanTally(orphanWindow),
 		worklistWorkers: worklistWorkers(cfg.WorklistWorkers, cfg.DBPoolSize), metrics: pipelineMetrics{cfg.Metrics},
 		platformComponentID: cfg.PlatformComponentID, extraJobs: cfg.ClockJobs, sweepClock: newSweepClock(time.Now()), push: delivery.NewPublisher(collection.NewBatchID(), time.Now, pushTurnWait)}
 	s.evals, s.polls = platformmetric.NewEvalLedger(platformmetric.DefaultCostTop), platformmetric.NewCosts(platformmetric.DefaultCostTop)
@@ -227,10 +232,17 @@ func New(cfg Config, store Store) (*Server, error) {
 		return nil, fmt.Errorf("bus: new server: %w", err)
 	}
 	s.ns = ns
+	// The server logs nothing (NoLog), but a listener it cannot open (a client
+	// or cluster port another process holds) is reported to its logger as a
+	// fatal error and nowhere else: without it the boot waited out the whole
+	// window and said only that the server was not ready (#3372). So the boot
+	// keeps that one message and checks for it while it waits.
+	fatal := &fatalLog{}
+	ns.SetLogger(fatal, false, false)
 	ns.Start()
-	if !ns.ReadyForConnections(10 * time.Second) {
+	if err := waitReady(ns, fatal, readyWindow); err != nil {
 		s.Shutdown()
-		return nil, fmt.Errorf("bus: nats-server not ready for connections")
+		return nil, err
 	}
 	if err := s.subscribe(); err != nil {
 		s.Shutdown()
@@ -287,7 +299,7 @@ func (s *Server) subscribe() error {
 			return
 		}
 		now := time.Now()
-		s.queueWorklistPull(pullOf(outpost, msg, worklistDeadline(msg.Header, now)))
+		s.queueWorklistPull(pullOf(outpost, msg, worklistDeadline(msg.Header, now), s.release))
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe worklist: %w", err)
@@ -299,7 +311,7 @@ func (s *Server) subscribe() error {
 		// so the extracted name is trusted.
 		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
 		defer cancel()
-		s.recordHeartbeat(ctx, outpost)
+		s.recordHeartbeat(ctx, outpost, collection.DecodeHeartbeat(msg.Data))
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe heartbeat: %w", err)
@@ -315,7 +327,7 @@ func (s *Server) subscribe() error {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), callbackDeadline)
 		defer cancel()
-		s.answerCommands(ctx, outpost, msg.Respond)
+		s.answerCommands(ctx, outpost, msg.Header.Get(collection.ReleaseHeader), msg.Respond)
 	})
 	if err != nil {
 		return fmt.Errorf("bus: subscribe command queue: %w", err)
@@ -1146,7 +1158,19 @@ func (s *Server) calcPass(ctx context.Context) {
 // fails to reach the outpost is logged at WARN with the outpost and the error
 // (#1630): the outpost re-pulls next tick, but a pull that keeps failing is a
 // fleet whose commands time out, and the operator needs to see why.
-func (s *Server) answerCommands(ctx context.Context, outpost string, respond func([]byte) error) {
+func (s *Server) answerCommands(ctx context.Context, outpost, release string, respond func([]byte) error) {
+	if reason := collection.ReleaseRefusal(s.release, release); reason != "" {
+		// Refused before the queue is read: the read marks commands dispatched.
+		s.warnRelease(outpost, reason)
+		b, err := json.Marshal(collection.CommandPullReply{Refused: reason})
+		if err == nil {
+			err = respond(b)
+		}
+		if err != nil {
+			slog.Warn("command pull refusal could not be sent", "facility", "command", "outpost", outpost, "error", err.Error())
+		}
+		return
+	}
 	pending, err := s.store.PendingOutpostCommands(ctx, outpost)
 	s.request(requestCommandPull, err)
 	if err != nil {
@@ -1222,3 +1246,51 @@ func settleWatches(ws []storage.CommandWatch) []collection.SettleWatch {
 	}
 	return out
 }
+
+// readyWindow is how long a boot waits for the server's listeners to open.
+const readyWindow = 10 * time.Second
+
+// waitReady waits up to window for ns to accept connections, in short steps,
+// returning at once with the server's own words when it reports a fatal error
+// (a port it cannot listen on) instead of waiting out the window.
+func waitReady(ns *server.Server, fatal *fatalLog, window time.Duration) error {
+	deadline := time.Now().Add(window)
+	for {
+		if ns.ReadyForConnections(100 * time.Millisecond) {
+			return nil
+		}
+		if msg := fatal.message(); msg != "" {
+			return fmt.Errorf("bus: nats-server could not start: %s", msg)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("bus: nats-server not ready for connections after %s", window)
+		}
+	}
+}
+
+// fatalLog is the server's logger during a boot: it drops everything but the
+// first fatal error, which waitReady reports.
+type fatalLog struct {
+	mu    sync.Mutex
+	fatal string
+}
+
+func (l *fatalLog) message() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.fatal
+}
+
+func (l *fatalLog) Fatalf(format string, v ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.fatal == "" {
+		l.fatal = fmt.Sprintf(format, v...)
+	}
+}
+
+func (*fatalLog) Noticef(string, ...any) {}
+func (*fatalLog) Warnf(string, ...any)   {}
+func (*fatalLog) Errorf(string, ...any)  {}
+func (*fatalLog) Debugf(string, ...any)  {}
+func (*fatalLog) Tracef(string, ...any)  {}

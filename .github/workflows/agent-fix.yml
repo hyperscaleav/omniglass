@@ -42,8 +42,14 @@ jobs:
           && (contains(github.event.comment.body, '@hyperscale-agent') || contains(github.event.comment.body, '@claude')))
         || (github.event_name == 'pull_request_review_comment'
           && (contains(github.event.comment.body, '@hyperscale-agent') || contains(github.event.comment.body, '@claude')))
-        || github.event_name == 'pull_request_review'
+        || (github.event_name == 'pull_request_review'
+          && (github.event.review.state == 'changes_requested'
+            || contains(github.event.review.body, '@hyperscale-agent') || contains(github.event.review.body, '@claude')))
       )
+    # A review starts the job only when scripts/agent-trust.sh fix could run on
+    # it: one that requests changes or mentions either name (#3384). An approval
+    # or a plain comment review, the reviewer's advisory ones included, starts
+    # none and leaves no check on the PR; the trust script still decides who.
     # Job-level, not workflow-level: a workflow-level group queues every
     # event, skipped ones too, and GitHub cancels all but one pending run,
     # leaving cancelled runs (a red X) on the commit they file under.
@@ -257,7 +263,7 @@ jobs:
         with:
           version: 10
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.gate.outputs.decision == 'run'
         with:
           node-version-file: .nvmrc
@@ -273,7 +279,7 @@ jobs:
       - name: Address the feedback
         id: agent
         if: steps.gate.outputs.decision == 'run'
-        uses: anthropics/claude-code-action@b316733c35db57a22f891345e735bf74e2ed4ac8 # v1.0.291
+        uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ steps.app.outputs.token }}
@@ -335,7 +341,13 @@ jobs:
             read with git show): run /adversarial-review on them and fix what it finds, then the neighbor check, which lists every UI label,
             user-facing term, flag, route or identifier your changes added, renamed or removed
             and greps the whole docs tree for each old and new spelling, fixing every hit.
-            One self-review per round, then push. Before each commit, run that
+            One self-review per round, then push. If your fix changes what the PR's story
+            video shows, record it again after that push. Its script is on the PR's evidence
+            ref: git fetch origin refs/walkthroughs/pr-${{ env.NUMBER }}, then
+            git ls-tree --name-only FETCH_HEAD names its id and git show
+            FETCH_HEAD:<id>/story.yaml is the script; save it as web/e2e/stories/<id>.yaml,
+            update it if the story changed, run make story ID=<id>, read the stills, then
+            make story-publish PR=${{ env.NUMBER }} ID=<id>. Before each commit, run that
             point's tests (make test-short at least) and scripts/agent-sync.sh guard
             origin/main. make preflight runs what the PR's required checks run (make gen
             with a drift check, make test, the docs build, the migration check) and fails if

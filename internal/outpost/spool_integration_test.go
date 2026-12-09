@@ -172,7 +172,7 @@ func TestOutpostPublishMissingItsAckIsRetriedOnce(t *testing.T) {
 	}
 	defer nc.Close()
 
-	lossy := &lossyAck{real: requestPublish(nc), n: 2, attempts: map[string][]string{}}
+	lossy := &lossyAck{real: requestPublish(nc, ""), n: 2, attempts: map[string][]string{}}
 	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", lossy.publish)
 
 	if err := spool.send(&ogv1.TelemetryBatch{OutpostId: "edge-1", Logs: []*ogv1.LogLine{{Message: "ack lost twice", Severity: "info", Source: "outpost"}}}); err != nil {
@@ -338,7 +338,7 @@ func TestOutpostConnectionOutlivesALongOutage(t *testing.T) {
 		t.Fatalf("connect through the relay: %v", err)
 	}
 	defer nc.Close()
-	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", requestPublish(nc))
+	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", requestPublish(nc, ""))
 
 	relay.setDown(true)
 	time.Sleep(3 * time.Second)
@@ -370,7 +370,7 @@ func TestSpoolDropsABatchTheBusCanNeverTake(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer nc.Close()
-	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", requestPublish(nc))
+	spool := newTelemetrySpool(collection.TelemetrySubject("edge-1"), "edge-1", requestPublish(nc, ""))
 	big := strings.Repeat("x", int(nc.MaxPayload())+1024)
 	// The shipper tells the drop before it wakes drain, so the notice is in
 	// the capture by the time drain returns.

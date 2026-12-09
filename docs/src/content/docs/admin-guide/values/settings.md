@@ -121,7 +121,8 @@ for what each count means.
 
 A write that adds load (creating a system, binding a standard to one, attaching a driver) is checked
 against the [capacity model](/user-guide/platform/platform-health/) first. By default it is never
-refused: a write that takes a queue to 80 percent of its forecast utilization or past it lands, and its
+refused: a write that takes a queue to its scale threshold or past it (its measured target, or with none 80 percent
+of its forecast utilization, 60 for rule evaluation, the calc tick and the sweep) lands, and its
 response carries `capacity_warnings` naming each queue with its utilization before and after. Setting
 `capacity.plan_limit` makes the limit a refusal. It holds either or both of:
 
@@ -136,22 +137,24 @@ omniglass setting update capacity --body '{"plan_limit": null}'    # back to no 
 
 A write over the limit is a `409` problem of type `plan-limit-exceeded` that names the limit, the queue
 and what the write would have brought it to, and nothing is written. A write that does not raise a queue
-is never held against it, however loaded it already is.
+is never held against it, however loaded it already is. A limit on a queue the model does not forecast
+refuses nothing: the outbox has no forecast yet ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)),
+and the calc tick is counted in the rule evaluation pipeline once the bench has measured the pipeline's
+maximum, so set `evaluation` for it.
 
 Every write that adds load is checked the same way: creating a system (one, a batch, or a simulated
 one), binding a standard to a system, attaching a driver to a component, and setting a driver on a
 product, which gives every component of the product its polls. The calc tick is forecast from the calc
-rules actually bound, the server counting each enabled system and component rule once per owner it
-reaches. A driver whose poll reads a table of rows is counted at the samples a poll of the same driver
+rules actually bound, the server counting each enabled system and component rule once per system or
+component it reaches. A driver whose poll reads a table of rows is counted at the samples a poll of the same driver
 was last seen to return; until one has run it is counted at the emits its spec declares, and the
 warning carries `lower_bound: true`, meaning the real load is at least what it says. The setting is empty by default. It is a platform setting, changed with `settings:update` and
 `platform:update`.
 
 ## Limits today
 
-- **The plan limit checks only the queues the unit-cost table prices.** A queue with no calibrated
-  figure has no forecast, so it neither warns nor counts against `max_utilization`; the capacity page
-  lists it as not yet calibrated, and the shipped table prices few queues until the bench run that
-  calibrates the evaluation and ingest costs lands
-  ([#3353](https://github.com/hyperscaleav/omniglass/issues/3353)). `max_systems` needs no
-  calibration.
+- **The plan limit checks only the queues the unit-cost table prices.** The outbox queue has no
+  forecast yet, so it neither warns nor counts against `max_utilization`; the capacity page lists it as
+  not yet calibrated ([#3411](https://github.com/hyperscaleav/omniglass/issues/3411)). `max_systems`
+  needs no calibration.
+- **Events, closed alarms and the audit log are never pruned.** Each is kept indefinitely; there is no window for events, closed alarms or the audit log. Tracked in [#1159](https://github.com/hyperscaleav/omniglass/issues/1159), [#1339](https://github.com/hyperscaleav/omniglass/issues/1339), and [#1340](https://github.com/hyperscaleav/omniglass/issues/1340).

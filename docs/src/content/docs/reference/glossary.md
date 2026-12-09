@@ -49,6 +49,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **action rule** | A rule that decides when a notification about an alarm is sent, and to which targets. | `/action-rules` | `rule` |  |
 | **audit event** | One recorded privileged action or sign-in, with who did it, when and to what. | `/audit-log` | `audit` |  |
 | **calc rule** | A rule that derives a new value from other signals on each owner it applies to. | `/calc-rules` | `rule` |  |
+| **capacity** | How much more load the deployment can take before a queue falls behind, read from each queue's measured load and the costs measured on a test machine. |  |  |  |
 | **catalog** | The rows the fleet is typed by, the types, products, vendors and drivers an install ships and an admin extends. |  |  | registry |
 | **command type** | Something a component can be told to do in the catalog, with its target and how long it takes to settle. | `/command-types` | `command_type` |  |
 | **component type** | The device class a product belongs to, such as display, projector or microphone. | `/component-types` | `component_type` |  |
@@ -59,7 +60,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **family** | The Go package that simulates one wire API, its models the rows of a table, so every product it answers for is one row. |  |  |  |
 | **firing** | One stretch of a rule's criteria holding on a component, from the moment it fires until it clears. |  |  | condition |
 | **fold** | What a calc rule input's key is reduced to over a standard window, such as the share of time in a state, an average or a percentile, bound as one number. |  |  |  |
-| **holder** | The server node holding a partition's lease, and so evaluating the rules of its evaluation keys. |  |  |  |
+| **holder** | The server node that evaluates a partition's rules. Today each server holds every partition. |  |  |  |
 | **lab calendar** | The meetings every simulated room holds, derived from the scenario and a seed rather than stored, so every simulator and the server compute the same one. |  |  |  |
 | **location type** | What kind of location a location is, and which kinds it may sit under. | `/location-types` | `location_type` |  |
 | **metric type** | A numeric signal in the catalog, the series a sample measures, with its unit and precision. | `/metric-types` | `metric_type` |  |
@@ -67,7 +68,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **notification target** | Where a notification goes, a webhook, a mailbox, a user group or a person. | `/notification-targets` | `notification_target` |  |
 | **notification type** | What a notification about an alarm says, as a subject and a text. | `/notification-types` | `notification_type` |  |
 | **outpost** | A collection process placed near the fleet that runs tasks and commands over endpoints and reports back. | `/outposts` | `outpost` | node |
-| **partition** | A fixed set of buckets that evaluation keys hash into, each evaluated by one server at a time. |  |  |  |
+| **partition** | A fixed set of buckets that evaluation keys hash into. Each partition is evaluated by its holder. |  |  |  |
 | **product** | A concrete model a vendor sells, with the driver that collects from it and the component type it is classified under. | `/products` | `product` |  |
 | **property type** | A categorical signal in the catalog, a value a component reports or is declared to have. | `/property-types` | `property_type` |  |
 | **role** | A named bundle of permissions granted to users, which may inherit another role's. | `/roles` | `role` |  |

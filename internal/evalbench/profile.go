@@ -33,8 +33,9 @@ type LoadProfile struct {
 	// EventsPerMinute is how many event lines each device lands a minute on
 	// the events lane, beside its samples.
 	EventsPerMinute int `json:"events_per_device_per_minute"`
-	// Burst is the share of units that change in one second, halfway
-	// through the stream, from 0 to 1.
+	// Burst is the share of the faultable units faulted in one second,
+	// halfway through the stream, from 0 to 1: the stream's burst
+	// (StreamConfig.BurstShare), the one #3354's actions run sizes by count.
 	Burst float64 `json:"burst_share"`
 }
 
@@ -157,9 +158,9 @@ func settle(p LoadProfile, s StreamConfig, simSeconds int) (LoadProfile, StreamC
 		p.Cadence = s.Cadence
 	}
 	p.RulesPerKey = max(p.RulesPerKey, 1)
-	s.ChangeEvery, s.Cadence, s.Burst, s.BurstAt = p.ChangeEvery, p.Cadence, p.Burst, 0
+	s.ChangeEvery, s.Cadence = p.ChangeEvery, p.Cadence
 	if p.Burst > 0 {
-		s.BurstAt = simSeconds / 2
+		s.BurstUnits, s.BurstShare, s.BurstAt = 0, p.Burst, simSeconds/2
 	}
 	return p, s
 }

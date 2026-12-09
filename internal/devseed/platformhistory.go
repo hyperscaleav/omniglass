@@ -149,6 +149,15 @@ var platformHistory = func() map[string][]historySeries {
 		h[writerclass.QueueForecastUtilization] = append(h[writerclass.QueueForecastUtilization], historySeries{instance: q.name, base: q.rate * q.serviceMS / 1000 / q.workers * 1.1, swing: 0.1})
 		h[writerclass.QueueSaturationDays] = append(h[writerclass.QueueSaturationDays], historySeries{instance: q.name, base: capacity.MaxSaturationDays})
 	}
+	// The platform's own rules' share of those evaluations (#3281): the
+	// server's and the outposts' health, a component event rule each, about
+	// one a second; no calc or system rule of the platform's.
+	for _, k := range []struct {
+		name string
+		n    float64
+	}{{"evaluation:component_event", 60}, {"evaluation:system_event", 0}, {"evaluation:component_calc", 0}, {"evaluation:system_calc", 0}} {
+		h[writerclass.EvalPlatformEvaluatedCount] = append(h[writerclass.EvalPlatformEvaluatedCount], historySeries{instance: k.name, base: k.n, swing: 0.1, whole: true})
+	}
 	for _, r := range consoleRoutes {
 		h[writerclass.HTTPRequestDurationMax] = append(h[writerclass.HTTPRequestDurationMax], historySeries{instance: r.route, base: r.ms, swing: 0.3})
 		h[writerclass.HTTPRequestCount] = append(h[writerclass.HTTPRequestCount], historySeries{instance: r.route, base: 1.2, swing: 0.4, whole: true})

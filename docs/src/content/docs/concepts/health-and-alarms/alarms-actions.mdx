@@ -261,10 +261,10 @@ Disabling, deleting or narrowing a rule ends its firings through the same clear 
 
 A landing evaluates nothing. It writes a durable **due mark** for each series a component event rule reads whose
 value changed (in its own transaction, so a sample and its mark commit together or not at all), and once it commits it
-hands the samples to the evaluator of the component's owner. That evaluator is the evaluation pipeline: on
-the owner's server it evaluates what landed since its last pass, in batches, within about a second of the
-commit, through the same guarded write, audit row and health recompute a hand-raised alarm uses, acting as
-the system actor. A wake-up that is lost costs only time: a backstop on the owner reads the marks that are
+hands the samples to the holder of the component's evaluation key: the server whose evaluation pipeline
+evaluates that partition. There it evaluates what landed since its last pass, in batches, within about a second of the
+commit, through the same guarded write and health recompute a hand-raised alarm uses (with no audit row: ADR-3357), acting as
+the system actor. A wake-up that is lost costs only time: a backstop on the holder reads the marks that are
 more than a second old and evaluates them, and an evaluation that fails leaves its mark, so the next pass
 evaluates it again. Samples of one series that a single landing carried are evaluated in order, each against the
 streak the one before left, so a port down then up in one batch writes its fire and its clear. A repeated or
@@ -354,8 +354,8 @@ on an all-scope grant, since its bindings may reach every component. A version b
 
 A rule's **live state** is a read, not a column: `GET /event-rules/{namespace}/{name}/state` returns its
 firings, its open alarms and its streaks waiting out a sustain, and the list carries the same as counts
-(`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, with `last_judged_at` (#929). An
-ingest batch stamps that at most once every 5 s, in its own `component_event_rule_live` row, never on the rule
+(`firing`, `open_alarms`, `pending_streaks`), aggregated in one query, with `last_judged_at` (#929). The
+pass that evaluates the rule stamps that, at most once every 5 s and only when it evaluates a sample, in its own `component_event_rule_live` row, never on the rule
 row. The state names components, so it covers only those the caller's component read scope admits.
 How the console reads these is on [rules](/admin-guide/automation/rules/#read-the-list).
 
@@ -825,7 +825,7 @@ catalog is `severity_level`.
   table="component_event_rule_state"
   notes={{
     pending: 'fire or clear: the action the samples point at',
-    since: 'The server receipt time the streak began; the sustain is measured from here',
+    since: 'The server clock when the streak began; the sustain is measured from here',
   }}
 />
 

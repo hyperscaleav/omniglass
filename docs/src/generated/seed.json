@@ -1263,13 +1263,13 @@
    "name": "rule-evaluation-failure-count",
    "data_type": "int",
    "label": "Rule Evaluations Failed",
-   "description": "Event rule evaluations that failed at ingest over the report window (a deadlock, a recompute fault); the sample landed and the next rule sweep evaluates the series again."
+   "description": "Event rule evaluations that failed over the report window (a deadlock, a recompute fault); the series keeps its due mark and is evaluated again on a later tick."
   },
   {
    "name": "rule-evaluation-mark-failure-count",
    "data_type": "int",
    "label": "Rule Retries Lost",
-   "description": "Failed event rule evaluations over the report window whose retry could not be recorded either; only a later sample or the reconcile pass evaluates those series again."
+   "description": "Failed event rule evaluations over the report window whose due mark could not be kept either; only a later sample or the reconcile pass evaluates those series again."
   },
   {
    "name": "eval-wake-publish-count",
@@ -1325,7 +1325,7 @@
    "name": "eval-skipped-count",
    "data_type": "int",
    "label": "Evaluations Skipped",
-   "description": "Rule evaluations the passes passed over over the report window because their inputs read as they did when last evaluated. Per pass, divide by the pass count."
+   "description": "Rule evaluations skipped over the report window because their inputs had not changed since the last evaluation. Per pass, divide by the pass count."
   },
   {
    "name": "queue-arrival-rate",
@@ -1393,6 +1393,12 @@
    "data_type": "int",
    "label": "Other Rules Evaluations",
    "description": "Evaluations over the report window by the rules below the 200 costliest, by rule kind."
+  },
+  {
+   "name": "eval-platform-evaluated-count",
+   "data_type": "int",
+   "label": "Platform Rule Evaluations",
+   "description": "Evaluations over the report window of the platform's own rules, the ones on the server's and the outposts' health, by rule kind. The capacity forecast counts them as a fixed load, since they do not grow with the fleet."
   },
   {
    "name": "task-poll-samples",
@@ -6777,6 +6783,11 @@
   },
   {
    "key": "eval-tail-evaluated-count",
+   "group": "Capacity",
+   "exemption": "a throughput count: its rate is load, not health"
+  },
+  {
+   "key": "eval-platform-evaluated-count",
    "group": "Capacity",
    "exemption": "a throughput count: its rate is load, not health"
   },

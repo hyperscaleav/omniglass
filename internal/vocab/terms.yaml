@@ -387,11 +387,11 @@ terms:
         replacement: evaluation key (what a rule is evaluated under), or holder (the server node evaluating a partition)
   - word: partition
     plural: partitions
-    definition: A fixed set of buckets that evaluation keys hash into, each evaluated by one server at a time.
+    definition: A fixed set of buckets that evaluation keys hash into. Each partition is evaluated by its holder.
     audience: admin
   - word: holder
     plural: holders
-    definition: The server node holding a partition's lease, and so evaluating the rules of its evaluation keys.
+    definition: The server node that evaluates a partition's rules. Today each server holds every partition.
     audience: admin
   - word: action rule
     plural: action rules
@@ -661,6 +661,13 @@ terms:
 
 # Collections and console entries that name no product noun: a page, a mechanism
 # or a stub, each with why. The coverage guards accept these and nothing else.
+  - word: capacity
+    plural: capacity
+    definition: How much more load the deployment can take before a queue falls behind, read from each queue's measured load and the costs measured on a test machine.
+    audience: admin
+    nav: /platform/capacity
+    nav_label: Capacity
+
 not_terms:
   - collection: auth
     reason: sign-in and tokens, a mechanism rather than a thing an operator manages

@@ -30,9 +30,12 @@ type Report struct {
 	EntityRAM []storage.EntityRAM `json:"entity_ram,omitempty"`
 	// Capacity is the capacity mode's result per candidate, set only by a
 	// run given -capacity-steps (which holds no Candidates of its own).
-	Capacity    []CapacityResult `json:"capacity,omitempty"`
-	Accounting  Overhead         `json:"accounting_overhead"`
-	NotMeasured []Omission       `json:"not_measured"`
+	Capacity []CapacityResult `json:"capacity,omitempty"`
+	// Saturation is the saturation mode's result per candidate, set only
+	// by a run given -saturate-paces.
+	Saturation  []SaturationResult `json:"saturation,omitempty"`
+	Accounting  Overhead           `json:"accounting_overhead"`
+	NotMeasured []Omission         `json:"not_measured"`
 }
 
 // Host is the hardware class the figures came from: a cost is exact only
@@ -46,6 +49,10 @@ type Host struct {
 	CommitRoundTripMs float64 `json:"commit_round_trip_ms"`
 	// Standby is set when the run named a standby.
 	Standby *Standby `json:"standby,omitempty"`
+	// SpeedLoopNanos is one core's time for the capacity model's fixed
+	// timing work (capacity.SpeedLoopNanos): a server reads its own per-core
+	// speed against it.
+	SpeedLoopNanos float64 `json:"speed_loop_ns,omitempty"`
 }
 
 // Standby is the standby as the run read it.
@@ -76,19 +83,25 @@ type Settings struct {
 	// empty for the scenario's mix (#3391).
 	Standard string `json:"standard,omitempty"`
 	// Load is the run's load profile (#3391), every dial, on every run.
-	Load        LoadProfile `json:"load_profile"`
-	Replicas    int         `json:"replicas"`
-	EvalBatch   int         `json:"eval_batch"`
-	DropWakes   float64     `json:"drop_wakes_percent"`
-	Connection  string      `json:"connection"`
-	Candidates  []string    `json:"candidates"`
-	DrainLimitS int         `json:"drain_limit_s"`
+	Load      LoadProfile `json:"load_profile"`
+	Replicas  int         `json:"replicas"`
+	EvalBatch int         `json:"eval_batch"`
+	DropWakes float64     `json:"drop_wakes_percent"`
+	// Actions is whether the action rules were bound and the outbox worker
+	// driven (#3354).
+	Actions     bool     `json:"actions"`
+	Connection  string   `json:"connection"`
+	Candidates  []string `json:"candidates"`
+	DrainLimitS int      `json:"drain_limit_s"`
 	// CapacitySteps are the fleet sizes a capacity run stepped through.
 	CapacitySteps []int `json:"capacity_steps,omitempty"`
 	// CapacityDial and CapacityDialSteps are the dial a capacity run stepped
 	// and its values (#3391).
 	CapacityDial      string    `json:"capacity_dial,omitempty"`
 	CapacityDialSteps []float64 `json:"capacity_dial_steps,omitempty"`
+	// SaturatePaces and SaturateSeconds are a saturation run's levels.
+	SaturatePaces   []float64 `json:"saturate_paces,omitempty"`
+	SaturateSeconds int       `json:"saturate_seconds,omitempty"`
 }
 
 // FleetReport is the fleet the run seeded and what it drives.
@@ -105,6 +118,8 @@ type FleetReport struct {
 
 // Candidate is one evaluator's run.
 type Candidate struct {
+	// probes are the saturation mode's readings a second, not reported.
+	probes      []probePoint
 	Name        string  `json:"name"`
 	Replicas    int     `json:"replicas"`
 	WallSeconds float64 `json:"wall_seconds"`
@@ -131,12 +146,17 @@ type Candidate struct {
 	EventLines      int64   `json:"event_lines,omitempty"`
 	EventLinesPerS  float64 `json:"event_lines_per_s,omitempty"`
 	WindowEvalsPerS float64 `json:"window_evaluations_per_s"`
-	// Burst is the burst's figures, on a run with one.
+	// Burst is a scripted burst as the outcomes saw it, on a run with one.
 	Burst       *BurstFigures `json:"burst,omitempty"`
 	EvalsPerS   float64       `json:"evaluations_per_s"`
 	Ingest      Latency       `json:"ingest_latency"`
 	CalcTickLag Latency       `json:"calc_tick_lag"`
 	SweepLag    Latency       `json:"sweep_lag"`
+	// SteadySweepLag is the sweeps outside a scripted burst (from its start
+	// until its queue drained), and SweepBurst the burst's own; both nil
+	// with no burst. The capacity verdict reads the steady state.
+	SteadySweepLag *Latency    `json:"steady_sweep_lag,omitempty"`
+	SweepBurst     *SweepBurst `json:"sweep_burst,omitempty"`
 	// OverBudget and SweepOverBudget are the calc and sweep passes that took
 	// longer than their cadence.
 	OverBudget      int `json:"ticks_over_budget"`
@@ -163,6 +183,8 @@ type Candidate struct {
 	// further behind than the abort limit); empty for a run that finished.
 	Aborted string `json:"aborted,omitempty"`
 	Digest  Digest `json:"digest"`
+	// Actions are the action rules' figures, nil with actions off.
+	Actions *ActionReport `json:"actions,omitempty"`
 	// PerReplica are each replica's own figures on a run of more than one;
 	// the candidate's figures are the replicas' combined.
 	PerReplica []ReplicaFigures `json:"per_replica,omitempty"`
@@ -170,6 +192,9 @@ type Candidate struct {
 	// the wake-ups), its replicas' combined; nil when it has
 	// none.
 	Own *OwnFigures `json:"own,omitempty"`
+	// Footprint is the idle footprint and the retention lanes' disk per
+	// landed sample (#3281); nil on a report from before it was measured.
+	Footprint *Footprint `json:"footprint,omitempty"`
 	// DigestCheck is the digest held to the baseline's: the run's first
 	// candidate in a run's report (digestCheck), per-mark-serial in a merged
 	// file (holdBaselines, which recomputes it).

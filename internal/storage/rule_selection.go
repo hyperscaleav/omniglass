@@ -162,6 +162,51 @@ func lockMoveReselect(ctx context.Context, tx pgx.Tx, componentID, priorProduct 
 	return rs, nil
 }
 
+// lockEndpointReselect is lockReselect for an endpoint just added to a
+// component on transport, in the create's transaction after the endpoint row
+// is written. An endpoint is named by its transport, one per component, so the
+// bindings on that transport reach the component through it alone: the before
+// picture is the after one without them. It locks the candidate rules, then
+// reads the bindings again, as lockMoveReselect does, so the rebind evaluates by
+// the bindings as they stand once every rule it waited on is held, and a rule
+// a binding write brought in while it waited is locked too.
+func lockEndpointReselect(ctx context.Context, tx pgx.Tx, componentID, transport string) (ruleReselect, error) {
+	pictures := func() (before, after []bindingRow, err error) {
+		if after, err = readComponentBindings(ctx, tx, componentID); err != nil {
+			return nil, nil, err
+		}
+		before = slices.DeleteFunc(slices.Clone(after), func(b bindingRow) bool {
+			return b.Level == bindTransport && b.Transport == transport
+		})
+		return before, after, nil
+	}
+	before, after, err := pictures()
+	if err != nil {
+		return ruleReselect{}, err
+	}
+	rs, err := lockReselect(ctx, tx, before, after)
+	if err != nil || len(rs.candidates) == 0 {
+		return rs, err
+	}
+	if rs.before, rs.after, err = pictures(); err != nil {
+		return rs, err
+	}
+	held := map[string]bool{}
+	for _, r := range rs.candidates {
+		held[r.ID] = true
+	}
+	more, err := reselectCandidates(ctx, tx, rs.before, rs.after)
+	if err != nil {
+		return rs, err
+	}
+	for _, r := range more {
+		if !held[r.ID] {
+			rs.candidates = append(rs.candidates, r)
+		}
+	}
+	return rs, nil
+}
+
 // applyReselect is a reselect's second phase on the component, at one now:
 // each candidate rule is rebound from the bindings before to those after.
 func (p *PG) applyReselect(ctx context.Context, tx pgx.Tx, actorID string, rs ruleReselect, componentID string) error {

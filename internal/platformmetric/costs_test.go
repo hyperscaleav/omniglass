@@ -113,3 +113,28 @@ func TestTheEvaluationQueueOfAKindReadsEvaluationsAndTime(t *testing.T) {
 		t.Fatalf("another kind tallied %+v", other)
 	}
 }
+
+// The platform's own evaluations are written apart, by rule kind, each window
+// (a zero too, so the latest figure is never a stale one), and a window
+// starts from none.
+func TestThePlatformsOwnEvaluationsAreWrittenApartByKind(t *testing.T) {
+	t.Parallel()
+	l := platformmetric.NewEvalLedger(0)
+	l.Evaluated(storage.EvalCost{Kind: storage.EvalComponentEvent, Evaluations: 10, Platform: 4, Took: time.Millisecond})
+	l.Evaluated(storage.EvalCost{Kind: storage.EvalComponentEvent, Evaluations: 3, Platform: 1, Took: time.Millisecond})
+	s := l.Sampler()
+	rec := platformmetric.NewRecorder(time.Now)
+	s(t.Context(), rec)
+	got := flushed(rec)[writerclass.EvalPlatformEvaluatedCount]
+	if got["evaluation:component_event"] != 5 {
+		t.Errorf("platform evaluations = %v, want 5 component event", got)
+	}
+	if v, ok := got["evaluation:system_calc"]; !ok || v != 0 {
+		t.Errorf("a kind with none of the platform's own writes 0, got %v, %v", v, ok)
+	}
+	rec = platformmetric.NewRecorder(time.Now)
+	s(t.Context(), rec)
+	if g := flushed(rec)[writerclass.EvalPlatformEvaluatedCount]["evaluation:component_event"]; g != 0 {
+		t.Errorf("the next window starts from %v, want 0", g)
+	}
+}

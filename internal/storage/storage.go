@@ -893,7 +893,7 @@ type Gateway interface {
 	SetEnrollmentToken(ctx context.Context, actorID, name, tokenHashHex string, action scope.Set) (*Outpost, error)
 	ClaimOutpost(ctx context.Context, name, tokenHashHex string) (*Outpost, error)
 	AuthenticateOutpost(ctx context.Context, name, tokenHashHex string) (bool, error)
-	RecordHeartbeat(ctx context.Context, name string) error
+	RecordHeartbeat(ctx context.Context, name, release string) error
 	// RecordOrphanedBatches counts an outpost's batches the confinement fence
 	// orphaned (#1200), once per flush rather than per batch.
 	RecordOrphanedBatches(ctx context.Context, name string, batches int64, at time.Time) error
@@ -1650,6 +1650,10 @@ type PG struct {
 	// evaluation takes its rules' locks (lockSystemRulesShared): round counts
 	// from 1.
 	ruleLockRoundHook func(systemID string, round int)
+	// batchHook is a test seam on the pipeline's batches: it is called as a
+	// series batch ("series") and a calc batch ("calc") begins, and an error
+	// fails the batch (eval_fallback_forget_export_test.go).
+	batchHook func(stage string) error
 }
 
 // Option configures a PG at construction. The secret provider is optional so

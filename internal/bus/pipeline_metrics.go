@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/internal/collection"
 	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/platformmetric"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -235,9 +236,22 @@ func (f *failOnce) ok(key string) {
 // per run of failures.
 const heartbeatFailLog = "heartbeat not recorded, the outpost may read as silent"
 
+// warnRelease says why outpost is refused, once until it runs the server's
+// release.
+func (s *Server) warnRelease(outpost, reason string) {
+	if s.releaseRefused.failed(outpost) {
+		slog.Warn("outpost refused", "facility", "bus", "outpost", outpost, "reason", reason)
+	}
+}
+
 // recordHeartbeat records outpost's heartbeat, counting it and its failure.
-func (s *Server) recordHeartbeat(ctx context.Context, outpost string) {
-	err := s.store.RecordHeartbeat(ctx, outpost)
+func (s *Server) recordHeartbeat(ctx context.Context, outpost, release string) {
+	if reason := collection.ReleaseRefusal(s.release, release); reason != "" {
+		s.warnRelease(outpost, reason)
+	} else {
+		s.releaseRefused.ok(outpost)
+	}
+	err := s.store.RecordHeartbeat(ctx, outpost, release)
 	s.request(requestHeartbeat, err)
 	if err != nil {
 		if s.heartbeatFail.failed(outpost) {
@@ -409,6 +423,11 @@ type evalLagStore interface {
 	PartitionPassLags(ctx context.Context) (map[int]time.Duration, error)
 }
 
+// evalLagReadTimeout bounds each evaluation-lag read, as the server's other
+// samplers bound theirs, so a database that stops answering costs only that
+// read's gauges for the window and never stalls the reporter.
+const evalLagReadTimeout = 5 * time.Second
+
 // evalLagSample gauges, at a window's close, the age of the oldest unspent due
 // mark of each kind and each partition's pass lag (#3363). A read that fails
 // says nothing that window: a database that cannot answer must not read as a
@@ -418,14 +437,21 @@ func evalLagSample(ctx context.Context, store any, m pipelineMetrics) {
 	if !ok {
 		return
 	}
-	if ages, err := st.OldestDueMarkAges(ctx); err == nil {
+	if ages, err := boundedLagRead(ctx, st.OldestDueMarkAges); err == nil {
 		for _, kind := range storage.MarkKinds() {
 			m.gauge(writerclass.EvalMarkOldestAge, kind, ages[kind].Seconds())
 		}
 	}
-	if lags, err := st.PartitionPassLags(ctx); err == nil {
+	if lags, err := boundedLagRead(ctx, st.PartitionPassLags); err == nil {
 		for part, lag := range lags {
 			m.gauge(writerclass.EvalPassLag, strconv.Itoa(part), lag.Seconds())
 		}
 	}
+}
+
+// boundedLagRead runs one evaluation-lag read under evalLagReadTimeout.
+func boundedLagRead[T any](ctx context.Context, read func(context.Context) (T, error)) (T, error) {
+	ctx, cancel := context.WithTimeout(ctx, evalLagReadTimeout)
+	defer cancel()
+	return read(ctx)
 }

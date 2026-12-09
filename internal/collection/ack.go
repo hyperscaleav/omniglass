@@ -32,6 +32,11 @@ const (
 	// outpost backs off and sends again, and counts it toward the bound that
 	// abandons a batch no landing can take.
 	AckRetry = "retry"
+	// AckPaused is a server that will take nothing from this outpost until the
+	// two run compatible versions (#3403, Compatible). The outpost holds the
+	// batch and sends it again later, and the answer never counts toward the
+	// bound that abandons a batch: an update of either side lands it.
+	AckPaused = "paused"
 	// AckRefused is a request the server will never take (no batch id, a
 	// reply inbox that is not the outpost's own): the outpost drops it.
 	AckRefused = "refused"
@@ -49,15 +54,16 @@ var (
 	ErrAckBusy    = errors.New("the server's landing pool is full")
 	ErrAckRetry   = errors.New("the server could not land the request, retry")
 	ErrAckRefused = errors.New("the server refused the request")
+	ErrAckPaused  = errors.New("the server runs a version this outpost does not work with, so it holds its data")
 )
 
-// IsAckWord reports whether a reply body is one of the four ack words: what a
+// IsAckWord reports whether a reply body is one of the ack words: what a
 // server of this protocol answers a request with. A body that is not (a
 // JetStream PubAck, another protocol's reply) is no answer from a server, and
 // an outpost ignores it. Pure.
 func IsAckWord(body []byte) bool {
 	switch strings.TrimSpace(string(body)) {
-	case AckOK, AckBusy, AckRetry, AckRefused:
+	case AckOK, AckBusy, AckRetry, AckRefused, AckPaused:
 		return true
 	}
 	return false
@@ -76,6 +82,8 @@ func AckResult(body []byte) error {
 		return ErrAckBusy
 	case AckRefused:
 		return ErrAckRefused
+	case AckPaused:
+		return ErrAckPaused
 	default:
 		return ErrAckRetry
 	}

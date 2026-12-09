@@ -44,14 +44,15 @@ func newServerCmd(version string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "server",
 		Short: "Run the control-plane server (HTTP API)",
-		Long: "Runs the control plane: applies pending migrations and the boot seed, then serves the HTTP " +
+		Long: "Runs the control plane: applies the boot seed, then serves the HTTP " +
 			"API on OMNIGLASS_ADDR and hosts the embedded NATS bus outposts connect to on OMNIGLASS_NATS_ADDR. " +
 			"Either address may name port 0, which binds whatever free port the kernel hands out; set " +
 			"OMNIGLASS_READY_FILE to a path and, once both listeners are bound, the server writes the " +
 			"addresses it got there as JSON (addr, nats_addr, and the nats_url it advertises to outposts). " +
 			"A file already at that path is cleared first thing at boot, and the server removes its own at a " +
 			"graceful shutdown (SIGINT or SIGTERM). A supervisor or a test reads the ports from that file rather " +
-			"than picking one and hoping it stays free. Configured by environment; see the deployment guides.",
+			"than picking one and hoping it stays free. The server never changes the schema: run `omniglass " +
+			"migrate` first, or it stops and says so. Configured by environment; see the deployment guides.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := checkServerPresentation(lab, presentation); err != nil {
 				return err
@@ -112,7 +113,7 @@ func bootServerIdentity(ctx context.Context, gw identityRecorder, log *slog.Logg
 	}
 }
 
-// runServer boots the control plane: apply migrations, open the Storage
+// runServer boots the control plane: check the schema, open the Storage
 // Gateway, serve the HTTP API, and shut down gracefully on SIGINT/SIGTERM.
 func runServer(ctx context.Context, version string, lab bool, presentation string) error {
 	c := cfg()
@@ -121,10 +122,9 @@ func runServer(ctx context.Context, version string, lab bool, presentation strin
 	if err := clearReadyFile(c.ReadyFile); err != nil {
 		return err
 	}
-	if err := migrate.Run(c.DSN); err != nil {
+	if err := migrate.Check(c.DSN); err != nil {
 		return err
 	}
-	log.Info("migrations applied")
 
 	kek, source, err := secret.LoadKEK(config.Get, c.DataDir, func(msg string) { log.Warn(msg) })
 	if err != nil {
@@ -373,7 +373,7 @@ func startBus(c config.Config, gw *storage.PG, componentID string, rec *platform
 	// pool, keeping one connection spare (#1577, #3302).
 	return bus.New(bus.Config{
 		Host: host, Port: port, StoreDir: c.NatsStoreDir,
-		DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
+		Release: version, DBPoolSize: gw.PoolSize(), PlatformComponentID: componentID, Metrics: rec,
 		NodeName: nodeName, Cluster: cluster, ClientAdvertise: c.BusClientAdvertise,
 		ClockJobs: clockJobs(gw, log, c.ServerName, version, notif),
 	}, gw)

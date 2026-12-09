@@ -135,11 +135,14 @@ func (e *batchEvaluator) Stats() EvaluatorStats {
 //
 // prior is the samples of the series before it that one landing batch carried
 // (a port down then up in one batch), oldest first, for the tick to evaluate in
-// order before it (#3309); empty for a sample read from Postgres.
+// order before it (#3309); empty for a sample read from Postgres. unparked is
+// whether the landing found the series' mark parked (Wake.Unparked), which the
+// owner skip never passes over.
 type newestSample struct {
-	ts    time.Time
-	value any
-	prior []newestSample
+	ts       time.Time
+	value    any
+	prior    []newestSample
+	unparked bool
 }
 
 // all is the series' carried samples in timestamp order, the newest last.
@@ -156,11 +159,14 @@ func mergeSamples(a, b newestSample) newestSample {
 	slices.SortStableFunc(all, func(x, y newestSample) int { return x.ts.Compare(y.ts) })
 	last := all[len(all)-1]
 	last.prior = all[:len(all)-1]
+	last.unparked = a.unparked || b.unparked
 	return last
 }
 
 // evaluateAll evaluates marks a batch a transaction (evaluateBatch); a batch that
-// fails is evaluated again one series a transaction, its marks left unspent.
+// fails is evaluated again one series a transaction. A series whose own
+// evaluation fails keeps its mark, moved to the back of the backstop's queue
+// (requeueDue), so marks that keep failing never hold the head of its read.
 func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o evaluateOpts) error {
 	for batch := range slices.Chunk(marks, e.opts.BatchSize) {
 		if err := e.evaluateBatch(ctx, batch, o); err != nil {
@@ -168,12 +174,17 @@ func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o 
 				return err
 			}
 			slog.Warn("a batch of event rule evaluations failed; evaluated one series a transaction", "facility", "rules", "error", err.Error())
+			var failed []seriesMark
 			for _, m := range batch {
 				if err := e.evaluateOne(ctx, m, o); err != nil {
 					e.p.evaluateFailed.Add(1)
+					failed = append(failed, m)
 					slog.Warn("event rule evaluation failed; the series is evaluated again on a later tick", "facility", "rules",
 						"component", m.component, "key", m.key, "error", err.Error())
 				}
+			}
+			if err := requeueDue(ctx, e.p.pool, failed); err != nil {
+				slog.Warn("failed event rule evaluations could not be requeued; their marks stay where they were", "facility", "rules", "error", err.Error())
 			}
 		}
 	}
@@ -181,7 +192,10 @@ func (e *batchEvaluator) evaluateAll(ctx context.Context, marks []seriesMark, o 
 }
 
 // newestOf reads the newest stored sample of every series in marks: one
-// statement per lane.
+// statement per lane. Only the provenances a landing marks are read (observed,
+// and a calc rule's calculated output), as the calc reads take them: an
+// operator's declared or intended value is not a reading, even when it is the
+// newest row under the series' source.
 func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []seriesMark) (map[seriesMark]newestSample, error) {
 	out := map[seriesMark]newestSample{}
 	for _, lane := range []rules.Lane{rules.LaneMetric, rules.LaneProperty} {
@@ -204,6 +218,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join metric_type_in_effect() t on t.name = k.key
 				join metric_series s on s.owner_id = k.c and s.owner_kind = 'component' and s.metric_type_id = t.id and s.instance = k.inst and s.source = k.src
+					and s.provenance in ('observed', 'calculated')
 				cross join lateral (` + metricNewestSQL("s.id", days) + `) n
 				order by s.owner_id, t.name, s.instance, s.source, n.ts desc`
 		} else {
@@ -211,6 +226,7 @@ func (e *batchEvaluator) newestOf(ctx context.Context, tx pgx.Tx, marks []series
 				from unnest($1::uuid[], $2::text[], $3::text[], $4::text[]) as k(c, key, inst, src)
 				join property_type_in_effect() t on t.name = k.key
 				join property s on s.component_id = k.c and s.property_type_id = t.id and s.instance = k.inst and s.source = k.src
+					and s.provenance in ('observed', 'calculated')
 				order by s.component_id, t.name, s.instance, s.source, s.ts desc, s.id desc`
 		}
 		rows, err := tx.Query(ctx, sql, comps, keys, insts, srcs)
@@ -298,6 +314,11 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if h := e.p.batchHook; h != nil {
+		if err := h("series"); err != nil {
+			return err
+		}
+	}
 	newest := map[seriesMark]newestSample{}
 	var read []seriesMark
 	for _, m := range marks {
@@ -335,6 +356,12 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			return ok && g.ts.After(newest[m].ts)
 		})
 	}
+	spend := map[seriesMark]time.Time{}
+	for _, m := range marks {
+		if ts, ok := o.spend[m]; ok {
+			spend[m] = ts
+		}
+	}
 	settled := map[seriesMark]bool{}
 	if len(todo) > 0 {
 		ev, err := e.p.newRuleEvaluator(ctx, tx, markKeys(todo))
@@ -342,6 +369,10 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			return err
 		}
 		if ev != nil {
+			// The marks after the rule rows, before any health lock (lockDue).
+			if err := lockDue(ctx, tx, spend); err != nil {
+				return err
+			}
 			ev.newestKnown = true
 			writes := &streakWrites{}
 			jctx := context.WithValue(ctx, streakWritesKey{}, writes)
@@ -385,16 +416,8 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 			}
 		}
 	}
-	if len(o.spend) > 0 {
-		spend := map[seriesMark]time.Time{}
-		for _, m := range marks {
-			if ts, ok := o.spend[m]; ok {
-				spend[m] = ts
-			}
-		}
-		if err := spendDue(ctx, tx, spend); err != nil {
-			return err
-		}
+	if err := spendDue(ctx, tx, spend); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err
@@ -412,6 +435,9 @@ func (e *batchEvaluator) evaluateBatch(ctx context.Context, marks []seriesMark, 
 // sample's failure its own (ruleEvaluator.observe): the fallback of a
 // failed batch.
 func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evaluateOpts) error {
+	// Evaluated on its own, the series moves on past what an earlier batch
+	// remembered of it for the owner skip.
+	e.oprint.forget(m)
 	tx, err := e.p.pool.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err
@@ -444,6 +470,12 @@ func (e *batchEvaluator) evaluateOne(ctx context.Context, m seriesMark, o evalua
 			return err
 		}
 		return tx.Commit(ctx)
+	}
+	// The mark after the rule rows, before any health lock (lockDue).
+	if ts, ok := o.spend[m]; ok {
+		if err := lockDue(ctx, tx, map[seriesMark]time.Time{m: ts}); err != nil {
+			return err
+		}
 	}
 	n := newest[m]
 	// evaluate, not observe: observe swallows a rule's failure (an ingest is
@@ -493,7 +525,7 @@ func (e *batchEvaluator) sweepStreakBatch(ctx context.Context, dues []dueStreak)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, d := range dues {
-		evalRuleCounted(ctx, d.rule.ID)
+		evalRuleCountedOn(ctx, d.rule.ID, d.rule.SampleKey)
 		if err := e.p.sweepStreakIn(ctx, tx, d); err != nil {
 			return err
 		}
@@ -511,6 +543,14 @@ func (e *batchEvaluator) evaluateSystems(ctx context.Context, ids []string, now 
 			if ctx.Err() != nil {
 				return
 			}
+			// The serial pass moves each system on (it may clear what the last
+			// batch left standing), so what the batch remembered of them is no
+			// longer what they were last evaluated at.
+			forget := make(map[string]string, len(batch))
+			for _, id := range batch {
+				forget[id] = ""
+			}
+			e.remember("system", "", forget)
 			e.p.evaluateSystemsSerially(ctx, batch, now)
 		}
 	}
@@ -757,6 +797,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 		}
 		byRule[c.rule] = append(byRule[c.rule], c.owner)
 	}
+	if h := e.p.batchHook; h != nil {
+		if err := h("calc"); err != nil {
+			return e.fallback(ctx, tx, holding, claims, err)
+		}
+	}
 	var spentRules, spentOwners []string
 	failed := map[calcClaim]error{}
 	var prints []func()
@@ -767,11 +812,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 			continue
 		}
 		if err != nil {
-			return e.fallback(ctx, tx, holding, len(claims), err)
+			return e.fallback(ctx, tx, holding, claims, err)
 		}
 		done, fails, remember, err := e.computeRule(ctx, tx, t, r, byRule[ruleID])
 		if err != nil {
-			return e.fallback(ctx, tx, holding, len(claims), err)
+			return e.fallback(ctx, tx, holding, claims, err)
 		}
 		for _, o := range done {
 			spentRules, spentOwners = append(spentRules, ruleID), append(spentOwners, o)
@@ -786,11 +831,11 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 	if len(spentRules) > 0 {
 		if _, err := tx.Exec(ctx, `delete from `+t.pending+` p using unnest($1::uuid[], $2::uuid[]) as k(r, o)
 			where p.rule_id = k.r and p.`+t.ownerCol+` = k.o`, spentRules, spentOwners); err != nil {
-			return e.fallback(ctx, tx, holding, len(claims), fmt.Errorf("storage: spend calc marks: %w", err))
+			return e.fallback(ctx, tx, holding, claims, fmt.Errorf("storage: spend calc marks: %w", err))
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return e.fallback(ctx, tx, holding, len(claims), err)
+		return e.fallback(ctx, tx, holding, claims, err)
 	}
 	for _, remember := range prints {
 		remember()
@@ -953,7 +998,13 @@ func pickHeld(claims []calcClaim, keep func(calcClaim) bool, n int) []calcClaim 
 
 // fallback serves a failed batch's claims by today's per-mark path, its
 // owner filter in SQL (the per-mark claim locks the row it reads).
-func (e *batchEvaluator) fallback(ctx context.Context, tx pgx.Tx, holding heldKeys, n int, cause error) (int, int, []string, error) {
+func (e *batchEvaluator) fallback(ctx context.Context, tx pgx.Tx, holding heldKeys, claims []calcClaim, cause error) (int, int, []string, error) {
+	n := len(claims)
+	// The per-mark path moves each owner on, so what an earlier batch
+	// remembered of them is no longer what they were last evaluated at.
+	for _, c := range claims {
+		e.remember("calc", c.rule, map[string]string{c.owner: ""})
+	}
 	// Release the failed batch's mark locks first: the per-mark path claims
 	// with skip locked and would pass over every one of them.
 	_ = tx.Rollback(ctx)
@@ -1135,10 +1186,10 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 	missing, stale, skipped := make([]string, n), make([]string, n), make([]string, n)
 	noMembers := make([]bool, n)
 	windowDue, start, end, from, through := make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n), make([]*time.Time, n)
-	captured := make([]*time.Time, n)
+	captured, prints := make([]*time.Time, n), make([]string, n)
 	for i, s := range states {
 		out := s.out
-		captured[i] = zeroNil(out.capturedAt)
+		captured[i], prints[i] = zeroNil(out.capturedAt), out.inputsPrint
 		owners[i], versions[i], errs[i], noMembers[i], windowDue[i] = s.owner, s.e.Version, out.err, out.noMembers, out.windowDue
 		if out.value != nil {
 			b, _ := json.Marshal(out.value)
@@ -1154,12 +1205,12 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 		}
 	}
 	rows, err := tx.Query(ctx, `insert into `+t.state+` (rule_id, `+t.ownerCol+`, computed_at, rule_version, value, missing, stale, skipped, error,
-			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at)
+			no_members_since, window_due_at, window_start, window_end, covered_from, covered_through, inputs_captured_at, inputs_changed_at, inputs_print)
 		select $1::uuid, k.o, now(), k.ver, k.v::jsonb, k.m::jsonb, k.st::jsonb, k.sk::jsonb, k.e, case when k.nm then now() end, k.wd,
-			k.ws, k.we, k.cf, k.ct, k.ic, k.ic
+			k.ws, k.we, k.cf, k.ct, k.ic, k.ic, nullif(k.ip, '')
 		from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[],
-			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[])
-			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic)
+			$10::timestamptz[], $11::timestamptz[], $12::timestamptz[], $13::timestamptz[], $14::timestamptz[], $15::timestamptz[], $16::text[])
+			as k(o, ver, v, m, st, sk, e, nm, wd, ws, we, cf, ct, ic, ip)
 		join `+string(t.ownerTable)+` o on o.id = k.o
 		where `+t.boundSQL("$1::uuid", "o")+`
 		on conflict on constraint `+t.state+`_key do update set computed_at = excluded.computed_at, rule_version = excluded.rule_version,
@@ -1168,9 +1219,10 @@ func recordCalcStates(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, st
 			window_due_at = excluded.window_due_at, window_start = excluded.window_start, window_end = excluded.window_end,
 			covered_from = excluded.covered_from, covered_through = excluded.covered_through,
 			inputs_captured_at = excluded.inputs_captured_at,
-			inputs_changed_at = `+inputsChangedSQL(t.state)+`
+			inputs_changed_at = `+calcInputsChangedSQL(t.state)+`,
+			inputs_print = excluded.inputs_print
 		returning `+t.ownerCol+`::text`,
-		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured)
+		r.ID, owners, versions, values, missing, stale, skipped, errs, noMembers, windowDue, start, end, from, through, captured, prints)
 	if err != nil {
 		return nil, fmt.Errorf("storage: record calc states: %w", err)
 	}

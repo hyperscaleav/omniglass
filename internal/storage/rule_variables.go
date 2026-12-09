@@ -729,10 +729,13 @@ func (p *PG) ownersMoved(ctx context.Context, tx pgx.Tx, comps, systems []string
 	}
 	p.evalMoved(tx, evalMove{comps: movedComps, systems: movedSystems})
 	// The event rule rows first (FOR UPDATE, in reprimeReaders), then the
-	// systems' due marks and the calc marks, then the primes' series and
-	// health locks: variableWritten's order, and a sample batch's (the rule
-	// FOR SHARE, then its marks, then its health), so a move never closes a
-	// cycle with either (#3329, #3333).
+	// marks (the calc marks, the components' event due marks, the systems'
+	// due marks), then the primes' series and health locks, and a caller's
+	// health recompute after: variableWritten's order, a sample batch's (the
+	// rule FOR SHARE, then its marks, then its health) and the event
+	// pipeline's (the rules FOR SHARE, then the due marks it spends, locked
+	// before any transition: lockDue, then its health), so a move never
+	// closes a cycle with any of them (#3329, #3333, #3249).
 	marks := func() error {
 		if err := rekeyComponentMarks(ctx, tx, movedComps); err != nil {
 			return err

@@ -67,7 +67,9 @@ func TestPlatformCapacityCommands(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &sized); err != nil {
 		t.Fatalf("decode size: %v\n%s", err, out)
 	}
-	if sized.Label != capacity.UpperBoundLabel {
-		t.Fatalf("size label = %q, want %q", sized.Label, capacity.UpperBoundLabel)
+	// The embedded table carries the bench's evaluations a second per
+	// system, so a size with no rate of its own prices at it.
+	if sized.Label != capacity.BenchRateLabel {
+		t.Fatalf("size label = %q, want %q", sized.Label, capacity.BenchRateLabel)
 	}
 }

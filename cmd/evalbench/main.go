@@ -46,6 +46,8 @@ func run() error {
 		evalBatch  = flag.Int("eval-batch", d.EvalBatch, "the production candidate's marks or owners a batch")
 		replicas   = flag.Int("replicas", 1, "evaluators holding disjoint evaluation keys by a static hash (2 needs the wall clock)")
 		dropWakes  = flag.Float64("drop-wakes", 0, "percent of the production candidate's wake-ups lost on purpose, to measure its fallback to the durable marks")
+		actions    = flag.Bool("actions", d.Actions, "bind the action rules (a webhook to a receiver the bench starts, and a person's inbox) and drive the outbox worker; -actions=false runs the same fleet without them, to read their effect on the evaluators")
+		burst      = flag.Int("burst", d.Stream.BurstUnits, "faultable units the stream faults at once, midway through the stream, to fill the outbox (0: no burst)")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
 		steps      = flag.String("capacity-steps", "", "capacity mode: comma-separated fleet sizes, ascending (3000,6000,12000): each is run on the wall clock until a size does not hold one tick; reports the largest that held and the bottleneck at the next (needs -clock wall)")
 		dial       = flag.String("capacity-dial", "", "capacity mode over a dial: name=v1,v2,... (change_every and cadence in seconds, falling; rules_per_key, window_share, system_rules, events, burst rising): the fleet is held at -systems and the dial stepped, the others at the profile's, until a step does not hold one tick (needs -clock wall)")
@@ -53,7 +55,9 @@ func run() error {
 		winShare   = flag.Float64("window-share", 0, "load profile: share of the bench calc rule keys (0 to 1) that also get a rule averaging the key over a window")
 		sysRules   = flag.Int("system-rules", 0, "load profile: extra system event rules on each system")
 		events     = flag.Int("events", 0, "load profile: event lines each device lands a minute on the events lane")
-		burst      = flag.Float64("burst", 0, "load profile: share of units (0 to 1) that change in one second, halfway through the stream")
+		burstShare = flag.Float64("burst-share", 0, "load profile: share of the faultable units (0 to 1) faulted in one second, halfway through the stream; replaces -burst's count")
+		paces      = flag.String("saturate-paces", "", "saturation mode: comma-separated paces, ascending (1,1.5,2,3,4,6,8): at each fleet size of -capacity-steps (or -systems), the stream runs at each pace (its seconds a wall second) on a fresh copy of the fleet, ingest on the server's landing slots, until the pipeline's and ingest's backlogs have both grown; reports each queue's measured maximum (needs -clock wall)")
+		satSecs    = flag.Duration("saturate-seconds", 120*time.Second, "saturation mode: how long each pace runs")
 		abortLate  = flag.Duration("capacity-abort-late", 0, "capacity mode: cut a step's stream short when ingest starts this far behind its schedule (default 30s)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
 		standby    = flag.String("standby-dsn", "", "the primary's standby, to read its round trip")
@@ -64,8 +68,9 @@ func run() error {
 	cfg.Scenario, cfg.Standard = *scen, *standard
 	cfg.Systems, cfg.Clock, cfg.SimSeconds, cfg.Speed, cfg.BatchRows = *systems, *clock, int(duration.Seconds()), *speed, *batch
 	cfg.EvalBatch, cfg.Replicas, cfg.DropWakes = *evalBatch, *replicas, *dropWakes
-	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds())}
-	cfg.Load = evalbench.LoadProfile{RulesPerKey: *rulesKey, WindowShare: *winShare, SystemRules: *sysRules, EventsPerMinute: *events, Burst: *burst}
+	cfg.Stream = evalbench.StreamConfig{Seed: *seed, Cadence: int(cadence.Seconds()), ChangeEvery: int(every.Seconds()), BurstUnits: *burst}
+	cfg.Actions = *actions
+	cfg.Load = evalbench.LoadProfile{RulesPerKey: *rulesKey, WindowShare: *winShare, SystemRules: *sysRules, EventsPerMinute: *events, Burst: *burstShare}
 	if *dial != "" {
 		var err error
 		if cfg.CapacityDial, cfg.CapacityDialSteps, err = evalbench.ParseDialSteps(*dial); err != nil {
@@ -83,6 +88,16 @@ func run() error {
 		}
 	}
 	cfg.AbortLate = *abortLate
+	if *paces != "" {
+		for _, f := range strings.Split(*paces, ",") {
+			p, err := strconv.ParseFloat(strings.TrimSpace(f), 64)
+			if err != nil {
+				return fmt.Errorf("-saturate-paces %q: %w", *paces, err)
+			}
+			cfg.SaturatePaces = append(cfg.SaturatePaces, p)
+		}
+		cfg.SaturateSeconds = int(satSecs.Seconds())
+	}
 	if *candidates != "" {
 		for _, c := range strings.Split(*candidates, ",") {
 			cfg.Candidates = append(cfg.Candidates, strings.TrimSpace(c))
@@ -91,11 +106,38 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	rep, runErr := evalbench.Run(ctx, cfg)
-	if runErr != nil && len(rep.Capacity) == 0 {
+	if runErr != nil && len(rep.Capacity) == 0 && len(rep.Saturation) == 0 {
 		return runErr
 	}
 	if !rep.Measurement {
 		fmt.Println("simulated clock: this report is not a measurement")
+	}
+	for _, r := range rep.Saturation {
+		fmt.Printf("%s on %d replica(s), saturation:\n", r.Candidate, r.Replicas)
+		for _, f := range r.Fleets {
+			if f.Failed != "" {
+				fmt.Printf("  %6d systems: failed: %s\n", f.Systems, f.Failed)
+				continue
+			}
+			for _, lv := range f.Levels {
+				fmt.Printf("  %6d systems, pace %4.2f:", f.Systems, lv.Pace)
+				for _, q := range lv.Queues {
+					held := "held"
+					if !q.Bounded {
+						held = "grew"
+					}
+					fmt.Printf("  %s %.1f/s, backlog %s (%.1f/s)", q.Queue, q.CompletedPerS, held, q.BacklogPerS)
+				}
+				fmt.Println()
+			}
+			for _, m := range f.Max {
+				at := "the most it did"
+				if !m.Reached {
+					at = "at least: no pace made its backlog grow"
+				}
+				fmt.Printf("  %6d systems: %s maximum %.2f %s a second (%s)\n", f.Systems, m.Queue, m.PerS, m.Unit, at)
+			}
+		}
 	}
 	for _, r := range rep.Capacity {
 		at := func(systems int, v float64) string {
@@ -118,8 +160,15 @@ func run() error {
 				fmt.Printf("  %s: failed: %s\n", at(st.Systems, st.Value), st.Failed)
 				continue
 			}
-			fmt.Printf("  %s: %s; calc p99 %.0f ms, sweep p99 %.0f ms, ingest start p99 %.0f ms, %.0f evaluations/s, %.0f changes/s, %.0f window evaluations/s, %.0f event lines/s, evaluator %.0f millicores\n",
+			fmt.Printf("  %s: %s; calc p99 %.0f ms, steady sweep p99 %.0f ms, ingest start p99 %.0f ms, %.0f evaluations/s, %.0f changes/s, %.0f window evaluations/s, %.0f event lines/s, evaluator %.0f millicores\n",
 				at(st.Systems, st.Value), st.Verdict, st.CalcTickLag.P99Ms, st.SweepLag.P99Ms, st.IngestStartLag.P99Ms, st.EvalsPerS, st.ChangesPerS, st.WindowEvalsPerS, st.EventLinesPerS, st.EvaluatorMillicores)
+			if b := st.Burst; b != nil {
+				drain := fmt.Sprintf("its queue drained in %.0f s", b.DrainS)
+				if !b.Drained {
+					drain = fmt.Sprintf("its queue had not drained after %.0f s", b.DrainS)
+				}
+				fmt.Printf("          burst: %d sweeps, the slowest %.0f ms; %s\n", b.Sweeps, b.SweepMaxMs, drain)
+			}
 		}
 		if b := r.Next; b != nil {
 			fmt.Printf("  bottleneck at %s: %s (%.2f of its tick), %.0f of %.0f database ms/s\n", at(b.Systems, b.Value), b.Phase, b.LagRatio, b.PhaseDBMsPerS, b.TotalDBMsPerS)
@@ -152,6 +201,13 @@ func run() error {
 			fmt.Printf("  cost %-10s %-16s %7d evals  %6.2f ms wall  %6.2f ms db  %6.1f stmts  %8.0f WAL B  per evaluation\n",
 				k.Phase, k.Kind, k.Evaluations, k.WallMsPerEval, k.DBMsPerEval, k.StmtsPerEval, k.WALPerEval)
 		}
+		if a := c.Actions; a != nil {
+			fmt.Printf("  actions: %d rows queued, %d taken by the worker, %d requests received; webhook latency p50 %.1f ms p99 %.1f ms max %.1f ms (n %d)\n",
+				a.Queued, a.Taken, a.Received, a.Latency.P50Ms, a.Latency.P99Ms, a.Latency.MaxMs, a.Latency.N)
+			b := a.Backlog
+			fmt.Printf("  outbox backlog: steady max %d, peak %d at %.1f s after the burst of %d units, drained %v in %.1f s\n",
+				b.SteadyMax, b.PeakDepth, b.PeakAtS, a.BurstUnits, b.Drained, b.DrainS)
+		}
 		for _, w := range c.WindowCosts {
 			fmt.Printf("  window %-16s %-6s %7d evals  %6.2f ms wall  %6.4f cpu ms  per evaluation\n", w.Kind, w.WindowClass, w.Evaluations, w.WallMsPerEval, w.CPUPerEval)
 		}
@@ -173,7 +229,8 @@ func run() error {
 //	evalbench merge [-out path] [-host-kind what] [-standby-on where] section=report.json[,report.json...] ...
 //
 // The sections are single_replica, wake_drops, two_replicas, capacity (runs
-// of -capacity-steps or -capacity-dial) and correctness; every run must come from one host class.
+// of -capacity-steps or -capacity-dial), no_actions (the single-replica run with -actions=false,
+// for the action rules' effect on the evaluators) and correctness; every run must come from one host class.
 func merge(args []string) error {
 	fs := flag.NewFlagSet("merge", flag.ContinueOnError)
 	out := fs.String("out", "docs/src/generated/eval-bench.json", "the merged report's path")

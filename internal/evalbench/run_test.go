@@ -92,6 +92,8 @@ func TestRunIsDeterministicEndToEnd(t *testing.T) {
 		t.Fatalf("digest = %+v, want alarms and calc outputs hashed", c.Digest)
 	}
 	checkNewFigures(t, rep, c)
+	checkActionFigures(t, c, false)
+	checkFootprint(t, c, cfg.Systems)
 
 	second, err := Run(ctx, cfg)
 	if err != nil {
@@ -145,6 +147,7 @@ func TestWallClockRunsMatch(t *testing.T) {
 		if !fired {
 			t.Errorf("no system event rule fired or cleared in %+v", c.Outcome)
 		}
+		checkActionFigures(t, c, true)
 	}
 	if a.Digest.SHA256 != b.Digest.SHA256 {
 		t.Fatalf("two wall-clock runs of seed %d: digests %s %v and %s %v", cfg.Stream.Seed, a.Digest.SHA256, a.Digest.Rows, b.Digest.SHA256, b.Digest.Rows)
@@ -202,10 +205,12 @@ func TestTwoReplicasSplitTheKeysAndMatch(t *testing.T) {
 }
 
 // TestASlowRunOnTheSimulatedClockLosesNothing runs the reference on the
-// simulated clock as fast as the database allows and again with a sweep
-// that takes far longer than a simulated second on the wall, so the slow
-// run falls well behind the wall: every second still waits for its work,
-// every outcome still comes, and the slow run leaves the fast run's digest.
+// simulated clock as fast as the database allows and again paced at five
+// simulated seconds a wall second with a sweep that takes far longer than
+// its fifth of a second, so the slow run falls well behind its pace: every
+// second still waits for its work, every outcome still comes, and the slow
+// run leaves the fast run's digest. A clock read off the wall would skip
+// seconds here as it would at one second a second; the pace keeps it short.
 func TestASlowRunOnTheSimulatedClockLosesNothing(t *testing.T) {
 	// Serial: two containers, one run held back on purpose.
 	if testing.Short() {
@@ -226,7 +231,7 @@ func TestASlowRunOnTheSimulatedClockLosesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.slowSweep = 2500 * time.Millisecond
+	cfg.Speed, cfg.slowSweep = 5, 500*time.Millisecond
 	slow, err := Run(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -234,8 +239,8 @@ func TestASlowRunOnTheSimulatedClockLosesNothing(t *testing.T) {
 	f, s := fast.Candidates[0], slow.Candidates[0]
 	t.Logf("fast: %.1f s wall, %.0f simulated; slow: %.1f s wall, %.0f simulated", f.WallSeconds+f.DrainSeconds, f.SimulatedSeconds,
 		s.WallSeconds+s.DrainSeconds, s.SimulatedSeconds)
-	if s.WallSeconds < 2*float64(cfg.SimSeconds) {
-		t.Fatalf("the slow run's %d simulated seconds took %.1f s on the wall; want it well behind the wall", cfg.SimSeconds, s.WallSeconds)
+	if paced := float64(cfg.SimSeconds) / cfg.Speed; s.WallSeconds < 2*paced {
+		t.Fatalf("the slow run's %d simulated seconds took %.1f s on the wall; want it well behind its pace's %.0f s", cfg.SimSeconds, s.WallSeconds, paced)
 	}
 	// A second a step: the slow run's clock spans its stream and at most
 	// its drain, never the wall time its steps took.
@@ -428,6 +433,7 @@ func TestProbeAndPlatformRulesFireAndClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conn.Close(ctx) }()
+	checkDigestRows(t, ctx, conn)
 	for _, rule := range []string{"reachability-lost", "outpost-silent", "worklist-stale", "disk-nearly-full"} {
 		if !driven[rule] {
 			t.Errorf("%s is not driven; driven %v, undriven %+v", rule, rep.Fleet.Driven[storage.EvalComponentEvent], rep.Fleet.Undriven)
@@ -440,6 +446,44 @@ func TestProbeAndPlatformRulesFireAndClear(t *testing.T) {
 		}
 		if fired == 0 || cleared == 0 {
 			t.Errorf("%s: %d fire and %d clear events; want it fired and cleared", rule, fired, cleared)
+		}
+	}
+}
+
+// checkDigestRows holds the digest's sections, read on the run's database
+// conn, to what they leave out (#3354): the windowed calc rules are costed,
+// not asserted, so neither calc section of a component holds one; and a
+// delivery sent or suppressed is one settled state, so no row says which.
+func checkDigestRows(t *testing.T, ctx context.Context, conn *pgx.Conn) {
+	t.Helper()
+	var windowed, settled int
+	if err := conn.QueryRow(ctx, `select count(*) from component_calc_rule_state st join component_calc_rule r on r.id = st.rule_id
+		where r.name like $1`, windowCalcPrefix+"%").Scan(&windowed); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(ctx, `select count(*) from notification where status in ('sent', 'suppressed')`).Scan(&settled); err != nil {
+		t.Fatal(err)
+	}
+	if windowed == 0 || settled == 0 {
+		t.Fatalf("%d windowed calc states and %d sent or suppressed rows; want some of each to leave out", windowed, settled)
+	}
+	for _, sec := range digestSections {
+		lines, err := readSection(ctx, conn, sec.sql)
+		if err != nil {
+			t.Fatalf("%s: %v", sec.name, err)
+		}
+		for _, line := range lines {
+			f := strings.Split(line, "\t")
+			switch sec.name {
+			case "component_calc", "component_calc_output":
+				if strings.HasPrefix(f[0], windowCalcPrefix) {
+					t.Errorf("%s holds the windowed rule %q, which is costed, not asserted", sec.name, line)
+				}
+			case "deliveries":
+				if f[4] == "sent" || f[4] == "suppressed" {
+					t.Errorf("deliveries holds %q, want sent and suppressed hashed as settled", line)
+				}
+			}
 		}
 	}
 }
@@ -556,12 +600,12 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 	for i, size := range cfg.CapacitySteps {
 		st := res.Steps[i]
 		if st.Systems != size || st.Units == 0 || st.Series == 0 || st.CalcTickLag.N == 0 || st.SweepLag.N == 0 || st.IngestStartLag.N == 0 ||
-			st.DBMsPerS["calc_tick"] <= 0 || st.EvaluatorMillicores <= 0 || st.EvalsPerS <= 0 || st.Verdict == "" {
+			st.DBMsPerS["calc_tick"] <= 0 || st.EvaluatorMillicores <= 0 || st.EvalsPerS <= 0 || st.Verdict == "" || len(st.Queues) != 2 {
 			t.Errorf("step %d: %+v, want every figure", i, st)
 		}
 		// The verdict is the rule over the step's own figures.
 		held, _ := stepHeld([]phaseLag{{"calc_tick", ms(st.CalcTickLag.P99Ms), time.Second}, {"sweep", ms(st.SweepLag.P99Ms), time.Second},
-			{"ingest", ms(st.IngestStartLag.P99Ms), time.Second}}, st.Aborted)
+			{"ingest", ms(st.IngestStartLag.P99Ms), time.Second}}, st.Aborted, st.Burst)
 		if held != st.Held {
 			t.Errorf("step %d held %v, but its p99s say %v", i, st.Held, held)
 		}
@@ -633,7 +677,9 @@ func TestCapacityStepThatFailsKeepsTheStepsBefore(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Systems, cfg.SimSeconds, cfg.DrainLimit = 20, 12, 20
 	cfg.CapacitySteps = []int{20, 21}
-	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	// The server's 5 s sweep, not a 1 s one: the first step must hold, and a
+	// sweep that waits a second on a health lock would pass a 1 s tick.
+	cfg.sustainCap = time.Second
 	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
 	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
 	cfg.Now, cfg.Log = time.Now(), testLog{t}
@@ -653,5 +699,96 @@ func TestCapacityStepThatFailsKeepsTheStepsBefore(t *testing.T) {
 	}
 	if len(rep.NotMeasured) == 0 || !strings.Contains(rep.NotMeasured[0].What, "21 systems") {
 		t.Errorf("not_measured %+v, want the failed step first", rep.NotMeasured)
+	}
+}
+
+// checkFootprint holds a run's footprint to what the capacity model reads
+// (#3281): an idle footprint of the process and the database, and a figure a
+// sample for each lane the stream grows (the metric lane and the trend; the
+// stream lands no property).
+func checkFootprint(t *testing.T, c Candidate, systems int) {
+	t.Helper()
+	f := c.Footprint
+	if f == nil {
+		t.Fatal("no footprint on the candidate")
+	}
+	if f.Idle.ProcessRSSBytes == nil || *f.Idle.ProcessRSSBytes <= 0 || f.Idle.DatabaseBytes <= 0 ||
+		f.Idle.DatabaseSharedMemoryBytes == nil || *f.Idle.DatabaseSharedMemoryBytes <= 0 || f.Idle.Systems != systems {
+		t.Fatalf("idle footprint %+v, want the process's memory, the database's size and shared memory, and the fleet", f.Idle)
+	}
+	by := map[string]LaneBytes{}
+	for _, l := range f.Lanes {
+		by[l.Lane] = l
+	}
+	for _, lane := range []string{LaneMetric, LaneTrend} {
+		l, ok := by[lane]
+		if !ok || l.BytesPerSample == nil || *l.BytesPerSample <= 0 || l.Samples != c.Samples {
+			t.Errorf("lane %s = %+v, want a figure a sample over the run's %d samples", lane, l, c.Samples)
+		}
+	}
+	if _, ok := by[LaneProperty]; !ok {
+		t.Errorf("lanes %+v, want the property lane named", f.Lanes)
+	}
+}
+
+// TestSaturationDrivesTheQueuesAndReadsTheirMaxima runs the saturation mode
+// at one small fleet on the wall clock, at two paces: each level reads every
+// queue (what it completed a second, how its backlog moved), the drive
+// reports each queue's maximum with its unit, and the run records its
+// host's timing loop for the model's per-core speed.
+func TestSaturationDrivesTheQueuesAndReadsTheirMaxima(t *testing.T) {
+	// Serial: a container and wall-clock runs.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.DrainLimit = 20, 0
+	cfg.SaturatePaces, cfg.SaturateSeconds, cfg.saturateWarmup = []float64{1, 4}, 13, 3
+	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Saturation) != 1 || len(rep.Capacity) != 0 || len(rep.Candidates) != 0 {
+		t.Fatalf("report: %d saturation results, %d capacity, %d candidates; want one saturation result alone", len(rep.Saturation), len(rep.Capacity), len(rep.Candidates))
+	}
+	if rep.Host.SpeedLoopNanos <= 0 {
+		t.Error("the run recorded no timing loop")
+	}
+	res := rep.Saturation[0]
+	if res.Candidate != "production" || len(res.Fleets) != 1 || res.Fleets[0].Systems != 20 || res.Fleets[0].Failed != "" {
+		t.Fatalf("result %+v, want production at 20 systems", res)
+	}
+	f := res.Fleets[0]
+	if len(f.Levels) == 0 || f.Levels[0].Pace != 1 {
+		t.Fatalf("levels %+v, want the first at pace 1", f.Levels)
+	}
+	for _, lv := range f.Levels {
+		if len(lv.Queues) != len(saturationQueues) {
+			t.Fatalf("level %+v, want every queue read", lv)
+		}
+		for _, q := range lv.Queues {
+			if q.Queue == QueueIngest && q.CompletedPerS <= 0 {
+				t.Errorf("pace %.1f: ingest completed nothing: %+v", lv.Pace, q)
+			}
+		}
+	}
+	if len(f.Levels) == 2 {
+		if a, b := f.Levels[0].Queues[1].CompletedPerS, f.Levels[1].Queues[1].CompletedPerS; b <= a {
+			t.Errorf("ingest landed %.1f a second at pace 1 and %.1f at pace 4: the drive did not drive harder", a, b)
+		}
+	}
+	if len(f.Max) != len(saturationQueues) {
+		t.Fatalf("max %+v, want one per queue", f.Max)
+	}
+	for _, m := range f.Max {
+		if m.Unit == "" || (m.Queue == QueueIngest && m.PerS <= 0) {
+			t.Errorf("max %+v, want a unit and, for ingest, a rate", m)
+		}
 	}
 }

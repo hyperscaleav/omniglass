@@ -22,6 +22,7 @@ var preflightMirrors = []struct {
 	{"$(MAKE) preflight-gen", "gen-drift.yml", "make gen"},
 	{"$(MAKE) test-go test-netadmin", "test.yml", "make test-go-storage"},
 	{"$(MAKE) test-go test-netadmin", "test.yml", "make test-go-devseed"},
+	{"$(MAKE) test-go test-netadmin", "test.yml", "make test-go-bus"},
 	{"$(MAKE) test-go test-netadmin", "test.yml", "make test-go-rest"},
 	{"$(MAKE) test-web", "test.yml", "make test-web"},
 	{"$(MAKE) test-go test-netadmin", "test.yml", "make test-netadmin"},
@@ -78,7 +79,7 @@ func TestPreflightsMakeTestHoldsEveryShard(t *testing.T) {
 	}
 	mk := string(b)
 	for _, shard := range []string{"$(MAKE) test-web", "$(MAKE) test-go", "$(MAKE) test-netadmin",
-		"$(MAKE) test-go-storage", "$(MAKE) test-go-devseed", "$(MAKE) test-go-rest"} {
+		"$(MAKE) test-go-storage", "$(MAKE) test-go-devseed", "$(MAKE) test-go-bus", "$(MAKE) test-go-rest"} {
 		if !strings.Contains(mk, shard) {
 			t.Errorf("make test (or test-go) no longer runs %q", shard)
 		}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hyperscaleav/omniglass/internal/statebench"
+	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
 // mergeRun is a run report on the VM class, with the commit round trip rtt,
@@ -172,6 +173,7 @@ func TestMergeIsDeterministic(t *testing.T) {
 		{SectionDrops, []Report{mergeRun("wake-carried", true, 2.32)}},
 		{SectionReplicas, []Report{mergeRun("set-batch-skip", true, 2.43)}},
 		{SectionCapacity, []Report{capacityRun(2.3)}},
+		{SectionNoActions, []Report{mergeRun("per-mark-serial", true, 2.3, "production")}},
 		{SectionCorrectness, []Report{mergeRun("per-mark-serial", false, 2.1)}},
 	}
 	dir := t.TempDir()
@@ -222,5 +224,38 @@ func TestMergeRefusesAMixedHostClass(t *testing.T) {
 	}
 	if _, err := Merge([]SectionInput{{SectionSingle, nil}}, "", ""); err == nil {
 		t.Fatal("a section with no run was merged")
+	}
+}
+
+// A run with no action rules leaves no deliveries, so its digest is held to a
+// per-mark-serial of its own, never to a run that had them (#3354).
+func TestMergeHoldsARunWithoutActionsToItsOwnBaseline(t *testing.T) {
+	t.Parallel()
+	with := mergeRun("per-mark-serial", true, 2, "production")
+	bare := mergeRun("production", true, 2)
+	_, err := Merge([]SectionInput{{SectionSingle, []Report{with}}, {SectionNoActions, []Report{bare}}}, "", "")
+	if err == nil || !strings.Contains(err.Error(), SectionNoActions) {
+		t.Fatalf("a no_actions section with no per-mark-serial merged (%v), want it refused", err)
+	}
+	bare = mergeRun("per-mark-serial", true, 2, "production")
+	bare.Candidates[1].Digest.SHA256 = "no-deliveries"
+	bare.Candidates[0].Digest.SHA256 = "no-deliveries"
+	m, err := Merge([]SectionInput{{SectionSingle, []Report{with}}, {SectionNoActions, []Report{bare}}}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := checkOf(t, m, SectionNoActions, "production").DigestCheck.Result; got != DigestMatch {
+		t.Errorf("production without actions = %s, want match against its own section's baseline", got)
+	}
+}
+
+func TestMergeNamesTheCandidatesInCode(t *testing.T) {
+	t.Parallel()
+	m, err := Merge([]SectionInput{{SectionSingle, []Report{mergeRun("per-mark-serial", true, 2.3)}}}, "VM", "a second VM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(m.CandidatesInCode, ","), strings.Join(storage.EvaluatorNames(), ","); got != want || want == "" {
+		t.Fatalf("candidates_in_code %q, want storage.EvaluatorNames %q", got, want)
 	}
 }

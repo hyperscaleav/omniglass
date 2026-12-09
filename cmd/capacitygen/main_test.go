@@ -101,8 +101,8 @@ func TestEvaluationRowFoldsClaimOverheadAndNamesItsSource(t *testing.T) {
 func TestMissingBenchRowIsMissingNotZero(t *testing.T) {
 	c := class(t, build(t, fixture(t)), 8, 16)
 	// the bench has no evaluation row for system_event (its claim overhead
-	// row has zero evaluations), none for component_calc, or for action rules.
-	for _, kind := range []string{"system_event", "component_calc", "action_rule"} {
+	// row has zero evaluations) or for component_calc.
+	for _, kind := range []string{"system_event", "component_calc"} {
 		o, ok := op(c, kind)
 		if !ok {
 			t.Fatalf("no %s row: a kind the bench lacks must still be listed", kind)
@@ -115,6 +115,37 @@ func TestMissingBenchRowIsMissingNotZero(t *testing.T) {
 		if o.Kind == "system_event" && o.WindowClass == "" && o.State != capacity.Missing {
 			t.Errorf("a row with a missing figure must read Missing, got %+v", o)
 		}
+	}
+}
+
+// An action rule is priced per action row queued: the outbox write and the
+// worker's delivery of the rows it took, the idle passes left out (they are
+// time-based), the wall time the delivery's. With no action row in the report
+// the kind reads missing with the reason, never zero.
+func TestActionRuleRowIsPerActionQueued(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	o, ok := op(c, "action_rule")
+	if !ok {
+		t.Fatal("no action_rule row")
+	}
+	// (2000 + 800) statements, (120000 + 40000) WAL bytes, (400 + 150) database
+	// ms and (40 + 120 + 20 + 60) CPU ms over the 200 rows queued.
+	for name, f := range map[string]struct{ got, want float64 }{
+		"statements": {o.Statements.Value, 14}, "wal": {o.WALBytes.Value, 800}, "db_ms": {o.DBMs.Value, 2.75},
+		"wall_ms": {o.WallMs.Value, 1.5}, "millicores": {o.Millicores.Value, 1.2}, "io": {o.IOBytes.Value, 125},
+	} {
+		if f.got != f.want {
+			t.Errorf("action_rule %s = %v, want %v", name, f.got, f.want)
+		}
+	}
+	if o.Statements.State != capacity.Calibrated || o.Statements.Note == "" || !strings.Contains(o.Statements.Run, "production") {
+		t.Errorf("action_rule statements = %+v, want calibrated from the production run, saying per what", o.Statements)
+	}
+	in := fixture(t)
+	in.EvalBench.Data = []byte(strings.NewReplacer(`"role":"outbox_write"`, `"role":"x"`, `"role":"delivery"`, `"role":"y"`).Replace(string(in.EvalBench.Data)))
+	m, _ := op(class(t, build(t, in), 8, 16), "action_rule")
+	if m.Statements.State != capacity.Missing || m.Statements.Value != 0 || !strings.Contains(m.Statements.Note, "#3354") {
+		t.Errorf("action_rule with no action rows = %+v, want missing with its reason", m.Statements)
 	}
 }
 
@@ -289,6 +320,443 @@ func TestEntitiesFallBackToTheCandidateFigure(t *testing.T) {
 	}
 	if ent["evaluation_key_map_entry"].Value != 195 || ent["binding"].State != capacity.Missing || ent["fingerprint"].State != capacity.Missing {
 		t.Errorf("entities = %+v", ent)
+	}
+}
+
+// withoutFootprint is the fixture with no run that read the footprint.
+func withoutFootprint(t *testing.T) Inputs {
+	t.Helper()
+	return editCandidates(t, func(c map[string]any) { delete(c, "footprint") })
+}
+
+// editCandidates is the fixture with edit applied to every candidate.
+func editCandidates(t *testing.T, edit func(map[string]any)) Inputs {
+	t.Helper()
+	in := fixture(t)
+	var m map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range m["sections"].([]any) {
+		for _, r := range s.(map[string]any)["runs"].([]any) {
+			for _, c := range r.(map[string]any)["candidates"].([]any) {
+				edit(c.(map[string]any))
+			}
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.EvalBench.Data = b
+	return in
+}
+
+// The ingest queue's row is the landing rows over the samples landed, and
+// the calc tick's the two calc kinds' rows together over their evaluations.
+func TestLandingAndCalcTickRows(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	l, ok := op(c, capacity.SampleLandingKind)
+	if !ok {
+		t.Fatalf("no %s row in %+v", capacity.SampleLandingKind, c.Operations)
+	}
+	// 50 statements, 9 ms, 5000 B WAL, 4 + 6 ms CPU, 2000 B I/O over 500
+	// samples; the ingest phase's 100 ms wall.
+	if l.Statements.Value != 0.1 || l.DBMs.Value != 0.018 || l.WALBytes.Value != 10 || l.Millicores.Value != 0.02 ||
+		l.IOBytes.Value != 4 || l.WallMs.Value != 0.2 || l.DBMs.State != capacity.Calibrated || l.DBMs.Run != "single_replica 2026-12-07 production" {
+		t.Errorf("landing = %+v", l)
+	}
+	k, ok := op(c, capacity.CalcTickKind)
+	if !ok {
+		t.Fatalf("no %s row", capacity.CalcTickKind)
+	}
+	// system_calc alone in the fixture: evaluation and claim, 2200
+	// statements and 420 ms over 200 evaluations.
+	if k.Statements.Value != 11 || k.DBMs.Value != 2.1 || k.Statements.State != capacity.Calibrated {
+		t.Errorf("calc tick = %+v", k)
+	}
+	sz := capacity.SizingFromFile(build(t, fixture(t)))
+	if sz.Database.State != capacity.Calibrated || sz.Database.LandingDBMs != 0.018 {
+		t.Errorf("the model's database time = %+v, want the landing's 0.018 ms", sz.Database)
+	}
+}
+
+// The bases and the lanes come from the footprint run; without one each is
+// missing and names the run that fills it, and the outpost, which the bench
+// does not run, is missing either way.
+func TestBasesAndLanesFromTheFootprint(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	base := map[string]capacity.BaseRow{}
+	for _, b := range c.Bases {
+		base[b.Role] = b
+	}
+	run := "single_replica 2026-12-07 production footprint"
+	if s := base[capacity.RoleServer]; s.RAMBytes.Value != 50<<20 || s.RAMBytes.Run != run || s.DiskBytes.State != capacity.NotApplicable {
+		t.Errorf("server base = %+v", s)
+	}
+	if d := base[capacity.RoleDatabase]; d.RAMBytes.Value != 4<<30 || d.DiskBytes.Value != 1<<30 || !strings.Contains(d.DiskBytes.Note, "3000-system") {
+		t.Errorf("database base = %+v", d)
+	}
+	if o := base[capacity.RoleOutpost]; o.RAMBytes.State != capacity.Missing || o.DiskBytes.State != capacity.Missing {
+		t.Errorf("outpost base = %+v, want missing", o)
+	}
+	lane := map[string]capacity.Figure{}
+	for _, r := range c.Retention {
+		lane[r.Kind] = r.BytesPerDay
+	}
+	if m := lane[capacity.LaneMetric]; m.Value != 80 || m.State != capacity.Calibrated || !strings.Contains(m.Note, "metric growth") {
+		t.Errorf("metric lane = %+v", m)
+	}
+	if p := lane[capacity.LaneProperty]; p.Value != 2 || p.State != capacity.Calibrated {
+		t.Errorf("property lane = %+v", p)
+	}
+	if tr := lane[capacity.LaneTrend]; tr.Value != 0.9 || tr.State != capacity.Calibrated {
+		t.Errorf("trend lane = %+v", tr)
+	}
+	for _, k := range []string{"metric_sample", "property_sample"} {
+		if _, ok := lane[k]; ok {
+			t.Errorf("a %s row, which no lane reads", k)
+		}
+	}
+
+	c = class(t, build(t, withoutFootprint(t)), 8, 16)
+	for _, b := range c.Bases {
+		if b.Role == capacity.RoleOutpost {
+			continue
+		}
+		if b.RAMBytes.State != capacity.Missing || !strings.Contains(b.RAMBytes.Note, "-systems 3000 -candidates production") {
+			t.Errorf("%s base without a footprint run = %+v, want missing and the run named", b.Role, b.RAMBytes)
+		}
+	}
+	for _, r := range c.Retention {
+		if r.Kind == capacity.LaneMetric && (r.BytesPerDay.State != capacity.Missing || !strings.Contains(r.BytesPerDay.Note, "eval-bench")) {
+			t.Errorf("metric lane without a footprint run = %+v", r.BytesPerDay)
+		}
+	}
+}
+
+// A lane the footprint run did not grow has no figure: it is missing, not
+// free.
+func TestALaneThatDidNotGrowIsMissing(t *testing.T) {
+	in := editCandidates(t, func(c map[string]any) {
+		fp, ok := c["footprint"].(map[string]any)
+		if !ok {
+			return
+		}
+		for _, l := range fp["lanes"].([]any) {
+			if l.(map[string]any)["lane"] == capacity.LaneProperty {
+				delete(l.(map[string]any), "bytes_per_sample")
+			}
+		}
+	})
+	for _, r := range class(t, build(t, in), 8, 16).Retention {
+		if r.Kind == capacity.LaneProperty && (r.BytesPerDay.State != capacity.Missing || !strings.Contains(r.BytesPerDay.Note, "did not grow")) {
+			t.Errorf("property lane = %+v, want missing: it did not grow", r.BytesPerDay)
+		}
+	}
+}
+
+// With a footprint run in the report, every server and database figure the
+// model sizes is calibrated: what stays missing is the outbox (#3354) and
+// the outpost, which the bench does not run.
+func TestAFootprintRunCalibratesTheServerAndDatabase(t *testing.T) {
+	sz := capacity.SizingFromFile(build(t, fixture(t)))
+	d := capacity.DefaultDeployment()
+	d.EvaluatorConcurrency, d.CalcRulesPerSystem = 8, 1
+	v := capacity.Volume{SystemsByType: map[string]int{"any": 500}, Standards: 1,
+		Polls: []capacity.PollVolume{{Driver: "d", Task: "t", SamplesPerPoll: 20, PollsPerSecond: capacity.PollsAtCadence(500, 30), State: capacity.PollObserved}}}
+	f := capacity.Model(v, sz, d, nil)
+	for _, n := range f.NotYetCalibrated {
+		if strings.HasPrefix(n, capacity.RoleServer) || strings.HasPrefix(n, capacity.RoleDatabase) || n == "ingest" || n == "calc_tick" || n == "database_pool" {
+			t.Errorf("%q not yet calibrated with a footprint run", n)
+		}
+	}
+	for _, r := range f.Roles {
+		if r.Role == capacity.RoleOutpost {
+			continue
+		}
+		for name, s := range map[string]capacity.FigureState{"cores": r.CoresState, "ram": r.RAMState, "disk": r.DiskState} {
+			if s == capacity.FigureNotYetCalibrated {
+				t.Errorf("%s %s not yet calibrated", r.Role, name)
+			}
+		}
+	}
+}
+
+// The evaluation rates are the production candidate's smallest held step in
+// the latest one-replica capacity run (a later two-replica run, whose servers
+// each evaluate every system, is not read), its evaluations a second over its systems; the
+// calc share is the cost run's (system_calc's 200 of the 300 evaluations),
+// and the samples a second per system the same step's samples over its
+// systems. A report with no capacity run leaves all three missing, never zero.
+func TestRatesAreTheLatestCapacityRunsSmallestHeldStep(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	got := map[string]capacity.Figure{}
+	for _, r := range c.Rates {
+		got[r.Kind] = r.PerSystemPerSecond
+	}
+	all, calc := got[capacity.RateEvaluation], got[capacity.RateCalcEvaluation]
+	if all.State != capacity.Calibrated || all.Value != 0.03 || all.Run != "capacity 2026-12-07 production 1000 systems" {
+		t.Errorf("evaluation rate = %+v, want 30/s over 1000 systems", all)
+	}
+	if calc.State != capacity.Calibrated || calc.Value != 0.03*200/300 {
+		t.Errorf("calc rate = %+v, want two thirds of it", calc)
+	}
+	if s := got[capacity.RateSample]; s.State != capacity.Calibrated || s.Value != 0.18 {
+		t.Errorf("sample rate = %+v, want 180/s over 1000 systems", s)
+	}
+
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	secs := eb["sections"].([]any)
+	eb["sections"] = secs[:len(secs)-1]
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	for _, r := range class(t, build(t, in), 8, 16).Rates {
+		if r.PerSystemPerSecond.State != capacity.Missing || r.PerSystemPerSecond.Note == "" {
+			t.Errorf("%s with no capacity run = %+v", r.Kind, r.PerSystemPerSecond)
+		}
+	}
+}
+
+// The sweep pass's wall time per system is the largest p99 sweep lag over
+// the systems among the one-replica run's held steps (200 ms over 1,000
+// systems beats 250 over 2,500); a later two-replica run is not read.
+func TestSweepPassIsTheSlowestHeldPassPerSystem(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	for _, o := range c.Operations {
+		if o.Kind != capacity.SweepPassKind {
+			continue
+		}
+		if o.WallMs.State != capacity.Calibrated || o.WallMs.Value != 0.2 {
+			t.Fatalf("sweep pass wall = %+v, want 0.2 ms a system", o.WallMs)
+		}
+		return
+	}
+	t.Fatal("no sweep pass row")
+}
+
+func queueRow(t *testing.T, c capacity.ClassCosts, q string) capacity.QueueRow {
+	t.Helper()
+	for _, r := range c.Queues {
+		if r.Queue == q {
+			return r
+		}
+	}
+	t.Fatalf("no %s queue row in %+v", q, c.Queues)
+	return capacity.QueueRow{}
+}
+
+// withSaturation adds a one-replica saturation run of the production
+// candidate to the capacity section's last run.
+func withSaturation(t *testing.T) Inputs {
+	t.Helper()
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	eb["host_class"].(map[string]any)["speed_loop_ns"] = 4.5e6
+	for _, s := range eb["sections"].([]any) {
+		sec := s.(map[string]any)
+		if sec["id"] != "capacity" {
+			continue
+		}
+		runs := sec["runs"].([]any)
+		runs = append(runs, map[string]any{"date": "2026-12-09", "measurement": true, "saturation": []any{map[string]any{
+			"candidate": "production", "replicas": 1, "fleets": []any{
+				map[string]any{"systems": 1000, "max": []any{
+					map[string]any{"queue": "evaluation", "unit": "evaluations", "per_s": 120, "reached": true},
+					map[string]any{"queue": "ingest", "unit": "samples", "per_s": 9000, "reached": false},
+					map[string]any{"queue": "database_pool", "unit": "database seconds", "per_s": 3.5, "reached": true}}},
+				map[string]any{"systems": 4000, "max": []any{
+					map[string]any{"queue": "evaluation", "unit": "evaluations", "per_s": 80, "reached": true}}},
+			}}}})
+		sec["runs"] = runs
+	}
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	return in
+}
+
+// A later saturation run at another fleet size adds its fleet: each size
+// keeps its latest measurement.
+func TestALaterSaturationRunAddsItsFleet(t *testing.T) {
+	in := withSaturation(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range eb["sections"].([]any) {
+		sec := s.(map[string]any)
+		if sec["id"] == "capacity" {
+			sec["runs"] = append(sec["runs"].([]any), map[string]any{"date": "2026-12-10", "measurement": true, "saturation": []any{map[string]any{
+				"candidate": "production", "replicas": 1, "fleets": []any{map[string]any{"systems": 8000, "max": []any{
+					map[string]any{"queue": "evaluation", "unit": "evaluations", "per_s": 60, "reached": true}}}}}}})
+		}
+	}
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	e := queueRow(t, class(t, build(t, in), 8, 16), "evaluation")
+	if len(e.Max) != 3 || e.Max[2].Systems != 8000 {
+		t.Fatalf("maxima %+v, want 1,000, 4,000 and 8,000", e.Max)
+	}
+}
+
+// The bench's maxima, measured flat out, are written per fleet size as the
+// check on the model; the timing loop rides on the host.
+func TestQueueRowsCarryTheBenchsMaxima(t *testing.T) {
+	c := class(t, build(t, withSaturation(t)), 8, 16)
+	if c.Host.SpeedLoopNanos != 4.5e6 {
+		t.Errorf("speed loop %v, want the bench host's 4.5 ms", c.Host.SpeedLoopNanos)
+	}
+	e := queueRow(t, c, "evaluation")
+	if len(e.Max) != 2 || e.Max[0].Systems != 1000 || e.Max[0].PerSecond.Value != 120 || !e.Max[0].Reached ||
+		e.Max[1].Systems != 4000 || e.Max[1].PerSecond.State != capacity.Calibrated || e.Max[1].PerSecond.Run == "" {
+		t.Fatalf("evaluation maxima %+v, want 120 at 1,000 and 80 at 4,000, sourced", e.Max)
+	}
+	if i := queueRow(t, c, "ingest"); len(i.Max) != 1 || i.Max[0].Reached {
+		t.Errorf("ingest maxima %+v, want one, not reached", i.Max)
+	}
+	if s := queueRow(t, c, "server_cpu"); len(s.Max) != 0 {
+		t.Errorf("server CPU maxima %+v: the bench does not drive the CPU on its own", s.Max)
+	}
+}
+
+// Each capacity step of the one-replica run is written with the queue's
+// utilization there, read by the model from the table's own units, and
+// whether its delay met its deadline; the target is the busiest step that
+// met it, under every step that did not.
+func TestQueueTargetIsTheBusiestStepThatMetItsDeadline(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	e := queueRow(t, c, "evaluation")
+	if len(e.Steps) != 4 {
+		t.Fatalf("steps %+v, want the one-replica run's four", e.Steps)
+	}
+	late := 0.0
+	best := 0.0
+	for _, s := range e.Steps {
+		if s.Utilization <= 0 {
+			t.Errorf("step %+v has no utilization", s)
+		}
+		if !s.Met && (late == 0 || s.Utilization < late) {
+			late = s.Utilization
+		}
+	}
+	for _, s := range e.Steps {
+		if s.Met && s.Utilization < late && s.Utilization > best {
+			best = s.Utilization
+		}
+	}
+	if e.Target.State != capacity.Calibrated || e.Target.Value != round4(best) || e.FallbackTarget != capacity.FallbackPipelineTarget {
+		t.Fatalf("target %+v (fallback %v), want the measured %.4f", e.Target, e.FallbackTarget, best)
+	}
+	for _, q := range []string{"database_pool", "server_cpu"} {
+		if r := queueRow(t, c, q); r.Target.State != capacity.Missing || r.Target.Note == "" || r.FallbackTarget != capacity.FallbackTarget {
+			t.Errorf("%s target %+v, want missing with the fallback named", q, r.Target)
+		}
+	}
+}
+
+// With no capacity run, no target is measured: each queue reads its
+// fallback, named as such, and the table still parses and sizes.
+func TestNoCapacityRunLeavesTheFallbackTargets(t *testing.T) {
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	secs := eb["sections"].([]any)
+	eb["sections"] = secs[:len(secs)-1]
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	f := build(t, in)
+	for _, r := range class(t, f, 8, 16).Queues {
+		if r.Target.State != capacity.Missing || !strings.Contains(r.Target.Note, "fallback") || r.FallbackTarget == 0 {
+			t.Errorf("%s target %+v, want missing with its fallback named", r.Queue, r.Target)
+		}
+	}
+	if c := capacity.SizingFromFile(f); len(c.Queues) != 0 {
+		t.Errorf("sizing read targets %+v from a table with none", c.Queues)
+	}
+}
+
+// With the pipeline measured flat out, a step's utilization is read on the
+// same scale the model reads: arrival over the measured maximum there.
+func TestStepUtilizationReadsTheMeasuredMaximum(t *testing.T) {
+	e := queueRow(t, class(t, build(t, withSaturation(t)), 8, 16), "evaluation")
+	for _, s := range e.Steps {
+		if s.Systems == 1000 && s.Utilization != round4(30.0/120) {
+			t.Fatalf("step at 1,000 systems reads %.4f, want 30 evaluations a second over the measured 120", s.Utilization)
+		}
+	}
+}
+
+// The database's time and the server's CPU per item fall with the fleet:
+// each capacity step writes, for both, what it measured over what the unit
+// costs price at its fleet, so the model reads back what the step measured.
+// A step that fell late names what made it late.
+func TestStepsCarryTheResourcesMeasuredAndTheLateCause(t *testing.T) {
+	in := fixture(t)
+	var eb map[string]any
+	if err := json.Unmarshal(in.EvalBench.Data, &eb); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range eb["sections"].([]any) {
+		sec := s.(map[string]any)
+		if sec["id"] != "capacity" {
+			continue
+		}
+		for _, r := range sec["runs"].([]any) {
+			run := r.(map[string]any)
+			if run["date"] != "2026-12-07" {
+				continue
+			}
+			for _, c := range run["capacity"].([]any) {
+				cap := c.(map[string]any)
+				if cap["candidate"] != "production" {
+					continue
+				}
+				for _, st := range cap["steps"].([]any) {
+					step := st.(map[string]any)
+					if step["systems"].(float64) == 1000 {
+						step["db_ms_per_s"] = map[string]any{"calc_tick": 30.0, "ingest": 10.0}
+						step["evaluator_millicores"] = 25.0
+					}
+					if step["systems"].(float64) == 2000 {
+						step["calc_tick_lag"] = map[string]any{"p99_ms": 1500.0}
+					}
+				}
+			}
+		}
+	}
+	in.EvalBench.Data, _ = json.Marshal(eb)
+	f := build(t, in)
+	c := class(t, f, 8, 16)
+	db := queueRow(t, c, "database_pool")
+	found := false
+	for _, s := range db.Steps {
+		if s.Systems == 1000 {
+			found = s.CostFactor > 0
+		}
+	}
+	if !found {
+		t.Fatalf("database steps %+v, want a cost factor at 1,000 systems", db.Steps)
+	}
+	costs := capacity.SizingFromFile(f)
+	dep := capacity.DefaultDeployment()
+	dep.EvaluatorConcurrency = 1
+	v, _ := capacity.AtBenchRate(capacity.Volume{SystemsByType: map[string]int{"corporate": 1000}}, costs)
+	m := capacity.Model(v, costs, dep, nil)
+	if d := m.DatabaseSecondsPerSecond; d < 0.0399 || d > 0.0401 {
+		t.Errorf("database time at 1,000 systems %.4f, want the 0.04 the step measured", d)
+	}
+	if cpu := m.ServerCPUCores; cpu < 0.0249 || cpu > 0.0251 {
+		t.Errorf("server CPU at 1,000 systems %.4f, want the 0.025 the step measured", cpu)
+	}
+	for _, s := range queueRow(t, c, "evaluation").Steps {
+		if s.Systems == 2000 && (s.Met || s.Phase != "calc_tick") {
+			t.Errorf("step at 2,000 %+v, want late on its calc tick", s)
+		}
 	}
 }
 

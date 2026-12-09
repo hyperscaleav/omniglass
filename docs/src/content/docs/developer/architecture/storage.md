@@ -130,9 +130,11 @@ on two files sharing one, and `make migration-check` fails a migration not newer
 
 Migrations only move forward, so a binary refuses a schema newer than it knows: `migrate`, the
 server's boot and every direct-database command compare the database's newest applied version with
-the binary's own and stop with `ErrSchemaAhead`, naming both. Migrators take turns: every run holds a
-Postgres advisory lock (`migrate.LockKey`) from that check through its last migration, so two servers
-booting after one upgrade apply each migration once.
+the binary's own and stop with `ErrSchemaAhead`, naming both. Only `migrate` applies a migration: the
+server's boot and the direct-database commands stop with `ErrSchemaBehind` when one is pending
+(`migrate.Check`, [ADR-3402](/developer/architecture/decisions/adr-3402/)). Migrators take turns: every
+run holds a Postgres advisory lock (`migrate.LockKey`) from its check through its last migration, so two
+runs started by one upgrade apply each migration once.
 
 A change that reshapes the schema and needs rows for the shape to be usable never mixes the two:
 
@@ -288,9 +290,12 @@ component its complete table reads land on (an advisory lock keyed on the compon
 one statement), because the [instance cap](/concepts/telemetry/properties/) counts what a component holds
 and admits new rows in one compare-then-act; two outposts landing on one component at once would
 otherwise each see room. Only a landing takes it, and before any other, so its holder never waits on
-a lock whose holder waits on it. Then come the event rule rows reading its keys (`FOR SHARE`), the
-calc marks, the property series' transition locks, and the series and health locks its judging
-takes. A deadlock abort still retries the whole batch.
+a lock whose holder waits on it. Then come the calc marks, then the property series'
+transition locks, and the due marks last: they are written in the batch's own transaction just before
+it commits, in one sorted order. The landing takes no event rule rows and evaluates no rule: the holder's pipeline
+evaluates them on its tick ([ADR-3359](/developer/architecture/decisions/adr-3359/), and the #3359
+amendment to [ADR-0148](/developer/architecture/decisions/adr-0148/)). Only the bench's per-mark-serial
+reference landing takes the rule rows. A deadlock abort still retries the whole batch.
 
 The server's landing pool confines and persists inline, and answers the outpost only after the commit
 ([messaging](/developer/architecture/messaging/#ingest-a-batch-is-a-request)).

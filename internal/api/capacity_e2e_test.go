@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -9,31 +10,64 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/docs/src/generated"
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/scope"
+	"github.com/hyperscaleav/omniglass/internal/secret"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 type capacityWire struct {
+	CostHosts []struct {
+		Name           string `json:"name"`
+		Cores          int    `json:"cores"`
+		SameAsThisHost *bool  `json:"same_as_this_host"`
+	} `json:"cost_hosts"`
 	Queues []struct {
 		Queue               string   `json:"queue"`
 		ActualUtilization   *float64 `json:"actual_utilization"`
 		ForecastUtilization *float64 `json:"forecast_utilization"`
 		Calibrated          bool     `json:"calibrated"`
 		ScaleAction         string   `json:"scale_action"`
+		Bottleneck          bool     `json:"bottleneck"`
+		BacklogGrowing      bool     `json:"backlog_growing"`
+		BacklogPerSecond    *float64 `json:"backlog_per_second"`
 	} `json:"queues"`
+	FallingBehind []string `json:"falling_behind"`
+	HostFacts     struct {
+		ServerCores int     `json:"server_cores"`
+		SpeedRatio  float64 `json:"speed_ratio"`
+	} `json:"host_facts"`
+	Roles []struct {
+		Role       string `json:"role"`
+		CoresState string `json:"cores_state"`
+		RAMState   string `json:"ram_state"`
+		DiskState  string `json:"disk_state"`
+	} `json:"roles"`
 	NotMeasured               []string `json:"not_measured"`
 	NotYetCalibrated          []string `json:"not_yet_calibrated"`
 	NotForecastYet            []string `json:"not_forecast_yet"`
-	EvaluationsPerSecondLabel string   `json:"evaluations_per_second_label"`
 	SystemsPricedByStandard   int      `json:"systems_priced_by_standard"`
 	SystemsPricedPerSample    int      `json:"systems_priced_per_sample"`
+	EvaluationsPerSecond      float64  `json:"evaluations_per_second"`
+	EvaluationsPerSecondLabel string   `json:"evaluations_per_second_label"`
 	Ceiling                   struct {
 		Withheld bool   `json:"withheld"`
 		Message  string `json:"message"`
 	} `json:"ceiling"`
+	Basis      string `json:"basis"`
+	BasisLabel string `json:"basis_label"`
+	Plan       struct {
+		Servers       int  `json:"servers"`
+		DatabaseCores int  `json:"database_cores"`
+		Fits          bool `json:"fits"`
+		Gaps          []struct {
+			Queue string `json:"queue"`
+			Why   string `json:"why"`
+		} `json:"gaps"`
+	} `json:"plan"`
 }
 
 // countingGateway counts the capacity reads a request makes.
@@ -67,8 +101,8 @@ func TestCapacityRoutesRefuseWithoutAFleetWidePlatformRead(t *testing.T) {
 
 // TestCapacityViewServesTheQueuesAndWhatItCannotSay: the live view lists every
 // measured queue with its actual from the latest window, the unmeasured queues
-// and what the cost table does not yet price, and labels the evaluation rate
-// an upper bound.
+// and what the cost table does not yet price, and, with no evaluation reading
+// of its own, prices evaluations at the bench's rate per system and says so.
 func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -112,17 +146,27 @@ func TestCapacityViewServesTheQueuesAndWhatItCannotSay(t *testing.T) {
 	if len(w.NotYetCalibrated) == 0 {
 		t.Error("not_yet_calibrated is empty: the table prices nothing the model needs yet")
 	}
-	if w.EvaluationsPerSecondLabel != capacity.UpperBoundLabel {
-		t.Errorf("evaluations label = %q, want %q", w.EvaluationsPerSecondLabel, capacity.UpperBoundLabel)
+	if w.EvaluationsPerSecondLabel != capacity.BenchRateLabel {
+		t.Errorf("evaluations label = %q, want %q", w.EvaluationsPerSecondLabel, capacity.BenchRateLabel)
+	}
+	// The answer names the machines its costs were measured on, each saying
+	// whether it is this server's class.
+	if len(w.CostHosts) == 0 {
+		t.Error("cost_hosts is empty: the shipped table was measured on a named machine")
+	}
+	for _, h := range w.CostHosts {
+		if h.Name == "" || h.Cores <= 0 || h.SameAsThisHost == nil {
+			t.Errorf("cost host %+v, want a name, cores and same_as_this_host", h)
+		}
 	}
 	if !w.Ceiling.Withheld || w.Ceiling.Message != capacity.NotEnoughLoadLabel {
 		t.Errorf("ceiling = %+v, want withheld as %q", w.Ceiling, capacity.NotEnoughLoadLabel)
 	}
 }
 
-// TestCapacitySizeIsPure: the what-if answers from the body alone. It reads
-// nothing from the database through the capacity read, and two calls with the
-// same body answer the same.
+// TestCapacitySizeIsPure: a what-if that names every figure answers from the
+// body alone. It reads nothing from the database through the capacity read,
+// and two calls with the same body answer the same.
 func TestCapacitySizeIsPure(t *testing.T) {
 	t.Parallel()
 	if testing.Short() {
@@ -139,9 +183,9 @@ func TestCapacitySizeIsPure(t *testing.T) {
 	t.Cleanup(srv.Close)
 	c := &apiClient{t: t, ctx: r.ctx, base: srv.URL}
 	body := map[string]any{
-		"systems_by_type": map[string]int{"meeting": 1000}, "standards": 3,
+		"systems_by_type": map[string]int{"meeting": 1000}, "standards": 3, "drivers": 2,
 		"polls":      []map[string]any{{"driver": "d", "task": "t", "samples_per_poll": 20, "polls_per_second": 100}},
-		"deployment": map[string]any{"evaluator_concurrency": 4},
+		"deployment": map[string]any{"evaluator_concurrency": 4, "calc_rules_per_system": 5},
 	}
 	first := c.do(r.owner, http.MethodPost, "/platform/capacity:size", body, http.StatusOK)
 	second := c.do(r.owner, http.MethodPost, "/platform/capacity:size", body, http.StatusOK)
@@ -154,6 +198,17 @@ func TestCapacitySizeIsPure(t *testing.T) {
 	}
 	if len(a.Queues) == 0 || len(a.Queues) != len(b.Queues) {
 		t.Fatalf("queues = %d then %d, want the same non-empty set", len(a.Queues), len(b.Queues))
+	}
+	// Every role carries a state per figure, one of the three the API names.
+	if len(a.Roles) != 3 {
+		t.Fatalf("roles = %d, want 3", len(a.Roles))
+	}
+	for _, ro := range a.Roles {
+		for _, st := range []string{ro.CoresState, ro.RAMState, ro.DiskState} {
+			if st != "calibrated" && st != "not_yet_calibrated" && st != "not_used" {
+				t.Errorf("%s has figure state %q", ro.Role, st)
+			}
+		}
 	}
 	for _, q := range a.Queues {
 		if q.ActualUtilization != nil {
@@ -209,6 +264,208 @@ func TestCapacityListsATaskNeverPolledAsNotForecastYet(t *testing.T) {
 	}
 	if len(w.NotForecastYet) != 1 || w.NotForecastYet[0] != "/"+never {
 		t.Errorf("not_forecast_yet = %v, want only the never-polled task %q", w.NotForecastYet, "/"+never)
+	}
+}
+
+// sizeFleetRig is a fleet of two systems whose two driver poll tasks have
+// reported what they yield, so the live mix per system is known.
+func sizeFleetRig(t *testing.T) (*platformViewRig, string) {
+	t.Helper()
+	r := newPlatformViewRig(t)
+	gw, err := storage.NewPG(r.ctx, r.dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	all := scope.Set{All: true}
+	for _, name := range []string{"room-a", "room-b"} {
+		r.c.do(r.owner, http.MethodPost, "/systems", map[string]any{"name": name}, http.StatusCreated)
+	}
+	if _, err := gw.CreateSecret(r.ctx, "", storage.SecretSpec{Name: "mix-community", SecretType: "snmp-community", OwnerKind: "platform",
+		Fields: map[string]string{"community": "public"}}, all, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"mix-a", "mix-b"} {
+		if _, err := gw.CreateComponent(r.ctx, "", storage.ComponentSpec{Name: name}, all, all, all, all, all); err != nil {
+			t.Fatal(err)
+		}
+		r.c.do(r.owner, http.MethodPost, "/endpoints", map[string]any{"driver": "snmp-generic", "component": name,
+			"inputs": map[string]string{"host": "10.20.4.61", "community": "mix-community"}}, http.StatusCreated)
+	}
+	tasks, err := gw.ListTasks(r.ctx, all)
+	if err != nil || len(tasks) == 0 {
+		t.Fatalf("tasks = %+v, %v; want the two endpoints' poll tasks", tasks, err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	var figs []storage.PlatformMetric
+	for _, tk := range tasks {
+		figs = append(figs,
+			storage.PlatformMetric{ComponentID: r.server, Key: writerclass.TaskPollSamples, Instance: tk.ID, Value: 3, TS: now},
+			storage.PlatformMetric{ComponentID: r.server, Key: writerclass.TaskPollCount, Instance: tk.ID, Value: 2, TS: now})
+	}
+	if err := gw.RecordPlatformMetrics(r.ctx, figs); err != nil {
+		t.Fatalf("record task figures: %v", err)
+	}
+	// The live read carries each task's configured cadence, which the
+	// forecast prices it at.
+	in, err := gw.CapacityInputs(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driven := 0
+	for _, tk := range tasks {
+		if !bytes.Contains(tk.Spec, []byte(`"driver"`)) {
+			continue
+		}
+		driven++
+		if in.TaskEverySeconds[tk.ID] <= 0 {
+			t.Errorf("driver task %s has no cadence in %v; spec %s", tk.ID, in.TaskEverySeconds, tk.Spec)
+		}
+	}
+	if driven != 2 {
+		t.Errorf("driver tasks = %d, want one per endpoint", driven)
+	}
+	return r, userWithGrants(t, r.ctx, r.dsn, "capacity-size-admin", []grant{{role: "admin", scopeKind: "all"}})
+}
+
+func evaluationForecast(t *testing.T, w capacityWire) float64 {
+	t.Helper()
+	for _, q := range w.Queues {
+		if q.Queue == "evaluation" {
+			if q.ForecastUtilization == nil {
+				t.Fatalf("evaluation has no forecast: %+v", q)
+			}
+			return *q.ForecastUtilization
+		}
+	}
+	t.Fatal("no evaluation queue")
+	return 0
+}
+
+// TestCapacitySizeLeftEmptyUsesTheFleetMix: a what-if that names only systems
+// sizes them at the live fleet's load per system, so "Same as now" is true:
+// the polls the fleet runs now, scaled to the systems asked for. Sizing 500
+// systems is not zero, and 1,000 is twice 500.
+func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r, admin := sizeFleetRig(t)
+	size := func(n int) capacityWire {
+		var w capacityWire
+		body := map[string]any{"systems_by_type": map[string]int{"classroom": n}}
+		if err := json.Unmarshal(r.c.do(admin, http.MethodPost, "/platform/capacity:size", body, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	five, thousand := size(500), size(1000)
+	if five.EvaluationsPerSecond <= 0 {
+		t.Errorf("evaluations a second for 500 systems = %v, want the fleet's mix to price it", five.EvaluationsPerSecond)
+	}
+	f5, f10 := evaluationForecast(t, five), evaluationForecast(t, thousand)
+	if f5 <= 0 {
+		t.Fatalf("evaluation forecast for 500 systems = %v, want above 0", f5)
+	}
+	// About twice: the pipeline's utilization is its evaluations over the
+	// most its worker completes, and the sweep's share of that worker grows
+	// with the systems too, so it rises a little faster than straight.
+	if f10 < 1.99*f5 || f10 > 2.1*f5 {
+		t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v; want about twice", f10, f5)
+	}
+}
+
+// TestCapacitySizeAtTheBenchsLoadPerSystem: a what-if sized with basis bench
+// reads the evaluation bench's corporate load per system, not this install's,
+// and says so; left out, the basis is this install's. The bench's evaluations
+// a second for 500 systems are 500 times its rate per system.
+func TestCapacitySizeAtTheBenchsLoadPerSystem(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r, admin := sizeFleetRig(t)
+	size := func(basis string) capacityWire {
+		var w capacityWire
+		body := map[string]any{"systems_by_type": map[string]int{"classroom": 500}}
+		if basis != "" {
+			body["basis"] = basis
+		}
+		if err := json.Unmarshal(r.c.do(admin, http.MethodPost, "/platform/capacity:size", body, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	install, bench := size(""), size("bench")
+	if install.Basis != "install" || install.BasisLabel != capacity.BasisInstallLabel {
+		t.Errorf("left out, basis = %q %q, want this install's", install.Basis, install.BasisLabel)
+	}
+	if bench.Basis != "bench" || bench.BasisLabel != capacity.BasisBenchLabel {
+		t.Errorf("basis = %q %q, want the bench's", bench.Basis, bench.BasisLabel)
+	}
+	file, err := capacity.ParseUnitCosts(generated.UnitCostsJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := capacity.SizingFromFile(file).Rates.PerSystem * 500
+	if got := bench.EvaluationsPerSecond; got < want*0.999 || got > want*1.001 {
+		t.Errorf("bench evaluations a second = %v, want %v", got, want)
+	}
+	if bench.EvaluationsPerSecondLabel != capacity.BenchRateLabel {
+		t.Errorf("bench evaluations label = %q", bench.EvaluationsPerSecondLabel)
+	}
+	if bench.Plan.Servers < 1 {
+		t.Errorf("plan servers = %d, want at least 1", bench.Plan.Servers)
+	}
+}
+
+// TestCapacityViewPutsAGrowingBacklogFirst: a server whose calc pipeline's
+// pending marks rose across the window read is not keeping up, whatever the
+// forecast says: the view marks the evaluation pipeline, lists it as falling
+// behind and makes it the bottleneck; the outbox, whose depth held, is not.
+func TestCapacityViewPutsAGrowingBacklogFirst(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newPlatformViewRig(t)
+	gw, err := storage.NewPG(r.ctx, r.dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(gw.Close)
+	now := time.Now().UTC().Truncate(time.Second)
+	then := now.Add(-storage.BacklogWindow - time.Minute)
+	if err := gw.RecordPlatformMetrics(r.ctx, []storage.PlatformMetric{
+		{ComponentID: r.server, Key: writerclass.CalcPendingDepth, Value: 100, TS: then},
+		{ComponentID: r.server, Key: writerclass.CalcPendingDepth, Value: 4000, TS: now},
+		{ComponentID: r.server, Key: writerclass.OutboxQueuedDepth, Value: 5, TS: then},
+		{ComponentID: r.server, Key: writerclass.OutboxQueuedDepth, Value: 5, TS: now},
+	}); err != nil {
+		t.Fatalf("record backlog depths: %v", err)
+	}
+	var w capacityWire
+	if err := json.Unmarshal(r.c.do(userWithGrants(t, r.ctx, r.dsn, "backlog-admin", []grant{{role: "admin", scopeKind: "all"}}), http.MethodGet, "/platform/capacity", nil, http.StatusOK), &w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.FallingBehind) != 1 || w.FallingBehind[0] != "evaluation" {
+		t.Fatalf("falling_behind = %v, want the evaluation pipeline alone", w.FallingBehind)
+	}
+	for _, q := range w.Queues {
+		switch q.Queue {
+		case "evaluation":
+			if !q.BacklogGrowing || !q.Bottleneck || q.BacklogPerSecond == nil || *q.BacklogPerSecond <= 0 {
+				t.Errorf("evaluation = %+v, want its growing backlog marked and it the bottleneck", q)
+			}
+		case "outbox":
+			if q.BacklogGrowing {
+				t.Errorf("outbox = %+v, its depth held", q)
+			}
+		}
+	}
+	if w.HostFacts.ServerCores <= 0 || w.HostFacts.SpeedRatio <= 0 {
+		t.Errorf("host facts = %+v, want the cores and a speed ratio", w.HostFacts)
 	}
 }
 

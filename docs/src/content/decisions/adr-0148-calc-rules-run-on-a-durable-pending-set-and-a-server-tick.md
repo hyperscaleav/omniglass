@@ -2,7 +2,7 @@
 title: "Calc rules run on a durable pending set and a server tick, not a JetStream consumer"
 date: 2026-10-21
 status: "Accepted, amended (#1018, #3311)"
-summary: "Component calc rules run on a durable `calc_pending` set marked in the sample-write transaction and drained by a 1s server tick (`SKIP LOCKED`, one transaction per mark), writing calculated samples through the same path so event rules evaluate them; marks are held by their writer until commit, the ingest retries a deadlock, a failing mark is deferred, a rule write recomputes its owners; a write never marks its own rule; a missing input writes nothing and is recorded in `calc_rule_state`; an unchanged result writes no row. Diverges from the JetStream calc consumer (#430). **Amended (#1018):** every input binds as the list of its per-instance values, an expression's included, and the marking probe reads `calc_rule_input` by key id. **Amended (#3311):** replicas no longer share the queue: each drains only the marks of the evaluation keys it holds"
+summary: "Component calc rules run on a durable `calc_pending` set marked in the sample-write transaction and drained by a 1s server tick (`SKIP LOCKED`, one transaction per mark at first, set-based batches since #3359), writing calculated samples through the same path so event rules evaluate them; marks are held by their writer until commit, the ingest retries a deadlock, a failing mark is deferred, a rule write recomputes its owners; a write never marks its own rule; a missing input writes nothing and is recorded in `calc_rule_state`; an unchanged result writes no row. Diverges from the JetStream calc consumer (#430). **Amended (#1018):** every input binds as the list of its per-instance values, an expression's included, and the marking probe reads `calc_rule_input` by key id. **Amended (#3311):** replicas no longer share the queue: each drains only the marks of the evaluation keys it holds. **Amended (#3359):** marks are served in set-based batches and written only on a changed value"
 ---
 
 - **Date:** 2026-10-21 | **Status:** Accepted | **Pages:** [calculations](/concepts/rules/calculations/), [datapoints](/concepts/telemetry/properties/), [messaging](/developer/architecture/messaging/), [state placement](/developer/architecture/state-placement/)
@@ -72,10 +72,16 @@ summary: "Component calc rules run on a durable `calc_pending` set marked in the
   aggregate value. The marking probe reads `calc_rule_input` by key id (the inputs' GIN index went with
   the jsonb column), so a property and a metric of one name mark only the rules reading that lane's key.
 - **Amended 2026-12-06 (#3311):** point 2's shared queue no longer holds. The calc drain asks one
-  `EvaluationHolder` per evaluation key, as the system event rule sweep does (a system is its own key; a component takes its primary system's,
+  `EvaluationHolder` per evaluation key, as the system event rules do on the evaluation tick (a system is its own key; a component takes its primary system's,
   else its location's, else the fleet's; [ADR-3224](/developer/architecture/decisions/adr-3224/)), and
   each replica's drain claims, heads and windows only the marks of the evaluation keys it holds, its depth
   counting those alone. Workers within one replica still share its marks under `SKIP LOCKED`, and no new
   queue was added. The marks now live per tier (`component_calc_rule_pending`, `system_calc_rule_pending`)
   and a rule marks the owners its bindings reach, not the owners a selector picks (ADR-3224). Until a
   placement leader assigns keys, one server holds every key and every statement is unchanged.
+- **Amended (#3359):** the summary and points 1 and 2 describe the first build. The tick now serves marks in
+  set-based batches, not one transaction per mark. A metric sample marks only when its value changed, not on every
+  sample; a property sample marks every time. The landing takes no event rule rows, since it evaluates no event rule: it writes due marks and
+  the holder's pipeline evaluates them on the tick (#3309), so the lock order in point 1 no longer starts with
+  the event rule rows. System event rules run in the same tick (#3356). See
+  [ADR-3359](/developer/architecture/decisions/adr-3359/).

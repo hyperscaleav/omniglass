@@ -78,7 +78,10 @@ func apportion(total, part, whole float64) float64 {
 // runTotals are the run-wide figures costs puts on its rows. The Postgres
 // CPU and the I/O are nil when not read.
 type runTotals struct {
-	WAL     int64
+	WAL int64
+	// Queued is the action rows the run's alarm transitions wrote (#3354),
+	// the denominator of the outbox write's per-action figures.
+	Queued  int64
 	CPUMs   float64
 	PGCPUMs *float64
 	IOBytes *float64

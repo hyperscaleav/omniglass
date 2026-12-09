@@ -45,6 +45,7 @@ refs: [1318, 109, 618, 1341, 419, 1345]
      so a snooze waits for a transition already judged; the sweep only tries the lock and skips a
      held condition for the rest of its pass. It moves to the time
      primitive when #419 lands, as ADR-0618 records for the drain.
+- **Amended (#3357):** the end of a snooze is no longer audited when the platform does it. A `snooze-end` from the deadline passing writes no audit row (its actor is empty), and `unsnooze` by a person still does ([ADR-3357](/developer/architecture/decisions/adr-3357/)). Old rows stay.
 - **Refines** [ADR-0109](/developer/architecture/decisions/adr-0109/):
   its refusal of snooze rested on there being nothing to suppress, and #618 built the notification
   lane. Un-acknowledge, resolve and bulk acknowledge stay refused. It also refines the alarms page's

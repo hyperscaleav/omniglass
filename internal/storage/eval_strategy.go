@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/hyperscaleav/omniglass/internal/writerclass"
 )
 
 // The evaluation strategies (#3340, under #3249). Each candidate way of
@@ -50,7 +52,11 @@ type EvalCost struct {
 	Evaluations int
 	Transitions int
 	Skips       int
-	Took        time.Duration
+	// Platform is the evaluations of those counted that were the
+	// platform's own rules (on a platform key, so on the server's and the
+	// outposts' platform components), which do not grow with the fleet.
+	Platform int
+	Took     time.Duration
 	// Rules is the evaluations of those counted, by the rule that was
 	// evaluated (#3281): what a unit's Took is shared among, by evaluations,
 	// to attribute time to a rule. A unit that evaluated rules of more than
@@ -74,6 +80,7 @@ type evalRecordKey struct{}
 type evalRecord struct {
 	kind                            EvalKind
 	evaluations, transitions, skips int
+	platform                        int
 	rules                           map[string]int
 }
 
@@ -104,7 +111,7 @@ func beginEval(ctx context.Context, kind EvalKind) (context.Context, func()) {
 	rec := &evalRecord{kind: kind}
 	start := time.Now()
 	return context.WithValue(ctx, evalRecordKey{}, rec), func() {
-		a.Evaluated(EvalCost{Kind: kind, Evaluations: rec.evaluations, Transitions: rec.transitions, Skips: rec.skips, Took: time.Since(start), Rules: rec.rules})
+		a.Evaluated(EvalCost{Kind: kind, Evaluations: rec.evaluations, Transitions: rec.transitions, Skips: rec.skips, Platform: rec.platform, Took: time.Since(start), Rules: rec.rules})
 	}
 }
 
@@ -126,6 +133,16 @@ func evalRuleCounted(ctx context.Context, ruleID string) {
 			}
 			r.rules[ruleID]++
 		}
+	}
+}
+
+// evalRuleCountedOn is evalRuleCounted for a rule on sampleKey: an
+// evaluation of a rule on a platform key is also counted as the platform's
+// own (#3281).
+func evalRuleCountedOn(ctx context.Context, ruleID, sampleKey string) {
+	evalRuleCounted(ctx, ruleID)
+	if r, ok := ctx.Value(evalRecordKey{}).(*evalRecord); ok && writerclass.IsPlatformKey(sampleKey) {
+		r.platform++
 	}
 }
 

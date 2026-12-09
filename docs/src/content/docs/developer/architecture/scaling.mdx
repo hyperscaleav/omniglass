@@ -30,7 +30,8 @@ database, outposts talk to the server only over the bus). It runs two ways:
 - **`omniglass outpost run`**: collection, at a site or centrally for cloud and SaaS sources. It
   connects out to the server's bus and needs nothing inbound ([outposts](/concepts/collection/outposts/)).
 
-`omniglass migrate` applies the schema, and the server's boot refuses a schema newer than it knows.
+`omniglass migrate` applies the schema, and is the only thing that does: the server refuses to boot on a
+schema that is behind it or newer than it knows ([ADR-3402](/developer/architecture/decisions/adr-3402/)).
 A release ships as binaries for each platform, a multi-arch container image and a Helm chart.
 
 The one-command way to run everything on a laptop is the
@@ -165,16 +166,25 @@ expected cost
 The evaluation bench measures ways of evaluating rules under one load: 3,000 synthetic systems
 sampled every 30 s through the real ingest path, a calc tick every second and a rule sweep every
 five. For each candidate it reports the time from a sample's commit to the rule outcome it causes,
-the cost of one rule evaluated at one owner, and a digest of the alarms, events, calc state and
-calc outputs left behind, which every candidate must match.
+the cost of one rule evaluated for one system or component, and a digest of the alarms, events, calc state,
+calc outputs and deliveries left behind, which every candidate must match. The digest leaves out
+the windowed calc rules the bench adds only to price reads by window: their value depends on
+whether the digest is read just before or just after a window's edge. It counts a delivery sent
+or suppressed as one settled state, since suppression is checked again at delivery time and the
+same outcome can end either way. A delivery still queued or failed counts on its own.
+
+Each run also reads the footprint the capacity model sizes from: the bench's process and the
+database at rest before the stream (memory, the database's size and its shared memory), and how much
+disk each retention lane takes per landed sample over the stream.
 
 Run it with `make eval-bench`, then `make eval-bench-merge` to put runs into the file this page
 renders. `EVAL_BENCH_ARGS` takes:
 
 - `-primary-dsn`, `-standby-dsn`: the database to run on (default a throwaway container).
 - `-candidates`, `-replicas 2`, `-drop-wakes`: what to run.
+- `-actions=false`, `-burst`: leave the action rules out, to read their effect on the evaluators; fault this many units at once, midway through the stream, to fill the outbox.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
-- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until the p99 of a calc tick or a sweep passes its tick or ingest starts a second behind its schedule. `-capacity-abort-late` cuts a step short when ingest is that far behind.
+- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until the p99 of a calc tick or a sweep passes its tick or ingest starts a second behind its schedule. The sweep p99 is read without the burst: the sweeps from the burst's start until its queue empties are left out and reported on their own (their slowest sweep and how long the queue took to empty), since the one sweep that raises the burst's alarms all at once would otherwise be the whole p99. A step whose burst queue never empties within the drain limit does not hold. `-capacity-abort-late` cuts a step short when ingest is that far behind.
 - `-capacity-dial name=v1,v2,...`: the capacity mode over one dial (below). The fleet stays at `-systems`. Only the named dial moves; the others stay where the other flags put them. The steps stop at the first one that does not hold one tick.
 - `-scenario`: the lab scenario the fleet is built from, `corporate` by default or `university`.
 - `-standard`: every system in the fleet is one of this standard of the scenario. Name it alone (`training-room`) or as a size of its parent (`classroom/large`). With `-capacity-steps`, it shows how many of that standard one server holds.
@@ -190,7 +200,7 @@ load profile has seven dials. Each is its own flag, and every report records all
 - **Window share** (`-window-share`, dial `window_share`): the share of keys, 0 to 1, that also get a rule averaging the value over five minutes. A rule that reads a window cannot be skipped, so each sample costs an evaluation.
 - **System rules** (`-system-rules`, dial `system_rules`): extra system event rules on each system, copies of the rules its standard already has.
 - **Events** (`-events`, dial `events`): event lines each device lands a minute, beside its samples. No rule reads them, so a line costs its landing.
-- **Burst** (`-burst`, dial `burst`): the share of values, 0 to 1, that change in the same second, halfway through the run. The report says how long the burst took to drain.
+- **Burst** (`-burst-share`, dial `burst`): the share of values, 0 to 1, that fault in the same second, halfway through the run. It is the same burst `-burst` sizes by a count of units. The report says how long the burst took to drain.
 
 The base profile is the bench as it ran before the dials. A run that sets none lands the same samples and
 leaves the same digest. A dial that adds rules writes them to a copy of the fleet's database, so the
@@ -235,15 +245,13 @@ prices each system by its standard's estimate, and a system with no standard by 
 
 The bench keeps two candidates:
 
-1. `per-mark-serial`: today's evaluators, event rules evaluated in the landing. It stays in the code as the bench's correctness reference, and every other candidate's digest is held to it.
+1. `per-mark-serial`: the earlier evaluators, event rules evaluated in the landing. It stays in the code as the bench's correctness reference, and every other candidate's digest is held to it.
 2. `production`: what the server runs: the calc tick in batches (marks served 200 to a transaction, a rule skipped when its inputs have not changed, evaluation keys held in memory), component event rules with a due mark written by the landing, the samples carried to the holder on commit and a backstop reading the marks a lost wake left, the due marks in a migrated table, and system event rules on the tick: a system a sample or a rule write marked, or whose streak's sustain has run out (read from the due time stored with the streak), evaluated in batches that read each kind of input once, a system whose members read as they did skipped while its streak waits. On every tier the skip's fingerprint holds the variables the rules read, resolved down each owner's cascade in one statement a batch (none when no rule reads a variable), so a variable changed anywhere under an owner is evaluated on the next tick. The sweep acts only on component event rule streaks.
 
 Eight other candidates were measured and removed ([ADR-3359](/developer/architecture/decisions/adr-3359/)):
 `per-mark-parallel` (eight workers), `set-batch`, `set-batch-skip`, `set-batch-async` (`synchronous_commit`
 off), `eval-key-map`, `wake-carried`, `due-marks` and `watermark`. `production` is the best mix of
-their measured parts. The tables below hold the earlier nine-candidate comparison until the next bench
-run regenerates them; a row for a removed candidate is a measurement of code that is no longer in the
-tree.
+their measured parts. The tables below compare `production` with the `per-mark-serial` reference.
 
 <EvalBench part="host" />
 
@@ -269,6 +277,13 @@ more or a calendar span), wall and database ms, statements and CPU ms:
 Heap one entry costs the production evaluator, built at the fleet's scale in process:
 
 <EvalBench part="entities" />
+
+Action rules, bound on every alarm transition (a webhook to a receiver in the bench's own process, and a
+person's inbox), with the outbox worker driven on its two-second tick, and a burst of faults at once to
+fill the outbox. The outbox write is priced apart from the evaluation whose transaction holds it, and
+a run with `-actions=false` shows what the evaluators cost without them:
+
+<EvalBench part="actions" />
 
 Largest fleet one evaluator holds to one tick, and what lags at the next step (the phase, its
 database time per second against all phases', and CPU), on one replica and on two:
@@ -339,13 +354,21 @@ single-tenant in shape and multi-tenancy lives in orchestration.
 
 ## Limits today
 
+- **Calc-heavy systems fall behind early.** A fleet whose systems run many calculations that change often falls behind on the 1 s calc tick well before the server is busy: on the bench, university classrooms fall behind at 1,000 systems, while the corporate fleet holds 6,000. Tracked in [#3419](https://github.com/hyperscaleav/omniglass/issues/3419).
 - **Embedded Postgres.** The server does not bring Postgres up itself: every install points at an external Postgres, and the lab runs one as a container. Tracked in [#19](https://github.com/hyperscaleav/omniglass/issues/19).
 - **One server in the chart.** The server tier can run as several replicas against one bus and one database, but rule evaluation is not yet held per system, so two replicas would each evaluate the samples they land, and the Helm chart runs one replica until it deploys several. Tracked in [#3218](https://github.com/hyperscaleav/omniglass/issues/3218) and [#3274](https://github.com/hyperscaleav/omniglass/issues/3274).
+- **The sweep has no live reading.** The capacity page forecasts the 5 s sweep from the bench, but the server does not report how long its passes take, so the sweep shows no actual. Tracked in [#3437](https://github.com/hyperscaleav/omniglass/issues/3437).
+- **A second replica adds failover, not evaluation.** With two replicas each server evaluates every system today, so a second replica adds failover, not evaluation throughput, and the capacity model reads its rate per system from the bench's one-replica run. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
 - **The evaluation bench's two replicas.** The bench splits evaluation keys between two replicas by a static hash, because the placement leader that hands keys out and moves them is not built, so no key moves during a run. Tracked in [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
 - **Transitions the batch still writes one at a time.** A batch writes the firings, alarms, alarm slots and events of its transitions one statement a table, but a fire whose component has a dependency edge, and a system fire of a rule another rule explains, are written one transition at a time so the root is named before the notifications it suppresses; an alarm an action rule could notify for queues through the per-alarm path; and health is recomputed once an owner, a few statements each. Tracked in [#3249](https://github.com/hyperscaleav/omniglass/issues/3249).
 - **The bench's wake-ups are in process.** The evaluation bench files a wake in its replica's pipeline in process, standing in for a NATS publish between replicas, so no network hop or encoding is in `production`'s figures. The server's own wake is a core NATS publish to the holder's partition subject ([the evaluation wake](/developer/architecture/messaging/#the-evaluation-wake)), whose hop the bench does not yet measure. A sample landed on a server that does not hold the component's evaluation key is evaluated by the holder from the wake, or, if it is lost, by the holder's one-second backstop from its due mark. Tracked in [#3304](https://github.com/hyperscaleav/omniglass/issues/3304). Real partition assignment is [#3269](https://github.com/hyperscaleav/omniglass/issues/3269).
-- **One forecast threshold for every queue.** The forecast alarm's threshold and horizon are the two platform variables, the same for each queue. Tracked in [#3371](https://github.com/hyperscaleav/omniglass/issues/3371).
-- **Action rules have no unit cost.** The bench does not yet measure an action rule's cost, so the outbox queue has no forecast and the page lists it as not yet calibrated. Tracked in [#3354](https://github.com/hyperscaleav/omniglass/issues/3354).
+- **A standard bind does not move the pipeline's forecast.** Once the bench has measured the pipeline's maximum, the calc tick is counted in the pipeline and the added calc rules are not, so binding a standard neither warns nor is refused by a `calc_tick` or `evaluation` plan limit. Tracked in [#3417](https://github.com/hyperscaleav/omniglass/issues/3417).
+- **One forecast threshold for every queue.** The forecast alarm's threshold and horizon are the two platform variables, the same for each queue, so the alarm does not follow each queue's measured target; the page warns at the target. Tracked in [#3371](https://github.com/hyperscaleav/omniglass/issues/3371).
+- **Figures still estimated.** Each is shown and listed under *Estimated*, never hidden. Cores are sized from the CPU the load takes over a hand-picked 70 percent: no bench run yet measures the most work a core completes. With no saturation run of ingest, its unit is the time a sample holds a landing slot, its waits on the database included, so it is not a clean serial or resource unit; the committed run's measured maximum replaces it. The database and the server's CPU have no deadline the bench reads, so their targets are the fallbacks. A server whose table carries no bench timing loop reads the bench's times as they are. Tracked in [#3281](https://github.com/hyperscaleav/omniglass/issues/3281).
+- **Two backlogs only.** The live overflow signal reads the calc pipeline's pending marks and the outbox's queued rows. The component event rules' due marks and the landing slots report no depth yet, so a growth there shows only in the forecast. Tracked in [#3438](https://github.com/hyperscaleav/omniglass/issues/3438).
+- **Only the pipeline has a measured target.** On one replica the bench's steps held up to 12,000 systems and fell late at 18,000 on the calc tick (likely the 500 marks a pass, [#3419](https://github.com/hyperscaleav/omniglass/issues/3419)), so the pipeline's target is measured; ingest never fell late, and the database and the CPU have no deadline the bench reads, so theirs are the fallbacks. Past 24,000 systems, the largest fleet measured, the model claims nothing. Tracked in [#3419](https://github.com/hyperscaleav/omniglass/issues/3419).
+- **The outpost has no idle footprint.** The bench runs no outpost, so an outpost's idle memory and disk are not measured and its memory and disk read *not yet calibrated*. Tracked in [#3412](https://github.com/hyperscaleav/omniglass/issues/3412).
+- **Two stores are not in the lanes' disk.** The metric lane's figure is its raw rows: the compressed blocks a closed day folds beside them are not in it, since a short bench run closes no day. The trend lane's figure is the metric trends: the property time-in-state rollup is not in it. Tracked in [#3439](https://github.com/hyperscaleav/omniglass/issues/3439).
+- **The outbox queue has no forecast.** The bench measures an action rule's cost and its delivery, but the model does not yet forecast the outbox queue from them, so the page lists it as not yet calibrated. Tracked in [#3411](https://github.com/hyperscaleav/omniglass/issues/3411).
 - **No per-replica capacity.** Capacity is read for the deployment as a whole, and the platform health page does not draw the deployment as a graph of its replicas. Tracked in [#3282](https://github.com/hyperscaleav/omniglass/issues/3282).
 - **No dial results yet.** The unit cost of each kind of work reads *not yet calibrated* until the capacity runs over the dials land. The check that a reference standard's estimate is close to what the bench measures for it waits on those costs too. Tracked in [#3391](https://github.com/hyperscaleav/omniglass/issues/3391).
-- **CPU per evaluation is not calibrated.** The unit-cost table reads *not yet calibrated* for it until the bench run that measures it lands. Tracked in [#3353](https://github.com/hyperscaleav/omniglass/issues/3353).

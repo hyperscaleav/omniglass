@@ -55,6 +55,8 @@ func pruneCommandMemory(executed map[int64]commandOutcome, now time.Time) {
 type commandState struct {
 	executed    map[int64]commandOutcome
 	pullFailing bool
+	// refused is the reason the last pull was refused, logged when it changes.
+	refused string
 }
 
 func newCommandState() *commandState {
@@ -76,11 +78,13 @@ func newCommandState() *commandState {
 // dispatcher (watch, nil for none), so the poll that emits its target reads
 // fast while it is unsettled; the outpost learns nothing of settlement, so
 // each watch reads for the window it carries, counted on this outpost's clock.
-func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collection.Runner, sessions *sessionManager, pool *lanePool, st *commandState, self *outpostReport,
+func runCommands(ctx context.Context, nc *nats.Conn, name, release string, runner *collection.Runner, sessions *sessionManager, pool *lanePool, st *commandState, self *outpostReport,
 	watch func(w collection.SettleWatch)) {
 	now := time.Now()
 	pruneCommandMemory(st.executed, now)
-	msg, err := nc.Request(collection.CommandSubject(name), nil, worklistTimeout)
+	req := nats.NewMsg(collection.CommandSubject(name))
+	req.Header.Set(collection.ReleaseHeader, release)
+	msg, err := nc.RequestMsg(req, worklistTimeout)
 	if err != nil {
 		self.commandPullFailed()
 		if !st.pullFailing {
@@ -89,15 +93,23 @@ func runCommands(ctx context.Context, nc *nats.Conn, name string, runner *collec
 		st.pullFailing = true
 		return
 	}
-	if st.pullFailing {
-		slog.Info("command pull recovered", "facility", "command", "outpost", name)
-		st.pullFailing = false
-	}
 	var reply collection.CommandPullReply
 	if err := json.Unmarshal(msg.Data, &reply); err != nil {
 		self.commandPullFailed()
 		slog.Warn("command pull reply could not be parsed", "facility", "command", "outpost", name, "error", err.Error())
 		return
+	}
+	if reply.Refused != "" {
+		self.commandPullFailed()
+		if st.refused != reply.Refused {
+			slog.Warn("command pull refused", "facility", "command", "outpost", name, "reason", reply.Refused)
+		}
+		st.pullFailing, st.refused = true, reply.Refused
+		return
+	}
+	if st.pullFailing {
+		slog.Info("command pull recovered", "facility", "command", "outpost", name)
+		st.pullFailing, st.refused = false, ""
 	}
 	for _, d := range reply.Commands {
 		if commandWaits(d, sessions) {

@@ -43,7 +43,7 @@ Either way the simulator runs unprivileged, and each privilege it is given buys 
   them; in Kubernetes, set the safe sysctl `net.ipv4.ip_unprivileged_port_start=0` on the pod. A bare
   binary needs `sudo setcap cap_net_bind_service=+ep ./omniglass`. Without any of these, lift the ports
   with `--port-offset 10000` and aim the endpoints at the lifted ports
-  (`omniglass seed-dev --sim-port-offset 10000` seeds the world that way).
+  (`omniglass seed-dev --sim-port-offset 10000` seeds the world that way, on a database `omniglass migrate` has run against).
 - **Ping.** The outpost's pinger is unprivileged: the kernel must let its group send ICMP echo through
   `net.ipv4.ping_group_range` (with Docker, `--sysctl net.ipv4.ping_group_range="0 65535"`). Keep the
   range inside the groups the container's user namespace maps: rootless Docker maps 65537 of them, and

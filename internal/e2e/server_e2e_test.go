@@ -41,8 +41,7 @@ func TestServerHealthzEndToEnd(t *testing.T) {
 		t.Fatalf("go build omniglass: %v\n%s", err, out)
 	}
 
-	// 2. Fresh migrated DB (storagetest re-runs migrate; the server re-runs it
-	//    too on boot, proving migrate is idempotent across the two callers).
+	// 2. Fresh migrated DB: the server refuses one that is not (#3402).
 	dsn := storagetest.NewDSN(t)
 
 	// 3. Run `omniglass server` as a child process on ports it picks.

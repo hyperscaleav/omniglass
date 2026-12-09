@@ -79,6 +79,63 @@ func TestEvaluatedCalcStateCarriesItsInputTimesAndASkipWritesNoRow(t *testing.T)
 	}
 }
 
+// A late sample on one input, older than another input's newest, still moves
+// inputs_changed_at when it changes what the computation reads (#3363): an
+// outpost replaying its spool lands one input's samples behind the other's
+// live ones, and the newest sample time across the inputs never moves.
+func TestALateOlderSampleOnOneInputMovesInputsChangedAt(t *testing.T) {
+	t.Parallel()
+	r := newEvalRig(t)
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "per-person", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}, {Alias: "n", Key: "occupancy-count"}},
+		Reduce: rules.CalcReduce{Expr: "avg(t) * max(n)"}, OutputKey: "temp-sum"}); err != nil {
+		t.Fatal(err)
+	}
+	pl := storage.NewPipeline(r.gw, storage.PipelineOptions{})
+	land := func(key string, v float64, ago time.Duration) time.Time {
+		t.Helper()
+		ts := time.Now().Add(-ago).UTC().Truncate(time.Millisecond)
+		if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), []storage.MetricSampleWrite{{OwnerKind: "component", OwnerID: r.comp,
+			Key: key, Value: v, Source: "test", TS: ts}}); err != nil {
+			t.Fatal(err)
+		}
+		return ts
+	}
+	tick := func() {
+		t.Helper()
+		if _, err := pl.CalcTick(r.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	times := func() (captured, changed time.Time, value string) {
+		t.Helper()
+		if err := r.conn.QueryRow(r.ctx, `select inputs_captured_at, inputs_changed_at, value::text from component_calc_rule_state`).Scan(&captured, &changed, &value); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	land("occupancy-count", 2, 10*time.Minute)
+	live := land("room-temperature", 20, time.Minute)
+	tick()
+	captured, changed, value := times()
+	if !captured.Equal(live) || !changed.Equal(live) || value != "40" {
+		t.Fatalf("captured %v, changed %v, value %s; want both at the live sample %v and 40", captured, changed, value, live)
+	}
+	// The occupancy arrives late, older than the live temperature, and changes the result.
+	land("occupancy-count", 3, 5*time.Minute)
+	tick()
+	again, moved, value := times()
+	if value != "60" {
+		t.Fatalf("the late occupancy computed %s, want 60", value)
+	}
+	if !again.Equal(live) {
+		t.Fatalf("captured %v, want still the live sample %v (the newest input sample)", again, live)
+	}
+	if moved.Equal(changed) {
+		t.Fatalf("a late input changed the result, but inputs_changed_at stayed at %v", changed)
+	}
+}
+
 // The last pass of each partition a holder holds is stamped by a pass that
 // only skipped, and at most once an interval (#3363).
 func TestPassStampAdvancesOnASkipOnlyPassAndCoalesces(t *testing.T) {

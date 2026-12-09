@@ -64,15 +64,66 @@ func TestSizingFromFileNamesRowsAsTheModelReadsThem(t *testing.T) {
 	na := Figure{State: NotApplicable}
 	f := UnitCostFile{Classes: []ClassCosts{
 		{Host: HostRecord{Name: "a", Cores: 8}, Operations: []OperationRow{
-			{Kind: "component_event", Millicores: cal(2), Statements: cal(1), WALBytes: cal(1), IOBytes: cal(1), DBMs: na, WallMs: na}}},
+			{Kind: "component_event", Millicores: cal(2), Statements: cal(1), WALBytes: cal(1), IOBytes: cal(1), DBMs: na, WallMs: na},
+			{Kind: "action_rule", Millicores: cal(5), Statements: cal(1), WALBytes: cal(1), IOBytes: cal(1), DBMs: na, WallMs: na}}},
 		{Host: HostRecord{Name: "b", Cores: 8}, Operations: []OperationRow{
 			{Kind: "driver_poll/http/30s", Millicores: cal(3), Statements: na, WALBytes: na, IOBytes: na, DBMs: na, WallMs: na}}},
 	}}
 	got := SizingFromFile(f)
-	if len(got.Operations) != 2 || got.Operations[0].Kind != "evaluation:component_event" || got.Operations[1].Kind != "poll" {
-		t.Fatalf("operations = %+v, want evaluation:component_event and poll", got.Operations)
+	// An action row is per action, not per evaluation: it never reads as an
+	// evaluation row, whose mean prices the evaluation queue.
+	if len(got.Operations) != 3 || got.Operations[0].Kind != "evaluation:component_event" || got.Operations[1].Kind != "action_rule" || got.Operations[2].Kind != "poll" {
+		t.Fatalf("operations = %+v, want evaluation:component_event, action_rule and poll", got.Operations)
 	}
 	if got.Database.State != Missing {
 		t.Fatalf("database costs = %+v, want missing", got.Database)
+	}
+}
+
+// The database time a landed sample and an evaluation hold comes from the
+// rows' db_ms: the landing row's, and the mean over the evaluation rows (one
+// per kind, never a window class's row); a landed sample reads as the ingest
+// queue's row, and a role's base as its row once both figures are settled.
+func TestSizingFromFileReadsDatabaseTimeAndBases(t *testing.T) {
+	cal := func(v float64) Figure { return Figure{Value: v, State: Calibrated, Source: "s", Run: "r"} }
+	na := Figure{State: NotApplicable}
+	miss := Figure{State: Missing}
+	row := func(kind, class string, db Figure) OperationRow {
+		return OperationRow{Kind: kind, WindowClass: class, Millicores: cal(1), Statements: cal(1), WALBytes: cal(1), IOBytes: cal(1), DBMs: db, WallMs: na}
+	}
+	f := UnitCostFile{Classes: []ClassCosts{{Host: HostRecord{Name: "a", Cores: 8},
+		Operations: []OperationRow{
+			row("component_event", "", cal(4)), row("component_event", "long", cal(100)), row("system_calc", "", cal(2)),
+			row(SampleLandingKind, "", cal(0.1)), row(CalcTickKind, "", cal(3)),
+		},
+		Bases: []BaseRow{
+			{Role: RoleServer, RAMBytes: cal(50 << 20), DiskBytes: na},
+			{Role: RoleDatabase, RAMBytes: cal(4 << 30), DiskBytes: cal(2 << 30)},
+			{Role: RoleOutpost, RAMBytes: miss, DiskBytes: miss},
+		}}}}
+	got := SizingFromFile(f)
+	if got.Database.State != Calibrated || got.Database.LandingDBMs != 0.1 || got.Database.EvaluationDBMs != 3 {
+		t.Errorf("database costs = %+v, want landing 0.1 ms and evaluation the mean of 4 and 2", got.Database)
+	}
+	kinds := map[string]bool{}
+	for _, o := range got.Operations {
+		kinds[o.Kind] = true
+	}
+	if !kinds[string(QueueIngest)] || !kinds[CalcTickKind] || kinds[SampleLandingKind] {
+		t.Errorf("operations %v, want the landing read as ingest and the calc tick as itself", kinds)
+	}
+	if b, ok := got.Base[RoleServer]; !ok || b.RAMBytes != 50<<20 || b.DiskBytes != 0 {
+		t.Errorf("server base = %+v, %v", b, ok)
+	}
+	if b := got.Base[RoleDatabase]; b.RAMBytes != 4<<30 || b.DiskBytes != 2<<30 {
+		t.Errorf("database base = %+v", b)
+	}
+	if _, ok := got.Base[RoleOutpost]; ok {
+		t.Error("an outpost base with missing figures was read")
+	}
+
+	f.Classes[0].Operations[3].DBMs = miss
+	if got := SizingFromFile(f); got.Database.State != Missing {
+		t.Errorf("database costs with no landing time = %+v, want missing", got.Database)
 	}
 }

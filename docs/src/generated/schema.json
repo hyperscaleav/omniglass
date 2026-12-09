@@ -1152,6 +1152,11 @@
       "nullable": true,
       "fk": true,
       "fk_target": "component.id"
+     },
+     {
+      "name": "release_version",
+      "type": "text",
+      "nullable": true
      }
     ],
     "uniques": [
@@ -5896,6 +5901,11 @@
       "name": "inputs_changed_at",
       "type": "timestamp with time zone",
       "nullable": true
+     },
+     {
+      "name": "inputs_print",
+      "type": "text",
+      "nullable": true
      }
     ],
     "checks": [
@@ -8756,6 +8766,11 @@
      {
       "name": "inputs_changed_at",
       "type": "timestamp with time zone",
+      "nullable": true
+     },
+     {
+      "name": "inputs_print",
+      "type": "text",
       "nullable": true
      }
     ],

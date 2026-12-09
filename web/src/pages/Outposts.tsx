@@ -9,13 +9,17 @@ import BladeField from "../components/BladeField";
 import { identityColumn } from "../components/IdentityCell";
 import Button from "../components/Button";
 import { useFormActions } from "../lib/formactions";
-import { Check, Copy, Plus, Server } from "../components/icons";
+import { ArrowUpRight, Check, Copy, Plus, Server } from "../components/icons";
 import KVStacked from "../components/KVStacked";
 import OccurrenceList from "../components/OccurrenceList";
 import TagAdder from "../components/TagAdder";
 import TagPills from "../components/TagPills";
 import { tagFilterKeys } from "../lib/predicate";
 import {
+  releaseNotice,
+  mismatchNotice,
+  outpostStatusLabel,
+  UPGRADE_DOC,
   type Outpost,
   type EnrollOutput,
   type OutpostStatus,
@@ -56,13 +60,27 @@ import { confirmDelete } from "../lib/confirm";
 const NEUTRAL_PILL = "bg-base-content/10 text-base-content/70 border-transparent";
 const STATUS: Record<OutpostStatus, { label: string; badge: string }> = {
   up: { label: "up", badge: "badge-soft badge-success" },
+  "upgrade-required": { label: outpostStatusLabel("upgrade-required"), badge: "badge-soft badge-error" },
   down: { label: "down", badge: "badge-soft badge-error" },
   never: { label: "never", badge: NEUTRAL_PILL },
 };
 
+// The version reads plain when it matches the server, in a yellow badge when it
+// is only a patch apart (it still works), and in a red one when it does not.
+function VersionCell(props: { outpost: Outpost }) {
+  // Every version sits in the same badge box (clear when it matches), so the
+  // text lines up down the column whether or not it is marked.
+  const tone = () => (props.outpost.release_refusal ? "badge-soft badge-error" : props.outpost.release_mismatch ? "badge-soft badge-warning" : "border-transparent bg-transparent text-muted");
+  return (
+    <Show when={props.outpost.release_version} fallback={<span class="text-faint">-</span>}>
+      <span class={`badge badge-sm font-data ${tone()}`}>{props.outpost.release_version}</span>
+    </Show>
+  );
+}
+
 function StatusPill(props: { outpost: Outpost }) {
   const s = () => outpostStatus(props.outpost);
-  return <span class={`badge badge-sm ${STATUS[s()].badge}`}>{STATUS[s()].label}</span>;
+  return <span class={`badge badge-sm whitespace-nowrap ${STATUS[s()].badge}`}>{STATUS[s()].label}</span>;
 }
 
 // The outpost columns: Name is the shared identity cell (label over address, the
@@ -72,12 +90,16 @@ function StatusPill(props: { outpost: Outpost }) {
 const columns: FlatColumn<Outpost>[] = [
   identityColumn<Outpost>(),
   {
-    key: "status", label: "Status", width: "120px", sortVal: (n) => outpostStatus(n),
+    key: "status", label: "Status", width: "150px", sortVal: (n) => outpostStatus(n),
     cell: (n) => <StatusPill outpost={n} />,
   },
   {
     key: "heartbeat", label: "Last heartbeat", width: "160px", sortVal: (n) => n.last_heartbeat_at ?? "",
     cell: (n) => (n.last_heartbeat_at ? <span class="tnum text-muted">{rel(n.last_heartbeat_at)}</span> : <span class="text-faint">-</span>),
+  },
+  {
+    key: "version", label: "Version", width: "140px", sortVal: (n) => n.release_version ?? "",
+    cell: (n) => <VersionCell outpost={n} />,
   },
   {
     key: "tags", label: "Tags", width: "300px",
@@ -268,12 +290,32 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
           <Show when={err()}>
             <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
           </Show>
+          <Show when={outpost().release_refusal || outpost().release_mismatch}>
+            <div role="alert" class={`alert alert-soft text-sm ${outpost().release_refusal ? "alert-error" : "alert-warning"}`} data-testid="outpost-release">
+              <div class="flex flex-col gap-1">
+                <span>{outpost().release_refusal ? releaseNotice(outpost()) : mismatchNotice(outpost())}</span>
+                <span class="flex flex-wrap gap-x-4">
+                  <Show when={outpost().server_release_url}>
+                    {(url) => (
+                      <a href={url()} target="_blank" rel="noopener noreferrer" class="link inline-flex items-center gap-1 font-medium">
+                        Download {outpost().server_release} <ArrowUpRight size={12} />
+                      </a>
+                    )}
+                  </Show>
+                  <a href={UPGRADE_DOC} target="_blank" rel="noopener noreferrer" class="link inline-flex items-center gap-1 font-medium">
+                    How to upgrade <ArrowUpRight size={12} />
+                  </a>
+                </span>
+              </div>
+            </div>
+          </Show>
 
           <div class="grid grid-cols-2 gap-4">
             <KVStacked bind="name" value={<span class="font-data">{outpost().name}</span>} />
             <KVStacked label="Status" value={STATUS[outpostStatus(outpost())].label} />
             <KVStacked label="Last heartbeat" value={outpost().last_heartbeat_at ? rel(outpost().last_heartbeat_at!) : <span class="text-faint">never</span>} />
             <KVStacked label="Enrolled" value={outpost().enrolled ? (outpost().enrolled_at ? rel(outpost().enrolled_at!) : "yes") : <span class="text-faint">not yet</span>} />
+            <KVStacked label="Version" value={outpost().release_version ? <span class="font-data">{outpost().release_version}</span> : <span class="text-faint">unknown</span>} />
           </div>
 
           <BladeField

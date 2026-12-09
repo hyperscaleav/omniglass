@@ -476,7 +476,7 @@ func (e *ruleEvaluator) judge(ctx context.Context, tx pgx.Tx, lane rules.Lane, o
 		if !on {
 			continue
 		}
-		evalRuleCounted(ctx, rule.ID)
+		evalRuleCountedOn(ctx, rule.ID, key)
 		history, err := e.p.ruleHistory(ctx, tx, r, o, instance)
 		if err != nil {
 			return nil, err
@@ -1246,7 +1246,7 @@ type dueStreak struct {
 func (p *PG) sweepStreak(ctx context.Context, d dueStreak) error {
 	ctx, done := beginEval(ctx, EvalComponentEvent)
 	defer done()
-	evalRuleCounted(ctx, d.rule.ID)
+	evalRuleCountedOn(ctx, d.rule.ID, d.rule.SampleKey)
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("storage: begin rule sweep: %w", err)
@@ -1577,8 +1577,8 @@ type EventRuleLive struct {
 	Firings []RuleFiring
 	Open    []RuleOpenAlarm
 	Pending []RuleStreak
-	// LastJudgedAt is when the rule last judged a sample, to within
-	// liveStampEvery; nil when it never has.
+	// LastJudgedAt is when the rule last evaluated a sample, to within
+	// liveStampEvery; nil when it never has (EventRule.LastJudgedAt).
 	LastJudgedAt *time.Time
 	// CriteriaError is why the rule's criteria do not compile; nil when
 	// they do.
@@ -2118,6 +2118,13 @@ func (p *PG) rejudgeSeries(ctx context.Context, c ruleCandidate, releaseEmpty bo
 	if !r.Enabled {
 		return nil
 	}
+	// A release may park the series' marks: they come before the series lock
+	// (lockReleaseDue).
+	if releaseEmpty {
+		if err := lockReleaseDue(ctx, tx, c.component, []EventRule{r}, [][]string{{c.instance}}); err != nil {
+			return err
+		}
+	}
 	if err := lockAdvisory(ctx, tx, ruleSeriesLockKey(r.ID, c.component, c.instance)); err != nil {
 		return err
 	}
@@ -2159,6 +2166,16 @@ func (p *PG) judgeSeriesTx(ctx context.Context, tx pgx.Tx, actorID string, r Eve
 		if held, err := instanceHeld(ctx, tx, o.comp.ID, instance, r.SampleKey); err != nil || held {
 			return false, err
 		}
+		// The series' stored value outlives what the rule held on it: park a
+		// due mark so the next landing evaluates it whatever its value, and
+		// forget what the skip remembers of it. The mark before the
+		// firing's end, whose health lock comes after the marks.
+		if r.SampleLane == rules.LaneMetric {
+			if _, err := tx.Exec(ctx, parkReleasedSQL, o.comp.ID, instance, r.SampleKey); err != nil {
+				return false, fmt.Errorf("storage: rule %s park the released series on %s: %w", r.Name, o.comp.Name, err)
+			}
+		}
+		p.evalMoved(tx, evalMove{released: []seriesMark{{lane: r.SampleLane, component: o.comp.ID, key: r.SampleKey, instance: instance}}})
 		if err := p.endFiring(ctx, tx, actorID, r, &o.comp, instance, edgeSample{}, cause); err != nil {
 			return false, err
 		}

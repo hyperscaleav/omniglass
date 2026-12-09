@@ -224,7 +224,8 @@ A **username and password** is the path for a human at the web console: the serv
 it and sets an httpOnly session cookie. The CLI itself always uses a bearer token.
 
 The first owner is created directly against the database with `bootstrap` (the trusted lane,
-no running server needed):
+no running server needed). Run `omniglass migrate` first: `bootstrap`, `token` and `set-password`
+refuse a database that is empty or behind.
 
 ```sh
 # Mints a bearer credential (the token is printed once) and, with --password, a password
@@ -314,7 +315,7 @@ bottleneck and the ceiling, and lists what is not measured or not yet calibrated
 capacity size` runs the same model on volumes you give it (`--systems-by-type '{"meeting":1000}'
 --standards 3`) and reads nothing from the server's data. A `system create` or `system batchCreate`, a `system update` that
 binds a standard, an `endpoint create` that attaches a driver and a `product update` that sets one print `capacity_warnings` in their result
-when they take a queue to 80 percent of its forecast, and exit with the `409` problem under a configured
+when they take a queue to its scale threshold (its measured target, or with none 80 percent of its forecast), and exit with the `409` problem under a configured
 [plan limit](/admin-guide/values/settings/#the-plan-limit).
 
 ## Generated versus hand-written

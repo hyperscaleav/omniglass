@@ -4,9 +4,12 @@ name: test
 # this is the backstop on every PR and on main. It runs the same make targets,
 # one job per part of `make test`, so the two cannot drift (#214) and the wall
 # time is the slowest part, not the sum (#1536): the SPA typecheck and vitest
-# suite, the Go tiers as three shards (internal/storage, internal/devseed, and
-# every other package, the last derived by the Makefile so a new package joins
-# it on its own), then the NET_ADMIN tier. The required check is the `test` job
+# suite, the Go tiers as four shards (internal/storage, internal/devseed,
+# internal/bus, and every other package, the last derived by the Makefile so a
+# new package joins it on its own), then the NET_ADMIN tier. internal/storage
+# runs as three parts and internal/bus as two, each on a runner of its own
+# (#3374): both are bound by a 4-core runner's CPU with their tests already
+# parallel, so more runners is what shortens the wait. The required check is the `test` job
 # at the bottom, which rolls them up. The integration and e2e tiers use
 # testcontainers-go, which needs a Docker daemon; ubuntu-latest ships one.
 #
@@ -45,6 +48,7 @@ jobs:
   # is needed to classify it; off a PR the script runs everything.
   changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
@@ -71,6 +75,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    name: test-go-storage (${{ matrix.part }}/3)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -80,13 +90,14 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Test (make test-go-storage)
-        run: make test-go-storage TEST_PARALLEL="$(nproc)"
+      - name: Test (make test-go-storage, part ${{ matrix.part }} of 3)
+        run: make test-go-storage TEST_PARALLEL="$(nproc)" GO_TEST_PARTS=3 GO_TEST_PART=${{ matrix.part }}
 
   test-go-devseed:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -98,10 +109,37 @@ jobs:
       - name: Test (make test-go-devseed)
         run: make test-go-devseed TEST_PARALLEL="$(nproc)"
 
+  test-go-bus:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    name: test-go-bus (${{ matrix.part }}/2)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test (make test-go-bus, part ${{ matrix.part }} of 2)
+        run: make test-go-bus TEST_PARALLEL="$(nproc)" GO_TEST_PARTS=2 GO_TEST_PART=${{ matrix.part }}
+
   test-go-rest:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    name: test-go-rest (${{ matrix.part }}/2)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -124,14 +162,15 @@ jobs:
       - name: Allow unprivileged ICMP (for the icmp capability gate)
         run: sudo sysctl -w net.ipv4.ping_group_range="0 2147483647"
 
-      - name: Test (make test-go-rest)
-        run: make test-go-rest TEST_PARALLEL="$(nproc)"
+      - name: Test (make test-go-rest, part ${{ matrix.part }} of 2)
+        run: make test-go-rest TEST_PARALLEL="$(nproc)" GO_TEST_PARTS=2 GO_TEST_PART=${{ matrix.part }}
 
   # The SPA's typecheck and vitest suite. Needs node and nothing else.
   test-web:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -139,7 +178,7 @@ jobs:
         with:
           version: 10
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -150,17 +189,32 @@ jobs:
 
   # The NET_ADMIN tier (impairments rewrite the firewall and tc of the network
   # they run in), which make runs in a container with its own network namespace,
-  # never on the runner's own network. Needs Docker and nothing else: the Go
-  # toolchain is the container's.
+  # never on the runner's own network. The Go toolchain is the container's;
+  # setup-go is here only for its cache (#3374): the container reads and fills
+  # the runner's module and build caches, so a fresh runner does not download
+  # and compile every dependency again.
   test-netadmin:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 12
+    # Its packages run one at a time because they share one network namespace;
+    # two runners are two namespaces, so the tier runs in two parts (#3374).
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    name: test-netadmin (${{ matrix.part }}/2)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
       - name: Test (make test-netadmin)
-        run: make test-netadmin
+        run: make test-netadmin NETADMIN_GOMOD="$(go env GOMODCACHE)" NETADMIN_GOCACHE="$(go env GOCACHE)" GO_TEST_PARTS=2 GO_TEST_PART=${{ matrix.part }}
 
   # The required check. The ruleset requires a check named `test`; this job is
   # that name, and it passes only when the change lookup and every part a push
@@ -171,8 +225,9 @@ jobs:
   # check would read as pending forever. A new shard must be added to needs.
   test:
     if: always()
-    needs: [changes, test-go-storage, test-go-devseed, test-go-rest, test-web, test-netadmin]
+    needs: [changes, test-go-storage, test-go-devseed, test-go-bus, test-go-rest, test-web, test-netadmin]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Every part this push needed succeeded
         env:
@@ -192,6 +247,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.image == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -261,6 +317,7 @@ jobs:
     needs: [changes, build]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Does this push need e2e?
         id: gate
@@ -287,7 +344,7 @@ jobs:
         with:
           version: 10
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.gate.outputs.run == 'true'
         with:
           node-version-file: .nvmrc
@@ -302,7 +359,7 @@ jobs:
 
   # The lab smoke (#1194): the user's path end to end, on a runner with only
   # Docker doing the work. ./bin/omniglass lab run, from the shared build, brings
-  # up Postgres, the server (which migrates and applies the boot seed) and an
+  # up Postgres, the seed one-off (which migrates), the server and an
   # outpost per site of the default world, each with its simulator; the smoke waits for the ready banner, proves the
   # console and the lab flag answer on the printed URL, stops it with Ctrl-C, and
   # proves it left nothing behind (scripts/lab-smoke.sh). Required, and so always
@@ -312,6 +369,7 @@ jobs:
     needs: [changes, build]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Does this push need the lab smoke?
         id: gate
