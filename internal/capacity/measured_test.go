@@ -325,3 +325,24 @@ func TestAFactorIsNeverUnderOneMeasuredAtALargerFleet(t *testing.T) {
 		t.Errorf("at 4,500 %.3f, want 1.015 between 1.07 and 0.96", got)
 	}
 }
+
+// A maximum that fell between the last two fleets the bench drove keeps
+// falling past them, but never under what the light-load unit cost says the
+// queue completes: extended far enough, the line reaches zero, and a forecast
+// over a zero maximum is +Inf, which no JSON answer can carry (#3281).
+func TestAFallingMaximumNeverFallsUnderTheUnitCost(t *testing.T) {
+	c := unitCosts()
+	curve, _ := FitMax([]MaxPoint{{Systems: 12000, PerSecond: 12914}, {Systems: 24000, PerSecond: 11990}})
+	c.Queues[QueueIngest] = QueueCapacity{Max: curve, Target: 0.8, TargetMeasured: true}
+	f := Model(benchVolume(200000), c, planDep(), nil)
+	in := q(f, QueueIngest)
+	if math.IsInf(in.Forecast, 0) || math.IsNaN(in.Forecast) || !positive(in.MaxPerSecond) {
+		t.Fatalf("ingest at 200,000 systems %+v, want a finite forecast over a positive maximum", in)
+	}
+	if !approx(in.MaxPerSecond, 4/0.0001) {
+		t.Errorf("ingest maximum %.1f, want the unit cost's 40,000 a second (four landing slots at 0.1 ms) as its floor", in.MaxPerSecond)
+	}
+	if f.Plan.Servers < 2 {
+		t.Errorf("plan %+v, want more than one server for 40,000 samples a second", f.Plan)
+	}
+}

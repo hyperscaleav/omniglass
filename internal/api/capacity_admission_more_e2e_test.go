@@ -190,7 +190,8 @@ func TestAdmissionTablePollUsesObservedSamples(t *testing.T) {
 }
 
 // TestAdmissionSimulatedSystemIsAdmitted: adding a planned simulated system
-// adds a system, so it warns, and a max_systems limit refuses it whole.
+// adds a system and attaches its components to their drivers, so it warns on
+// both, and a max_systems or an ingest limit refuses it whole.
 func TestAdmissionSimulatedSystemIsAdmitted(t *testing.T) {
 	t.Parallel()
 	hub := &fakeHub{Registry: simhub.New()}
@@ -217,7 +218,52 @@ func TestAdmissionSimulatedSystemIsAdmitted(t *testing.T) {
 	w := decode[struct {
 		Warnings []warningWire `json:"capacity_warnings"`
 	}](t, r.c.do(r.owner, http.MethodPost, "/outposts/site-a/simulation/systems", body, http.StatusCreated))
-	if len(w.Warnings) != 1 || w.Warnings[0].Queue != "calc_tick" {
-		t.Errorf("simulated system warnings = %+v, want calc_tick", w.Warnings)
+	queues := map[string]bool{}
+	for _, x := range w.Warnings {
+		queues[x.Queue] = true
 	}
+	if len(w.Warnings) != 2 || !queues["calc_tick"] || !queues["ingest"] {
+		t.Errorf("simulated system warnings = %+v, want calc_tick (the system) and ingest (its attached drivers)", w.Warnings)
+	}
+	// Each staffed component is attached to its product's driver, the load a
+	// driver attach is admitted for: under an ingest limit that refuses one
+	// attach, the simulated system is refused too.
+	r.c.do(r.owner, http.MethodPatch, "/settings/capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": map[string]any{"ingest": 0.5}}}, http.StatusOK)
+	r.c.do(r.owner, http.MethodPost, "/outposts/site-a/simulation/systems", body, http.StatusConflict)
+}
+
+// TestAdmissionSlotAttachIsADriverAttach: a create given slots that attach
+// their components gives each a driver endpoint, the load POST /endpoints is
+// admitted for. Under an ingest limit that refuses a driver attach, the
+// create is refused too, and nothing lands; without the attach it lands.
+func TestAdmissionSlotAttachIsADriverAttach(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r := newAdmissionRigOn(t, labSeededDSN(t), api.WithLab(true), api.WithCapacityCosts(calibratedCosts()), api.WithCapacityDeployment(calibratedDeployment()))
+	all := scope.Set{All: true}
+	if _, err := r.gw.CreateOutpost(r.ctx, "", storage.OutpostSpec{Name: "edge-1"}, all, all); err != nil {
+		t.Fatal(err)
+	}
+	r.c.do(r.owner, http.MethodPost, "/standards", map[string]any{"name": "huddle", "label": "Huddle"}, http.StatusCreated)
+	r.c.do(r.owner, http.MethodPatch, "/standards/local/huddle/slots/touch", map[string]any{
+		"label": "Touch", "quorum": 1, "accepted_types": []string{"touch-panel"}, "pinned_products": []string{"newtron-panel-7"},
+	}, http.StatusOK)
+	r.c.do(r.owner, http.MethodPatch, "/settings/capacity", map[string]any{"plan_limit": map[string]any{"max_utilization": map[string]any{"ingest": 0.5}}}, http.StatusOK)
+	create := func(name string, attach bool, want int) {
+		slot := map[string]any{"product": "newtron-panel-7"}
+		if attach {
+			slot["attach"] = []map[string]string{{"host": "10.30.0.5"}}
+		}
+		r.c.do(r.owner, http.MethodPost, "/systems", map[string]any{"name": name, "standard_id": "huddle", "outpost": "edge-1",
+			"slots": map[string]any{"touch": slot}}, want)
+	}
+	create("attached", true, http.StatusConflict)
+	r.c.do(r.owner, http.MethodGet, "/systems/attached", nil, http.StatusNotFound)
+	create("unattached", false, http.StatusCreated)
+	r.c.do(r.owner, http.MethodPost, "/systems:batchCreate", map[string]any{"requests": []map[string]any{{"name": "batched", "standard_id": "huddle",
+		"outpost": "edge-1", "slots": map[string]any{"touch": map[string]any{"product": "newtron-panel-7", "attach": []map[string]string{{"host": "10.30.0.6"}}}}}}},
+		http.StatusConflict)
+	r.c.do(r.owner, http.MethodGet, "/systems/batched", nil, http.StatusNotFound)
 }

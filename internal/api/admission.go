@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"reflect"
 	"sort"
@@ -15,6 +16,8 @@ import (
 	"github.com/hyperscaleav/omniglass/internal/driver"
 	"github.com/hyperscaleav/omniglass/internal/settings"
 	"github.com/hyperscaleav/omniglass/internal/storage"
+	"github.com/hyperscaleav/omniglass/internal/template"
+	"github.com/hyperscaleav/omniglass/sim/simfleet"
 )
 
 // Admission (#3281, S7): the writes that add load (create a system, bind a
@@ -31,7 +34,7 @@ import (
 type capacityWarningBody struct {
 	Queue             string  `json:"queue" doc:"The queue the write loads: ingest, evaluation, calc_tick, outbox or database_pool" example:"calc_tick"`
 	UtilizationBefore float64 `json:"utilization_before" doc:"The queue's forecast utilization before this write, 1 meaning every worker busy"`
-	UtilizationAfter  float64 `json:"utilization_after" doc:"The queue's forecast utilization with this write, at or past 0.8"`
+	UtilizationAfter  float64 `json:"utilization_after" doc:"The queue's forecast utilization with this write, at or past its scale threshold (scale_at on GET /platform/capacity)"`
 	LowerBound        bool    `json:"lower_bound,omitempty" doc:"True when part of the write's load is counted at what a driver's spec declares because no poll of that driver has run yet to show how many rows its table returns: the utilization is at least this"`
 }
 
@@ -146,11 +149,29 @@ func (m *admission) checkWith(ctx context.Context, build func(*storage.CapacityI
 	if adm.Refusal != nil {
 		return nil, planLimitRefusal(*adm.Refusal)
 	}
+	return warningsOf(adm), nil
+}
+
+// warningsOf is the capacity_warnings an admission answers with. A queue the
+// write would take past anything it can complete forecasts +Inf, which JSON
+// cannot carry: it reads as the largest finite figure instead.
+func warningsOf(adm capacity.Admission) []capacityWarningBody {
 	var out []capacityWarningBody
 	for _, w := range adm.Warnings {
-		out = append(out, capacityWarningBody{Queue: string(w.Queue), UtilizationBefore: w.Before, UtilizationAfter: w.After, LowerBound: adm.LowerBound})
+		out = append(out, capacityWarningBody{Queue: string(w.Queue), UtilizationBefore: jsonSafe(w.Before), UtilizationAfter: jsonSafe(w.After), LowerBound: adm.LowerBound})
 	}
-	return out, nil
+	return out
+}
+
+// jsonSafe is v with +Inf read as the largest float and NaN or -Inf as 0.
+func jsonSafe(v float64) float64 {
+	switch {
+	case math.IsInf(v, 1):
+		return math.MaxFloat64
+	case math.IsNaN(v) || math.IsInf(v, -1):
+		return 0
+	}
+	return v
 }
 
 // deploymentFor is the deployment with the calc rules per system the server
@@ -172,9 +193,6 @@ func planLimitOf(p settings.PlanLimit) capacity.PlanLimit {
 	}
 	return l
 }
-
-// systemCreateDelta is one more system of the type a create names.
-func systemCreateDelta(systemType string) capacity.Volume { return capacity.SystemDelta(systemType) }
 
 // standardBindDelta is the calc rules a system gains by moving from its
 // current standard (none when it has none) to a new one: the new standard's
@@ -208,6 +226,81 @@ func (m *admission) computingRules(ctx context.Context, standard string) (int, e
 		}
 	}
 	return n, nil
+}
+
+// productAttachVolume is the load of attaching n components of a product to
+// its driver, n attaches of the driver; a product with no driver, or one
+// that cannot be read, adds nothing here (the attach itself refuses it).
+func (m *admission) productAttachVolume(ctx context.Context, product string, n int, in *storage.CapacityInputs) capacity.Volume {
+	if n <= 0 {
+		return capacity.Volume{}
+	}
+	p, err := m.gw.GetProduct(ctx, product)
+	if err != nil || p.DriverID == nil || *p.DriverID == "" {
+		return capacity.Volume{}
+	}
+	return capacity.ScaleDelta(m.driverVolume(ctx, *p.DriverID, in), n)
+}
+
+// slotAttachVolume is the drivers the creates' slots attach: each slot
+// component given an address gets its product's driver endpoint, the load
+// an attach through POST /endpoints is admitted for.
+func (m *admission) slotAttachVolume(ctx context.Context, in *storage.CapacityInputs, reqs ...createSystemInputBody) capacity.Volume {
+	attaches := map[string]int{}
+	for _, r := range reqs {
+		for _, ch := range r.Slots {
+			for _, inputs := range ch.Attach {
+				if inputs[template.AddressInput] != "" {
+					attaches[ch.Product]++
+				}
+			}
+		}
+	}
+	products := make([]string, 0, len(attaches))
+	for p := range attaches {
+		products = append(products, p)
+	}
+	sort.Strings(products)
+	var v capacity.Volume
+	for _, p := range products {
+		v = capacity.AddVolumes(v, m.productAttachVolume(ctx, p, attaches[p], in))
+	}
+	return v
+}
+
+// checkSystemCreates admits creating systems of the types the requests name,
+// with the drivers their slots attach.
+func (m *admission) checkSystemCreates(ctx context.Context, reqs ...createSystemInputBody) ([]capacityWarningBody, error) {
+	if m == nil {
+		return nil, nil
+	}
+	types := make([]string, len(reqs))
+	for i, r := range reqs {
+		types[i] = r.SystemTypeID
+	}
+	return m.checkWith(ctx, func(in *storage.CapacityInputs) capacity.Volume {
+		return capacity.AddVolumes(capacity.SystemsDelta(types...), m.slotAttachVolume(ctx, in, reqs...))
+	})
+}
+
+// checkSimSystem admits a planned simulated system: one system of its type,
+// and each staffed slot's components attached to their product's driver
+// where the caller can attach it.
+func (m *admission) checkSimSystem(ctx context.Context, systemType string, plan simfleet.SystemPlan, drivers map[string]string, attachable func(string) bool) ([]capacityWarningBody, error) {
+	if m == nil {
+		return nil, nil
+	}
+	return m.checkWith(ctx, func(in *storage.CapacityInputs) capacity.Volume {
+		v := capacity.SystemDelta(systemType)
+		for _, f := range plan.Slots {
+			d := drivers[f.Product]
+			if f.Count <= 0 || d == "" || !attachable(d) {
+				continue
+			}
+			v = capacity.AddVolumes(v, capacity.ScaleDelta(m.driverVolume(ctx, d, in), f.Count))
+		}
+		return v
+	})
 }
 
 // checkDriverAttach admits attaching a driver to one component.

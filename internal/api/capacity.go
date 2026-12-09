@@ -292,7 +292,15 @@ func toCapacityBody(v capacity.View, hosts []capacity.CostHost, basis capacity.B
 	return b
 }
 
-func floatPtr(v float64) *float64 { return &v }
+// floatPtr is v as an optional figure; a figure that is not finite (a
+// forecast over a maximum of zero is +Inf) is left out, since JSON cannot
+// carry it and the response would not encode.
+func floatPtr(v float64) *float64 {
+	if math.IsInf(v, 0) || math.IsNaN(v) {
+		return nil
+	}
+	return &v
+}
 
 func intPtr(v int) *int { return &v }
 

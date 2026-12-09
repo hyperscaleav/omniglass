@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/storage"
@@ -100,5 +102,25 @@ func TestLiveVolumeHoldsThePlatformsOwnEvaluationsApart(t *testing.T) {
 	}
 	if math.Abs(v.Rates.PerSystem-10.0/20) > 1e-12 || math.Abs(v.Rates.PlatformPerSecond-6) > 1e-12 {
 		t.Errorf("rates = %+v, want 0.5 per system and 6 a second of the platform's own", v.Rates)
+	}
+}
+
+// TestACapacityAnswerCarriesNoNonFiniteFigure: a queue whose maximum reads
+// zero forecasts +Inf, and encoding/json refuses +Inf, so the 200 would carry
+// "error marshaling response". The answer leaves such a figure out instead.
+func TestACapacityAnswerCarriesNoNonFiniteFigure(t *testing.T) {
+	t.Parallel()
+	v := capacity.View{Queues: []capacity.ViewQueue{{Queue: capacity.QueueIngest, Calibrated: true,
+		Forecast: math.Inf(1), Headroom: math.Inf(-1), MaxPerSecond: 0, Target: 0.8, ScaleAt: 0.8}}}
+	b := toCapacityBody(v, nil, capacity.BasisBench, time.Unix(0, 0))
+	if _, err := json.Marshal(b); err != nil {
+		t.Fatalf("the answer does not encode: %v", err)
+	}
+	if q := b.Queues[0]; q.ForecastUtilization != nil || q.Headroom != nil {
+		t.Errorf("forecast %v, headroom %v: want both left out", q.ForecastUtilization, q.Headroom)
+	}
+	w := warningsOf(capacity.Admission{Warnings: []capacity.QueueImpact{{Queue: capacity.QueueIngest, Before: 0.9, After: math.Inf(1)}}})
+	if _, err := json.Marshal(w); err != nil {
+		t.Fatalf("the warnings do not encode: %v", err)
 	}
 }

@@ -49,8 +49,15 @@ func newAdmissionRig(t *testing.T, opts ...api.Option) *admissionRig {
 	if testing.Short() {
 		t.Skip("integration test needs Postgres")
 	}
+	return newAdmissionRigOn(t, seededDSN(t), opts...)
+}
+
+// newAdmissionRigOn is newAdmissionRig on the database given (the lab
+// catalog's, for a test that needs its products).
+func newAdmissionRigOn(t *testing.T, dsn string, opts ...api.Option) *admissionRig {
+	t.Helper()
 	ctx := context.Background()
-	gw, err := storage.NewPG(ctx, seededDSN(t), storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
+	gw, err := storage.NewPG(ctx, dsn, storage.WithSecretProvider(secret.NewStaticProvider(bytes.Repeat([]byte{0x7}, 32))))
 	if err != nil {
 		t.Fatal(err)
 	}

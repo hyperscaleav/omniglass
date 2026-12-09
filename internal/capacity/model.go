@@ -232,9 +232,15 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 			// pipeline's worker are inside it.
 			sc := scaleFor(q)
 			smallest := float64(m.Max.Points[0].Systems)
+			largest := float64(m.Max.Points[len(m.Max.Points)-1].Systems)
 			maxAt := func(n float64) float64 {
 				v := m.Max.At(int(math.Round(n))) / sc
-				if n < smallest {
+				// Outside the fleets measured the curve is extended, not
+				// measured: under the smallest a rising one falls with the
+				// fleet, past the largest a falling one keeps falling, and
+				// either would reach zero (a forecast of +Inf) if the
+				// light-load unit cost did not floor it.
+				if n < smallest || n > largest {
 					v = math.Max(v, unitMax(n))
 				}
 				return v
