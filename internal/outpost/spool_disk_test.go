@@ -148,37 +148,23 @@ func TestADroppedCarriedBatchIsCountedAsLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, first)
+	first.mu.Lock()
+	carriedID := first.queue[0].id
+	first.mu.Unlock()
 	first.store.close()
 
 	second := diskSpool(t, dir, pub)
 	second.mu.Lock()
 	second.maxBatches = 1
 	second.mu.Unlock()
-	// A drop is named by the batches minted after it: the first new batch
-	// drops the carried one, and the second names it.
+	// One batch at a time, with the shipper stopped in between, so the cap
+	// never meets a batch in flight: the first new batch drops the carried
+	// one, and the second drops the first.
 	for _, m := range []string{"new run", "next"} {
 		if err := second.send(selfLog(m)); err != nil {
 			t.Fatal(err)
 		}
-	}
-	waitIdle(t, second)
-	pub.mu.Lock()
-	last := pub.attempts[len(pub.attempts)-1]
-	pub.mu.Unlock()
-	l := ledgerOf(t, last.data)
-	for _, r := range l.GetDropped() {
-		if r.GetToSeq() >= l.GetSeq() {
-			t.Fatalf("the new run names a dropped run past its own seqs: %v", r)
-		}
-	}
-	var lost uint64
-	for _, c := range l.GetLost() {
-		if c.GetCause() == string(delivery.SpoolOverflow) {
-			lost += c.GetCount()
-		}
-	}
-	if lost != 1 {
-		t.Fatalf("lost at the cap = %d, want the carried batch's 1 item", lost)
+		waitIdle(t, second)
 	}
 	var in, out float64
 	for _, r := range second.takeFigures().flow.Readings() {
@@ -194,10 +180,50 @@ func TestADroppedCarriedBatchIsCountedAsLost(t *testing.T) {
 	if in != 2 || out != 0 {
 		t.Fatalf("log items in %v, out %v; want the two dropped items in and none out", in, out)
 	}
-	second.store.close()
-	_, carried, _ := openStore(t, dir)
-	if len(carried) != 1 || carried[0].boot == "" || carried[0].seq != 2 {
-		t.Fatalf("on disk: %+v, want only the new run's last batch", carried)
+	second.mu.Lock()
+	held := len(second.queue)
+	second.mu.Unlock()
+	files, err := filepath.Glob(filepath.Join(dir, "*"+spoolSuffix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held != 1 || len(files) != 1 {
+		t.Fatalf("%d batches held and %d files on disk, want only the new run's last batch", held, len(files))
+	}
+
+	// A drop is named by the batches minted after it: one more batch, sent
+	// once the server is back, carries the loss.
+	second.mu.Lock()
+	second.maxBatches = 10
+	second.mu.Unlock()
+	pub.setDown(false)
+	if err := second.send(selfLog("after")); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, second)
+	tick(t, second)
+	pub.mu.Lock()
+	shipped := append([]publishAttempt(nil), pub.shipped...)
+	pub.mu.Unlock()
+	for _, a := range shipped {
+		if a.id == carriedID {
+			t.Fatal("the dropped carried batch was sent")
+		}
+	}
+	l := ledgerOf(t, shipped[len(shipped)-1].data)
+	for _, r := range l.GetDropped() {
+		if r.GetToSeq() >= l.GetSeq() {
+			t.Fatalf("the new run names a dropped run past its own seqs: %v", r)
+		}
+	}
+	var lost uint64
+	for _, c := range l.GetLost() {
+		if c.GetCause() == string(delivery.SpoolOverflow) {
+			lost += c.GetCount()
+		}
+	}
+	if lost != 1 {
+		t.Fatalf("lost at the cap = %d, want the carried batch's 1 item", lost)
 	}
 }
 
