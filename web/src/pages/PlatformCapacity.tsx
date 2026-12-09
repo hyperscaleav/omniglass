@@ -8,6 +8,7 @@ import FieldRow from "../components/FieldRow";
 import Drawer from "../components/Drawer";
 import Button from "../components/Button";
 import Collapsible from "../components/ui/Collapsible";
+import SegmentedControl from "../components/ui/SegmentedControl";
 import { Plus, Sliders, Trash } from "../components/icons";
 import { PLATFORM_HEALTH_NAME } from "../lib/nav";
 import { useFormActions } from "../lib/formactions";
@@ -15,20 +16,25 @@ import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
 import { entityLabel } from "../lib/entities";
 import { fmtCount } from "../lib/format";
 import {
+  BASIS_OPTIONS,
   CAPACITY_KEY,
   SCALE_TEXT,
   barWidth,
   capacityRefusal,
   capacityView,
   costHostsText,
+  diskNote,
+  diskWhen,
   fmtBytes,
   fmtCores,
   fmtRate,
+  gapText,
   isKindRow,
   missingGroups,
   NOT_USED_TEXT,
   notMeasuredName,
   pct,
+  planText,
   queueName,
   queueTip,
   retryCapacity,
@@ -37,6 +43,7 @@ import {
   whatIfBody,
   whatIfErrors,
   whatIfProblems,
+  type Basis,
   type Capacity,
   type CapacityQueue,
   type Tone,
@@ -83,6 +90,9 @@ function CapacityView(props: { body: Capacity; whatIf?: boolean; onWhatIf?: () =
   const b = () => props.body;
   return (
     <div class="flex flex-col gap-4" data-testid={props.whatIf ? "whatif-result" : "capacity"}>
+      <Show when={props.whatIf}>
+        <p class="text-sm text-muted" data-testid="whatif-basis">Sized {b().basis_label}.</p>
+      </Show>
       <div class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
         <Show when={!props.whatIf}>
           <Ceiling body={b()} />
@@ -273,8 +283,21 @@ function Figure(props: { state: string; children: JSX.Element }) {
 }
 
 function Roles(props: { body: Capacity }) {
+  const plan = () => props.body.plan;
+  const gaps = () => plan()?.gaps ?? [];
+  const disk = () => (props.body.roles ?? []).map(diskNote).find((n) => n);
   return (
-    <Card testid="roles" label="Sizing" hint="What each role needs to run the forecast load at 70% utilization.">
+    <Card testid="roles" label="Sizing" hint="What each role needs to run the forecast load at 70% utilization. A server's cores are each server's.">
+      <Show when={plan()}>
+        {(p) => <p class="text-sm" data-testid="plan">{planText(p())}</p>}
+      </Show>
+      <Show when={gaps().length > 0}>
+        <div role="alert" class="alert alert-warning alert-soft text-sm" data-testid="plan-gaps">
+          <ul class="flex flex-col gap-1">
+            <For each={gaps()}>{(g) => <li data-testid="plan-gap" data-queue={g.queue}>{gapText(g)}</li>}</For>
+          </ul>
+        </div>
+      </Show>
       <table class="table table-sm">
         <thead>
           <tr>
@@ -291,12 +314,20 @@ function Roles(props: { body: Capacity }) {
                 <td>{r.role}</td>
                 <Figure state={r.cores_state}>{fmtCores(r.cores)}</Figure>
                 <Figure state={r.ram_state}>{fmtBytes(r.ram_bytes)}</Figure>
-                <Figure state={r.disk_state}>{fmtBytes(r.disk_bytes)}</Figure>
+                <Figure state={r.disk_state}>
+                  {fmtBytes(r.disk_bytes)}
+                  <Show when={diskWhen(r)}>
+                    {(w) => <span class="block font-sans text-xs text-faint" data-testid="disk-when">{w()}</span>}
+                  </Show>
+                </Figure>
               </tr>
             )}
           </For>
         </tbody>
       </table>
+      <Show when={disk()}>
+        {(t) => <p class="text-xs text-faint" data-testid="disk-note">{t()}</p>}
+      </Show>
       <Show when={costHostsText(props.body.cost_hosts)}>
         {(t) => <p class="text-xs text-faint" data-testid="cost-hosts">{t()}</p>}
       </Show>
@@ -354,11 +385,12 @@ function WhatIfForm(props: { close: () => void }) {
   const [rows, setRows] = createSignal<TypeRow[]>([{ type: "", count: "" }]);
   const [standards, setStandards] = createSignal("");
   const [drivers, setDrivers] = createSignal("");
+  const [basis, setBasis] = createSignal<Basis>("install");
   const [touched, setTouched] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
   const [result, setResult] = createSignal<Capacity | null>(null);
-  const draft = () => ({ rows: rows(), standards: standards(), drivers: drivers() });
+  const draft = () => ({ rows: rows(), standards: standards(), drivers: drivers(), basis: basis() });
   const errors = () => whatIfErrors(draft());
   const shown = (k: WhatIfKey) => (touched() ? errors()[k] : undefined);
   const patch = (i: number, p: Partial<TypeRow>) => setRows(rows().map((r, j) => (j === i ? { ...r, ...p } : r)));
@@ -416,6 +448,16 @@ function WhatIfForm(props: { close: () => void }) {
             <Button size="sm" icon={Plus} onClick={() => setRows([...rows(), { type: "", count: "" }])}>Add a type</Button>
           </div>
         </div>
+      </FieldRow>
+      <FieldRow label="Load per system" info="This install's load is what its own systems poll and evaluate now; a lab can run many times a typical system's. The bench's corporate load is the evaluation bench's fleet: what a typical corporate system brings.">
+        <SegmentedControl
+          label="Load per system"
+          options={BASIS_OPTIONS}
+          value={basis()}
+          onChange={(v) => setBasis(v as Basis)}
+          disabled={busy()}
+          data-testid="whatif-basis-choice"
+        />
       </FieldRow>
       <FieldRow label="Standards" info="Standards bound to each system." hint={shown("standards")}>
         <input class="input input-bordered w-full" inputmode="numeric" autocomplete="off" placeholder="Same as now" value={standards()} onInput={(e) => setStandards(e.currentTarget.value)} disabled={busy()} />

@@ -54,7 +54,8 @@ The forecast counts three kinds of work, each as a rate a second:
   over the latest window (the `evaluation:<kind>` arrivals), per system, scaled up by the samples the
   tasks ask for over the samples landing now (never down, so measured evaluations are not hidden). With no reading of its own yet, the rate is the evaluation
   bench's per system (the `rates` rows below). A what-if prices the systems you ask for at the same rate
-  per system.
+  per system, or, with `basis` set to `bench`, at the bench's corporate fleet's samples and evaluations
+  a second per system (the `rates` rows below), and the answer names its basis.
 - **The platform's own evaluations**: the rules that watch Omniglass itself (a process's memory or
   goroutines growing, on the server and its outposts) run the same whether you have 20 systems or
   3,000. The pipeline counts them apart (`eval-platform-evaluated-count`), so they stay out of the rate
@@ -74,8 +75,11 @@ utilization is in, so the two bars compare. The server's cores are sized from th
 
 The bench pins the model: sized for the bench's 3,000 systems from the generated table alone, the CPU
 and the database time it forecasts are within 2 times of what the bench measured there, and the systems
-it says one server holds are within 2 times of the largest fleet the bench held. A run of the bench
-that moves the costs moves the check with them.
+it says one server holds are within 2 times of the largest fleet the bench held. The evaluations a
+second at which the evaluation queue is busy all the time (one worker over the mean wall time of the four
+rule kinds, each kind's batch wall time over its evaluations) are within 2 times of the rate at which the
+bench's pipeline first fell behind, on each replica. A run of the bench that moves the costs moves the
+check with them.
 
 <UnitCosts part="rates" />
 
@@ -182,6 +186,15 @@ it leans on is measured. *Not yet calibrated* means a cost it leans on has no me
 not a size and the console shows those words in its place. *Not used* means the role never needs that
 figure, for example disk on the server, and the console says *Not used*. Cores are whole numbers.
 
+The answer also gives the **plan**: the deployment that brings every calibrated queue under 70
+percent. The ingest splits between servers, so the servers are the ingest's forecast over 70 percent,
+rounded up, and each server's cores are its share of the ingest plus the evaluation pipeline. The
+database is one host: its cores are its time a second over 70 percent, and each server's pool opens
+enough connections that the servers together reach every core. Rule evaluation and the calc tick run on
+one worker on one server, and more servers do not split them until evaluation is held per system
+([#3218](https://github.com/hyperscaleav/omniglass/issues/3218)), so a pipeline queue over 70 percent is
+not a server count: the plan names it as a gap, with the workers it would need and why.
+
 Each role's size is its **idle footprint** (what it holds before any load) plus what the load adds:
 
 - **Server memory**: the idle footprint, plus the memory a binding, an evaluation key and a fingerprint
@@ -192,7 +205,9 @@ Each role's size is its **idle footprint** (what it holds before any load) plus 
 - **Database disk**: the database's size with the bench's fleet seeded and no samples yet, plus each
   retention lane's disk. A lane's disk is the bytes one landed sample keeps in it, times the samples
   landed a day, times the days the lane keeps (`retention.metric_days`, `retention.property_days`,
-  `retention.trend_days`). The metric and property lanes are what their tables grew by over the bench's
+  `retention.trend_days`). So the figure is the disk once every lane is full, which takes as long as
+  the longest lane keeps (730 days by default); the answer also gives each lane's bytes and how many
+  bytes the disk grows by a day at first. The metric and property lanes are what their tables grew by over the bench's
   stream. A short run closes no hour of trends, so the bench folds the run's samples into hourly trends
   the way the compaction does, reads the bytes a trend row takes, and undoes the fold.
 - **Outpost memory**: the memory one driver task holds, from the driver costs, times the tasks. A task

@@ -1881,6 +1881,17 @@ export type CalcWriterBody = {
   rule_id: string;
 };
 
+/**
+ * The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install
+ */
+export type CapacityBodyBasis = typeof CapacityBodyBasis[keyof typeof CapacityBodyBasis];
+
+
+export const CapacityBodyBasis = {
+  install: 'install',
+  bench: 'bench',
+} as const;
+
 export type CapacityCeilingBody = {
   /** The queue the ceiling is read at */
   bottleneck: string;
@@ -1905,6 +1916,37 @@ export type CapacityHostBody = {
   ram_bytes: number;
   /** True when this server runs on the same class (the same cores and memory to the nearest GiB). False means the costs were measured on another machine and are read as they are: a cost per operation hardly moves with the core count */
   same_as_this_host: boolean;
+};
+
+export type CapacityGapBody = {
+  /** Its forecast utilization */
+  forecast: number;
+  /** The queue more servers do not bring under 70 percent */
+  queue: string;
+  /** Why adding servers does not bring it under, in plain words */
+  why: string;
+  /** The workers that would serve it at 70 percent */
+  workers_needed: number;
+  /** The workers it has */
+  workers_now: number;
+};
+
+export type CapacityPlanBody = {
+  /** The database host's cores at 70 percent; 0 while the database costs are not measured */
+  database_cores: number;
+  /** Connections each server's pool opens, so the servers together reach every database core */
+  database_pool_per_server: number;
+  /** True when this deployment brings every calibrated queue under 70 percent */
+  fits: boolean;
+  /**
+     * Queues adding servers does not bring under 70 percent, each with the reason
+     * @nullable
+     */
+  gaps: CapacityGapBody[] | null;
+  /** Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole */
+  server_cores: number;
+  /** Servers that carry the ingest at 70 percent; at least 1 */
+  servers: number;
 };
 
 /**
@@ -1950,6 +1992,17 @@ export const CapacityRoleBodyCoresState = {
   not_used: 'not_used',
 } as const;
 
+export type CapacityLaneBody = {
+  /** Bytes the lane holds once full */
+  bytes: number;
+  /** Bytes the lane grows by a day until it is full */
+  bytes_per_day: number;
+  /** The days the lane keeps */
+  days: number;
+  /** The retention lane: metric, property or trend */
+  lane: string;
+};
+
 /**
  * calibrated, not_yet_calibrated or not_used, as cores_state
  */
@@ -1993,6 +2046,15 @@ export type CapacityRoleBody = {
   cores_state: CapacityRoleBodyCoresState;
   /** Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated */
   disk_bytes: number;
+  /** How many bytes the disk grows by a day at first, while every lane fills. Absent for a role with no lanes */
+  disk_bytes_per_day?: number;
+  /** The days until every lane holds its full retention, when the disk reaches disk_bytes: the longest lane's retention. Absent for a role with no lanes */
+  disk_full_after_days?: number;
+  /**
+     * The disk lane by lane: the days each keeps and the bytes it holds once full
+     * @nullable
+     */
+  disk_lanes?: CapacityLaneBody[] | null;
   /** calibrated, not_yet_calibrated or not_used, as cores_state */
   disk_state: CapacityRoleBodyDiskState;
   /** Memory in bytes: the role's base footprint plus the entities held; read it only when ram_state is calibrated */
@@ -2006,6 +2068,10 @@ export type CapacityRoleBody = {
 export type CapacityBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install */
+  basis: CapacityBodyBasis;
+  /** The basis in plain words */
+  basis_label: string;
   /** The queue that saturates first at the current volumes; absent when no queue is calibrated */
   bottleneck?: string;
   /** How much more load the bottleneck takes, from its live utilization */
@@ -2034,6 +2100,8 @@ export type CapacityBody = {
      * @nullable
      */
   not_yet_calibrated: string[] | null;
+  /** The deployment that brings every calibrated queue under 70 percent: the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why */
+  plan: CapacityPlanBody;
   /**
      * Every measured queue, with a per-kind evaluation row after evaluation
      * @nullable
@@ -2130,6 +2198,17 @@ export type CapacitySettings = {
 };
 
 /**
+ * The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system)
+ */
+export type CapacitySizeInputBodyBasis = typeof CapacitySizeInputBodyBasis[keyof typeof CapacitySizeInputBodyBasis];
+
+
+export const CapacitySizeInputBodyBasis = {
+  install: 'install',
+  bench: 'bench',
+} as const;
+
+/**
  * Systems to size for, by system type name
  */
 export type CapacitySizeInputBodySystemsByType = {[key: string]: number};
@@ -2137,6 +2216,8 @@ export type CapacitySizeInputBodySystemsByType = {[key: string]: number};
 export type CapacitySizeInputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /** The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system) */
+  basis?: CapacitySizeInputBodyBasis;
   /** Overrides of the deployment the model sizes; a field left out keeps the running server's */
   deployment?: CapacityDeploymentInput;
   /**
@@ -24047,7 +24128,7 @@ export const getSizePlatformCapacityUrl = () => {
 }
 
 /**
- * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.
+ * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.
  * @summary Size a deployment for volumes you name
  */
 export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<CapacitySizeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<sizePlatformCapacityResponse> => {

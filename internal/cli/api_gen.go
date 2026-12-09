@@ -7467,6 +7467,7 @@ func generatedCommands() []*cobra.Command {
 			}())
 			parent.AddCommand(func() *cobra.Command {
 				cmd := func() *cobra.Command {
+					var fBasis string
 					var fDeployment string
 					var fDrivers int
 					var fPolls string
@@ -7475,12 +7476,15 @@ func generatedCommands() []*cobra.Command {
 					cmd := &cobra.Command{
 						Use:     "size",
 						Short:   "Size a deployment for volumes you name",
-						Long:    "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.",
+						Long:    "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.",
 						Example: "  omniglass platform capacity size",
 						Args:    pathArgs(0),
 						RunE: func(cmd *cobra.Command, args []string) error {
 							path := fmt.Sprintf("/api/v1/platform/capacity:size")
 							body := map[string]any{}
+							if cmd.Flags().Changed("basis") {
+								body["basis"] = fBasis
+							}
 							if cmd.Flags().Changed("deployment") {
 								body["deployment"] = jsonOrString(fDeployment)
 							}
@@ -7499,6 +7503,7 @@ func generatedCommands() []*cobra.Command {
 							return runAPICommand(cmd, "POST", path, body)
 						},
 					}
+					cmd.Flags().StringVar(&fBasis, "basis", "", "The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system)")
 					cmd.Flags().StringVar(&fDeployment, "deployment", "", "Overrides of the deployment the model sizes; a field left out keeps the running server's")
 					cmd.Flags().IntVar(&fDrivers, "drivers", 0, "Drivers in use; left out, the fleet's")
 					cmd.Flags().StringVar(&fPolls, "polls", "", "Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for")

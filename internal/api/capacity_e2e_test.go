@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hyperscaleav/omniglass/docs/src/generated"
 	"github.com/hyperscaleav/omniglass/internal/api"
 	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/scope"
@@ -46,6 +47,17 @@ type capacityWire struct {
 		Withheld bool   `json:"withheld"`
 		Message  string `json:"message"`
 	} `json:"ceiling"`
+	Basis      string `json:"basis"`
+	BasisLabel string `json:"basis_label"`
+	Plan       struct {
+		Servers       int  `json:"servers"`
+		DatabaseCores int  `json:"database_cores"`
+		Fits          bool `json:"fits"`
+		Gaps          []struct {
+			Queue string `json:"queue"`
+			Why   string `json:"why"`
+		} `json:"gaps"`
+	} `json:"plan"`
 }
 
 // countingGateway counts the capacity reads a request makes.
@@ -348,5 +360,49 @@ func TestCapacitySizeLeftEmptyUsesTheFleetMix(t *testing.T) {
 	}
 	if f10 < 1.99*f5 || f10 > 2.01*f5 {
 		t.Errorf("evaluation forecast 1,000 systems = %v, 500 = %v; want twice", f10, f5)
+	}
+}
+
+// TestCapacitySizeAtTheBenchsLoadPerSystem: a what-if sized with basis bench
+// reads the evaluation bench's corporate load per system, not this install's,
+// and says so; left out, the basis is this install's. The bench's evaluations
+// a second for 500 systems are 500 times its rate per system.
+func TestCapacitySizeAtTheBenchsLoadPerSystem(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("integration test needs Postgres")
+	}
+	r, admin := sizeFleetRig(t)
+	size := func(basis string) capacityWire {
+		var w capacityWire
+		body := map[string]any{"systems_by_type": map[string]int{"classroom": 500}}
+		if basis != "" {
+			body["basis"] = basis
+		}
+		if err := json.Unmarshal(r.c.do(admin, http.MethodPost, "/platform/capacity:size", body, http.StatusOK), &w); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	install, bench := size(""), size("bench")
+	if install.Basis != "install" || install.BasisLabel != capacity.BasisInstallLabel {
+		t.Errorf("left out, basis = %q %q, want this install's", install.Basis, install.BasisLabel)
+	}
+	if bench.Basis != "bench" || bench.BasisLabel != capacity.BasisBenchLabel {
+		t.Errorf("basis = %q %q, want the bench's", bench.Basis, bench.BasisLabel)
+	}
+	file, err := capacity.ParseUnitCosts(generated.UnitCostsJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := capacity.SizingFromFile(file).Rates.PerSystem * 500
+	if got := bench.EvaluationsPerSecond; got < want*0.999 || got > want*1.001 {
+		t.Errorf("bench evaluations a second = %v, want %v", got, want)
+	}
+	if bench.EvaluationsPerSecondLabel != capacity.BenchRateLabel {
+		t.Errorf("bench evaluations label = %q", bench.EvaluationsPerSecondLabel)
+	}
+	if bench.Plan.Servers < 1 {
+		t.Errorf("plan servers = %d, want at least 1", bench.Plan.Servers)
 	}
 }

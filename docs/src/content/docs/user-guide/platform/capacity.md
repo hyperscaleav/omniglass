@@ -24,9 +24,15 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   (the fleet's configured volumes), the headroom, and a scale action once the forecast reaches 80
   percent: add workers or replicas, or for the database a bigger host. The **Bottleneck** badge marks the
   queue that saturates first.
-- **Sizing**: the cores, memory and disk each role needs at the forecast load. A figure the role never
-  needs reads *Not used*. A line under it names the machines the costs were measured on, and says when
-  one is not the kind this server runs on.
+- **Sizing**: the deployment that brings every queue under 70 percent, in one line (how many servers,
+  the cores each needs, and the database's cores and pool), then the cores, memory and disk each role
+  needs at the forecast load. A server's cores are each server's. When adding servers cannot bring a
+  queue under 70 percent, a warning says so and why: today rule evaluation runs on one worker on one
+  server, so more servers do not split it. The database's disk is its size once every lane holds its full
+  retention, so it reads *after 730 days* with the default settings; the note under the table names the
+  lanes and how fast the disk grows at first. A figure the role never needs reads *Not used*. A line
+  under it names the machines the costs were measured on, and says when one is not the kind this server
+  runs on.
 - **Not measured yet**, **Not forecast yet**, **Not yet calibrated**: what the page leaves out and why.
   An empty list takes no space. **Not yet calibrated** groups the missing figures in words (queue
   costs, server memory, database disk, idle footprint); **Exact keys** opens the names the API uses.
@@ -39,14 +45,23 @@ actual above its forecast means load the configuration does not explain.
 **What if** opens a drawer. Enter systems by type, standards per system and drivers, then size. The
 result is laid out as the live page is, without actuals, and nothing is changed.
 
-A field you leave empty reads *Same as now*, and it is: the systems you enter are sized at the load each
-system carries today, its evaluations a second included. The driver tasks your fleet runs now are scaled to the number of systems you ask
-for, and the standards, drivers and calc rules per system are the fleet's. With no systems in the fleet
-yet there is nothing to scale, so name the polls yourself. From the CLI:
+**Load per system** chooses what each system brings:
+
+- **This install's load** (the default): the systems you enter are sized at the load each system
+  carries today, its evaluations a second included. The driver tasks your fleet runs now are scaled to
+  the number of systems you ask for.
+- **The bench's corporate load**: the systems you enter are sized at what a system of the evaluation
+  bench's corporate fleet brings, its samples and evaluations a second. Use it to size a typical fleet
+  from a lab, whose systems often poll and evaluate many times more than a typical one.
+
+The result says which load it was sized at. A field you leave empty reads *Same as now*: the
+standards, drivers and calc rules per system are the fleet's. With no systems in the fleet yet there is
+nothing to scale at this install's load, so name the polls yourself or choose the bench's. From the CLI:
 
 ```sh
 omniglass platform capacity get
 omniglass platform capacity size --systems-by-type '{"meeting":1000}' --standards 3
+omniglass platform capacity size --systems-by-type '{"meeting":1000}' --basis bench
 ```
 
 ## Set a plan limit

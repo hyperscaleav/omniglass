@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costHostsText, fmtCores, missingGroups, notMeasuredName } from "./capacity";
+import { costHostsText, diskWhen, fmtCores, missingGroups, notMeasuredName, planText } from "./capacity";
 
 // The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
 // order the server lists them.
@@ -65,5 +65,17 @@ describe("fmtCores", () => {
     expect(fmtCores(11)).toBe("11");
     expect(fmtCores(3)).toBe("3");
     expect(fmtCores(1200)).toBe("1,200");
+  });
+});
+
+describe("planText", () => {
+  it("reads one server and no measured database in the singular, with no database clause", () => {
+    expect(planText({ servers: 1, server_cores: 1, database_cores: 0, database_pool_per_server: 4, fits: true, gaps: [] })).toBe("Run 1 server with 1 core.");
+  });
+});
+
+describe("diskWhen", () => {
+  it("says nothing for a role with no lanes", () => {
+    expect(diskWhen({ role: "server", cores: 1, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_used" })).toBeUndefined();
   });
 });

@@ -2043,6 +2043,15 @@ components:
           format: uri
           readOnly: true
           type: string
+        basis:
+          description: "The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install"
+          enum:
+            - install
+            - bench
+          type: string
+        basis_label:
+          description: The basis in plain words
+          type: string
         bottleneck:
           description: The queue that saturates first at the current volumes; absent when no queue is calibrated
           type: string
@@ -2084,6 +2093,9 @@ components:
           type:
             - array
             - "null"
+        plan:
+          $ref: "#/components/schemas/CapacityPlanBody"
+          description: "The deployment that brings every calibrated queue under 70 percent: the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"
         queues:
           description: Every measured queue, with a per-kind evaluation row after evaluation
           items:
@@ -2117,6 +2129,9 @@ components:
         - evaluations_per_second
         - evaluations_per_second_label
         - ceiling
+        - plan
+        - basis
+        - basis_label
       type: object
     CapacityCeilingBody:
       additionalProperties: false
@@ -2186,6 +2201,36 @@ components:
           description: Days kept per lane (metric, property, trend)
           type: object
       type: object
+    CapacityGapBody:
+      additionalProperties: false
+      properties:
+        forecast:
+          description: Its forecast utilization
+          format: double
+          type: number
+        queue:
+          description: The queue more servers do not bring under 70 percent
+          examples:
+            - evaluation
+          type: string
+        why:
+          description: Why adding servers does not bring it under, in plain words
+          type: string
+        workers_needed:
+          description: The workers that would serve it at 70 percent
+          format: int64
+          type: integer
+        workers_now:
+          description: The workers it has
+          format: int64
+          type: integer
+      required:
+        - queue
+        - forecast
+        - workers_needed
+        - workers_now
+        - why
+      type: object
     CapacityHostBody:
       additionalProperties: false
       properties:
@@ -2210,6 +2255,69 @@ components:
         - cores
         - ram_bytes
         - same_as_this_host
+      type: object
+    CapacityLaneBody:
+      additionalProperties: false
+      properties:
+        bytes:
+          description: Bytes the lane holds once full
+          format: int64
+          type: integer
+        bytes_per_day:
+          description: Bytes the lane grows by a day until it is full
+          format: int64
+          type: integer
+        days:
+          description: The days the lane keeps
+          format: int64
+          type: integer
+        lane:
+          description: "The retention lane: metric, property or trend"
+          examples:
+            - metric
+          type: string
+      required:
+        - lane
+        - days
+        - bytes_per_day
+        - bytes
+      type: object
+    CapacityPlanBody:
+      additionalProperties: false
+      properties:
+        database_cores:
+          description: The database host's cores at 70 percent; 0 while the database costs are not measured
+          format: int64
+          type: integer
+        database_pool_per_server:
+          description: Connections each server's pool opens, so the servers together reach every database core
+          format: int64
+          type: integer
+        fits:
+          description: True when this deployment brings every calibrated queue under 70 percent
+          type: boolean
+        gaps:
+          description: Queues adding servers does not bring under 70 percent, each with the reason
+          items:
+            $ref: "#/components/schemas/CapacityGapBody"
+          type:
+            - array
+            - "null"
+        server_cores:
+          description: "Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole"
+          format: int64
+          type: integer
+        servers:
+          description: Servers that carry the ingest at 70 percent; at least 1
+          format: int64
+          type: integer
+      required:
+        - servers
+        - server_cores
+        - database_cores
+        - database_pool_per_server
+        - fits
+        - gaps
       type: object
     CapacityPollInput:
       additionalProperties: false
@@ -2301,6 +2409,21 @@ components:
           description: "Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated"
           format: int64
           type: integer
+        disk_bytes_per_day:
+          description: How many bytes the disk grows by a day at first, while every lane fills. Absent for a role with no lanes
+          format: int64
+          type: integer
+        disk_full_after_days:
+          description: "The days until every lane holds its full retention, when the disk reaches disk_bytes: the longest lane's retention. Absent for a role with no lanes"
+          format: int64
+          type: integer
+        disk_lanes:
+          description: "The disk lane by lane: the days each keeps and the bytes it holds once full"
+          items:
+            $ref: "#/components/schemas/CapacityLaneBody"
+          type:
+            - array
+            - "null"
         disk_state:
           description: calibrated, not_yet_calibrated or not_used, as cores_state
           enum:
@@ -2351,6 +2474,13 @@ components:
             - /api/v1/schemas/CapacitySizeInputBody.json
           format: uri
           readOnly: true
+          type: string
+        basis:
+          default: install
+          description: "The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system)"
+          enum:
+            - install
+            - bench
           type: string
         deployment:
           $ref: "#/components/schemas/CapacityDeploymentInput"
@@ -27456,7 +27586,7 @@ paths:
       x-omniglass-permission: platform:read
   /platform/capacity:size:
     post:
-      description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide."
+      description: "The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide."
       operationId: size-platform-capacity
       requestBody:
         content:

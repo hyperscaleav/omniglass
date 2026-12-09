@@ -1,5 +1,5 @@
 import { api } from "../api/client";
-import type { CapacityBody, CapacityQueueBody, CapacitySizeInputBody } from "../api/api.gen";
+import type { CapacityBody, CapacityPlanBody, CapacityQueueBody, CapacityRoleBody, CapacitySizeInputBody } from "../api/api.gen";
 import { describeError, fmtCount } from "./format";
 import { formProblems, type FormProblem } from "./form_problems";
 
@@ -153,7 +153,15 @@ export function queueTip(queue: string): string {
 // ---- the what-if form ----
 
 export type TypeRow = { type: string; count: string };
-export type WhatIfDraft = { rows: TypeRow[]; standards: string; drivers: string };
+// Basis is the load per system a what-if sizes at: this install's own, or the
+// evaluation bench's corporate fleet's.
+export type Basis = "install" | "bench";
+export type WhatIfDraft = { rows: TypeRow[]; standards: string; drivers: string; basis: Basis };
+
+export const BASIS_OPTIONS: { value: Basis; label: string }[] = [
+  { value: "install", label: "This install's load" },
+  { value: "bench", label: "The bench's corporate load" },
+];
 export type WhatIfKey = "systems" | "standards" | "drivers";
 
 export const WHATIF_LABELS: Record<WhatIfKey, string> = { systems: "Systems", standards: "Standards", drivers: "Drivers" };
@@ -185,7 +193,7 @@ export function whatIfProblems(d: WhatIfDraft): FormProblem[] {
 export function whatIfBody(d: WhatIfDraft): CapacitySizeInputBody {
   const systems_by_type: Record<string, number> = {};
   for (const r of d.rows) if (r.type) systems_by_type[r.type] = Number(r.count.trim());
-  const body: CapacitySizeInputBody = { systems_by_type };
+  const body: CapacitySizeInputBody = { systems_by_type, basis: d.basis };
   if (d.standards.trim()) body.standards = Number(d.standards.trim());
   if (d.drivers.trim()) body.drivers = Number(d.drivers.trim());
   return body;
@@ -274,4 +282,41 @@ export function costHostsText(hosts: readonly { name: string; same_as_this_host:
   if (!parts.length) return undefined;
   const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
   return `Costs measured on ${list}.`;
+}
+
+// ---- the deployment that fits, and the disk over time ----
+
+// planText is the deployment the server says brings every queue under 70%,
+// in one plain sentence.
+export function planText(p: CapacityPlanBody): string {
+  const servers = p.servers === 1 ? "1 server" : `${fmtCount(p.servers)} servers`;
+  const each = p.servers === 1 ? "" : " each";
+  let s = `Run ${servers} with ${fmtCount(p.server_cores)} ${p.server_cores === 1 ? "core" : "cores"}${each}`;
+  if (p.database_cores > 0) {
+    s += `, and a database with ${fmtCount(p.database_cores)} ${p.database_cores === 1 ? "core" : "cores"} and a pool of ${fmtCount(p.database_pool_per_server)} connections per server`;
+  }
+  return `${s}.`;
+}
+
+// gapText names a queue more servers cannot bring under 70%, the workers it
+// needs, and why.
+export function gapText(g: { queue: string; workers_needed: number; workers_now: number; why: string }): string {
+  return `${queueName(g.queue)} needs ${fmtCount(g.workers_needed)} workers to run at 70% and has ${fmtCount(g.workers_now)}. ${g.why}`;
+}
+
+// diskWhen says when a role's disk reaches its figure: once every lane holds
+// its full retention. Undefined for a role with no lanes.
+export function diskWhen(r: CapacityRoleBody): string | undefined {
+  if (!r.disk_full_after_days) return undefined;
+  return `after ${fmtCount(r.disk_full_after_days)} days`;
+}
+
+// diskNote is the disk figure in full: the lanes and their days, and how
+// fast it grows at first. Undefined for a role with no lanes.
+export function diskNote(r: CapacityRoleBody): string | undefined {
+  const lanes = r.disk_lanes ?? [];
+  if (lanes.length === 0 || !r.disk_full_after_days) return undefined;
+  const kept = lanes.map((l) => `${l.lane} ${fmtCount(l.days)} days`).join(", ");
+  const grows = r.disk_bytes_per_day ? ` It grows about ${fmtBytes(r.disk_bytes_per_day)} a day at first.` : "";
+  return `The ${r.role}'s disk once every lane holds its full retention (${kept}), after ${fmtCount(r.disk_full_after_days)} days.${grows}`;
 }

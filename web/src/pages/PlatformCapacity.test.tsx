@@ -33,6 +33,9 @@ const live: Capacity = {
     { queue: "outbox", bottleneck: false, calibrated: false, actual_utilization: 0.01, scale_action: "none" },
   ],
   roles: null,
+  basis: "install",
+  basis_label: "at this install's load per system",
+  plan: { servers: 1, server_cores: 2, database_cores: 1, database_pool_per_server: 4, fits: true, gaps: [] },
 };
 
 const types: SystemType[] = [
@@ -203,9 +206,47 @@ describe("PlatformCapacity page", () => {
     expect(within(server).getByTestId("role-not-used")).toHaveTextContent("Not used");
     const req = fetchSpy.mock.calls.map(([r]) => r).find((r) => new URL(r.url).pathname.endsWith("/platform/capacity:size"))!;
     expect(req.method).toBe("POST");
-    expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 230 } });
+    expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 230 }, basis: "install" });
+    // The result names the load per system it was sized at.
+    expect(within(out).getByTestId("whatif-basis")).toHaveTextContent("Sized at this install's load per system.");
     // No actual in a what-if: the queue draws one bar.
     expect(within(out).queryByTestId("actual")).toBeNull();
+  });
+
+  it("sizes at the bench's corporate load when that basis is chosen, and says so", async () => {
+    const result: Capacity = { ...live, basis: "bench", basis_label: "at the bench's corporate load per system", roles: [] };
+    const fetchSpy = vi.fn(() => Promise.resolve(new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } })));
+    vi.stubGlobal("fetch", fetchSpy);
+    mount(live);
+    fireEvent.click(screen.getByRole("button", { name: "What if" }));
+    const dialog = await screen.findByRole("dialog");
+    // This install's load is the default.
+    expect(within(dialog).getByRole("radio", { name: "This install's load" })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole("radio", { name: "The bench's corporate load" }));
+    fireEvent.change(within(dialog).getByLabelText("System type"), { target: { value: "meeting" } });
+    fireEvent.input(within(dialog).getByLabelText("Count"), { target: { value: "500" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Size it" }));
+    const out = await within(dialog).findByTestId("whatif-result");
+    expect(within(out).getByTestId("whatif-basis")).toHaveTextContent("Sized at the bench's corporate load per system.");
+    const req = (fetchSpy.mock.calls as unknown as [Request][]).map(([r]) => r).find((r) => new URL(r.url).pathname.endsWith("/platform/capacity:size"))!;
+    expect(await req.clone().json()).toEqual({ systems_by_type: { meeting: 500 }, basis: "bench" });
+  });
+
+  it("gives the deployment that fits, and says plainly what adding servers cannot fix", () => {
+    mount({
+      ...live,
+      roles: [{ role: "database", cores: 2, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_used", disk_bytes: 560 * 1024 ** 3, disk_state: "calibrated",
+        disk_full_after_days: 730, disk_bytes_per_day: 16 * 1024 ** 3,
+        disk_lanes: [{ lane: "metric", days: 14, bytes_per_day: 1, bytes: 1 }, { lane: "property", days: 90, bytes_per_day: 1, bytes: 1 }, { lane: "trend", days: 730, bytes_per_day: 1, bytes: 1 }] }],
+      plan: { servers: 3, server_cores: 4, database_cores: 2, database_pool_per_server: 4, fits: false,
+        gaps: [{ queue: "evaluation", forecast: 0.96, workers_needed: 2, workers_now: 1, why: "Adding servers does not bring it under 70%." }] },
+    });
+    expect(screen.getByTestId("plan")).toHaveTextContent("Run 3 servers with 4 cores each, and a database with 2 cores and a pool of 4 connections per server.");
+    expect(screen.getByTestId("plan-gap")).toHaveTextContent("Evaluation needs 2 workers to run at 70% and has 1. Adding servers does not bring it under 70%.");
+    // The disk says when it reaches its figure, not as if it were there today.
+    expect(screen.getByTestId("disk-when")).toHaveTextContent("after 730 days");
+    expect(screen.getByTestId("disk-note")).toHaveTextContent("once every lane holds its full retention (metric 14 days, property 90 days, trend 730 days)");
+    expect(screen.getByTestId("disk-note")).toHaveTextContent("It grows about 16 GiB a day at first.");
   });
 
   it("names the machine the sizing costs were measured on, and says when it is not this one", () => {
