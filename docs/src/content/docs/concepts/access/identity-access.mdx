@@ -320,6 +320,11 @@ A scope says how much of the fleet a grant reaches; `platform:<action>` says whe
 change the value under all of it. `platform` is a sensitive resource, so a custom role with
 `*:update` still holds no install-wide authority. Only `admin` is seeded `platform:*`.
 
+`platform:read` is the read side of the same resource: the permission for every platform read, the
+Platform health page (`GET /views/platform`) and the capacity routes (`GET /platform/capacity`,
+`POST /platform/capacity:size`), each at the fleet-wide scope. `admin` holds it through `platform:*` and `owner`
+through `>`; `viewer`, `operator`, `deploy` and `guest` do not.
+
 ### The owner invariant
 
 At least one active `owner @ all` grant exists at all times. A deferred constraint trigger

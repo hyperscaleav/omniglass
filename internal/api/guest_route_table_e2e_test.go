@@ -50,6 +50,9 @@ var readPosts = map[string]bool{
 	// A system event rule evaluated against a system as it reads now
 	// (PreviewSystemEventRule reads through the pool and writes nothing).
 	"POST /system-event-rules:preview": true,
+	// The capacity what-if: the model run on the body's volumes, no database
+	// read and no write (TestCapacitySizeIsPure).
+	"POST /platform/capacity:size": true,
 }
 
 // guestReads is the test's own statement of which requests read: a GET or a

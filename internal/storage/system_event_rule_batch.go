@@ -494,7 +494,7 @@ func (p *PG) evaluateOneOfBatch(ctx context.Context, tx pgx.Tx, systemID string,
 				identity := f.identity(r.evaluate.SlotsRead())
 				key := standardRuleDedup(r.ID, identity)
 				seen[key] = true
-				evalCounted(ctx)
+				evalRuleCounted(ctx, r.ID)
 				action := rules.Hold
 				if f.missing == "" {
 					a, _, err := r.evaluate.Decide(f.values, vars)

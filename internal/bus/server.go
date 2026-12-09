@@ -119,26 +119,29 @@ type Server struct {
 	stopLaneLog     context.CancelFunc        // ends the landing pool tally's log line
 	sweepStop       sync.Once
 	sweepDone       sync.WaitGroup
-	worklistSizes   worklistSizes      // each outpost's latest worklist reply size, warned near the limit (#1579)
-	worklistCounts  worklistCounts     // how worklist pulls ended (#1577)
-	worklistWorkers int                // how many pulls the pool builds at once (#1577)
-	worklistQueue   chan worklistPull  // pulls waiting for a worker
-	worklistCtx     context.Context    // the pool's life; a pull's build runs under it
-	stopWorklist    context.CancelFunc // ends the pool and cancels builds in flight
-	worklistDone    sync.WaitGroup     // the pool's workers
-	ownStoreDir     string             // non-empty when the Server created (and must clean) it
-	metrics         pipelineMetrics    // the pipeline's platform metrics (#1628)
-	flow            delivery.Flow      // the server hop's delivery, per window (#1659)
-	jetStream       bool               // whether the member runs JetStream: only to drain an earlier release's stream (#3302)
-	heartbeatFail   failOnce           // the outposts whose heartbeat write is failing, warned once a run
-	release         string             // the release this server runs
-	releaseRefused  failOnce           // the outposts refused for their release, warned once a run
-	landSlots       chan struct{}      // the landing pool: one slot per batch being landed (#3300)
-	landWG          sync.WaitGroup     // the landings in flight, waited for at shutdown
-	landBusy        laneTally          // the landing pool's batches and busy time (#3300)
-	busyReplies     atomic.Int64       // requests answered busy because the pool was full
-	landMu          sync.Mutex         // orders landClosed with landWG.Add (#3300)
-	landClosed      bool               // set when the server is told to stop: it takes no more batches, guarded by landMu
+	worklistSizes   worklistSizes              // each outpost's latest worklist reply size, warned near the limit (#1579)
+	worklistCounts  worklistCounts             // how worklist pulls ended (#1577)
+	worklistWorkers int                        // how many pulls the pool builds at once (#1577)
+	worklistQueue   chan worklistPull          // pulls waiting for a worker
+	worklistCtx     context.Context            // the pool's life; a pull's build runs under it
+	stopWorklist    context.CancelFunc         // ends the pool and cancels builds in flight
+	worklistDone    sync.WaitGroup             // the pool's workers
+	ownStoreDir     string                     // non-empty when the Server created (and must clean) it
+	metrics         pipelineMetrics            // the pipeline's platform metrics (#1628)
+	flow            delivery.Flow              // the server hop's delivery, per window (#1659)
+	jetStream       bool                       // whether the member runs JetStream: only to drain an earlier release's stream (#3302)
+	heartbeatFail   failOnce                   // the outposts whose heartbeat write is failing, warned once a run
+	release         string                     // the release this server runs
+	releaseRefused  failOnce                   // the outposts refused for their release, warned once a run
+	landSlots       chan struct{}              // the landing pool: one slot per batch being landed (#3300)
+	landWG          sync.WaitGroup             // the landings in flight, waited for at shutdown
+	landBusy        laneTally                  // the landing pool's batches and busy time (#3300)
+	calcBusy        laneTally                  // the calc tick's passes and the time they took (#3281)
+	evals           *platformmetric.EvalLedger // what the evaluation pipeline reports of its work (#3281)
+	polls           *platformmetric.Costs      // samples per poll by driver task, per window (#3281)
+	busyReplies     atomic.Int64               // requests answered busy because the pool was full
+	landMu          sync.Mutex                 // orders landClosed with landWG.Add (#3300)
+	landClosed      bool                       // set when the server is told to stop: it takes no more batches, guarded by landMu
 	// platformComponentID is the server's own platform component, where the
 	// retention pass lands its figures (#1629); empty writes none.
 	platformComponentID string
@@ -155,6 +158,7 @@ func New(cfg Config, store Store) (*Server, error) {
 	s := &Server{release: cfg.Release, store: store, internalToken: hex.EncodeToString(tok), sims: simhub.New(), orphans: newOrphanTally(orphanWindow),
 		worklistWorkers: worklistWorkers(cfg.WorklistWorkers, cfg.DBPoolSize), metrics: pipelineMetrics{cfg.Metrics},
 		platformComponentID: cfg.PlatformComponentID, extraJobs: cfg.ClockJobs, sweepClock: newSweepClock(time.Now()), push: delivery.NewPublisher(collection.NewBatchID(), time.Now, pushTurnWait)}
+	s.evals, s.polls = platformmetric.NewEvalLedger(platformmetric.DefaultCostTop), platformmetric.NewCosts(platformmetric.DefaultCostTop)
 	if s.metrics.rec == nil {
 		s.metrics.rec = platformmetric.NewRecorder(time.Now)
 	}
@@ -409,7 +413,7 @@ var clockLease time.Duration
 // the clock that holds their leases in Postgres (ADR-0419).
 func (s *Server) startClock() error {
 	s.clock = clock.New(clock.Config{Leases: s.store, Holder: clockHolder(), Lease: clockLease})
-	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge, s.startDiscovery} {
+	for _, start := range []func() error{s.startSampleRetention, s.startReceiptPrune, s.startCheckinAge, s.startCommandHealth, s.startRuleReconcile, s.startWorklistNudge, s.startDiscovery, s.startCapacityForecast} {
 		if err := start(); err != nil {
 			return fmt.Errorf("bus: clock: %w", err)
 		}
@@ -1099,7 +1103,7 @@ func (s *Server) eventPass(ctx context.Context, et eventTicker) {
 	}()
 	pass, done := context.WithTimeout(ctx, calcTickTimeout)
 	defer done()
-	if err := et.EventTick(pass); err != nil && ctx.Err() == nil {
+	if err := et.EventTick(storage.WithEvalAccount(pass, s.evals)); err != nil && ctx.Err() == nil {
 		slog.Warn("event pass failed", "facility", "rules", "error", err.Error())
 	}
 }
@@ -1119,7 +1123,8 @@ func (s *Server) calcPass(ctx context.Context) {
 	pass, done := context.WithTimeout(ctx, calcTickTimeout)
 	defer done()
 	start := time.Now()
-	acct := &passAccount{}
+	defer func() { s.calcBusy.observe(time.Since(start)) }()
+	acct := &passAccount{fwd: s.evals}
 	d, err := s.store.CalcTick(storage.WithEvalAccount(pass, acct))
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("calc tick failed", "facility", "rules", "error", err.Error())

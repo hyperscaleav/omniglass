@@ -1,0 +1,1127 @@
+{
+  "generated_by": "make gen (cmd/capacitygen)",
+  "classes": [
+    {
+      "host": {
+        "name": "8 cores, 16 GiB, Test CPU",
+        "cores": 8,
+        "ram_bytes": 17179869184
+      },
+      "operations": [
+        {
+          "kind": "component_event",
+          "millicores": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "statements": {
+            "value": 10,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wal_bytes": {
+            "value": 1000,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 1000,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
+          "kind": "component_event",
+          "window_class": "none",
+          "millicores": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "statements": {
+            "value": 10,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wal_bytes": {
+            "value": 1000,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 1000,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
+          "kind": "component_event",
+          "window_class": "short",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          }
+        },
+        {
+          "kind": "component_event",
+          "window_class": "long",
+          "millicores": {
+            "value": 0.5,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production",
+            "note": "the evaluator process only: the server's processes were not visible to the bench host (a container or another host), so its CPU is not in this figure"
+          },
+          "statements": {
+            "value": 10,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wal_bytes": {
+            "value": 1000,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 1000,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
+          "kind": "system_event",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          }
+        },
+        {
+          "kind": "system_event",
+          "window_class": "none",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          }
+        },
+        {
+          "kind": "system_event",
+          "window_class": "short",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          }
+        },
+        {
+          "kind": "system_event",
+          "window_class": "long",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          }
+        },
+        {
+          "kind": "component_calc",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation row for this kind in the bench report"
+          }
+        },
+        {
+          "kind": "component_calc",
+          "window_class": "none",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the none window class in the bench report"
+          }
+        },
+        {
+          "kind": "component_calc",
+          "window_class": "short",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          }
+        },
+        {
+          "kind": "component_calc",
+          "window_class": "long",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          }
+        },
+        {
+          "kind": "system_calc",
+          "millicores": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "statements": {
+            "value": 11,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wal_bytes": {
+            "value": 1100,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 250,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
+          "kind": "system_calc",
+          "window_class": "none",
+          "millicores": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "statements": {
+            "value": 11,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wal_bytes": {
+            "value": 1100,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 250,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
+          "kind": "system_calc",
+          "window_class": "short",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the short window class in the bench report"
+          }
+        },
+        {
+          "kind": "system_calc",
+          "window_class": "long",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "missing",
+            "note": "no evaluation of a rule of the long window class in the bench report"
+          }
+        },
+        {
+          "kind": "action_rule",
+          "millicores": {
+            "value": 1.2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "statements": {
+            "value": 14,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production",
+            "note": "per action row queued: the alarm transition's outbox write and, for a row that is delivered by a send (a webhook), the worker's delivery of it; the worker's idle passes are not per action"
+          },
+          "wal_bytes": {
+            "value": 800,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 125,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 2.75,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 1.5,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
+          "kind": "calc_tick",
+          "millicores": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "statements": {
+            "value": 11,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production",
+            "note": "per calc rule evaluated on the calc tick, its claim included: the component and system calc rows together"
+          },
+          "wal_bytes": {
+            "value": 1100,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 250,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 2.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
+          "kind": "sample_landing",
+          "millicores": {
+            "value": 0.02,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "statements": {
+            "value": 0.1,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production",
+            "note": "per landed sample: the landing rows over the samples the stream landed"
+          },
+          "wal_bytes": {
+            "value": 10,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "io_bytes": {
+            "value": 4,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "db_ms": {
+            "value": 0.018,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          },
+          "wall_ms": {
+            "value": 0.2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production"
+          }
+        },
+        {
+          "kind": "sample_landing/corporate-300",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline reports server CPU for the whole fleet, not per sample"
+          },
+          "statements": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline holds no statements per sample"
+          },
+          "wal_bytes": {
+            "value": 250,
+            "state": "calibrated",
+            "source": "internal/labfootprint/baseline/corporate-300.json",
+            "run": "corporate-300 build b1"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the baseline holds no I/O per sample"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "not reported per sample"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "not reported per sample"
+          }
+        },
+        {
+          "kind": "sweep_pass",
+          "millicores": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "wall_ms": {
+            "value": 0.2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production 1000 systems, p99 sweep lag",
+            "note": "per system per sweep pass: the slowest pass (p99 lag) among the steps that held, over its systems"
+          }
+        }
+      ],
+      "entities": [
+        {
+          "entity": "binding",
+          "ram_bytes": {
+            "value": 240,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 entity_ram owner_skip_entry + series_entry"
+          }
+        },
+        {
+          "entity": "evaluation_key_map_entry",
+          "ram_bytes": {
+            "value": 210,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 entity_ram"
+          }
+        },
+        {
+          "entity": "fingerprint",
+          "ram_bytes": {
+            "value": 180,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 entity_ram"
+          }
+        }
+      ],
+      "retention": [
+        {
+          "kind": "database_growth_per_system/corporate-300",
+          "bytes_per_day": {
+            "value": 1000,
+            "state": "calibrated",
+            "source": "internal/labfootprint/baseline/corporate-300.json",
+            "run": "corporate-300 build b1"
+          }
+        },
+        {
+          "kind": "metric",
+          "bytes_per_day": {
+            "value": 80,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "bytes one landed sample keeps in the lane for a day of its retention: metric growth"
+          }
+        },
+        {
+          "kind": "property",
+          "bytes_per_day": {
+            "value": 2,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "bytes one landed sample keeps in the lane for a day of its retention: property growth"
+          }
+        },
+        {
+          "kind": "trend",
+          "bytes_per_day": {
+            "value": 0.9,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "bytes one landed sample keeps in the lane for a day of its retention: trend fold"
+          }
+        }
+      ],
+      "bases": [
+        {
+          "role": "server",
+          "ram_bytes": {
+            "value": 52428800,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "the evaluator's process at idle, before its evaluator is built: the Go runtime, the storage code and the fleet the bench drives; the server's API and message bus are not in that process"
+          },
+          "disk_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "the server keeps its rows in the database; its own directory holds its key file, which does not grow with load"
+          }
+        },
+        {
+          "role": "database",
+          "ram_bytes": {
+            "value": 4294967296,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "the shared memory Postgres set aside (shared_memory_size): its buffers and shared state, at the bench host's settings; a connection's own memory is not in it"
+          },
+          "disk_bytes": {
+            "value": 1073741824,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "single_replica 2026-12-07 production footprint",
+            "note": "the database's size before the stream, with the bench's 3000-system fleet seeded: the schema and the fleet's catalog"
+          }
+        },
+        {
+          "role": "outpost",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench runs no outpost, and no measurement reads an outpost's idle memory and disk yet"
+          },
+          "disk_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench runs no outpost, and no measurement reads an outpost's idle memory and disk yet"
+          }
+        }
+      ],
+      "rates": [
+        {
+          "kind": "evaluation",
+          "per_system_per_second": {
+            "value": 0.03,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production 1000 systems"
+          }
+        },
+        {
+          "kind": "calc_evaluation",
+          "per_system_per_second": {
+            "value": 0.02,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production 1000 systems, the calc share of the cost run's evaluations"
+          }
+        },
+        {
+          "kind": "sample",
+          "per_system_per_second": {
+            "value": 0.18,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production 1000 systems, the samples it landed a second over its systems"
+          }
+        }
+      ],
+      "queues": [
+        {
+          "queue": "evaluation",
+          "unit": "evaluations",
+          "max_per_second": [],
+          "steps": [
+            {
+              "systems": 1000,
+              "utilization": 0.103,
+              "delay_ratio": 0.04,
+              "met": true,
+              "phase": "sweep"
+            },
+            {
+              "systems": 2000,
+              "utilization": 0.206,
+              "delay_ratio": 0,
+              "met": false
+            },
+            {
+              "systems": 2500,
+              "utilization": 0.2575,
+              "delay_ratio": 0.05,
+              "met": true,
+              "phase": "sweep"
+            },
+            {
+              "systems": 4000,
+              "utilization": 0.412,
+              "delay_ratio": 0,
+              "met": true
+            }
+          ],
+          "target": {
+            "value": 0.103,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production steps",
+            "note": "the busiest step whose p99 delay met its deadline, under every step that did not"
+          },
+          "fallback_target": 0.5,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        },
+        {
+          "queue": "ingest",
+          "unit": "samples",
+          "max_per_second": [],
+          "steps": [
+            {
+              "systems": 1000,
+              "utilization": 0.009,
+              "delay_ratio": 0,
+              "met": true
+            },
+            {
+              "systems": 2000,
+              "utilization": 0.018,
+              "delay_ratio": 0,
+              "met": false
+            },
+            {
+              "systems": 2500,
+              "utilization": 0.0225,
+              "delay_ratio": 0,
+              "met": true
+            },
+            {
+              "systems": 4000,
+              "utilization": 0.036,
+              "delay_ratio": 0,
+              "met": true
+            }
+          ],
+          "target": {
+            "value": 0.009,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-07 production steps",
+            "note": "the busiest step whose p99 delay met its deadline, under every step that did not"
+          },
+          "fallback_target": 0.7,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        },
+        {
+          "queue": "database_pool",
+          "unit": "database seconds",
+          "max_per_second": [],
+          "steps": [],
+          "target": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reads no deadline for this queue, so no target is measured: the hand-picked fallback of 70 percent stands"
+          },
+          "fallback_target": 0.7,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        },
+        {
+          "queue": "server_cpu",
+          "unit": "cores of work",
+          "max_per_second": [],
+          "steps": [],
+          "target": {
+            "value": 0,
+            "state": "missing",
+            "note": "the bench reads no deadline for this queue, so no target is measured: the hand-picked fallback of 70 percent stands"
+          },
+          "fallback_target": 0.7,
+          "note": "no saturation run measured this queue flat out: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -saturate-paces 1,1.5,2,3,4,6,8 -candidates production\""
+        }
+      ]
+    },
+    {
+      "host": {
+        "name": "8 cores, 8 GiB, Test CPU",
+        "cores": 8,
+        "ram_bytes": 8589934592
+      },
+      "operations": [
+        {
+          "kind": "driver_poll/http/30s",
+          "millicores": {
+            "value": 3.5,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build abc 2026-11-14"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        },
+        {
+          "kind": "driver_poll/ssh",
+          "millicores": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no CPU figure for this kind"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          },
+          "wall_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a poll writes nothing itself; its samples are priced by the landing rows"
+          }
+        }
+      ],
+      "entities": [
+        {
+          "entity": "driver_task/http/30s",
+          "ram_bytes": {
+            "value": 6144,
+            "state": "calibrated",
+            "source": "docs/src/generated/drivercost.json",
+            "run": "build abc 2026-11-14"
+          }
+        },
+        {
+          "entity": "driver_task/ssh",
+          "ram_bytes": {
+            "value": 0,
+            "state": "missing",
+            "note": "the driver sweep has no memory figure for this kind"
+          }
+        }
+      ],
+      "retention": [],
+      "bases": []
+    }
+  ]
+}

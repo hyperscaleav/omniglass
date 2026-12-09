@@ -59,6 +59,8 @@ func TestTestsDoNotBorrowTheSeedCatalog(t *testing.T) {
 		// (#3289, ADR-3287).
 		"internal/template/from_template_test.go":      true,
 		"internal/api/system_slots_create_e2e_test.go": true,
+		// Attaches a slot's product through its driver, as the slots create test does.
+		"internal/api/capacity_admission_more_e2e_test.go": true,
 		// Pins the shipped UCC drivers to the simulated platform's own
 		// answer, so naming the shipped product is what it tests (#1282).
 		"internal/seed/ucc_drivers_test.go": true,

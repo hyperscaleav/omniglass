@@ -26,20 +26,21 @@ import (
 // picker.
 
 type endpointBody struct {
-	ID          string               `json:"id" doc:"The endpoint's uuid, the stable handle; <component>/<name> is the address an operator types"`
-	Name        string               `json:"name" doc:"The derived name (its transport), unique within the owning component"`
-	Label       string               `json:"label,omitempty" doc:"The friendly string an operator reads, and the only identity string an operator types here: the name is derived from the transport. Absent when unset, and a surface with none renders the name verbatim"`
-	Transport   string               `json:"transport" doc:"The transport name (the wire this endpoint speaks over), from the built-in transports"`
-	Component   *string              `json:"component,omitempty" doc:"The owning component name; absent for a server-hosted endpoint"`
-	ComponentID *string              `json:"component_id,omitempty" doc:"The owning component's id; the stable form of component"`
-	Outpost     *string              `json:"outpost,omitempty" doc:"The outpost placement name, if assigned"`
-	OutpostID   *string              `json:"outpost_id,omitempty" doc:"The placed outpost's id; the stable form of outpost"`
-	Params      json.RawMessage      `json:"params,omitempty" doc:"The address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss)"`
-	Driver      *string              `json:"driver,omitempty" doc:"The driver this endpoint was attached through (#813); absent for a bare probe endpoint"`
-	DriverID    *string              `json:"driver_id,omitempty" doc:"The attached driver's id; the stable form of driver"`
-	Inputs      json.RawMessage      `json:"inputs,omitempty" doc:"The effective inputs supplied at attach, defaults baked; secret inputs are reference names, never values"`
-	OutOfBand   bool                 `json:"out_of_band" doc:"A management path to the device (a BMC, a management port) that answers through a reboot of it: a reboot's hold leaves this endpoint's gate open. A power command on the outlet feeding the device still holds it"`
-	Webhook     *endpointWebhookBody `json:"webhook,omitempty" doc:"A webhook endpoint's own block (#1024): where a sender posts, the scheme that checks it, and what the scheme has refused; absent on every other transport, and on a list"`
+	ID               string                `json:"id" doc:"The endpoint's uuid, the stable handle; <component>/<name> is the address an operator types"`
+	Name             string                `json:"name" doc:"The derived name (its transport), unique within the owning component"`
+	Label            string                `json:"label,omitempty" doc:"The friendly string an operator reads, and the only identity string an operator types here: the name is derived from the transport. Absent when unset, and a surface with none renders the name verbatim"`
+	Transport        string                `json:"transport" doc:"The transport name (the wire this endpoint speaks over), from the built-in transports"`
+	Component        *string               `json:"component,omitempty" doc:"The owning component name; absent for a server-hosted endpoint"`
+	ComponentID      *string               `json:"component_id,omitempty" doc:"The owning component's id; the stable form of component"`
+	Outpost          *string               `json:"outpost,omitempty" doc:"The outpost placement name, if assigned"`
+	OutpostID        *string               `json:"outpost_id,omitempty" doc:"The placed outpost's id; the stable form of outpost"`
+	Params           json.RawMessage       `json:"params,omitempty" doc:"The address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss)"`
+	Driver           *string               `json:"driver,omitempty" doc:"The driver this endpoint was attached through (#813); absent for a bare probe endpoint"`
+	DriverID         *string               `json:"driver_id,omitempty" doc:"The attached driver's id; the stable form of driver"`
+	Inputs           json.RawMessage       `json:"inputs,omitempty" doc:"The effective inputs supplied at attach, defaults baked; secret inputs are reference names, never values"`
+	OutOfBand        bool                  `json:"out_of_band" doc:"A management path to the device (a BMC, a management port) that answers through a reboot of it: a reboot's hold leaves this endpoint's gate open. A power command on the outlet feeding the device still holds it"`
+	Webhook          *endpointWebhookBody  `json:"webhook,omitempty" doc:"A webhook endpoint's own block (#1024): where a sender posts, the scheme that checks it, and what the scheme has refused; absent on every other transport, and on a list"`
+	CapacityWarnings []capacityWarningBody `json:"capacity_warnings,omitempty" doc:"On a driver attach: the queues this attach takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), from the driver's poll tasks at their cadence, each with its utilization before and after. The attach has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"`
 }
 
 // endpointWebhookBody is a webhook endpoint's block: the URL path a sender
@@ -175,7 +176,7 @@ type listTransportsOutput struct {
 // registerEndpointRoutes wires the endpoint CRUD surface, gated by
 // endpoint:<action> and scope-injected through the owning component, plus the
 // read-only transport registry the console picker consumes.
-func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
+func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway, adm *admission) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "list-transports",
 		Extensions:  mcpExposed(),
@@ -224,17 +225,24 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		return endpointWithWebhook(ctx, gw, it)
 	})
 
-	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{
+	huma.Register(api, a.conditionalGated(a.gated(withPlanLimitRefusal(api, huma.Operation{
 		OperationID:   "create-endpoint",
 		Extensions:    mcpExposed(tooldef.Hints{OpenWorld: true}),
 		Method:        http.MethodPost,
 		Path:          "/endpoints",
 		DefaultStatus: http.StatusCreated,
 		Summary:       "Create an endpoint",
-		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Gated by endpoint:create.",
-	}, "endpoint", "create"), "secret", "bind"), func(ctx context.Context, in *createEndpointInput) (*endpointOutput, error) {
+		Description:   "Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create.",
+	}), "endpoint", "create"), "secret", "bind"), func(ctx context.Context, in *createEndpointInput) (*endpointOutput, error) {
 		if in.Body.Transport == "" && in.Body.Driver == nil {
 			return nil, huma.Error422UnprocessableEntity("set a transport (a bare probe endpoint) or a driver (an attach)")
+		}
+		var warnings []capacityWarningBody
+		if in.Body.Driver != nil {
+			var err error
+			if warnings, err = adm.checkDriverAttach(ctx, *in.Body.Driver); err != nil {
+				return nil, err
+			}
 		}
 		use := a.secretBind(ctx)
 		it, err := gw.CreateEndpoint(ctx, actorID(ctx), storage.EndpointSpec{
@@ -262,7 +270,12 @@ func registerEndpointRoutes(api huma.API, a *authenticator, gw storage.Gateway) 
 		if err != nil {
 			return nil, a.mapEndpointWriteErr(ctx, gw, err)
 		}
-		return endpointWithWebhook(ctx, gw, it)
+		out, err := endpointWithWebhook(ctx, gw, it)
+		if err != nil {
+			return nil, err
+		}
+		out.Body.CapacityWarnings = warnings
+		return out, nil
 	})
 
 	huma.Register(api, a.conditionalGated(a.gated(huma.Operation{

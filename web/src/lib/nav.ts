@@ -116,11 +116,11 @@ export const navItems: NavItem[] = [
       // Outposts and Platform health (#1644) are administration: enrolling an outpost
       // is an admin's job, and whether Omniglass itself is well is read off the
       // platform components every outpost and server already has. Both sit here
-      // (#1767), behind outpost:read because the page's rows are the outpost list.
+      // (#1767), Outposts behind outpost:read, Platform health behind platform:read.
       // The door, the top bar and the page heading all say "Platform health"
       // (#2446): one name, not the one-word "Status" the door wore before.
       { label: "Outposts", path: "/outposts", live: true, resource: "outpost", hint: "Collection daemons: their health, enrollment, and the collection tasks assigned to each." },
-      { label: "Platform health", path: "/platform", live: true, resource: "outpost", hint: "Whether Omniglass itself is well: the build running, how long it has been up, and each outpost's check-in, schedule and command queue." },
+      { label: "Platform health", path: "/platform", live: true, resource: "platform", hint: "Whether Omniglass itself is well: the build running, how long it has been up, and each outpost's check-in, schedule and command queue." },
       { label: "Settings", path: "/settings", live: true, resource: "settings", hint: "Platform preferences resolved down the cascade: the theme, defaults, and keybindings, each with its provenance and lock state." },
     ],
   },
@@ -193,6 +193,8 @@ export const OFF_RAIL: { path: string; label: string; hint: string; resource?: s
   { path: "/notifications", label: "Notifications", resource: "notification_type", hint: "The notification types: what a message about an alarm says, as a subject and a text, previewed against a real alarm." },
   { path: "/action-rules", label: "Action rules", resource: "rule", hint: "The action rules: when a message about an alarm is sent, on which transitions, under which predicate, and to which targets." },
   { path: "/notification-targets", label: "Notification targets", resource: "notification_target", hint: "The notification targets: where a message about an alarm goes, a webhook, a mailbox, a user group or a person. Admin-only." },
+  // Capacity (#3281): reached from Platform health, which the sidebar door names.
+  { path: "/platform/capacity", label: "Capacity", resource: "platform", hint: "How much load each queue carries, what the deployment forecasts, and how much more it takes." },
   // The template catalog (#1329), live inside the catalog shell: the Systems
   // group's Templates slot opens it. The standard template is the one kind (ADR-3287).
   { path: "/templates", label: "Templates", resource: "template", hint: "Example standards you clone: start a standard of your own from one, then own what you get." },

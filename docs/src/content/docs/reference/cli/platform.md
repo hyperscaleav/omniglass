@@ -11,6 +11,51 @@ sidebar:
 
 Read Omniglass's own health from a running server
 
+### `omniglass platform capacity`
+
+Commands for the capacity resource
+
+#### `omniglass platform capacity get`
+
+Read how much load Omniglass has and how much it can take
+
+```
+omniglass platform capacity get
+```
+
+Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+
+Example:
+
+```sh
+omniglass platform capacity get
+```
+
+#### `omniglass platform capacity size`
+
+Size a deployment for volumes you name
+
+```
+omniglass platform capacity size [flags]
+```
+
+The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--basis` | string | (none) | The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system) |
+| `--deployment` | string | (none) | Overrides of the deployment the model sizes; a field left out keeps the running server's |
+| `--drivers` | int | `0` | Drivers in use; left out, the fleet's |
+| `--polls` | string | (none) | Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for |
+| `--standards` | int | `0` | Standards bound to each system; left out, the fleet's |
+| `--systems-by-type` | string | (none) | Systems to size for, by system type name |
+
+Example:
+
+```sh
+omniglass platform capacity size
+```
+
 ### `omniglass platform health`
 
 Read whether the platform is keeping up, and exit nonzero when it is not
@@ -26,7 +71,7 @@ the queues, the database and retention, and every failure figure above zero. It 
 when any health is not healthy, an alarm is open, or the newest windows lost work end to end.
 
 It reads through the API alone with --server and --token, so it works against any deployment.
-The view is gated by outpost:read; a part the token cannot read prints as not visible to you,
+The view is gated by platform:read; a part the token cannot read prints as not visible to you,
 never as zero. --window reads twice and adds the database's growth
 and rates; --every samples on an interval and writes one JSON line a sample, to --append or
 stdout; --page-clients times the console's system page under concurrent clients.

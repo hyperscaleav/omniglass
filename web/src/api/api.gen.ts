@@ -289,6 +289,17 @@ export type AddSimSystemInputBody = {
   system_type: string;
 };
 
+export type CapacityWarningBody = {
+  /** True when part of the write's load is counted at what a driver's spec declares because no poll of that driver has run yet to show how many rows its table returns: the utilization is at least this */
+  lower_bound?: boolean;
+  /** The queue the write loads: ingest, evaluation, calc_tick, outbox or database_pool */
+  queue: string;
+  /** The queue's forecast utilization with this write, at or past its scale threshold (scale_at on GET /platform/capacity) */
+  utilization_after: number;
+  /** The queue's forecast utilization before this write, 1 meaning every worker busy */
+  utilization_before: number;
+};
+
 export type SimSlotFillBody = {
   /** The choice alternate the slot belongs to, choice/alternate; empty when unconditional. */
   alternate?: string;
@@ -306,6 +317,11 @@ export type SimSlotFillBody = {
 export type AddSimSystemOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * The queues the new system takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * @nullable
+     */
+  capacity_warnings?: CapacityWarningBody[] | null;
   /** @nullable */
   components: AddSimSystemComponentBody[] | null;
   outpost: string;
@@ -1407,6 +1423,11 @@ export type SystemBody = {
      */
   actions?: string[] | null;
   /**
+     * On a create, or an update that binds a standard: the queues this write takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after. The write has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * @nullable
+     */
+  capacity_warnings?: CapacityWarningBody[] | null;
+  /**
      * On a create given slots: the components it made, one per component of each slot given a product, each assigned to its slot. Absent on every other answer
      * @nullable
      */
@@ -1459,6 +1480,11 @@ export type BatchCreateSystemsOutputBody = {
   readonly $schema?: string;
   /** The batch id every audit row of this call carries as from_batch; omitted on a dry run */
   batch_id?: string;
+  /**
+     * The queues this batch's systems together take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound; absent when none does. Refused whole (409) only under a configured plan limit (capacity.plan_limit)
+     * @nullable
+     */
+  capacity_warnings?: CapacityWarningBody[] | null;
   /**
      * The systems created, each as POST /systems answers it (with the components of its slots when given slots), in request order
      * @nullable
@@ -1853,6 +1879,447 @@ export type CalcWriterBody = {
   rule: string;
   /** The calc rule's uuid */
   rule_id: string;
+};
+
+/**
+ * The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install
+ */
+export type CapacityBodyBasis = typeof CapacityBodyBasis[keyof typeof CapacityBodyBasis];
+
+
+export const CapacityBodyBasis = {
+  install: 'install',
+  bench: 'bench',
+} as const;
+
+export type CapacityCeilingBody = {
+  /** The queue the ceiling is read at */
+  bottleneck: string;
+  /** Why the ceiling is withheld */
+  message?: string;
+  /** The arrival rate that saturates the bottleneck, derived from its live utilization; absent when withheld */
+  rate_per_second?: number;
+  /** Labels the reference figure as calibrated, not live */
+  reference_label?: string;
+  /** The calibrated reference rate, shown only while the live ceiling is withheld */
+  reference_per_second?: number;
+  /** True when the bottleneck runs under the 10 percent utilization floor, where a live ceiling would be noise */
+  withheld: boolean;
+};
+
+export type CapacityHostBody = {
+  /** Its cores */
+  cores: number;
+  /** The machine class the costs were measured on */
+  name: string;
+  /** Its memory in bytes */
+  ram_bytes: number;
+  /** True when this server runs on the same class (the same cores and memory to the nearest GiB). False means the costs were measured on another machine and are read as they are: a cost per operation hardly moves with the core count */
+  same_as_this_host: boolean;
+};
+
+export type CapacityHostFactsBody = {
+  /** The cores the database's time is read against */
+  database_cores: number;
+  /** The cores the server's CPU is read against */
+  server_cores: number;
+  /** The server host's memory in bytes; 0 when unknown */
+  server_ram_bytes: number;
+  /** Where the speed ratio came from; empty when it was not read, and the bench's times are used as they are (listed in estimated) */
+  speed_from?: string;
+  /** How much slower one core of this host is than one of the bench's: 2 means each serial item takes twice the bench's time. 1 when it was not read */
+  speed_ratio: number;
+};
+
+export type CapacityGapBody = {
+  /** Its forecast utilization */
+  forecast: number;
+  /** The queue more servers do not bring under its target */
+  queue: string;
+  /** Why adding servers does not bring it under, in plain words */
+  why: string;
+  /** The workers that would serve it at its target */
+  workers_needed: number;
+  /** The workers it has */
+  workers_now: number;
+};
+
+export type CapacityPlanBody = {
+  /** The database host's cores: an estimate, its time a second over a hand-picked 70 percent; 0 while the database costs are not measured */
+  database_cores: number;
+  /** Connections each server's pool opens, so the servers together reach every database core */
+  database_pool_per_server: number;
+  /** True when this deployment brings every calibrated queue under its target */
+  fits: boolean;
+  /**
+     * Queues adding servers does not bring under their target, each with the reason
+     * @nullable
+     */
+  gaps: CapacityGapBody[] | null;
+  /** Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole */
+  server_cores: number;
+  /** Servers that carry the ingest under its target; at least 1 */
+  servers: number;
+};
+
+/**
+ * What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast
+ */
+export type CapacityQueueBodyBasis = typeof CapacityQueueBodyBasis[keyof typeof CapacityQueueBodyBasis];
+
+
+export const CapacityQueueBodyBasis = {
+  serial: 'serial',
+  resource: 'resource',
+  estimated: 'estimated',
+} as const;
+
+/**
+ * What made the bench's first late step late for this queue: calc_tick (a calc tick ran past its second), sweep (a sweep ran past its 5 seconds) or ingest (a landing started past its second); absent when no step fell late
+ */
+export type CapacityQueueBodyLateCause = typeof CapacityQueueBodyLateCause[keyof typeof CapacityQueueBodyLateCause];
+
+
+export const CapacityQueueBodyLateCause = {
+  calc_tick: 'calc_tick',
+  sweep: 'sweep',
+  ingest: 'ingest',
+} as const;
+
+/**
+ * What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches scale_at
+ */
+export type CapacityQueueBodyScaleAction = typeof CapacityQueueBodyScaleAction[keyof typeof CapacityQueueBodyScaleAction];
+
+
+export const CapacityQueueBodyScaleAction = {
+  none: 'none',
+  scale_out: 'scale_out',
+  scale_up: 'scale_up',
+} as const;
+
+export type CapacityQueueBody = {
+  /** The latest window's utilization, arrival times service time over workers, 1 meaning every worker busy; absent when the queue reported nothing */
+  actual_utilization?: number;
+  /** True when the queue's backlog grew across the latest five minutes of its depth readings: it is not keeping up now, over 100 percent on this machine whatever the forecast says. Read this first */
+  backlog_growing: boolean;
+  /** How fast the backlog grew, items a second; present while backlog_growing */
+  backlog_per_second?: number;
+  /** What 100 percent is: serial (one worker that more cores do not help, the rule evaluation pipeline with its calc tick and sweep: 100 percent is the worker busy the whole of every second, from its items' measured wall time scaled by this host's per-core speed), resource (the server's CPU or the database's cores: 100 percent is all of it used, from the measured cost per item over what the host has) or estimated (not yet a clean unit: ingest's slot time includes its waits on the database). Absent with the forecast */
+  basis?: CapacityQueueBodyBasis;
+  /** True on the queue nearest its target, the one that falls late first */
+  bottleneck: boolean;
+  /** False while the unit-cost table has no measured figure to forecast this queue from */
+  calibrated: boolean;
+  /** The live service time over the calibrated one, computed on this read and never stored; absent while the queue is under the 10 percent utilization floor or has no calibrated cost */
+  calibration_factor?: number;
+  /** The queue whose measured maximum already holds this one's work (the calc tick and the sweep, on the evaluation pipeline's one worker): this row is shown for its own figures and is read through that queue */
+  counted_in?: string;
+  /** The model's utilization at the deployment's current volumes: 1 (100 percent) is the very limit of what the queue can keep up with (see basis); past it its backlog grows without end. Absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
+  forecast_utilization?: number;
+  /** True when full_at_systems is the largest fleet the bench has measured, not where the queue reaches 100 percent: it keeps up at least that far, and nothing larger is claimed */
+  full_at_least: boolean;
+  /** The systems at which the queue reaches 100 percent and cannot keep up; absent when it cannot be said, and -1 when the queue never gets there */
+  full_at_systems?: number;
+  /** The room left before the queue's target, never below 0; absent with the forecast */
+  headroom?: number;
+  /** True when late_at_systems is the largest fleet the bench has measured, not where the queue reaches its target: it is not late at least that far, and nothing larger is claimed */
+  late_at_least: boolean;
+  /** The systems at which the queue reaches its target and its work starts to land late; absent when it cannot be said, and -1 when the queue never gets there */
+  late_at_systems?: number;
+  /** What made the bench's first late step late for this queue: calc_tick (a calc tick ran past its second), sweep (a sweep ran past its 5 seconds) or ingest (a landing started past its second); absent when no step fell late */
+  late_cause?: CapacityQueueBodyLateCause;
+  /** True when max_per_second is the most the evaluation bench saw the queue complete when it drove it flat out at this fleet's size, read on this host by its per-core speed; false when it comes from a unit cost */
+  max_measured: boolean;
+  /** The arrival a second at 100 percent, in the queue's own unit (samples, evaluations, passes, database seconds or cores of work): the most it can keep up with. Absent with the forecast */
+  max_per_second?: number;
+  /** The queue: ingest, evaluation (the rule evaluation pipeline's one worker as a whole, with one evaluation:<rule kind> row per kind after it), calc_tick and sweep (parts of that worker, forecast only), outbox, database_pool or server_cpu (forecast only) */
+  queue: string;
+  /** What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches scale_at */
+  scale_action: CapacityQueueBodyScaleAction;
+  /** The forecast at which the queue gets a scale action and a write that raises it warns: its measured target, or with none the fallback's threshold (60 percent for a pipeline queue, 80 for the others). Absent with the forecast */
+  scale_at?: number;
+  /** The utilization the queue is sized to: the busiest the bench ran it while its p99 delay still met its deadline (target_measured), else a hand-picked fallback (50 percent for a pipeline queue, 70 for the others). Past it the queue keeps up but its work lands late. Absent with the forecast */
+  target?: number;
+  /** True when target was measured on the bench; false when it is the hand-picked fallback */
+  target_measured: boolean;
+};
+
+/**
+ * calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it
+ */
+export type CapacityRoleBodyCoresState = typeof CapacityRoleBodyCoresState[keyof typeof CapacityRoleBodyCoresState];
+
+
+export const CapacityRoleBodyCoresState = {
+  calibrated: 'calibrated',
+  not_yet_calibrated: 'not_yet_calibrated',
+  not_used: 'not_used',
+} as const;
+
+export type CapacityLaneBody = {
+  /** Bytes the lane holds once full */
+  bytes: number;
+  /** Bytes the lane grows by a day until it is full */
+  bytes_per_day: number;
+  /** The days the lane keeps */
+  days: number;
+  /** The retention lane: metric, property or trend */
+  lane: string;
+};
+
+/**
+ * calibrated, not_yet_calibrated or not_used, as cores_state
+ */
+export type CapacityRoleBodyDiskState = typeof CapacityRoleBodyDiskState[keyof typeof CapacityRoleBodyDiskState];
+
+
+export const CapacityRoleBodyDiskState = {
+  calibrated: 'calibrated',
+  not_yet_calibrated: 'not_yet_calibrated',
+  not_used: 'not_used',
+} as const;
+
+/**
+ * calibrated, not_yet_calibrated or not_used, as cores_state
+ */
+export type CapacityRoleBodyRamState = typeof CapacityRoleBodyRamState[keyof typeof CapacityRoleBodyRamState];
+
+
+export const CapacityRoleBodyRamState = {
+  calibrated: 'calibrated',
+  not_yet_calibrated: 'not_yet_calibrated',
+  not_used: 'not_used',
+} as const;
+
+/**
+ * The role sized
+ */
+export type CapacityRoleBodyRole = typeof CapacityRoleBodyRole[keyof typeof CapacityRoleBodyRole];
+
+
+export const CapacityRoleBodyRole = {
+  server: 'server',
+  database: 'database',
+  outpost: 'outpost',
+} as const;
+
+export type CapacityRoleBody = {
+  /** Cores to run the forecast load: an estimate, the CPU the unit costs say it takes over a hand-picked 70 percent, since no bench run measures the most work a core completes yet (listed in estimated); read it only when cores_state is calibrated */
+  cores: number;
+  /** calibrated: a measured figure. not_yet_calibrated: a cost it leans on is not measured, so the number is not a size. not_used: the role never needs it */
+  cores_state: CapacityRoleBodyCoresState;
+  /** Disk in bytes: the role's base footprint plus retained samples; read it only when disk_state is calibrated */
+  disk_bytes: number;
+  /** How many bytes the disk grows by a day at first, while every lane fills. Absent for a role with no lanes */
+  disk_bytes_per_day?: number;
+  /** The days until every lane holds its full retention, when the disk reaches disk_bytes: the longest lane's retention. Absent for a role with no lanes */
+  disk_full_after_days?: number;
+  /**
+     * The disk lane by lane: the days each keeps and the bytes it holds once full
+     * @nullable
+     */
+  disk_lanes?: CapacityLaneBody[] | null;
+  /** calibrated, not_yet_calibrated or not_used, as cores_state */
+  disk_state: CapacityRoleBodyDiskState;
+  /** Memory in bytes: the role's base footprint plus the entities held; read it only when ram_state is calibrated */
+  ram_bytes: number;
+  /** calibrated, not_yet_calibrated or not_used, as cores_state */
+  ram_state: CapacityRoleBodyRamState;
+  /** The role sized */
+  role: CapacityRoleBodyRole;
+};
+
+export type CapacityBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install */
+  basis: CapacityBodyBasis;
+  /** The basis in plain words */
+  basis_label: string;
+  /** True when the fleet this answer is for is larger than measured_up_to: its utilizations are extrapolated past anything the bench measured */
+  beyond_measured: boolean;
+  /** The queue that saturates first at the current volumes; absent when no queue is calibrated */
+  bottleneck?: string;
+  /** How much more load the bottleneck takes, from its live utilization */
+  ceiling: CapacityCeilingBody;
+  /**
+     * Each machine class the unit costs this answer read were measured on, and whether it is this server's class
+     * @nullable
+     */
+  cost_hosts: CapacityHostBody[] | null;
+  /**
+     * Figures that still lean on an estimate, shown and marked: a queue priced by a figure that is not yet a clean unit (its name), a queue sized to a hand-picked fallback target (queue:target), and speed_ratio when this host's per-core speed was not read
+     * @nullable
+     */
+  estimated: string[] | null;
+  /** The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land */
+  evaluations_per_second: number;
+  /** Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all) */
+  evaluations_per_second_label: string;
+  /**
+     * Queues whose backlog is growing now: not keeping up on this machine, whatever the forecast says
+     * @nullable
+     */
+  falling_behind: string[] | null;
+  /** The facts about the hosts the forecast read: cores, memory and the per-core speed against the bench's host */
+  host_facts: CapacityHostFactsBody;
+  /** The largest fleet, in systems, the evaluation bench has measured (a capacity step or a flat-out run); absent when the cost table records none */
+  measured_up_to?: number;
+  /**
+     * Driver tasks that have not been polled, whose samples per poll are unknown
+     * @nullable
+     */
+  not_forecast_yet: string[] | null;
+  /**
+     * Queues the platform does not measure yet: the worklist pool and the outpost poll pools
+     * @nullable
+     */
+  not_measured: string[] | null;
+  /**
+     * Figures the unit-cost table has no measurement for; each is left out of the forecast, never counted as free
+     * @nullable
+     */
+  not_yet_calibrated: string[] | null;
+  /** The deployment that brings every calibrated queue under its target (each queue's target field): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why */
+  plan: CapacityPlanBody;
+  /**
+     * Every measured queue, with a per-kind evaluation row after evaluation
+     * @nullable
+     */
+  queues: CapacityQueueBody[] | null;
+  /** When the view was read */
+  read_at: string;
+  /**
+     * The cores, memory and disk each role needs at the current volumes
+     * @nullable
+     */
+  roles: CapacityRoleBody[] | null;
+  /** How many systems one server holds before one of its queues reaches its target (each queue's target field) or its estimated CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) */
+  systems_per_server?: number;
+  /** True when systems_per_server is the largest fleet the bench has measured: one server holds at least that many, and no larger fleet is claimed */
+  systems_per_server_at_least: boolean;
+};
+
+/**
+ * Cores per role (server, database, outpost)
+ */
+export type CapacityDeploymentInputCoresByRole = {[key: string]: number};
+
+/**
+ * Days kept per lane (metric, property, trend)
+ */
+export type CapacityDeploymentInputRetentionDaysByLane = {[key: string]: number};
+
+export type CapacityDeploymentInput = {
+  /**
+     * Calc rules bound to each system
+     * @minimum 0
+     */
+  calc_rules_per_system?: number;
+  /** Cores per role (server, database, outpost) */
+  cores_by_role?: CapacityDeploymentInputCoresByRole;
+  /**
+     * The most connections the database pool opens
+     * @minimum 1
+     */
+  database_pool_max?: number;
+  /**
+     * Goroutines serving the evaluation pipeline
+     * @minimum 1
+     */
+  evaluator_concurrency?: number;
+  /**
+     * Batches landed at once; default is the stock install's
+     * @minimum 1
+     */
+  ingest_slots?: number;
+  /**
+     * Rows the notification drain delivers at once
+     * @minimum 1
+     */
+  outbox_workers?: number;
+  /** Days kept per lane (metric, property, trend) */
+  retention_days_by_lane?: CapacityDeploymentInputRetentionDaysByLane;
+};
+
+export type CapacityPollInput = {
+  /** The driver the task belongs to */
+  driver: string;
+  /**
+     * Polls a second across every target of the task, 1 over the cadence times the targets
+     * @minimum 0
+     */
+  polls_per_second: number;
+  /**
+     * Samples one poll returns
+     * @minimum 0
+     */
+  samples_per_poll: number;
+  /** The driver task */
+  task: string;
+};
+
+/**
+ * The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, outbox, database_pool), 1 meaning every worker busy; a queue not named has no limit
+ */
+export type PlanLimitMaxUtilization = {[key: string]: number};
+
+export type PlanLimit = {
+  /**
+     * The most systems the install may hold; absent has no limit
+     * @minimum 1
+     */
+  max_systems?: number;
+  /** The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, outbox, database_pool), 1 meaning every worker busy; a queue not named has no limit */
+  max_utilization?: PlanLimitMaxUtilization;
+};
+
+export type CapacitySettings = {
+  /** The plan an install is sold at: a write that adds load (creating a system, binding a standard to one, attaching a driver) is refused with a 409 naming the limit when it would push a queue's forecast utilization past max_utilization or the install past max_systems. Empty, the default, refuses nothing: a write that would pass 80 percent of a queue only warns */
+  plan_limit?: PlanLimit;
+};
+
+/**
+ * The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system)
+ */
+export type CapacitySizeInputBodyBasis = typeof CapacitySizeInputBodyBasis[keyof typeof CapacitySizeInputBodyBasis];
+
+
+export const CapacitySizeInputBodyBasis = {
+  install: 'install',
+  bench: 'bench',
+} as const;
+
+/**
+ * Systems to size for, by system type name
+ */
+export type CapacitySizeInputBodySystemsByType = {[key: string]: number};
+
+export type CapacitySizeInputBody = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The load per system to size at, for what the body leaves out: install (this install's own polls and evaluations a second per system, the default) or bench (the evaluation bench's corporate fleet's samples and evaluations a second per system) */
+  basis?: CapacitySizeInputBodyBasis;
+  /** Overrides of the deployment the model sizes; a field left out keeps the running server's */
+  deployment?: CapacityDeploymentInput;
+  /**
+     * Drivers in use; left out, the fleet's
+     * @minimum 0
+     */
+  drivers?: number;
+  /**
+     * Driver tasks to size for, each with its samples per poll and polls a second; left out, the polls the fleet runs now, scaled to the systems asked for
+     * @nullable
+     */
+  polls?: CapacityPollInput[] | null;
+  /**
+     * Standards bound to each system; left out, the fleet's
+     * @minimum 0
+     */
+  standards?: number;
+  /** Systems to size for, by system type name */
+  systems_by_type?: CapacitySizeInputBodySystemsByType;
 };
 
 export type ChangePasswordInputBody = {
@@ -4749,6 +5216,11 @@ export type EndpointWebhookBody = {
 export type EndpointBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * On a driver attach: the queues this attach takes to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), from the driver's poll tasks at their cadence, each with its utilization before and after. The attach has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * @nullable
+     */
+  capacity_warnings?: CapacityWarningBody[] | null;
   /** The owning component name; absent for a server-hosted endpoint */
   component?: string;
   /** The owning component's id; the stable form of component */
@@ -6753,6 +7225,11 @@ export const ProductBodyKind = {
 export type ProductBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  /**
+     * On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * @nullable
+     */
+  capacity_warnings?: CapacityWarningBody[] | null;
   /** The component_type this product is classified under (mic, camera, ...); the taxonomy above product */
   component_type: string;
   /** The component_type's uuid; the stable form of component_type */
@@ -7944,6 +8421,45 @@ export type OwnerStruct = {
      * @minLength 1
      */
   ref: string;
+};
+
+/**
+ * Which part of the plan limit the write exceeds
+ */
+export type PlanLimitRefusalLimit = typeof PlanLimitRefusalLimit[keyof typeof PlanLimitRefusalLimit];
+
+
+export const PlanLimitRefusalLimit = {
+  max_utilization: 'max_utilization',
+  max_systems: 'max_systems',
+} as const;
+
+export type PlanLimitRefusal = {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** The configured ceiling: a utilization for max_utilization, a count of systems for max_systems */
+  ceiling: number;
+  /** A human-readable explanation specific to this occurrence of the problem. */
+  detail?: string;
+  /**
+     * Optional list of individual error details
+     * @nullable
+     */
+  errors?: ErrorDetail[] | null;
+  /** A URI reference that identifies the specific occurrence of the problem. */
+  instance?: string;
+  /** Which part of the plan limit the write exceeds */
+  limit: PlanLimitRefusalLimit;
+  /** What the write would bring it to */
+  projected: number;
+  /** For max_utilization, the queue the write would push past its ceiling */
+  queue?: string;
+  /** HTTP status code */
+  status?: number;
+  /** A short, human-readable summary of the problem type. This value should not change between occurrences of the error. */
+  title?: string;
+  /** A URI reference to human-readable documentation for the error. */
+  type?: string;
 };
 
 /**
@@ -10151,6 +10667,7 @@ export type Settings = {
   agent: AgentSettings;
   assistant: AssistantSettings;
   auth: AuthSettings;
+  capacity: CapacitySettings;
   collection: CollectionSettings;
   database: DatabaseSettings;
   heartbeat: HeartbeatSettings;
@@ -18827,15 +19344,20 @@ export type createEndpointResponse201 = {
   status: 201
 }
 
+export type createEndpointResponse409 = {
+  data: PlanLimitRefusal
+  status: 409
+}
+
 export type createEndpointResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
+  status: Exclude<HTTPStatusCodes, 201 | 409>
 }
 
 export type createEndpointResponseSuccess = (createEndpointResponse201) & {
   headers: Headers;
 };
-export type createEndpointResponseError = (createEndpointResponseDefault) & {
+export type createEndpointResponseError = (createEndpointResponse409 | createEndpointResponseDefault) & {
   headers: Headers;
 };
 
@@ -18850,7 +19372,7 @@ export const getCreateEndpointUrl = () => {
 }
 
 /**
- * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Gated by endpoint:create.
+ * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create.
  * @summary Create an endpoint
  */
 export const createEndpoint = async (createEndpointInputBody: NonReadonly<CreateEndpointInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEndpointResponse> => {
@@ -23528,15 +24050,20 @@ export type addOutpostSimulationSystemResponse201 = {
   status: 201
 }
 
+export type addOutpostSimulationSystemResponse409 = {
+  data: PlanLimitRefusal
+  status: 409
+}
+
 export type addOutpostSimulationSystemResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
+  status: Exclude<HTTPStatusCodes, 201 | 409>
 }
 
 export type addOutpostSimulationSystemResponseSuccess = (addOutpostSimulationSystemResponse201) & {
   headers: Headers;
 };
-export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponseDefault) & {
+export type addOutpostSimulationSystemResponseError = (addOutpostSimulationSystemResponse409 | addOutpostSimulationSystemResponseDefault) & {
   headers: Headers;
 };
 
@@ -23551,7 +24078,7 @@ export const getAddOutpostSimulationSystemUrl = (outpost: string,) => {
 }
 
 /**
- * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422.
+ * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system and its components' driver attaches take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).
  * @summary Add a simulated system
  */
 export const addOutpostSimulationSystem = async (outpost: string,
@@ -23617,6 +24144,94 @@ export const claimOutpost = async (claimOutpostInputBody: NonReadonly<ClaimOutpo
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(claimOutpostInputBody)
+  }
+);}
+
+
+
+export type getPlatformCapacityResponse200 = {
+  data: CapacityBody
+  status: 200
+}
+
+export type getPlatformCapacityResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type getPlatformCapacityResponseSuccess = (getPlatformCapacityResponse200) & {
+  headers: Headers;
+};
+export type getPlatformCapacityResponseError = (getPlatformCapacityResponseDefault) & {
+  headers: Headers;
+};
+
+export type getPlatformCapacityResponse = (getPlatformCapacityResponseSuccess | getPlatformCapacityResponseError)
+
+export const getGetPlatformCapacityUrl = () => {
+
+
+
+
+  return `/platform/capacity`
+}
+
+/**
+ * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+ * @summary Read how much load Omniglass has and how much it can take
+ */
+export const getPlatformCapacity = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformCapacityResponse> => {
+
+  return ogFetch<getPlatformCapacityResponse>(getGetPlatformCapacityUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export type sizePlatformCapacityResponse200 = {
+  data: CapacityBody
+  status: 200
+}
+
+export type sizePlatformCapacityResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+
+export type sizePlatformCapacityResponseSuccess = (sizePlatformCapacityResponse200) & {
+  headers: Headers;
+};
+export type sizePlatformCapacityResponseError = (sizePlatformCapacityResponseDefault) & {
+  headers: Headers;
+};
+
+export type sizePlatformCapacityResponse = (sizePlatformCapacityResponseSuccess | sizePlatformCapacityResponseError)
+
+export const getSizePlatformCapacityUrl = () => {
+
+
+
+
+  return `/platform/capacity:size`
+}
+
+/**
+ * The what-if: runs the capacity model on the volumes in the body (systems by type, standards, drivers, and the driver tasks with their samples per poll and polls a second), over the running server's deployment or the overrides in the body, and returns the same shape as the live view without its actuals. A figure left out is the live fleet's: with no polls, the polls the fleet runs now, scaled to the systems asked for; with no standards, drivers or calc rules per system, the fleet's. With basis bench, the polls and evaluations left out are the evaluation bench's corporate fleet's per system instead, and the answer names its basis. Only then does it read the fleet; it writes nothing. Gated by platform:read, fleet-wide.
+ * @summary Size a deployment for volumes you name
+ */
+export const sizePlatformCapacity = async (capacitySizeInputBody: NonReadonly<CapacitySizeInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<sizePlatformCapacityResponse> => {
+
+  return ogFetch<sizePlatformCapacityResponse>(getSizePlatformCapacityUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(capacitySizeInputBody)
   }
 );}
 
@@ -23814,15 +24429,20 @@ export type updateProductResponse200 = {
   status: 200
 }
 
+export type updateProductResponse409 = {
+  data: PlanLimitRefusal
+  status: 409
+}
+
 export type updateProductResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
+  status: Exclude<HTTPStatusCodes, 200 | 409>
 }
 
 export type updateProductResponseSuccess = (updateProductResponse200) & {
   headers: Headers;
 };
-export type updateProductResponseError = (updateProductResponseDefault) & {
+export type updateProductResponseError = (updateProductResponse409 | updateProductResponseDefault) & {
   headers: Headers;
 };
 
@@ -23838,7 +24458,7 @@ export const getUpdateProductUrl = (namespace: string,
 }
 
 /**
- * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Gated by product:update.
+ * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update.
  * @summary Update a product
  */
 export const updateProduct = async (namespace: string,
@@ -27748,15 +28368,20 @@ export type createSystemResponse201 = {
   status: 201
 }
 
+export type createSystemResponse409 = {
+  data: PlanLimitRefusal
+  status: 409
+}
+
 export type createSystemResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 201>
+  status: Exclude<HTTPStatusCodes, 201 | 409>
 }
 
 export type createSystemResponseSuccess = (createSystemResponse201) & {
   headers: Headers;
 };
-export type createSystemResponseError = (createSystemResponseDefault) & {
+export type createSystemResponseError = (createSystemResponse409 | createSystemResponseDefault) & {
   headers: Headers;
 };
 
@@ -27771,7 +28396,7 @@ export const getCreateSystemUrl = () => {
 }
 
 /**
- * Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it.
+ * Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: the create is checked with the drivers its slots attach (each an attach, as POST /endpoints is); when it takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it.
  * @summary Create a system
  */
 export const createSystem = async (createSystemInputBody: NonReadonly<CreateSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemResponse> => {
@@ -27885,15 +28510,20 @@ export type updateSystemResponse200 = {
   status: 200
 }
 
+export type updateSystemResponse409 = {
+  data: PlanLimitRefusal
+  status: 409
+}
+
 export type updateSystemResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200>
+  status: Exclude<HTTPStatusCodes, 200 | 409>
 }
 
 export type updateSystemResponseSuccess = (updateSystemResponse200) & {
   headers: Headers;
 };
-export type updateSystemResponseError = (updateSystemResponseDefault) & {
+export type updateSystemResponseError = (updateSystemResponse409 | updateSystemResponseDefault) & {
   headers: Headers;
 };
 
@@ -27908,7 +28538,7 @@ export const getUpdateSystemUrl = (name: string,) => {
 }
 
 /**
- * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Gated by system:update; read and update scopes drive the 404 versus 403 split.
+ * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split.
  * @summary Update a system
  */
 export const updateSystem = async (name: string,
@@ -29491,15 +30121,20 @@ export type batchCreateSystemsResponse201 = {
   status: 201
 }
 
+export type batchCreateSystemsResponse409 = {
+  data: PlanLimitRefusal
+  status: 409
+}
+
 export type batchCreateSystemsResponseDefault = {
   data: ErrorModel
-  status: Exclude<HTTPStatusCodes, 200 | 201>
+  status: Exclude<HTTPStatusCodes, 200 | 201 | 409>
 }
 
 export type batchCreateSystemsResponseSuccess = (batchCreateSystemsResponse200 | batchCreateSystemsResponse201) & {
   headers: Headers;
 };
-export type batchCreateSystemsResponseError = (batchCreateSystemsResponseDefault) & {
+export type batchCreateSystemsResponseError = (batchCreateSystemsResponse409 | batchCreateSystemsResponseDefault) & {
   headers: Headers;
 };
 
@@ -29514,7 +30149,7 @@ export const getBatchCreateSystemsUrl = () => {
 }
 
 /**
- * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names).
+ * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems, and the drivers their slots attach, are checked together, so capacity_warnings names the queues they take to their scale threshold (each queue's scale_at: its measured target, or with none 80 percent, 60 for the pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.
  * @summary Create many systems in one write
  */
 export const batchCreateSystems = async (batchCreateSystemsInputBody: NonReadonly<BatchCreateSystemsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<batchCreateSystemsResponse> => {
@@ -33071,7 +33706,7 @@ export const getGetPlatformViewUrl = () => {
 }
 
 /**
- * Returns the read behind the Platform health page: the server clock (read_at), whether this is a lab, the platform system and its health, each server's running build, start time and panels (Requests, Ingest, Queues and Retention: each key's catalog facts and its latest sample per instance, a ranked key cut to the ten highest of its newest window in the database, and the open alarms on the server component with the key each one's rule samples), the outpost table's column groups with each key's catalog facts, and one row per outpost with its last heartbeat, its platform component's current figure per key (a gauge's latest sample, a window count only while its window is the newest) and its loss over its own hops, and the pipeline: each hop an item crosses, in order, with its in, out and loss per kind and per component, newest window and last hour, and the end to end. The rows need a fleet-wide outpost:read, so a location-scoped holder is refused rather than shown an empty table. The platform components are unplaced, so the figures, health and servers (with their panels) need a fleet-wide component:read and the system a fleet-wide system:read; short of that each (the pipeline and the outpost loss with them) is left out, never zeroed. Gated by outpost:read.
+ * Returns the read behind the Platform health page: the server clock (read_at), whether this is a lab, the platform system and its health, each server's running build, start time and panels (Requests, Ingest, Queues and Retention: each key's catalog facts and its latest sample per instance, a ranked key cut to the ten highest of its newest window in the database, and the open alarms on the server component with the key each one's rule samples), the outpost table's column groups with each key's catalog facts, and one row per outpost with its last heartbeat, its platform component's current figure per key (a gauge's latest sample, a window count only while its window is the newest) and its loss over its own hops, and the pipeline: each hop an item crosses, in order, with its in, out and loss per kind and per component, newest window and last hour, and the end to end. The read needs a fleet-wide platform:read, so a location-scoped holder is refused rather than shown an empty table. The platform components are unplaced, so the figures, health and servers (with their panels) need a fleet-wide component:read and the system a fleet-wide system:read; short of that each (the pipeline and the outpost loss with them) is left out, never zeroed. Gated by platform:read.
  * @summary Read Omniglass's own health in one call
  */
 export const getPlatformView = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformViewResponse> => {

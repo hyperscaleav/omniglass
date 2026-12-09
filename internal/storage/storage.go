@@ -1120,6 +1120,9 @@ type Gateway interface {
 	RecordWebhookCounts(ctx context.Context, counts []WebhookCount) error
 	// CollectionSettings is the effective collection namespace (#1369).
 	CollectionSettings(ctx context.Context) (settings.CollectionSettings, error)
+	// CapacitySettings is the effective capacity namespace (#3281): the plan
+	// limit; empty by default.
+	CapacitySettings(ctx context.Context) (settings.CapacitySettings, error)
 	// DatabaseSettings is the effective database namespace (#1627).
 	DatabaseSettings(ctx context.Context) (settings.DatabaseSettings, error)
 	// AgentSettings is the effective agent namespace (#2063): the install's
@@ -1138,6 +1141,12 @@ type Gateway interface {
 	// it last spoke, the check-in age's input (#1625).
 	OutpostCheckins(ctx context.Context) ([]OutpostCheckin, error)
 	PlatformMetricInstancesAt(ctx context.Context, componentID, key string, value float64) ([]string, error)
+	// QueueForecastInputs reads what the capacity forecast job needs from the
+	// platform metric history and the task table (#3281).
+	QueueForecastInputs(ctx context.Context, now time.Time) (QueueForecastInputs, error)
+	// SeedPlatformVariable ensures a platform-tier variable exists, leaving
+	// one that does untouched (#3281).
+	SeedPlatformVariable(ctx context.Context, name, label, valueType string, value json.RawMessage) error
 	// StampRuleSweep records a completed event rule sweep on the server's
 	// platform component, MarkServerSeen that the server is alive,
 	// ReleaseRuleSweep clears both on a clean stop, and ServerSweepAges reads
@@ -1352,10 +1361,17 @@ type Gateway interface {
 	// platform system's verdict, each server's identity, and one row per outpost
 	// with its platform component's latest figure per PlatformViewGroups key,
 	// in a fixed number of statements. The three sets answer three
-	// permissions: outpost:read for the rows (all-scope, else ErrOutpostForbidden),
+	// permissions: platform:read for the rows (all-scope, else ErrOutpostForbidden),
 	// system:read for the platform verdict, component:read for the figures,
 	// verdicts and server identity; short of all-scope, each is omitted.
 	PlatformView(ctx context.Context, outpostRead, sysRead, compRead scope.Set) (*PlatformView, error)
+	// CapacityInputs reads the deployment's volumes and the servers' latest
+	// queue and driver-task figures for the capacity view (#3281). The caller
+	// gates it on a fleet-wide read.
+	CapacityInputs(ctx context.Context) (*CapacityInputs, error)
+	// CountProductComponents is how many components are of a product, by name
+	// or uuid (#3281, the admission of a driver set on a product).
+	CountProductComponents(ctx context.Context, product string) (int, error)
 	// ReadViews reads view bindings (#1830, ADR-1830) inside one snapshot
 	// taken under the tail's mark: each binding's selector resolved in its
 	// Read scope (a literal ref outside it is ErrViewEntityNotFound), its
@@ -1565,6 +1581,9 @@ type PG struct {
 	// ingest, and those whose retry mark could not be written (#3341).
 	evaluateFailed, markFailed atomic.Int64
 
+	// held is the gateway pool's connection hold time (#3281).
+	held heldTally
+
 	pool   *pgxpool.Pool
 	secret secret.Provider
 	blob   blob.Store
@@ -1726,6 +1745,7 @@ func NewPG(ctx context.Context, dsn string, opts ...Option) (*PG, error) {
 	if p.tracer != nil {
 		cfg.ConnConfig.Tracer = multitracer.New(p.tracer, p.changes)
 	}
+	p.held.install(cfg)
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("storage: open pool: %w", err)
@@ -1766,6 +1786,12 @@ type PoolStat struct {
 	AcquireCount      int64
 	EmptyAcquireCount int64
 	EmptyAcquireWait  time.Duration
+	// Releases and Held are the connections handed back and the time they
+	// were held, a running total: what the pool as a queue (#3281) reads
+	// its service time from. pgx counts acquires and the time they waited,
+	// not how long a connection was kept.
+	Releases int64
+	Held     time.Duration
 }
 
 // PoolStat reads the gateway pool now.
@@ -1779,6 +1805,8 @@ func (p *PG) PoolStat() PoolStat {
 		AcquireCount:      s.AcquireCount(),
 		EmptyAcquireCount: s.EmptyAcquireCount(),
 		EmptyAcquireWait:  s.EmptyAcquireWaitTime(),
+		Releases:          p.held.releases.Load(),
+		Held:              time.Duration(p.held.nanos.Load()),
 	}
 }
 

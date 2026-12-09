@@ -618,7 +618,7 @@ func (p *PG) serveTierMark(ctx context.Context, t calcTier, holding heldKeys, he
 		and `+owner.col()+` = $2::uuid`, ruleID, owner.id); err != nil {
 		return markResult{}, fmt.Errorf("storage: clear a calc mark: %w", err)
 	}
-	evalCounted(ctx)
+	evalRuleCounted(ctx, ruleID)
 	if err := p.computeServed(ctx, tx, r, owner); err != nil {
 		_ = tx.Rollback(ctx)
 		if derr := p.deferCalcMark(ctx, r, owner, err); derr != nil {

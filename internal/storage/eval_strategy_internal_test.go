@@ -76,3 +76,18 @@ func TestHashEvalKeysSplitTheKeys(t *testing.T) {
 		}
 	}
 }
+
+// An evaluation of a rule on a platform key (the server's and the outposts'
+// own health) is counted as the platform's own as well; one on a fleet key
+// is not.
+func TestAPlatformKeysEvaluationIsCountedAsThePlatformsOwn(t *testing.T) {
+	t.Parallel()
+	var got costs
+	ctx, done := beginEval(WithEvalAccount(context.Background(), &got), EvalComponentEvent)
+	evalRuleCountedOn(ctx, "heap", "process-heap-size")
+	evalRuleCountedOn(ctx, "temp", "temperature")
+	done()
+	if len(got) != 1 || got[0].Evaluations != 2 || got[0].Platform != 1 {
+		t.Fatalf("reported %+v, want 2 evaluations, 1 of them the platform's own", got)
+	}
+}

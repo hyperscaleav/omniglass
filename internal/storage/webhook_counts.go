@@ -76,6 +76,16 @@ func (p *PG) CollectionSettings(ctx context.Context) (settings.CollectionSetting
 	return s.Collection, nil
 }
 
+// CapacitySettings is the effective capacity namespace (#3281): the plan limit
+// a write that adds load is admitted against.
+func (p *PG) CapacitySettings(ctx context.Context) (settings.CapacitySettings, error) {
+	s, err := p.platformSettings(ctx, p.pool)
+	if err != nil {
+		return settings.CapacitySettings{}, fmt.Errorf("storage: capacity settings: %w", err)
+	}
+	return s.Capacity, nil
+}
+
 // DatabaseSettings is the effective database namespace (#1627): the
 // slow-query threshold the server's tracer logs past.
 func (p *PG) DatabaseSettings(ctx context.Context) (settings.DatabaseSettings, error) {

@@ -676,3 +676,41 @@ func TestGenerateBaselineRefusesALanePastTheCeiling(t *testing.T) {
 		t.Fatalf("err %v, want a refusal naming consumer_lane_busy", err)
 	}
 }
+
+// The unit-cost families gate a cost per evaluation against the baseline like
+// any other figure; a baseline that holds none reads them reported, so the
+// families can land before a VM run fills the baseline.
+func TestComparePerfUnitCostRegressionFails(t *testing.T) {
+	costs := func(stmts, wal, db float64) map[string]float64 {
+		return map[string]float64{
+			"unit_cost_statements_per_evaluation/system_calc": stmts,
+			"unit_cost_wal_bytes_per_evaluation/system_calc":  wal,
+			"unit_cost_db_ms_per_evaluation/system_calc":      db,
+		}
+	}
+	base := baselineOf(t, runsWith(3, func(_ int, r *ScaleReport) { r.UnitCosts = costs(16, 1600, 7.5) }))
+	for _, name := range []string{"unit_cost_statements_per_evaluation/system_calc", "unit_cost_wal_bytes_per_evaluation/system_calc", "unit_cost_db_ms_per_evaluation/system_calc"} {
+		found := false
+		for _, f := range base.Figures {
+			found = found || f.Name == name
+		}
+		if !found {
+			t.Fatalf("baseline does not hold %s", name)
+		}
+	}
+	same := ComparePerf(base, runsWith(3, func(_ int, r *ScaleReport) { r.UnitCosts = costs(16, 1600, 7.5) }), nil)
+	if f := figureNamed(t, same, "unit_cost_statements_per_evaluation/system_calc"); f.Status != PerfPass {
+		t.Errorf("unchanged cost reads %s", f.Status)
+	}
+	worse := ComparePerf(base, runsWith(3, func(_ int, r *ScaleReport) { r.UnitCosts = costs(20, 1600, 7.5) }), nil)
+	f := figureNamed(t, worse, "unit_cost_statements_per_evaluation/system_calc")
+	if f.Status != PerfFail || f.Tolerance != 0.10 || worse.Status != PerfFail {
+		t.Errorf("a 25 percent rise in statements per evaluation reads %s at %v, verdict %s", f.Status, f.Tolerance, worse.Status)
+	}
+	// a baseline from before the families: reported, not failed.
+	old := baselineOf(t, runsWith(3, nil))
+	v := ComparePerf(old, runsWith(3, func(_ int, r *ScaleReport) { r.UnitCosts = costs(16, 1600, 7.5) }), nil)
+	if f := figureNamed(t, v, "unit_cost_wal_bytes_per_evaluation/system_calc"); f.Status != PerfReported || v.Status == PerfFail {
+		t.Errorf("figure %s, verdict %s; want reported and no failure", f.Status, v.Status)
+	}
+}

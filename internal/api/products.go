@@ -31,6 +31,8 @@ type productBody struct {
 	ParentProductID string `json:"parent_product_id,omitempty" doc:"The parent product's uuid; the stable form of parent_product"`
 	Namespace       string `json:"namespace" doc:"The namespace the row lives in: builtin for the platform's shipped rows, local for the operator's (ADR-0318). Its address is /<collection>/{namespace}/{name}"`
 	Official        bool   `json:"official"`
+	// Set only on an update that sets a driver.
+	CapacityWarnings []capacityWarningBody `json:"capacity_warnings,omitempty" doc:"On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)"`
 }
 
 // derefStr reads an optional string pointer as its value, "" when nil, so the
@@ -159,7 +161,7 @@ func mapProductErr(err error) error {
 // pattern as the vendor/driver catalogs. Gated by
 // product:read|create|update|delete: product:read sits in the viewer read-floor
 // (*:read), the mutations at the admin tier, exactly like vendor:*.
-func registerProductRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
+func registerProductRoutes(api huma.API, a *authenticator, gw storage.Gateway, adm *admission) {
 	huma.Register(api, a.gated(huma.Operation{
 		OperationID: "list-products",
 		Extensions:  mcpExposed(),
@@ -225,15 +227,22 @@ func registerProductRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		return &productOutput{Body: toProductBody(m)}, nil
 	})
 
-	huma.Register(api, a.gated(huma.Operation{
+	huma.Register(api, a.gated(withPlanLimitRefusal(api, huma.Operation{
 		OperationID: "update-product",
 		Method:      http.MethodPatch,
 		Path:        "/products/{namespace}/{id}",
 		Summary:     "Update a product",
-		Description: "Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Gated by product:update.",
-	}, "product", "update"), func(ctx context.Context, in *updateProductInput) (*productOutput, error) {
+		Description: "Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (the queue's scale_at on GET /platform/capacity: its measured target, or with none 80 percent, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update.",
+	}), "product", "update"), func(ctx context.Context, in *updateProductInput) (*productOutput, error) {
 		if in.Body.Kind != nil && !validProductKind(*in.Body.Kind) {
 			return nil, huma.Error422UnprocessableEntity("kind must be one of device, app, service")
+		}
+		var warnings []capacityWarningBody
+		if in.Body.DriverID != nil && *in.Body.DriverID != "" {
+			var err error
+			if warnings, err = adm.checkProductDriver(ctx, in.ID, *in.Body.DriverID); err != nil {
+				return nil, err
+			}
 		}
 		// The optional references pass straight through, never emptyPtrToNil:
 		// an explicit "" is the clear (#260), which collapsing it to nil would
@@ -248,7 +257,9 @@ func registerProductRoutes(api huma.API, a *authenticator, gw storage.Gateway) {
 		if err != nil {
 			return nil, mapProductErr(err)
 		}
-		return &productOutput{Body: toProductBody(m)}, nil
+		out := &productOutput{Body: toProductBody(m)}
+		out.Body.CapacityWarnings = warnings
+		return out, nil
 	})
 
 	huma.Register(api, a.gated(removes(removalHard, huma.Operation{

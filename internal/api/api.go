@@ -20,6 +20,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
 	"github.com/hyperscaleav/omniglass/internal/assistant/provider"
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/clientaddr"
 	"github.com/hyperscaleav/omniglass/internal/closedloop"
 	"github.com/hyperscaleav/omniglass/internal/labcatalog"
@@ -109,6 +110,12 @@ type options struct {
 	// ring is the server's closed-loop window over each outpost with a
 	// simulator (#1647). Nil reads as no outpost measured.
 	ring *closedloop.Ring
+	// capacityDeployment is the deployment the capacity model sizes (#3281).
+	// Nil reads as the stock install.
+	capacityDeployment *capacity.Deployment
+	// capacityCosts is the cost table the admission check and the capacity
+	// routes read. Nil reads the table embedded in the binary.
+	capacityCosts *capacity.SizingCosts
 	// log is where a route logs a failure it answers without its cause.
 	// Unset is slog.Default.
 	log *slog.Logger
@@ -485,7 +492,13 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	}, "role", "read", "admin"), a.rolesHandler(gw))
 
 	registerLocationRoutes(api, a, gw)
-	registerSystemRoutes(api, a, gw)
+	admitLog := o.log
+	if admitLog == nil {
+		admitLog = slog.Default()
+	}
+	capCosts, capCostErr := capacityCostsOf(o.capacityCosts)
+	adm := &admission{gw: gw, costs: capCosts, costErr: capCostErr, dep: withThisHost(capacityDeployment(o.capacityDeployment), capCosts), log: admitLog}
+	registerSystemRoutes(api, a, gw, adm)
 	registerStandardRoutes(api, a, gw)
 	// A lab offers its own templates beside the shipped ones (ADR-3250): the
 	// ones that pin or fill with a lab product, which any other install lacks.
@@ -496,14 +509,14 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerTemplateRoutes(api, a, templates)
 	registerStandardFromTemplate(api, a, gw, templates)
 	registerComponentRoutes(api, a, gw)
-	registerBatchCreateRoutes(api, a, gw)
+	registerBatchCreateRoutes(api, a, gw, adm)
 	registerVendorRoutes(api, a, gw)
 	registerDriverRoutes(api, a, gw)
 	registerComponentTypeRoutes(api, a, gw)
 	registerSystemTypeRoutes(api, a, gw)
-	registerProductRoutes(api, a, gw)
+	registerProductRoutes(api, a, gw, adm)
 	registerCatalogRenames(api, a, gw)
-	registerEndpointRoutes(api, a, gw)
+	registerEndpointRoutes(api, a, gw, adm)
 	registerTaskRoutes(api, a, gw)
 	registerReachabilityRoutes(api, a, gw)
 	registerEventRoutes(api, a, gw)
@@ -517,7 +530,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	registerUnclaimedRoutes(api, a, gw)
 	registerSimulationRoutes(api, a, gw, o.simStatus)
 	registerSimFleetRoutes(api, a, gw, o.simHub)
-	registerSimSystemRoutes(api, a, gw, o.simHub)
+	registerSimSystemRoutes(api, a, gw, o.simHub, adm)
 	registerImpairmentRoutes(api, a, gw)
 	registerLabCalendarRoutes(api, a, gw, o.labCalendar)
 	registerEventTypeRoutes(api, a, gw)
@@ -576,6 +589,7 @@ func registerRoutes(api huma.API, gw storage.Gateway, svc *settings.Service, o o
 	watch.shutdown = o.streams
 	registerViewRunRoutes(api, a, gw, viewLog, watch)
 	registerPlatformSimulationView(api, a, gw, o.ring, viewLog)
+	registerCapacityRoutes(api, a, gw, adm, viewLog)
 	registerOutpostRoutes(api, a, gw, o.natsURL, o.version, o.simHub)
 	registerSecretRoutes(api, a, gw)
 	registerVariableRoutes(api, a, gw)

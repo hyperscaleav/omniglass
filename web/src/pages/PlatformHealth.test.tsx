@@ -263,11 +263,11 @@ describe("PlatformHealth page", () => {
 
   // A scoped outpost read is refused (403): the page says which read it needs at
   // once, instead of a loading line that never resolves.
-  it("on a refusal says the page needs a fleet-wide outpost read, with no loading line", async () => {
+  it("on a refusal says the page needs a fleet-wide platform read, with no loading line", async () => {
     refuse();
     mount(null);
     const refusal = await screen.findByRole("alert");
-    expect(refusal).toHaveTextContent(/fleet-wide outpost read/);
+    expect(refusal).toHaveTextContent(/fleet-wide platform read/);
     // A refusal is an answer about the caller's read, not a fault: warning, not error.
     expect(refusal.className).toContain("alert-warning");
     expect(refusal.className).not.toContain("alert-error");

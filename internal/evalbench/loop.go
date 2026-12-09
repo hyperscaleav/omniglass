@@ -7,10 +7,12 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/notifier"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
 
@@ -43,17 +45,30 @@ type loop struct {
 	mu sync.Mutex
 
 	ingest, calcLag, sweepLag []time.Duration
-	phaseCalls                [nPhases]int
-	phaseWall                 [nPhases]time.Duration
-	repCalls                  [][nPhases]int
-	repWall                   [][nPhases]time.Duration
-	behind                    [nPhases]time.Duration
-	batch                     int
-	calcOver, sweepOver       int
+	// sweeps are the sweeps with when each started, to split at a burst.
+	sweeps              []timedPass
+	phaseCalls          [nPhases]int
+	phaseWall           [nPhases]time.Duration
+	repCalls            [][nPhases]int
+	repWall             [][nPhases]time.Duration
+	behind              [nPhases]time.Duration
+	batch               int
+	calcOver, sweepOver int
 	// primed is the replicas' own figures after the prime, which the
 	// report's are counted from.
 	primed       []storage.EvaluatorStats
 	calcDepthMax int
+	// ingestLate is how late each second's ingest started; aborted says why
+	// the stream was cut short (Config.AbortLate).
+	ingestLate []time.Duration
+	aborted    string
+	res        *meter
+	// act is the action rules' state (#3354); nil with actions off.
+	act *actionRun
+	// enqueued is the samples handed to the landing slots, and probes the
+	// saturation mode's readings a second (Config.probe).
+	enqueued atomic.Int64
+	probes   []probePoint
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -69,11 +84,24 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	defer func() { _ = obs.Close(ctx) }()
-	reps, closeReps, err := openReplicas(ctx, cfg, dsn, name)
+	// The idle footprint, before the evaluator is built or a sample lands.
+	idle, err := readIdle(ctx, obs, cfg.Systems)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
+	act, closeAct, err := openActions(ctx, cfg, dsn, obs)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
+	defer closeAct()
+	reps, closeReps, err := openReplicas(ctx, cfg, dsn, name, fleet.RuleClasses)
 	if err != nil {
 		return Candidate{}, 0, err
 	}
 	defer closeReps()
+	if act != nil {
+		act.startWorkers(reps)
+	}
 	// A candidate's startup work (the eval-key map's build) runs on each
 	// replica in turn, before anything else, so the heap it measures is its own:
 	// the garbage the setup left (the connections closed, their finalizers
@@ -93,7 +121,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	stat := statStatementsOn(ctx, obs)
 	l := &loop{cfg: cfg, fleet: fleet, ev: reps[0].ev, obs: obs, out: newOutcomes(), name: name, c: Candidate{Name: name, Replicas: len(reps)},
-		reps: reps, repCalls: make([][nPhases]int, len(reps)), repWall: make([][nPhases]time.Duration, len(reps))}
+		reps: reps, repCalls: make([][nPhases]int, len(reps)), repWall: make([][nPhases]time.Duration, len(reps)), act: act}
 	stream := NewStream(cfg.Stream, fleet.Units, len(fleet.Series))
 
 	// The fleet reports once, and the rules settle on it, unmeasured.
@@ -101,6 +129,9 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 		return Candidate{}, 0, err
 	}
 	l.primed = statsOf(reps)
+	if err := act.readBase(ctx, obs); err != nil {
+		return Candidate{}, 0, err
+	}
 	if stat {
 		_, _ = obs.Exec(ctx, `select pg_stat_statements_reset()`)
 	}
@@ -108,6 +139,12 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	if err != nil {
 		return Candidate{}, 0, err
 	}
+	sizes0, metricID0, err := readLaneSizes(ctx, obs)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
+	l.res = newMeter(ctx, obs)
+	l.res.begin(ctx)
 	var wall, drain time.Duration
 	if cfg.Clock == ClockWall {
 		wall, drain, err = l.runConcurrent(ctx, dsn, stream)
@@ -123,9 +160,24 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	l.c.WALBytes = w1 - w0
 	l.c.DrainSeconds = round2(drain.Seconds())
+	l.c.Resources = l.res.end(ctx)
+	if l.c.Resources != nil {
+		cfg.logf("candidate %s: %s", name, l.c.Resources)
+	}
+	sizes1, _, err := readLaneSizes(ctx, obs)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
+	trend, err := storage.MeasureMetricTrendFootprint(ctx, obs, metricID0)
+	if err != nil {
+		return Candidate{}, 0, err
+	}
 	if err := l.finish(ctx, wall, stat); err != nil {
 		return Candidate{}, 0, err
 	}
+	l.c.Footprint = &Footprint{Idle: idle, Lanes: lanes(sizes0, sizes1, trend, l.c.Samples, float64(cfg.SimSeconds))}
+	cfg.logf("candidate %s: %s", name, l.c.Footprint)
+	l.c.probes = l.probes
 	return l.c, rtt, nil
 }
 
@@ -186,22 +238,90 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	}
 	jobs := make([]chan job, n)
 	var ingestWG sync.WaitGroup
+	if l.act != nil {
+		sc, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer func() { _ = sc.Close(context.Background()) }()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := l.act.sampler(ctx, sc, stop); err != nil {
+				fail(err)
+			}
+		}()
+	}
 	for r := range n {
+		if l.act != nil {
+			wg.Add(1)
+			go ticker(PhaseDrain, int(notifier.TickEvery.Seconds()), func(ctx context.Context) error { return l.drainPass(ctx, r) })
+		}
 		wg.Add(2)
 		go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context) error { return l.calcPass(ctx, r, conns[r][PhaseCalc]) })
 		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context) error {
 			return l.sweepPass(ctx, r, conns[r][PhaseSweep], time.Now().UTC()) // the server sweeps at its clock's now
 		})
-		jobs[r] = make(chan job, 64)
-		ingestWG.Add(1)
-		go func() {
-			defer ingestWG.Done()
-			for j := range jobs[r] {
-				if ctx.Err() != nil {
-					continue
+		// The saturation mode hands every batch to the slots at once and
+		// counts the ones not yet landed as ingest's backlog, so the
+		// stream never waits on a slot; otherwise a slot that falls behind
+		// holds the stream back, as the server's do.
+		depth := 64
+		if l.cfg.probe {
+			depth = 1 << 16
+		}
+		jobs[r] = make(chan job, depth)
+		for w := range max(1, l.cfg.ingestWorkers) {
+			obs := conns[r][PhaseIngest]
+			if w > 0 {
+				c, err := pgx.Connect(ctx, dsn)
+				if err != nil {
+					return 0, 0, err
 				}
-				if err := l.landOne(ctx, r, conns[r][PhaseIngest], j.sec, j.now, j.b); err != nil {
-					fail(err)
+				defer func() { _ = c.Close(context.Background()) }()
+				obs = c
+			}
+			ingestWG.Add(1)
+			go func() {
+				defer ingestWG.Done()
+				for j := range jobs[r] {
+					if ctx.Err() != nil {
+						continue
+					}
+					if err := l.landOne(ctx, r, obs, j.sec, j.now, j.b); err != nil {
+						fail(err)
+					}
+				}
+			}()
+		}
+	}
+	if l.cfg.probe {
+		pc, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer func() { _ = pc.Close(context.Background()) }()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			time.Sleep(time.Until(start))
+			t := time.NewTicker(time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					p, err := l.probe(ctx, pc, start)
+					if err != nil {
+						fail(err)
+						return
+					}
+					l.mu.Lock()
+					l.probes = append(l.probes, p)
+					l.mu.Unlock()
 				}
 			}
 		}()
@@ -213,8 +333,8 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			}
 		}()
 		next := 0
-		for sec := 0; sec < l.cfg.SimSeconds; sec++ {
-			due := start.Add(time.Duration(sec) * time.Second)
+		for wsec := 0; wsec < l.cfg.SimSeconds; wsec++ {
+			due := start.Add(time.Duration(wsec) * time.Second)
 			if d := time.Until(due); d > 0 {
 				select {
 				case <-time.After(d):
@@ -222,22 +342,53 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 					return
 				}
 			}
-			l.late(PhaseIngest, time.Since(due))
+			late := time.Since(due)
+			l.late(PhaseIngest, late)
+			if cfg := l.cfg; cfg.AbortLate > 0 && late > cfg.AbortLate {
+				l.mu.Lock()
+				l.aborted = fmt.Sprintf("ingest started %.0f s behind its schedule at second %d, past the abort limit of %s", late.Seconds(), wsec, cfg.AbortLate)
+				l.mu.Unlock()
+				return
+			}
 			now := time.Now().UTC()
-			for _, b := range batches(stream.Step(sec), l.cfg.BatchRows) {
-				jobs[next%n] <- job{sec, now, b}
-				next++
+			// At a pace over 1 (the saturation mode) each wall second lands
+			// more than one of the stream's seconds.
+			span := streamSecondsAt(l.cfg.pace, wsec)
+			for sec := span[0]; sec < span[1]; sec++ {
+				if l.cfg.Stream.BurstUnits > 0 && sec == l.cfg.Stream.BurstAt {
+					l.act.markBurst()
+				}
+				for _, b := range batches(stream.Step(sec), l.cfg.BatchRows) {
+					l.enqueued.Add(int64(len(b)))
+					jobs[next%n] <- job{sec, now, b}
+					next++
+				}
 			}
 		}
 	}()
 	ingestWG.Wait()
 	wall := time.Since(start)
 	// The ticks run on, with no new samples, until every awaited outcome
-	// has come or the drain's limit is reached.
+	// has come and the outbox is empty by a fresh count, or the drain's
+	// limit is reached.
 	drainStart := time.Now()
 	limit := time.Duration(l.cfg.DrainLimit) * time.Second
-	for ctx.Err() == nil && l.out.len() > 0 && time.Since(drainStart) < limit {
-		time.Sleep(100 * time.Millisecond)
+	if l.aborted != "" {
+		limit = 0
+	}
+	var dc *pgx.Conn
+	if l.act != nil {
+		var err error
+		if dc, err = pgx.Connect(ctx, dsn); err != nil {
+			fail(err)
+			limit = 0
+		} else {
+			defer func() { _ = dc.Close(context.Background()) }()
+		}
+	}
+	if err := drainWait(ctx, limit, 100*time.Millisecond, func() bool { return l.out.len() > 0 || l.act.pending() },
+		func(ctx context.Context) (bool, error) { return l.act.settled(ctx, dc) }); err != nil && ctx.Err() == nil {
+		fail(err)
 	}
 	close(stop)
 	wg.Wait()
@@ -245,6 +396,29 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 		return 0, 0, firstErr
 	}
 	return wall, time.Since(drainStart), ctx.Err()
+}
+
+// drainWait waits, every poll and up to limit, while busy says awaited work
+// remains. Once it says none does, settled takes a fresh reading (busy's may
+// be stale) and the wait ends only when that finds nothing left too.
+func drainWait(ctx context.Context, limit, poll time.Duration, busy func() bool, settled func(context.Context) (bool, error)) error {
+	start := time.Now()
+	for ctx.Err() == nil && time.Since(start) < limit {
+		if !busy() {
+			ok, err := settled(ctx)
+			if err != nil {
+				return err
+			}
+			if ok {
+				return nil
+			}
+		}
+		select {
+		case <-time.After(poll):
+		case <-ctx.Done():
+		}
+	}
+	return nil
 }
 
 // runSerial is the simulated-clock run: each second's batches, then its
@@ -260,6 +434,9 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 			return err
 		}
 		if samples != nil {
+			if l.cfg.Stream.BurstUnits > 0 && sec == l.cfg.Stream.BurstAt {
+				l.act.markBurst()
+			}
 			if err := l.land(ctx, l.obs, sec, now, samples()); err != nil {
 				return err
 			}
@@ -274,6 +451,16 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 				return err
 			}
 		}
+		if l.act != nil {
+			if sec%int(notifier.TickEvery.Seconds()) == 0 {
+				if err := l.drainPass(ctx, 0); err != nil {
+					return err
+				}
+			}
+			if err := l.act.sample(ctx, l.obs); err != nil {
+				return err
+			}
+		}
 		sec++
 		return nil
 	}
@@ -285,7 +472,7 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 	}
 	wall := time.Since(wallStart)
 	drainStart := time.Now()
-	for extra := 0; extra < l.cfg.DrainLimit && l.out.len() > 0; extra++ {
+	for extra := 0; extra < l.cfg.DrainLimit && (l.out.len() > 0 || l.act.pending()); extra++ {
 		if err := step(false, nil); err != nil {
 			return 0, 0, err
 		}
@@ -322,6 +509,9 @@ func (l *loop) late(p Phase, d time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.behind[p] = max(l.behind[p], d)
+	if p == PhaseIngest {
+		l.ingestLate = append(l.ingestLate, max(d, 0))
+	}
 }
 
 // prime lands every series once and runs the ticks until the calc queue is
@@ -430,6 +620,7 @@ func (l *loop) sweepPass(ctx context.Context, r int, obs *pgx.Conn, now time.Tim
 	took := end.Sub(start)
 	l.mu.Lock()
 	l.sweepLag = append(l.sweepLag, took)
+	l.sweeps = append(l.sweeps, timedPass{start, took})
 	if took > l.budget(l.cfg.SweepEvery) {
 		l.sweepOver++
 	}
@@ -487,7 +678,11 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 				c.BehindPhases = map[string]float64{}
 			}
 			c.BehindPhases[p.String()] = round2(b.Seconds())
-			c.BehindMaxS = max(c.BehindMaxS, round2(b.Seconds()))
+			// The outbox worker is not an evaluator: its lateness does not
+			// make an evaluation's outcome later than its hold foresaw.
+			if p != PhaseDrain {
+				c.BehindMaxS = max(c.BehindMaxS, round2(b.Seconds()))
+			}
 		}
 	}
 	unresolved := l.out.unresolved()
@@ -507,14 +702,49 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 		}
 		stmts, total = append(stmts, n), total+n
 	}
-	c.Costs = costs(&all, c.WALBytes)
+	c.IngestStartLag = Summarize(l.ingestLate)
+	c.Aborted = l.aborted
+	var queued int64
+	var err error
+	if c.Actions, queued, err = l.act.finish(ctx, l.obs, l.cfg, l.cfg.Clock == ClockWall); err != nil {
+		return err
+	}
+	if c.Actions != nil {
+		c.Actions.Taken = all[PhaseDrain][kindAction].evaluations.Load()
+		l.act.mu.Lock()
+		burst := l.act.burstWall
+		l.act.mu.Unlock()
+		if !burst.IsZero() {
+			steady, sb := splitBurst(l.sweeps, burst, c.Actions.Backlog)
+			s := Summarize(steady)
+			c.SteadySweepLag, c.SweepBurst = &s, sb
+		}
+	}
+	runT := runTotals{WAL: c.WALBytes, Queued: queued}
+	if r := c.Resources; r != nil {
+		runT.CPUMs, runT.PGCPUMs, runT.IOBytes = r.EvaluatorCPUMs, r.PostgresCPUMs, r.IOBytes()
+	}
+	c.Costs = costsOf(&all, runT)
+	var classes [nKinds][nClasses]classTotals
+	for _, rp := range l.reps {
+		rp.led.addClassTotals(&classes)
+	}
+	c.WindowCosts = windowCosts(c.Costs, classes)
 	if len(l.reps) > 1 {
 		for i, rp := range l.reps {
-			wal := int64(0)
-			if total > 0 {
-				wal = c.WALBytes * stmts[i] / total
+			// A replica's share of the run's WAL, CPU and I/O is its share of
+			// the statements.
+			share := func(v float64) float64 { return apportion(v, float64(stmts[i]), float64(total)) }
+			rt := runTotals{WAL: int64(share(float64(c.WALBytes))), CPUMs: share(runT.CPUMs), Queued: int64(share(float64(queued)))}
+			if runT.PGCPUMs != nil {
+				v := share(*runT.PGCPUMs)
+				rt.PGCPUMs = &v
 			}
-			rf := ReplicaFigures{Replica: i, HeldKeys: rp.held, Costs: costs(&rp.led.b, wal)}
+			if runT.IOBytes != nil {
+				v := share(*runT.IOBytes)
+				rt.IOBytes = &v
+			}
+			rf := ReplicaFigures{Replica: i, HeldKeys: rp.held, Costs: costsOf(&rp.led.b, rt)}
 			for p := range nPhases {
 				pc := PhaseCost{Phase: p.String(), Calls: l.repCalls[i][p], WallMs: millis(l.repWall[i][p])}
 				for k := range nKinds {
@@ -544,7 +774,6 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	}
 	c.EvalsPerS = rate(evals, wall)
 	c.Own = ownFigures(statsOf(l.reps), l.primed, c.Batches)
-	var err error
 	if c.Digest, err = readDigest(ctx, l.obs); err != nil {
 		return err
 	}
@@ -572,29 +801,44 @@ const (
 	RoleLanding = "landing"
 )
 
-// costs are the cost rows of a ledger: one per phase and kind evaluated,
-// one claim-overhead row per kind a tick phase claims for, and the landing.
-// The WAL is the run's, measured over the whole run (the phases overlap, so
-// a per-phase LSN delta would count another phase's writes) and put on each
-// row by its share of the run's statements.
+// costs are the cost rows of a ledger with the run's WAL alone (a test's).
 func costs(b *[nPhases][nKinds]bucket, wal int64) []KindCost {
+	return costsOf(b, runTotals{WAL: wal})
+}
+
+// costsOf are the cost rows of a ledger: one per phase and kind evaluated,
+// one claim-overhead row per kind a tick phase claims for, and the landing.
+// The WAL, CPU and I/O are the run's, measured over the whole run (the phases
+// overlap, so a per-phase reading would count another phase's work) and put
+// on each row by its share of the run's statements (apportion).
+func costsOf(b *[nPhases][nKinds]bucket, t runTotals) []KindCost {
 	var all int64
 	for p := range nPhases {
 		for k := range nKinds {
 			all += b[p][k].statements.Load()
 		}
 	}
-	walOf := func(stmts float64) float64 {
-		if all == 0 {
-			return 0
+	// book puts the run's totals on kc by its statements stmts.
+	book := func(kc *KindCost, stmts float64) {
+		kc.WALBytes = round2(apportion(float64(t.WAL), stmts, float64(all)))
+		kc.CPUMs = round4(apportion(t.CPUMs, stmts, float64(all)))
+		if t.PGCPUMs != nil {
+			v := round4(apportion(*t.PGCPUMs, stmts, float64(all)))
+			kc.PGCPUMs = &v
 		}
-		return round2(float64(wal) * stmts / float64(all))
+		if t.IOBytes != nil {
+			v := round2(apportion(*t.IOBytes, stmts, float64(all)))
+			kc.IOBytes = &v
+		}
 	}
 	var out []KindCost
 	for p := range nPhases {
+		if p == PhaseDrain {
+			continue
+		}
 		evals := map[storage.EvalKind]int64{}
 		var phaseEvals int64
-		for k := 1; k < nKinds; k++ {
+		for k := 1; k < kindAction; k++ {
 			bk := &b[p][k]
 			if bk.statements.Load() == 0 && bk.calls.Load() == 0 {
 				continue
@@ -602,7 +846,7 @@ func costs(b *[nPhases][nKinds]bucket, wal int64) []KindCost {
 			kc := KindCost{Phase: p.String(), Kind: storage.EvalKinds()[k-1], Role: RoleEvaluation, Calls: bk.calls.Load(),
 				Evaluations: bk.evaluations.Load(), Transitions: bk.transitions.Load(), Skips: bk.skips.Load(), Statements: bk.statements.Load(),
 				DBMs: millis(time.Duration(bk.dbNanos.Load())), WallMs: millis(time.Duration(bk.evalNanos.Load()))}
-			kc.WALBytes = walOf(float64(kc.Statements))
+			book(&kc, float64(kc.Statements))
 			kc.perEvaluation()
 			evals[kc.Kind] = kc.Evaluations
 			phaseEvals += kc.Evaluations
@@ -615,7 +859,8 @@ func costs(b *[nPhases][nKinds]bucket, wal int64) []KindCost {
 		}
 		db := millis(time.Duration(own.dbNanos.Load()))
 		if p == PhaseIngest {
-			kc := KindCost{Phase: p.String(), Role: RoleLanding, Statements: stmts, DBMs: db, WALBytes: walOf(float64(stmts))}
+			kc := KindCost{Phase: p.String(), Role: RoleLanding, Statements: stmts, DBMs: db}
+			book(&kc, float64(stmts))
 			out = append(out, kc)
 			continue
 		}
@@ -627,10 +872,46 @@ func costs(b *[nPhases][nKinds]bucket, wal int64) []KindCost {
 			}
 			kc := KindCost{Phase: p.String(), Kind: k, Role: RoleClaimOverhead, Evaluations: evals[k],
 				Statements: int64(float64(stmts)*share + 0.5), DBMs: round2(db * share)}
-			kc.WALBytes = walOf(float64(stmts) * share)
+			book(&kc, float64(stmts)*share)
 			kc.perEvaluation()
 			out = append(out, kc)
 		}
+	}
+	return append(out, actionCosts(b, t, book)...)
+}
+
+// actionCosts are the rows of the action rules (#3354): the outbox write
+// the alarm transitions made, summed over the phases they ran in (Evaluations
+// is the rows queued), the worker's deliveries (the rows it took) and the
+// statements of its passes outside any delivery. The write's statements are
+// booked here, not to the rule kind whose transaction held them.
+func actionCosts(b *[nPhases][nKinds]bucket, t runTotals, book func(*KindCost, float64)) []KindCost {
+	var out []KindCost
+	var w bucket
+	for p := range nPhases {
+		if p != PhaseDrain {
+			w.add(&b[p][kindAction])
+		}
+	}
+	if w.statements.Load() > 0 || t.Queued > 0 {
+		kc := KindCost{Phase: "outbox", Kind: ActionKind, Role: RoleOutboxWrite, Evaluations: t.Queued, Statements: w.statements.Load(),
+			DBMs: millis(time.Duration(w.dbNanos.Load()))}
+		book(&kc, float64(kc.Statements))
+		kc.perEvaluation()
+		out = append(out, kc)
+	}
+	if d := &b[PhaseDrain][kindAction]; d.statements.Load() > 0 || d.calls.Load() > 0 {
+		kc := KindCost{Phase: PhaseDrain.String(), Kind: ActionKind, Role: RoleDelivery, Calls: d.calls.Load(), Evaluations: d.evaluations.Load(),
+			Statements: d.statements.Load(), DBMs: millis(time.Duration(d.dbNanos.Load())), WallMs: millis(time.Duration(d.evalNanos.Load()))}
+		book(&kc, float64(kc.Statements))
+		kc.perEvaluation()
+		out = append(out, kc)
+	}
+	if i := &b[PhaseDrain][0]; i.statements.Load() > 0 {
+		kc := KindCost{Phase: PhaseDrain.String(), Kind: ActionKind, Role: RoleDrainIdle, Statements: i.statements.Load(),
+			DBMs: millis(time.Duration(i.dbNanos.Load()))}
+		book(&kc, float64(kc.Statements))
+		out = append(out, kc)
 	}
 	return out
 }
@@ -641,6 +922,9 @@ func (k *KindCost) perEvaluation() {
 	k.DBMsPerEval = per(k.DBMs, k.Evaluations)
 	k.StmtsPerEval = per(float64(k.Statements), k.Evaluations)
 	k.WALPerEval = per(k.WALBytes, k.Evaluations)
+	k.CPUMsPerEval = per4(k.CPUMs, k.Evaluations)
+	k.PGCPUMsPerEval = perPtr4(k.PGCPUMs, k.Evaluations)
+	k.IOPerEval = perPtr(k.IOBytes, k.Evaluations)
 }
 
 // replica is one evaluator of a run: its gateway (its own pool), its
@@ -656,7 +940,7 @@ type replica struct {
 // every evaluation key, or cfg.Replicas holding disjoint keys by a static hash
 // of each key (storage.HashEvalKey), each on a pool of its own. The placement
 // leader that would hand keys out (#3269) is not built.
-func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica, func(), error) {
+func openReplicas(ctx context.Context, cfg Config, dsn, name string, classes map[string]string) ([]replica, func(), error) {
 	n := max(1, cfg.Replicas)
 	var keys []storage.EvalKey
 	if n > 1 {
@@ -680,7 +964,7 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string) ([]replica,
 		}
 	}
 	for i := range n {
-		led := &ledger{}
+		led := &ledger{classes: classes}
 		opts := []storage.Option{secretOption(), storage.WithQueryTracer(led)}
 		held := 0
 		if n > 1 {
@@ -814,4 +1098,40 @@ func (w lossyWakerFor) Wake(_ context.Context, wakes []storage.Wake) {
 		}
 	}
 	w.gw.ReceiveWakes(kept)
+}
+
+// pipelineBacklogSQL counts the evaluation pipeline's backlog: the component
+// event rules' due marks, the calc rules' pending marks of both tiers and the
+// systems whose standard rules are due.
+const pipelineBacklogSQL = `select (select count(*) from component_event_due) + (select count(*) from component_calc_rule_pending)
+	+ (select count(*) from system_calc_rule_pending) + (select count(*) from system_event_rule_due),
+	(select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock')`
+
+// probe is one second's reading for the saturation mode: what each queue
+// has completed so far (the evaluations the replicas ran, the samples
+// landed, the database time every phase spent) and each backlog's depth.
+func (l *loop) probe(ctx context.Context, conn *pgx.Conn, start time.Time) (probePoint, error) {
+	var marks, waits float64
+	if err := conn.QueryRow(ctx, pipelineBacklogSQL).Scan(&marks, &waits); err != nil {
+		return probePoint{}, fmt.Errorf("saturation probe: %w", err)
+	}
+	var evals, dbNanos int64
+	for _, rp := range l.reps {
+		for p := range nPhases {
+			for k := range nKinds {
+				b := &rp.led.b[p][k]
+				dbNanos += b.dbNanos.Load()
+				if p != PhaseDrain && k > 0 && k < kindAction {
+					evals += b.evaluations.Load()
+				}
+			}
+		}
+	}
+	l.mu.Lock()
+	landed := l.c.Samples
+	l.mu.Unlock()
+	return probePoint{at: time.Since(start).Seconds(),
+		counts:   map[string]float64{QueueEvaluation: float64(evals), QueueIngest: float64(landed), QueueDatabase: float64(dbNanos) / 1e9},
+		backlogs: map[string]float64{QueueEvaluation: marks, QueueIngest: float64(l.enqueued.Load() - landed), QueueDatabase: waits},
+	}, nil
 }

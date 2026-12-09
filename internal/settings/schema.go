@@ -47,6 +47,27 @@ type Settings struct {
 	// platform domain and not client-visible; the sign-in page learns only
 	// whether guest sign-in is on, from /auth/status.
 	Auth AuthSettings `json:"auth" settings:"platform"`
+	// Capacity is what the install is sized and sold at (#3281): platform
+	// domain and not client-visible, an admin's business; the capacity
+	// routes (platform:read) show the queues, not the limit.
+	Capacity CapacitySettings `json:"capacity" settings:"platform"`
+}
+
+// CapacitySettings is the capacity namespace (#3281).
+//
+// PlanLimit is the one ceiling a write that adds load can be refused at; empty
+// it limits nothing, and a fresh install never refuses a write for capacity.
+// It is a typed object, not a flat number, because a plan names more than one
+// ceiling: the highest forecast utilization each queue may be pushed to, and
+// the most systems the install may hold. Either or both may be set.
+type CapacitySettings struct {
+	PlanLimit PlanLimit `json:"plan_limit,omitempty" doc:"The plan an install is sold at: a write that adds load (creating a system, binding a standard to one, attaching a driver) is refused with a 409 naming the limit when it would push a queue's forecast utilization past max_utilization or the install past max_systems. Empty, the default, refuses nothing: a write that would pass 80 percent of a queue only warns"`
+}
+
+// PlanLimit is the capacity.plan_limit value.
+type PlanLimit struct {
+	MaxUtilization map[string]float64 `json:"max_utilization,omitempty" doc:"The highest forecast utilization a write may push a queue to, by queue name (ingest, evaluation, calc_tick, outbox, database_pool), 1 meaning every worker busy; a queue not named has no limit"`
+	MaxSystems     int                `json:"max_systems,omitempty" minimum:"1" doc:"The most systems the install may hold; absent has no limit"`
 }
 
 // AuthSettings is the auth namespace (#3226).
