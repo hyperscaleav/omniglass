@@ -74,7 +74,6 @@ describe("serve", () => {
     const server = serve({ "/first": { next: true }, "/second": {} });
     void (async () => {
       await get("/first");
-      await new Promise((r) => setTimeout(r, 5));
       await get("/second");
     })();
     await server.settle();
