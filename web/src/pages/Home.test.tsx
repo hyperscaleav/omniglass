@@ -127,7 +127,7 @@ describe("Home count tiles", () => {
   it("leaves out the Outposts tile, and its request, for a location-scoped outpost read", async () => {
     const fetched: string[] = [];
     vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
-      fetched.push(String(input));
+      fetched.push(input instanceof Request ? input.url : String(input));
       return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
     }));
     mount(scopedWith(["location:read", "outpost:read", "system:read"]));
