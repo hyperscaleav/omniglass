@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -306,6 +307,36 @@ func (f *footprintFixture) rowsPerFullPage(tb testing.TB, afterID int64) []int64
 	return counts[1 : len(counts)-1]
 }
 
+// checkPageDensity holds the heap layout of the window's pages, given the rows
+// each holds (rowsPerFullPage), to its two real promises: no page holds more
+// than want rows, and some page holds exactly want. A row that grows lowers
+// every page's most, and a row that shrinks raises it, so either fails here.
+//
+// It does not ask every page to be full. Each connection that wrote keeps its
+// own open page and fills it first on its next insert, so when a batch lands
+// on a different pooled connection than the last one (under host load, or with
+// a background write holding the usual one) the batches interleave and leave
+// one part-filled page per connection (#3461). A window's part-filled pages
+// can then be no more than the connections that could have written it.
+func checkPageDensity(perPage []int64, want int64, connections int) error {
+	most, partial := int64(0), 0
+	for _, n := range perPage {
+		most = max(most, n)
+		if n < want {
+			partial++
+		}
+	}
+	if most != want {
+		return fmt.Errorf("the fullest page of the window holds %d rows, want %d (%.1f bytes a row, want %.1f); pages hold %v",
+			most, want, 8192/float64(max(most, 1)), 8192/float64(want), perPage)
+	}
+	if partial > connections {
+		return fmt.Errorf("%d pages of the window hold fewer than %d rows, more than the %d connections that could each leave one open; pages hold %v",
+			partial, want, connections, perPage)
+	}
+	return nil
+}
+
 func (f *footprintFixture) indexDefinitions(tb testing.TB, table string) []string {
 	tb.Helper()
 	rows, err := f.conn.Query(context.Background(), `select indexdef from pg_indexes where tablename = $1 order by indexname`, table)
@@ -353,6 +384,32 @@ func TestIngestFootprint(t *testing.T) {
 func TestIngestFootprintJustBeforeMidnight(t *testing.T) {
 	now := time.Now().UTC().Truncate(24 * time.Hour).Add(time.Hour - 32*time.Second)
 	measureIngestFootprint(t, now)
+}
+
+// TestCheckPageDensity holds the page check to its promise without a database:
+// a part-filled page per connection passes; a row that grew or shrank, or more
+// part-filled pages than connections, fails.
+func TestCheckPageDensity(t *testing.T) {
+	const want = 136
+	cases := []struct {
+		name  string
+		pages []int64
+		conns int
+		ok    bool
+	}{
+		{"all full", []int64{136, 136, 136, 136}, 4, true},
+		{"one open page per connection (#3461)", []int64{136, 116, 136, 84, 136, 64}, 4, true},
+		{"more part pages than connections", []int64{136, 100, 90, 80, 136}, 2, false},
+		{"row grew by 4 bytes", []int64{132, 132, 132, 132}, 4, false},
+		{"row grew, one page still short", []int64{130, 130, 130, 64}, 4, false},
+		{"row shrank", []int64{140, 140, 140, 140}, 4, false},
+		{"one page too many rows", []int64{136, 137, 136}, 4, false},
+	}
+	for _, c := range cases {
+		if err := checkPageDensity(c.pages, want, c.conns); (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok = %v", c.name, err, c.ok)
+		}
+	}
 }
 
 // TestFootprintStartStaysInOneDay holds footprintStart to its promise at every
@@ -429,7 +486,8 @@ func measureIngestFootprint(t *testing.T, now time.Time) {
 	t.Logf("  statements per batch     %8.2f", float64(statements)/float64(batches))
 	t.Logf("  metric rows per obs      %8.3f  (%d rows for %d metric observations)", float64(metricRows)/float64(checks*metricsPerBatch), metricRows, checks*metricsPerBatch)
 	t.Logf("  property rows per obs    %8.3f  (%d rows for %d property observations)", float64(propertyRows)/float64(checks*propertiesPerBatch), propertyRows, checks*propertiesPerBatch)
-	t.Logf("  metric rows per heap page %7d  (%d full pages; %.1f bytes a row)", perPage[0], len(perPage), 8192/float64(perPage[0]))
+	densest := slices.Max(perPage)
+	t.Logf("  metric rows per heap page %7d  (%d pages; %.1f bytes a row)", densest, len(perPage), 8192/float64(densest))
 	t.Logf("  metric index per row     %8.1f  (after REINDEX; held)", float64(metricIndex)/float64(metricRows))
 	t.Logf("  metric index per row     %8.1f  (live, as this run's splits left it; varies with the fleet's random uuids)", float64(liveIndex)/float64(metricRows))
 	t.Logf("  receipt bytes per batch  %8.1f", float64(receiptBytes)/float64(batches))
@@ -449,11 +507,8 @@ func measureIngestFootprint(t *testing.T, now time.Time) {
 	if propertyRows != 0 {
 		t.Errorf("property rows: %d in a window where no property changed; the property lane stores transitions only", propertyRows)
 	}
-	for i, n := range perPage {
-		if n != wantMetricRowsPerPage {
-			t.Errorf("metric heap: full page %d of the window holds %d rows, want %d (%.1f bytes a row, want %.1f)",
-				i+1, n, wantMetricRowsPerPage, 8192/float64(n), 8192/float64(wantMetricRowsPerPage))
-		}
+	if err := checkPageDensity(perPage, wantMetricRowsPerPage, f.srv.store.(*storage.PG).PoolSize()); err != nil {
+		t.Errorf("metric heap: %v", err)
 	}
 	if perRow := float64(metricIndex) / float64(metricRows); perRow > maxMetricIndexBytesPerRow {
 		t.Errorf("metric indexes: %.1f bytes a row after REINDEX, over the %d bound", perRow, maxMetricIndexBytesPerRow)
