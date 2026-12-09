@@ -19,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hyperscaleav/omniglass/internal/capacity"
 	"github.com/hyperscaleav/omniglass/internal/statebench"
 	"github.com/hyperscaleav/omniglass/internal/storage"
 )
@@ -79,6 +80,19 @@ type Config struct {
 	// through, ascending, each run on the wall clock until a size does not
 	// hold one tick (Systems is then the first step's).
 	CapacitySteps []int
+	// SaturatePaces, when set, runs the saturation mode at each fleet size
+	// of CapacitySteps (or at Systems): levels of the stream at these paces,
+	// ascending, each SaturateSeconds on the wall clock, until the pipeline's
+	// and ingest's backlogs have both grown.
+	SaturatePaces   []float64
+	SaturateSeconds int
+	// pace is the stream's seconds a wall second (0 or 1: the real cadence),
+	// ingestWorkers the landing slots each replica lands on at once (0 or 1:
+	// one), and probe whether the run reads its queues every second: the
+	// saturation mode's knobs.
+	pace          float64
+	ingestWorkers int
+	probe         bool
 	// AbortLate is how far behind its schedule ingest may start before a
 	// capacity step's stream is cut short; zero takes defaultAbortLate in the
 	// capacity mode and never aborts otherwise.
@@ -133,9 +147,12 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		// the latest, so the queue is seen to empty.
 		cfg.Stream.BurstAt = cfg.SimSeconds / 2
 	}
-	if len(cfg.CapacitySteps) > 0 {
+	if len(cfg.CapacitySteps) > 0 || len(cfg.SaturatePaces) > 0 {
 		if cfg.Clock != ClockWall {
-			return Report{}, errors.New("evalbench: the capacity mode needs the wall clock")
+			return Report{}, errors.New("evalbench: the capacity and saturation modes need the wall clock")
+		}
+		if len(cfg.CapacitySteps) == 0 {
+			cfg.CapacitySteps = []int{cfg.Systems}
 		}
 		if err := validSteps(cfg.CapacitySteps); err != nil {
 			return Report{}, err
@@ -197,6 +214,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		}
 	}
 
+	rep.Host.SpeedLoopNanos = capacity.SpeedLoopNanos()
+	if len(cfg.SaturatePaces) > 0 {
+		return runSaturation(ctx, cfg, rep, db, admin, names)
+	}
 	if len(cfg.CapacitySteps) > 0 {
 		return runCapacity(ctx, cfg, rep, db, admin, names)
 	}

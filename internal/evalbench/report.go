@@ -30,9 +30,12 @@ type Report struct {
 	EntityRAM []storage.EntityRAM `json:"entity_ram,omitempty"`
 	// Capacity is the capacity mode's result per candidate, set only by a
 	// run given -capacity-steps (which holds no Candidates of its own).
-	Capacity    []CapacityResult `json:"capacity,omitempty"`
-	Accounting  Overhead         `json:"accounting_overhead"`
-	NotMeasured []Omission       `json:"not_measured"`
+	Capacity []CapacityResult `json:"capacity,omitempty"`
+	// Saturation is the saturation mode's result per candidate, set only
+	// by a run given -saturate-paces.
+	Saturation  []SaturationResult `json:"saturation,omitempty"`
+	Accounting  Overhead           `json:"accounting_overhead"`
+	NotMeasured []Omission         `json:"not_measured"`
 }
 
 // Host is the hardware class the figures came from: a cost is exact only
@@ -46,6 +49,10 @@ type Host struct {
 	CommitRoundTripMs float64 `json:"commit_round_trip_ms"`
 	// Standby is set when the run named a standby.
 	Standby *Standby `json:"standby,omitempty"`
+	// SpeedLoopNanos is one core's time for the capacity model's fixed
+	// timing work (capacity.SpeedLoopNanos): a server reads its own per-core
+	// speed against it.
+	SpeedLoopNanos float64 `json:"speed_loop_ns,omitempty"`
 }
 
 // Standby is the standby as the run read it.
@@ -80,6 +87,9 @@ type Settings struct {
 	DrainLimitS int      `json:"drain_limit_s"`
 	// CapacitySteps are the fleet sizes a capacity run stepped through.
 	CapacitySteps []int `json:"capacity_steps,omitempty"`
+	// SaturatePaces and SaturateSeconds are a saturation run's levels.
+	SaturatePaces   []float64 `json:"saturate_paces,omitempty"`
+	SaturateSeconds int       `json:"saturate_seconds,omitempty"`
 }
 
 // FleetReport is the fleet the run seeded and what it drives.
@@ -94,6 +104,8 @@ type FleetReport struct {
 
 // Candidate is one evaluator's run.
 type Candidate struct {
+	// probes are the saturation mode's readings a second, not reported.
+	probes      []probePoint
 	Name        string  `json:"name"`
 	Replicas    int     `json:"replicas"`
 	WallSeconds float64 `json:"wall_seconds"`

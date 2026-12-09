@@ -74,6 +74,10 @@ type HostClass struct {
 	// CommitRoundTripMs is the mean of the runs' single-row commit round
 	// trips (each run's p50).
 	CommitRoundTripMs float64 `json:"commit_round_trip_ms"`
+	// SpeedLoopNanos is the host's time for the capacity model's timing
+	// work, from the first run that read it: a server reads its per-core
+	// speed against it.
+	SpeedLoopNanos float64 `json:"speed_loop_ns,omitempty"`
 }
 
 // Section is one question the runs answer.
@@ -144,6 +148,13 @@ func Merge(in []SectionInput, kind, standbyOn string) (Merged, error) {
 		CommitRoundTripMs: math.Round(sum/float64(len(rtt))*10) / 10}
 	if sync {
 		m.HostClass.StandbyOn = standbyOn
+	}
+	for _, sec := range m.Sections {
+		for _, r := range sec.Runs {
+			if m.HostClass.SpeedLoopNanos == 0 && r.Host.SpeedLoopNanos > 0 {
+				m.HostClass.SpeedLoopNanos = r.Host.SpeedLoopNanos
+			}
+		}
 	}
 	m.HostClass.Summary = hostSummary(m.HostClass)
 	return m, nil

@@ -48,6 +48,8 @@ func run() error {
 		burst      = flag.Int("burst", d.Stream.BurstUnits, "faultable units the stream faults at once, midway through the stream, to fill the outbox (0: no burst)")
 		candidates = flag.String("candidates", "", "comma-separated evaluators to run (default all)")
 		steps      = flag.String("capacity-steps", "", "capacity mode: comma-separated fleet sizes, ascending (3000,6000,12000): each is run on the wall clock until a size does not hold one tick; reports the largest that held and the bottleneck at the next (needs -clock wall)")
+		paces      = flag.String("saturate-paces", "", "saturation mode: comma-separated paces, ascending (1,1.5,2,3,4,6,8): at each fleet size of -capacity-steps (or -systems), the stream runs at each pace (its seconds a wall second) on a fresh copy of the fleet, ingest on the server's landing slots, until the pipeline's and ingest's backlogs have both grown; reports each queue's measured maximum (needs -clock wall)")
+		satSecs    = flag.Duration("saturate-seconds", 120*time.Second, "saturation mode: how long each pace runs")
 		abortLate  = flag.Duration("capacity-abort-late", 0, "capacity mode: cut a step's stream short when ingest starts this far behind its schedule (default 30s)")
 		primary    = flag.String("primary-dsn", "", "the primary to run on (default a throwaway container); its database is the maintenance one")
 		standby    = flag.String("standby-dsn", "", "the primary's standby, to read its round trip")
@@ -70,6 +72,16 @@ func run() error {
 		}
 	}
 	cfg.AbortLate = *abortLate
+	if *paces != "" {
+		for _, f := range strings.Split(*paces, ",") {
+			p, err := strconv.ParseFloat(strings.TrimSpace(f), 64)
+			if err != nil {
+				return fmt.Errorf("-saturate-paces %q: %w", *paces, err)
+			}
+			cfg.SaturatePaces = append(cfg.SaturatePaces, p)
+		}
+		cfg.SaturateSeconds = int(satSecs.Seconds())
+	}
 	if *candidates != "" {
 		for _, c := range strings.Split(*candidates, ",") {
 			cfg.Candidates = append(cfg.Candidates, strings.TrimSpace(c))
@@ -78,11 +90,38 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	rep, runErr := evalbench.Run(ctx, cfg)
-	if runErr != nil && len(rep.Capacity) == 0 {
+	if runErr != nil && len(rep.Capacity) == 0 && len(rep.Saturation) == 0 {
 		return runErr
 	}
 	if !rep.Measurement {
 		fmt.Println("simulated clock: this report is not a measurement")
+	}
+	for _, r := range rep.Saturation {
+		fmt.Printf("%s on %d replica(s), saturation:\n", r.Candidate, r.Replicas)
+		for _, f := range r.Fleets {
+			if f.Failed != "" {
+				fmt.Printf("  %6d systems: failed: %s\n", f.Systems, f.Failed)
+				continue
+			}
+			for _, lv := range f.Levels {
+				fmt.Printf("  %6d systems, pace %4.2f:", f.Systems, lv.Pace)
+				for _, q := range lv.Queues {
+					held := "held"
+					if !q.Bounded {
+						held = "grew"
+					}
+					fmt.Printf("  %s %.1f/s, backlog %s (%.1f/s)", q.Queue, q.CompletedPerS, held, q.BacklogPerS)
+				}
+				fmt.Println()
+			}
+			for _, m := range f.Max {
+				at := "the most it did"
+				if !m.Reached {
+					at = "at least: no pace made its backlog grow"
+				}
+				fmt.Printf("  %6d systems: %s maximum %.2f %s a second (%s)\n", f.Systems, m.Queue, m.PerS, m.Unit, at)
+			}
+		}
 	}
 	for _, r := range rep.Capacity {
 		fmt.Printf("%s on %d replica(s): largest fleet that held one tick: %d systems\n", r.Candidate, r.Replicas, r.LargestHeld)

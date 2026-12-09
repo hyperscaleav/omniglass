@@ -598,7 +598,7 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 	for i, size := range cfg.CapacitySteps {
 		st := res.Steps[i]
 		if st.Systems != size || st.Units == 0 || st.Series == 0 || st.CalcTickLag.N == 0 || st.SweepLag.N == 0 || st.IngestStartLag.N == 0 ||
-			st.DBMsPerS["calc_tick"] <= 0 || st.EvaluatorMillicores <= 0 || st.EvalsPerS <= 0 || st.Verdict == "" {
+			st.DBMsPerS["calc_tick"] <= 0 || st.EvaluatorMillicores <= 0 || st.EvalsPerS <= 0 || st.Verdict == "" || len(st.Queues) != 2 {
 			t.Errorf("step %d: %+v, want every figure", i, st)
 		}
 		// The verdict is the rule over the step's own figures.
@@ -724,5 +724,67 @@ func checkFootprint(t *testing.T, c Candidate, systems int) {
 	}
 	if _, ok := by[LaneProperty]; !ok {
 		t.Errorf("lanes %+v, want the property lane named", f.Lanes)
+	}
+}
+
+// TestSaturationDrivesTheQueuesAndReadsTheirMaxima runs the saturation mode
+// at one small fleet on the wall clock, at two paces: each level reads every
+// queue (what it completed a second, how its backlog moved), the drive
+// reports each queue's maximum with its unit, and the run records its
+// host's timing loop for the model's per-core speed.
+func TestSaturationDrivesTheQueuesAndReadsTheirMaxima(t *testing.T) {
+	// Serial: a container and wall-clock runs.
+	if testing.Short() {
+		t.Skip("starts a Postgres container and runs on the wall clock")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	cfg := DefaultConfig()
+	cfg.Systems, cfg.DrainLimit = 20, 0
+	cfg.SaturatePaces, cfg.SaturateSeconds = []float64{1, 4}, defaultSaturationWarmup+10
+	cfg.SweepEvery, cfg.sustainCap = 1, time.Second
+	cfg.Stream.Cadence, cfg.Stream.ChangeEvery = 3, 3
+	cfg.Candidates = []string{storage.EvaluatorNames()[1]}
+	cfg.Now, cfg.Log = time.Now(), testLog{t}
+	rep, err := Run(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Saturation) != 1 || len(rep.Capacity) != 0 || len(rep.Candidates) != 0 {
+		t.Fatalf("report: %d saturation results, %d capacity, %d candidates; want one saturation result alone", len(rep.Saturation), len(rep.Capacity), len(rep.Candidates))
+	}
+	if rep.Host.SpeedLoopNanos <= 0 {
+		t.Error("the run recorded no timing loop")
+	}
+	res := rep.Saturation[0]
+	if res.Candidate != "production" || len(res.Fleets) != 1 || res.Fleets[0].Systems != 20 || res.Fleets[0].Failed != "" {
+		t.Fatalf("result %+v, want production at 20 systems", res)
+	}
+	f := res.Fleets[0]
+	if len(f.Levels) == 0 || f.Levels[0].Pace != 1 {
+		t.Fatalf("levels %+v, want the first at pace 1", f.Levels)
+	}
+	for _, lv := range f.Levels {
+		if len(lv.Queues) != len(saturationQueues) {
+			t.Fatalf("level %+v, want every queue read", lv)
+		}
+		for _, q := range lv.Queues {
+			if q.Queue == QueueIngest && q.CompletedPerS <= 0 {
+				t.Errorf("pace %.1f: ingest completed nothing: %+v", lv.Pace, q)
+			}
+		}
+	}
+	if len(f.Levels) == 2 {
+		if a, b := f.Levels[0].Queues[1].CompletedPerS, f.Levels[1].Queues[1].CompletedPerS; b <= a {
+			t.Errorf("ingest landed %.1f a second at pace 1 and %.1f at pace 4: the drive did not drive harder", a, b)
+		}
+	}
+	if len(f.Max) != len(saturationQueues) {
+		t.Fatalf("max %+v, want one per queue", f.Max)
+	}
+	for _, m := range f.Max {
+		if m.Unit == "" || (m.Queue == QueueIngest && m.PerS <= 0) {
+			t.Errorf("max %+v, want a unit and, for ingest, a rate", m)
+		}
 	}
 }

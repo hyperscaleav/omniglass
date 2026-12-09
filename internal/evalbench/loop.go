@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -64,6 +65,10 @@ type loop struct {
 	res        *meter
 	// act is the action rules' state (#3354); nil with actions off.
 	act *actionRun
+	// enqueued is the samples handed to the landing slots, and probes the
+	// saturation mode's readings a second (Config.probe).
+	enqueued atomic.Int64
+	probes   []probePoint
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -172,6 +177,7 @@ func runCandidate(ctx context.Context, cfg Config, fleet *Fleet, dsn, name strin
 	}
 	l.c.Footprint = &Footprint{Idle: idle, Lanes: lanes(sizes0, sizes1, trend, l.c.Samples, float64(cfg.SimSeconds))}
 	cfg.logf("candidate %s: %s", name, l.c.Footprint)
+	l.c.probes = l.probes
 	return l.c, rtt, nil
 }
 
@@ -256,16 +262,66 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context) error {
 			return l.sweepPass(ctx, r, conns[r][PhaseSweep], time.Now().UTC()) // the server sweeps at its clock's now
 		})
-		jobs[r] = make(chan job, 64)
-		ingestWG.Add(1)
-		go func() {
-			defer ingestWG.Done()
-			for j := range jobs[r] {
-				if ctx.Err() != nil {
-					continue
+		// The saturation mode hands every batch to the slots at once and
+		// counts the ones not yet landed as ingest's backlog, so the
+		// stream never waits on a slot; otherwise a slot that falls behind
+		// holds the stream back, as the server's do.
+		depth := 64
+		if l.cfg.probe {
+			depth = 1 << 16
+		}
+		jobs[r] = make(chan job, depth)
+		for w := range max(1, l.cfg.ingestWorkers) {
+			obs := conns[r][PhaseIngest]
+			if w > 0 {
+				c, err := pgx.Connect(ctx, dsn)
+				if err != nil {
+					return 0, 0, err
 				}
-				if err := l.landOne(ctx, r, conns[r][PhaseIngest], j.sec, j.now, j.b); err != nil {
-					fail(err)
+				defer func() { _ = c.Close(context.Background()) }()
+				obs = c
+			}
+			ingestWG.Add(1)
+			go func() {
+				defer ingestWG.Done()
+				for j := range jobs[r] {
+					if ctx.Err() != nil {
+						continue
+					}
+					if err := l.landOne(ctx, r, obs, j.sec, j.now, j.b); err != nil {
+						fail(err)
+					}
+				}
+			}()
+		}
+	}
+	if l.cfg.probe {
+		pc, err := pgx.Connect(ctx, dsn)
+		if err != nil {
+			return 0, 0, err
+		}
+		defer func() { _ = pc.Close(context.Background()) }()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			time.Sleep(time.Until(start))
+			t := time.NewTicker(time.Second)
+			defer t.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					p, err := l.probe(ctx, pc, start)
+					if err != nil {
+						fail(err)
+						return
+					}
+					l.mu.Lock()
+					l.probes = append(l.probes, p)
+					l.mu.Unlock()
 				}
 			}
 		}()
@@ -277,8 +333,8 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			}
 		}()
 		next := 0
-		for sec := 0; sec < l.cfg.SimSeconds; sec++ {
-			due := start.Add(time.Duration(sec) * time.Second)
+		for wsec := 0; wsec < l.cfg.SimSeconds; wsec++ {
+			due := start.Add(time.Duration(wsec) * time.Second)
 			if d := time.Until(due); d > 0 {
 				select {
 				case <-time.After(d):
@@ -290,17 +346,23 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 			l.late(PhaseIngest, late)
 			if cfg := l.cfg; cfg.AbortLate > 0 && late > cfg.AbortLate {
 				l.mu.Lock()
-				l.aborted = fmt.Sprintf("ingest started %.0f s behind its schedule at second %d, past the abort limit of %s", late.Seconds(), sec, cfg.AbortLate)
+				l.aborted = fmt.Sprintf("ingest started %.0f s behind its schedule at second %d, past the abort limit of %s", late.Seconds(), wsec, cfg.AbortLate)
 				l.mu.Unlock()
 				return
 			}
 			now := time.Now().UTC()
-			if l.cfg.Stream.BurstUnits > 0 && sec == l.cfg.Stream.BurstAt {
-				l.act.markBurst()
-			}
-			for _, b := range batches(stream.Step(sec), l.cfg.BatchRows) {
-				jobs[next%n] <- job{sec, now, b}
-				next++
+			// At a pace over 1 (the saturation mode) each wall second lands
+			// more than one of the stream's seconds.
+			span := streamSecondsAt(l.cfg.pace, wsec)
+			for sec := span[0]; sec < span[1]; sec++ {
+				if l.cfg.Stream.BurstUnits > 0 && sec == l.cfg.Stream.BurstAt {
+					l.act.markBurst()
+				}
+				for _, b := range batches(stream.Step(sec), l.cfg.BatchRows) {
+					l.enqueued.Add(int64(len(b)))
+					jobs[next%n] <- job{sec, now, b}
+					next++
+				}
 			}
 		}
 	}()
@@ -1036,4 +1098,40 @@ func (w lossyWakerFor) Wake(_ context.Context, wakes []storage.Wake) {
 		}
 	}
 	w.gw.ReceiveWakes(kept)
+}
+
+// pipelineBacklogSQL counts the evaluation pipeline's backlog: the component
+// event rules' due marks, the calc rules' pending marks of both tiers and the
+// systems whose standard rules are due.
+const pipelineBacklogSQL = `select (select count(*) from component_event_due) + (select count(*) from component_calc_rule_pending)
+	+ (select count(*) from system_calc_rule_pending) + (select count(*) from system_event_rule_due),
+	(select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock')`
+
+// probe is one second's reading for the saturation mode: what each queue
+// has completed so far (the evaluations the replicas ran, the samples
+// landed, the database time every phase spent) and each backlog's depth.
+func (l *loop) probe(ctx context.Context, conn *pgx.Conn, start time.Time) (probePoint, error) {
+	var marks, waits float64
+	if err := conn.QueryRow(ctx, pipelineBacklogSQL).Scan(&marks, &waits); err != nil {
+		return probePoint{}, fmt.Errorf("saturation probe: %w", err)
+	}
+	var evals, dbNanos int64
+	for _, rp := range l.reps {
+		for p := range nPhases {
+			for k := range nKinds {
+				b := &rp.led.b[p][k]
+				dbNanos += b.dbNanos.Load()
+				if p != PhaseDrain && k > 0 && k < kindAction {
+					evals += b.evaluations.Load()
+				}
+			}
+		}
+	}
+	l.mu.Lock()
+	landed := l.c.Samples
+	l.mu.Unlock()
+	return probePoint{at: time.Since(start).Seconds(),
+		counts:   map[string]float64{QueueEvaluation: float64(evals), QueueIngest: float64(landed), QueueDatabase: float64(dbNanos) / 1e9},
+		backlogs: map[string]float64{QueueEvaluation: marks, QueueIngest: float64(l.enqueued.Load() - landed), QueueDatabase: waits},
+	}, nil
 }

@@ -52,6 +52,9 @@ type CapacityStep struct {
 	EvaluatorMillicores float64  `json:"evaluator_millicores"`
 	PostgresMillicores  *float64 `json:"postgres_millicores,omitempty"`
 	Aborted             string   `json:"aborted,omitempty"`
+	// Queues are the step as each queue saw it: its arrival and its p99
+	// delay against its deadline (see StepQueue).
+	Queues []StepQueue `json:"queues,omitempty"`
 	// Failed is the error that stopped the run at this size, when the step
 	// could not be run at all (the fleet would not grow, the candidate
 	// errored): the step carries no figures and did not hold.
@@ -180,6 +183,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config) CapacityStep {
 	st := CapacityStep{Systems: systems, Units: len(fleet.Units), Series: len(fleet.Series), Held: held, Verdict: "held",
 		WallSeconds: c.WallSeconds, CalcTickLag: c.CalcTickLag, SweepLag: steadySweepLag(c), Burst: c.SweepBurst, IngestStartLag: c.IngestStartLag,
 		BehindMaxS: c.BehindMaxS, SamplesPerS: c.SamplesPerS, EvalsPerS: c.EvalsPerS, Aborted: c.Aborted, DBMsPerS: map[string]float64{}}
+	st.Queues = stepQueues(c, cfg)
 	for _, o := range c.Outcome {
 		st.Unresolved += o.Unresolved
 	}
@@ -308,38 +312,11 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 		if !slices.Contains(active, true) {
 			break
 		}
-		fleetDB := fleetDBFor(size)
-		have, err := databaseSystems(ctx, admin, db, fleetDB)
+		fleet, fleetDB, err := growFleet(ctx, cfg, &rep, db, admin, size, prev)
 		if err != nil {
 			return fail(size, -1, err)
 		}
-		if have == 0 {
-			if prev != "" {
-				err = ensureDatabase(ctx, admin, fleetDB, prev)
-			} else {
-				err = ensureDatabase(ctx, admin, fleetDB, "")
-			}
-			if err != nil {
-				return fail(size, -1, err)
-			}
-		}
-		fleetDSN, err := withDatabase(db.dsn, fleetDB)
-		if err != nil {
-			return fail(size, -1, err)
-		}
-		cfg.logf("capacity: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
-		if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size); err != nil {
-			return fail(size, -1, err)
-		}
-		if rep.Fleet.Seed.Systems != size {
-			return fail(size, -1, fmt.Errorf("evalbench: %s holds %d systems, not %d: drop it so the step grows from the one before", fleetDB, rep.Fleet.Seed.Systems, size))
-		}
-		cfg.logf("capacity: fleet ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
 		prev = fleetDB
-		fleet, err := discoverAt(ctx, fleetDSN)
-		if err != nil {
-			return fail(size, -1, err)
-		}
 		stepCfg := cfg
 		stepCfg.Systems = size
 		stepCfg.Stream.FaultHold = faultHold(fleet.LongestSustain, cfg.CalcEvery, cfg.SweepEvery, cfg.Stream.Cadence)
@@ -404,4 +381,37 @@ func databaseSystems(ctx context.Context, admin *pgx.Conn, db *database, name st
 		return 0, nil // seeded but never migrated: not a fleet
 	}
 	return n, nil
+}
+
+// growFleet readies the fleet of size systems: the database already seeded
+// at that size, or the one before (prev) copied and grown by the difference
+// (prepare), never reseeded from zero. It records the seed on rep.
+func growFleet(ctx context.Context, cfg Config, rep *Report, db *database, admin *pgx.Conn, size int, prev string) (*Fleet, string, error) {
+	fleetDB := fleetDBFor(size)
+	have, err := databaseSystems(ctx, admin, db, fleetDB)
+	if err != nil {
+		return nil, "", err
+	}
+	if have == 0 {
+		if err := ensureDatabase(ctx, admin, fleetDB, prev); err != nil {
+			return nil, "", err
+		}
+	}
+	fleetDSN, err := withDatabase(db.dsn, fleetDB)
+	if err != nil {
+		return nil, "", err
+	}
+	cfg.logf("fleet: %d systems in %s (grown from %s)", size, fleetDB, orNone(prev))
+	if rep.Fleet.Seed, err = prepare(ctx, fleetDSN, size); err != nil {
+		return nil, "", err
+	}
+	if rep.Fleet.Seed.Systems != size {
+		return nil, "", fmt.Errorf("evalbench: %s holds %d systems, not %d: drop it so the step grows from the one before", fleetDB, rep.Fleet.Seed.Systems, size)
+	}
+	cfg.logf("fleet: ready in %.1f s (reused %v)", rep.Fleet.Seed.Seconds, rep.Fleet.Seed.Reused)
+	fleet, err := discoverAt(ctx, fleetDSN)
+	if err != nil {
+		return nil, "", err
+	}
+	return fleet, fleetDB, nil
 }
