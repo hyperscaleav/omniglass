@@ -1974,7 +1974,7 @@ export type CapacityQueueBody = {
   forecast_utilization?: number;
   /** One minus the forecast utilization, never below 0; absent with the forecast */
   headroom?: number;
-  /** The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, outbox or database_pool */
+  /** The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, sweep (forecast only), outbox or database_pool */
   queue: string;
   /** What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 80 percent */
   scale_action: CapacityQueueBodyScaleAction;
@@ -24084,7 +24084,7 @@ export const getGetPlatformCapacityUrl = () => {
 }
 
 /**
- * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
+ * Returns, for each measured queue (ingest, evaluation with a row per rule kind, the calc tick, the outbox and the database pool, and the sweep, which is forecast only), its actual utilization from the latest window of the queue metrics, its forecast utilization from the deployment's current volumes and the unit-cost table (calibrated by the live service time on this read, never stored), its headroom, the scale action, and which queue is the bottleneck. The ceiling is derived from the bottleneck's live utilization and is withheld below the 10 percent floor, where the calibrated reference stands in, labelled. The worklist and outpost poll queues are listed as not measured; figures the unit-cost table has no measurement for are listed as not yet calibrated. The evaluations a second figure is what the pipeline runs (measured on this install, else the bench's rate per system), and the systems one server holds is given where the model can say it. The read is deployment-wide, so it needs a fleet-wide platform:read, as the Platform health page does. Gated by platform:read.
  * @summary Read how much load Omniglass has and how much it can take
  */
 export const getPlatformCapacity = async ( options?: Parameters<typeof ogFetch>[1]): Promise<getPlatformCapacityResponse> => {

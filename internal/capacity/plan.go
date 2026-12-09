@@ -46,6 +46,10 @@ type PlanGap struct {
 // servers do not split it yet.
 const PipelineOneServerWhy = "Rule evaluation runs on one worker on one server, and more servers do not split it until evaluation is held per system (#3218), so adding servers does not bring it under 70%."
 
+// SweepOneServerWhy is why the sweep is a Gap: one pass at a time, on one
+// server, every SweepTickSeconds.
+const SweepOneServerWhy = "The sweep runs one pass every 5 seconds on one server, and more servers do not split it until evaluation is held per system (#3218), so adding servers does not bring it under 70%."
+
 // PlanFor is the deployment that brings each calibrated queue under
 // TargetUtilization, from the queues' forecasts under dep and the load
 // behind them: ingestCores and pipelineCores are the server CPU, in cores,
@@ -54,9 +58,10 @@ const PipelineOneServerWhy = "Rule evaluation runs on one worker on one server, 
 // not measured.
 //
 // The ingest is split between servers, so the servers are the ingest's
-// forecast over the target, rounded up. The evaluation pipeline is not: one
-// server runs all of it on dep.EvaluatorConcurrency workers, so a pipeline
-// queue over the target is a Gap that names the workers it needs. The
+// forecast over the target, rounded up. The evaluation pipeline and the
+// sweep are not: one server runs all of each (the pipeline on
+// dep.EvaluatorConcurrency workers, the sweep one pass at a time), so either
+// over the target is a Gap that names the workers it needs. The
 // database is one host: its cores are its time over the target, and each
 // server's pool is large enough that the servers' pools together reach every
 // core. Pure.
@@ -78,6 +83,15 @@ func PlanFor(queues []QueueResult, ingestCores, pipelineCores, databaseSeconds f
 				Queue: q.Queue, Forecast: q.Forecast, WorkersNow: now,
 				WorkersNeeded: max(now+1, roundUp(q.Forecast*float64(now)/TargetUtilization)),
 				Why:           PipelineOneServerWhy,
+			})
+		case QueueSweep:
+			if q.Forecast <= TargetUtilization {
+				continue
+			}
+			p.Gaps = append(p.Gaps, PlanGap{
+				Queue: q.Queue, Forecast: q.Forecast, WorkersNow: 1,
+				WorkersNeeded: max(2, roundUp(q.Forecast/TargetUtilization)),
+				Why:           SweepOneServerWhy,
 			})
 		case QueueDatabasePool:
 			p.DatabaseCores = coresFor(databaseSeconds)

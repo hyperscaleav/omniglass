@@ -133,6 +133,14 @@ func TestModelHoldsToTheBench(t *testing.T) {
 	within(t, "server CPU, cores", f.ServerCPUCores, first.EvaluatorMillicores/1000)
 	within(t, "database time, seconds a second", f.DatabaseSecondsPerSecond, db/1000)
 	within(t, "systems one server holds", float64(f.SystemsPerServer), float64(held))
+	// Sizing must not promise what the bench could not run: one server
+	// holds fewer systems than the first step the bench did not hold.
+	if broke != nil && f.SystemsPerServer >= broke.Systems {
+		t.Errorf("the model says one server holds %d systems, at or past %d, where the bench fell behind", f.SystemsPerServer, broke.Systems)
+	}
+	if !q(f, QueueSweep).Calibrated {
+		t.Error("the sweep queue is not priced from the committed table")
+	}
 
 	// The evaluation ceiling: the evaluations a second at which the
 	// evaluation queue is busy all the time. The bench's flat-out figure for

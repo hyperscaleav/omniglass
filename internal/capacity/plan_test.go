@@ -167,3 +167,35 @@ func TestModelDiskIsByLane(t *testing.T) {
 		t.Fatalf("disk %d is not the lanes %d plus the base", db.DiskBytes, held)
 	}
 }
+
+// The sweep is one pass every 5 s whose length grows with the systems: at
+// 6,000 systems and 0.16 ms a system a pass, a pass takes 0.97 s of its 5 s,
+// and at 30,000 it is over the target, a gap more servers do not close.
+func TestModelSweepIsAPassAgainstItsTick(t *testing.T) {
+	costs := fullCosts()
+	costs.Operations = append(costs.Operations, OperationCost{Kind: SweepPassKind, WallMs: 0.162, State: Calibrated, Host: host})
+	at := func(n int) Forecast {
+		v := Volume{SystemsByType: map[string]int{"corporate": n}, Rates: EvaluationRates{PerSystem: 0.001, From: EvaluationsBench}}
+		return Model(v, costs, planDep(), nil)
+	}
+	if got, want := q(at(6000), QueueSweep).Forecast, 6000*0.162/1000/SweepTickSeconds; !near(got, want) {
+		t.Fatalf("sweep forecast %.4f, want %.4f", got, want)
+	}
+	f := at(30000)
+	if !q(f, QueueSweep).Calibrated || q(f, QueueSweep).Forecast <= TargetUtilization {
+		t.Fatalf("sweep at 30,000 = %+v, want over the target", q(f, QueueSweep))
+	}
+	found := false
+	for _, g := range f.Plan.Gaps {
+		if g.Queue == QueueSweep {
+			found = g.Why == SweepOneServerWhy && g.WorkersNeeded >= 2
+		}
+	}
+	if !found {
+		t.Fatalf("gaps %+v, want the sweep", f.Plan.Gaps)
+	}
+	// One server holds the systems at which a pass takes 70% of its tick.
+	if n := at(6000).SystemsPerServer; float64(n) > TargetUtilization*SweepTickSeconds*1000/0.162 {
+		t.Fatalf("systems per server %d past the sweep's limit", n)
+	}
+}

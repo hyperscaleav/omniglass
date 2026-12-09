@@ -20,6 +20,13 @@ const (
 	// QueueCalcTick is the calculation tick: derived values recomputed on a
 	// timer. Arrival is ticks per second; service time is one tick's duration.
 	QueueCalcTick Queue = "calc_tick"
+	// QueueSweep is the sweep: every SweepTickSeconds one pass over the
+	// component event rules' streaks held for their sustain, promoting the
+	// ones that came due. Arrival is passes per second; service time is one
+	// pass, which grows with the systems it covers. It runs on one server and
+	// is not split between servers today (#3218). The model forecasts it; it
+	// has no live reporter yet.
+	QueueSweep Queue = "sweep"
 	// QueueOutbox is the outbox and notification worker: rows waiting to be
 	// delivered outward. Arrival is rows enqueued per second.
 	QueueOutbox Queue = "outbox"

@@ -33,6 +33,6 @@
    {"date":"2026-12-06","measurement":true,"candidates":[],"capacity":[{"candidate":"production","steps":[{"systems":100,"held":true,"evaluations_per_s":50}]}]},
    {"date":"2026-12-07","measurement":true,"candidates":[],"capacity":[
     {"candidate":"per-mark-serial","steps":[{"systems":1000,"held":true,"evaluations_per_s":999}]},
-    {"candidate":"production","steps":[{"systems":2000,"held":false,"evaluations_per_s":90},{"systems":1000,"held":true,"evaluations_per_s":30,"samples_per_s":180},{"systems":4000,"held":true,"evaluations_per_s":200}]}]},
+    {"candidate":"production","steps":[{"systems":2000,"held":false,"evaluations_per_s":90},{"systems":1000,"held":true,"evaluations_per_s":30,"samples_per_s":180,"sweep_lag":{"p99_ms":200}},{"systems":2500,"held":true,"evaluations_per_s":75,"sweep_lag":{"p99_ms":250}},{"systems":4000,"held":true,"evaluations_per_s":200}]}]},
    {"date":"2026-12-08","measurement":true,"candidates":[],"capacity":[
-    {"candidate":"production","replicas":2,"steps":[{"systems":1000,"held":true,"evaluations_per_s":60,"samples_per_s":180}]}]}]}]}
+    {"candidate":"production","replicas":2,"steps":[{"systems":1000,"held":true,"evaluations_per_s":60,"samples_per_s":180,"sweep_lag":{"p99_ms":900}}]}]}]}]}

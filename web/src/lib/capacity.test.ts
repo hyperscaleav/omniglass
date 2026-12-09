@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costHostsText, diskWhen, fmtCores, missingGroups, notMeasuredName, planText } from "./capacity";
+import { costHostsText, diskWhen, fmtCores, missingGroups, notMeasuredName, planText, queueName, queueTip } from "./capacity";
 
 // The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
 // order the server lists them.
@@ -77,5 +77,13 @@ describe("planText", () => {
 describe("diskWhen", () => {
   it("says nothing for a role with no lanes", () => {
     expect(diskWhen({ role: "server", cores: 1, cores_state: "calibrated", ram_bytes: 0, ram_state: "not_used", disk_bytes: 0, disk_state: "not_used" })).toBeUndefined();
+  });
+});
+
+describe("the sweep queue", () => {
+  it("reads as a plain name with a tip that says it is forecast only", () => {
+    expect(queueName("sweep")).toBe("Sweep");
+    expect(queueTip("sweep")).toMatch(/every 5 seconds/);
+    expect(queueTip("sweep")).toMatch(/Forecast only/);
   });
 });

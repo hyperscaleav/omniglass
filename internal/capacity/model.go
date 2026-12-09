@@ -20,6 +20,8 @@ const (
 	CalcTickSeconds = 30.0
 	// ProductionPollSeconds is the ruled production poll interval.
 	ProductionPollSeconds = 30.0
+	// SweepTickSeconds is the sweep's cadence: one pass every 5 s.
+	SweepTickSeconds = 5.0
 )
 
 // Roles the model sizes.
@@ -179,6 +181,14 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 	}
 	cores[QueueCalcTick] = calcCPUArrival * cpu(calc, QueueCalcTick)
 
+	// The sweep: one pass a tick, one pass at a time, each as long as the
+	// systems it covers times a pass's wall time per system. The bench's
+	// sweep fell behind its tick first, so it is its own queue. Its CPU and
+	// database time are the evaluations it runs, already priced above.
+	sweep := rows(costs.UnitCosts, exact(SweepPassKind))
+	sweepWall, sweepOK := wall(sweep, QueueSweep)
+	add(QueueSweep, sweepOK, 1/SweepTickSeconds, float64(systems)*sweepWall, 1)
+
 	// Outbox arrival is not forecast until action-rule unit costs exist (#3354).
 	add(QueueOutbox, false, 0, 0, 0)
 	// The database queue is database time: milliseconds held per second,
@@ -246,7 +256,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 }
 
 // systemsPerServer is how many systems one server holds before its busiest
-// queue (ingest, evaluation, the calc tick) or its CPU reaches
+// queue (ingest, evaluation, the calc tick, the sweep) or its CPU reaches
 // TargetUtilization, the point a role is sized to. Each figure is a fixed
 // part (fixed, fixedCores: the platform's own rules, there at no systems)
 // plus a part that grows straight with the systems, so a figure u at the
@@ -277,7 +287,7 @@ func systemsPerServer(qs []QueueResult, fixed map[Queue]float64, cpuCores, fixed
 	}
 	for _, q := range qs {
 		switch q.Queue {
-		case QueueIngest, QueueEvaluation, QueueCalcTick:
+		case QueueIngest, QueueEvaluation, QueueCalcTick, QueueSweep:
 		default:
 			continue
 		}

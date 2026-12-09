@@ -519,3 +519,20 @@ func TestRatesAreTheLatestCapacityRunsSmallestHeldStep(t *testing.T) {
 		}
 	}
 }
+
+// The sweep pass's wall time per system is the largest p99 sweep lag over
+// the systems among the one-replica run's held steps (200 ms over 1,000
+// systems beats 250 over 2,500); a later two-replica run is not read.
+func TestSweepPassIsTheSlowestHeldPassPerSystem(t *testing.T) {
+	c := class(t, build(t, fixture(t)), 8, 16)
+	for _, o := range c.Operations {
+		if o.Kind != capacity.SweepPassKind {
+			continue
+		}
+		if o.WallMs.State != capacity.Calibrated || o.WallMs.Value != 0.2 {
+			t.Fatalf("sweep pass wall = %+v, want 0.2 ms a system", o.WallMs)
+		}
+		return
+	}
+	t.Fatal("no sweep pass row")
+}

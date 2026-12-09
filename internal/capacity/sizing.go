@@ -11,6 +11,9 @@ const (
 	// CalcTickKind is one calc rule's evaluation on the calc tick, its claim
 	// included: the calc tick queue's service.
 	CalcTickKind = "calc_tick"
+	// SweepPassKind is one sweep pass's wall time per system it covers: the
+	// sweep queue's service.
+	SweepPassKind = "sweep_pass"
 )
 
 // SizingFromFile is the cost table the model reads, from the generated

@@ -60,6 +60,9 @@ type evalBench struct {
 					Held            bool    `json:"held"`
 					EvaluationsPerS float64 `json:"evaluations_per_s"`
 					SamplesPerS     float64 `json:"samples_per_s"`
+					SweepLag        *struct {
+						P99Ms float64 `json:"p99_ms"`
+					} `json:"sweep_lag"`
 				} `json:"steps"`
 			} `json:"capacity"`
 			Candidates []struct {
@@ -354,6 +357,7 @@ func addEval(cs *classes, src NamedBytes) error {
 	}
 
 	cc.Rates = append(cc.Rates, rateRows(eb, sums, src.Path)...)
+	cc.Operations = append(cc.Operations, sweepRow(eb, src.Path))
 
 	// The held entities' heap per entry, from the latest run that measured
 	// them: the evaluation key map's entry, a fingerprint, and a binding (the
@@ -502,6 +506,53 @@ func rateRows(eb evalBench, sums map[string]*cost, source string) []capacity.Rat
 		{Kind: capacity.RateCalcEvaluation, PerSystemPerSecond: calcRow},
 		{Kind: capacity.RateSample, PerSystemPerSecond: sampleRow},
 	}
+}
+
+// sweepRow is one sweep pass's wall time per system: how long the 5 s sweep
+// of the component event rules' held streaks takes, for each system it
+// covers. It is the largest of the p99 sweep lag over the systems among the
+// production candidate's held steps in the latest one-replica capacity run:
+// the slowest pass seen while the pipeline kept up, its waits on the
+// pipeline's lock included. A two-replica run is not read (#3269). Its CPU
+// and database time are the evaluations it runs, priced on their own rows.
+func sweepRow(eb evalBench, source string) capacity.OperationRow {
+	const na = "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+	row := capacity.OperationRow{Kind: capacity.SweepPassKind,
+		Millicores: notApplicable(na), Statements: notApplicable(na), WALBytes: notApplicable(na),
+		IOBytes: notApplicable(na), DBMs: notApplicable(na)}
+	perSystem, run, best := 0.0, "", ""
+	for _, s := range eb.Sections {
+		if !s.Measurement {
+			continue
+		}
+		for _, r := range s.Runs {
+			if !r.Measurement || r.Date < best {
+				continue
+			}
+			for _, c := range r.Capacity {
+				if c.Candidate != productionCandidate || c.Replicas > 1 {
+					continue
+				}
+				most, at := 0.0, 0
+				for _, st := range c.Steps {
+					if st.Held && st.Systems > 0 && st.SweepLag != nil && st.SweepLag.P99Ms/float64(st.Systems) > most {
+						most, at = st.SweepLag.P99Ms/float64(st.Systems), st.Systems
+					}
+				}
+				if at > 0 {
+					best, perSystem = r.Date, most
+					run = fmt.Sprintf("%s %s %s %d systems, p99 sweep lag", s.ID, r.Date, c.Candidate, at)
+				}
+			}
+		}
+	}
+	if run == "" {
+		row.WallMs = missing("needs a capacity run of the production candidate on one replica with its sweep lag: make eval-bench EVAL_BENCH_ARGS=\"-capacity-steps 3000,6000,12000 -candidates production\"")
+		return row
+	}
+	row.WallMs = calibrated(perSystem, source, run)
+	row.WallMs.Note = "per system per sweep pass: the slowest pass (p99 lag) among the steps that held, over its systems"
+	return row
 }
 
 // footprintRun is the bench run that fills the footprint's rows: the

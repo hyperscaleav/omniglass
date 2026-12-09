@@ -69,6 +69,14 @@ Only when no rate is known at all (no reading and no bench rate) is every sample
 evaluation. That is an upper bound, far above what the server runs, and the page labels the figure
 *upper bound, every sample counted*.
 
+The **sweep** is a queue of its own. Every 5 seconds one pass walks the component event rules' streaks
+held for their sustain and promotes the ones that came due. A pass takes longer the more systems it
+covers, so its forecast is the systems times a pass's wall time per system, over the 5 seconds. That
+wall time is the slowest pass (p99) the bench saw while it kept up, on one replica, over its systems,
+so it includes the pass's waits for the evaluation pipeline. The sweep runs on one server and more
+servers do not split it yet, so over 70 percent the plan names it as a gap. The server does not report
+the sweep's live utilization yet, so it has a forecast and no actual.
+
 Each queue's forecast is its rate times its **service time**, the time one item holds a worker (the
 cost's wall time: its CPU and its waits on the database), over its workers. That is the unit the live
 utilization is in, so the two bars compare. The server's cores are sized from the CPU instead.
@@ -78,7 +86,8 @@ and the database time it forecasts are within 2 times of what the bench measured
 it says one server holds are within 2 times of the largest fleet the bench held. The evaluations a
 second at which the evaluation queue is busy all the time (one worker over the mean wall time of the four
 rule kinds, each kind's batch wall time over its evaluations) are within 2 times of the rate at which the
-bench's one-replica pipeline first fell behind. A run of the bench that moves the costs moves the
+bench's one-replica pipeline first fell behind, and the systems one server holds must be fewer than
+the first step the bench did not hold. A run of the bench that moves the costs moves the
 check with them.
 
 <UnitCosts part="rates" />
@@ -101,6 +110,8 @@ Where each queue's cost comes from:
 - **Database pool**: the database time a landed sample holds times the samples, plus the average
   database time of one evaluation over the rule kinds times the evaluations. Both are the rows'
   database milliseconds.
+- **Sweep**: one pass's wall time per system, the slowest pass the bench saw while it kept up. This is
+  the `sweep_pass` row.
 - **Outbox**: not forecast yet (see [Limits today](/developer/architecture/scaling/#limits-today)).
 
 The CPU figures are the bench's own process, which lands the samples and runs the evaluator, and the

@@ -815,6 +815,41 @@
             "state": "not_applicable",
             "note": "not reported per sample"
           }
+        },
+        {
+          "kind": "sweep_pass",
+          "millicores": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "statements": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "wal_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "io_bytes": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "db_ms": {
+            "value": 0,
+            "state": "not_applicable",
+            "note": "a sweep pass's CPU and database time are the evaluations it runs, priced on their own rows"
+          },
+          "wall_ms": {
+            "value": 0.16188833333333333,
+            "state": "calibrated",
+            "source": "docs/src/generated/eval-bench.json",
+            "run": "capacity 2026-12-08 production 6000 systems, p99 sweep lag",
+            "note": "per system per sweep pass: the slowest pass (p99 lag) among the steps that held, over its systems"
+          }
         }
       ],
       "entities": [

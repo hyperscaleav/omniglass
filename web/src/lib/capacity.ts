@@ -101,6 +101,7 @@ const QUEUE_NAME: Record<string, string> = {
   ingest: "Ingest",
   evaluation: "Evaluation",
   calc_tick: "Calc tick",
+  sweep: "Sweep",
   outbox: "Outbox",
   database_pool: "Database pool",
 };
@@ -141,6 +142,7 @@ const QUEUE_TIP: Record<string, string> = {
   ingest: "Counts samples landing in storage; bounded by the ingest slots and the database's write rate.",
   evaluation: "Counts the rule evaluations the server runs, not the samples: a rule whose inputs did not change is skipped. Bounded by the evaluator workers and the server's cores.",
   calc_tick: "Counts calc rules recomputed on each tick; bounded by how long a tick takes against its interval.",
+  sweep: "Counts one pass every 5 seconds over the event rules' streaks held for their sustain; bounded by how long a pass takes against those 5 seconds. Forecast only: the server does not report it yet.",
   outbox: "Counts queued notifications waiting to be delivered; bounded by the outbox workers.",
   database_pool: "Counts database connections in use; bounded by the pool's maximum size.",
 };
