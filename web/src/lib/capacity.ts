@@ -56,10 +56,18 @@ export function barWidth(ratio: number): string {
 
 export type Tone = "ok" | "near" | "full";
 
-// The tone is the model's own 80 percent scale point (the forecast alarm's default).
-export function toneOf(ratio: number): Tone {
+// The rule evaluation pipeline's queues share one worker, which the bench saw
+// fall behind at about 71 percent busy: the server sizes them to 50 percent and
+// gives them a scale action at 60, against 70 and 80 for every other queue.
+export function isPipelineQueue(queue: string): boolean {
+  return queue === "evaluation" || queue === "calc_tick" || queue === "sweep" || queue.startsWith("evaluation:");
+}
+
+// The tone is the model's own scale point for the queue: 60 percent on a
+// pipeline queue, 80 on any other.
+export function toneOf(ratio: number, queue = ""): Tone {
   if (ratio >= 1) return "full";
-  if (ratio >= 0.8) return "near";
+  if (ratio >= (isPipelineQueue(queue) ? 0.6 : 0.8)) return "near";
   return "ok";
 }
 
@@ -288,7 +296,8 @@ export function costHostsText(hosts: readonly { name: string; same_as_this_host:
 
 // ---- the deployment that fits, and the disk over time ----
 
-// planText is the deployment the server says brings every queue under 70%,
+// planText is the deployment the server says brings every queue under its
+// target (50% for the pipeline's queues, 70% for the others),
 // in one plain sentence.
 export function planText(p: CapacityPlanBody): string {
   const servers = p.servers === 1 ? "1 server" : `${fmtCount(p.servers)} servers`;
@@ -300,10 +309,10 @@ export function planText(p: CapacityPlanBody): string {
   return `${s}.`;
 }
 
-// gapText names a queue more servers cannot bring under 70%, the workers it
+// gapText names a queue more servers cannot bring under its target, the workers it
 // needs, and why.
 export function gapText(g: { queue: string; workers_needed: number; workers_now: number; why: string }): string {
-  return `${queueName(g.queue)} needs ${fmtCount(g.workers_needed)} workers to run at 70% and has ${fmtCount(g.workers_now)}. ${g.why}`;
+  return `${queueName(g.queue)} needs ${fmtCount(g.workers_needed)} workers to run at ${isPipelineQueue(g.queue) ? "50%" : "70%"} and has ${fmtCount(g.workers_now)}. ${g.why}`;
 }
 
 // diskWhen says when a role's disk reaches its figure: once every lane holds

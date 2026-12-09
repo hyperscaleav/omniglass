@@ -318,7 +318,7 @@ export type AddSimSystemOutputBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * The queues the new system takes to 80 percent of their forecast utilization or past it, each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * The queues the new system takes to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after; absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -1423,7 +1423,7 @@ export type SystemBody = {
      */
   actions?: string[] | null;
   /**
-     * On a create, or an update that binds a standard: the queues this write takes to 80 percent of their forecast utilization or past it, each with its utilization before and after. The write has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * On a create, or an update that binds a standard: the queues this write takes to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after. The write has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -1481,7 +1481,7 @@ export type BatchCreateSystemsOutputBody = {
   /** The batch id every audit row of this call carries as from_batch; omitted on a dry run */
   batch_id?: string;
   /**
-     * The queues this batch's systems together take to 80 percent of their forecast utilization or past it, each with its utilization before and after and whether the figure is a lower bound; absent when none does. Refused whole (409) only under a configured plan limit (capacity.plan_limit)
+     * The queues this batch's systems together take to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound; absent when none does. Refused whole (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -1921,11 +1921,11 @@ export type CapacityHostBody = {
 export type CapacityGapBody = {
   /** Its forecast utilization */
   forecast: number;
-  /** The queue more servers do not bring under 70 percent */
+  /** The queue more servers do not bring under its target (50 percent for a pipeline queue) */
   queue: string;
   /** Why adding servers does not bring it under, in plain words */
   why: string;
-  /** The workers that would serve it at 70 percent */
+  /** The workers that would serve it at its target */
   workers_needed: number;
   /** The workers it has */
   workers_now: number;
@@ -1936,10 +1936,10 @@ export type CapacityPlanBody = {
   database_cores: number;
   /** Connections each server's pool opens, so the servers together reach every database core */
   database_pool_per_server: number;
-  /** True when this deployment brings every calibrated queue under 70 percent */
+  /** True when this deployment brings every calibrated queue under its target */
   fits: boolean;
   /**
-     * Queues adding servers does not bring under 70 percent, each with the reason
+     * Queues adding servers does not bring under their target, each with the reason
      * @nullable
      */
   gaps: CapacityGapBody[] | null;
@@ -1950,7 +1950,7 @@ export type CapacityPlanBody = {
 };
 
 /**
- * What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 80 percent
+ * What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 60 percent on a pipeline queue (evaluation, calc_tick, sweep) or 80 percent on any other
  */
 export type CapacityQueueBodyScaleAction = typeof CapacityQueueBodyScaleAction[keyof typeof CapacityQueueBodyScaleAction];
 
@@ -1972,11 +1972,11 @@ export type CapacityQueueBody = {
   calibration_factor?: number;
   /** The model's utilization at the deployment's current volumes; absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue */
   forecast_utilization?: number;
-  /** One minus the forecast utilization, never below 0; absent with the forecast */
+  /** The room left before the queue's target utilization, never below 0: 50 percent for the rule evaluation pipeline's queues (evaluation, calc_tick, sweep), which share one worker, and 70 percent for the others; absent with the forecast */
   headroom?: number;
   /** The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, sweep (forecast only), outbox or database_pool */
   queue: string;
-  /** What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 80 percent */
+  /** What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 60 percent on a pipeline queue (evaluation, calc_tick, sweep) or 80 percent on any other */
   scale_action: CapacityQueueBodyScaleAction;
 };
 
@@ -2100,7 +2100,7 @@ export type CapacityBody = {
      * @nullable
      */
   not_yet_calibrated: string[] | null;
-  /** The deployment that brings every calibrated queue under 70 percent: the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why */
+  /** The deployment that brings every calibrated queue under its target (50 percent for the pipeline's queues, 70 for the others): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why */
   plan: CapacityPlanBody;
   /**
      * Every measured queue, with a per-kind evaluation row after evaluation
@@ -2114,7 +2114,7 @@ export type CapacityBody = {
      * @nullable
      */
   roles: CapacityRoleBody[] | null;
-  /** How many systems one server holds before its busiest queue or its CPU reaches the 70 percent it is sized to; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) */
+  /** How many systems one server holds before a queue reaches its target (50 percent for the rule evaluation pipeline's queues, where the bench's one worker held; it fell behind at about 71 percent; 70 percent for the others) or its CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate) */
   systems_per_server?: number;
 };
 
@@ -5134,7 +5134,7 @@ export type EndpointBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * On a driver attach: the queues this attach takes to 80 percent of their forecast utilization or past it, from the driver's poll tasks at their cadence, each with its utilization before and after. The attach has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * On a driver attach: the queues this attach takes to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), from the driver's poll tasks at their cadence, each with its utilization before and after. The attach has landed; this is the cost it adds. Absent when no queue passes the threshold or the unit-cost table does not price one. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -7133,7 +7133,7 @@ export type ProductBody = {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   /**
-     * On an update that sets a driver: the queues the driver's polls on every component of the product take to 80 percent of their forecast utilization or past it, each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
+     * On an update that sets a driver: the queues the driver's polls on every component of the product take to their scale threshold or past it (80 percent of their forecast utilization, 60 for the rule evaluation pipeline's queues), each with its utilization before and after and whether the figure is a lower bound. The update has landed. Absent when none does. Refused instead (409) only under a configured plan limit (capacity.plan_limit)
      * @nullable
      */
   capacity_warnings?: CapacityWarningBody[] | null;
@@ -19279,7 +19279,7 @@ export const getCreateEndpointUrl = () => {
 }
 
 /**
- * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to 80 percent of its forecast utilization or past it the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create.
+ * Creates an endpoint owned by a component (or a server-hosted one, which needs an all-scoped grant), named by its transport; the optional label is the only identity string an operator types, and is where what the connection is FOR goes. A secret input hands that credential to the endpoint's host, so it takes secret:bind on the secret: one the caller cannot read is a 422, one it can read but not bind a 403. The create scope cascades through the owning component: a component the caller cannot read answers the 422 a component that does not exist gets, and one it can read but not attach to is a 403 naming endpoint:create. A driver attach aimed at a simulated address (127.60.0.0/16) that another component's attach on the same outpost already targets is a 409 naming the address, and the holder only when the caller can read that component, so two adds at once never land one simulated address twice. Admission: a driver attach adds its poll tasks' samples at their cadence, so when that takes a queue to its scale threshold or past it (80 percent of its forecast utilization, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the attach would exceed it. A bare probe endpoint is not admitted. Gated by endpoint:create.
  * @summary Create an endpoint
  */
 export const createEndpoint = async (createEndpointInputBody: NonReadonly<CreateEndpointInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createEndpointResponse> => {
@@ -23985,7 +23985,7 @@ export const getAddOutpostSimulationSystemUrl = (outpost: string,) => {
 }
 
 /**
- * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system takes to 80 percent of forecast, and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).
+ * Creates a system built to a standard, with a simulated component for each staffed slot in the standard's plan (see plan-simulation-system), each at its own free address in the simulated block with its endpoint placed on the outpost, and assigned its slot, all in one transaction: it lands whole or not at all. Component names are minted as an unnamed create mints them; slots nothing simulated fits are left short and listed. The simulator serves the components from its next pull. Gated by simulation:update, and also needs system:create, system:update, system:read, component:create, component:update, endpoint:create and outpost:read (and location:read when it names a location), each in the caller's own scope; the components are created without a parent, so component:create must be all-scope, and so must component:update, since assigning each its slot writes onto it as an assignment route does. A refused piece is mapped as its own route maps it (a component refused is a 403). An outpost with no simulator connected is a 409, and a standard nothing simulated can staff a 422. Admission, as POST /systems: capacity_warnings names the queues the new system takes to its scale threshold (80 percent of forecast, 60 for the rule evaluation pipeline's queues), and a configured capacity.plan_limit it would exceed refuses it with a 409 (plan-limit-exceeded).
  * @summary Add a simulated system
  */
 export const addOutpostSimulationSystem = async (outpost: string,
@@ -24365,7 +24365,7 @@ export const getUpdateProductUrl = (namespace: string,
 }
 
 /**
- * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to 80 percent of its forecast, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update.
+ * Patches a custom product's label, vendor, driver, kind, component_type, icon, label rule, or parent. Each optional field follows the three-state string: omitted is unchanged, an empty string clears it, a value sets it, so a vendor, driver, parent, icon or label rule can be unset as well as changed. component_type is required, so an empty string on it is a 422 (a reclassify names a real type; it never clears). Official products are read-only (422). Admission: setting a driver gives every component of the product its polls, so the update is checked as that many attaches; the response carries capacity_warnings naming each queue it takes to its scale threshold (80 percent of its forecast, 60 for the rule evaluation pipeline's queues), and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by product:update.
  * @summary Update a product
  */
 export const updateProduct = async (namespace: string,
@@ -28303,7 +28303,7 @@ export const getCreateSystemUrl = () => {
 }
 
 /**
- * Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: when the create takes a queue to 80 percent of its forecast utilization or past it, the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it.
+ * Creates a system, optionally with a component for each slot it is given a product for (slots: the components land with the system, assigned, in one transaction; slots left out land empty; this also needs component:create, component:update, system:read and system:update, endpoint:create when a slot attaches, and secret:bind on any secret an attach input names, resolved as an endpoint attach resolves it), optionally under a parent (a root needs an all-scoped grant, or a location inside the location subtree of a location-scoped system:create grant; a root with no location needs the all-scoped grant, and a root no grant admits is a 403 that says what would), at a location, conforming to a standard, and classified as a system_type. Gated by system:create. The parent resolves within the caller's system:read scope before its system:create scope: a parent the caller cannot read is the same 404 as one that does not exist, and one it can read but not create under is a 403 that says so. The location reference resolves within the caller's location:read scope, because the label this stores is rendered from it, and a location outside that scope is refused (422) exactly as :renderLabel refuses to preview it. Admission: when the create takes a queue to its scale threshold or past it (80 percent of its forecast utilization, 60 for the rule evaluation pipeline's queues), the response carries capacity_warnings naming each queue with its utilization before and after; it is refused with a 409 (plan-limit-exceeded) only when the instance setting capacity.plan_limit is set and the create would exceed it.
  * @summary Create a system
  */
 export const createSystem = async (createSystemInputBody: NonReadonly<CreateSystemInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<createSystemResponse> => {
@@ -28445,7 +28445,7 @@ export const getUpdateSystemUrl = (name: string,) => {
 }
 
 /**
- * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to 80 percent of its forecast utilization or past it the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split.
+ * Patches a system's label, standard, or system_type. The name is not patchable: renaming is the :rename custom method. Placement is not patchable either: relocating or re-parenting is the :move custom method, gated separately, because a placement change is an authorization act. The standard and system_type fields both follow the three-state convention: an omitted field is unchanged, an explicit empty string clears (a one-off system, an unclassified system), a name sets. A new standard declaring a slot name the system declares itself is a 409 naming the slot, since a slot name must mean one slot in a system. A standard change carries the system's staffing in the same transaction: each occupant of an inherited slot moves onto the new standard's slot of the same name when it is still a typed match and the slot has room, and is released, staying a member, otherwise; clearing the standard releases every inherited assignment. Admission: a change to a standard whose calc rules the system does not already run carries them onto the calc tick, so when that takes a queue to its scale threshold or past it (80 percent of its forecast utilization, 60 for the rule evaluation pipeline's queues) the response carries capacity_warnings, and it is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed. Gated by system:update; read and update scopes drive the 404 versus 403 split.
  * @summary Update a system
  */
 export const updateSystem = async (name: string,
@@ -30056,7 +30056,7 @@ export const getBatchCreateSystemsUrl = () => {
 }
 
 /**
- * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems are checked together, so capacity_warnings names the queues they take to 80 percent of forecast, and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.
+ * Creates systems in one transaction: each request is the body POST /systems takes, run as that create runs it, in order, so a system may name as its parent one an earlier request creates, and its location by name as the single create does. Every row writes its own audit row carrying the one batch_id the response returns, under from_batch. A refused request refuses the whole batch, mapped as POST /systems maps it, with its position in the request (requests[3]) leading the detail; nothing lands. validate_only runs the same transaction and rolls it back, answering 200 with the names the write would mint and no ids. A batch carries at most 1000 requests; more is a 413 naming the limit, so split a bigger import (by building). Gated by system:create; each request is held to that scope, and its location resolves within your location:read scope, as its single create is. A request may carry slots as POST /systems does, its components landing in the same transaction; a batch carrying any also needs component:create, component:update, system:read and system:update (endpoint:create when a slot attaches, and secret:bind on any secret an attach input names). Admission, as POST /systems: the batch's systems are checked together, so capacity_warnings names the queues they take to their scale threshold (80 percent of forecast, 60 for the rule evaluation pipeline's queues), and the whole batch is refused with a 409 (plan-limit-exceeded) only under a configured capacity.plan_limit it would exceed.
  * @summary Create many systems in one write
  */
 export const batchCreateSystems = async (batchCreateSystemsInputBody: NonReadonly<BatchCreateSystemsInputBody>, options?: Parameters<typeof ogFetch>[1]): Promise<batchCreateSystemsResponse> => {

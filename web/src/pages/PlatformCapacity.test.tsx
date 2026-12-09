@@ -239,10 +239,10 @@ describe("PlatformCapacity page", () => {
         disk_full_after_days: 730, disk_bytes_per_day: 16 * 1024 ** 3,
         disk_lanes: [{ lane: "metric", days: 14, bytes_per_day: 1, bytes: 1 }, { lane: "property", days: 90, bytes_per_day: 1, bytes: 1 }, { lane: "trend", days: 730, bytes_per_day: 1, bytes: 1 }] }],
       plan: { servers: 3, server_cores: 4, database_cores: 2, database_pool_per_server: 4, fits: false,
-        gaps: [{ queue: "evaluation", forecast: 0.96, workers_needed: 2, workers_now: 1, why: "Adding servers does not bring it under 70%." }] },
+        gaps: [{ queue: "evaluation", forecast: 0.96, workers_needed: 2, workers_now: 1, why: "Adding servers does not bring it under 50%." }] },
     });
     expect(screen.getByTestId("plan")).toHaveTextContent("Run 3 servers with 4 cores each, and a database with 2 cores and a pool of 4 connections per server.");
-    expect(screen.getByTestId("plan-gap")).toHaveTextContent("Evaluation needs 2 workers to run at 70% and has 1. Adding servers does not bring it under 70%.");
+    expect(screen.getByTestId("plan-gap")).toHaveTextContent("Evaluation needs 2 workers to run at 50% and has 1. Adding servers does not bring it under 50%.");
     // The disk says when it reaches its figure, not as if it were there today.
     expect(screen.getByTestId("disk-when")).toHaveTextContent("after 730 days");
     expect(screen.getByTestId("disk-note")).toHaveTextContent("once every lane holds its full retention (metric 14 days, property 90 days, trend 730 days)");

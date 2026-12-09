@@ -121,7 +121,8 @@ for what each count means.
 
 A write that adds load (creating a system, binding a standard to one, attaching a driver) is checked
 against the [capacity model](/user-guide/platform/platform-health/) first. By default it is never
-refused: a write that takes a queue to 80 percent of its forecast utilization or past it lands, and its
+refused: a write that takes a queue to its scale threshold or past it (80 percent of its forecast utilization,
+60 for rule evaluation, the calc tick and the sweep) lands, and its
 response carries `capacity_warnings` naming each queue with its utilization before and after. Setting
 `capacity.plan_limit` makes the limit a refusal. It holds either or both of:
 

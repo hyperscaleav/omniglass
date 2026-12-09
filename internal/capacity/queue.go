@@ -134,6 +134,45 @@ func Headroom(utilization float64) float64 {
 	return math.Max(0, 1-utilization)
 }
 
+// HeadroomTo is the room a queue has before its target: target -
+// utilization, floored at 0. A NaN utilization returns 0.
+func HeadroomTo(utilization, target float64) float64 {
+	if math.IsNaN(utilization) {
+		return 0
+	}
+	return math.Max(0, target-utilization)
+}
+
+// IsPipeline reports whether q is one of the evaluation pipeline's queues:
+// evaluation (and its per-kind rows), the calc tick and the sweep. They
+// share one worker on one server.
+func IsPipeline(q Queue) bool {
+	switch {
+	case q == QueueEvaluation, q == QueueCalcTick, q == QueueSweep:
+		return true
+	}
+	return len(q) > len(QueueEvaluation)+1 && q[:len(QueueEvaluation)+1] == QueueEvaluation+":"
+}
+
+// TargetFor is the utilization q is sized to: PipelineTargetUtilization for
+// the pipeline's queues, TargetUtilization for every other.
+func TargetFor(q Queue) float64 {
+	if IsPipeline(q) {
+		return PipelineTargetUtilization
+	}
+	return TargetUtilization
+}
+
+// ScaleThresholdFor is the forecast at which q gets a scale action and a
+// write that raises it warns: PipelineScaleThreshold for the pipeline's
+// queues, ScaleThreshold for every other.
+func ScaleThresholdFor(q Queue) float64 {
+	if IsPipeline(q) {
+		return PipelineScaleThreshold
+	}
+	return ScaleThreshold
+}
+
 func nonNegative(v float64) float64 {
 	if math.IsNaN(v) || v < 0 {
 		return 0

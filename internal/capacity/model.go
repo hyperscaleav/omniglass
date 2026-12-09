@@ -10,11 +10,23 @@ import (
 // ruling so the answer is reproducible.
 const (
 	// TargetUtilization is a sizing policy, not a measurement: the
-	// utilization a role is sized to run at, leaving 30 percent headroom.
+	// utilization a queue or a role's CPU is sized to run at, leaving 30
+	// percent headroom. The pipeline's queues have their own (see
+	// PipelineTargetUtilization and TargetFor).
 	TargetUtilization = 0.7
 	// ScaleThreshold is the ruled forecast threshold (epic #3281, 2026-12-05:
 	// alarm at 80 percent) at which a queue gets a scale action.
 	ScaleThreshold = 0.8
+	// PipelineTargetUtilization is the target of the evaluation pipeline's
+	// queues: evaluation, the calc tick and the sweep, which share one
+	// worker. The architect ruled 50 percent (2026-12-09), where the bench
+	// held: its one worker fell behind its ticks at about 71 percent busy, so
+	// 70 percent leaves no room.
+	PipelineTargetUtilization = 0.5
+	// PipelineScaleThreshold is where a pipeline queue gets a scale action:
+	// 10 points over its target, as ScaleThreshold is over
+	// TargetUtilization, and under the 71 percent the bench fell behind at.
+	PipelineScaleThreshold = 0.6
 	// CalcTickSeconds is the calculation tick cadence, the ruled 30 s
 	// production basis.
 	CalcTickSeconds = 30.0
@@ -152,7 +164,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		if calibrated {
 			qr.Calibrated = true
 			qr.Forecast = Utilization(arrival, svc, workers)
-			qr.Headroom = Headroom(qr.Forecast)
+			qr.Headroom = HeadroomTo(qr.Forecast, TargetFor(q))
 			busy[q] = nonNegative(arrival) * svc
 		} else {
 			missing(string(q))
@@ -200,10 +212,11 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 		f.DatabaseSecondsPerSecond = dbSeconds
 	}
 
-	// Bottleneck: highest forecast among calibrated queues, first on ties.
+	// Bottleneck: the calibrated queue nearest its target (forecast over
+	// target), first on ties.
 	bi := -1
 	for i, q := range f.Queues {
-		if q.Calibrated && q.Forecast > 0 && (bi < 0 || q.Forecast > f.Queues[bi].Forecast) {
+		if q.Calibrated && q.Forecast > 0 && (bi < 0 || q.Forecast/TargetFor(q.Queue) > f.Queues[bi].Forecast/TargetFor(f.Queues[bi].Queue)) {
 			bi = i
 		}
 	}
@@ -213,7 +226,7 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 			q.Bottleneck = true
 			f.Bottleneck = q.Queue
 		}
-		if q.Calibrated && q.Forecast >= ScaleThreshold {
+		if q.Calibrated && q.Forecast >= ScaleThresholdFor(q.Queue) {
 			q.Action = ScaleOut
 			if q.Queue == QueueDatabasePool {
 				q.Action = ScaleUp
@@ -256,13 +269,15 @@ func Model(volumes Volume, costs SizingCosts, dep Deployment, calibration map[Qu
 }
 
 // systemsPerServer is how many systems one server holds before its busiest
-// queue (ingest, evaluation, the calc tick, the sweep) or its CPU reaches
-// TargetUtilization, the point a role is sized to. Each figure is a fixed
+// queue (ingest, evaluation, the calc tick, the sweep) reaches its target
+// (TargetFor: 50 percent for the pipeline's queues, 70 for ingest) or its CPU
+// reaches TargetUtilization. Each figure is a fixed
 // part (fixed, fixedCores: the platform's own rules, there at no systems)
 // plus a part that grows straight with the systems, so a figure u at the
 // systems now reaches the target at systems x (target - fixed) / (u - fixed).
-// The bench shows why the target is the line: its server held at about half
-// busy and lagged its tick at about four fifths. 0 when it cannot be said: no
+// The bench shows why the pipeline's target is 50 percent: its one worker
+// held at about half busy and fell behind at about 71 percent. 0 when it
+// cannot be said: no
 // systems, the evaluation queue not priced, no measured evaluation rate
 // (counting every sample would say far fewer than a server holds), or the
 // fixed load alone at the target.
@@ -271,18 +286,18 @@ func systemsPerServer(qs []QueueResult, fixed map[Queue]float64, cpuCores, fixed
 		return 0
 	}
 	most, priced, any := math.Inf(1), false, false
-	reach := func(u, u0 float64) {
+	reach := func(u, u0, target float64) {
 		u0 = math.Min(nonNegative(u0), u)
 		if !positive(u) {
 			return
 		}
 		any = true
-		if u0 >= TargetUtilization {
+		if u0 >= target {
 			most = 0
 			return
 		}
 		if grows := u - u0; positive(grows) {
-			most = math.Min(most, float64(systems)*(TargetUtilization-u0)/grows)
+			most = math.Min(most, float64(systems)*(target-u0)/grows)
 		}
 	}
 	for _, q := range qs {
@@ -292,12 +307,12 @@ func systemsPerServer(qs []QueueResult, fixed map[Queue]float64, cpuCores, fixed
 			continue
 		}
 		if q.Calibrated {
-			reach(q.Forecast, fixed[q.Queue])
+			reach(q.Forecast, fixed[q.Queue], TargetFor(q.Queue))
 			priced = priced || q.Queue == QueueEvaluation
 		}
 	}
 	if serverCores > 0 {
-		reach(cpuCores/float64(serverCores), fixedCores/float64(serverCores))
+		reach(cpuCores/float64(serverCores), fixedCores/float64(serverCores), TargetUtilization)
 	}
 	if !priced || !any || math.IsInf(most, 1) {
 		return 0

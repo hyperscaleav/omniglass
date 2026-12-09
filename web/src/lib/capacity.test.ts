@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { costHostsText, diskWhen, fmtCores, missingGroups, notMeasuredName, planText, queueName, queueTip } from "./capacity";
+import { costHostsText, diskWhen, fmtCores, missingGroups, notMeasuredName, planText, queueName, queueTip, toneOf } from "./capacity";
 
 // The not-yet-calibrated keys the lab's capacity read returned (#3281), in the
 // order the server lists them.
@@ -85,5 +85,15 @@ describe("the sweep queue", () => {
     expect(queueName("sweep")).toBe("Sweep");
     expect(queueTip("sweep")).toMatch(/every 5 seconds/);
     expect(queueTip("sweep")).toMatch(/Forecast only/);
+  });
+});
+
+describe("toneOf", () => {
+  it("warns a pipeline queue from 60% and any other from 80%", () => {
+    expect(toneOf(0.65, "evaluation")).toBe("near");
+    expect(toneOf(0.65, "sweep")).toBe("near");
+    expect(toneOf(0.65, "ingest")).toBe("ok");
+    expect(toneOf(0.85, "ingest")).toBe("near");
+    expect(toneOf(1.1, "ingest")).toBe("full");
   });
 });

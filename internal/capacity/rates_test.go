@@ -65,8 +65,9 @@ func TestSystemsPerServer(t *testing.T) {
 	d.EvaluatorConcurrency = 1
 	small, large := Model(vol(100, 1, 1), c, d, nil), Model(vol(200, 1, 1), c, d, nil)
 	// The calc tick is busiest: 100 x 0.1 x 10 ms = 0.1 on one worker (the
-	// evaluation queue is 100 x 0.5 x 0.5 ms = 0.025).
-	if want := int(100 * TargetUtilization / 0.1); small.SystemsPerServer != want {
+	// evaluation queue is 100 x 0.5 x 0.5 ms = 0.025). A pipeline queue is
+	// sized to 50 percent, so 100 x 0.5 / 0.1 = 500.
+	if want := int(100 * PipelineTargetUtilization / 0.1); small.SystemsPerServer != want {
 		t.Errorf("holds %d, want %d", small.SystemsPerServer, want)
 	}
 	if d := small.SystemsPerServer - large.SystemsPerServer; d < -1 || d > 1 {

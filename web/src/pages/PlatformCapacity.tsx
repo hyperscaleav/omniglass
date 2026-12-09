@@ -204,8 +204,8 @@ function SystemsPerServer(props: { body: Capacity }) {
         <Fact
           testid="systems-per-server"
           label="Systems per server"
-          hint="How many systems one server holds before its busiest queue or its CPU reaches 70%, the point a server is sized to."
-          sub="before the busiest queue reaches 70%"
+          hint="How many systems one server holds before a queue reaches the point it is sized to: 50% for rule evaluation, the calc tick and the sweep, which share one worker that falls behind at about 71% busy; 70% for the other queues and the CPU."
+          sub="before a queue reaches its target"
         >
           <span class="font-data tnum">{fmtCount(n())}</span>
         </Fact>
@@ -226,7 +226,7 @@ function QueueRow(props: { queue: CapacityQueue }) {
           <span class="badge badge-sm badge-soft badge-warning" data-testid="bottleneck">Bottleneck</span>
         </Show>
       </div>
-      <Bar label="Actual" ratio={q().actual_utilization} testid="actual" />
+      <Bar label="Actual" ratio={q().actual_utilization} testid="actual" queue={q().queue} />
       <Show
         when={q().forecast_utilization !== undefined}
         fallback={
@@ -235,7 +235,7 @@ function QueueRow(props: { queue: CapacityQueue }) {
           </Show>
         }
       >
-        <Bar label="Forecast" ratio={q().forecast_utilization} testid="forecast" />
+        <Bar label="Forecast" ratio={q().forecast_utilization} testid="forecast" queue={q().queue} />
       </Show>
       <div class="flex min-w-0 flex-col text-xs">
         <Show when={q().headroom !== undefined}>
@@ -249,7 +249,7 @@ function QueueRow(props: { queue: CapacityQueue }) {
   );
 }
 
-function Bar(props: { label: string; ratio?: number; testid: string }) {
+function Bar(props: { label: string; ratio?: number; testid: string; queue: string }) {
   return (
     <Show when={props.ratio !== undefined}>
       <div class="flex min-w-0 flex-col gap-1" data-testid={props.testid}>
@@ -258,7 +258,7 @@ function Bar(props: { label: string; ratio?: number; testid: string }) {
           <span class="font-data tnum" data-testid={`${props.testid}-value`}>{pct(props.ratio!)}</span>
         </div>
         <div class="h-2 overflow-hidden rounded-full bg-base-300" role="meter" aria-label={props.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(props.ratio! * 100)}>
-          <div class={`h-full rounded-full ${FILL[toneOf(props.ratio!)]}`} style={{ width: barWidth(props.ratio!) }} />
+          <div class={`h-full rounded-full ${FILL[toneOf(props.ratio!, props.queue)]}`} style={{ width: barWidth(props.ratio!) }} />
         </div>
       </div>
     </Show>
@@ -287,7 +287,7 @@ function Roles(props: { body: Capacity }) {
   const gaps = () => plan()?.gaps ?? [];
   const disk = () => (props.body.roles ?? []).map(diskNote).find((n) => n);
   return (
-    <Card testid="roles" label="Sizing" hint="What each role needs to run the forecast load at 70% utilization. A server's cores are each server's.">
+    <Card testid="roles" label="Sizing" hint="What each role needs to run the forecast load at its target: 50% busy for the rule evaluation pipeline, 70% for the rest. A server's cores are each server's.">
       <Show when={plan()}>
         {(p) => <p class="text-sm" data-testid="plan">{planText(p())}</p>}
       </Show>

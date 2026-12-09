@@ -74,7 +74,7 @@ held for their sustain and promotes the ones that came due. A pass takes longer 
 covers, so its forecast is the systems times a pass's wall time per system, over the 5 seconds. That
 wall time is the slowest pass (p99) the bench saw while it kept up, on one replica, over its systems,
 so it includes the pass's waits for the evaluation pipeline. The sweep runs on one server and more
-servers do not split it yet, so over 70 percent the plan names it as a gap. The server does not report
+servers do not split it yet, so over its 50 percent target the plan names it as a gap. The server does not report
 the sweep's live utilization yet, so it has a forecast and no actual.
 
 Each queue's forecast is its rate times its **service time**, the time one item holds a worker (the
@@ -151,12 +151,24 @@ from: *measured on this install*, *at the bench's rate per system*, or *upper bo
 counted*. The calibrated reference under the ceiling is the evaluations a second at which the
 bottleneck would fill.
 
-**Systems per server** is how many systems one server holds before its busiest queue (ingest,
-evaluation or the calculation tick) or its CPU reaches 70 percent, the point a server is sized to. The
-model grows each queue straight with the systems, so it is the systems now times 70 percent over the
-busiest utilization. The bench backs the line: its server held its tick at about half busy and fell
-behind at about four fifths. It is left out when the model cannot say: no systems, no evaluation cost,
-or no evaluation rate.
+**Systems per server** is how many systems one server holds before a queue reaches its target or its
+CPU reaches 70 percent. The model grows each queue straight with the systems, so it is the systems now
+times the target over the utilization, for whichever queue gets there first. It is left out when the
+model cannot say: no systems, no evaluation cost, or no evaluation rate.
+
+## Targets
+
+Each queue is sized to a **target** utilization, the busiest it should run:
+
+- **50 percent for the rule evaluation pipeline**: evaluation, the calculation tick and the sweep. They
+  share one worker on one server. On the bench that worker kept up at about half busy and fell behind
+  its ticks at about 71 percent, so 70 percent would leave no room. A pipeline queue gets a scale
+  action at 60 percent.
+- **70 percent for every other queue** (ingest, the database pool) and for the CPU. These queues get a
+  scale action at 80 percent.
+
+The target sets each queue's headroom (the room left before it), which queue is the bottleneck (the
+one nearest its target), the plan, and the systems one server holds.
 
 ## The forecast alarm
 
@@ -164,7 +176,10 @@ Each server writes `queue-forecast-utilization` and `queue-saturation-days` for 
 seeded platform rules read them, raising one alarm per queue:
 
 - `queue-forecast-high` fires when the forecast reaches the `capacity-forecast-threshold` variable (80
-  percent by default) and clears 5 points under it.
+  percent by default) and clears 5 points under it. The one variable applies to every queue, the
+  pipeline's included, so by default this alarm raises on a pipeline queue only past the 71 percent at
+  which the bench's worker fell behind. The page and the plan warn on a pipeline queue from 60 percent;
+  to have the alarm do the same, set the variable to 0.6, which moves it for every queue.
 - `queue-saturating` fires when the straight line through the queue's daily utilization over the last 14
   days reaches 100 percent within `capacity-saturation-horizon-days` (7 by default), and clears a day
   past it. The line is fitted once 3 days of data exist; before that the figure is not written.
@@ -175,7 +190,8 @@ thresholds](/user-guide/platform/capacity/#set-the-forecast-thresholds).
 ## Admission and the plan limit
 
 A write that adds load (creating a system, binding a standard to one, attaching a driver, setting a
-product's driver) is forecast before it runs. If it takes a queue to 80 percent or past it, the write
+product's driver) is forecast before it runs. If it takes a queue to its scale threshold or past it (80
+percent, or 60 for a pipeline queue), the write
 still lands and its response carries `capacity_warnings`: each queue with its utilization before and
 after. A figure counted at what a driver declares, because no poll of it has run, is marked as a lower
 bound.
@@ -189,7 +205,7 @@ written. A queue with no forecast neither warns nor refuses. See
 ## Sizing
 
 From the forecast the model gives each role (server, database, outpost) the cores, memory and disk to
-run the load at 70 percent utilization. The same model answers a what-if over volumes you name,
+run the load at its target (see [Targets](#targets)). The same model answers a what-if over volumes you name,
 without changing anything.
 
 Each figure (cores, memory, disk) carries its own state. *Calibrated* means the number is a size: every cost
@@ -197,13 +213,13 @@ it leans on is measured. *Not yet calibrated* means a cost it leans on has no me
 not a size and the console shows those words in its place. *Not used* means the role never needs that
 figure, for example disk on the server, and the console says *Not used*. Cores are whole numbers.
 
-The answer also gives the **plan**: the deployment that brings every calibrated queue under 70
-percent. The ingest splits between servers, so the servers are the ingest's forecast over 70 percent,
+The answer also gives the **plan**: the deployment that brings every calibrated queue under its
+target. The ingest splits between servers, so the servers are the ingest's forecast over 70 percent,
 rounded up, and each server's cores are its share of the ingest plus the evaluation pipeline. The
 database is one host: its cores are its time a second over 70 percent, and each server's pool opens
 enough connections that the servers together reach every core. Rule evaluation and the calc tick run on
 one worker on one server, and more servers do not split them until evaluation is held per system
-([#3218](https://github.com/hyperscaleav/omniglass/issues/3218)), so a pipeline queue over 70 percent is
+([#3218](https://github.com/hyperscaleav/omniglass/issues/3218)), so a pipeline queue over 50 percent is
 not a server count: the plan names it as a gap, with the workers it would need and why.
 
 Each role's size is its **idle footprint** (what it holds before any load) plus what the load adds:

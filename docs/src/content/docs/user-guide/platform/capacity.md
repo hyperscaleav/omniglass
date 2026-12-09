@@ -18,16 +18,17 @@ model behind it is in [Capacity](/concepts/platform/capacity/).
   inputs did not change is skipped. The line under it says where the rate came from: *measured on this
   install*, *at the bench's rate per system* (no reading yet), or *upper bound, every sample counted*
   (no rate known at all).
-- **Systems per server**: how many systems one server holds before its busiest queue reaches 70
-  percent. It takes no space when the model cannot say.
+- **Systems per server**: how many systems one server holds before a queue reaches its target: 50
+  percent for rule evaluation, the calc tick and the sweep, which share one worker that falls behind at
+  about 71 percent, and 70 percent for the rest. It takes no space when the model cannot say.
 - **Queues**: a row per queue, with the **Actual** bar (the latest window) beside the **Forecast** bar
-  (the fleet's configured volumes), the headroom, and a scale action once the forecast reaches 80
-  percent: add workers or replicas, or for the database a bigger host. The **Bottleneck** badge marks the
+  (the fleet's configured volumes), the headroom left before the queue's target, and a scale action
+  once the forecast reaches 80 percent (60 for rule evaluation, the calc tick and the sweep): add workers or replicas, or for the database a bigger host. The **Bottleneck** badge marks the
   queue that saturates first.
-- **Sizing**: the deployment that brings every queue under 70 percent, in one line (how many servers,
+- **Sizing**: the deployment that brings every queue under its target, in one line (how many servers,
   the cores each needs, and the database's cores and pool), then the cores, memory and disk each role
   needs at the forecast load. A server's cores are each server's. When adding servers cannot bring a
-  queue under 70 percent, a warning says so and why: today rule evaluation runs on one worker on one
+  queue under its target, a warning says so and why: today rule evaluation runs on one worker on one
   server, so more servers do not split it. The database's disk is its size once every lane holds its full
   retention, so it reads *after 730 days* with the default settings; the note under the table names the
   lanes and how fast the disk grows at first. A figure the role never needs reads *Not used*. A line
@@ -86,5 +87,7 @@ omniglass variable update capacity-saturation-horizon-days --value 14
 ```
 
 `capacity-forecast-threshold` is the forecast utilization that raises **Queue forecast high** (0.8
-by default). `capacity-saturation-horizon-days` is how near a projected saturation raises **Queue
+by default). It is one line for every queue. Rule evaluation, the calc tick and the sweep share one
+worker that falls behind at about 71 percent, so the page warns on them from 60 percent; set the
+variable to 0.6 to have the alarm do the same, for every queue. `capacity-saturation-horizon-days` is how near a projected saturation raises **Queue
 saturating** (7 by default).

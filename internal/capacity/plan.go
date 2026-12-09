@@ -3,7 +3,8 @@ package capacity
 import "math"
 
 // Plan is the deployment that brings every calibrated server and database
-// queue under TargetUtilization, the answer to a queue the forecast marks for
+// queue under its target (TargetFor: 50 percent for the pipeline's queues,
+// 70 for the others), the answer to a queue the forecast marks for
 // scaling. It names the servers, the cores each needs, the database's cores
 // and the pool each server opens. A queue that more servers cannot bring
 // under is a Gap, with the reason in plain words, never a size that hides it.
@@ -22,19 +23,19 @@ type Plan struct {
 	// deployment's own pool.
 	DatabasePoolPerServer int
 	// Fits is true when the plan brings every calibrated queue under
-	// TargetUtilization, so there is no Gap.
+	// its target, so there is no Gap.
 	Fits bool
 	// Gaps are the queues the plan cannot bring under by adding servers.
 	Gaps []PlanGap
 }
 
-// PlanGap is one queue more servers do not bring under TargetUtilization.
+// PlanGap is one queue more servers do not bring under its target.
 type PlanGap struct {
 	Queue Queue
 	// Forecast is the queue's utilization under the deployment asked about.
 	Forecast float64
 	// WorkersNeeded is the workers that would serve it at
-	// TargetUtilization; WorkersNow is the workers it has.
+	// PipelineTargetUtilization; WorkersNow is the workers it has.
 	WorkersNeeded int
 	WorkersNow    int
 	// Why says, in plain words, why adding servers does not help.
@@ -44,14 +45,14 @@ type PlanGap struct {
 // PipelineOneServerWhy is why the evaluation queue and the calc tick are a
 // Gap rather than a server count: the pipeline runs on one worker, and more
 // servers do not split it yet.
-const PipelineOneServerWhy = "Rule evaluation runs on one worker on one server, and more servers do not split it until evaluation is held per system (#3218), so adding servers does not bring it under 70%."
+const PipelineOneServerWhy = "Rule evaluation runs on one worker on one server, and more servers do not split it until evaluation is held per system (#3218), so adding servers does not bring it under 50%."
 
 // SweepOneServerWhy is why the sweep is a Gap: one pass at a time, on one
 // server, every SweepTickSeconds.
-const SweepOneServerWhy = "The sweep runs one pass every 5 seconds on one server, and more servers do not split it until evaluation is held per system (#3218), so adding servers does not bring it under 70%."
+const SweepOneServerWhy = "The sweep runs one pass every 5 seconds on one server, and more servers do not split it until evaluation is held per system (#3218), so adding servers does not bring it under 50%."
 
 // PlanFor is the deployment that brings each calibrated queue under
-// TargetUtilization, from the queues' forecasts under dep and the load
+// its target (TargetFor), from the queues' forecasts under dep and the load
 // behind them: ingestCores and pipelineCores are the server CPU, in cores,
 // of landing the samples and of the evaluation pipeline (its evaluations and
 // calc tick); databaseSeconds is the database's time a second, 0 while it is
@@ -75,22 +76,22 @@ func PlanFor(queues []QueueResult, ingestCores, pipelineCores, databaseSeconds f
 		case QueueIngest:
 			p.Servers = max(p.Servers, roundUp(q.Forecast/TargetUtilization))
 		case QueueEvaluation, QueueCalcTick:
-			if q.Forecast <= TargetUtilization {
+			if q.Forecast <= PipelineTargetUtilization {
 				continue
 			}
 			now := max(dep.EvaluatorConcurrency, 1)
 			p.Gaps = append(p.Gaps, PlanGap{
 				Queue: q.Queue, Forecast: q.Forecast, WorkersNow: now,
-				WorkersNeeded: max(now+1, roundUp(q.Forecast*float64(now)/TargetUtilization)),
+				WorkersNeeded: max(now+1, roundUp(q.Forecast*float64(now)/PipelineTargetUtilization)),
 				Why:           PipelineOneServerWhy,
 			})
 		case QueueSweep:
-			if q.Forecast <= TargetUtilization {
+			if q.Forecast <= PipelineTargetUtilization {
 				continue
 			}
 			p.Gaps = append(p.Gaps, PlanGap{
 				Queue: q.Queue, Forecast: q.Forecast, WorkersNow: 1,
-				WorkersNeeded: max(2, roundUp(q.Forecast/TargetUtilization)),
+				WorkersNeeded: max(2, roundUp(q.Forecast/PipelineTargetUtilization)),
 				Why:           SweepOneServerWhy,
 			})
 		case QueueDatabasePool:

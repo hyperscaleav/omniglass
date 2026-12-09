@@ -55,9 +55,9 @@ type capacityQueueBody struct {
 	Queue               string   `json:"queue" doc:"The queue: ingest, evaluation (with one evaluation:<rule kind> row per kind after it), calc_tick, sweep (forecast only), outbox or database_pool" example:"ingest"`
 	ActualUtilization   *float64 `json:"actual_utilization,omitempty" doc:"The latest window's utilization, arrival times service time over workers, 1 meaning every worker busy; absent when the queue reported nothing"`
 	ForecastUtilization *float64 `json:"forecast_utilization,omitempty" doc:"The model's utilization at the deployment's current volumes; absent while the queue is not yet calibrated, and on a per-kind evaluation row, which the model prices as one queue"`
-	Headroom            *float64 `json:"headroom,omitempty" doc:"One minus the forecast utilization, never below 0; absent with the forecast"`
+	Headroom            *float64 `json:"headroom,omitempty" doc:"The room left before the queue's target utilization, never below 0: 50 percent for the rule evaluation pipeline's queues (evaluation, calc_tick, sweep), which share one worker, and 70 percent for the others; absent with the forecast"`
 	Bottleneck          bool     `json:"bottleneck" doc:"True on the queue with the highest forecast utilization, the one that saturates first"`
-	ScaleAction         string   `json:"scale_action" enum:"none,scale_out,scale_up" doc:"What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 80 percent"`
+	ScaleAction         string   `json:"scale_action" enum:"none,scale_out,scale_up" doc:"What the forecast says to do: none, scale_out (add workers or replicas) or scale_up (a bigger database host) once the forecast reaches 60 percent on a pipeline queue (evaluation, calc_tick, sweep) or 80 percent on any other"`
 	Calibrated          bool     `json:"calibrated" doc:"False while the unit-cost table has no measured figure to forecast this queue from"`
 	CalibrationFactor   *float64 `json:"calibration_factor,omitempty" doc:"The live service time over the calibrated one, computed on this read and never stored; absent while the queue is under the 10 percent utilization floor or has no calibrated cost"`
 }
@@ -83,9 +83,9 @@ type capacityLaneBody struct {
 }
 
 type capacityGapBody struct {
-	Queue         string  `json:"queue" doc:"The queue more servers do not bring under 70 percent" example:"evaluation"`
+	Queue         string  `json:"queue" doc:"The queue more servers do not bring under its target (50 percent for a pipeline queue)" example:"evaluation"`
 	Forecast      float64 `json:"forecast" doc:"Its forecast utilization"`
-	WorkersNeeded int     `json:"workers_needed" doc:"The workers that would serve it at 70 percent"`
+	WorkersNeeded int     `json:"workers_needed" doc:"The workers that would serve it at its target"`
 	WorkersNow    int     `json:"workers_now" doc:"The workers it has"`
 	Why           string  `json:"why" doc:"Why adding servers does not bring it under, in plain words"`
 }
@@ -95,8 +95,8 @@ type capacityPlanBody struct {
 	ServerCores           int               `json:"server_cores" doc:"Cores each server needs: its share of the ingest plus the evaluation pipeline, which one server runs whole"`
 	DatabaseCores         int               `json:"database_cores" doc:"The database host's cores at 70 percent; 0 while the database costs are not measured"`
 	DatabasePoolPerServer int               `json:"database_pool_per_server" doc:"Connections each server's pool opens, so the servers together reach every database core"`
-	Fits                  bool              `json:"fits" doc:"True when this deployment brings every calibrated queue under 70 percent"`
-	Gaps                  []capacityGapBody `json:"gaps" doc:"Queues adding servers does not bring under 70 percent, each with the reason"`
+	Fits                  bool              `json:"fits" doc:"True when this deployment brings every calibrated queue under its target"`
+	Gaps                  []capacityGapBody `json:"gaps" doc:"Queues adding servers does not bring under their target, each with the reason"`
 }
 
 type capacityCeilingBody struct {
@@ -126,9 +126,9 @@ type capacityBody struct {
 	Roles                     []capacityRoleBody  `json:"roles" doc:"The cores, memory and disk each role needs at the current volumes"`
 	EvaluationsPerSecond      float64             `json:"evaluations_per_second" doc:"The rule evaluations a second the forecast counts: what the evaluation pipeline runs once it skips the rules whose inputs did not change, not the samples that land"`
 	EvaluationsPerSecondLabel string              `json:"evaluations_per_second_label" doc:"Where the evaluation rate came from: measured on this install (its pipeline's own evaluations, scaled to the tasks' cadence), the bench's rate per system (no rate of its own yet), or upper bound, every sample counted (no rate known at all)"`
-	SystemsPerServer          *int                `json:"systems_per_server,omitempty" doc:"How many systems one server holds before its busiest queue or its CPU reaches the 70 percent it is sized to; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate)"`
+	SystemsPerServer          *int                `json:"systems_per_server,omitempty" doc:"How many systems one server holds before a queue reaches its target (50 percent for the rule evaluation pipeline's queues, where the bench's one worker held; it fell behind at about 71 percent; 70 percent for the others) or its CPU reaches 70 percent; absent when it cannot be said (no systems, no evaluation cost, or no measured evaluation rate)"`
 	Ceiling                   capacityCeilingBody `json:"ceiling" doc:"How much more load the bottleneck takes, from its live utilization"`
-	Plan                      capacityPlanBody    `json:"plan" doc:"The deployment that brings every calibrated queue under 70 percent: the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"`
+	Plan                      capacityPlanBody    `json:"plan" doc:"The deployment that brings every calibrated queue under its target (50 percent for the pipeline's queues, 70 for the others): the servers, each server's cores, the database's cores and each server's pool, and any queue adding servers cannot bring under, with why"`
 	Basis                     string              `json:"basis" enum:"install,bench" doc:"The load per system the answer reads: install (this install's own) or bench (the evaluation bench's corporate fleet's). The live view is always install"`
 	BasisLabel                string              `json:"basis_label" doc:"The basis in plain words"`
 }

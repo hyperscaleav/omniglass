@@ -66,7 +66,7 @@ func TestPlanForEvaluationOverTheTargetIsAGap(t *testing.T) {
 	if g.Queue != QueueEvaluation || g.WorkersNow != 1 || g.WorkersNeeded != 2 {
 		t.Fatalf("gap %+v, want evaluation needing 2 workers of 1", g)
 	}
-	if !strings.Contains(g.Why, "#3218") || !strings.Contains(g.Why, "adding servers does not") {
+	if !strings.Contains(g.Why, "#3218") || !strings.Contains(g.Why, "adding servers does not") || !strings.Contains(g.Why, "50%") {
 		t.Fatalf("gap why %q does not say plainly that servers do not help", g.Why)
 	}
 	if p.Servers != 1 {
@@ -79,9 +79,9 @@ func TestPlanForEvaluationOverTheTargetIsAGap(t *testing.T) {
 func TestPlanForGapAsksForMoreWorkers(t *testing.T) {
 	d := planDep()
 	d.EvaluatorConcurrency = 4
-	p := PlanFor(planQueues(0.1, 0.71, 0.01, 0.1), 0, 0, 0.1, d)
+	p := PlanFor(planQueues(0.1, 0.51, 0.01, 0.1), 0, 0, 0.1, d)
 	if len(p.Gaps) != 1 || p.Gaps[0].WorkersNeeded != 5 || p.Gaps[0].WorkersNow != 4 {
-		t.Fatalf("gaps %+v, want 5 workers of 4 (0.71 x 4 / 0.7 = 4.06)", p.Gaps)
+		t.Fatalf("gaps %+v, want 5 workers of 4 (0.51 x 4 / 0.5 = 4.08)", p.Gaps)
 	}
 }
 
@@ -182,7 +182,7 @@ func TestModelSweepIsAPassAgainstItsTick(t *testing.T) {
 		t.Fatalf("sweep forecast %.4f, want %.4f", got, want)
 	}
 	f := at(30000)
-	if !q(f, QueueSweep).Calibrated || q(f, QueueSweep).Forecast <= TargetUtilization {
+	if !q(f, QueueSweep).Calibrated || q(f, QueueSweep).Forecast <= PipelineTargetUtilization {
 		t.Fatalf("sweep at 30,000 = %+v, want over the target", q(f, QueueSweep))
 	}
 	found := false
@@ -195,7 +195,44 @@ func TestModelSweepIsAPassAgainstItsTick(t *testing.T) {
 		t.Fatalf("gaps %+v, want the sweep", f.Plan.Gaps)
 	}
 	// One server holds the systems at which a pass takes 70% of its tick.
-	if n := at(6000).SystemsPerServer; float64(n) > TargetUtilization*SweepTickSeconds*1000/0.162 {
+	if n := at(6000).SystemsPerServer; float64(n) > PipelineTargetUtilization*SweepTickSeconds*1000/0.162 {
 		t.Fatalf("systems per server %d past the sweep's limit", n)
+	}
+}
+
+// The pipeline's queues are sized to 50 percent and scale at 60; every
+// other queue to 70 and scales at 80.
+func TestTargetsByQueue(t *testing.T) {
+	for _, q := range []Queue{QueueEvaluation, EvaluationQueue("system_calc"), QueueCalcTick, QueueSweep} {
+		if TargetFor(q) != 0.5 || ScaleThresholdFor(q) != 0.6 {
+			t.Errorf("%s: target %.2f, scale at %.2f; want 0.5 and 0.6", q, TargetFor(q), ScaleThresholdFor(q))
+		}
+	}
+	for _, q := range []Queue{QueueIngest, QueueDatabasePool, QueueOutbox} {
+		if TargetFor(q) != 0.7 || ScaleThresholdFor(q) != 0.8 {
+			t.Errorf("%s: target %.2f, scale at %.2f; want 0.7 and 0.8", q, TargetFor(q), ScaleThresholdFor(q))
+		}
+	}
+	if !near(HeadroomTo(0.3, 0.5), 0.2) || HeadroomTo(0.9, 0.5) != 0 {
+		t.Error("headroom is the room before the target, never below 0")
+	}
+}
+
+// A pipeline queue at 62 percent is past its 60 percent scale threshold,
+// so it scales and has no headroom to its 50 percent target; ingest keeps
+// its headroom to 70.
+func TestModelReadsEachQueueAgainstItsTarget(t *testing.T) {
+	v := Volume{SystemsByType: map[string]int{"x": 100},
+		Polls: []PollVolume{{Driver: "d", Task: "t", SamplesPerPoll: 1, PollsPerSecond: 1, State: PollObserved}},
+		Rates: EvaluationRates{PerSystem: 6.2, From: EvaluationsMeasured}}
+	c := fullCosts()
+	c.Operations = []OperationCost{op("ingest", 0.1), op("evaluation:threshold", 1), op("calc_tick", 1)}
+	g := Model(v, c, planDep(), nil)
+	e := q(g, QueueEvaluation)
+	if !near(e.Forecast, 0.62) || e.Action != ScaleOut || !e.Bottleneck || !near(e.Headroom, 0) {
+		t.Fatalf("evaluation %+v, want 0.62, scale out, the bottleneck, no headroom to 50%%", e)
+	}
+	if i := q(g, QueueIngest); i.Action != ScaleNone || !near(i.Headroom, 0.7-i.Forecast) {
+		t.Fatalf("ingest %+v, want no action and headroom to 70%%", i)
 	}
 }
