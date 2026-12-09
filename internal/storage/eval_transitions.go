@@ -112,76 +112,39 @@ func compRounds(edges []compEdge) [][]compEdge {
 	return out
 }
 
-// notifiable is which of owners (a component's or a system's, by kind) an
-// action rule on transition could write a notification for: the rules read
-// once for the batch, and none when none is enabled for the transition, or
-// when every one is on the platform alone and the owner is not of it. An owner
-// outside it queues nothing, which the per-alarm path (queueNotifications)
-// would find out with its own reads; one inside it queues through that path
-// whole, with its facts, snooze, suppression and recipients.
-func notifiable(ctx context.Context, tx pgx.Tx, kind, transition string, owners []string) (map[string]bool, error) {
-	if len(owners) == 0 {
-		return nil, nil
-	}
-	rs, err := rulesOn(ctx, tx, transition)
-	if err != nil || len(rs) == 0 {
-		return nil, err
-	}
-	out := make(map[string]bool, len(owners))
-	for _, r := range rs {
-		if !platformOnly(r.when) {
-			for _, o := range owners {
-				out[o] = true
-			}
-			return out, nil
-		}
-	}
-	q := `select o::text from unnest($1::uuid[]) as t(o) where ` + platformComponentExists("t.o")
-	if kind == "system" {
-		q = `select s.id::text from system s join system_type st on st.id = s.system_type_id
-			where s.id = any($1::uuid[]) and st.namespace = 'builtin' and st.name = '` + platformTypeName + `'`
-	}
-	rows, err := tx.Query(ctx, q, owners)
-	if err != nil {
-		return nil, fmt.Errorf("storage: platform owners of %d alarms: %w", len(owners), err)
-	}
-	ids, err := scanNames(rows, "platform owners")
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range ids {
-		out[id] = true
-	}
-	return out, nil
-}
-
 // queueBatchNotifications queues the notifications of a batch's alarm
-// transitions, each alarm through the per-alarm path, for the owners an action
-// rule could reach.
+// transitions, raises then clears, each edge's in one batch
+// (queueNotificationsMany) under a savepoint: whatever goes wrong in it rolls
+// back to there, and the edge's transitions are queued again one at a time,
+// each under its own savepoint, so one alarm's failure never takes another's
+// notifications with it, nor the transition that caused them.
 func (p *PG) queueBatchNotifications(ctx context.Context, tx pgx.Tx, kind string, ns []alarmNotice) error {
+	ctx = context.WithValue(ctx, outboxWriteKey{}, true)
 	for _, transition := range []string{TransitionRaised, TransitionCleared} {
-		var owners []string
+		var asks []notifyAsk
 		for _, n := range ns {
 			if n.transition == transition {
-				owners = append(owners, n.owner)
+				asks = append(asks, notifyAsk{owner: n.owner, alarm: n.alarm})
 			}
 		}
-		slices.Sort(owners)
-		owners = slices.Compact(owners)
-		ok, err := notifiable(ctx, tx, kind, transition, owners)
-		if err != nil {
-			return err
+		if len(asks) == 0 {
+			continue
 		}
-		for _, n := range ns {
-			if n.transition != transition || !ok[n.owner] {
-				continue
+		if _, err := tx.Exec(ctx, `savepoint notify_batch`); err != nil {
+			return fmt.Errorf("storage: notification savepoint: %w", err)
+		}
+		err := p.queueNotificationsMany(ctx, tx, kind, transition, asks)
+		if err == nil {
+			if _, err := tx.Exec(ctx, `release savepoint notify_batch`); err != nil {
+				return fmt.Errorf("storage: release the notification savepoint: %w", err)
 			}
-			if kind == "system" {
-				err = p.queueSystemNotificationsTx(ctx, tx, n.owner, n.alarm, n.transition)
-			} else {
-				err = p.queueNotificationsTx(ctx, tx, n.owner, n.alarm, n.transition)
-			}
-			if err != nil {
+			continue
+		}
+		if _, rerr := tx.Exec(ctx, `rollback to savepoint notify_batch`); rerr != nil {
+			return fmt.Errorf("storage: roll back the notification savepoint: %w (after %v)", rerr, err)
+		}
+		for _, a := range asks {
+			if err := p.queueOwnerNotificationsTx(ctx, tx, alarmOwner{kind: kind, id: a.owner}, a.alarm, transition); err != nil {
 				return err
 			}
 		}

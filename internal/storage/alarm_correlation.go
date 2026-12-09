@@ -226,20 +226,11 @@ const ConsequenceSuppressed = "a consequence of an upstream outage: its root ala
 // judges the clear again once the raise has settled. An alarm
 // whose raise did reach people always has its clear told.
 func consequenceSuppression(ctx context.Context, q querier, alarmID, transition string) (string, error) {
-	var announced bool
-	err := q.QueryRow(ctx, `select exists (select 1 from notification n where n.alarm_id = a.id and n.transition = 'raised'
-			and n.status <> 'suppressed')
-		from alarm a where a.id = $1::uuid and a.root_alarm_id is not null and a.promoted_at is null`, alarmID).Scan(&announced)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
+	out, err := consequenceSuppressions(ctx, q, []string{alarmID}, transition)
 	if err != nil {
-		return "", fmt.Errorf("storage: consequence of alarm %s: %w", alarmID, err)
+		return "", err
 	}
-	if transition != TransitionRaised && announced {
-		return "", nil
-	}
-	return ConsequenceSuppressed, nil
+	return out[alarmID], nil
 }
 
 // consequenceRootSQL, over an alarm row in an UPDATE ... RETURNING, is its
