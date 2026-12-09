@@ -10,6 +10,7 @@ import (
 // An out-of-date outpost's body says which release to upgrade it to, and where
 // to get it when that is a tagged release (#3403).
 func TestOutpostBodyNamesTheReleaseToUpgradeTo(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	old := "v0.1.0"
 	n := &storage.Outpost{Name: "edge-old", LastHeartbeatAt: &now, ReleaseVersion: &old}
