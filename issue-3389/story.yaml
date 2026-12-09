@@ -1,0 +1,12 @@
+title: The console dims while the command line is on screen
+description: A story that shows a command now dims the page behind it, so your eye goes to the command.
+steps:
+  - goto: /
+    caption: Here is the console at full brightness.
+  - cli: { run: omniglass system --help, shows: Usage, lines: 4 }
+    caption: A command opens, and the page behind it dims.
+  - cli: { run: omniglass --help, shows: Usage, lines: 6 }
+    caption: A second command keeps the dim, with no flash between them.
+  - goto: /
+    caption: Back on the console, the page is bright again.
+    poster: true
