@@ -321,7 +321,8 @@ type platformViewRig struct {
 	server    string
 }
 
-func newPlatformViewRig(t *testing.T) *platformViewRig {
+// opts are handler options the rig adds to the lab handler.
+func newPlatformViewRig(t *testing.T, opts ...api.Option) *platformViewRig {
 	t.Helper()
 	ctx := context.Background()
 	dsn := labSeededDSN(t)
@@ -336,7 +337,7 @@ func newPlatformViewRig(t *testing.T) *platformViewRig {
 	r.role(t, "outpost-only", "outpost:read")
 	r.role(t, "placed-reader", "component:read", "system:read")
 	r.role(t, "component-reader", "component:read")
-	srv := httptest.NewServer(api.NewHandler(gw, api.WithLab(true)))
+	srv := httptest.NewServer(api.NewHandler(gw, append([]api.Option{api.WithLab(true)}, opts...)...))
 	t.Cleanup(srv.Close)
 	r.c = &apiClient{t: t, ctx: ctx, base: srv.URL}
 
