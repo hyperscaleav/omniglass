@@ -59,7 +59,10 @@ refs: [2731, 2724, 1830, 2732]
      takes the header and the deadline and keeps its own end.
   9. **The guard.** `web/src/polling-guard.test.ts` fails on `refetchInterval`, `setInterval`,
      `new EventSource`, and a `setTimeout` that reads or re-schedules itself, outside `lib/clock.ts`
-     (the UI tick) and `lib/live.ts`. `web/src/polling-allowlist.json` names the files still polling: a
+     (the UI tick) and `lib/live.ts`. **Amended (#3446):** `lib/read.ts` is allowed too, since the
+     shared read primitive holds the retry backoff and the timer behind a `refetchInterval`, which only
+     the files on the allowlist may ask for
+     ([ADR-3446](/developer/architecture/decisions/adr-3446/)). `web/src/polling-allowlist.json` names the files still polling: a
      file not on it that polls fails, and one on it that no longer polls fails, so the list only shrinks.
   10. **Notices publish only while a stream follows topics.** Change notices share the tail's ring, so
      a recompute storm (an alarm storm, a fleet-wide ingest) with no topic follower would land a commit per
