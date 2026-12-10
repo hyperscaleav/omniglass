@@ -64,6 +64,12 @@ type EventRuleBindingSpec struct {
 	// reading a variable need it over every owner they evaluate on
 	// (ErrCriteriaVariableForbidden). It grants nothing else.
 	VariableRead scope.Set
+	// Landed is for the lab seed alone (the API never sets it): the caller
+	// has landed the rule's key on this component itself, as an outpost
+	// would have, in a lab that runs none, so the fit by endpoint (a probe
+	// key reaches only a component with an endpoint on a transport that
+	// probes it) is skipped.
+	Landed bool
 }
 
 // PatchField is one field of a PATCH: unset leaves it, set with a nil Value
@@ -490,7 +496,7 @@ func getBinding(ctx context.Context, q querier, id string) (EventRuleBinding, er
 // rebound in the same transaction, so a condition already holding opens
 // without waiting for a sample.
 func (p *PG) CreateEventRuleBinding(ctx context.Context, actorID, rule string, spec EventRuleBindingSpec, read, action scope.Set) (*EventRuleBinding, error) {
-	return p.createBinding(ctx, actorID, rule, spec, read, action, true)
+	return p.createBinding(ctx, actorID, rule, spec, read, action, !spec.Landed)
 }
 
 // createBinding is CreateEventRuleBinding, its fit check skipped when fit is

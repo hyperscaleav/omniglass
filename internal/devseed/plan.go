@@ -457,6 +457,11 @@ func SeedPlan(ctx context.Context, gw storage.Gateway, actorID string, p *scenar
 	if err := seedSceneRules(ctx, gw, actorID, scene); err != nil {
 		return res, err
 	}
+	if !opts.Endpoints {
+		if err := bindFaultReadingRules(ctx, gw, scene.Doc, byName); err != nil {
+			return res, err
+		}
+	}
 	if err := seedSceneTelemetry(ctx, gw, actorID, scene, byName, sysIDs, hq); err != nil {
 		return res, err
 	}

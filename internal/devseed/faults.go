@@ -233,6 +233,31 @@ func bindProbeRules(ctx context.Context, gw storage.Gateway, componentID, key st
 	return nil
 }
 
+// bindFaultReadingRules binds each of the scene's own rules on a probe key to
+// the components whose fault reading the seed landed on that key, for a fleet
+// with no simulator (#3501). A rule on a probe key binds by endpoint (a key
+// only some transports' probes land reaches only a component with an endpoint
+// on one), and such a fleet plants none, so the rule would fit nowhere and the
+// reading would never raise it. Run after the scene's rules exist.
+func bindFaultReadingRules(ctx context.Context, gw storage.Gateway, doc Doc, compIDs map[string]string) error {
+	for _, f := range doc.Faults {
+		id, ok := compIDs[f.Component]
+		if !ok {
+			return fmt.Errorf("devseed: fault references unknown component key %q", f.Component)
+		}
+		for _, r := range doc.EventRules {
+			if r.SampleKey != f.Reading.Key || !probekeys.IsNative(r.SampleKey) {
+				continue
+			}
+			if _, err := gw.CreateEventRuleBinding(ctx, "", r.Name, storage.EventRuleBindingSpec{Component: id, Landed: true},
+				scope.Set{All: true}, scope.Set{All: true}); err != nil && !errors.Is(err, storage.ErrEventRuleBindingExists) {
+				return fmt.Errorf("devseed: bind %s to its fault reading on %q: %w", r.Name, f.Component, err)
+			}
+		}
+	}
+	return nil
+}
+
 // seedMemberSeries lands each worked series a room's members report (#2934),
 // as the outpost holding each member's endpoint would have, for a fleet with no
 // simulator: Values oldest first, one every Every, the newest a minute before

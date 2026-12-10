@@ -258,6 +258,32 @@ func TestTrainingSceneWithNoOutpostLandsFaultsAsReadings(t *testing.T) {
 	}
 }
 
+// With no outpost the scene's response-slow rule is bound to each component
+// whose slow reading the seed landed (#3501). A rule on a probe key binds only
+// where a component has an endpoint on a transport that probes it, and a lab
+// with no outpost plants no endpoint, so without the seed's own binding the
+// rule fits nowhere and the docs capture waits on its alarm for good.
+func TestTrainingSceneWithNoOutpostBindsResponseSlowToTheSlowComponents(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.Skip("needs Postgres")
+	}
+	ctx, gw, _ := seedTrainingScene(t, false)
+	bs, err := gw.ListEventRuleBindings(ctx, "response-slow", scope.Set{All: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, b := range bs {
+		got[b.Component] = true
+	}
+	for _, c := range []string{"hq-ds55-1-panel-1", "hq-auditorium-1-amplifier-1"} {
+		if !got[c] {
+			t.Errorf("response-slow is not bound to %s (bindings: %v)", c, got)
+		}
+	}
+}
+
 // With no outpost (#2934, the docs' captures) the training room's members carry
 // the series their outpost would have collected, the room rules' inputs: the
 // people counter's head-count and the control processor's sensor temperature,
