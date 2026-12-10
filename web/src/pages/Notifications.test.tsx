@@ -1,12 +1,13 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Notifications, { componentOption } from "./Notifications";
 import * as lib from "../lib/notification_types";
 import { type NotificationTypeRow } from "../lib/notification_types";
 import { type Component } from "../lib/components";
 import { useMe, type Me } from "../lib/auth";
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import { query } from "@solidjs/router";
+import type { JSX } from "@solidjs/web";
 import { serve, type Server } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 
@@ -38,12 +39,7 @@ let current: Server;
 
 async function mount(me: Me = admin) {
   const server = (current = serve({ "/auth/me": me, "/notification-types": { notification_types: seed }, "/components": { components: comps }, "/action-rules": { action_rules: [] } }));
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Known><Notifications /></Known>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <Known><Notifications /></Known>);
   await server.settle();
   return r;
 }
@@ -74,6 +70,7 @@ describe("Notifications page", () => {
     const { unmount } = await mount(admin);
     expect(screen.getByText("New notification type")).toBeTruthy();
     unmount();
+    query.clear();
     await mount(viewer);
     expect(screen.queryByText("New notification type")).toBeNull();
   });

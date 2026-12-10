@@ -1,4 +1,5 @@
-import { For, type JSX } from "solid-js";
+import { For } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Item, ItemInput, ItemLabel, Label, Root } from "@kobalte/core/segmented-control";
 
 // SegmentedControl: one of a few mutually exclusive modes, all visible at once
@@ -43,7 +44,7 @@ export default function SegmentedControl(props: SegmentedControlProps) {
       class={props.class ?? "inline-flex items-center gap-2"}
       data-testid={props["data-testid"]}
     >
-      <Label classList={{ "sr-only": !props.showLabel, "text-xs text-muted": !!props.showLabel }}>{props.label}</Label>
+      <Label class={{ "sr-only": !props.showLabel, "text-xs text-muted": !!props.showLabel }}>{props.label}</Label>
       {/* role=presentation on the wrapper between the root and its items: a
           Chromium screen-reader bug otherwise drops the radios (Kobalte docs). */}
       {/* The track and the raised chip mix the ink into the fill (the
@@ -56,11 +57,10 @@ export default function SegmentedControl(props: SegmentedControlProps) {
             <Item
               value={o.value}
               disabled={o.disabled}
-              class="tab relative has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-primary/60"
-              classList={{
+              class={["tab relative has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-primary/60", {
                 "tab-active !bg-[color-mix(in_oklch,var(--color-base-content)_16%,transparent)] !text-base-content !shadow-sm ring-1 ring-[color-mix(in_oklch,var(--color-base-content)_24%,transparent)]": props.value === o.value,
                 "text-muted [&:not([data-disabled])]:hover:!text-base-content": props.value !== o.value,
-              }}
+              }]}
             >
               {/* The radio covers its segment, transparent, instead of being
                   visually hidden: a click (a person's or a test driver's)

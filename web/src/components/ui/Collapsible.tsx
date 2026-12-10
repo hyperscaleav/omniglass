@@ -1,4 +1,4 @@
-import { type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Content, Root, Trigger } from "@kobalte/core/collapsible";
 import { ChevronRight } from "../icons";
 

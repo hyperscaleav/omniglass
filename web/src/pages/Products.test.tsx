@@ -1,7 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
 import Products from "./Products";
 import { type Product } from "../lib/products";
 import { type ComponentType } from "../lib/component_types";
@@ -64,7 +64,6 @@ const asides = () => document.querySelectorAll("aside[data-blade]");
 // pickers actually hit: the product is in hand before its three catalogs are.
 let current: Server;
 async function mount(me: Me = admin, lateCatalogs = false, rows: Product[] = seed, routes: Table = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const server = (current = serve({
     "/auth/me": me,
     "/products": { products: rows },
@@ -86,12 +85,10 @@ async function mount(me: Me = admin, lateCatalogs = false, rows: Product[] = see
     ...routes,
   }));
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><Products /></SignedIn>
-    </QueryClientProvider>
+    <SignedIn><Products /></SignedIn>
   ));
   await server.settle();
-  return Object.assign(r, { qc, server });
+  return Object.assign(r, { server });
 }
 
 // The blade of the row just clicked, once its own reads have landed.
@@ -199,7 +196,7 @@ describe("Products page", () => {
     // <select> holds no value it has no option for, so the vendor read "None" on
     // a product that has one, and saving in that window would have posted the
     // fallback (#772). The catalogs land by hand below, never on a timer.
-    const { qc, server } = await mount(admin, true);
+    const { server } = await mount(admin, true);
     fireEvent.click(screen.getByText("Acme Panel"));
     const blade = await bladeOf();
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -210,7 +207,8 @@ describe("Products page", () => {
     server.set("/vendors", { vendors });
     server.set("/drivers", { drivers });
     server.set("/component-types", { component_types: componentTypes });
-    await server.reload(qc);
+    revalidate();
+    await server.settle();
 
     await waitFor(() => expect(vendor().options.length).toBeGreaterThan(1));
     expect(vendor().value).toBe(uuidFor("ven-acme-av"));

@@ -1,5 +1,6 @@
-import { Show, For, createSignal, createEffect, createResource, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
+import { Show, For, createSignal, createEffect } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
 import InfoTip from "../components/InfoTip";
 import PasswordField from "../components/PasswordField";
 import Button from "../components/Button";
@@ -11,14 +12,16 @@ import { useFormActions } from "../lib/formactions";
 import SessionsList from "../components/SessionsList";
 import SelfIdentityLinks from "../components/SelfIdentityLinks";
 import { passwordError, isPasswordPolicyMessage, tokenTtlError } from "../lib/validate";
-import { can, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, fetchMyAvatar } from "../lib/auth";
+import { can, useMe, useUpdateProfile, useChangePassword, setMyAvatar, removeMyAvatar, myAvatarQuery } from "../lib/auth";
 import { useSessions, useRevokeSession, useRevokeAllSelfSessions, createSelfToken, type Session } from "../lib/sessions";
 import { Bell, Check, Copy, Key, LogOut, Plus, Save, Trash } from "../components/icons";
-import { kindLabel, getUser } from "../lib/users";
+import { kindLabel, myGroupsQuery } from "../lib/users";
 import { scopeWords, permissionLabel } from "../lib/access";
-import { useQuery } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import { confirmAction } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // Profile is the signed-in operator's own account surface: edit your label
 // and email, change your password, and (pedagogically) see the identity model you
@@ -38,7 +41,7 @@ export default function Profile() {
   const me = useMe();
   // The caller's own groups, read from their user record; a caller who may not read
   // it simply gets no Groups row rather than a wrong "none".
-  const groups = useQuery(() => ({ queryKey: ["users", "me-groups", me.data?.user.id], queryFn: async () => (await getUser(me.data!.user.id)).groups ?? [], enabled: !!me.data?.user.id, retry: false }));
+  const groups = useRead(myGroupsQuery, () => !!me.data?.user.id && ([me.data!.user.id] as const), { retry: false });
   const updateProfile = useUpdateProfile();
   const changePassword = useChangePassword();
   const sessions = useSessions();
@@ -110,13 +113,15 @@ export default function Profile() {
   // are not clobbered by the query settling.
   const [label, setLabel] = createSignal("");
   const [seeded, setSeeded] = createSignal(false);
-  createEffect(() => {
-    const h = me.data?.person;
-    if (h && !seeded()) {
-      setLabel(h.label ?? "");
-      setSeeded(true);
-    }
-  });
+  createEffect(
+    () => me.data?.person,
+    (h) => {
+      if (h && !seeded()) {
+        setLabel(h.label ?? "");
+        setSeeded(true);
+      }
+    },
+  );
 
   const [profileMsg, setProfileMsg] = createSignal<Note>(null);
   const [profileBusy, setProfileBusy] = createSignal(false);
@@ -175,10 +180,8 @@ export default function Profile() {
   // The avatar image, fetched as base64 and wrapped in a data URL, only when the
   // user actually has one (has_avatar rides on /auth/me, so no fetch fires
   // for a user without a picture). A change refetches both the flag and the image.
-  const [avatarUrl, { refetch: refetchAvatar }] = createResource(
-    () => human()?.has_avatar ?? false,
-    (has) => (has ? fetchMyAvatar() : Promise.resolve(null)),
-  );
+  const avatar = useRead(myAvatarQuery, () => !!human()?.has_avatar && ([] as const));
+  const avatarUrl = () => avatar.data;
   const [avatarMsg, setAvatarMsg] = createSignal<Note>(null);
   let avatarFileInput: HTMLInputElement | undefined;
 
@@ -188,7 +191,7 @@ export default function Profile() {
     const r = await setMyAvatar(file);
     if (r.ok) {
       await me.refetch?.(); // refresh has_avatar so the flag and image agree
-      await refetchAvatar();
+      revalidate(myAvatarQuery.key);
       setAvatarMsg({ tone: "success", text: "Profile picture updated." });
     } else {
       setAvatarMsg({ tone: "error", text: r.message });
@@ -199,7 +202,7 @@ export default function Profile() {
     const r = await removeMyAvatar();
     if (r.ok) {
       await me.refetch?.();
-      await refetchAvatar();
+      revalidate(myAvatarQuery.key);
       setAvatarMsg(null);
     } else {
       setAvatarMsg({ tone: "error", text: r.message });
@@ -290,8 +293,7 @@ export default function Profile() {
           <input
             id="tok-ttl"
             type="number"
-            class="input input-bordered w-full font-data"
-            classList={{ "input-error": !!tokenTtlError(tokenTtl()) }}
+            class={["input input-bordered w-full font-data", { "input-error": !!tokenTtlError(tokenTtl()) }]}
             value={tokenTtl()}
             onInput={(e) => setTokenTtl(e.currentTarget.value === "" ? "" : Number(e.currentTarget.value))}
             disabled={tokenBusy()}
@@ -456,10 +458,10 @@ export default function Profile() {
                   text="Rules you write for yourself: when an alarm on a component you can read is raised or cleared, you are told in your inbox or by email."
                 />
               </div>
-              <A href="/profile/subscriptions" class="btn btn-quiet btn-sm gap-1.5">
+              <a href={withBase("/profile/subscriptions")} class="btn btn-quiet btn-sm gap-1.5">
                 <Bell size={15} />
                 Manage subscriptions
-              </A>
+              </a>
             </div>
           </div>
         </Show>
@@ -534,8 +536,7 @@ function Note(props: { note: Note }) {
     <Show when={props.note}>
       <div
         role="alert"
-        class="alert alert-soft text-sm"
-        classList={{ "alert-success": props.note!.tone === "success", "alert-error": props.note!.tone === "error" }}
+        class={["alert alert-soft text-sm", { "alert-success": props.note!.tone === "success", "alert-error": props.note!.tone === "error" }]}
       >
         <span>{props.note!.text}</span>
       </div>

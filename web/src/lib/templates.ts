@@ -2,6 +2,7 @@ import { api } from "../api/client";
 import { can, canFleet, type Me } from "./auth";
 import { entityLabel } from "./entities";
 import type { CreateStandardFromTemplateInputBody, TemplateBody, TemplateSlotBody } from "../api/api.gen";
+import { query } from "@solidjs/router";
 
 // The template catalog's data layer (#827, #1329): the binary's shipped
 // templates, read-only, and the route that starts a standard from one. The
@@ -26,7 +27,7 @@ export const TEMPLATE_HINT =
 
 // One cache entry for the whole catalog: the page and the Catalog's Templates
 // count read the same list.
-export const TEMPLATES_KEY = ["templates"] as const;
+export const templatesQuery = query(listTemplates, "templates");
 
 export async function listTemplates(): Promise<Template[]> {
   const { data, error } = await api.GET("/templates", {});

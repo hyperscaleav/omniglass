@@ -1,14 +1,15 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { query } from "@solidjs/router";
 import SystemTypes from "./SystemTypes";
 import { type SystemType } from "../lib/system_types";
 import { useMe, type Me } from "../lib/auth";
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { serve, reply, type Server, type Table, type Req } from "../testing/server";
 import { uuidFor } from "../lib/testids";
-import { pickTree, treeOptions } from "../components/TreeSelect.testkit";
+import { pickTree, treeChoices, treeOptions } from "../components/TreeSelect.testkit";
 
 // System Types (Catalog > Systems: Types): what a system is for
 // (ADR-0096), on the same official/custom FlatList pattern as Component Types
@@ -79,6 +80,12 @@ function Known(p: { children: JSX.Element }) {
   return <Show when={me.data}>{p.children}</Show>;
 }
 
+// offered waits for the Parent picker to be handed the type list: the form reads
+// it as it opens, and the answer lands a moment after the form is drawn.
+async function offered(trigger: HTMLElement, label: string) {
+  await waitFor(async () => expect(await treeChoices(trigger)).toContain(label));
+}
+
 // `over` adds or replaces routes on the fake server.
 async function mount(me: Me = admin, over: Table = {}) {
   current = serve({
@@ -86,13 +93,10 @@ async function mount(me: Me = admin, over: Table = {}) {
     "/system-types": { system_types: seed },
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Known>
-        <SystemTypes />
-      </Known>
-    </QueryClientProvider>
+    <Known>
+      <SystemTypes />
+    </Known>
   ));
   await current.settle();
   return r;
@@ -179,6 +183,9 @@ describe("SystemTypes page", async () => {
   it("shows New system type only for a caller holding system_type:create", async () => {
     await mount(admin);
     expect(screen.getByText("New system type")).toBeTruthy();
+    // The caller is read once and kept by the router, so a second caller
+    // needs the kept answer dropped (each mount used its own cache before).
+    query.clear();
     await mount(viewer);
     expect(screen.queryAllByText("New system type")).toHaveLength(1); // the admin mount's, not a second
   });
@@ -186,7 +193,9 @@ describe("SystemTypes page", async () => {
   it("offers the shipped tree, with Root, in the create form's Parent picker", async () => {
     await mount();
     fireEvent.click(screen.getByText("New system type"));
-    const labels = await treeOptions(await screen.findByLabelText("Parent"));
+    const trigger = await screen.findByLabelText("Parent");
+    await offered(trigger, "AV");
+    const labels = await treeOptions(trigger);
     expect(labels[0]).toMatch(/root/i);
     expect(labels).toContain("AV");
     expect(labels).toContain("Board Meeting");
@@ -202,7 +211,9 @@ describe("SystemTypes page", async () => {
     });
     fireEvent.click(screen.getByText("New system type"));
     fireEvent.input(await screen.findByPlaceholderText("Huddle"), { target: { value: "Lecture Hall" } });
-    await pickTree(screen.getByLabelText("Parent"), "Collaboration");
+    const parent = screen.getByLabelText("Parent");
+    await offered(parent, "Collaboration");
+    await pickTree(parent, "Collaboration");
     fireEvent.click(screen.getByRole("button", { name: /create system type/i }));
     await waitFor(() => expect(sent).toBeTruthy());
     expect(sent).toMatchObject({ name: "lecture-hall", label: "Lecture Hall", parent_id: "collaboration" });
@@ -237,7 +248,7 @@ describe("SystemTypes page", async () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect(within(officialBlade).getByTestId("footer-note").textContent).toBe("Official, read-only");
+    expect((await within(officialBlade).findByTestId("footer-note")).textContent).toBe("Official, read-only");
     expect(within(officialBlade).queryByLabelText("Edit")).toBeNull();
     expect(within(officialBlade).queryByText("Delete")).toBeNull();
 
@@ -248,7 +259,7 @@ describe("SystemTypes page", async () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect((within(customBlade).getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(false);
+    expect(((await within(customBlade).findByLabelText("Edit")) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("edit mode exposes stem/abbrev/icon and saves them, never the parent", async () => {

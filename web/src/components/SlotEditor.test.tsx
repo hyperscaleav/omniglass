@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SlotEditor from "./SlotEditor";
 import { type DeclaredSlot } from "../lib/system_slots";
 import { type ComponentType } from "../lib/component_types";
@@ -49,17 +48,14 @@ async function mount(opts: { me?: Me; namespace?: string; official?: boolean; ro
     "/auth/me": opts.me ?? owner,
     ...opts.routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const edit = createEditSlot();
   if (opts.editing ?? true) edit.begin();
   const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={edit}>
-        <SignedIn>
-          <SlotEditor namespace={opts.namespace ?? "local"} id="meeting-room" official={opts.official ?? false} />
-        </SignedIn>
-      </BladeEditContext.Provider>
-    </QueryClientProvider>
+    <BladeEditContext value={edit}>
+      <SignedIn>
+        <SlotEditor namespace={opts.namespace ?? "local"} id="meeting-room" official={opts.official ?? false} />
+      </SignedIn>
+    </BladeEditContext>
   ));
   await server.settle();
   return { ...result, edit, server };
@@ -119,7 +115,7 @@ describe("SlotEditor on a standard", () => {
 
   it("declares a slot, patching its name, label, quorum, and typed-slot guard", async () => {
     let put: Req | undefined;
-    const { getByLabelText } = await mount({
+    const { getByLabelText, findByLabelText } = await mount({
       routes: {
         [`PATCH ${SLOT}`]: (req: Req) => {
           put = req;
@@ -132,7 +128,7 @@ describe("SlotEditor on a standard", () => {
     fireEvent.input(getByLabelText("Slot name"), { target: { value: "camera" } });
     fireEvent.input(getByLabelText("Name for the new slot"), { target: { value: "Room camera" } });
     fireEvent.input(getByLabelText("Quorum for the new slot"), { target: { value: "3" } });
-    fireEvent.change(getByLabelText("Accept a component type…"), { target: { value: "video-bar" } });
+    fireEvent.change(await findByLabelText("Accept a component type…"), { target: { value: "video-bar" } });
     fireEvent.click(getByLabelText("Declare slot"));
 
     await waitFor(() => expect(put).toBeTruthy());

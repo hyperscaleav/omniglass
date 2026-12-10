@@ -1,15 +1,16 @@
 import { For, Show, createEffect, createMemo } from "solid-js";
-import { useLocation, useNavigate, useParams } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { useLocation, useParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import BladeStack from "../components/BladeStack";
 import DetailGate from "../components/DetailGate";
 import ComponentDetail from "../components/ComponentDetail";
 import { BladesContext, createBladeController } from "../lib/blades";
 import { fleetRegistry } from "../lib/fleetBlades";
-import { FLEET_VIEW_KEY, fleetView } from "../lib/fleet";
-import { COMPONENTS_KEY, listComponents, type Component as FleetComponent } from "../lib/components";
-import { componentSystemsKey, componentSystems } from "../lib/members";
+import { fleetViewQuery } from "../lib/fleet";
+import { componentsQuery, type Component as FleetComponent } from "../lib/components";
+import { componentSystemsQuery } from "../lib/members";
 import { membershipRows } from "../lib/component_leaf";
 import { entityLabel } from "../lib/entities";
 import { FleetLink } from "../components/EntityLink";
@@ -30,8 +31,8 @@ export default function ComponentLeaf() {
   const id = () => params.id;
   const blades = createBladeController();
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  const view = useRead(fleetViewQuery);
+  const components = useRead(componentsQuery);
 
   const component = createMemo<FleetComponent | undefined>(() => {
     const all = components.data ?? [];
@@ -43,18 +44,19 @@ export default function ComponentLeaf() {
 
   // The leaf is addressed by uuid; a name-shaped address resolves through the
   // component list when unique, keeping the param (#759's rule).
-  createEffect(() => {
-    if (!components.data) return;
-    const c = component();
-    if (c && c.id !== id()) navigate(`/components/${c.id}${location.search}`, { replace: true });
-  });
+  createEffect(
+    () => {
+      if (!components.data) return undefined;
+      const c = component();
+      return c && c.id !== id() ? c.id : undefined;
+    },
+    (uuid) => {
+      if (uuid) navigate(`/components/${uuid}${location.search}`, { replace: true });
+    },
+  );
 
   // The path: the component's location, or its primary system's standing in.
-  const memberships = useQuery(() => ({
-    queryKey: componentSystemsKey(component()?.id ?? id()),
-    queryFn: () => componentSystems(component()?.id ?? id()),
-    enabled: !!component(),
-  }));
+  const memberships = useRead(componentSystemsQuery, () => !!component() && ([component()?.id ?? id()] as const));
   const rows = createMemo(() => (view.data && memberships.data ? membershipRows(memberships.data, view.data) : []));
   const primary = createMemo(() => rows().find((r) => r.primary) ?? rows()[0]);
   const locationId = () => {
@@ -82,7 +84,7 @@ export default function ComponentLeaf() {
   const failure = () => view.error ?? components.error;
 
   return (
-    <BladesContext.Provider value={blades}>
+    <BladesContext value={blades}>
     <Page title={component() ? entityLabel(component()!) : "Component"} name={component()?.name} trail={crumbs()} kind={{ key: "components", label: "Components", href: "/components" }} system={primarySystem()}>
       <DetailGate
         noun="component"
@@ -103,6 +105,6 @@ export default function ComponentLeaf() {
       </DetailGate>
     </Page>
     <BladeStack controller={blades} registry={fleetRegistry} />
-    </BladesContext.Provider>
+    </BladesContext>
   );
 }

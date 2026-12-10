@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import EndpointDetail from "./EndpointDetail";
 import ReachabilityPanel from "./ReachabilityPanel";
 import { endpointBlade } from "./endpointBlades";
@@ -72,22 +70,16 @@ function api(over: Record<string, unknown> = {}) {
   });
 }
 
-function client() {
-  return new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-}
-
 async function mountDrawer() {
   const server = api();
   const slot = createEditSlot();
   const blades = { pop: () => {} } as unknown as BladeController;
   const r = render(() => (
-    <QueryClientProvider client={client()}>
-      <BladesContext.Provider value={blades}>
-        <BladeEditContext.Provider value={slot}>
-          <Router><Route path="/*" component={() => <endpointBlade.Body id={eid} />} /></Router>
-        </BladeEditContext.Provider>
-      </BladesContext.Provider>
-    </QueryClientProvider>
+    <BladesContext value={blades}>
+      <BladeEditContext value={slot}>
+        <endpointBlade.Body id={eid} />
+      </BladeEditContext>
+    </BladesContext>
   ));
   await server.settle();
   return r;
@@ -96,9 +88,7 @@ async function mountDrawer() {
 async function mountRow() {
   const server = api();
   const r = render(() => (
-    <QueryClientProvider client={client()}>
-      <Router><Route path="/*" component={() => <ReachabilityPanel name={cid} />} /></Router>
-    </QueryClientProvider>
+    <ReachabilityPanel name={cid} />
   ));
   await server.settle();
   fireEvent.click(screen.getByRole("button", { expanded: false }));
@@ -186,7 +176,7 @@ describe("EndpointDetail", () => {
   it("says so when the endpoint is gone", async () => {
     const server = api({ "/endpoints": { endpoints: [] } });
     render(() => (
-      <QueryClientProvider client={client()}><Router><Route path="/*" component={() => <EndpointDetail id={eid} host="blade" />} /></Router></QueryClientProvider>
+      <EndpointDetail id={eid} host="blade" />
     ));
     await server.settle();
     expect(screen.getByText(/no longer available/)).toBeTruthy();
@@ -197,9 +187,7 @@ describe("the endpoint row", () => {
   it("lights the whole row on hover, not the toggle alone", async () => {
     const server = api();
     render(() => (
-      <QueryClientProvider client={client()}>
-        <Router><Route path="/*" component={() => <ReachabilityPanel name={cid} />} /></Router>
-      </QueryClientProvider>
+      <ReachabilityPanel name={cid} />
     ));
     await server.settle();
     const toggle = screen.getByRole("button", { expanded: false });

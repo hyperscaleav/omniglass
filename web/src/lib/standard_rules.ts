@@ -8,6 +8,8 @@ import type {
 } from "../api/api.gen";
 import type { CatalogIdRef } from "./catalog_key";
 import { entityLabel } from "./entities";
+import { query } from "@solidjs/router";
+import { keyPrefix } from "./read";
 
 // A standard's rules (#3200, #3211, #3253): the system event rules bound to
 // a standard, each a catalog rule over the slots it reads. A rule reads the
@@ -27,9 +29,23 @@ export type StandardRulePreview = { rule: string; namespace: string; error?: str
 export type StandardRuleFill = SystemEventRuleFillBody;
 export type StandardRuleSlotReading = SystemEventRuleSlotReadingBody;
 
-export const STANDARD_RULES_PREFIX = ["standard-rules"] as const;
-export const standardRulesKey = (ref: CatalogIdRef) => [...STANDARD_RULES_PREFIX, ref.namespace, ref.id] as const;
-export const systemRulesKey = (systemId: string) => ["system-rules", systemId] as const;
+export const STANDARD_RULES_PREFIX = "standard-rules";
+export const systemRulesQuery = query(listSystemRules, "system-rules");
+// The preview of a standard's rules against one system. rules is the rows'
+// "namespace/name" pairs joined with commas, so the read follows the row set.
+export const previewStandardRulesQuery = query(
+  (namespace: string, id: string, system: string, rules: string) =>
+    previewStandardRules(
+      rules
+        .split(",")
+        .filter(Boolean)
+        .map((s) => ({ rule_namespace: s.slice(0, s.indexOf("/")), name: s.slice(s.indexOf("/") + 1) })),
+      system,
+    ),
+  `${STANDARD_RULES_PREFIX}/preview`,
+);
+// standardRulesKeys is every read of one standard's rules, for revalidate.
+export const standardRulesKeys = (ref: CatalogIdRef): string[] => [keyPrefix(previewStandardRulesQuery, ref.namespace, ref.id)];
 
 const withName = (r: EffectiveSystemEventRuleBody): StandardRule => ({ ...r, name: r.rule });
 
@@ -84,7 +100,7 @@ export async function createStandardRule(ref: CatalogIdRef | null, name: string,
 }
 
 export type CatalogRule = SystemEventRuleBody;
-export const catalogRuleKey = (namespace: string, name: string) => ["system-event-rule", namespace, name] as const;
+export const catalogRuleQuery = query((namespace: string, name: string) => getCatalogRule({ rule_namespace: namespace, name }), "system-event-rule");
 
 // getCatalogRule reads a rule as the catalog holds it, before any binding's
 // override: what an edit of the rule starts from.

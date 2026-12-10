@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { query } from "@solidjs/router";
 
 // The secrets data layer: thin typed wrappers over the generated client. A
 // secret is a typed, encrypted-at-rest value owned on the exclusive arc
@@ -41,7 +42,7 @@ export function isEnvSecret(s: Secret): boolean {
   return s.source === "env";
 }
 
-export const SECRETS_KEY = ["secrets"] as const;
+export const secretsQuery = query(listSecrets, "secrets");
 
 export async function listSecrets(): Promise<Secret[]> {
   const { data, error } = await api.GET("/secrets");

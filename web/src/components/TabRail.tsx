@@ -1,4 +1,5 @@
-import { For, Show, children, type JSX } from "solid-js";
+import { For, Show, children } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { LeaveGuard } from "../lib/leave_guard";
 import type { TabDef, TabState } from "../lib/tabstate";
 
@@ -29,11 +30,10 @@ export default function TabRail(props: { tabs: TabDef[]; state: TabState; guard?
               type="button"
               role="tab"
               aria-selected={props.state.active() === t.key ? "true" : "false"}
-              class="cursor-pointer rounded-t-md px-3 py-1.5 text-sm"
-              classList={{
+              class={["cursor-pointer rounded-t-md px-3 py-1.5 text-sm", {
                 "border border-b-0 border-base-300 bg-base-100 font-medium": props.state.active() === t.key,
                 "text-muted hover:text-base-content": props.state.active() !== t.key,
-              }}
+              }]}
               onClick={() => {
                 const leave = t.key === props.state.active() || !props.guard ? true : props.guard.confirmLeave();
                 if (leave === true) return props.state.select(t.key);

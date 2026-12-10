@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/solid-query";
+import { query } from "@solidjs/router";
 import { api, setToken, clearToken } from "../api/client";
+import { revalidated, setRead, useRead } from "./read";
 
 // Auth for the SPA. Authentication is an httpOnly session cookie set by
 // POST /auth/login; GET /auth/me resolves the user (200) or rejects (401).
@@ -17,38 +18,36 @@ export type Me = {
   grants: { role: string; scope_kind: string; scope_id?: string }[];
 };
 
-export const ME_KEY = ["auth", "me"] as const;
+async function readMe(): Promise<Me | null> {
+  const { data, error, response } = await api.GET("/auth/me");
+  if (response.status === 401) return null;
+  if (error) throw error;
+  return data as Me;
+}
+
+// The "auth/me" name is a prefix of the person's other reads (sessions, rules,
+// notifications), so a revalidate of meQuery.key reads them again too.
+export const meQuery = query(readMe, "auth/me");
 
 // useMe is the source of truth for "am I authenticated". A 401 resolves to null
 // (a normal anonymous outcome, not a retry target).
 export function useMe() {
-  return useQuery(() => ({
-    queryKey: ME_KEY,
-    queryFn: async (): Promise<Me | null> => {
-      const { data, error, response } = await api.GET("/auth/me");
-      if (response.status === 401) return null;
-      if (error) throw error;
-      return data as Me;
-    },
-    staleTime: 30_000,
-    retry: false,
-  }));
+  return useRead(meQuery, undefined, { staleTime: 30_000, retry: false });
 }
 
 // primeMe loads the user into the cache after a successful sign-in, BEFORE
 // the caller navigates: it reads /auth/me (now authenticated) and writes the
 // result, so the auth guard sees the user immediately and does not bounce
 // back to the login screen on the first attempt.
-async function primeMe(qc: QueryClient): Promise<void> {
+async function primeMe(): Promise<void> {
   const { data } = await api.GET("/auth/me");
-  qc.setQueryData(ME_KEY, (data as Me) ?? null);
-  await qc.invalidateQueries({ queryKey: ME_KEY });
+  setRead(meQuery, [], (data as Me) ?? null);
+  await revalidated(meQuery.key);
 }
 
 // useLogin posts a username and password to /auth/login. On success the server
 // sets the session cookie; we then prime /auth/me so the guard sees the user.
 export function useLogin() {
-  const qc = useQueryClient();
   return async (username: string, password: string): Promise<{ ok: true } | { ok: false; message: string }> => {
     // Drop any stale bearer token so it cannot shadow the new session cookie.
     clearToken();
@@ -63,7 +62,7 @@ export function useLogin() {
     if (error) {
       return { ok: false, message: "Could not reach the server." };
     }
-    await primeMe(qc);
+    await primeMe();
     return { ok: true };
   };
 }
@@ -72,7 +71,6 @@ export function useLogin() {
 // server answers only while guest sign-in is on, setting the session cookie
 // as a password sign-in does.
 export function useGuestLogin() {
-  const qc = useQueryClient();
   return async (): Promise<{ ok: true } | { ok: false; message: string }> => {
     clearToken();
     const { error, response } = await api.POST("/auth/guest", {});
@@ -82,7 +80,7 @@ export function useGuestLogin() {
     if (error) {
       return { ok: false, message: "Could not reach the server." };
     }
-    await primeMe(qc);
+    await primeMe();
     return { ok: true };
   };
 }
@@ -90,7 +88,6 @@ export function useGuestLogin() {
 // useTokenLogin stores a pasted bearer token (the optional token path) and
 // validates it by reading /auth/me; on 401 it clears the bad token.
 export function useTokenLogin() {
-  const qc = useQueryClient();
   return async (token: string): Promise<{ ok: true } | { ok: false; message: string }> => {
     setToken(token.trim());
     const { data, error, response } = await api.GET("/auth/me");
@@ -102,8 +99,8 @@ export function useTokenLogin() {
       clearToken();
       return { ok: false, message: "Could not reach the server." };
     }
-    qc.setQueryData(ME_KEY, data as Me);
-    await qc.invalidateQueries({ queryKey: ME_KEY });
+    setRead(meQuery, [], data as Me);
+    await revalidated(meQuery.key);
     return { ok: true };
   };
 }
@@ -111,12 +108,11 @@ export function useTokenLogin() {
 // useLogout posts /auth/logout (revoking the session and clearing the cookie),
 // drops any stored token, and resets the cache.
 export function useLogout() {
-  const qc = useQueryClient();
   return async () => {
     await api.POST("/auth/logout");
     clearToken();
-    qc.setQueryData(ME_KEY, null);
-    await qc.invalidateQueries({ queryKey: ME_KEY });
+    setRead(meQuery, [], null);
+    await revalidated(meQuery.key);
   };
 }
 
@@ -124,13 +120,12 @@ export function useLogout() {
 // administrator, not here), then invalidates /auth/me so the console reflects the
 // change everywhere it is shown.
 export function useUpdateProfile() {
-  const qc = useQueryClient();
   return async (patch: { label?: string }): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error } = await api.PATCH("/auth/me", { body: patch });
     if (error) {
       return { ok: false, message: "Could not save your profile." };
     }
-    await qc.invalidateQueries({ queryKey: ME_KEY });
+    await revalidated(meQuery.key);
     return { ok: true };
   };
 }
@@ -139,7 +134,6 @@ export function useUpdateProfile() {
 // current password is a 403, a too-short new one a 422; both map to a clear
 // message.
 export function useChangePassword() {
-  const qc = useQueryClient();
   return async (current: string, next: string): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error, response } = await api.POST("/auth/me:changePassword", {
       body: { current_password: current, new_password: next },
@@ -155,7 +149,7 @@ export function useChangePassword() {
     }
     // Refresh /auth/me so a cleared must_change_password flag releases the
     // force-change gate (and any other user state stays fresh).
-    await qc.invalidateQueries({ queryKey: ME_KEY });
+    await revalidated(meQuery.key);
     return { ok: true };
   };
 }
@@ -195,6 +189,7 @@ export async function fetchMyAvatar(): Promise<string | null> {
   if (error || !data) return null;
   return `data:image/jpeg;base64,${data.image_base64}`;
 }
+export const myAvatarQuery = query(fetchMyAvatar, "auth/me/avatar");
 
 // sensitiveResources mirror the server's set (internal/rbac/rbac.go): resources a
 // bare single-token `*` wildcard does not reach, in both the direct match and the

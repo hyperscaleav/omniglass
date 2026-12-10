@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
 import Subscriptions from "./Subscriptions";
 import { pageHeader } from "../lib/handover";
 import { type Me } from "../lib/auth";
@@ -37,18 +35,13 @@ async function mount(opts: { me?: Me; rules?: Subscription[]; routes?: Table } =
     "POST /expressions:validate": validated(),
     ...opts.routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", "/profile/subscriptions");
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/profile/subscriptions" component={() => <SignedIn><Subscriptions /></SignedIn>} />
-        <Route path="/profile" component={() => <div data-testid="profile-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes([
+    { path: "/profile/subscriptions", component: () => <SignedIn><Subscriptions /></SignedIn> },
+    { path: "/profile", component: () => <div data-testid="profile-page" /> },
+  ]);
   await server.settle();
-  return { qc, server };
+  return { server };
 }
 
 describe("Subscriptions", () => {

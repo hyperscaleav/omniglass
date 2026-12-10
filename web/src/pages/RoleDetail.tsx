@@ -1,10 +1,10 @@
 import { entityLabel } from "../lib/entities";
 import { For, Show, createMemo, createSignal } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
 import KVStacked from "../components/KVStacked";
 import { type BladeDef } from "../lib/blades";
 import Tabs from "../components/ui/Tabs";
-import { type Role, ROLES_KEY, listRoles } from "../lib/users";
+import { type Role, rolesQuery } from "../lib/users";
+import { useRead } from "../lib/read";
 import Tooltip from "../components/ui/Tooltip";
 
 // RoleDetail is a role's blade body: read-only this slice (custom-role editing is a
@@ -27,11 +27,11 @@ function isAdminTier(perm: string): boolean {
 function PermRow(props: { perm: string; held: boolean }) {
   return (
     <div class="flex items-center gap-2 whitespace-nowrap font-data text-[11px] leading-5">
-      <span class="w-3 shrink-0 text-center" classList={{ "text-success": props.held, "text-faint": !props.held }}>
+      <span class={["w-3 shrink-0 text-center", { "text-success": props.held, "text-faint": !props.held }]}>
         {props.held ? "✓" : "·"}
       </span>
       <Tooltip as="span" tabIndex={0}
-        classList={{
+        class={{
           "text-base-content/90": props.held && !isAdminTier(props.perm),
           "text-warning": props.held && isAdminTier(props.perm),
           "text-faint line-through": !props.held,
@@ -94,7 +94,7 @@ export function PermGrid(props: { universe: string[]; held: string[] }) {
 }
 
 export function RoleDetail(props: { id: string }) {
-  const roles = useQuery(() => ({ queryKey: ROLES_KEY, queryFn: () => listRoles() }));
+  const roles = useRead(rolesQuery);
   const r = createMemo(() => (roles.data ?? []).find((x) => x.id === props.id) ?? null);
   return (
     <Show when={r()} fallback={<p class="py-8 text-center text-sm text-faint">This role is no longer available.</p>}>
@@ -121,7 +121,7 @@ export function RoleDetail(props: { id: string }) {
 }
 
 function RoleTitle(props: { id: string }) {
-  const roles = useQuery(() => ({ queryKey: ROLES_KEY, queryFn: () => listRoles() }));
+  const roles = useRead(rolesQuery);
   const r = () => (roles.data ?? []).find((x) => x.id === props.id) as Role | undefined;
   const row = () => r();
   return <>{row() ? entityLabel(row()!) : "Role"}</>;

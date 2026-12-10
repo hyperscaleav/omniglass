@@ -1,6 +1,7 @@
 import { entityLabel } from "./entities";
 import { api } from "../api/client";
 import type { FilterKey } from "./predicate";
+import { query } from "@solidjs/router";
 
 // The outposts data layer: thin typed wrappers over the generated client, so the
 // Outposts page stays declarative and unit-testable against a mocked fetch. Shapes
@@ -66,7 +67,7 @@ export const UPGRADE_DOC = "https://docs.omniglass.hyperscaleav.com/deployment/p
 // and drops it.
 export type EnrollOutput = { name: string; token: string };
 
-export const OUTPOSTS_KEY = ["outposts"] as const;
+export const outpostsQuery = query(listOutposts, "outposts");
 
 export async function listOutposts(): Promise<Outpost[]> {
   const { data, error } = await api.GET("/outposts");
@@ -76,13 +77,13 @@ export async function listOutposts(): Promise<Outpost[]> {
 
 // One outpost's read, for a surface that needs an outpost or two rather than the
 // fleet's list (a component's Collection card, #934).
-export const outpostKey = (name: string) => ["outpost", name] as const;
-
 export async function getOutpost(name: string): Promise<Outpost> {
   const { data, error } = await api.GET("/outposts/{name}", { params: { path: { name } } });
   if (error) throw error;
   return { ...data, tags: data?.effective_tags ?? {} } as Outpost;
 }
+
+export const outpostQuery = query(getOutpost, "outpost");
 
 export type CreateOutpost = { name: string; label?: string; description?: string; location?: string };
 

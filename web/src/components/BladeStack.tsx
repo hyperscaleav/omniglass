@@ -1,5 +1,6 @@
-import { type JSX, For, Show, createEffect, onCleanup } from "solid-js";
-import { Dynamic, Portal } from "solid-js/web";
+import { For, Show, createEffect, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Dynamic, Portal } from "@solidjs/web";
 import { Ban, ChevronLeft, MoreHorizontal, Pencil, RotateCcw, Save, Trash, X } from "./icons";
 import Button from "./Button";
 import PanelFooter from "./PanelFooter";
@@ -56,8 +57,7 @@ export default function BladeStack(props: {
   // below stays as the fallback for a browser without `inert`.
   const setShellInert = (on: boolean) =>
     document.querySelector("[data-app-shell]")?.toggleAttribute("inert", on);
-  createEffect(() => {
-    const on = stack().length > 0;
+  createEffect(() => stack().length > 0, (on) => {
     setShellInert(on);
     // A deep-linked blade opens while the page is still mounting, before the
     // shell is in the document; apply again once it is.
@@ -69,8 +69,7 @@ export default function BladeStack(props: {
   // focus into the top blade; when it closes, restore focus to that element.
   let priorFocus: HTMLElement | null = null;
   let wasOpen = false;
-  createEffect(() => {
-    const open = stack().length > 0;
+  createEffect(() => stack().length > 0, (open) => {
     if (open && !wasOpen) priorFocus = document.activeElement as HTMLElement | null;
     else if (!open && wasOpen) {
       const el = priorFocus;
@@ -124,28 +123,29 @@ export default function BladeStack(props: {
           // per blade, dev builds only.
           if (import.meta.env.DEV) {
             let warned = false;
-            createEffect(() => {
-              if (warned || !edit.primary()) return;
-              if (editLock() == null && deleteLock() == null) return;
+            createEffect(
+              () => !warned && !!edit.primary() && (editLock() != null || deleteLock() != null),
+              (conflict) => {
+              if (!conflict) return;
               warned = true;
               console.warn(
                 `BladeStack: blade ${ref.kind}:${ref.id} binds primary and a non-null locked together; ` +
                   "locked is for detail blades only and leaves the primary create form dead. Bind one or the other.",
               );
-            });
+              },
+            );
           }
           return (
             <Show when={def()}>
               {(d) => (
-                <BladeEditContext.Provider value={edit}>
+                <BladeEditContext value={edit}>
                   <aside
                     data-blade
                     tabindex={-1}
                     role="dialog"
                     aria-modal={isTop() ? "true" : undefined}
                     aria-labelledby={titleId}
-                    class="fixed inset-y-0 flex w-full flex-col border-l border-base-300 bg-base-100 shadow-2xl outline-none"
-                    classList={{ "max-w-md": d().width !== "wide", "max-w-[45rem]": d().width === "wide" }}
+                    class={["fixed inset-y-0 flex w-full flex-col border-l border-base-300 bg-base-100 shadow-2xl outline-none", { "max-w-md": d().width !== "wide", "max-w-[45rem]": d().width === "wide" }]}
                     data-blade-width={d().width ?? "narrow"}
                     style={{ right: `${(top() - i()) * 40}px`, "z-index": 61 + i() }}
                     onKeyDown={(e) => isTop() && trapTab(e, e.currentTarget)}
@@ -170,8 +170,7 @@ export default function BladeStack(props: {
                         the accessibility tree) until it is returned to, so two
                         stacked detail bodies never offer two of every tab. */}
                     <div
-                      class="flex-1 overflow-auto p-5"
-                      classList={{ "pointer-events-none opacity-55": !isTop() }}
+                      class={["flex-1 overflow-auto p-5", { "pointer-events-none opacity-55": !isTop() }]}
                       inert={isTop() ? undefined : true}
                       aria-hidden={isTop() ? undefined : "true"}
                     >
@@ -234,7 +233,7 @@ export default function BladeStack(props: {
                               <div class="dropdown dropdown-top dropdown-end">
                                 <Button square icon={MoreHorizontal} label="More actions" tabindex={0} />
                                 <ul tabindex={0} class="dropdown-content menu z-50 mb-1.5 w-48 rounded-box border border-base-300 bg-base-100 p-1.5 shadow-2xl">
-                                  <For each={edit.secondary()}>{(s) => <li><button class="flex items-center gap-2.5" classList={{ "text-error": s.tone === "danger" }} onClick={() => s.onClick()}>{s.icon}{s.label}</button></li>}</For>
+                                  <For each={edit.secondary()}>{(s) => <li><button class={["flex items-center gap-2.5", { "text-error": s.tone === "danger" }]} onClick={() => s.onClick()}>{s.icon}{s.label}</button></li>}</For>
                                 </ul>
                               </div>
                             </Show>
@@ -280,7 +279,7 @@ export default function BladeStack(props: {
                       <div class="absolute inset-0 cursor-pointer" onClick={() => props.controller.push(ref)} />
                     </Show>
                   </aside>
-                </BladeEditContext.Provider>
+                </BladeEditContext>
               )}
             </Show>
           );

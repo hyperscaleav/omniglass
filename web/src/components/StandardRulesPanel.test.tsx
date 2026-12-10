@@ -1,10 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import StandardRulesPanel from "./StandardRulesPanel";
 import { type StandardRule } from "../lib/standard_rules";
-import { Router, Route } from "@solidjs/router";
 import { type Me } from "../lib/auth";
 import { BladeEditContext, createEditSlot } from "../lib/blades";
 import { SEEDED_LEVELS } from "../lib/testseverity";
@@ -76,19 +74,12 @@ async function mount(opts: { me?: Me; editing?: boolean; official?: boolean; act
     "PATCH /system-event-rules/{namespace}/{name}/bindings/{binding}": {},
     "DELETE /system-event-rules/{namespace}/{name}/bindings/{binding}": () => reply(null, 204),
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const edit = createEditSlot();
   if (opts.editing) edit.begin();
   render(() => (
-    <QueryClientProvider client={qc}>
-      <Router root={(props) => <>{props.children}</>}>
-        <Route path="*" component={() => (
-          <BladeEditContext.Provider value={edit}>
-            <StandardRulesPanel namespace={STD.namespace} id={STD.id} standardId={uuidFor("std")} official={opts.official ?? false} />
-          </BladeEditContext.Provider>
-        )} />
-      </Router>
-    </QueryClientProvider>
+    <BladeEditContext value={edit}>
+      <StandardRulesPanel namespace={STD.namespace} id={STD.id} standardId={uuidFor("std")} official={opts.official ?? false} />
+    </BladeEditContext>
   ));
   await server.settle();
   return server;
@@ -185,7 +176,10 @@ describe("a standard's rules (#3211)", () => {
     const server = await mount({ editing: true });
     fireEvent.input(screen.getByLabelText("New rule name"), { target: { value: "no-sound" } });
     fireEvent.input(await screen.findByLabelText("Fire criteria for the new rule"), { target: { value: 'slot.speaker["muted"] == "true"' } });
-    fireEvent.change(screen.getByLabelText("Severity for the new rule"), { target: { value: "warning" } });
+    // The levels the select offers are read when the form opens; wait for them.
+    const severity = screen.getByLabelText("Severity for the new rule") as HTMLSelectElement;
+    await waitFor(() => expect(severity.querySelector('option[value="warning"]')).not.toBeNull());
+    fireEvent.change(severity, { target: { value: "warning" } });
     fireEvent.input(screen.getByLabelText("Fire sustain for the new rule"), { target: { value: "1m30s" } });
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(server.callsTo("POST", "/system-event-rules")).toHaveLength(1));
@@ -210,7 +204,7 @@ describe("a standard's rules (#3211)", () => {
     fireEvent.click(within(row("no-picture")).getByRole("button", { name: "Edit no-picture" }));
     const label = await screen.findByLabelText("Label for no-picture");
     // The form starts from the catalog rule, not the standard's override.
-    expect((screen.getByLabelText("Severity for no-picture") as HTMLSelectElement).value).toBe("warning");
+    await waitFor(() => expect((screen.getByLabelText("Severity for no-picture") as HTMLSelectElement).value).toBe("warning"));
     fireEvent.input(label, { target: { value: "No picture" } });
     fireEvent.click(screen.getByRole("button", { name: "Save no-picture" }));
     await waitFor(() => expect(server.callsTo("PATCH", "/system-event-rules/local/no-picture")).toHaveLength(1));

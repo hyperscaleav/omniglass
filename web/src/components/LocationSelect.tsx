@@ -1,8 +1,9 @@
-import { createMemo, type JSX } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
+import { createMemo } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { useRead } from "../lib/read";
 import TreeSelect from "./TreeSelect";
-import { LOCATIONS_KEY, listLocations, type Location } from "../lib/locations";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
+import { locationsQuery, type Location } from "../lib/locations";
+import { locationTypesQuery } from "../lib/location_types";
 import { locationTreeNodes } from "../lib/location_tree";
 import { can, useMe } from "../lib/auth";
 
@@ -32,12 +33,12 @@ export default function LocationSelect(p: {
   enabled?: boolean;
 }): JSX.Element {
   const enabled = () => p.enabled ?? true;
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations, enabled: enabled() }));
+  const locations = useRead(locationsQuery, () => enabled() && ([] as const));
   // The type catalog only orders siblings, and it has its own permission: a
   // viewer who may read locations but not location_type gets the tree in
   // label order rather than a refused read.
   const me = useMe();
-  const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes, enabled: enabled() && can(me.data, "location_type", "read") }));
+  const types = useRead(locationTypesQuery, () => enabled() && can(me.data, "location_type", "read") && ([] as const));
   const items = createMemo(() =>
     locationTreeNodes(locations.data ?? [], types.data ?? [], { addressOf: p.addressOf, pickable: p.pickable }),
   );

@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
-import type { JSX } from "solid-js";
+import { render, fireEvent, within, flush } from "../testing/render";
+import type { JSX } from "@solidjs/web";
 import PropertiesPanel, { propertyResolutionBlade, propertyBladeId } from "./PropertiesPanel";
 import { type EffectiveProperty } from "../lib/component_properties";
 import { createEditSlot, type BladeEdit } from "../lib/blades";
@@ -39,12 +37,7 @@ function api(rows: EffectiveProperty[]) {
 
 async function mount(rows: EffectiveProperty[] = seed, edit?: BladeEdit) {
   const server = api(rows);
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <PropertiesPanel component="disp-1" edit={edit} onOpen={() => {}} />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <PropertiesPanel component="disp-1" edit={edit} onOpen={() => {}} />);
   await server.settle();
   return { ...r, server };
 }
@@ -98,12 +91,7 @@ describe("PropertiesPanel", () => {
         value_origin: { kind: "calculated", label: "calc rule room-state", summary: "Calculated by calc rule room-state.", rule: "room-state", rule_id: ruleID } },
     ];
     const server = api(rows);
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    const { getByRole, getByText } = render(() => (
-      <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={() => <PropertiesPanel component="disp-1" onOpen={() => {}} />} /></Router>
-      </QueryClientProvider>
-    ));
+    const { getByRole, getByText } = render(() => <PropertiesPanel component="disp-1" onOpen={() => {}} />);
     await server.settle();
     const calc = getByRole("group", { name: /calculated/i });
     expect(within(calc).getByText("Busy")).toBeTruthy();
@@ -148,6 +136,7 @@ describe("PropertiesPanel", () => {
     const edit = createEditSlot();
     const { getByDisplayValue, getByText, server } = await mount(seed, edit);
     edit.begin();
+    flush();
 
     // Hostname is required, so it is locked overridden; emptying it fails the flush.
     fireEvent.input(getByDisplayValue("disp-1.hq"), { target: { value: "" } });
@@ -161,6 +150,7 @@ describe("PropertiesPanel", () => {
     const edit = createEditSlot();
     const { getByText, server } = await mount(seed, edit);
     edit.begin();
+    flush();
 
     // Override the inherited contract default with a value of this component's own.
     const diagonal = editCell(getByText("Diagonal inches"));
@@ -194,6 +184,7 @@ describe("PropertiesPanel", () => {
     const edit = createEditSlot();
     const { getByText, server } = await mount(requiredWithDefault, edit);
     edit.begin();
+    flush();
 
     // The override switch is off (the default applies) and is operable, unlike a
     // required property with nothing to inherit.
@@ -213,8 +204,7 @@ const Body = propertyResolutionBlade.Body;
 
 async function withCache(ui: () => JSX.Element) {
   const server = api(seed);
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => <QueryClientProvider client={qc}>{ui()}</QueryClientProvider>);
+  const r = render(ui);
   await server.settle();
   return r;
 }

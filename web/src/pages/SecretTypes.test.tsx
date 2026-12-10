@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { READ_ONLY_KIND_LOCK } from "../lib/catalog";
 import SecretTypes from "./SecretTypes";
 import { type SecretType } from "../lib/secret_types";
@@ -36,11 +35,8 @@ const operator: Me = { user: { id: "u-op", kind: "person" }, person: { username:
 
 async function mount(me: Me = admin) {
   const server = serve({ "/auth/me": me, "/secret-types": { secret_types: seed } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SecretTypes />
-    </QueryClientProvider>
+    <SecretTypes />
   ));
   await server.settle();
   return r;
@@ -79,7 +75,7 @@ describe("SecretTypes page", async () => {
       return el as HTMLElement;
     });
     // The fields list: name, scalar type, the secret marker, the origin.
-    expect(within(blade).getByText("community")).toBeTruthy();
+    await waitFor(() => expect(within(blade).getByText("community")).toBeTruthy());
     expect(within(blade).getByText("string")).toBeTruthy();
     expect(within(blade).getByText("secret")).toBeTruthy();
     expect(within(blade).getByText("operator")).toBeTruthy();
@@ -101,6 +97,6 @@ describe("SecretTypes page", async () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect(within(blade).getByText("No fields declared.")).toBeTruthy();
+    await waitFor(() => expect(within(blade).getByText("No fields declared.")).toBeTruthy());
   });
 });

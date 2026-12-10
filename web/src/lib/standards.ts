@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
+import { query } from "@solidjs/router";
 
 // The standards data layer: thin typed wrappers over the generated client. A
 // standard is the contract a system is built to, the system-side counterpart of a
@@ -22,7 +23,7 @@ export type Standard = {
   parent_standard_id?: string;
 };
 
-export const STANDARDS_KEY = ["standards"] as const;
+export const standardsQuery = query(listStandards, "standards");
 
 export async function listStandards(): Promise<Standard[]> {
   const { data, error } = await api.GET("/standards");

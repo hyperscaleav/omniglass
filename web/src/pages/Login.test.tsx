@@ -1,8 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Login from "./Login";
 
 // The sign-in page offers single sign-on (#2362) when /auth/status names a
@@ -18,14 +16,7 @@ function mount(status: Record<string, unknown>, path = "/login") {
   vi.stubGlobal("fetch", vi.fn((req: Request) =>
     Promise.resolve(new URL(req.url).pathname.endsWith("/auth/status") ? Response.json(status) : new Response("{}", { status: 404 })),
   ));
-  const qc = new QueryClient();
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <Login />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(() => <Login />);
 }
 
 describe("Login", () => {
@@ -65,14 +56,7 @@ describe("Login", () => {
       if (path.endsWith("/auth/me")) return Promise.resolve(Response.json({ user: { id: "u", kind: "person" }, person: { username: "guest" }, permissions: ["*:read"], grants: [] }));
       return Promise.resolve(new Response("{}", { status: 404 }));
     }));
-    const qc = new QueryClient();
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={() => <Login />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    render(() => <Login />);
     const button = await screen.findByRole("button", { name: "Sign in as guest" });
     // The guest button leads; the account form waits behind a quiet link.
     expect(screen.queryByLabelText("Username")).toBeNull();
@@ -93,14 +77,7 @@ describe("Login", () => {
       if (path.endsWith("/auth/me")) return Promise.resolve(Response.json({ user: { id: "u", kind: "person" }, person: { username: "dev" }, permissions: [">"], grants: [] }));
       return Promise.resolve(new Response("{}", { status: 404 }));
     }));
-    const qc = new QueryClient();
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={() => <Login />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    render(() => <Login />);
     (await screen.findByRole("button", { name: "Sign in with another user" })).click();
     const user = await screen.findByLabelText("Username");
     fireEvent.input(user, { target: { value: "dev" } });

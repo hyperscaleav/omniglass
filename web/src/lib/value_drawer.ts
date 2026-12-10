@@ -10,12 +10,15 @@
 import type { ChartBucket } from "./chart";
 import type { MetricPoint } from "./series";
 import { keyRows, type KeyRow, type TelemetryItem } from "./telemetry";
-import type { ValueSpan } from "./timeline_lanes";
+import { propertyBands, type ValueSpan } from "./timeline_lanes";
 import { instanceName } from "./component_leaf";
 import { nounWords } from "./instance_groups";
 import { formatValue, unitGap } from "./value_format";
 import { fmtClock, fmtDay } from "./format";
-import { rangeKey, type TimeRange } from "./time_range";
+import { resolveRange, type TimeRange } from "./time_range";
+import { liveRead } from "./live";
+import { metricSeriesRange, metricSeriesRefresh } from "./series";
+import { propertiesOver } from "./timeline_reads";
 
 export const HISTORY_PAGE = 50;
 
@@ -70,8 +73,39 @@ export type Pt = { t: number; v: number };
 // property's stretches by instance, and the window it was read over.
 export type DrawerData = { from: number; to: number; points: Map<string, Pt[]>; spans: Map<string, ValueSpan[]> };
 
-export const valueDrawerKey = (owner: "components" | "systems", id: string, key: string, lane: "metric" | "property", range: TimeRange) =>
-  ["value-drawer", owner, id, key, lane, rangeKey(range)] as const;
+// A metric's range is walked once; a topic notice then reads only what came
+// after the newest sample held, so the held samples ride between reads, by the
+// read's key. A few reads are kept (the drawer in view and the last ones).
+const HELD_MAX = 8;
+const held = new Map<string, MetricPoint[]>();
+
+// forgetValueDrawer drops what a read held, so its next read walks the whole
+// range again (Retry).
+export function forgetValueDrawer(owner: "components" | "systems", id: string, key: string, lane: "metric" | "property", range: TimeRange): void {
+  held.delete(JSON.stringify([owner, id, key, lane, range]));
+}
+
+async function readValueDrawer(owner: "components" | "systems", id: string, key: string, lane: "metric" | "property", range: TimeRange): Promise<DrawerData> {
+  const now = Date.now();
+  const w = resolveRange(range, now);
+  const to = Math.min(w.to, now);
+  if (lane === "metric") {
+    const k = JSON.stringify([owner, id, key, lane, range]);
+    const prior = held.get(k) ?? [];
+    const samples = prior.length ? await metricSeriesRefresh(owner, id, key, prior, w.from, to) : await metricSeriesRange(owner, id, key, w.from, to);
+    held.delete(k);
+    held.set(k, samples);
+    if (held.size > HELD_MAX) held.delete(held.keys().next().value!);
+    return { from: w.from, to, points: pointsBy(samples, w.from, to), spans: new Map<string, ValueSpan[]>() };
+  }
+  const series = await propertiesOver(owner, id, [key], w.from, to);
+  const spans = new Map<string, ValueSpan[]>();
+  for (const s of series) spans.set(s.instance ?? "", propertyBands(s.points ?? [], s.carried_in, { from: w.from, to }, now));
+  return { from: w.from, to, points: new Map<string, Pt[]>(), spans };
+}
+
+// valueDrawerLive is the drawer's read, fresh over the tab's stream on its owner's topic.
+export const valueDrawerLive = liveRead("value-drawer", readValueDrawer, (owner, id) => [`${owner === "systems" ? "system" : "component"}:${id}`]);
 
 // pointsBy splits a read's samples by instance (the owner-level series is
 // ""), keeping those inside [from, to], oldest first.

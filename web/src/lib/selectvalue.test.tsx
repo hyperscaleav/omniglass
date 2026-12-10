@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { For, createSignal } from "solid-js";
-import { render } from "../testing/render";
+import { flush, render } from "../testing/render";
 import { bindSelectValue } from "./selectvalue";
 
 // A stand-in for every blade that pairs a stored value with an option list the
@@ -29,6 +29,7 @@ describe("bindSelectValue", () => {
     expect(select.value).toBe("");
 
     setOptions(["a", "b", "c"]);
+    flush();
 
     expect(select.value).toBe("b");
     expect(select.selectedOptions[0]?.textContent).toBe("B");
@@ -48,6 +49,7 @@ describe("bindSelectValue", () => {
     expect(select.value).toBe("b");
 
     setValue("c");
+    flush();
 
     expect(select.value).toBe("c");
   });
@@ -61,6 +63,7 @@ describe("bindSelectValue", () => {
     expect(select.value).toBe("b");
 
     setOptions(["a", "b", "c"].slice());
+    flush();
 
     expect(select.value).toBe("b");
   });
@@ -79,9 +82,11 @@ describe("bindSelectValue", () => {
     ));
     const select = container.querySelector("select")!;
     setProperties(["serial"]);
+    flush();
     expect(select.value).toBe("");
 
     setMetrics(["rtt"]);
+    flush();
 
     expect(select.value).toBe("metric:rtt");
   });
@@ -105,16 +110,17 @@ describe("bindSelectValue", () => {
     unmount();
     setValue("a");
     setOptions(["a", "b", "c"]);
+    flush();
+    flush();
 
     expect(select.value).toBe("b");
   });
 
-  it("leaves a plain value binding failing the same gap", () => {
-    // The defect itself, pinned. A <select> assigned a value it has no option
-    // for keeps nothing, and when the options arrive the browser selects the
-    // first one instead. Solid re-runs a value= binding only when the value
-    // changes, and it did not. If this ever starts passing, the platform
-    // changed and the primitive is no longer load-bearing.
+  it("no longer fails the gap with a plain value binding (Solid 2)", () => {
+    // Under Solid 1 a <select value> set before its options existed lost the
+    // value when the options arrived, and the browser picked the first one.
+    // Solid 2 settles the value after the options mount, so the plain binding
+    // keeps "b". bindSelectValue stays as the explicit form.
     const [options, setOptions] = createSignal<string[]>([]);
     const { container } = render(() => (
       <select value="b">
@@ -127,7 +133,8 @@ describe("bindSelectValue", () => {
     const select = container.querySelector("select")!;
 
     setOptions(["a", "b", "c"]);
+    flush();
 
-    expect(select.value).toBe("a");
+    expect(select.value).toBe("b");
   });
 });

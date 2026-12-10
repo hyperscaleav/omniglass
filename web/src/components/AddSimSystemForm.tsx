@@ -1,5 +1,6 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Read, revalidated, useRead } from "../lib/read";
 import FieldRow from "./FieldRow";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";
@@ -8,18 +9,17 @@ import { useFormActions } from "../lib/formactions";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
-import { COMPONENTS_KEY } from "../lib/components";
-import { LOCATIONS_KEY, listLocations } from "../lib/locations";
+import { componentsQuery } from "../lib/components";
+import { locationsQuery } from "../lib/locations";
 import LocationSelect from "./LocationSelect";
-import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
+import { standardsQuery } from "../lib/standards";
+import { systemTypesQuery } from "../lib/system_types";
 import {
-  SIMULATION_KEY,
   addSimSystem,
   addSystemBody,
   planShortfall,
-  planSimSystem,
-  simPlanKey,
+  simPlanQuery,
+  simulationQuery,
   validateAddSystem,
   type AddSimSystemResult,
   type AddSystemDraft,
@@ -36,12 +36,11 @@ import Tooltip from "./ui/Tooltip";
 // the operator sees what the system will hold, and which slots it will be
 // short, before anything is created.
 export default function AddSimSystemForm(props: { outposts: string[]; close: () => void; onAdded: (r: AddSimSystemResult) => void }) {
-  const qc = useQueryClient();
   const me = useMe();
   const canReadLocations = () => can(me.data, "location", "read");
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
-  const types = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations, enabled: canReadLocations() }));
+  const standards = useRead(standardsQuery);
+  const types = useRead(systemTypesQuery);
+  const locations = useRead(locationsQuery, () => canReadLocations() && ([] as const));
   const [draft, setDraft] = createSignal<AddSystemDraft>({
     outpost: props.outposts.length === 1 ? props.outposts[0] : "",
     standard: "",
@@ -49,12 +48,7 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
     name: "",
     location: "",
   });
-  const plan = useQuery(() => ({
-    queryKey: simPlanKey(draft().standard),
-    queryFn: () => planSimSystem(draft().standard),
-    enabled: !!draft().standard,
-    retry: false,
-  }));
+  const plan = useRead(simPlanQuery, () => !!draft().standard && ([draft().standard] as const), { retry: false });
   const [touched, setTouched] = createSignal<Partial<Record<keyof AddSystemDraft, boolean>>>({});
   const [busy, setBusy] = createSignal(false);
   const [err, setErr] = createSignal<string | null>(null);
@@ -89,10 +83,7 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
     const d = draft();
     try {
       const r = await addSimSystem(d.outpost, addSystemBody(d));
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: SIMULATION_KEY, exact: true }),
-        qc.invalidateQueries({ queryKey: COMPONENTS_KEY }),
-      ]);
+      await revalidated([simulationQuery.keyFor(), componentsQuery.key]);
       props.onAdded(r);
       props.close();
     } catch (e) {
@@ -152,8 +143,7 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
       </Show>
       <FieldRow bind="name" info="Optional. Lowercase letters, digits and hyphens; left empty, a name is minted from the system type. Component names are minted the same way, and each gets the lowest free address in the simulated block." hint={shown("name")}>
         <input
-          class="input input-bordered w-full font-data"
-          classList={{ "input-error": !!shown("name") }}
+          class={["input input-bordered w-full font-data", { "input-error": !!shown("name") }]}
           autocomplete="off"
           placeholder="minted from the type"
           value={draft().name}
@@ -169,7 +159,7 @@ const PILL_WARN = "badge badge-sm badge-soft badge-warning";
 
 // LoadError: a list a select depends on could not be read; says so, with a
 // retry, instead of leaving the select silently empty.
-function LoadError(props: { what: string; query: UseQueryResult<unknown>; testid: string }): JSX.Element {
+function LoadError(props: { what: string; query: Read<unknown>; testid: string }): JSX.Element {
   return (
     <Show when={props.query.error && !props.query.data}>
       <div role="alert" class="alert alert-error alert-soft text-sm" data-testid={props.testid}>
@@ -272,7 +262,7 @@ function PlanRow(props: { slot: SimSlotFill }) {
           <Tooltip as="span" class="block truncate font-data text-xs text-base-content/70" content={r().product}>{r().product}</Tooltip>
         </Show>
       </td>
-      <td class="text-right font-data tnum text-sm" classList={{ "text-faint": isShort() }}>{r().count}</td>
+      <td class={["text-right font-data tnum text-sm", { "text-faint": isShort() }]}>{r().count}</td>
     </tr>
   );
 }

@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import { CreateEndpointForm, endpointBlade } from "./endpointBlades";
 import { BladeEditContext, BladesContext, createEditSlot, type BladeController } from "../lib/blades";
 import { type Driver } from "../lib/drivers";
@@ -45,14 +43,11 @@ async function mount(routes: Table = {}) {
     "/outposts": { outposts: [] },
     ...routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const slot = createEditSlot();
   render(() => (
-    <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={slot}>
-        <CreateEndpointForm component="amp-1" onCreated={() => {}} />
-      </BladeEditContext.Provider>
-    </QueryClientProvider>
+    <BladeEditContext value={slot}>
+      <CreateEndpointForm component="amp-1" onCreated={() => {}} />
+    </BladeEditContext>
   ));
   await server.settle();
   // The form binds its primary action on the blade footer slot; invoke it the
@@ -159,17 +154,14 @@ describe("endpoint edit blade, driver-attached", () => {
       "/outposts": { outposts: [] },
       ...routes,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     const slot = createEditSlot();
     const blades = { pop: () => {} } as unknown as BladeController;
     render(() => (
-      <QueryClientProvider client={qc}>
-        <BladesContext.Provider value={blades}>
-          <BladeEditContext.Provider value={slot}>
-            <Router><Route path="/*" component={() => <endpointBlade.Body id={row.id} />} /></Router>
-          </BladeEditContext.Provider>
-        </BladesContext.Provider>
-      </QueryClientProvider>
+      <BladesContext value={blades}>
+        <BladeEditContext value={slot}>
+          <endpointBlade.Body id={row.id} />
+        </BladeEditContext>
+      </BladesContext>
     ));
     await server.settle();
     slot.begin();
@@ -264,17 +256,14 @@ describe("endpoint blade, held session", () => {
       "/components/{name}/properties": { properties: [] },
       "/outposts": { outposts: [] },
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     const slot = createEditSlot();
     const blades = { pop: () => {} } as unknown as BladeController;
     render(() => (
-      <QueryClientProvider client={qc}>
-        <BladesContext.Provider value={blades}>
-          <BladeEditContext.Provider value={slot}>
-            <Router><Route path="/*" component={() => <endpointBlade.Body id={row.id} />} /></Router>
-          </BladeEditContext.Provider>
-        </BladesContext.Provider>
-      </QueryClientProvider>
+      <BladesContext value={blades}>
+        <BladeEditContext value={slot}>
+          <endpointBlade.Body id={row.id} />
+        </BladeEditContext>
+      </BladesContext>
     ));
     await server.settle();
     return slot;
@@ -345,17 +334,14 @@ describe("endpoint blade, a probe's gate with no held session", () => {
       "/components/{name}/properties": { properties: [] },
       "/outposts": { outposts: [] },
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     const slot = createEditSlot();
     const blades = { pop: () => {} } as unknown as BladeController;
     render(() => (
-      <QueryClientProvider client={qc}>
-        <BladesContext.Provider value={blades}>
-          <BladeEditContext.Provider value={slot}>
-            <Router><Route path="/*" component={() => <endpointBlade.Body id={row.id} />} /></Router>
-          </BladeEditContext.Provider>
-        </BladesContext.Provider>
-      </QueryClientProvider>
+      <BladesContext value={blades}>
+        <BladeEditContext value={slot}>
+          <endpointBlade.Body id={row.id} />
+        </BladeEditContext>
+      </BladesContext>
     ));
     await server.settle();
     expect(screen.queryByTestId("session-pill")).toBeNull();

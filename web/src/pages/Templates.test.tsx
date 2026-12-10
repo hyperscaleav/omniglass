@@ -1,8 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
-import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import Templates from "./Templates";
 import { type Template } from "../lib/templates";
 import { type Me } from "../lib/auth";
@@ -69,31 +68,32 @@ async function mount(path: string, me: Me = admin, held: Standard[] = standards,
     "/secrets": { secrets: [] },
     ...routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
   landed = "";
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/templates" component={() => <SignedIn><Templates /></SignedIn>} />
-        <Route path="/systems/:id" component={Landing} />
-        <Route path="/standards" component={Landing} />
-        <Route path="/locations/:id" component={Landing} />
-        <Route path="/components/:id" component={Landing} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes([
+    { path: "/templates", component: () => <SignedIn><Templates /></SignedIn> },
+    { path: "/systems/:id", component: Landing },
+    { path: "/standards", component: Landing },
+    { path: "/locations/:id", component: Landing },
+    { path: "/components/:id", component: Landing },
+  ]);
   await server.settle();
   return Object.assign(r, { server });
 }
 
+// The blade reads the list on its own, so it shows "not found" for a moment
+// before that read answers: wait for the answer before looking inside.
 const blade = async (rowText: string): Promise<HTMLElement> => {
   fireEvent.click(await screen.findByText(rowText));
-  return await waitFor(() => {
+  const el = await waitFor(() => {
     const el = document.querySelector("aside[data-blade]");
     if (!el) throw new Error("no blade yet");
     return el as HTMLElement;
   });
+  await waitFor(() => {
+    if (el.textContent?.includes("Template not found.")) throw new Error("blade has not read its template yet");
+  });
+  return el;
 };
 
 describe("Templates page", () => {
@@ -126,7 +126,7 @@ describe("Templates page", () => {
   });
 
   it("shows the API's refusal and lands nowhere", async () => {
-    await mount("/templates", admin, standards, {}, {
+    const { server } = await mount("/templates", admin, standards, {}, {
       "POST /standards:createFromTemplate": reply(
         { title: "Unprocessable Entity", status: 422, detail: "mr55 is a variant of meeting-room: create a standard from meeting-room first, or name the standard it hangs off as parent" },
         422,
@@ -135,6 +135,7 @@ describe("Templates page", () => {
     const b = await blade("Meeting Room 55");
     fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
     const form = await screen.findByTestId("start-form-standard");
+    await server.settle();
     expect(within(form).getByLabelText("Variant of")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /create standard/i }));
     expect(await within(form).findByRole("alert")).toHaveTextContent("create a standard from meeting-room first");
@@ -148,6 +149,7 @@ describe("Templates page", () => {
     const b = await blade("Meeting Room 55");
     fireEvent.click(within(b).getByRole("button", { name: /start from this template/i }));
     const form = await screen.findByTestId("start-form-standard");
+    await server.settle();
     fireEvent.input(within(form).getByPlaceholderText("mr55"), { target: { value: "mr55-east" } });
     fireEvent.click(screen.getByRole("button", { name: /create standard/i }));
     await waitFor(() => expect(landed).toBe("/standards?open=mr55-east&from=mr55"));

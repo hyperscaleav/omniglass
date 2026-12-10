@@ -18,7 +18,7 @@ An **entry** is one place the console draws a visualization: one component mount
 | Pages | Every console route that shows it (SPA routes, not API routes, so a path parameter is written `<id>`). Blades (the stacked detail panels) are hosted by `Explore`, `LocationZoom`, `SystemZoom` and `ComponentLeaf` through `fleetRegistry`, so a blade entry lists those four routes. |
 | Primitive | What it shows: `metric`, `property`, `event`, `log`, or `derived` (a count or health the server computed from those: the fleet view, the health read, the alarm read). |
 | Source | The API read or helper that feeds it. |
-| Live behavior | `poll N s` is a `refetchInterval`; `mount+focus` is TanStack's default (fetch on mount and again when the window regains focus, no interval); `static` is read once with focus refetch off; `live` refetches when the tab's one stream names a topic the read shows (`liveQuery`, ADR-2731); `follows parent` means it draws what its host already fetched. |
+| Live behavior | `poll N s` is a `refetchInterval`; `mount+focus` is `useRead`'s default (fetch on mount and again when the tab comes back into view, no interval); `static` is read once with focus refetch off; `live` refetches when the tab's one stream names a topic the read shows (`liveRead`, ADR-2731); `follows parent` means it draws what its host already fetched. |
 | Widget | The widget in epic #1826's vocabulary (metric chart, sparkline row, metric card, property distribution, property timeline, event list, log list, timeline), or `new: <name>` where the vocabulary has nothing that fits. |
 
 The poll constants, for reference: `LEAF_POLL_MS` 5 s and `LEAF_OUTPOST_POLL_MS` 10 s

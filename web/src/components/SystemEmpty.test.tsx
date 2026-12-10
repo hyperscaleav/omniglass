@@ -1,8 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { renderRoutes, fireEvent, screen, waitFor } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import SystemEmpty from "./SystemEmpty";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
@@ -19,15 +18,10 @@ async function mount(me: Me, hasStandard = false, onStandard = () => {}) {
   const server = serve({ "/auth/me": me });
   window.history.pushState({}, "", "/");
   landed = "";
-  const qc = new QueryClient();
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/" component={() => <SystemEmpty systemId="sys-1" hasStandard={hasStandard} onStandard={onStandard} />} />
-        <Route path="*" component={Landing} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes([
+    { path: "/", component: () => <SystemEmpty systemId="sys-1" hasStandard={hasStandard} onStandard={onStandard} /> },
+    { path: "*", component: Landing },
+  ]);
   await server.settle();
 }
 afterEach(() => vi.restoreAllMocks());

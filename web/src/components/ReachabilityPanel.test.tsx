@@ -1,13 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent, screen } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ReachabilityPanel from "./ReachabilityPanel";
 import { type Reachability } from "../lib/reachability";
 import { type Endpoint } from "../lib/endpoints";
 import { serve, type Server, type Table } from "../testing/server";
 import { uuidFor } from "../lib/testids";
-import { Router, Route } from "@solidjs/router";
 import { tipOf } from "../test-tip";
+import { revalidated } from "../lib/read";
 
 // The panel is read-only and derives state/strip/reason client-side from the
 // real API fields. Data is seeded into the query cache so no server is needed.
@@ -77,14 +76,7 @@ function withIds(data: Reachability) {
 async function mount(data: Reachability = seed) {
   const w = withIds(data);
   const server = api(w.data, w.endpoints);
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/*" component={() => <ReachabilityPanel name={data.component} />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <ReachabilityPanel name={data.component} />);
   await server.settle();
   return r;
 }
@@ -175,12 +167,7 @@ const ifaceSeed: Endpoint[] = [
 
 async function mountManaged(opts: { onAdd?: () => void; onOpenEndpoint?: (id: string) => void }) {
   const server = api(seed, ifaceSeed);
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <ReachabilityPanel name={compId} onAdd={opts.onAdd} onOpenEndpoint={opts.onOpenEndpoint} />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <ReachabilityPanel name={compId} onAdd={opts.onAdd} onOpenEndpoint={opts.onOpenEndpoint} />);
   await server.settle();
   return r;
 }
@@ -319,23 +306,17 @@ describe("a held session on the row", () => {
   // not by object: an expanded row, and a retry waiting on its session, must
   // survive the next poll.
   it("keeps an expanded row open across a poll that hands back fresh objects", async () => {
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    const row = (ts?: string) => ({ ...telnetRow("up", ts), id: uuidFor("telnet-row") });
+      const row = (ts?: string) => ({ ...telnetRow("up", ts), id: uuidFor("telnet-row") });
     const server = api({ component: compId, endpoints: [row()] }, [{ id: uuidFor("telnet-row"), name: "telnet", transport: "telnet", component_id: compId, component: "panel-1", outpost: "outpost-a" } as Endpoint]);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="/*" component={() => <ReachabilityPanel name={compId} />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+    render(() => <ReachabilityPanel name={compId} />);
     await server.settle();
     const toggle = screen.getByRole("button", { expanded: false });
     fireEvent.click(toggle);
     await server.settle();
     expect(screen.getByTestId("endpoint-detail")).toBeTruthy();
     server.set("/components/{name}/reachability", { component: compId, endpoints: [row(new Date(Date.now() + 5_000).toISOString())] });
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
     expect(document.body.contains(toggle)).toBe(true);
     expect(screen.getByTestId("endpoint-detail")).toBeTruthy();
   });
@@ -539,14 +520,7 @@ describe("ReachabilityPanel pending reason", () => {
   async function mountPending(endpoint: Reachability["endpoints"][number]) {
     const data: Reachability = { component: "panel-1", endpoints: [endpoint] };
     const server = api(data, []);
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    const r = render(() => (
-      <QueryClientProvider client={qc}>
-        <Router>
-          <Route path="*" component={() => <ReachabilityPanel name={data.component} />} />
-        </Router>
-      </QueryClientProvider>
-    ));
+      const r = render(() => <ReachabilityPanel name={data.component} />);
     await server.settle();
     return r;
   }

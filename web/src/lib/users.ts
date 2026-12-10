@@ -2,6 +2,10 @@ import { api } from "../api/client";
 import { fileToBase64 } from "./auth";
 import { entityLabel } from "./entities";
 import type { FilterKey } from "./predicate";
+import { query } from "@solidjs/router";
+import { keyPrefix } from "./read";
+import { userSessionsQuery } from "./sessions";
+import { userIdentityLinksQuery } from "./identityLinks";
 
 // The users data layer: thin typed wrappers over the generated client, so
 // the admin directory page stays declarative and unit-testable against a mocked
@@ -29,7 +33,14 @@ export type User = {
   groups?: { id: string; name: string }[];
 };
 
-export const USERS_KEY = ["users"] as const;
+export const USERS_KEY = "users";
+export const usersQuery = query(listUsers, `${USERS_KEY}/list`);
+export const userQuery = query(getUser, `${USERS_KEY}/detail`);
+// userKeys is every read of one user (the detail, sessions and identity links),
+// for revalidate: what an invalidation of [...USERS_KEY, id] reached.
+export const userKeys = (id: string): string[] => [keyPrefix(userQuery, id), keyPrefix(userSessionsQuery, id), keyPrefix(userIdentityLinksQuery, id)];
+// The groups a person holds, as the profile page lists them.
+export const myGroupsQuery = query(async (id: string) => (await getUser(id)).groups ?? [], `${USERS_KEY}/me-groups`);
 
 // includeArchived surfaces soft-deleted users (the "show archived"
 // directory view), so a hidden account can be restored or purged.
@@ -122,6 +133,7 @@ export async function userAvatarUrl(id: string): Promise<string | null> {
   if (error || !data) return null;
   return `data:image/jpeg;base64,${data.image_base64}`;
 }
+export const userAvatarQuery = query(userAvatarUrl, "users/avatar");
 
 // The removal lifecycle (ADR-2916): archive is the soft DELETE, which hides the
 // account (reversible), restore is :undelete, which brings it back, and purge
@@ -159,7 +171,7 @@ export type Role = {
   permission_universe?: string[];
 };
 
-export const ROLES_KEY = ["roles"] as const;
+export const rolesQuery = query(listRoles, "roles");
 
 export async function listRoles(): Promise<Role[]> {
   const { data, error } = await api.GET("/roles");

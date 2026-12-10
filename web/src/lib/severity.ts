@@ -1,7 +1,8 @@
 import { createMemo } from "solid-js";
 import type { CatalogNameRef } from "./catalog_key";
-import { useQuery } from "@tanstack/solid-query";
+import { query } from "@solidjs/router";
 import { api } from "../api/client";
+import { useRead } from "./read";
 import type { CreateSeverityLevelInputBody, SeverityLevelBody, UpdateSeverityLevelInputBody } from "../api/api.gen";
 import { entityLabel } from "./entities";
 import { entityNameError } from "./names";
@@ -38,13 +39,13 @@ export function deriveEffect(rank: number): HealthEffect {
   return rank < 20 ? "none" : rank < 40 ? "degraded" : "outage";
 }
 
-export const severityLevelsKey = ["severity-levels"] as const;
-
 export async function listSeverityLevels(): Promise<SeverityLevel[]> {
   const { data, error } = await api.GET("/severity-levels");
   if (error) throw error;
   return (data?.severity_levels ?? []) as SeverityLevel[];
 }
+
+export const severityLevelsQuery = query(listSeverityLevels, "severity-levels");
 
 // One color token -> badge class map, honoring the design system's status pills:
 // grey is the app's neutral chip (badge-ghost, per the status-pill recipe), the daisyUI
@@ -126,12 +127,7 @@ export function compareSeverity(levels?: SeverityLevel[] | null): (a: string, b:
 // only by an admin) and hands back the scale. Before the read lands the scale is
 // empty, so every name falls back to the neutral look.
 export function useSeverity(): () => SeverityScale {
-  const q = useQuery(() => ({
-    queryKey: severityLevelsKey,
-    queryFn: listSeverityLevels,
-    staleTime: 5 * 60_000,
-    refetchOnWindowFocus: false,
-  }));
+  const q = useRead(severityLevelsQuery, undefined, { refetchOnFocus: false });
   return createMemo(() => severityScale(q.data));
 }
 

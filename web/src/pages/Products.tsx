@@ -1,6 +1,7 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Dynamic } from "@solidjs/web";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -12,8 +13,8 @@ import { createIdentity, entityLabel, type Labelled } from "../lib/entities";
 import { bindSelectValue } from "../lib/selectvalue";
 import { useFormActions } from "../lib/formactions";
 import { lifecycleRows } from "../lib/lifecycle";
-import { classifierProperties, classifierPropertiesKey } from "../lib/classifier_properties";
-import { classifierMetrics, classifierMetricsKey } from "../lib/classifier_metrics";
+import { classifierPropertiesQuery } from "../lib/classifier_properties";
+import { classifierMetricsQuery } from "../lib/classifier_metrics";
 import ProductContractEditor from "../components/ProductContractEditor";
 import CatalogRef from "../components/CatalogRef";
 import { CollectedByDriver, ProductUsedBy } from "../components/CatalogUsage";
@@ -23,16 +24,15 @@ import { Plus, resolveIcon } from "../components/icons";
 import {
   type Product,
   type ProductKind,
-  PRODUCTS_KEY,
-  listProducts,
+  productsQuery,
   createProduct,
   updateProduct,
   deleteProduct,
   resolveProductIcon,
 } from "../lib/products";
-import { COMPONENT_TYPES_KEY, listComponentTypes, componentTypeByName } from "../lib/component_types";
-import { VENDORS_KEY, listVendors } from "../lib/vendors";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
+import { componentTypesQuery, componentTypeByName } from "../lib/component_types";
+import { vendorsQuery } from "../lib/vendors";
+import { driversQuery } from "../lib/drivers";
 import { useMe, can } from "../lib/auth";
 import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
@@ -82,7 +82,7 @@ const columns: FlatColumn<Product>[] = [
 
 export default function Products() {
   const me = useMe();
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
+  const products = useRead(productsQuery);
 
   const rows = createMemo(() => products.data ?? []);
 
@@ -124,7 +124,7 @@ export const productBlade: BladeDef = {
 };
 
 function useProductRow(id: string): () => Product | undefined {
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
+  const products = useRead(productsQuery);
   return () => findCatalogRow(products.data, id);
 }
 
@@ -134,7 +134,6 @@ function ProductBladeTitle(p: { id: string }): JSX.Element {
 }
 
 function ProductBladeBody(p: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -170,7 +169,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteProduct(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: PRODUCTS_KEY });
+      await revalidated(productsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -195,7 +194,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
         vendor_id: vendorId(),
         driver_id: driverId(),
       });
-      await qc.invalidateQueries({ queryKey: PRODUCTS_KEY });
+      await revalidated(productsQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -276,7 +275,6 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
 // default that let a mislabeled cloud service pass as correct forever
 // (ADR-0086); vendor, driver, and icon override are optional.
 export function CreateProductForm(p: { onCreated: (r: Product) => void }): JSX.Element {
-  const qc = useQueryClient();
   const identity = createIdentity();
   const { display, name } = identity;
   const [kind, setKind] = createSignal<ProductKind>("device");
@@ -308,7 +306,7 @@ export function CreateProductForm(p: { onCreated: (r: Product) => void }): JSX.E
         vendor_id: vendorId() || undefined,
         driver_id: driverId() || undefined,
       });
-      await qc.invalidateQueries({ queryKey: PRODUCTS_KEY });
+      await revalidated(productsQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));
@@ -349,7 +347,7 @@ export function CreateProductForm(p: { onCreated: (r: Product) => void }): JSX.E
 // exactly one row where builtin and local both hold the name (#1434); the write path
 // takes either form.
 function VendorSelect(p: { value: string; onChange: (v: string) => void }): JSX.Element {
-  const vendors = useQuery(() => ({ queryKey: VENDORS_KEY, queryFn: listVendors }));
+  const vendors = useRead(vendorsQuery);
   const options = createMemo(() => vendors.data ?? []);
   // The catalog answers on its own schedule and the blade is often on screen
   // first, so the value is bound through the shared binder (lib/selectvalue.ts,
@@ -372,7 +370,7 @@ function optionText(row: Labelled & { namespace: string }, rows: { name: string 
 // DriverSelect: a driver picker over the driver catalog, with a "None" option.
 // Stores the driver's uuid, as VendorSelect does.
 function DriverSelect(p: { value: string; onChange: (v: string) => void }): JSX.Element {
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers }));
+  const drivers = useRead(driversQuery);
   const options = createMemo(() => drivers.data ?? []);
   return (
     <select ref={bindSelectValue(() => p.value, options)} class="select select-bordered w-full" onChange={(e) => p.onChange(e.currentTarget.value)}>
@@ -386,7 +384,7 @@ function DriverSelect(p: { value: string; onChange: (v: string) => void }): JSX.
 // tree (ComponentTypeSelect), no "None" option since component_type is
 // required (#614 makes the classification floor total).
 function TypeSelect(p: { value: string; onChange: (v: string) => void }): JSX.Element {
-  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const types = useRead(componentTypesQuery);
   return <ComponentTypeSelect types={types.data ?? []} value={p.value} onChange={p.onChange} />;
 }
 
@@ -394,7 +392,7 @@ function TypeSelect(p: { value: string; onChange: (v: string) => void }): JSX.El
 // product's way (its own override, else the classified type's icon,
 // #614/ADR-0085): "the icon lives on the type, products may override".
 function IconPreview(p: { componentType: string; value?: string }): JSX.Element {
-  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const types = useRead(componentTypesQuery);
   const byName = createMemo(() => componentTypeByName(types.data ?? []));
   const resolved = createMemo(() => resolveProductIcon({ icon: p.value, component_type: p.componentType }, byName()));
   return (
@@ -415,7 +413,7 @@ function IconPreview(p: { componentType: string; value?: string }): JSX.Element 
 // input would swallow its own accessible-label association (FieldRow labels
 // the FIRST resolved element, and that must be the input itself).
 function IconOverrideField(p: { componentType: string; value: string; onChange: (v: string) => void }): JSX.Element {
-  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const types = useRead(componentTypesQuery);
   const byName = createMemo(() => componentTypeByName(types.data ?? []));
   const typeIcon = createMemo(() => resolveProductIcon({ component_type: p.componentType }, byName()));
   return (
@@ -433,8 +431,8 @@ function IconOverrideField(p: { componentType: string; value: string; onChange: 
 // for the six lifecycle fields, formatted, which every component of the product
 // inherits unless it overrides the dates.
 function ProductLifecycle(props: { namespace: string; productId: string }): JSX.Element {
-  const propsQ = useQuery(() => ({ queryKey: classifierPropertiesKey("product", { namespace: props.namespace, id: props.productId }), queryFn: () => classifierProperties("product", { namespace: props.namespace, id: props.productId }) }));
-  const metricsQ = useQuery(() => ({ queryKey: classifierMetricsKey("product", { namespace: props.namespace, id: props.productId }), queryFn: () => classifierMetrics("product", { namespace: props.namespace, id: props.productId }) }));
+  const propsQ = useRead(classifierPropertiesQuery, () => ["product", props.namespace, props.productId] as const);
+  const metricsQ = useRead(classifierMetricsQuery, () => ["product", props.namespace, props.productId] as const);
   const rows = createMemo(() => lifecycleRows(propsQ.data ?? [], metricsQ.data ?? []));
   return (
     <Show when={rows().length > 0}>

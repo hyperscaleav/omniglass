@@ -4,13 +4,14 @@
 // series); the server does the resolving, this file only fetches.
 import { api } from "../api/client";
 import type { EffectiveMetricBody } from "../api/api.gen";
+import { query } from "@solidjs/router";
 
 export type EffectiveMetric = EffectiveMetricBody;
-
-export const effectiveMetricsKey = (component: string) => ["component-metrics", component] as const;
 
 export async function effectiveMetrics(component: string): Promise<EffectiveMetric[]> {
   const res = await api.GET("/components/{name}/metrics", { params: { path: { name: component } } });
   if (res.error) throw res.error;
   return (res.data?.metrics ?? []) as EffectiveMetric[];
 }
+
+export const effectiveMetricsQuery = query(effectiveMetrics, "component-metrics");

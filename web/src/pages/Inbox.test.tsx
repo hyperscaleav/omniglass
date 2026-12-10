@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
 import Inbox from "./Inbox";
 import { type Me } from "../lib/auth";
 import { type Inbox as InboxRead, type InboxEntry } from "../lib/inbox";
@@ -45,17 +43,12 @@ async function mount(opts: { me?: Me; all?: InboxRead; unread?: InboxRead; route
     [NOTIFICATIONS]: inboxReads(opts.all ?? { notifications: [], unread: 0 }, opts.unread),
     ...opts.routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", "/inbox");
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/inbox" component={Inbox} />
-        <Route path="/profile/subscriptions" component={() => <div data-testid="subscriptions-page" />} />
-        <Route path="/components/:id" component={() => <div data-testid="component-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes([
+    { path: "/inbox", component: Inbox },
+    { path: "/profile/subscriptions", component: () => <div data-testid="subscriptions-page" /> },
+    { path: "/components/:id", component: () => <div data-testid="component-page" /> },
+  ]);
   await server.settle();
   return server;
 }

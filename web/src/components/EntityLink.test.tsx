@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, expect, it } from "vitest";
 import { render, screen } from "../testing/render";
-import { MemoryRouter, Route } from "@solidjs/router";
 import EntityLink from "./EntityLink";
 import { drawerHref } from "../lib/drawer_address";
 
@@ -27,11 +26,7 @@ describe("EntityLink", () => {
   });
 
   it("carries extra params and keeps the router's base inside a Router", async () => {
-    render(() => (
-      <MemoryRouter>
-        <Route path="/" component={() => <EntityLink kind="user" address="u-1" extra={{ edit: "1" }} />} />
-      </MemoryRouter>
-    ));
+    render(() => <EntityLink kind="user" address="u-1" extra={{ edit: "1" }} />);
     expect(await screen.findByRole("link", { name: "u-1" })).toHaveAttribute("href", "/users?open=u-1&edit=1");
   });
 });

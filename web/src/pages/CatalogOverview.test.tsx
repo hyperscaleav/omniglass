@@ -1,25 +1,23 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CatalogOverview from "./CatalogOverview";
-import { ALL_EVENT_RULES_KEY, CATALOG_GROUPS } from "../lib/catalog";
+import { allEventRulesQuery, CATALOG_GROUPS } from "../lib/catalog";
 import { type Me } from "../lib/auth";
-import { METRICS_KEY } from "../lib/metric_types";
-import { PROPERTIES_KEY } from "../lib/properties";
-import { EVENT_TYPES_KEY } from "../lib/event_types";
-import { PRODUCTS_KEY } from "../lib/products";
-import { VENDORS_KEY } from "../lib/vendors";
-import { DRIVERS_KEY } from "../lib/drivers";
-import { STANDARDS_KEY } from "../lib/standards";
-import { LOCATION_TYPES_KEY } from "../lib/location_types";
-import { COMMAND_TYPES_KEY } from "../lib/command_types";
-import { NOTIFICATION_TYPES_KEY } from "../lib/notification_types";
-import { NOTIFICATION_TARGETS_KEY } from "../lib/notification_targets";
-import { ACTION_RULES_KEY } from "../lib/action_rules";
-import { severityLevelsKey } from "../lib/severity";
-import { TAGS_KEY } from "../lib/tags";
+import { metricTypesQuery } from "../lib/metric_types";
+import { propertiesQuery } from "../lib/properties";
+import { eventTypesQuery } from "../lib/event_types";
+import { productsQuery } from "../lib/products";
+import { vendorsQuery } from "../lib/vendors";
+import { driversQuery } from "../lib/drivers";
+import { standardsQuery } from "../lib/standards";
+import { locationTypesQuery } from "../lib/location_types";
+import { commandTypesQuery } from "../lib/command_types";
+import { notificationTypesQuery } from "../lib/notification_types";
+import { notificationTargetsQuery } from "../lib/notification_targets";
+import { actionRulesQuery } from "../lib/action_rules";
+import { severityLevelsQuery } from "../lib/severity";
+import { tagsQuery } from "../lib/tags";
 import { reply, serve, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 
@@ -28,7 +26,7 @@ import { SignedIn } from "../testing/signed_in";
 // the CatalogShell subrail renders (one source of truth), so membership, order,
 // copy, and gating can never drift between the two surfaces: a group whose
 // entries are all gated away renders no card. Counts ride the list pages' own
-// query keys (learning-tool doctrine: real rows, not decoration); each catalog
+// queries (learning-tool doctrine: real rows, not decoration); each catalog
 // is its own query, so one failing fetch marks its own row and nothing else
 // (#598). No slot is soon any more: Notifications went live (#618), and the
 // Templates slot links to the Templates page, counting the catalog (#1329).
@@ -41,27 +39,27 @@ const meWith = (permissions: string[]): Me => ({ user: { id: "u-x", kind: "perso
 const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `row-${i}` }));
 
 // Every catalog's read, answering a distinct count so a card's numbers are
-// tellable apart. Each is keyed as the list pages key it, so a test can leave
-// one unanswered by key.
-const PRIMED: [readonly string[], number, (n: number) => Table][] = [
-  [PRODUCTS_KEY, 2, (n) => ({ "/products": { products: rows(n) } })],
-  [VENDORS_KEY, 1, (n) => ({ "/vendors": { vendors: rows(n) } })],
-  [DRIVERS_KEY, 8, (n) => ({ "/drivers": { drivers: rows(n) } })],
-  [STANDARDS_KEY, 4, (n) => ({ "/standards": { standards: rows(n) } })],
-  [LOCATION_TYPES_KEY, 5, (n) => ({ "/location-types": { location_types: rows(n) } })],
-  [METRICS_KEY, 12, (n) => ({ "/metric-types": { metric_types: rows(n) } })],
-  [PROPERTIES_KEY, 7, (n) => ({ "/property-types": { properties: rows(n) } })],
-  [EVENT_TYPES_KEY, 15, (n) => ({ "/event-types": { event_types: rows(n) } })],
-  [COMMAND_TYPES_KEY, 6, (n) => ({ "/command-types": { command_types: rows(n) } })],
-  [NOTIFICATION_TYPES_KEY, 2, (n) => ({ "/notification-types": { notification_types: rows(n) } })],
-  [ACTION_RULES_KEY, 4, (n) => ({ "/action-rules": { action_rules: rows(n) } })],
-  [NOTIFICATION_TARGETS_KEY, 3, (n) => ({ "/notification-targets": { notification_targets: rows(n) } })],
-  [ALL_EVENT_RULES_KEY, 3, (n) => ({ "/event-rules": { event_rules: rows(n) }, "/system-event-rules": { system_event_rules: [] } })],
-  [severityLevelsKey, 5, (n) => ({ "/severity-levels": { severity_levels: rows(n) } })],
-  [TAGS_KEY, 9, (n) => ({ "/tags": { tags: rows(n) } })],
+// tellable apart. Each is the list pages' own query, so a test can leave
+// one unanswered by query.
+const PRIMED: [{ key: string }, number, (n: number) => Table][] = [
+  [productsQuery, 2, (n) => ({ "/products": { products: rows(n) } })],
+  [vendorsQuery, 1, (n) => ({ "/vendors": { vendors: rows(n) } })],
+  [driversQuery, 8, (n) => ({ "/drivers": { drivers: rows(n) } })],
+  [standardsQuery, 4, (n) => ({ "/standards": { standards: rows(n) } })],
+  [locationTypesQuery, 5, (n) => ({ "/location-types": { location_types: rows(n) } })],
+  [metricTypesQuery, 12, (n) => ({ "/metric-types": { metric_types: rows(n) } })],
+  [propertiesQuery, 7, (n) => ({ "/property-types": { properties: rows(n) } })],
+  [eventTypesQuery, 15, (n) => ({ "/event-types": { event_types: rows(n) } })],
+  [commandTypesQuery, 6, (n) => ({ "/command-types": { command_types: rows(n) } })],
+  [notificationTypesQuery, 2, (n) => ({ "/notification-types": { notification_types: rows(n) } })],
+  [actionRulesQuery, 4, (n) => ({ "/action-rules": { action_rules: rows(n) } })],
+  [notificationTargetsQuery, 3, (n) => ({ "/notification-targets": { notification_targets: rows(n) } })],
+  [allEventRulesQuery, 3, (n) => ({ "/event-rules": { event_rules: rows(n) }, "/system-event-rules": { system_event_rules: [] } })],
+  [severityLevelsQuery, 5, (n) => ({ "/severity-levels": { severity_levels: rows(n) } })],
+  [tagsQuery, 9, (n) => ({ "/tags": { tags: rows(n) } })],
 ];
 
-async function mount(me: Me = owner, opts: { skip?: (readonly string[])[]; routes?: Table; settle?: boolean } = {}) {
+async function mount(me: Me = owner, opts: { skip?: { key: string }[]; routes?: Table; settle?: boolean } = {}) {
   const table: Table = {
     "/auth/me": me,
     "/templates": { templates: [
@@ -75,20 +73,15 @@ async function mount(me: Me = owner, opts: { skip?: (readonly string[])[]; route
     "/system-types": { system_types: [] },
   };
   for (const [key, n, routes] of PRIMED) {
-    if (opts.skip?.some((s) => s.join("/") === key.join("/"))) continue;
+    if (opts.skip?.some((s) => s.key === key.key)) continue;
     Object.assign(table, routes(n));
   }
   const server = serve({ ...table, ...opts.routes });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <SignedIn><CatalogOverview /></SignedIn>} />
-      </Router>
-    </QueryClientProvider>
+    <SignedIn><CatalogOverview /></SignedIn>
   ));
   if (opts.settle ?? true) await server.settle();
-  return { ...result, qc, server };
+  return { ...result, server };
 }
 
 const card = (label: string) => document.querySelector(`[data-card="${label}"]`) as HTMLElement | null;
@@ -180,17 +173,17 @@ describe("CatalogOverview page", () => {
   });
 
   it("hides a fully gated group's card and never creates the gated query", async () => {
-    const { qc } = await mount(meWith(["tag:read"]), { skip: [METRICS_KEY, PROPERTIES_KEY, EVENT_TYPES_KEY] });
-    // Telemetry's entries are all gated away: no card, and no query was ever
-    // created for its catalogs (the structural #598 fact, synchronous).
+    const { server } = await mount(meWith(["tag:read"]), { skip: [metricTypesQuery, propertiesQuery, eventTypesQuery] });
+    // Telemetry's entries are all gated away: no card, and no read was ever
+    // sent for its catalogs (the structural #598 fact).
     expect(card("Telemetry")).toBeNull();
     expect(card("Metadata")).toBeTruthy();
     expect(entry(card("Metadata")!, "Tags").textContent).toContain("9");
-    expect(qc.getQueryCache().find({ queryKey: [...METRICS_KEY] })).toBeUndefined();
+    expect(server.callsTo("GET", "/metric-types")).toHaveLength(0);
   });
 
   it("shows a loading skeleton for a count still in flight without blocking the others", async () => {
-    await mount(owner, { skip: [DRIVERS_KEY], routes: { "/drivers": () => new Promise(() => {}) }, settle: false });
+    await mount(owner, { skip: [driversQuery], routes: { "/drivers": () => new Promise(() => {}) }, settle: false });
     await waitFor(() => expect(card("Components")).not.toBeNull());
     const comp = card("Components")!;
     await waitFor(() => expect(entry(comp, "Products").textContent).toContain("2"));
@@ -201,7 +194,7 @@ describe("CatalogOverview page", () => {
   // One query per catalog: a failing fetch marks its own row and leaves every
   // other count standing (the #598 lesson; no all-or-nothing Promise.all).
   it("marks a failing catalog unavailable while other cards keep their counts", async () => {
-    await mount(owner, { skip: [VENDORS_KEY], routes: { "/vendors": () => reply({ title: "boom" }, 500) } });
+    await mount(owner, { skip: [vendorsQuery], routes: { "/vendors": () => reply({ title: "boom" }, 500) } });
     const comp = card("Components")!;
     await waitFor(() => expect(entry(comp, "Vendors").textContent).toContain("unavailable"));
     expect(entry(comp, "Products").textContent).toContain("2");

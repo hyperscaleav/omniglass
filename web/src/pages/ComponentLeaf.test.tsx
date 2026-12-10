@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/solid-query";
+import { cleanup, fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
 import Components from "./Components";
 import { withTopBar } from "../lib/testheader";
 import { type FleetView } from "../lib/fleet";
@@ -17,6 +15,10 @@ import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
 import { tipOf } from "../test-tip";
 import { pageHeader } from "../lib/handover";
+import { revalidated } from "../lib/read";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 const acked: string[] = [];
 vi.mock("../lib/alarms", async (orig) => {
@@ -67,8 +69,7 @@ const reach: Reachability = {
 
 const outposts: Outpost[] = [{ name: "edge-1", enrolled: true, last_heartbeat_at: iso(5), tags: {} } as Outpost];
 
-// The cache and the fake server the last mount rendered from, so a test can land a poll.
-let leafClient: QueryClient | undefined;
+// The fake server the last mount rendered from, so a test can land a poll.
 let leafServer: ReturnType<typeof serve> | undefined;
 
 type Seed = { reach?: Reachability; outposts?: Outpost[]; commands?: Command[]; metrics?: unknown[]; view?: FleetView; alarmsHealth?: string; routes?: Table };
@@ -147,19 +148,13 @@ async function mount(path = `/web/components/${uuidFor("cf-c-bar")}`, membership
     ...seed?.routes,
   });
   leafServer = server;
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  leafClient = qc;
   window.history.pushState({}, "", path);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/components/:id" component={() => <SignedIn><Page /></SignedIn>} />
-        <Route path="/explore" component={() => <div data-testid="fleet-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const r = renderRoutes([
+    { path: "/components/:id", component: () => <SignedIn><Page /></SignedIn> },
+    { path: "/explore", component: () => <div data-testid="fleet-page" /> },
+  ], { base: "/web" });
   await server.settle();
-  return Object.assign(r, { server, qc });
+  return Object.assign(r, { server });
 }
 
 afterEach(cleanup);
@@ -541,7 +536,8 @@ describe("the leaf's dispatch facts (#786)", () => {
     const row = await screen.findByTestId("key-row-tcp-connect-time");
     fireEvent.click(within(row).getByRole("button", { name: /^Expand TCP Connect Time/ }));
     leafServer!.set("/components/{name}/metrics", { metrics: spreadMetrics(5.1) });
-    await leafServer!.reload(leafClient!);
+    await revalidated();
+    await leafServer!.settle();
     await waitFor(() => expect(within(screen.getByTestId("sub-row-tcp-connect-time-tcp")).getByTestId("value").textContent).toBe("5.1"));
     expect(screen.getByTestId("key-row-tcp-connect-time")).toBe(row);
     expect(within(row).getByTestId("key-expand").getAttribute("aria-expanded")).toBe("true");
@@ -614,7 +610,8 @@ describe("the leaf's dispatch facts (#786)", () => {
     const qcReach = { ...rejectedReach, endpoints: rejectedReach.endpoints.map((e) => ({ ...e, last_seen: new Date(Date.now() + 5_000).toISOString() })) };
     // The server answers the next poll with fresh objects.
     leafServer!.set("/components/{name}/reachability", qcReach);
-    await leafServer!.reload(leafClient!);
+    await revalidated();
+    await leafServer!.settle();
     expect(container.contains(rung)).toBe(true);
   });
 
@@ -860,7 +857,7 @@ describe("the component leaf refreshes (#934)", () => {
 
   it("holds the poll while the tab is hidden", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    focusManager.setFocused(false);
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     try {
       const { server } = await mount();
       // The mount's own first reads are not a poll; nothing after them is.
@@ -868,11 +865,11 @@ describe("the component leaf refreshes (#934)", () => {
       await vi.advanceTimersByTimeAsync(20_000);
       expect(server.calls.length).toBe(atMount);
     } finally {
-      focusManager.setFocused(undefined);
+      hidden.mockRestore();
     }
   });
 
-  // A poll that returns the same data changes nothing TanStack can see, so
+  // A poll that returns the same data changes nothing the page can see, so
   // the card's ages must move with a clock of their own: an outpost that dies
   // leaves the last answer standing, and only time says it is old.
   it("ages the card with the clock when the polled data stays the same", async () => {

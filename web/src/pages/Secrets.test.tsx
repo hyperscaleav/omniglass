@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Secrets from "./Secrets";
 import { type Secret } from "../lib/secrets";
 import { type SecretType } from "../lib/secret_types";
@@ -9,7 +8,7 @@ import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { pickTree, selectedTree, treeOptions } from "../components/TreeSelect.testkit";
 import { pageHeader } from "../lib/handover";
-import { reply, serve, type Table } from "../testing/server";
+import { reply, serve, type Server, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 
 // A secret at the `platform` tier is install-wide, so the server gates the write on
@@ -34,6 +33,10 @@ const fleetWriter: Me = { user: { id: "u-est", kind: "person" }, person: { usern
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
 
+// The fake server of the page under test. A blade or the create form reads who is
+// signed in and the lists itself, and those reads answer a moment after it opens.
+let page: Server;
+
 // over adds or replaces routes: what a write answers, or a list the test changes.
 async function mount(me: Me = owner, over: Table = {}) {
   const server = serve({
@@ -46,23 +49,28 @@ async function mount(me: Me = owner, over: Table = {}) {
     "/components": { components: [] },
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const view = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><Secrets /></SignedIn>
-    </QueryClientProvider>
+    <SignedIn><Secrets /></SignedIn>
   ));
   await server.settle();
+  page = server;
   return Object.assign(view, { server });
 }
 
 async function openBlade(name: string): Promise<HTMLElement> {
   fireEvent.click(screen.getByText(name));
-  return waitFor(() => {
+  const blade = await waitFor(() => {
     const el = asides()[0];
     if (!el) throw new Error("no blade yet");
     return el as HTMLElement;
   });
+  await page.settle();
+  return blade;
+}
+
+async function openCreate() {
+  fireEvent.click(screen.getByRole("button", { name: /new secret/i }));
+  await page.settle();
 }
 
 const scopeOptions = () =>
@@ -72,7 +80,7 @@ describe("Secrets page platform-tier authority", () => {
   it("posts the type handle, never the uuid, when creating a secret (#467)", async () => {
     const { server } = await mount(owner, { "POST /secrets": () => reply({}, 201) });
     expect(await screen.findByText("poll_community")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /new secret/i }));
+    await openCreate();
     const typeSelect = screen.getByLabelText("Type") as HTMLSelectElement;
     fireEvent.change(typeSelect, { target: { value: typeSelect.options[1]?.value ?? typeSelect.options[0].value } });
     fireEvent.input(screen.getByLabelText("Name"), { target: { value: "poll" } });
@@ -87,7 +95,7 @@ describe("Secrets page platform-tier authority", () => {
   it("offers the Platform scope to a user that holds the install-wide permission", async () => {
     await mount(owner);
     expect(await screen.findByText("poll_community")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /new secret/i }));
+    await openCreate();
     expect(scopeOptions()).toContain("platform");
     expect((screen.getByLabelText("Scope") as HTMLSelectElement).value).toBe("platform");
   });
@@ -95,7 +103,7 @@ describe("Secrets page platform-tier authority", () => {
   it("withholds the Platform scope from a fleet writer and names the missing capability", async () => {
     await mount(fleetWriter);
     expect(await screen.findByText("poll_community")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /new secret/i }));
+    await openCreate();
     expect(scopeOptions()).not.toContain("platform");
     expect((screen.getByLabelText("Scope") as HTMLSelectElement).value).not.toBe("platform");
     expect(screen.getByText(/platform:create/)).toBeInTheDocument();
@@ -162,7 +170,7 @@ describe("Secrets create lands on the new row (#471)", () => {
       "/secrets": () => ({ secrets: made ? [...seed, created] : seed }),
     });
     expect(await screen.findByText("poll_community")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /new secret/i }));
+    await openCreate();
     const typeSelect = screen.getByLabelText("Type") as HTMLSelectElement;
     fireEvent.change(typeSelect, { target: { value: "snmp-community" } });
     fireEvent.input(screen.getByLabelText("Name"), { target: { value: "door_code" } });
@@ -173,7 +181,7 @@ describe("Secrets create lands on the new row (#471)", () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    expect(within(blade).getByTestId("secret-name").textContent).toBe("door_code");
+    expect((await within(blade).findByTestId("secret-name")).textContent).toBe("door_code");
   });
 });
 
@@ -187,7 +195,7 @@ describe("Secrets create owner picker survives duplicate names (#627)", () => {
     const annexA = { id: uuidFor("loc-annex-a"), name: "annex", location_type: "campus" };
     const annexB = { id: uuidFor("loc-annex-b"), name: "annex", location_type: "campus" };
     const { server } = await mount(owner, { "/secrets": { secrets: [] }, "/locations": { locations: [annexA, annexB] } });
-    fireEvent.click(screen.getByRole("button", { name: /new secret/i }));
+    await openCreate();
     fireEvent.change(screen.getByLabelText("Scope"), { target: { value: "location" } });
     await server.settle();
     const ownerSelect = await screen.findByLabelText("Location");
@@ -224,7 +232,7 @@ describe("Secrets type and name presentation (#2447)", () => {
   it("the create form names the chosen type beneath the picker", async () => {
     await mount(owner);
     await screen.findByText("poll_community");
-    fireEvent.click(screen.getByRole("button", { name: /new secret/i }));
+    await openCreate();
     const typeSelect = screen.getByLabelText("Type") as HTMLSelectElement;
     fireEvent.change(typeSelect, { target: { value: "snmp-community" } });
     expect(screen.getByTestId("type-name").textContent).toBe("snmp-community");

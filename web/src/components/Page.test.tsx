@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { flush } from "solid-js";
 import { render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Page from "./Page";
 import TopBar from "./TopBar";
 import { pageHeader } from "../lib/handover";
@@ -11,14 +10,7 @@ import { navByPath } from "../lib/nav";
 // route gets both from the nav metadata, so the sidebar, the top bar and the page
 // say the same words (#2447).
 function wrap(inner: () => any) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={inner} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(inner);
 }
 
 function shell(page: () => any, section = "Admin") {
@@ -52,6 +44,28 @@ describe("Page header from the nav metadata", () => {
     shell(() => <Page route="/roles" title="Custom" subtitle="Own words."><p>body</p></Page>);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Custom");
     expect(screen.getByTestId("page-header").textContent).toContain("Own words.");
+  });
+
+  // A redirect mounts the next page before the last one is torn down (a
+  // location that holds one system becomes that system's page): the old page
+  // leaving must not wipe the header the new one already set.
+  it("keeps the next page's header when the page before it leaves after", () => {
+    const before = render(() => <Page title="Floor 7" name="hq-tower-7-01" trail={[{ key: "explore", label: "Explore", href: "/explore" }]}><p>a</p></Page>);
+    render(() => <Page title="Wilkins" name="hq-mr65-1" trail={[{ key: "hq", label: "Headquarters", href: "/locations/hq" }]}><p>b</p></Page>);
+    flush();
+    before.unmount();
+    flush();
+    expect(pageHeader()?.title).toBe("Wilkins");
+    expect(pageHeader()?.trail?.[0]?.label).toBe("Headquarters");
+  });
+
+  it("clears the header when the last page leaves", () => {
+    const only = render(() => <Page title="Wilkins"><p>b</p></Page>);
+    flush();
+    expect(pageHeader()?.title).toBe("Wilkins");
+    only.unmount();
+    flush();
+    expect(pageHeader()).toBeUndefined();
   });
 
   it("the Roles hint says roles are built in", () => {

@@ -3,6 +3,8 @@ import type { CommandBody } from "../api/api.gen";
 import type { Endpoint } from "./endpoints";
 import type { Driver } from "./drivers";
 import { LEAF_POLL_MS } from "./component_leaf";
+import { query } from "@solidjs/router";
+import { keyPrefix } from "./read";
 
 // The commands data layer (#1155): thin typed wrappers over the generated
 // client, plus the pure derivations the commands panel renders. A COMMAND is
@@ -16,9 +18,7 @@ import { LEAF_POLL_MS } from "./component_leaf";
 
 export type Command = CommandBody;
 
-export const COMPONENT_COMMANDS_PREFIX = ["component-commands"] as const;
-export const componentCommandsKey = (name: string) => [...COMPONENT_COMMANDS_PREFIX, name] as const;
-export const commandKey = (name: string, id: number) => [...COMPONENT_COMMANDS_PREFIX, name, "one", id] as const;
+export const COMPONENT_COMMANDS_PREFIX = "component-commands";
 
 // While a command is in flight its row moves within a second (a reply settles
 // it inside its outpost's cycle), so the history polls quickly; at rest it polls
@@ -32,11 +32,19 @@ export async function componentCommands(name: string): Promise<Command[]> {
   return (data?.commands ?? []) as Command[];
 }
 
+export const componentCommandsQuery = query(componentCommands, COMPONENT_COMMANDS_PREFIX);
+
 export async function getCommand(name: string, id: number): Promise<Command> {
   const { data, error } = await api.GET("/components/{name}/commands/{id}", { params: { path: { name, id } } });
   if (error) throw error;
   return data as Command;
 }
+
+export const commandQuery = query(getCommand, `${COMPONENT_COMMANDS_PREFIX}/one`);
+
+// componentCommandsKeys is every read of one component's commands (the list
+// and each command), for revalidate.
+export const componentCommandsKeys = (name: string): string[] => [keyPrefix(componentCommandsQuery, name), keyPrefix(commandQuery, name)];
 
 export type IssueCommand = { command_type: string; value?: unknown; params?: Record<string, unknown> };
 

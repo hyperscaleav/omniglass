@@ -1,7 +1,9 @@
-import { Show, createMemo, createSignal, type JSX } from "solid-js";
+import { Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Page from "../components/Page";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
-import { useNavigate, useParams } from "@solidjs/router";
+import { revalidated, useRead } from "../lib/read";
+import { useParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
 import TreeList, { type FormState, type ListConfig, type ListCtx, type ListNode, type PageDescriptor } from "../components/TreeList";
 import KVStacked from "../components/KVStacked";
 import FieldRow from "../components/FieldRow";
@@ -10,8 +12,7 @@ import { useFormActions } from "../lib/formactions";
 import { Download, Plus, Trash } from "../components/icons";
 import {
   type FileRow,
-  FILES_KEY,
-  listFiles,
+  filesQuery,
   createFile,
   downloadFile,
   deleteFile,
@@ -57,10 +58,9 @@ export const filesDescriptor: PageDescriptor = {
 export default function Files() {
   const params = useParams();
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const me = useMe();
 
-  const files = useQuery(() => ({ queryKey: FILES_KEY, queryFn: listFiles }));
+  const files = useRead(filesQuery);
 
   // Flat forest: each file is a childless node addressed by its id, sorted by name.
   const nodes = createMemo<FileNode[]>(() =>
@@ -85,7 +85,7 @@ export default function Files() {
     setErr(null);
     try {
       await deleteFile(n.raw.id);
-      await qc.invalidateQueries({ queryKey: FILES_KEY });
+      await revalidated(filesQuery.key);
       navigate("/files");
     } catch (e) {
       setErr(describeError(e));
@@ -215,7 +215,6 @@ export default function Files() {
 // bytes, base64-encode them, and default the name and MIME type from the picked
 // File. Files carry no in-place edit in this slice, so the edit branch is a note.
 function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: ListCtx<FileNode> }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const [name, setName] = createSignal("");
   const [contentType, setContentType] = createSignal("");
@@ -277,7 +276,7 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
         content: c,
         sensitive: sensitive(),
       });
-      await qc.invalidateQueries({ queryKey: FILES_KEY });
+      await revalidated(filesQuery.key);
       props.close();
     } catch (er) {
       setFormErr(describeError(er));

@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { Notification } from "../lib/action_rules";
 import Tooltip from "./ui/Tooltip";
 

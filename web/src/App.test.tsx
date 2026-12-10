@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { render, screen, cleanup, within } from "./testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import App from "./App";
 import Page from "./components/Page";
 
@@ -20,14 +18,7 @@ afterEach(() => {
 });
 
 function shell(body: () => any) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router root={App}>
-        <Route path="*" component={body} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  return render(() => body(), { root: (props) => <App>{props.children}</App> });
 }
 
 describe("the page title is not repeated in the top bar", () => {

@@ -1,7 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
 import LocationZoom from "../pages/LocationZoom";
 import BladeStack from "./BladeStack";
 import { BladesContext, createBladeController, type BladeController } from "../lib/blades";
@@ -14,6 +12,9 @@ import { SEEDED_LEVELS } from "../lib/testseverity";
 import { reply, serve, type Req } from "../testing/server";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // LocationDetail (#2423): the location page and the location blade render ONE
 // body, so a blade shows every section, tab and action its page shows: the
@@ -78,20 +79,16 @@ function api(as: Me = me) {
   return server;
 }
 
-const client = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-
 async function mountPage(id: string, as: Me = me) {
   window.history.pushState({}, "", `/web/locations/${id}`);
   const server = api(as);
-  const qc = client();
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/locations/:id" component={LocationZoom} />
-        <Route path="/explore" component={() => <div data-testid="explore-page" />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes(
+    [
+      { path: "/locations/:id", component: LocationZoom },
+      { path: "/explore", component: () => <div data-testid="explore-page" /> },
+    ],
+    { base: "/web" },
+  );
   await server.settle();
 }
 
@@ -99,25 +96,23 @@ async function mountBlade(id: string, path = "/web/explore", as: Me = me) {
   window.history.pushState({}, "", path);
   const server = api(as);
   let controller!: BladeController;
-  const qc = client();
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route
-          path="/explore"
-          component={() => {
-            controller = createBladeController();
-            controller.push({ kind: "location", id });
-            return (
-              <BladesContext.Provider value={controller}>
-                <BladeStack controller={controller} registry={fleetRegistry} />
-              </BladesContext.Provider>
-            );
-          }}
-        />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes(
+    [
+      {
+        path: "/explore",
+        component: () => {
+          controller = createBladeController();
+          controller.push({ kind: "location", id });
+          return (
+            <BladesContext value={controller}>
+              <BladeStack controller={controller} registry={fleetRegistry} />
+            </BladesContext>
+          );
+        },
+      },
+    ],
+    { base: "/web" },
+  );
   await server.settle();
   return { controller: () => controller };
 }

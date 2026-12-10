@@ -1,15 +1,12 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import IdentitiesPanel from "./IdentitiesPanel";
 import {
-  identityBindingsKey,
   type IdentityBindings,
   type UnboundIdentities,
 } from "../lib/identity_bindings";
 import { type Component as Comp } from "../lib/components";
-import { SYSTEMS_KEY, type System } from "../lib/systems";
+import { type System } from "../lib/systems";
 import { type Location } from "../lib/locations";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
@@ -76,16 +73,9 @@ async function mount(opts: { bindings?: IdentityBindings; unbound?: UnboundIdent
     "/auth/me": admin,
     ...opts.routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <IdentitiesPanel component={CONDUIT} canUpdate={opts.canUpdate ?? true} />} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  const result = render(() => <IdentitiesPanel component={CONDUIT} canUpdate={opts.canUpdate ?? true} />);
   if (opts.settle ?? true) await server.settle();
-  return { ...result, qc, server };
+  return { ...result, server };
 }
 
 type Mounted = Awaited<ReturnType<typeof mount>>;
@@ -214,13 +204,12 @@ describe("IdentitiesPanel", () => {
         "/systems": () => ({ systems: refused ? systems.slice(0, 2) : systems }),
       },
     });
-    const spy = vi.spyOn(q.qc, "invalidateQueries");
     fireEvent.click(q.getByRole("button", { name: "Bind zr-annex-1" }));
     fireEvent.change(q.getByLabelText("Owner for zr-annex-1"), { target: { value: `system:${uuidFor("annex")}` } });
     fireEvent.click(q.getByRole("button", { name: "Bind zr-annex-1 to the picked owner" }));
 
     expect((await q.findByRole("alert")).textContent).toContain("Not found: the owner is gone, or outside what you can see.");
-    await waitFor(() => expect(spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey))).toContain(JSON.stringify(SYSTEMS_KEY)));
+    await waitFor(() => expect(q.server.callsTo("GET", "/systems").length).toBe(2));
   });
 
   it("removes a binding after a confirm, and the identity reads as unbound again", async () => {
@@ -302,10 +291,9 @@ describe("IdentitiesPanel", () => {
     const q = await mount({
       routes: { [`DELETE ${BINDING}`]: () => reply({ status: 404, title: "Not Found", detail: "no binding of this identity on this conduit" }, 404) },
     });
-    const spy = vi.spyOn(q.qc, "invalidateQueries");
     fireEvent.click(q.getByRole("button", { name: "Unbind zr-boardroom-a" }));
     expect((await q.findByRole("alert")).textContent).toContain("This binding is already gone, or its owner is outside what you can see.");
-    await waitFor(() => expect(spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey))).toContain(JSON.stringify(identityBindingsKey(CONDUIT))));
+    await waitFor(() => expect(q.server.callsTo("GET", `/components/${CONDUIT}/identity-bindings`).length).toBe(2));
   });
 
   it("ties the Bind button to its picker by an id that survives a value with spaces", async () => {

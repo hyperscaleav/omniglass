@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
 import type { Crumb } from "./breadcrumb";
 
@@ -76,27 +76,45 @@ export function contextEntries(subjects: Subject[]): ContextEntry[] {
   return kept.map((s) => ({ description: s.kind, value: s.ref }));
 }
 
-const [pageName, setPageName] = createSignal<string | undefined>();
+const [pageName, setPageName] = createSignal<string | undefined>(undefined, { ownedWrite: true });
 
 // namePage is the name or address of the entity the page shows, set by the
 // Page primitive for a detail page, so omnibot is handed the page by its
 // entity's name or address.
-export function namePage(name: string | undefined) {
+// owner is the page that set the name; a page leaving clears only its own, so
+// a page mounted before the last one is torn down (a redirect) keeps its name.
+let nameOwner: object | undefined;
+export function namePage(name: string | undefined, owner?: object) {
+  nameOwner = owner;
   setPageName(name);
+}
+export function releasePageName(owner: object) {
+  if (nameOwner !== owner) return;
+  nameOwner = undefined;
+  setPageName(undefined);
 }
 
 // A detail page also hands the bar its trail: the path above its title, each crumb a link.
 // `kind` is the list link before the h1, `system` the primary system after it, and
 // `trail` the location path on the second line.
 export type PageHeader = { title: string | JSX.Element; hint?: string; trail?: Crumb[]; kind?: Crumb; system?: Crumb };
-const [header, setHeader] = createSignal<PageHeader | undefined>();
+const [header, setHeader] = createSignal<PageHeader | undefined>(undefined, { ownedWrite: true });
 
 // pageHeader is the title and hint of the mounted Page, which the top bar renders
 // as the page's one header row (#2575); pageHeaded is true while one is mounted.
 export const pageHeader = header;
 export const pageHeaded = () => header() !== undefined;
-export function setPageHeader(h: PageHeader | undefined) {
+// The same rule for the header: a page leaving clears it only while it is the
+// page that set it.
+let headerOwner: object | undefined;
+export function setPageHeader(h: PageHeader | undefined, owner?: object) {
+  headerOwner = owner;
   setHeader(h);
+}
+export function releasePageHeader(owner: object) {
+  if (headerOwner !== owner) return;
+  headerOwner = undefined;
+  setHeader(undefined);
 }
 
 // pageHere is the page the person is on, the context every prompt carries.
@@ -123,7 +141,7 @@ export function triageCall(s: Subject): SkillCall | undefined {
   };
 }
 
-const [triage, setTriage] = createSignal<Subject | undefined>();
+const [triage, setTriage] = createSignal<Subject | undefined>(undefined, { ownedWrite: true });
 
 // pendingTriage is an alarm the person asked to triage from outside the panel,
 // for the panel to run once it is open.

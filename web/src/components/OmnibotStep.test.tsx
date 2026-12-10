@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, cleanup, within, fireEvent } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import OmnibotStep, { STEP_RENDERERS } from "./OmnibotStep";
 import type { Step } from "../lib/assistant";
 import { uuidFor } from "../lib/testids";
@@ -15,9 +14,7 @@ afterEach(cleanup);
 
 function show(step: Step, waiting = false) {
   return render(() => (
-    <Router>
-      <Route path="*" component={() => <OmnibotStep step={step} waiting={waiting} />} />
-    </Router>
+    <OmnibotStep step={step} waiting={waiting} />
   ));
 }
 

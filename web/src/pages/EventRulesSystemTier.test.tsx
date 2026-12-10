@@ -1,7 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Rules from "./Rules";
 import { type EventRule } from "../lib/event_rules";
 import { type SystemEventRule } from "../lib/system_event_rules";
@@ -92,11 +90,7 @@ async function mount(me: Me = admin, url = "/event-rules", list: SystemEventRule
     "DELETE /system-event-rules/{namespace}/{name}": rec(() => reply({}, 204)),
     "POST /system-event-rules": written(201),
   });
-  const r = render(() => (
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })}>
-      <Router><Route path="*" component={() => <SignedIn><Rules /></SignedIn>} /></Router>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <SignedIn><Rules /></SignedIn>);
   await current.settle();
   return r;
 }
@@ -213,6 +207,7 @@ describe("Event rules page, system tier", () => {
     fireEvent.click(screen.getByText("New rule"));
     await current.settle();
     fireEvent.click(await screen.findByRole("radio", { name: "On systems" }));
+    await current.settle();
     fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "no-sound" } });
     fireEvent.input(screen.getByLabelText("Fires when"), { target: { value: 'slot.speaker["muted"] == "true"' } });
     // One set of field labels and one severity choice on both tiers (#3329).
@@ -285,6 +280,7 @@ describe("Event rules page, system tier", () => {
     await blade();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const fire = (await screen.findByLabelText("Fire event type")) as HTMLSelectElement;
+    await current.settle();
     expect(fire.value).toBe("rule-fired");
     expect([...fire.options].map((o) => o.value)).toEqual(["rule-fired", "rule-cleared", "no-picture"]);
     fireEvent.change(fire, { target: { value: "no-picture" } });
@@ -305,6 +301,7 @@ describe("Event rules page, system tier", () => {
     fireEvent.click(screen.getByText("New rule"));
     await current.settle();
     fireEvent.click(await screen.findByRole("radio", { name: "On systems" }));
+    await current.settle();
     fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "no-sound" } });
     fireEvent.input(screen.getByLabelText("Fires when"), { target: { value: 'slot.speaker["muted"] == "true"' } });
     fireEvent.change(screen.getByLabelText("Fire event type"), { target: { value: "no-picture" } });

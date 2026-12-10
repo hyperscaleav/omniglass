@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route, useLocation } from "@solidjs/router";
+import { useLocation } from "@solidjs/router";
 import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider, createCursor } from "../lib/cursor";
 import type { TimeRange } from "../lib/time_range";
@@ -65,21 +64,12 @@ function Where() {
 }
 
 function mount(host: "page" | "blade" = "page") {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const cursor = createCursor();
   render(() => (
-    <Router
-      root={() => (
-        <QueryClientProvider client={qc}>
-          <CursorProvider cursor={cursor}>
-            <Where />
-            <TimelineOverlay starred={starredProp()} kind="components" id="disp" range={hour} host={host} />
-          </CursorProvider>
-        </QueryClientProvider>
-      )}
-    >
-      <Route path="*" component={() => null} />
-    </Router>
+    <CursorProvider cursor={cursor}>
+      <Where />
+      <TimelineOverlay starred={starredProp()} kind="components" id="disp" range={hour} host={host} />
+    </CursorProvider>
   ));
 }
 

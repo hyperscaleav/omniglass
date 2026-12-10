@@ -1,8 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Component } from "solid-js";
@@ -83,13 +81,8 @@ describe("no read-only kind renders a disabled button", () => {
   it.each(readOnly)("%s", async (path) => {
     const fx = FIXTURES[path];
     expect(fx, `read-only catalog ${path} has no fixture here: add one`).toBeDefined();
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     const server = serve({ "/auth/me": admin, [fx.route]: { [fx.wrap]: fx.rows } });
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={fx.Page} /></Router>
-      </QueryClientProvider>
-    ));
+    render(() => <fx.Page />);
     await server.settle();
     expect(document.querySelectorAll("button:disabled, [aria-disabled='true']")).toHaveLength(0);
     fireEvent.click((await screen.findAllByRole("row"))[1]);

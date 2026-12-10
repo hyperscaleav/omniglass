@@ -1,19 +1,17 @@
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import NotFound from "./NotFound";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // The not-found face is its own page: it names the address that was asked for,
 // offers the two doors a lost person wants (Home, Explore), points at the
 // command palette, and wears no "soon" badge (#2445).
 function mount(path: string) {
   window.history.pushState({}, "", `/web${path}`);
-  return render(() => (
-    <Router base="/web">
-      <Route path="*" component={NotFound} />
-    </Router>
-  ));
+  return render(() => <NotFound />, { base: "/web" });
 }
 
 describe("NotFound", () => {

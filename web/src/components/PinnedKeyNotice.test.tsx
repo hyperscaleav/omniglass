@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { createSignal } from "solid-js";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SessionNotice from "./SessionNotice";
 import { type Me } from "../lib/auth";
-import { REACHABILITY_KEY, type ReachEndpoint } from "../lib/reachability";
+import { reachabilityQuery, type ReachEndpoint } from "../lib/reachability";
+import { markRetryPending } from "../lib/session";
+import { useRead } from "../lib/read";
 import { serve } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { isOff } from "../test-tip";
@@ -55,16 +56,22 @@ async function mount(start: ReachEndpoint, me: Me | null = operator, retry: unkn
     "/endpoints": { endpoints: [] },
     [`POST ${retryPath}`]: retry,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const invalidate = vi.spyOn(qc, "invalidateQueries");
   const [iface, setIface] = createSignal(start);
+  // The component page reads the reachability the notice sits on; a trust must
+  // make it read again.
+  const Reachability = () => {
+    useRead(reachabilityQuery, () => [compId] as const);
+    return null;
+  };
   render(() => (
-    <QueryClientProvider client={qc}>
+    <>
+      <Reachability />
       <SessionNotice iface={iface()} component={compId} now={now} />
-    </QueryClientProvider>
+    </>
   ));
   await server.settle();
-  return { setIface, invalidate, server };
+  const reads = () => server.callsTo("GET", `/components/${compId}/reachability`).length;
+  return { setIface, reads, server };
 }
 
 const trustButton = () => screen.getByRole("button", { name: "Trust this key" }) as HTMLButtonElement;
@@ -74,7 +81,11 @@ const dialog = () => screen.getByRole("alertdialog");
 const confirmButton = () => within(dialog()).getByRole("button", { name: "Trust this key" }) as HTMLButtonElement;
 
 describe("PinnedKeyNotice", async () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    // A retry in hand is kept past a test; none is in hand at the start of one.
+    markRetryPending(epId, { ts: "none", at: 0 });
+  });
 
   it("names the pinned and the offered key from the gate, never from the reason", async () => {
     await mount(hostKeyRejected());
@@ -112,12 +123,13 @@ describe("PinnedKeyNotice", async () => {
   });
 
   it("trusts exactly the offered key it showed, then waits on the session", async () => {
-    const { invalidate, server } = await mount(hostKeyRejected());
+    const { reads, server } = await mount(hostKeyRejected());
+    expect(reads()).toBe(1);
     fireEvent.click(trustButton());
     fireEvent.click(confirmButton());
     await waitFor(() => expect(trusts(server)).toHaveLength(1));
     expect(server.callsTo("POST", retryPath)[0].body).toEqual({ host_key: offered });
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: [...REACHABILITY_KEY(compId)] }));
+    await waitFor(() => expect(reads()).toBe(2));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     // Until the session moves, neither Trust nor Retry can stack a second redial.
     await waitFor(() => expect(isOff(trustButton())).toBe(true));
@@ -181,7 +193,11 @@ describe("PinnedKeyNotice", async () => {
 // same: both keys from the gate, Trust this key behind endpoint:retry, and the
 // trust waits on the gate rather than a session there is none of.
 describe("PinnedKeyNotice for a probe's gate, no session held", async () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    // A retry in hand is kept past a test; none is in hand at the start of one.
+    markRetryPending(epId, { ts: "none", at: 0 });
+  });
 
   it.each([
     ["ssh", "host-key", "The host key changed"],
@@ -193,7 +209,7 @@ describe("PinnedKeyNotice for a probe's gate, no session held", async () => {
       session: undefined,
       rejection: { rung: "responsive", class: cls, ts: ago(40_000), pinned_key: pinned, offered_key: offered, reason: `${cls}: the key changed` },
     });
-    const { invalidate, server } = await mount(probe);
+    const { reads, server } = await mount(probe);
     expect(screen.getByText(heading)).toBeTruthy();
     expect(screen.getByTestId("pinned-key").textContent).toBe(pinned);
     expect(screen.getByTestId("offered-key").textContent).toBe(offered);
@@ -202,7 +218,7 @@ describe("PinnedKeyNotice for a probe's gate, no session held", async () => {
     fireEvent.click(confirmButton());
     await waitFor(() => expect(trusts(server)).toHaveLength(1));
     expect(trusts(server)[0]).toMatchObject({ body: { host_key: offered } });
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: [...REACHABILITY_KEY(compId)] }));
+    await waitFor(() => expect(reads()).toBe(2));
     await waitFor(() => expect(isOff(trustButton())).toBe(true));
   });
 

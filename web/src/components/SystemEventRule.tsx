@@ -1,9 +1,10 @@
 import RuleSeverity from "./RuleSeverity";
 import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "./SeverityOptions";
-import { For, Show, createMemo, createSignal, useContext, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
+import { revalidated, useRead } from "../lib/read";
 import BladeTitle from "./BladeTitle";
 import FieldRow from "./FieldRow";
 import KVStacked from "./KVStacked";
@@ -34,25 +35,25 @@ import { changedFields } from "../lib/standard_rules";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { FLEET_ALARMS_PREFIX } from "../lib/alarms";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
-import { EVENT_TYPES_KEY, listEventTypes } from "../lib/event_types";
+import { eventTypesQuery } from "../lib/event_types";
 import { hiddenWords } from "../lib/calc_rules";
 import {
   SYSTEM_EVENT_RULES_KEY,
+  systemEventRulesQuery,
+  systemRuleStateQuery,
   createSystemEventRule,
   deleteSystemEventRule,
-  getSystemRuleState,
-  listSystemEventRules,
   renameSystemEventRule,
   systemAddressOf,
   previewSystemEventRule,
   systemEventRuleHref,
   systemEventRuleRowId,
-  systemRuleStateKey,
   updateSystemEventRule,
   type SystemEventRule,
   type SystemPreviewPoint,
   type SystemRuleFiring,
 } from "../lib/system_event_rules";
+import { withBase } from "../lib/base";
 
 // A system event rule's own parts on the Event rules page (#3329), which lists
 // both tiers as Calc rules does: its blade (its criteria over a standard's
@@ -98,7 +99,7 @@ export function statusCell(r: SystemEventRule): JSX.Element {
 // useRuleLookup reads one rule by its row address, system:<namespace>/<name>
 // or a uuid, and whether the list has loaded.
 function useRuleLookup(ref: string): { row: () => SystemEventRule | undefined; loaded: () => boolean } {
-  const rules = useQuery(() => ({ queryKey: SYSTEM_EVENT_RULES_KEY, queryFn: listSystemEventRules }));
+  const rules = useRead(systemEventRulesQuery);
   return { row: () => findCatalogRow(rules.data, systemAddressOf(ref)), loaded: () => rules.isSuccess };
 }
 
@@ -115,12 +116,9 @@ export const systemEventRuleBlade: BladeDef = {
 // A rule's writes close or raise system alarms: the health and the queue
 // read them, so both refresh with the lists.
 function useRefresh() {
-  const qc = useQueryClient();
   return () => Promise.all([
-    qc.invalidateQueries({ queryKey: SYSTEM_EVENT_RULES_KEY }),
-    invalidateRuleReads(qc),
-    qc.invalidateQueries({ queryKey: [...SYSTEM_HEALTH_PREFIX] }),
-    qc.invalidateQueries({ queryKey: [...FLEET_ALARMS_PREFIX] }),
+    revalidated([SYSTEM_EVENT_RULES_KEY, SYSTEM_HEALTH_PREFIX, FLEET_ALARMS_PREFIX]),
+    invalidateRuleReads(),
   ]);
 }
 
@@ -128,7 +126,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
-  const ui = useContext(RulesUiContext);
+  const ui = useContext(RulesUiContext) ?? undefined;
   const refresh = useRefresh();
   const lookup = useRuleLookup(p.address);
   const row = lookup.row;
@@ -140,12 +138,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
   // timer of its own.
   const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: row()?.name ?? systemAddressOf(p.address) });
   const counts = () => [row()?.firing ?? 0, row()?.open_alarms ?? 0, row()?.pending_streaks ?? 0, row()?.version ?? 0] as const;
-  const state = useQuery(() => ({
-    queryKey: [...systemRuleStateKey(stateRef()), ...counts()],
-    queryFn: () => getSystemRuleState(stateRef()),
-    enabled: !!row(),
-    placeholderData: (prev: Awaited<ReturnType<typeof getSystemRuleState>> | undefined) => prev,
-  }));
+  const state = useRead(systemRuleStateQuery, () => !!row() && ([stateRef().namespace, stateRef().name, ...counts()] as const), { keepPrevious: true });
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
 
@@ -254,7 +247,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <section class="flex flex-col gap-2">
               <Eyebrow label="Explains" hint={SYSTEM_RULE_HINTS.explains} />
               <span class="flex flex-wrap gap-1.5">
-                <For each={r().explains}>{(x) => <A href={systemEventRuleHref(x)} class="badge badge-outline badge-sm font-data">{x}</A>}</For>
+                <For each={r().explains}>{(x) => <a href={withBase(systemEventRuleHref(x))} class="badge badge-outline badge-sm font-data">{x}</a>}</For>
               </span>
             </section>
           </Show>
@@ -288,7 +281,7 @@ function RuleBladeBody(p: { address: string }): JSX.Element {
             <Eyebrow
               label={`Open alarms${state.data ? ` (${state.data.open.length})` : ""}`}
               hint={SYSTEM_RULE_HINTS.open}
-              right={<A href={alarmsForRuleHref(r().name)} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</A>}
+              right={<a href={withBase(alarmsForRuleHref(r().name))} class="link text-[11px] text-muted hover:text-base-content">See them on the alarms page</a>}
             />
             <Show when={state.data} fallback={<span class="text-[12px] text-faint">Loading…</span>}>
               <SystemStateList
@@ -352,29 +345,29 @@ function SystemStateList<T extends Pick<SystemRuleFiring, "system" | "system_id"
   return (
     <Show when={p.items.length > 0} fallback={<span class="text-[12px] text-faint">{p.empty}</span>}>
       <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-        <For each={shown()}>
+        <For each={shown()} keyed={(it) => it.system_id}>
           {(it) => (
             <li class="flex flex-col gap-1.5 px-3 py-2 text-sm">
               <span class="flex items-center gap-2">
                 <span class="flex min-w-0 flex-col">
-                  <A href={`/systems/${it.system_id}`} class="truncate font-medium hover:underline">{it.system}</A>
+                  <a href={withBase(`/systems/${it().system_id}`)} class="truncate font-medium hover:underline">{it().system}</a>
                   <span class="truncate text-[11px] text-faint">
-                    <For each={it.members.filter((m) => m.component_id)}>
+                    <For each={it().members.filter((m) => m.component_id)} keyed={(m) => `${m.slot}:${m.component_id}`}>
                       {(m, i) => (
                         <>
                           {i() > 0 ? ", " : ""}
-                          <span class="font-data">{m.slot}</span>{" "}
-                          <A href={`/components/${m.component_id}`} class="hover:underline">{m.component}</A>
+                          <span class="font-data">{m().slot}</span>{" "}
+                          <a href={withBase(`/components/${m().component_id}`)} class="hover:underline">{m().component}</a>
                         </>
                       )}
                     </For>
-                    <Show when={it.members_hidden > 0}>
-                      {it.members.some((m) => m.component_id) ? "; " : ""}
-                      {hiddenWords(it.members_hidden, "member")}
+                    <Show when={it().members_hidden > 0}>
+                      {it().members.some((m) => m.component_id) ? "; " : ""}
+                      {hiddenWords(it().members_hidden, "member")}
                     </Show>
                   </span>
                 </span>
-                <span class="ml-auto flex flex-none items-center gap-2">{p.trailing(it)}</span>
+                <span class="ml-auto flex flex-none items-center gap-2">{p.trailing(it())}</span>
               </span>
             </li>
           )}
@@ -396,10 +389,9 @@ const asSystemPoint = (at: PreviewPoint | null): SystemPreviewPoint | null => (a
 // PATCH first and the :rename last, so a refused rename (a taken name)
 // leaves the rest saved and says why.
 export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemEventRule; onSaved: (r: SystemEventRule) => void | Promise<void> }): JSX.Element {
-  const qc = useQueryClient();
   const refresh = useRefresh();
-  const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
-  const others = useQuery(() => ({ queryKey: SYSTEM_EVENT_RULES_KEY, queryFn: listSystemEventRules }));
+  const eventTypes = useRead(eventTypesQuery);
+  const others = useRead(systemEventRulesQuery);
   const [name, setName] = createSignal(p.rule?.name ?? "");
   const [draft, setDraft] = createSignal<RuleDraft>(draftOf(p.rule));
   const [fireType, setFireType] = createSignal(p.rule?.fire_event_type ?? "rule-fired");
@@ -448,7 +440,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
     } catch (e) {
       setErr(describeError(e));
       // A PATCH that landed before a refused rename is saved: show it.
-      if (p.mode === "edit") await qc.invalidateQueries({ queryKey: SYSTEM_EVENT_RULES_KEY });
+      if (p.mode === "edit") await revalidated(SYSTEM_EVENT_RULES_KEY);
     } finally {
       setBusy(false);
     }
@@ -487,7 +479,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
           class="select select-bordered w-full font-data"
           onChange={(e) => setFireType(e.currentTarget.value)}
         >
-          <For each={eventTypes.data ?? []}>{(t) => <option value={t.name}>{t.name}</option>}</For>
+          <For each={eventTypes.data ?? []} keyed={(t) => t.name}>{(t) => <option value={t().name}>{t().name}</option>}</For>
         </select>
       </FieldRow>
       <FieldRow label="Clear event type" info={SYSTEM_RULE_HINTS.events}>
@@ -496,7 +488,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
           class="select select-bordered w-full font-data"
           onChange={(e) => setClearType(e.currentTarget.value)}
         >
-          <For each={eventTypes.data ?? []}>{(t) => <option value={t.name}>{t.name}</option>}</For>
+          <For each={eventTypes.data ?? []} keyed={(t) => t.name}>{(t) => <option value={t().name}>{t().name}</option>}</For>
           <option value="">No clear event</option>
         </select>
       </FieldRow>
@@ -506,17 +498,17 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
             Explains <InfoTip label="explains" text={SYSTEM_RULE_HINTS.explains} />
           </legend>
           <div class="flex max-h-40 flex-col gap-1 overflow-y-auto rounded-box border border-base-300 px-3 py-2">
-            <For each={explainable()}>
+            <For each={explainable()} keyed={(o) => o.name}>
               {(o) => (
                 <label class="flex min-w-0 cursor-pointer items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     class="checkbox checkbox-xs"
-                    aria-label={entityLabel(o)}
-                    checked={explains().includes(o.name)}
-                    onChange={(e) => toggleExplains(o.name, e.currentTarget.checked)}
+                    aria-label={entityLabel(o())}
+                    checked={explains().includes(o().name)}
+                    onChange={(e) => toggleExplains(o().name, e.currentTarget.checked)}
                   />
-                  <span class="min-w-0 flex-1 truncate">{entityLabel(o)}</span>
+                  <span class="min-w-0 flex-1 truncate">{entityLabel(o())}</span>
                 </label>
               )}
             </For>

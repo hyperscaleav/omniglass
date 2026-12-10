@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, fireEvent, cleanup } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import TroubleshootButton from "./TroubleshootButton";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
@@ -13,11 +12,8 @@ const person = (permissions: string[]): Me => ({ user: { id: "u-1", kind: "perso
 
 async function mount(me: Me, alarm = { component: "videobar-1", raised_by_rule: "icmp-unreachable", raised_at: "2026-11-18T10:00:00Z", message: "Video feed lost" }) {
   const server = serve({ "/auth/me": me });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <TroubleshootButton alarm={alarm} />
-    </QueryClientProvider>
+    <TroubleshootButton alarm={alarm} />
   ));
   await server.settle();
   return r;

@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
 import type { DriverStarBody } from "../api/api.gen";
+import { query } from "@solidjs/router";
 
 // The drivers data layer: thin typed wrappers over the generated client for the
 // driver catalog (the driver picker on the product form). A driver is the
@@ -100,7 +101,7 @@ export type Driver = {
   stars?: DriverStarBody[] | null;
 };
 
-export const DRIVERS_KEY = ["drivers"] as const;
+export const driversQuery = query(listDrivers, "drivers");
 
 export async function listDrivers(): Promise<Driver[]> {
   const { data, error } = await api.GET("/drivers");

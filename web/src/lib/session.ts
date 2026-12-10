@@ -2,6 +2,7 @@ import { api } from "../api/client";
 import type { ReachRejectionBody, ReachSessionBody } from "../api/api.gen";
 import { can, type Me } from "./auth";
 import { STALENESS_WINDOW_MS, lastSeenAt, layerUp, type ReachEndpoint } from "./reachability";
+import { createStore } from "solid-js";
 
 // A held session as the console reads it (#1059): the state the outpost last
 // published for an endpoint's session (ADR-0150, ADR-0155), aged by what the
@@ -250,7 +251,14 @@ export function retryRefusal(me: Me | null | undefined): string | null {
 // endpoint's blade show one each) holds the retry, and neither can stack a
 // second redial while the outpost has not picked up the first.
 export type RetryPending = { ts: string; at: number };
-export const RETRY_PENDING_KEY = (endpointID: string) => ["session-retry", endpointID] as const;
+
+// retryPending reads an endpoint's retry in hand, and markRetryPending records
+// one. The store is plain state: nothing is read from the server.
+const [retryPendingStore, setRetryPendingStore] = createStore<Record<string, RetryPending>>({});
+export const retryPending = (endpointID: string): RetryPending | undefined => retryPendingStore[endpointID];
+export const markRetryPending = (endpointID: string, v: RetryPending): void => setRetryPendingStore((d) => {
+    d[endpointID] = v;
+  });
 
 // RETRY_WAIT_MS bounds how long a retry is held in hand: past it, an outpost that
 // never answered (offline, the endpoint moved) no longer keeps Retry spinning.

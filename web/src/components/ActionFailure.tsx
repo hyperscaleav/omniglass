@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 
 // ActionFailure (#2441): how an alarm control reports a failed write. One short

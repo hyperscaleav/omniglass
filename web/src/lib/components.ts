@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import { nameCheckOf, type NameCheck } from "./namecheck";
+import { query } from "@solidjs/router";
 
 // The components data layer: thin typed wrappers over the generated client, so
 // the page stays declarative and the calls are unit-testable against a mocked
@@ -51,7 +52,7 @@ export type Component = {
   effective_tags?: Record<string, string>;
 };
 
-export const COMPONENTS_KEY = ["components"] as const;
+export const componentsQuery = query(listComponents, "components");
 
 // COMPONENTS_PAGE is the most rows the API returns for one read of /components
 // (#2942); a fleet larger than it is read a page at a time.

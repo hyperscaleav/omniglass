@@ -1,4 +1,5 @@
-import { For, Show, createSignal, onCleanup, type JSX } from "solid-js";
+import { For, Show, createSignal, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Tooltip from "./ui/Tooltip";
 import { tagHue } from "../lib/tagcolor";
 
@@ -70,7 +71,7 @@ function OneLine(props: { children: JSX.Element; full: () => JSX.Element }): JSX
       contentClass="z-100 max-w-sm rounded-box border border-base-300 bg-base-100 p-2 shadow-lg"
       content={props.full()}
     >
-      <span ref={attach} class="flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-hidden" classList={{ "tag-fade": overflowing() }}>
+      <span ref={attach} class={["flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-hidden", { "tag-fade": overflowing() }]}>
         {props.children}
       </span>
     </Tooltip>

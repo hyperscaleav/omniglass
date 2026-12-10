@@ -1,6 +1,7 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import Page from "../components/Page";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import { identityColumn } from "../components/IdentityCell";
 import BladeTitle from "../components/BladeTitle";
@@ -12,8 +13,7 @@ import SecretFields from "../components/SecretFields";
 import CreateSecretForm from "../components/CreateSecretForm";
 import {
   type Secret,
-  SECRETS_KEY,
-  listSecrets,
+  secretsQuery,
   updateSecret,
   deleteSecret,
   isEnvSecret,
@@ -49,7 +49,7 @@ function fieldsPreview(s: Secret): JSX.Element {
         {(f, i) => (
           <>
             <Show when={i()}><span class="text-faint">, </span></Show>
-            <span class="text-faint">{f.name}</span>=<span classList={{ "text-faint": f.secret }}>{f.value}</span>
+            <span class="text-faint">{f.name}</span>=<span class={{ "text-faint": f.secret }}>{f.value}</span>
           </>
         )}
       </For>
@@ -66,7 +66,7 @@ const columns: FlatColumn<Secret>[] = [
 
 export default function Secrets() {
   const me = useMe();
-  const secrets = useQuery(() => ({ queryKey: SECRETS_KEY, queryFn: listSecrets }));
+  const secrets = useRead(secretsQuery);
 
   // Rendered in the order ListSecrets serves, on both arms of its query (#613, #757).
   const rows = createMemo(() => secrets.data ?? []);
@@ -108,7 +108,7 @@ export const secretBlade: BladeDef = {
 };
 
 function useSecretById(id: string): () => Secret | undefined {
-  const secrets = useQuery(() => ({ queryKey: SECRETS_KEY, queryFn: listSecrets }));
+  const secrets = useRead(secretsQuery);
   return () => (secrets.data ?? []).find((s) => s.id === id);
 }
 
@@ -121,7 +121,6 @@ function SecretBladeTitle(p: { id: string }): JSX.Element {
 }
 
 function SecretBladeBody(p: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -152,7 +151,7 @@ function SecretBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteSecret(s.id);
       blades.close();
-      await qc.invalidateQueries({ queryKey: SECRETS_KEY });
+      await revalidated(secretsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -168,7 +167,7 @@ function SecretBladeBody(p: { id: string }): JSX.Element {
     setErr(null);
     try {
       await updateSecret(s.id, { fields, label: label() });
-      await qc.invalidateQueries({ queryKey: SECRETS_KEY });
+      await revalidated(secretsQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure

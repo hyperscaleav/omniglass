@@ -8,18 +8,20 @@ import { api } from "../api/client";
 import type { KeyInstanceBody, KeyInstancesBody } from "../api/api.gen";
 import type { ChartSample } from "./chart";
 import { fmtClock, fmtTime } from "./format";
+import { query } from "@solidjs/router";
 
 export type ComponentKeyInstances = KeyInstancesBody;
 export type ComponentInstance = KeyInstanceBody;
 
-export const componentInstancesKey = (component: string, key?: string) => ["component-instances", component, key ?? null] as const;
-export const COMPONENT_INSTANCES_PREFIX = ["component-instances"] as const;
+export const COMPONENT_INSTANCES_PREFIX = "component-instances";
 
 export async function componentInstances(component: string, key?: string): Promise<ComponentKeyInstances[]> {
   const res = await api.GET("/components/{name}/instances", { params: { path: { name: component }, query: key ? { key } : {} } });
   if (res.error) throw res.error;
   return (res.data?.keys ?? []) as ComponentKeyInstances[];
 }
+
+export const componentInstancesQuery = query(componentInstances, COMPONENT_INSTANCES_PREFIX);
 
 // removeInstance takes an instance out of the component's tables now, rather
 // than at its table's expiry: the soft DELETE (the alarm clear's precedent),

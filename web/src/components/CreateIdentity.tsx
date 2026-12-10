@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import FieldRow from "./FieldRow";
 import PenToggle, { takeOver } from "./PenToggle";
 import { type FleetKind, type Pen, ordinalNote, penState } from "../lib/namegen";
@@ -171,11 +172,10 @@ export default function CreateIdentity(props: CreateIdentityProps): JSX.Element 
         >
           <input
             ref={(el) => props.nameRef?.(el)}
-            class="input input-bordered join-item w-full min-w-0 font-data"
-            classList={{ "input-locked": nameState() === "generated", "input-error": !!props.nameError?.() }}
-            aria-invalid={!!props.nameError?.()}
+            class={["input input-bordered join-item w-full min-w-0 font-data", { "input-locked": nameState() === "generated", "input-error": !!props.nameError?.() }]}
+            aria-invalid={!!props.nameError?.() ? "true" : "false"}
             value={nameState() === "generated" ? nameText() : props.namePen.value()}
-            readOnly={nameState() === "generated"}
+            readonly={nameState() === "generated"}
             placeholder={props.namePlaceholder}
             onClick={() => takeOver(nameState(), props.namePen)}
             onInput={(e) => props.namePen.setValue(e.currentTarget.value)}
@@ -199,13 +199,12 @@ export default function CreateIdentity(props: CreateIdentityProps): JSX.Element 
           }
         >
           <input
-            class="input input-bordered join-item w-full min-w-0"
-            classList={{
+            class={["input input-bordered join-item w-full min-w-0", {
               "input-locked": displayState() === "generated",
               "italic text-muted": displayState() === "generated" && !labelAvailable(),
-            }}
+            }]}
             value={displayState() === "generated" ? labelText() || nameText() : props.displayPen.value()}
-            readOnly={displayState() === "generated"}
+            readonly={displayState() === "generated"}
             placeholder={props.displayPlaceholder}
             onClick={() => takeOver(displayState(), props.displayPen)}
             onInput={(e) => props.displayPen.setValue(e.currentTarget.value)}

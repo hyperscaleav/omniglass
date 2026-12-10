@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { alarmDurationText } from "../lib/alarms";
 import Tooltip from "./ui/Tooltip";

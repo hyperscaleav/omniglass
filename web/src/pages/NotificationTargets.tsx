@@ -1,5 +1,6 @@
-import { For, Match, Show, Switch, createContext, createMemo, createSignal, useContext, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Match, Show, Switch, createContext, createMemo, createSignal, useContext } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -20,13 +21,13 @@ import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { toggled, PILL_NEUTRAL } from "../lib/subscriptions";
-import { SECRETS_KEY, listSecrets } from "../lib/secrets";
-import { GROUPS_KEY, listGroups } from "../lib/groups";
-import { USERS_KEY, listUsers, userName } from "../lib/users";
-import { ACTION_RULES_KEY, listActionRules, usedBy } from "../lib/action_rules";
+import { secretsQuery } from "../lib/secrets";
+import { groupsQuery } from "../lib/groups";
+import { usersQuery, userName } from "../lib/users";
+import { actionRulesQuery, usedBy } from "../lib/action_rules";
 import {
   KIND_WORDS,
-  NOTIFICATION_TARGETS_KEY,
+  notificationTargetsQuery,
   PEOPLE_CHANNELS,
   TARGET_KINDS,
   createNotificationTarget,
@@ -34,7 +35,6 @@ import {
   deleteNotificationTarget,
   destination,
   emptyTargetDraft,
-  listNotificationTargets,
   revealTargetUrl,
   targetDraftErrors,
   targetDraftFrom,
@@ -89,12 +89,11 @@ function statusPill(enabled: boolean): JSX.Element {
 // and saving or closing lands back on the target's blade (the Rules page's
 // model, since a form never stacks over a blade).
 type TargetsUi = { openEdit: (name: string) => void };
-const TargetsUiContext = createContext<TargetsUi>();
+const TargetsUiContext = createContext<TargetsUi | null>(null);
 
 export default function NotificationTargets(): JSX.Element {
   const me = useMe();
-  const qc = useQueryClient();
-  const targets = useQuery(() => ({ queryKey: NOTIFICATION_TARGETS_KEY, queryFn: listNotificationTargets }));
+  const targets = useRead(notificationTargetsQuery);
   const rows = () => (targets.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const canCreate = () => canFleet(me.data, "notification_target", "create");
   const blades = createBladeController();
@@ -119,7 +118,7 @@ export default function NotificationTargets(): JSX.Element {
   ];
 
   return (
-    <TargetsUiContext.Provider value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
+    <TargetsUiContext value={{ openEdit: (name) => { blades.close(); setEditing(name); } }}>
       <div class="flex min-h-full flex-col gap-4">
         <FlatList<NotificationTarget>
           config={{
@@ -159,19 +158,19 @@ export default function NotificationTargets(): JSX.Element {
               mode="edit"
               target={t()}
               onSaved={async (saved) => {
-                await qc.invalidateQueries({ queryKey: NOTIFICATION_TARGETS_KEY });
+                await revalidated(notificationTargetsQuery.key);
                 backToBlade(saved.name);
               }}
             />
           </Drawer>
         )}
       </Show>
-    </TargetsUiContext.Provider>
+    </TargetsUiContext>
   );
 }
 
 function useTargetLookup(name: string): { row: () => NotificationTarget | undefined; loaded: () => boolean } {
-  const targets = useQuery(() => ({ queryKey: NOTIFICATION_TARGETS_KEY, queryFn: listNotificationTargets }));
+  const targets = useRead(notificationTargetsQuery);
   return { row: () => (targets.data ?? []).find((t) => t.name === name), loaded: () => targets.isSuccess };
 }
 
@@ -194,14 +193,13 @@ function ChannelPills(p: { channels: string[] | null | undefined }): JSX.Element
 }
 
 function TargetBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
-  const ui = useContext(TargetsUiContext);
+  const ui = useContext(TargetsUiContext) ?? undefined;
   const lookup = useTargetLookup(p.name);
   const row = lookup.row;
-  const rules = useQuery(() => ({ queryKey: ACTION_RULES_KEY, queryFn: listActionRules, enabled: can(me.data, "rule", "read") }));
+  const rules = useRead(actionRulesQuery, () => can(me.data, "rule", "read") && ([] as const));
   const senders = createMemo(() => usedBy(rules.data ?? [], p.name));
   const [err, setErr] = createSignal<string | null>(null);
   const canUpdate = () => canFleet(me.data, "notification_target", "update");
@@ -211,7 +209,7 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateNotificationTarget(t.name, { enabled: !t.enabled });
-      await qc.invalidateQueries({ queryKey: NOTIFICATION_TARGETS_KEY });
+      await revalidated(notificationTargetsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -223,7 +221,7 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteNotificationTarget(t.name);
       blades.close();
-      await qc.invalidateQueries({ queryKey: NOTIFICATION_TARGETS_KEY });
+      await revalidated(notificationTargetsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -330,7 +328,7 @@ function TargetBladeBody(p: { name: string }): JSX.Element {
               <Eyebrow label={`Used by${rules.data ? ` (${senders().length})` : ""}`} hint={TARGET_HINTS.usedBy} />
               <Show when={senders().length > 0} fallback={<span class="text-[12px] text-faint">No action rule sends here.</span>}>
                 <span class="flex flex-wrap gap-1.5" data-testid="target-used-by">
-                  <For each={senders()}>{(r) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content={r.name}><EntityLink kind="action_rule" entity={r} /></Tooltip>}</For>
+                  <For each={senders()} keyed={(r) => r.id}>{(r) => <Tooltip as="span" tabIndex={0} class="badge badge-ghost badge-sm" content={r().name}><EntityLink kind="action_rule" entity={r()} /></Tooltip>}</For>
                 </span>
               </Show>
             </section>
@@ -418,8 +416,7 @@ function TestPanel(p: { target: NotificationTarget }): JSX.Element {
         {(r) => (
           <div
             role="status"
-            class="alert alert-soft text-sm"
-            classList={{ "alert-success": r().ok, "alert-warning": !r().ok }}
+            class={["alert alert-soft text-sm", { "alert-success": r().ok, "alert-warning": !r().ok }]}
             data-testid="target-test-result"
             data-ok={String(r().ok)}
           >
@@ -440,7 +437,6 @@ function TestPanel(p: { target: NotificationTarget }): JSX.Element {
 // TypeScript (lib/notification_targets) and gates the submit; what the egress
 // contract admits is the server's call, said as its refusal.
 export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTarget; onSaved: (t: NotificationTarget) => void }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const start: TargetDraft = p.target ? targetDraftFrom(p.target) : emptyTargetDraft();
   const ident = createIdentity({ display: start.label, name: p.target?.name });
@@ -460,16 +456,12 @@ export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTa
   // The pickers' collections, each read only where its kind needs it and the
   // caller may read it. A signing secret is a platform hmac-key or
   // bearer-token; any other secret is refused by the route.
-  const secrets = useQuery(() => ({ queryKey: SECRETS_KEY, queryFn: listSecrets, enabled: kind() === "webhook" && can(me.data, "secret", "read") }));
+  const secrets = useRead(secretsQuery, () => kind() === "webhook" && can(me.data, "secret", "read") && ([] as const));
   const signing = createMemo(() =>
     (secrets.data ?? []).filter((s) => s.owner_kind === "platform" && (s.secret_type === "hmac-key" || s.secret_type === "bearer-token")).sort((a, b) => a.name.localeCompare(b.name)),
   );
-  const groups = useQuery(() => ({ queryKey: GROUPS_KEY, queryFn: listGroups, enabled: !editing && kind() === "user_group" }));
-  const people = useQuery(() => ({
-    queryKey: [...USERS_KEY, "person"],
-    queryFn: () => listUsers("person"),
-    enabled: !editing && kind() === "user",
-  }));
+  const groups = useRead(groupsQuery, () => !editing && kind() === "user_group" && ([] as const));
+  const people = useRead(usersQuery, () => !editing && kind() === "user" && (["person"] as const));
   const persons = createMemo(() => (people.data ?? []).filter((x) => x.person?.username).sort((a, b) => a.person!.username.localeCompare(b.person!.username)));
 
   const draft = (): TargetDraft => ({
@@ -503,7 +495,7 @@ export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTa
       const saved = editing
         ? await updateNotificationTarget(p.target!.name, updateTargetBody(draft(), p.target!))
         : await createNotificationTarget(createTargetBody(draft()));
-      await qc.invalidateQueries({ queryKey: NOTIFICATION_TARGETS_KEY });
+      await revalidated(notificationTargetsQuery.key);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));
@@ -579,7 +571,7 @@ export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTa
           <FieldRow label="Signed with" info={TARGET_HINTS.secret}>
             <select ref={bindSelectValue(secret, signing)} class="select select-bordered w-full" onChange={(e) => setSecret(e.currentTarget.value)}>
               <option value="">None: send unsigned</option>
-              <For each={signing()}>{(s) => <option value={s.name}>{`${entityLabel(s)} (${s.secret_type})`}</option>}</For>
+              <For each={signing()} keyed={(s) => s.name}>{(s) => <option value={s().name}>{`${entityLabel(s())} (${s().secret_type})`}</option>}</For>
             </select>
           </FieldRow>
         </Match>
@@ -600,7 +592,7 @@ export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTa
               <FieldRow label="User group" info={TARGET_HINTS.group}>
                 <select ref={bindSelectValue(group, () => groups.data)} class="select select-bordered w-full" onChange={(e) => setGroup(e.currentTarget.value)} aria-required="true" data-testid="target-group-select">
                   <option value="">Choose a user group</option>
-                  <For each={groups.data ?? []}>{(g) => <option value={g.name}>{entityLabel(g) === g.name ? g.name : `${entityLabel(g)} (${g.name})`}</option>}</For>
+                  <For each={groups.data ?? []} keyed={(g) => g.name}>{(g) => <option value={g().name}>{entityLabel(g()) === g().name ? g().name : `${entityLabel(g())} (${g().name})`}</option>}</For>
                 </select>
               </FieldRow>
               {shown("userGroup")}
@@ -617,7 +609,7 @@ export function TargetForm(p: { mode: "create" | "edit"; target?: NotificationTa
               <FieldRow label="Person" info={TARGET_HINTS.person}>
                 <select ref={bindSelectValue(person, persons)} class="select select-bordered w-full" onChange={(e) => setPerson(e.currentTarget.value)} aria-required="true">
                   <option value="">Choose a person</option>
-                  <For each={persons()}>{(h) => <option value={h.person!.username}>{userName(h) === h.person!.username ? h.person!.username : `${userName(h)} (${h.person!.username})`}</option>}</For>
+                  <For each={persons()} keyed={(h) => h.person!.username}>{(h) => <option value={h().person!.username}>{userName(h()) === h().person!.username ? h().person!.username : `${userName(h())} (${h().person!.username})`}</option>}</For>
                 </select>
               </FieldRow>
               {shown("user")}

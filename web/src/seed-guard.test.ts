@@ -4,9 +4,9 @@ import { join, relative } from "node:path";
 
 // A test gets its data the way the app does, from fetch, through the fake
 // server in testing/server.ts. It does not seed the query cache with
-// setQueryData: the console is leaving TanStack Query for the router's query(),
-// which keeps a value only five seconds and cannot be seeded, so a seeded test
-// would turn flaky or fail at the switch (#3445, #2595).
+// setQueryData: the console reads through the router's query() (#3446), which
+// keeps a value only five seconds, so a seeded test would turn flaky (#3445,
+// #2595). The guard stays so the old habit does not come back.
 
 const SRC = join(__dirname);
 const SELF = "seed-guard.test.ts";

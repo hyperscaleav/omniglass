@@ -1,8 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
-import { cleanup, render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { Router, Route, useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { cleanup, renderRoutes, fireEvent, screen, waitFor, within } from "../testing/render";
+import { useLocation } from "@solidjs/router";
 import CreatePage from "./CreatePage";
 import { type Template } from "../lib/templates";
 import { type Me } from "../lib/auth";
@@ -79,21 +78,16 @@ async function mount(path: string, me: Me = admin, standards: Standard[] = [], c
   table["POST /systems"] ??= {};
   table["POST /systems:renderLabel"] = {};
   const server = serve(table);
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
   landed = "";
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/systems/create" component={() => <CreatePage kind="system" />} />
-        <Route path="/locations/create" component={() => <CreatePage kind="location" />} />
-        <Route path="/components/create" component={() => <CreatePage kind="component" />} />
-        <Route path="/systems/:id" component={Landing} />
-        <Route path="/locations/:id" component={Landing} />
-        <Route path="/components/:id" component={Landing} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes([
+    { path: "/systems/create", component: () => <CreatePage kind="system" /> },
+    { path: "/locations/create", component: () => <CreatePage kind="location" /> },
+    { path: "/components/create", component: () => <CreatePage kind="component" /> },
+    { path: "/systems/:id", component: Landing },
+    { path: "/locations/:id", component: Landing },
+    { path: "/components/:id", component: Landing },
+  ]);
   await server.settle();
   return server;
 }
@@ -157,7 +151,10 @@ describe("CreatePage's From a standard (#3289, #3291)", () => {
 
   const fromStandard = async () => {
     fireEvent.click(await screen.findByRole("radio", { name: "From a standard" }));
-    return (await screen.findByLabelText("Standard")) as HTMLSelectElement;
+    const select = (await screen.findByLabelText("Standard")) as HTMLSelectElement;
+    // The standards arrive a moment after the form is drawn; a choice made before has no option to land on.
+    await waitFor(() => expect(select.options.length).toBeGreaterThan(1));
+    return select;
   };
 
   it("offers a system no template, only a standard", async () => {

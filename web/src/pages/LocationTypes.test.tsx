@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within, cleanup } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import LocationTypes from "./LocationTypes";
 import { type LocationType } from "../lib/location_types";
 import { type ClassifierProperty } from "../lib/classifier_properties";
 import { type PropertyRow } from "../lib/properties";
 import { useMe, type Me } from "../lib/auth";
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { serve, reply, type Server, type Table, type Req } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
@@ -52,6 +52,8 @@ function Known(p: { children: JSX.Element }) {
 // and metric catalogs, and each location type's contract (only wing declares
 // one). `over` adds or replaces routes.
 function host(rows: LocationType[], me: Me, over: Table = {}) {
+  // A blade an earlier mount left open is in the address; every mount starts clean.
+  window.history.pushState({}, "", "/");
   current = serve({
     "/auth/me": me,
     "/location-types": { location_types: rows },
@@ -61,13 +63,10 @@ function host(rows: LocationType[], me: Me, over: Table = {}) {
     "/location-types/{namespace}/{id}/metrics": { metrics: [] },
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   return render(() => (
-    <QueryClientProvider client={qc}>
-      <Known>
-        <LocationTypes />
-      </Known>
-    </QueryClientProvider>
+    <Known>
+      <LocationTypes />
+    </Known>
   ));
 }
 
@@ -139,6 +138,30 @@ describe("LocationTypes page", async () => {
     expect(screen.queryByText(/Derived from the label/)).toBeNull();
   });
 
+  // A create opens the new row's blade only once the list holds it: the blade
+  // reads its row from the list, so opening it first showed "not found".
+  it("opens the new row's blade on create, never a not-found one", async () => {
+    const rows = [...seed];
+    await mount(admin, {
+      "/location-types": () => ({ location_types: rows }),
+      "POST /location-types": (req: Req) => {
+        const body = req.body as { name: string; label: string };
+        const made: LocationType = { id: uuidFor("lt-lab"), name: body.name, label: body.label, namespace: "local", official: false, forked: false, icon: "map-pin", allowed_parent_types: [] };
+        rows.push(made);
+        return made;
+      },
+    });
+    fireEvent.click(screen.getByText("New location type"));
+    fireEvent.input(await screen.findByPlaceholderText("Wing"), { target: { value: "Lab" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create location type" }));
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => { if (document.body.textContent?.includes("Location type not found.")) seen.push("not found"); });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await waitFor(() => expect(within(asides()[asides().length - 1] as HTMLElement).getAllByText("Lab").length).toBeGreaterThan(0));
+    watch.disconnect();
+    expect(seen).toEqual([]);
+  });
+
   // Regression for the nested-<label> bug: the picker used to live inside the
   // shared Field component, whose root is a for-less <label>. A click anywhere
   // in that label (the heading, the hint) forwards to the first labelable
@@ -198,8 +221,8 @@ describe("LocationTypes page", async () => {
     // root]. The chip resolves the type name to its label (Campus, not
     // the raw "campus"), and the sentinel renders as "Root", so the two read
     // consistently.
-    expect((within(blade).getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(true);
-    expect(within(blade).getByText("Campus")).toBeTruthy();
+    expect(((await within(blade).findByLabelText("Edit")) as HTMLButtonElement).disabled).toBe(true);
+    expect(await within(blade).findByText("Campus")).toBeTruthy();
     expect(within(blade).getByText("Root")).toBeTruthy();
     expect(within(blade).queryByText("campus")).toBeNull();
     // No pencil means no route into edit mode: the contract panels stay facts.
@@ -218,7 +241,7 @@ describe("LocationTypes page", async () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    const editBtn = within(blade).getByLabelText("Edit") as HTMLButtonElement;
+    const editBtn = (await within(blade).findByLabelText("Edit")) as HTMLButtonElement;
     const deleteBtn = within(blade).getByText("Delete").closest("button") as HTMLButtonElement;
     expect(editBtn.disabled).toBe(true);
     expect(deleteBtn.disabled).toBe(true);
@@ -630,6 +653,6 @@ describe("LocationTypes blade heading", async () => {
       return el as HTMLElement;
     });
     const heading = blade.querySelector("header .truncate") as HTMLElement;
-    expect(heading.textContent).toBe("Machine hall");
+    await waitFor(() => expect(heading.textContent).toBe("Machine hall"));
   });
 });

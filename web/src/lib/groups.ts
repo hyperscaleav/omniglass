@@ -1,6 +1,8 @@
 import { api } from "../api/client";
 import { entityLabel } from "./entities";
 import type { Grant, CreateGrant } from "./users";
+import { query } from "@solidjs/router";
+import { keyPrefix } from "./read";
 
 // The user-groups data layer: a group holds role x scope grants that its
 // members inherit. A thin typed wrapper over the generated client, gated by
@@ -38,7 +40,21 @@ export function issuerHost(issuer: string): string {
   }
 }
 
-export const GROUPS_KEY = ["user-groups"] as const;
+export const GROUPS_KEY = "user-groups";
+export const groupsQuery = query(listGroups, GROUPS_KEY);
+export const groupQuery = query(getGroup, `${GROUPS_KEY}/detail`);
+export const groupMembersQuery = query(listGroupMembers, `${GROUPS_KEY}/members`);
+export const groupMappingsQuery = query(listGroupMappings, `${GROUPS_KEY}/idp-mappings`);
+export const groupGrantsQuery = query(listGroupGrants, `${GROUPS_KEY}/grants`);
+
+// groupKeys is every read of one group (its detail, members, IdP mappings and
+// grants), for revalidate.
+export const groupKeys = (id: string): string[] => [
+  keyPrefix(groupQuery, id),
+  keyPrefix(groupMembersQuery, id),
+  keyPrefix(groupMappingsQuery, id),
+  keyPrefix(groupGrantsQuery, id),
+];
 
 // A just-created group opens its blade directly in edit mode, so the operator adds
 

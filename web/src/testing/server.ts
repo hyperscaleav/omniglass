@@ -79,8 +79,6 @@ export type Server = {
   set(key: string, answer: unknown): void;
   /** Wait until the app has stopped asking: no read in flight, none new after a pause. */
   settle(): Promise<void>;
-  /** Read again what the page shows: invalidate the client's queries, then settle. */
-  reload(qc: { invalidateQueries(): Promise<unknown> }): Promise<void>;
   /** Requests no route answered (these fail the test when it ends). */
   unmatched: string[];
 };
@@ -174,10 +172,6 @@ export function serve(table: Record<string, unknown> = {}): Server {
         else quiet = 0;
         seen = calls.length;
       }
-    },
-    async reload(qc) {
-      await qc.invalidateQueries();
-      await server.settle();
     },
     unmatched,
   };

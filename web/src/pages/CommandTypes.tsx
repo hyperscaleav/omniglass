@@ -1,6 +1,7 @@
 import { createIdentity, entityLabel } from "../lib/entities";
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -15,16 +16,15 @@ import { bindSelectValue } from "../lib/selectvalue";
 import { Plus } from "../components/icons";
 import {
   type CommandTypeRow,
-  COMMAND_TYPES_KEY,
-  listCommandTypes,
+  commandTypesQuery,
   createCommandType,
   updateCommandType,
   deleteCommandType,
   readSettleWindow,
   type SettleWindowDraft,
 } from "../lib/command_types";
-import { PROPERTIES_KEY, listProperties, type PropertyRow } from "../lib/properties";
-import { METRICS_KEY, listMetricTypes, type MetricRow } from "../lib/metric_types";
+import { propertiesQuery, type PropertyRow } from "../lib/properties";
+import { metricTypesQuery, type MetricRow } from "../lib/metric_types";
 import { useMe, can } from "../lib/auth";
 import { catalogLock } from "../lib/catalog";
 import { describeError } from "../lib/format";
@@ -111,10 +111,9 @@ function SettleWindowField(p: {
   return (
     <FieldRow label={SETTLE_LABEL} hint={SETTLE_HINT} eyebrow={p.eyebrow}>
       <input
-        class="input input-bordered w-full font-data"
-        classList={{ "input-error": !!p.draft.error }}
+        class={["input input-bordered w-full font-data", { "input-error": !!p.draft.error }]}
         type="number"
-        aria-required={p.targeted}
+        aria-required={p.targeted ? "true" : "false"}
         placeholder={p.targeted ? "e.g. 15" : "0"}
         value={p.value}
         onInput={(e) => p.onInput(e.currentTarget.value)}
@@ -129,8 +128,8 @@ function SettleWindowField(p: {
 // grouped by lane; one selection sets one arm, so the exclusive arc cannot be
 // violated from this form. Follows Products' VendorSelect idiom.
 function TargetSelect(p: { value: string; onChange: (v: string) => void }): JSX.Element {
-  const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
+  const properties = useRead(propertiesQuery);
+  const metrics = useRead(metricTypesQuery);
   // The RENDERED label, not the raw column, so this is deliberately NOT
   // lib/entities' byLabel: entityLabel falls back to the name, so an unlabelled
   // catalog row sorts among the labelled ones under its own name rather than at
@@ -148,13 +147,13 @@ function TargetSelect(p: { value: string; onChange: (v: string) => void }): JSX.
     <select ref={bindSelectValue(() => p.value, propertyOptions, metricOptions)} class="select select-bordered w-full" onChange={(e) => p.onChange(e.currentTarget.value)}>
       <option value="">None (fire-and-forget)</option>
       <optgroup label="Properties">
-        <For each={propertyOptions()}>
-          {(r) => <option value={`property:${r.name}`}>{entityLabel(r)}</option>}
+        <For each={propertyOptions()} keyed={(r) => r.name}>
+          {(r) => <option value={`property:${r().name}`}>{entityLabel(r())}</option>}
         </For>
       </optgroup>
       <optgroup label="Metrics">
-        <For each={metricOptions()}>
-          {(m) => <option value={`metric:${m.name}`}>{entityLabel(m)}</option>}
+        <For each={metricOptions()} keyed={(m) => m.name}>
+          {(m) => <option value={`metric:${m().name}`}>{entityLabel(m())}</option>}
         </For>
       </optgroup>
     </select>
@@ -172,7 +171,7 @@ const columns: FlatColumn<CommandTypeRow>[] = [
 
 export default function CommandTypes(): JSX.Element {
   const me = useMe();
-  const commandTypes = useQuery(() => ({ queryKey: COMMAND_TYPES_KEY, queryFn: listCommandTypes }));
+  const commandTypes = useRead(commandTypesQuery);
   const rows = () => (commandTypes.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const canCreate = () => can(me.data, "command_type", "create");
 
@@ -217,12 +216,11 @@ function CommandTypeBladeTitle(p: { name: string }): JSX.Element {
 }
 
 function useCommandTypeRow(name: string): () => CommandTypeRow | undefined {
-  const commandTypes = useQuery(() => ({ queryKey: COMMAND_TYPES_KEY, queryFn: listCommandTypes }));
+  const commandTypes = useRead(commandTypesQuery);
   return () => findCatalogRow(commandTypes.data, name);
 }
 
 function CommandTypeBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -257,7 +255,7 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteCommandType(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: COMMAND_TYPES_KEY });
+      await revalidated(commandTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -283,7 +281,7 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
         settle_window_seconds: w.seconds,
         ...splitTarget(target()),
       });
-      await qc.invalidateQueries({ queryKey: COMMAND_TYPES_KEY });
+      await revalidated(commandTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e;
@@ -350,7 +348,6 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
 // fire-and-forget type sends none at all and takes the server's default, and a
 // settleable one cannot be created until its window is stated.
 export function CreateCommandTypeForm(p: { onCreated: (r: CommandTypeRow) => void }): JSX.Element {
-  const qc = useQueryClient();
   const identity = createIdentity();
   const { display, name } = identity;
   const [description, setDescription] = createSignal("");
@@ -385,7 +382,7 @@ export function CreateCommandTypeForm(p: { onCreated: (r: CommandTypeRow) => voi
         target_metric_type: arms.target_metric_type || undefined,
         settle_window_seconds: settleDraft().seconds,
       });
-      await qc.invalidateQueries({ queryKey: COMMAND_TYPES_KEY });
+      await revalidated(commandTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Variables from "./Variables";
 import { type Variable } from "../lib/variables";
 import { type Me } from "../lib/auth";
@@ -36,13 +35,10 @@ async function mount(me: Me = owner, answers: { variables?: Variable[]; location
     "/systems": { systems: [] },
     "/components": { components: [] },
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn>
-        <Variables />
-      </SignedIn>
-    </QueryClientProvider>
+    <SignedIn>
+      <Variables />
+    </SignedIn>
   ));
   await server.settle();
   return Object.assign(r, { server });
@@ -72,9 +68,11 @@ describe("Variables page platform-tier authority", () => {
   });
 
   it("withholds the Platform scope from a fleet writer and names the missing capability", async () => {
-    await mount(fleetWriter);
+    const { server } = await mount(fleetWriter);
     expect(await screen.findByText("poll-interval")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /new variable/i }));
+    // The form's own read of who is signed in answers a moment after it opens.
+    await server.settle();
     // The control the server would refuse is not offered, and the default falls to
     // the most specific tier the caller may actually write at.
     expect(scopeOptions()).not.toContain("platform");
@@ -83,9 +81,10 @@ describe("Variables page platform-tier authority", () => {
   });
 
   it("hides Edit and Delete on a platform-tier row from a fleet writer and says why", async () => {
-    await mount(fleetWriter);
+    const { server } = await mount(fleetWriter);
     expect(await screen.findByText("poll-interval")).toBeInTheDocument();
     const blade = await openBlade("poll-interval");
+    await server.settle();
     expect(within(blade).queryByLabelText("Edit")).not.toBeInTheDocument();
     expect(within(blade).queryByRole("button", { name: /delete/i })).not.toBeInTheDocument();
     expect(within(blade).getByText(/platform:update/)).toBeInTheDocument();
@@ -93,9 +92,10 @@ describe("Variables page platform-tier authority", () => {
   });
 
   it("keeps Edit and Delete on a row below the tier for the same fleet writer", async () => {
-    await mount(fleetWriter);
+    const { server } = await mount(fleetWriter);
     expect(await screen.findByText("room_poll")).toBeInTheDocument();
     const blade = await openBlade("room_poll");
+    await server.settle();
     expect(within(blade).getByLabelText("Edit")).toBeInTheDocument();
     expect(within(blade).queryByText(/platform:update/)).not.toBeInTheDocument();
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -103,9 +103,10 @@ describe("Variables page platform-tier authority", () => {
   });
 
   it("keeps Edit and Delete on a platform-tier row for an owner", async () => {
-    await mount(owner);
+    const { server } = await mount(owner);
     expect(await screen.findByText("poll-interval")).toBeInTheDocument();
     const blade = await openBlade("poll-interval");
+    await server.settle();
     expect(within(blade).getByLabelText("Edit")).toBeInTheDocument();
     expect(within(blade).queryByText(/platform:update/)).not.toBeInTheDocument();
   });

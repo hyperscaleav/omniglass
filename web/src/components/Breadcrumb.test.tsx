@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import Breadcrumb from "./Breadcrumb";
 import type { Crumb } from "../lib/breadcrumb";
 
@@ -8,9 +7,7 @@ afterEach(cleanup);
 
 function mount(crumbs: Crumb[]) {
   render(() => (
-    <Router>
-      <Route path="*" component={() => <Breadcrumb crumbs={crumbs} />} />
-    </Router>
+    <Breadcrumb crumbs={crumbs} />
   ));
   return within(screen.getByRole("navigation", { name: "Breadcrumb" }));
 }

@@ -1,11 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, waitFor } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import InboxIndicator from "./InboxIndicator";
 import { type Me } from "../lib/auth";
 import { INBOX_PREFIX } from "../lib/inbox";
 import { serve } from "../testing/server";
+import { revalidated } from "../lib/read";
 
 // The top bar's bell (#1355): the unread count from the inbox read, a link
 // to the inbox, and nothing at all for a user without notification:read.
@@ -14,16 +13,9 @@ const noInbox: Me = { user: { id: "u-2", kind: "person" }, person: { username: "
 
 async function mount(me: Me, unread = 0) {
   const server = serve({ "/auth/me": me, "/auth/me/notifications": { notifications: [], unread } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={InboxIndicator} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  render(() => <InboxIndicator />);
   await server.settle();
-  return { qc, server };
+  return { server };
 }
 
 describe("InboxIndicator", () => {
@@ -56,10 +48,10 @@ describe("InboxIndicator", () => {
   });
 
   it("follows a mark: invalidating the inbox prefix refetches the count", async () => {
-    const { qc, server } = await mount(viewer, 5);
+    const { server } = await mount(viewer, 5);
     expect((await screen.findByTestId("inbox-unread")).textContent).toBe("5");
     server.set("/auth/me/notifications", { notifications: [], unread: 1 });
-    await qc.invalidateQueries({ queryKey: INBOX_PREFIX });
+    await revalidated(INBOX_PREFIX);
     await waitFor(() => expect(screen.getByTestId("inbox-unread").textContent).toBe("1"));
     const call = server.callsTo("GET", "/auth/me/notifications")[0];
     expect(call.query).toContain("unread=true");

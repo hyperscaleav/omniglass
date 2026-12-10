@@ -1,8 +1,6 @@
 import { uuidFor } from "../lib/testids";
 import { describe, it, expect, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
 import ActionRules from "./ActionRules";
 import { type Me } from "../lib/auth";
 import { type ActionRule, type Notification } from "../lib/action_rules";
@@ -57,15 +55,10 @@ async function mount(me: Me = admin, recent: Notification[] = [], over: Table = 
     ...over,
   });
   current = server;
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", "/action-rules");
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="/action-rules" component={() => <SignedIn><ActionRules /></SignedIn>} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  renderRoutes([
+    { path: "/action-rules", component: () => <SignedIn><ActionRules /></SignedIn> },
+  ]);
   await server.settle();
   return server;
 }

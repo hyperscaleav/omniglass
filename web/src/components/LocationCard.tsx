@@ -1,19 +1,20 @@
 import { Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
-import { A } from "@solidjs/router";
+import { Dynamic } from "@solidjs/web";
+
 import { can, useMe } from "../lib/auth";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import TagPills from "./TagPills";
 import { resolveIcon } from "./icons";
 import { useBlades } from "../lib/blades";
-import { FLEET_VIEW_KEY, ancestors, fleetView, locationIndex } from "../lib/fleet";
-import { LOCATIONS_KEY, listLocations } from "../lib/locations";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
+import { fleetViewQuery, ancestors, locationIndex } from "../lib/fleet";
+import { locationsQuery } from "../lib/locations";
+import { locationTypesQuery } from "../lib/location_types";
 import { entityLabel } from "../lib/entities";
 import { systemsAtLocation } from "../lib/detail";
 import Tooltip from "./ui/Tooltip";
+import { withBase } from "../lib/base";
 
 // LocationCard (#872): a location as context. Systems are what Omniglass monitors;
 // locations are folders and metadata about where, so a detail view shows its
@@ -36,9 +37,9 @@ export default function LocationCard(props: {
 }) {
   const blades = useBlades();
   const me = useMe();
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
+  const view = useRead(fleetViewQuery);
+  const locations = useRead(locationsQuery);
+  const types = useRead(locationTypesQuery);
   const location = () => (view.data?.locations ?? []).find((l) => l.id === props.locationId);
   const type = () => (types.data ?? []).find((t) => t.name === location()?.location_type);
   const tags = () => (locations.data ?? []).find((l) => l.id === props.locationId)?.effective_tags ?? {};
@@ -55,7 +56,7 @@ export default function LocationCard(props: {
           <span class="flex min-w-0 items-center gap-2">
             <span class="flex-none text-faint"><Dynamic component={resolveIcon(type()?.icon || "map-pin")} size={16} /></span>
             <Show when={props.showName}>
-              <A href={`/locations/${p().id}`} class="truncate font-medium hover:underline">{entityLabel(p())}</A>
+              <a href={withBase(`/locations/${p().id}`)} class="truncate font-medium hover:underline">{entityLabel(p())}</a>
             </Show>
             <span data-testid="location-type" class="text-muted">{type() ? entityLabel(type()!) : p().location_type}</span>
           </span>
@@ -75,7 +76,7 @@ export default function LocationCard(props: {
               is its Configure tab; a sole system's location would otherwise land
               on the system, so the card links there directly. */}
           <Show when={can(me.data, "location", "update")}>
-            <A href={`/locations/${p().id}?tab=configure`} class="text-sm text-base-content/70 hover:underline">Configure location</A>
+            <a href={withBase(`/locations/${p().id}?tab=configure`)} class="text-sm text-base-content/70 hover:underline">Configure location</a>
           </Show>
           <Show when={!sole()}>
             <Button size="sm" intent="quiet" onClick={() => blades.push({ kind: "location", id: p().id })}>Location details</Button>

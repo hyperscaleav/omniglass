@@ -1,4 +1,4 @@
-import { type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Select as K } from "@kobalte/core/select";
 
 // Select: a single choice from a short, fixed list whose options need more

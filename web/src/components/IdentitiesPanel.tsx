@@ -1,12 +1,13 @@
-import { For, Show, createEffect, createMemo, createSignal, createUniqueId, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
+import { useRead, revalidated } from "../lib/read";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import { ArrowRight, Check, Plus, RefreshCw, X } from "./icons";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { SYSTEMS_KEY, listSystems, type System } from "../lib/systems";
-import { LOCATIONS_KEY, listLocations } from "../lib/locations";
+import { componentsQuery } from "../lib/components";
+import { systemsQuery, type System } from "../lib/systems";
+import { locationsQuery } from "../lib/locations";
 import { systemAddress, systemWithAddress } from "../lib/system_name";
 import SystemName from "./SystemName";
 import { entityLabel } from "../lib/entities";
@@ -16,15 +17,13 @@ import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { describeError, rel } from "../lib/format";
 import {
   bindIdentity,
-  identityBindingsKey,
+  identityBindingsQuery,
   identityRowKey,
-  listIdentityBindings,
-  listUnboundIdentities,
   mayUpdateOwner,
   ownerChoices,
   refusalWords,
   unbindIdentity,
-  unboundIdentitiesKey,
+  unboundIdentitiesQuery,
   type IdentityBinding,
   type IdentityBindings,
   type OwnerKind,
@@ -33,6 +32,7 @@ import {
 } from "../lib/identity_bindings";
 import { confirmAction } from "../lib/confirm";
 import Truncate from "./ui/Truncate";
+import { withBase } from "../lib/base";
 
 // IdentitiesPanel is a conduit component's identities (#1389, ADR-1282): a
 // component that speaks for many owners collects once, and each value it
@@ -59,7 +59,6 @@ const hasContent = (b?: IdentityBindings, u?: UnboundIdentities) =>
 const stableKeys = { equals: (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]) };
 
 export default function IdentitiesPanel(props: { component: string; canUpdate: boolean }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const now = createClock(CLOCK_TICK_MS);
   // Both reads poll while the panel shows (the inbox moves as the conduit
@@ -69,29 +68,21 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
   // interval when the other lands (a read of the cache from inside the
   // interval is recomputed only when that query's own data moves).
   const [live, setLive] = createSignal(false);
-  const bindingsQ = useQuery(() => ({
-    queryKey: identityBindingsKey(props.component),
-    queryFn: () => listIdentityBindings(props.component),
-    refetchInterval: live() ? LEAF_POLL_MS : false,
-  }));
-  const unboundQ = useQuery(() => ({
-    queryKey: unboundIdentitiesKey(props.component),
-    queryFn: () => listUnboundIdentities(props.component),
-    refetchInterval: live() ? LEAF_POLL_MS : false,
-  }));
-  createEffect(() => setLive(hasContent(bindingsQ.data, unboundQ.data)));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  const bindingsQ = useRead(identityBindingsQuery, () => [props.component] as const, { refetchInterval: () => (live() ? LEAF_POLL_MS : false) });
+  const unboundQ = useRead(unboundIdentitiesQuery, () => [props.component] as const, { refetchInterval: () => (live() ? LEAF_POLL_MS : false) });
+  createEffect(() => hasContent(bindingsQ.data, unboundQ.data), (v) => { setLive(v); });
+  const systems = useRead(systemsQuery);
+  const components = useRead(componentsQuery);
   // A system is named with the address of the room it sits at (#2757).
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
+  const locations = useRead(locationsQuery);
   const placeOf = (s: System) => (s.location_id ? (locations.data ?? []).find((l) => l.id === s.location_id) : undefined);
 
   const bindings = createMemo(() => bindingsQ.data?.bindings ?? []);
   const unbound = createMemo(() => unboundQ.data?.identities ?? []);
   const hidden = () => bindingsQ.data?.hidden ?? 0;
-  const bindingKeys = createMemo(() => bindings().map((b) => identityRowKey(b.key, b.value)), undefined, stableKeys);
+  const bindingKeys = createMemo(() => bindings().map((b) => identityRowKey(b.key, b.value)), stableKeys);
   const bindingByKey = createMemo(() => new Map(bindings().map((b) => [identityRowKey(b.key, b.value), b])));
-  const unboundKeys = createMemo(() => unbound().map((u) => identityRowKey(u.key, u.value)), undefined, stableKeys);
+  const unboundKeys = createMemo(() => unbound().map((u) => identityRowKey(u.key, u.value)), stableKeys);
   const unboundByKey = createMemo(() => new Map(unbound().map((u) => [identityRowKey(u.key, u.value), u])));
 
   // What an owner reads as: its label from the lists the console already
@@ -130,10 +121,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
   const [busy, setBusy] = createSignal(false);
 
   const refresh = () =>
-    Promise.all([
-      qc.invalidateQueries({ queryKey: identityBindingsKey(props.component) }),
-      qc.invalidateQueries({ queryKey: unboundIdentitiesKey(props.component) }),
-    ]);
+    revalidated([identityBindingsQuery.keyFor(props.component), unboundIdentitiesQuery.keyFor(props.component)]);
 
   const openPicker = (row: string) => {
     setOpen(open() === row ? null : row);
@@ -157,8 +145,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
       // picker stops offering it.
       if ((e as { status?: number } | null)?.status === 404) {
         setPicked("");
-        void qc.invalidateQueries({ queryKey: SYSTEMS_KEY });
-        void qc.invalidateQueries({ queryKey: COMPONENTS_KEY });
+        void revalidated([systemsQuery.key, componentsQuery.key]);
       }
     } finally {
       setBusy(false);
@@ -234,7 +221,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                               <td class="text-faint"><ArrowRight size={13} /></td>
                               <td>
                                 <span class="inline-flex items-baseline gap-2">
-                                  <A href={ownerHref(b())} class="min-w-0 hover:underline"><Show when={b().owner_kind === "system"} fallback={ownerLabel(b())}><SystemName label={ownerLabel(b())} address={ownerAddress(b())} /></Show></A>
+                                  <a href={withBase(ownerHref(b()))} class="min-w-0 hover:underline"><Show when={b().owner_kind === "system"} fallback={ownerLabel(b())}><SystemName label={ownerLabel(b())} address={ownerAddress(b())} /></Show></a>
                                   <span class="text-[11px] text-faint">{b().owner_kind}</span>
                                 </span>
                               </td>
@@ -252,7 +239,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                     </For>
                     <Show when={hidden() > 0}>
                       <tr>
-                        <td colSpan={props.canUpdate ? 5 : 4} class="text-xs text-muted">
+                        <td colspan={props.canUpdate ? 5 : 4} class="text-xs text-muted">
                           and {hidden()} more you cannot see
                         </td>
                       </tr>
@@ -321,7 +308,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                               </tr>
                               <Show when={props.canUpdate && open() === key}>
                                 <tr id={`bind-picker-${pickerId}`} data-testid={`bind-row-${u().value}`} class="bg-base-200/60">
-                                  <td colSpan={5}>
+                                  <td colspan={5}>
                                     <div class="flex flex-col gap-1.5">
                                       <div class="flex flex-wrap items-center gap-1.5">
                                         <span class="text-xs text-muted">Its values land on</span>

@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { FileBody } from "../api/api.gen";
+import { query } from "@solidjs/router";
 
 // The files data layer: thin typed wrappers over the generated client. A file is
 // a tenant-wide, content-addressed blob with a searchable handle (name, MIME
@@ -13,7 +14,7 @@ export type FileRow = FileBody;
 // also touch the DOM File API, so the global File type is not shadowed.
 export type File = FileRow;
 
-export const FILES_KEY = ["files"] as const;
+export const filesQuery = query(listFiles, "files");
 
 export type CreateFile = {
   name: string;

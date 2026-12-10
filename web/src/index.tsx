@@ -1,31 +1,28 @@
 /* @refresh reload */
 import { type ParentComponent } from "solid-js";
-import { render } from "solid-js/web";
-import { Router } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render } from "@solidjs/web";
+import { createRouter } from "@solidjs/router";
 import "./app.css";
 import { setUnauthorizedHandler, clearToken } from "./api/client";
-import { ME_KEY } from "./lib/auth";
+import { meQuery } from "./lib/auth";
+import { setRead } from "./lib/read";
 import App from "./App";
 import AppRoot from "./components/AppRoot";
 import { AuthGuard } from "./components/AuthGuard";
 import { RouteGuard } from "./components/RouteGuard";
 import CatalogShell from "./components/CatalogShell";
 import { buildRouteTable } from "./routeTable";
-import { queryRetry } from "./lib/queryDefaults";
+import { BASE } from "./lib/base";
 
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
-
-// A refusal (403) is never retried: see queryRetry (#2442).
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: queryRetry } } });
 
 // When a protected request 401s, the session has ended (expired, reset, or locked
 // out): drop any stale bearer and null the cached user so the AuthGuard
 // redirects to /login on the spot, carrying the current path to return to.
 setUnauthorizedHandler(() => {
   clearToken();
-  queryClient.setQueryData(ME_KEY, null);
+  setRead(meQuery, [], null);
 });
 
 // ProtectedShell gates the console: AuthGuard intercepts /auth/me and redirects
@@ -47,15 +44,9 @@ const ProtectedShell: ParentComponent = (props) => (
 // The Catalog area stays a layout route: CatalogShell draws the subrail around
 // each catalog's own page while the URL stays canonical (/products, /metrics,
 // ...); each page keeps its own route-guard gate.
-const routes = buildRouteTable({ protectedShell: ProtectedShell, catalogShell: CatalogShell });
+const Router = createRouter({
+  routes: buildRouteTable({ protectedShell: ProtectedShell, catalogShell: CatalogShell }),
+  base: BASE,
+});
 
-render(
-  () => (
-    <QueryClientProvider client={queryClient}>
-      <Router base="/web" root={AppRoot}>
-        {routes}
-      </Router>
-    </QueryClientProvider>
-  ),
-  root,
-);
+render(() => <Router>{(props) => <AppRoot>{props.children}</AppRoot>}</Router>, root);

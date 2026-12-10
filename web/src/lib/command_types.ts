@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogNameRef } from "./catalog_key";
+import { query } from "@solidjs/router";
 
 // The Command Types catalog data layer: thin typed wrappers over the /command-types
 // surface, the "do" twin of the Properties and Event Types catalogs. A command type
@@ -32,7 +33,7 @@ export type CommandTypeRow = {
   official: boolean;
 };
 
-export const COMMAND_TYPES_KEY = ["command_types"] as const;
+export const commandTypesQuery = query(listCommandTypes, "command_types");
 
 // A settle window as the operator typed it, read once for both write surfaces.
 // `seconds` is what goes on the wire, and its ABSENCE is the point: the field

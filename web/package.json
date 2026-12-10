@@ -23,17 +23,18 @@
     "@codemirror/lint": "^6.9.8",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
-    "@kobalte/core": "^0.13.15",
+    "@kobalte/core": "^2.1.0",
     "@lezer/highlight": "^1.2.5",
-    "@solidjs/router": "^1.0.3",
-    "@tanstack/solid-query": "^5.108.4",
-    "solid-js": "^1.9.20"
+    "@solidjs/router": "^2.0.1",
+    "@solidjs/web": "2.0.5",
+    "solid-js": "^2.0.5"
   },
   "devDependencies": {
     "@ag-ui/core": "1.0.5",
     "@playwright/test": "^1.65.2",
-    "@solidjs/testing-library": "^0.8.10",
+    "@solidjs/vite-plugin": "3.0.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^7.0.1",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "26.6.11",
@@ -49,7 +50,6 @@
     "tailwindcss": "^4.1.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
-    "vite-plugin-solid": "^2.11.17",
     "vitest": "^5.1.2"
   }
 }

@@ -1,6 +1,8 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { useNavigate, useSearchParams } from "@solidjs/router";
-import { useQueries, useQuery } from "@tanstack/solid-query";
+import { createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
+import { Dynamic } from "@solidjs/web";
+import { useSearchParams } from "@solidjs/router";
+import { useNavigate } from "../lib/base";
+import { useRead, useReads } from "../lib/read";
 import Popover from "./ui/Popover";
 import ListShell from "./ListShell";
 import Button from "./Button";
@@ -8,15 +10,15 @@ import Outline, { DetailText, HealthSlots, OUTLINE_COLS, NARROW_HIDDEN, OUTLINE_
 import { LayoutDashboard, Plus, resolveIcon } from "./icons";
 import { can, useMe } from "../lib/auth";
 import { useBlades } from "../lib/blades";
-import { FLEET_VIEW_KEY, fleetView } from "../lib/fleet";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
-import { LOCATIONS_KEY, listLocations } from "../lib/locations";
-import { LOCATION_TYPES_KEY, listLocationTypes } from "../lib/location_types";
-import { STANDARDS_KEY, listStandards } from "../lib/standards";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { COMPONENT_TYPES_KEY, listComponentTypes, resolveComponentTypeIcon } from "../lib/component_types";
-import { systemHealth, systemHealthKey } from "../lib/health";
+import { fleetViewQuery } from "../lib/fleet";
+import { componentsQuery } from "../lib/components";
+import { systemsQuery } from "../lib/systems";
+import { locationsQuery } from "../lib/locations";
+import { locationTypesQuery } from "../lib/location_types";
+import { standardsQuery } from "../lib/standards";
+import { productsQuery } from "../lib/products";
+import { componentTypesQuery, resolveComponentTypeIcon } from "../lib/component_types";
+import { systemHealthQuery } from "../lib/health";
 import { canHoldChildren } from "../lib/location_type_graph";
 import { ancestorsOf, buildOutline, entriesOf, rootAt, type OutlineEntry, type LocationNode } from "../lib/outline";
 import { buildPredicate, parseChips, tagFilterKeys, type Chip, type FilterKey } from "../lib/predicate";
@@ -63,14 +65,14 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   const setSearch = (next: Record<string, string | undefined>) => (inBlade ? setLocal((p) => ({ ...p, ...next })) : setUrlSearch(next));
   const param = (k: string) => { const v = search()[k]; return Array.isArray(v) ? v[0] : v; };
 
-  const view = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: can(me.data, "component", "read") }));
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems, enabled: can(me.data, "system", "read") }));
-  const locations = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
-  const componentTypes = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
+  const view = useRead(fleetViewQuery);
+  const components = useRead(componentsQuery, () => can(me.data, "component", "read") && ([] as const));
+  const systems = useRead(systemsQuery, () => can(me.data, "system", "read") && ([] as const));
+  const locations = useRead(locationsQuery);
+  const types = useRead(locationTypesQuery);
+  const standards = useRead(standardsQuery);
+  const products = useRead(productsQuery);
+  const componentTypes = useRead(componentTypesQuery);
 
   const [open, setOpenSignal] = createSignal<Set<string>>(readOpen());
   const setOpen = (next: Set<string>) => {
@@ -149,13 +151,11 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
     roots().forEach(walk);
     return ids;
   });
-  const health = useQueries(() => ({
-    queries: troubled().map((id) => ({ queryKey: systemHealthKey(id), queryFn: () => systemHealth(id), staleTime: 30_000, retry: false })),
-  }));
+  const health = useReads(systemHealthQuery, () => troubled().map((id) => [id] as const), { staleTime: 30_000, retry: false });
   // A report names an alarm's component by name and by uuid; the outline keys on the uuid.
   const alarms = createMemo(() => {
     const out = new Map<string, string>();
-    for (const q of health) for (const slot of q.data?.slots ?? []) for (const a of slot.alarms ?? []) {
+    for (const q of health()) for (const slot of q.data?.slots ?? []) for (const a of slot.alarms ?? []) {
       if (a.component_id && !out.has(a.component_id)) out.set(a.component_id, a.message);
     }
     return out;
@@ -243,7 +243,7 @@ export default function OutlineWorkspace(props: { rootId?: string; host?: "page"
   // ?node= reveals one row: a location, a system's location, or a component, by
   // uuid or by a name that names exactly one thing (ADR-0062, #759's rule).
   let revealed = "";
-  createEffect(() => {
+  createTrackedEffect(() => {
     const raw = param("node");
     if (props.rootId || !raw || raw === revealed || !view.data) return;
     // Everything the address could name, of every kind: a name that names a
@@ -386,27 +386,27 @@ function targetOfEntry(e: OutlineEntry, roots: LocationNode[]): OpenTarget | nul
 function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[]; onOpen: (e: OutlineEntry) => void; onReveal: (e: OutlineEntry) => void }) {
   return (
     <ul role="list" aria-label="Matches" class={`${OUTLINE_FRAME} py-2`}>
-      <For each={props.entries}>
+      <For each={props.entries} keyed={(e) => `${e.kind}:${e.id}`}>
         {(e) => {
-          const location = () => (e.kind === "location" ? findLocation(props.outlineRoots, e.id) : undefined);
-          const Icon = e.kind === "system" ? LayoutDashboard : resolveIcon(location()?.icon || (e.kind === "component" ? "box" : "map-pin"));
-          const nameKind: NameKind = e.kind;
+          const location = () => (e().kind === "location" ? findLocation(props.outlineRoots, e().id) : undefined);
+          const Icon = () => (e().kind === "system" ? LayoutDashboard : resolveIcon(location()?.icon || (e().kind === "component" ? "box" : "map-pin")));
+          const nameKind = (): NameKind => e().kind;
           return (
             <Tooltip as="li"
               role="listitem"
               tabindex={0}
               content="Enter shows it in the tree, Space opens it"
               class={`grid ${OUTLINE_COLS} h-9 cursor-pointer items-center px-4 outline-none hover:bg-base-content/[0.03] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`}
-              onClick={() => props.onOpen(e)}
+              onClick={() => props.onOpen(e())}
               onKeyDown={(ev) => {
-                if (ev.key === "Enter") { ev.preventDefault(); props.onReveal(e); }
-                else if (ev.key === " ") { ev.preventDefault(); props.onOpen(e); }
+                if (ev.key === "Enter") { ev.preventDefault(); props.onReveal(e()); }
+                else if (ev.key === " ") { ev.preventDefault(); props.onOpen(e()); }
               }}
             >
               <span class="col-span-2 flex min-w-0 items-center gap-2 pr-4 @max-[40rem]:col-span-1">
-                <span class="flex-none text-faint"><Icon size={16} /></span>
+                <span class="flex-none text-faint"><Dynamic component={Icon()} size={16} /></span>
                 <span class="flex min-w-0 items-baseline">
-                  <Show when={e.name}>
+                  <Show when={e().name}>
                     {(name) => (
                       <>
                         <span data-system-label class="min-w-0 shrink-[2] truncate font-semibold">{name()}</span>
@@ -414,13 +414,13 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
                       </>
                     )}
                   </Show>
-                  <Show when={e.path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-faint">{e.path.join(" / ")} /</span></Show>
-                  <OutlineName kind={e.name ? "address" : nameKind} label={e.label} class="min-w-0 shrink-0 max-w-full" />
+                  <Show when={e().path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-faint">{e().path.join(" / ")} /</span></Show>
+                  <OutlineName kind={e().name ? "address" : nameKind()} label={e().label} class="min-w-0 shrink-0 max-w-full" />
                 </span>
               </span>
-              <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{e.kind === "component" ? e.product : e.standard}</span>
+              <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{e().kind === "component" ? e().product : e().standard}</span>
               <span class={`pr-4 text-[13px] leading-4 text-muted ${NARROW_HIDDEN}`}><DetailText text={location()?.contents ?? ""} /></span>
-              <span>{e.health ? <HealthSlots single={e.health} /> : null}</span>
+              <span><Show when={e().health}>{(h) => <HealthSlots single={h()} />}</Show></span>
               <span />
             </Tooltip>
           );

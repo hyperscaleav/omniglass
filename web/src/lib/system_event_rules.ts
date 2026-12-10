@@ -3,6 +3,7 @@ import type { PreviewSystemEventOwnerBody, PreviewSystemEventRuleOutputBody, Sys
 import { catalogAddress, type CatalogNameRef } from "./catalog_key";
 import { DRAWER_ADDRESS_PREFIX, drawerHref } from "./drawer_address";
 import { wireOf, type StandardRuleSpec } from "./standard_rules";
+import { query } from "@solidjs/router";
 
 // The system event rule catalog (#3329): the evaluations over a standard's
 // slots together, each a catalog rule bound to standards and systems, listed
@@ -14,7 +15,8 @@ import { wireOf, type StandardRuleSpec } from "./standard_rules";
 export type SystemEventRule = SystemEventRuleBody;
 export type SystemEventPreview = Omit<PreviewSystemEventRuleOutputBody, "owners"> & { owners: PreviewSystemEventOwnerBody[] };
 
-export const SYSTEM_EVENT_RULES_KEY = ["system_event_rules"] as const;
+export const SYSTEM_EVENT_RULES_KEY = "system_event_rules";
+export const systemEventRulesQuery = query(listSystemEventRules, SYSTEM_EVENT_RULES_KEY);
 
 // systemEventRuleHref is where a system event rule opens: the Event rules
 // page, which lists both tiers (#3329), its blade open. The ref is the rule's
@@ -77,7 +79,12 @@ export type SystemRuleOpenAlarm = Omit<SystemRuleOpenAlarmBody, "members"> & { m
 export type SystemRuleStreak = Omit<SystemRuleStreakBody, "members"> & { members: NonNullable<SystemRuleStreakBody["members"]> };
 export type SystemRuleState = { firings: SystemRuleFiring[]; open: SystemRuleOpenAlarm[]; pending: SystemRuleStreak[]; criteria_error?: SystemEventRuleStateOutputBody["criteria_error"] };
 
-export const systemRuleStateKey = (ref: CatalogNameRef) => [...SYSTEM_EVENT_RULES_KEY, ref.namespace, ref.name, "state"] as const;
+// The row's counts ride in the key (firing, open alarms, pending streaks,
+// version), so a read follows the list's own changes.
+export const systemRuleStateQuery = query(
+  (namespace: string, name: string, _firing: number, _open: number, _pending: number, _version: number) => getSystemRuleState({ namespace, name }),
+  `${SYSTEM_EVENT_RULES_KEY}/state`,
+);
 
 export async function getSystemRuleState(ref: CatalogNameRef): Promise<SystemRuleState> {
   const { data, error } = await api.GET("/system-event-rules/{namespace}/{name}/state", { params: { path: { namespace: ref.namespace, name: ref.name } } });

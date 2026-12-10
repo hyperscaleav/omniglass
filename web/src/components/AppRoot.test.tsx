@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { MemoryRouter, Route } from "@solidjs/router";
+import { cleanup, renderRoutes, waitFor } from "../testing/render";
 
 vi.mock("../api/client", () => ({
   api: { GET: vi.fn(async () => ({ data: { bootstrapped: true, lab: true } })) },
@@ -15,13 +13,7 @@ afterEach(cleanup);
 // login card and above a signed-in shell's top bar alike.
 describe("AppRoot", () => {
   const mount = (screen: () => any) =>
-    render(() => (
-      <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter root={AppRoot}>
-          <Route path="/" component={screen} />
-        </MemoryRouter>
-      </QueryClientProvider>
-    ));
+    renderRoutes([{ path: "/", component: screen }], { root: AppRoot });
 
   it.each([
     ["login", () => <div data-testid="screen">login card</div>],

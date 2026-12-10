@@ -29,21 +29,31 @@ import { createEffect, type Accessor } from "solid-js";
 // that tracks none is exactly the defect. Pass every collection the options are
 // drawn from; a picker fed by two catalogs passes both.
 //
-// The effect is created inside the ref callback, so it belongs to the owner that
-// rendered the element (the <Show> branch of an edit face, say) and is disposed
-// with it. It runs after the <For> that fills the control, on the first pass and
-// on every later one, because Solid flushes user effects after the render effects
+// The effect is created where the binding is written (the component body, in the
+// ref expression), so it belongs to the owner that rendered the element (the
+// <Show> branch of an edit face, say) and is disposed with it. A ref callback may
+// not create an effect in Solid 2, so the callback only holds the element. The
+// effect runs after the <For> that fills the control, on the first pass and on
+// every later one, because Solid flushes user effects after the render effects
 // that insert the options.
 export function bindSelectValue(
   value: Accessor<string>,
   ...options: [Accessor<unknown>, ...Accessor<unknown>[]]
 ): (el: HTMLSelectElement) => void {
-  return (el) =>
-    createEffect(() => {
+  let select: HTMLSelectElement | undefined;
+  createEffect(
+    () => {
       // Read every source so this re-runs when a collection lands or is
       // replaced. Calls, not bare property reads, so no minifier can decide the
       // statement is dead and drop the subscription with it.
       for (const source of options) source();
-      el.value = value();
-    });
+      return value();
+    },
+    (v) => {
+      if (select) select.value = v;
+    },
+  );
+  return (el) => {
+    select = el;
+  };
 }

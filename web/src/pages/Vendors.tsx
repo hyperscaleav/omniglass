@@ -1,5 +1,6 @@
-import { Show, createMemo, createSignal, type JSX } from "solid-js";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import { identityColumn } from "../components/IdentityCell";
@@ -14,8 +15,7 @@ import { Plus } from "../components/icons";
 import {
   type Vendor,
   type VendorKind,
-  VENDORS_KEY,
-  listVendors,
+  vendorsQuery,
   createVendor,
   updateVendor,
   deleteVendor,
@@ -71,7 +71,7 @@ const columns: FlatColumn<Vendor>[] = [
 
 export default function Vendors() {
   const me = useMe();
-  const makes = useQuery(() => ({ queryKey: VENDORS_KEY, queryFn: listVendors }));
+  const makes = useRead(vendorsQuery);
 
   const rows = createMemo(() => makes.data ?? []);
 
@@ -112,7 +112,7 @@ export const vendorBlade: BladeDef = {
 };
 
 function useVendorRow(id: string): () => Vendor | undefined {
-  const makes = useQuery(() => ({ queryKey: VENDORS_KEY, queryFn: listVendors }));
+  const makes = useRead(vendorsQuery);
   return () => findCatalogRow(makes.data, id);
 }
 
@@ -122,7 +122,6 @@ function VendorBladeTitle(p: { id: string }): JSX.Element {
 }
 
 function VendorBladeBody(p: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -154,7 +153,7 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteVendor(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: VENDORS_KEY });
+      await revalidated(vendorsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -172,7 +171,7 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
         support_phone: supportPhone(),
         website: website(),
       });
-      await qc.invalidateQueries({ queryKey: VENDORS_KEY });
+      await revalidated(vendorsQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -253,7 +252,6 @@ function VendorBladeBody(p: { id: string }): JSX.Element {
 // name follows (the uuid is the database's to mint), then set the kind; icon,
 // support phone, and website are optional.
 export function CreateVendorForm(p: { onCreated: (v: Vendor) => void }): JSX.Element {
-  const qc = useQueryClient();
   // Label leads and the name follows it, stopping the moment the operator
   // edits the name by hand (lib/entities).
   const identity = createIdentity();
@@ -285,7 +283,7 @@ export function CreateVendorForm(p: { onCreated: (v: Vendor) => void }): JSX.Ele
         support_phone: supportPhone().trim() || undefined,
         website: website().trim() || undefined,
       });
-      await qc.invalidateQueries({ queryKey: VENDORS_KEY });
+      await revalidated(vendorsQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

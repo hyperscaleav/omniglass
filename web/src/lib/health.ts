@@ -1,6 +1,9 @@
 import { api } from "../api/client";
 import type { FleetHealthOutputBody, HealthSlotBody, HealthTransitionBody } from "../api/api.gen";
 import { rangeQuery, type TimeRange } from "./time_range";
+import { query } from "@solidjs/router";
+import { keyPrefix } from "./read";
+import { liveRead } from "./live";
 
 // The health data layer: thin typed wrappers over the generated client plus the
 // pure read-time derivations the console renders.
@@ -37,15 +40,17 @@ export type FleetHealth = FleetHealthOutputBody;
 // One cache namespace per arc, so a system and a location that share a name never
 // collide.
 // The prefixes every system's and location's health share, for a write that moves them all.
-export const SYSTEM_HEALTH_PREFIX = ["system-health"] as const;
-export const LOCATION_HEALTH_PREFIX = ["location-health"] as const;
-export const systemHealthKey = (name: string) => [...SYSTEM_HEALTH_PREFIX, name] as const;
-export const locationHealthKey = (name: string) => [...LOCATION_HEALTH_PREFIX, name] as const;
+export const SYSTEM_HEALTH_PREFIX = "system-health";
+export const LOCATION_HEALTH_PREFIX = "location-health";
 
-// systemHealthRangeKey is one system's report over one range (#2741): under
-// systemHealthKey, so an invalidation of the system (or of every system's
-// health) reaches each range it was read over.
-export const systemHealthRangeKey = (name: string, range: TimeRange) => [...systemHealthKey(name), range] as const;
+// A system's report over a range (#2741) is the same query with the range as
+// its second argument, so an invalidation of the system (or of every
+// system's health) reaches each range it was read over.
+export const systemHealthQuery = query(systemHealth, SYSTEM_HEALTH_PREFIX);
+// The system page's read: fresh over the tab's stream on the system's topic.
+export const systemHealthLive = liveRead(`${SYSTEM_HEALTH_PREFIX}/live`, (name: string) => systemHealth(name), (name) => [`system:${name}`]);
+// systemHealthKeys is every read of one system's health, for revalidate.
+export const systemHealthKeys = (name: string): string[] => [keyPrefix(systemHealthQuery, name), keyPrefix(systemHealthLive, name)];
 
 // systemHealth reads the system's report; with a range, its history (the
 // transitions, carried_in) covers that range, resolved at the read's own clock.
@@ -67,7 +72,7 @@ export async function systemHealth(name: string, range?: TimeRange): Promise<Fle
 // key whose readers expect the whole report. A write that changes a health
 // invalidates both, which is why SYSTEM_HEALTHS_KEY sits beside systemHealthKey
 // at every invalidation site.
-export const SYSTEM_HEALTHS_KEY = ["system-healths"] as const;
+export const systemHealthsQuery = query(systemHealths, "system-healths");
 
 export async function systemHealths(): Promise<Map<string, string>> {
   const { data, error } = await api.GET("/systems:health");
@@ -77,13 +82,15 @@ export async function systemHealths(): Promise<Map<string, string>> {
 
 // A component's health report (#3102): its own health and, while impacted, the
 // root of the upstream outage behind it, which the header names.
-export const componentHealthKey = (name: string) => ["component-health", name] as const;
-
 export async function componentHealth(name: string): Promise<FleetHealth> {
   const { data, error } = await api.GET("/components/{name}/health", { params: { path: { name } } });
   if (error) throw error;
   return data as FleetHealth;
 }
+
+export const componentHealthQuery = query(componentHealth, "component-health");
+
+export const locationHealthQuery = query(locationHealth, LOCATION_HEALTH_PREFIX);
 
 export async function locationHealth(name: string): Promise<FleetHealth> {
   const { data, error } = await api.GET("/locations/{name}/health", { params: { path: { name } } });
