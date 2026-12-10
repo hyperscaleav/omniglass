@@ -311,6 +311,9 @@ func (p *PG) GetComponentCommand(ctx context.Context, componentID string, id int
 	if err != nil {
 		return nil, fmt.Errorf("storage: read command %d: %w", id, err)
 	}
+	if rec.Outpost, err = p.queuedCollectorName(ctx, rec.Outpost, rec.DeliveredAt != nil); err != nil {
+		return nil, err
+	}
 	return rec, nil
 }
 
@@ -347,7 +350,16 @@ func (p *PG) ListComponentCommands(ctx context.Context, componentID string, f Co
 		}
 		out = append(out, *rec)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	for i := range out {
+		if out[i].Outpost, err = p.queuedCollectorName(ctx, out[i].Outpost, out[i].DeliveredAt != nil); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // storedText makes a component's text storable and servable as evidence:

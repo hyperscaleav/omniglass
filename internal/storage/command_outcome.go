@@ -171,6 +171,9 @@ func (p *PG) commandStop(ctx context.Context, q querier, id int64) (commandStopF
 	if err != nil {
 		return commandStopFacts{}, fmt.Errorf("storage: where command %d stopped: %w", id, err)
 	}
+	if f.outpost, err = p.queuedCollectorName(ctx, f.outpost, f.delivered); err != nil {
+		return commandStopFacts{}, err
+	}
 	return f, nil
 }
 

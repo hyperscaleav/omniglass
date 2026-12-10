@@ -157,6 +157,24 @@ func collectorNameSQL(alias string) string {
 	return "case when " + alias + ".built_in then '" + ServerCollectorName + "' else " + alias + ".name end"
 }
 
+// queuedCollectorName is the collector a command read names. The server is
+// named for a command still queued only while server collection is on, since
+// with it off nothing would take the command; a command the server already
+// took keeps its name, which was true when it was delivered (#3513).
+func (p *PG) queuedCollectorName(ctx context.Context, name string, delivered bool) (string, error) {
+	if name != ServerCollectorName || delivered {
+		return name, nil
+	}
+	on, err := p.ServerCollectionEnabled(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !on {
+		return "", nil
+	}
+	return name, nil
+}
+
 // collectorPhrase is a collector name as a noun phrase: "outpost edge-a", or
 // "the server".
 func collectorPhrase(name string) string {
