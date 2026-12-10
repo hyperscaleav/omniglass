@@ -75,6 +75,7 @@ carry (`component:read`); **Formerly** is a word it replaced, which no longer ap
 | **row noun** | The word a table read gives its rows, such as outlet or port, which the console shows in place of instance. |  |  |  |
 | **scene** | Content layered onto a scenario's world, such as the training scene's people, rules and planted faults, which a lab asks for by name. |  |  |  |
 | **secret type** | A shape a secret can take, such as a password or an API key, built into Omniglass. | `/secret-types` | `secret` |  |
+| **server collection** | The server collecting an endpoint that no outpost holds, by default, using one hidden built-in outpost of its own. An endpoint can also be pinned to it. |  |  |  |
 | **setting** | A platform or user preference, resolved from the user up to the platform default. | `/settings` | `settings` |  |
 | **severity level** | How bad an alarm is, ranked, with its color and whether it takes its component out. | `/severity-levels` | `severity_level` |  |
 | **simulated component** | A fictional component the lab simulator serves on a loopback address, speaking its product's real protocols from one live state so collection, alarms and the console run against it. |  |  | simulated device |

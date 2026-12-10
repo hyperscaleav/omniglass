@@ -50,6 +50,9 @@ function useEndpointById(id: string): () => Endpoint | null {
 
 // An outpost-placement select shared by the create and edit forms: the enrolled outposts
 // plus an unassigned option. The value is the outpost's name (its address).
+// SERVER_PIN is the select value for "pin this endpoint to the server" (#3513).
+export const SERVER_PIN = "@server";
+
 export function OutpostSelect(props: { value: string; onChange: (v: string) => void; disabled?: boolean; id?: string; allowNone?: boolean }) {
   const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: () => listOutposts() }));
   // The enrolled-outpost list answers on its own schedule, and the edit face is
@@ -58,6 +61,7 @@ export function OutpostSelect(props: { value: string; onChange: (v: string) => v
   return (
     <select id={props.id} ref={bindSelectValue(() => props.value, () => outposts.data)} class="select select-bordered w-full" disabled={props.disabled} onChange={(e) => props.onChange(e.currentTarget.value)}>
       <Show when={props.allowNone ?? true}><option value="">Unassigned</option></Show>
+      <option value={SERVER_PIN}>The server</option>
       <For each={outposts.data}>{(n) => <option value={n.name}>{n.name}</option>}</For>
     </select>
   );
@@ -142,7 +146,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   // on entering edit and again on reseed (#748).
   const seedDrafts = () => {
     const iface = i();
-    setOutpost(iface?.outpost ?? "");
+    setOutpost(iface?.pinned_to_server ? SERVER_PIN : iface?.outpost ?? "");
     setTarget(iface ? endpointTarget(iface) : "");
     // The RAW column, never entityLabel: seeding the editor with the fallback
     // would turn "no label" into a label the operator never typed.
@@ -173,7 +177,10 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
     // Patch only the changed mutable fields. A blank outpost or target selection is left
     // unchanged: the API has no clear-placement, so an empty outpost would FK-fault (422).
     const patch: UpdateEndpoint = {};
-    if (outpost() && outpost() !== (iface.outpost ?? "")) patch.outpost = outpost();
+    if (outpost() === SERVER_PIN) {
+      if (!iface.pinned_to_server) patch.server = true;
+    } else if (outpost() && outpost() !== (iface.outpost ?? "")) patch.outpost = outpost();
+    else if (!outpost() && iface.pinned_to_server) patch.server = false;
     // A driver-attached endpoint's target derives from its host and port
     // inputs (edited below, #1061), so a raw target patch is a bare probe
     // endpoint's alone.
@@ -386,13 +393,15 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
               inputs: supplied,
               label: label().trim() || undefined,
               component: component() || undefined,
-              outpost: outpost() || undefined,
+              outpost: outpost() && outpost() !== SERVER_PIN ? outpost() : undefined,
+              server: outpost() === SERVER_PIN ? true : undefined,
             }
           : {
               transport: type(),
               label: label().trim() || undefined,
               component: component() || undefined,
-              outpost: outpost() || undefined,
+              outpost: outpost() && outpost() !== SERVER_PIN ? outpost() : undefined,
+              server: outpost() === SERVER_PIN ? true : undefined,
               params: target().trim() ? { target: target().trim() } : undefined,
             },
       );

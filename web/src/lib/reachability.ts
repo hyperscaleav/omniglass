@@ -38,6 +38,8 @@ export type ReachEndpoint = {
   transport: string;
   address?: string;
   outpost?: string;
+  // Who probes the endpoint (#3513); absent on a push endpoint.
+  collected_by?: "outpost" | "server" | "none";
   // Why reachability is null (#981), present only while it is: no outpost is assigned
   // to probe the endpoint, or its outpost has not landed a first probe.
   pending?: "no-outpost" | "awaiting-probe";
@@ -103,11 +105,14 @@ export function pendingNotice(iface: ReachEndpoint): PendingNotice | null {
   switch (iface.pending) {
     case "no-outpost":
       return {
-        text: "No outpost is assigned, so nothing probes this endpoint. Create and enroll an outpost, run it, then assign this endpoint to it.",
+        text: "No outpost is assigned and server collection is off, so nothing probes this endpoint. Assign it to an outpost, or turn server collection on.",
         href: "/outposts",
         linkLabel: "Open Outposts",
       };
     case "awaiting-probe":
+      if (iface.collected_by === "server") {
+        return { text: "Waiting for the server's first probe of this endpoint.", href: "/settings", linkLabel: "Open settings" };
+      }
       return {
         text: `Waiting for outpost ${iface.outpost}'s first probe of this endpoint.`,
         href: drawerHref("outpost", iface.outpost ?? ""),

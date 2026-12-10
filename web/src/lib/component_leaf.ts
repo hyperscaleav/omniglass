@@ -57,7 +57,7 @@ export function collectionState(iface: ReachEndpoint, outpost: Outpost | undefin
   if (iface.webhook) return { kind: "listening" };
   // No outpost at all is its own state (#1454), not an offline one: an outpost that
   // does not exist cannot have stopped heartbeating.
-  const missing = !outpost;
+  const missing = !outpost && iface.collected_by !== "server";
   const status = outpost ? outpostStatus(outpost, now) : undefined;
   // The server takes no data from an outpost that needs an upgrade (#3403), so
   // no sample says anything until the two run compatible versions.

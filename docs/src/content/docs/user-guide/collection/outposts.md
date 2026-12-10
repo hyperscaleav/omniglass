@@ -54,8 +54,11 @@ gated by `outpost:read`): the outpost's own recent operational log lines, newest
 
 ### Getting a first reachability from the command line
 
-An empty install ships no outpost, so an endpoint added to a component reads a null reachability until a
-outpost probes it. The console path above and this CLI path do the same things, in this order:
+An endpoint with no outpost is collected by **the server**, so on a new install an endpoint reads a
+reachability with no outpost at all ([server collection](/concepts/collection/outposts/#server-collection)).
+Its read says `"collected_by": "server"`, and the console says "The server" where an outpost would be named.
+Use an outpost when the device sits where the server cannot reach, such as a remote site. The
+console path above and this CLI path do the same things, in this order:
 
 ```sh
 # 1. Register the outpost, then mint its enrollment token (shown once).
@@ -73,9 +76,11 @@ omniglass endpoint update <endpoint> --outpost edge-1
 omniglass component reachability list <component>
 ```
 
-Until step 3, the endpoint's row carries `"reachability": null` and `"pending": "no-outpost"`: nothing is
-assigned to probe it. After step 3 and before the first probe lands, it reads `"pending":
-"awaiting-probe"`, and the field is gone once a reachability exists. The console's Endpoints panel says
+Until step 3, the server probes the endpoint. To pin it there on purpose, run
+`omniglass endpoint update <endpoint> --server`; `--server=false` clears the pin. If you turn
+`collection.server_enabled` off, an endpoint with no outpost reads `"reachability": null` and
+`"pending": "no-outpost"`: nothing is assigned to probe it. Before the first probe lands, an endpoint
+reads `"pending": "awaiting-probe"`, and the field is gone once a reachability exists. The console's Endpoints panel says
 the same beneath the row, with a link to the Outposts page (or, once an outpost is assigned, to that outpost's
 blade). If it stays at `awaiting-probe`, the outpost is not running or not enrolled: check its liveness
 pill on **Outposts**.

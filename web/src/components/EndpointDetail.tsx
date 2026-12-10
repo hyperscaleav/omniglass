@@ -126,6 +126,8 @@ export default function EndpointDetail(props: {
                         {(ts) => <span class="text-[11px] text-faint"> · last checked {rel(ts(), now())}</span>}
                       </Show>
                     </span>
+                  ) : e().collected_by === "server" ? (
+                    <span class="font-data">The server</span>
                   ) : (
                     <span class="text-faint">unassigned</span>
                   )

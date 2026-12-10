@@ -1157,9 +1157,19 @@
       "name": "release_version",
       "type": "text",
       "nullable": true
+     },
+     {
+      "name": "built_in",
+      "type": "boolean",
+      "nullable": false,
+      "default": "false"
      }
     ],
     "uniques": [
+     {
+      "name": "outpost_built_in_key",
+      "definition": "CREATE UNIQUE INDEX outpost_built_in_key ON public.outpost USING btree (built_in) WHERE built_in"
+     },
      {
       "name": "outpost_name_key",
       "definition": "CREATE UNIQUE INDEX outpost_name_key ON public.outpost USING btree (name)"

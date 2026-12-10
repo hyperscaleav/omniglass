@@ -111,7 +111,7 @@ List outposts
 omniglass outpost list
 ```
 
-Lists the edge outposts. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.
+Lists the edge outposts the operator manages; the server's own collection is not an outpost and is never listed. An outpost is fleet-wide, so listing requires an all-scope read. Gated by outpost:read.
 
 Example:
 

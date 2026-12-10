@@ -99,6 +99,12 @@ describe("collectionState", () => {
     expect(collectionState(iface(null), undefined, now).kind).toBe("no-outpost");
     expect(collectionState({ ...iface(null), last_seen: iso(600) } as ReachEndpoint, undefined, now).kind).toBe("no-outpost");
   });
+  // #3513: an endpoint the server collects has no outpost row to read, and is not "no outpost".
+  it("a server-collected endpoint is not no-outpost", () => {
+    const e = { ...iface(null), collected_by: "server" } as ReachEndpoint;
+    expect(collectionState(e, undefined, now).kind).toBe("unknown");
+    expect(collectionState({ ...e, last_seen: iso(5) } as ReachEndpoint, undefined, now).kind).not.toBe("no-outpost");
+  });
   // #3403: the server takes no data from an outpost that needs an upgrade, so a component it
   // collects says why, fresh sample or not.
   it("an outpost that needs an upgrade is its own state", () => {

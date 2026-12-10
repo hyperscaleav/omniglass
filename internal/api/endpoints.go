@@ -151,7 +151,7 @@ type createEndpointInput struct {
 		Label     string          `json:"label,omitempty" maxLength:"200" doc:"What an operator reads in lists (Control processor). Settable here because the name is derived from the transport, so it says how the device is reached and never what the connection is for"`
 		Component *string         `json:"component,omitempty" doc:"Owning component, by name or id; omit for a server-hosted endpoint (needs an all-scoped grant)"`
 		Outpost   *string         `json:"outpost,omitempty" doc:"Outpost placement, by name or id. Omit it to leave the endpoint to the server, which collects any endpoint no outpost holds"`
-		Server    bool            `json:"server,omitempty" doc:"Pin the endpoint to the server: it is collected there on purpose, whatever places later say. Not with outpost, and not on a webhook"`
+		Server    bool            `json:"server,omitempty" doc:"Pin the endpoint to the server: it is collected there on purpose, whatever is placed later. Not with outpost, and not on a webhook"`
 		Params    json.RawMessage `json:"params,omitempty" doc:"Address/target settings (jsonb): set target as host[:port] (host and port keys are refused); timeout, count (icmp), tls-mode (tls, https, wss); an attach derives them from the inputs instead"`
 		Driver    *string         `json:"driver,omitempty" doc:"Attach this driver (by name or id): the spec derives the transport and params, and the endpoint's tasks derive from the spec's functions"`
 		Inputs    inputScalars    `json:"inputs,omitempty" doc:"The inputs the driver's spec declares (host, port, credentials as secret reference names); required ones must be supplied, defaults fill the rest"`
