@@ -29,12 +29,16 @@ the router shares one fetch between every reader of a key. A component follows a
 way and whether a read is in flight, so each surface draws its own loading, error and denied states
 ([ADR-3446](/developer/architecture/decisions/adr-3446/)). A failed read is tried again three times with
 backoff before its error shows, never a refusal (403). A read is read again when the tab comes back
-into view, unless its answer is younger than the read's `staleTime` or it opts out.
+into view, unless its answer is younger than the read's `staleTime` or it opts out. A component that
+mounts after a key has answered starts from that answer, so a guard that waited for who is signed in
+hands the page under it the same answer on its first render.
 
 The router keeps an answer while a component reads it and for five seconds after, and the back and
 forward buttons keep a page's answers for three minutes. There is no other cache. A write calls
 `revalidate` with the key, or the start of the keys, it changed: `revalidate(tagsQuery.key)` reads
-every tag read again. A query's name joins its group with a slash (`user-groups/members`), so
+every tag read again. A write that goes on to show what it made (opens the new row, closes a form
+over the list) awaits `revalidated(key)` instead, which resolves once the reads on screen under the key
+have answered again. A query's name joins its group with a slash (`user-groups/members`), so
 `revalidate("user-groups")` reaches every read of a group.
 
 ## Information architecture

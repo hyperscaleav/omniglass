@@ -18,6 +18,7 @@ const sys = useRead(systemQuery, () => props.id && [props.id]);    // a falsy ar
 // after a write
 await createTag(body);
 revalidate(tagsQuery.key);                                         // every tags read, any arguments
+await revalidated(tagsQuery.key);                                  // the same, and wait until the reads on screen answered
 ```
 
 `useRead` applies each answer from an effect, not an async memo: in Solid 2 a memo that waits on a fetch holds every other update in the same moment until it lands. So the console does not wrap reads in `<Loading>`; each surface draws its own loading, error and denied states from the read's fields.
