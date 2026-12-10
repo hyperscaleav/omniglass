@@ -17,7 +17,10 @@ refs: [3513, 3511]
   out. A clock lease means one replica runs it at a time. Two settings in the `collection` namespace
   turn it off (`server_enabled`, default on) and say whether it may reach private address ranges
   (`server_private_ranges_allowed`, default allowed). A webhook endpoint is unchanged: the server
-  already receives it, and it never resolves to the built-in outpost.
+  already receives it, and it never resolves to the built-in outpost. The server's engine always
+  dials through an address guard: loopback, link-local and cloud metadata addresses are never
+  dialed, and the private ranges follow `server_private_ranges_allowed`, which applies to a running
+  server within about 15 seconds. An outpost has no guard.
 - **Context:** A new install had to enroll and run an outpost before anything was collected, which is
   the wrong first ten minutes for a tool that meets devices where they are. Making the server a real
   outpost row would have put it in every outpost list and picker. Giving the engine a second identity

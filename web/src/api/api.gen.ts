@@ -9752,6 +9752,8 @@ export type ReachEndpointBody = {
   pending?: ReachEndpointBodyPending;
   /** The latest reachability reading (up or down), or null if none yet (pending says why) */
   reachability: ReachReadingBody;
+  /** Why the probe reads as it does (endpoint-responsive-reason) on a transport that is not udp or snmp (those say it on the responsive reading): the probe's own word, such as refused or timeout, or the sentence the server's address guard gives when it will not dial the address (the server does not connect to loopback addresses). Absent until a probe has landed one. Cut to 500 characters */
+  reason?: string;
   /** The gate a terminal refusal holds on the endpoint, its rung, class and reason, whether or not the endpoint holds a session (a reachability probe's refusal gates it too); absent when none holds */
   rejection?: ReachRejectionBody;
   /** The layer-7 responds rung (the protocol itself answered), when a probe has climbed it */

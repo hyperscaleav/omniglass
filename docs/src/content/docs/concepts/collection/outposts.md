@@ -301,6 +301,15 @@ deleted. Its name, `_server`, is reserved, so creating an outpost with it is ref
 - **Two settings.** `collection.server_enabled` (default on) turns it off: unplaced endpoints are then
   on no worklist, and a read says `collected_by: none` and why. `collection.server_private_ranges_allowed`
   (default allowed) is the switch for private address ranges.
+- **An address guard.** An operator types a device's address, so the server checks every address it
+  is about to dial. It never connects to loopback, link-local or cloud metadata addresses, whatever
+  any setting says. It connects to private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and
+  fc00::/7) while `collection.server_private_ranges_allowed` is on, which suits a self-hosted install
+  that reaches its own network. A hosted install turns it off. The check runs on the address the
+  connection really uses, so a host name that resolves to a refused address is refused too. A refused
+  endpoint reads down, and its `reason` in the reachability read says which rule refused it. A change
+  to the setting applies within about 15 seconds, with no restart. The guard covers the server only:
+  an outpost dials whatever it is told to, because it sits on the network it collects.
 
 ## Load distribution across a site's outposts
 
@@ -501,7 +510,6 @@ so an outpost keeping its schedule logs nothing.
 
 ## Limits today
 
-- **The server's private-range switch is not enforced yet.** `collection.server_private_ranges_allowed` is stored and read, but the address guard that applies it is not built. Tracked in [#3511](https://github.com/hyperscaleav/omniglass/issues/3511).
 - **The server's own outpost reports no self-figures.** The built-in outpost has no platform component, so its heartbeat and loss ratios are dropped, not shown. Tracked in [#3511](https://github.com/hyperscaleav/omniglass/issues/3511).
 
 - **Cadence is the driver's.** A poll's interval is its driver's `schedule.every`; an operator cannot override it. Tracked in [#1373](https://github.com/hyperscaleav/omniglass/issues/1373).

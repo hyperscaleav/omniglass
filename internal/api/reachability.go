@@ -141,6 +141,7 @@ type reachEndpointBody struct {
 	Outpost       string                `json:"outpost,omitempty" doc:"The outpost that probes this endpoint; absent when the server does, or when nothing does"`
 	CollectedBy   string                `json:"collected_by,omitempty" enum:"outpost,server,none" doc:"Who probes this endpoint: its outpost, the server (an endpoint with no outpost while server collection is on, or one pinned to the server), or none (no outpost and server collection is off). Absent on a push endpoint, which nothing probes"`
 	LastSeen      *time.Time            `json:"last_seen,omitempty" doc:"When the endpoint last delivered a batch, by the server's clock and to within a few seconds, whatever it carried (any lane, any series, an unchanged value); absent until one lands"`
+	Reason        string                `json:"reason,omitempty" doc:"Why the probe reads as it does (endpoint-responsive-reason) on a transport that is not udp or snmp (those say it on the responsive reading): the probe's own word, such as refused or timeout, or the sentence the server's address guard gives when it will not dial the address (the server does not connect to loopback addresses). Absent until a probe has landed one. Cut to 500 characters"`
 	Reachability  *reachReadingBody     `json:"reachability" doc:"The latest reachability reading (up or down), or null if none yet (pending says why)"`
 	Pending       string                `json:"pending,omitempty" enum:"no-outpost,awaiting-probe" doc:"Why reachability is null, present only while it is: no-outpost, the endpoint has no outpost assigned and server collection is off, so nothing probes it (assign it to an outpost, or turn server collection on); awaiting-probe, an outpost or the server collects it and its first probe has not landed. Absent once a reachability exists, and on a push endpoint, which has no reachability to wait for. Derived at read time, not stored"`
 	Responsive    *reachReadingBody     `json:"responsive,omitempty" doc:"The layer-7 responds rung (the protocol itself answered), when a probe has climbed it"`
@@ -312,6 +313,15 @@ func composeEndpoint(ctx context.Context, gw storage.Gateway, comp string, it st
 			if why != nil {
 				row.Responsive.Reason = capReason(why.Value)
 			}
+		}
+	}
+	if !datagramTransport(it.Transport) {
+		why, err := gw.LatestProperty(ctx, comp, responsiveReasonKey, it.Name)
+		if err != nil {
+			return row, err
+		}
+		if why != nil {
+			row.Reason = capReason(why.Value)
 		}
 	}
 	authed, err := gw.LatestProperty(ctx, comp, authKey, it.Name)
