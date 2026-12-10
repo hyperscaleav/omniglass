@@ -678,6 +678,9 @@ type sessionManager struct {
 	streamResumes map[string]heldResume
 	// httpFetch sends a stream login's steps; nil is the real fetcher.
 	httpFetch collection.HTTPFetcher
+	// guard is the collection dial guard (nil: none) the manager's own dials
+	// run under: a udp socket's target and a stream login's fetcher.
+	guard *collection.Guard
 	// now is the outpost's clock for a disruption's quiet and hold (#1651):
 	// when a disruptive delivery adds disrupted, and what a held session's
 	// dial waits on. The wall clock unless a test sets it.
@@ -1286,7 +1289,7 @@ func (m *sessionManager) start(id string, w sessionWant) {
 		a.State = m.httpAuthOf(id, w.fingerprint)
 		a.Fetcher = m.httpFetch
 		if a.Fetcher == nil {
-			a.Fetcher = collection.NewHTTPFetcher()
+			a.Fetcher = collection.NewHTTPFetcher(collection.WithGuard(m.guard))
 		}
 		a.TLS = trust
 		// The resume is the endpoint's while it reaches the same component:

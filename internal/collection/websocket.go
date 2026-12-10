@@ -54,11 +54,12 @@ const upgradeAttempts = 2
 // ConnectTLS. Ping is the keepalive interval, zero being
 // WebSocketPingInterval; tests shorten it.
 type WebSocketDialer struct {
-	Ping time.Duration
+	Ping  time.Duration
+	Guard *Guard
 }
 
 // NewWebSocketDialer returns the held websocket dialer.
-func NewWebSocketDialer() TLSDialer { return WebSocketDialer{} }
+func NewWebSocketDialer(opts ...DialOption) TLSDialer { return WebSocketDialer{Guard: guardOf(opts)} }
 
 // Dial is refused: a websocket opens only through its auth step, which
 // sends its upgrade.
@@ -82,7 +83,7 @@ func (d WebSocketDialer) connect(ctx context.Context, target string, timeout tim
 	if ping <= 0 {
 		ping = WebSocketPingInterval
 	}
-	p := &pendingWS{target: target, timeout: timeout, trust: trust, ping: ping}
+	p := &pendingWS{target: target, timeout: timeout, trust: trust, ping: ping, guard: d.Guard}
 	if err := p.dial(ctx); err != nil {
 		return nil, err
 	}
@@ -93,6 +94,7 @@ func (d WebSocketDialer) connect(ctx context.Context, target string, timeout tim
 // step sends the upgrade over it (reconnecting after a fresh login), and
 // Open starts routing the frames.
 type pendingWS struct {
+	guard   *Guard
 	target  string
 	timeout time.Duration
 	trust   *TLSTrust
@@ -113,7 +115,7 @@ func (c *headConn) Read(b []byte) (int, error) { return c.head.Read(b) }
 
 // dial makes the connection: the TCP connect, then the handshake for wss.
 func (p *pendingWS) dial(ctx context.Context) error {
-	d := net.Dialer{Timeout: p.timeout, KeepAlive: SessionKeepAlive}
+	d := newDialer(p.guard, p.timeout, SessionKeepAlive)
 	c, err := d.DialContext(ctx, "tcp", p.target)
 	if err != nil {
 		return fmt.Errorf("collection: websocket dial %s: %w", p.target, err)

@@ -237,6 +237,7 @@ func (m *sessionManager) openDatagram(id string, w datagramWant) error {
 		Inbound:   router,
 		Terminal:  collection.TerminalClassifier(w.session),
 		Resolve:   m.datagramResolve,
+		Guard:     m.guard,
 	})
 	if err != nil {
 		return err

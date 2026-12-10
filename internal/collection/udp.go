@@ -50,6 +50,10 @@ type DatagramConfig struct {
 	// Resolve turns a named target into an address within ctx (nil: the
 	// system resolver). A seam for tests; a literal IP target never calls it.
 	Resolve func(ctx context.Context, network, target string) (*net.UDPAddr, error)
+	// Guard refuses a target address the collector may not send to, judged on
+	// the address the target resolves to, at bind and at every re-resolve (nil:
+	// no guard).
+	Guard *Guard
 }
 
 // DatagramAnswer is an answered exchange: the reply, the time from the send
@@ -144,6 +148,9 @@ func ListenDatagram(cfg DatagramConfig) (*DatagramConn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("collection: udp target %s: %w", cfg.Target, err)
 	}
+	if err := cfg.Guard.CheckIP(peer.IP); err != nil {
+		return nil, fmt.Errorf("collection: udp target %s: %w", cfg.Target, err)
+	}
 	network := "udp4"
 	if peer.IP.To4() == nil {
 		network = "udp6"
@@ -229,6 +236,9 @@ func (c *DatagramConn) Retarget(ctx context.Context) (from, to string, moved boo
 	}
 	next, err := c.cfg.Resolve(ctx, c.network, c.cfg.Target)
 	if err != nil {
+		return "", "", false, fmt.Errorf("collection: udp target %s: %w", c.cfg.Target, err)
+	}
+	if err := c.cfg.Guard.CheckIP(next.IP); err != nil {
 		return "", "", false, fmt.Errorf("collection: udp target %s: %w", c.cfg.Target, err)
 	}
 	c.mu.Lock()

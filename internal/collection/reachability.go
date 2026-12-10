@@ -70,6 +70,10 @@ func Classify(err error) (reason Reachability, ok bool) {
 	if err == nil {
 		return Responded, true
 	}
+	// A guard refusal is a verdict that names the guard (the dial seam).
+	if ge, ok := AsGuardError(err); ok {
+		return ge.Reachability(), true
+	}
 	// A name-resolution failure is a setup problem, not a target verdict.
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {

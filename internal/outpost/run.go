@@ -148,6 +148,12 @@ type Config struct {
 	// outpost builds itself count into it, and an injected transport counts
 	// only if it was built with the same tally.
 	Tally *collection.RequestTally
+	// DialGuard refuses the addresses this engine may not connect to: every
+	// dial the real transports make, probes and held sessions alike, goes
+	// through the collection dial seam under it. Nil is no guard, which is how
+	// an outpost runs; the server's in-process collection sets one. A transport
+	// injected above (a fake) dials as it was built.
+	DialGuard *collection.Guard
 }
 
 // Run claims the outpost's NATS credential, connects outbound-only to the bus,
@@ -205,25 +211,28 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	spool.flushBytes = flushBytesFor(nc.MaxPayload())
 	defer attachDisk(spool, cfg, logger)()
 
+	// Every dial this engine makes goes through the collection dial seam under
+	// cfg.DialGuard; nil is no guard, an outpost's own behavior.
+	dialOpt := collection.WithGuard(cfg.DialGuard)
 	dialer := cfg.Dialer
 	if dialer == nil {
-		dialer = collection.NewTalliedTCPDialer(tally)
+		dialer = collection.NewTalliedTCPDialer(tally, dialOpt)
 	}
 	pinger := cfg.Pinger
 	if pinger == nil {
-		pinger = collection.NewICMPPinger()
+		pinger = collection.NewICMPPinger(dialOpt)
 	}
 	httpProber := cfg.HTTP
 	if httpProber == nil {
-		httpProber = collection.NewTalliedHTTPProber(tally)
+		httpProber = collection.NewTalliedHTTPProber(tally, dialOpt)
 	}
 	sshProber := cfg.SSH
 	if sshProber == nil {
-		sshProber = collection.NewSSHProber()
+		sshProber = collection.NewSSHProber(dialOpt)
 	}
 	snmpGetter, snmpWalker := cfg.SNMP, cfg.SNMPWalk
 	if snmpGetter == nil {
-		real := collection.NewTalliedSNMPGetter(tally)
+		real := collection.NewTalliedSNMPGetter(tally, dialOpt)
 		snmpGetter = real
 		if snmpWalker == nil {
 			snmpWalker = real
@@ -233,19 +242,19 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	}
 	lineExchanger := cfg.Line
 	if lineExchanger == nil {
-		lineExchanger = collection.NewLineExchanger()
+		lineExchanger = collection.NewLineExchanger(dialOpt)
 	}
 	telnetProber := cfg.Telnet
 	if telnetProber == nil {
-		telnetProber = collection.NewTelnetProber()
+		telnetProber = collection.NewTelnetProber(dialOpt)
 	}
 	tlsProber := cfg.TLS
 	if tlsProber == nil {
-		tlsProber = collection.NewTLSProber()
+		tlsProber = collection.NewTLSProber(dialOpt)
 	}
 	httpFetcher := cfg.HTTPFetch
 	if httpFetcher == nil {
-		httpFetcher = collection.NewTalliedHTTPFetcher(tally)
+		httpFetcher = collection.NewTalliedHTTPFetcher(tally, dialOpt)
 	}
 	runner := &collection.Runner{TCP: dialer, Ping: pinger, HTTP: httpProber, SSH: sshProber, SNMP: snmpGetter, SNMPWalk: snmpWalker, Line: lineExchanger, Telnet: telnetProber, TLS: tlsProber, HTTPFetch: httpFetcher}
 
@@ -259,34 +268,34 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 	// connection closes.
 	lineSession := cfg.LineSession
 	if lineSession == nil {
-		lineSession = collection.NewLineSessionDialer()
+		lineSession = collection.NewLineSessionDialer(dialOpt)
 	}
 	// A listener's claimed push lands the same way, at once and under its
 	// listen task (#817); the arm conversation is plumbing, so it is a
 	// self-log and never a command row.
 	telnetSession := cfg.TelnetSession
 	if telnetSession == nil {
-		telnetSession = collection.NewTelnetSessionDialer()
+		telnetSession = collection.NewTelnetSessionDialer(dialOpt)
 	}
 	var hostKeyMu sync.Mutex
 	hostKeyLogged := map[string]string{}
 	sshSession := cfg.SSHSession
 	if sshSession == nil {
-		sshSession = collection.NewSSHSessionDialer()
+		sshSession = collection.NewSSHSessionDialer(dialOpt)
 	}
 	tlsSession := cfg.TLSSession
 	if tlsSession == nil {
-		tlsSession = collection.NewTLSSessionDialer()
+		tlsSession = collection.NewTLSSessionDialer(dialOpt)
 	}
 	certLogged := map[string]string{}
 	// An http endpoint's server-sent events stream is held as a session
 	// (#1038), over plain http or the https handshake.
-	streamSession := collection.NewHTTPStreamDialer()
+	streamSession := collection.NewHTTPStreamDialer(dialOpt)
 	// A websocket is held as a session (#1034), over plain websocket or the
 	// wss handshake.
 	wsSession := cfg.WebSocketSession
 	if wsSession == nil {
-		wsSession = collection.NewWebSocketDialer()
+		wsSession = collection.NewWebSocketDialer(dialOpt)
 	}
 	// d is the dispatcher (#1634), made once the first worklist is in; a
 	// session transition may open or close a gate, so it asks for a pass.
@@ -388,6 +397,7 @@ func Run(ctx context.Context, cfg Config) (collection.WorklistReply, error) {
 		},
 	})
 	sessions.httpFetch = httpFetcher
+	sessions.guard = cfg.DialGuard
 	sessions.dials = collection.NewDialSlots(sessionDials(cfg.SessionDials))
 	defer sessions.closeAll()
 
