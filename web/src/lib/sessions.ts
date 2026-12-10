@@ -1,7 +1,7 @@
-import { query, revalidate } from "@solidjs/router";
+import { query } from "@solidjs/router";
 import { api } from "../api/client";
 import { meQuery } from "./auth";
-import { keyPrefix, useRead } from "./read";
+import { keyPrefix, revalidated, useRead } from "./read";
 
 // Self-service sessions for the SPA (issue #172). A session or token is a bearer
 // credential the caller owns; the server returns only non-secret metadata (never the
@@ -59,8 +59,8 @@ export function useRevokeSession() {
     if (error && response.status !== 404) {
       return { ok: false, message: "Could not revoke that session." };
     }
-    await revalidate(sessionsQuery.key);
-    await revalidate(meQuery.key);
+    await revalidated(sessionsQuery.key);
+    await revalidated(meQuery.key);
     return { ok: true };
   };
 }
@@ -75,7 +75,7 @@ export function useRevokeAllSelfSessions() {
     if (error) {
       return { ok: false, message: purpose === "session" ? "Could not revoke your sessions." : "Could not revoke your tokens." };
     }
-    await revalidate(sessionsQuery.key);
+    await revalidated(sessionsQuery.key);
     return { ok: true, revoked: data?.revoked ?? 0 };
   };
 }
@@ -112,7 +112,7 @@ export function useRevokeUserSession(id: string) {
     if (error && response.status !== 404) {
       return { ok: false, message: "Could not revoke that session." };
     }
-    await revalidate(keyPrefix(userSessionsQuery, id));
+    await revalidated(keyPrefix(userSessionsQuery, id));
     return { ok: true };
   };
 }
@@ -127,7 +127,7 @@ export function useRevokeAllUserSessions(id: string) {
     if (error) {
       return { ok: false, message: purpose === "session" ? "Could not revoke the sessions." : "Could not revoke the tokens." };
     }
-    await revalidate(keyPrefix(userSessionsQuery, id));
+    await revalidated(keyPrefix(userSessionsQuery, id));
     return { ok: true, revoked: data?.revoked ?? 0 };
   };
 }

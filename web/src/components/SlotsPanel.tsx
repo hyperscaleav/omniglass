@@ -2,8 +2,7 @@ import { entityLabel } from "../lib/entities";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import { Check, GripVertical, Pencil, Trash, X } from "./icons";
 import { SlotDeclareRow, SlotEditForm, type SlotOwner } from "./SlotEditor";
@@ -181,7 +180,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
 
   // A declaration changes the slots read and everything health derives from it.
   const refreshSlots = async () => {
-    await revalidate([...systemSlotsKeys(props.system), ...systemHealthKeys(props.system), systemHealthsQuery.key]);
+    await revalidated([...systemSlotsKeys(props.system), ...systemHealthKeys(props.system), systemHealthsQuery.key]);
   };
   const withdraw = async (slot: string) => {
     if (!(await confirmAction({ title: `Withdraw "${slot}" from this system?`, body: "Everything assigned to it is unassigned.", confirmLabel: "Withdraw slot", tone: "danger" }))) return;

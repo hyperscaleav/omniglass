@@ -1,8 +1,7 @@
 import { For, Show, createContext, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -189,7 +188,7 @@ function SeverityLevelBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteSeverityLevel(l);
       blades.close();
-      await revalidate(severityLevelsQuery.key);
+      await revalidated(severityLevelsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -321,7 +320,7 @@ function LevelForm(p: { mode: "create" | "edit"; level?: SeverityLevel; onSaved:
       // A rename moves the name every alarm chip and rule reads, and a re-rank
       // can move a component across the outage line (the server recomputes
       // its health): every view that caches either is stale now.
-      await revalidate(LEVEL_DEPENDENTS);
+      await revalidated(LEVEL_DEPENDENTS);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));

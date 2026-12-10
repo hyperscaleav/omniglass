@@ -1,7 +1,7 @@
 import { Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -16,10 +16,9 @@ import SystemTypeSelect from "../components/SystemTypeSelect";
 import { Plus, resolveIcon } from "../components/icons";
 import {
   type SystemType,
-  SYSTEM_TYPES_KEY,
+  systemTypesQuery,
   systemTypeTree,
   flattenSystemTypeTree,
-  listSystemTypes,
   createSystemType,
   updateSystemType,
   deleteSystemType,
@@ -83,7 +82,7 @@ function IconCell(p: { row: SystemType; resolvedIcon: string }): JSX.Element {
 
 export default function SystemTypes() {
   const me = useMe();
-  const types = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
+  const types = useRead(systemTypesQuery);
 
   // Tree order (parent immediately followed by its children, each level
   // alphabetical), not a flat alphabetical list: the catalog's nesting is the
@@ -150,7 +149,7 @@ export const systemTypeBlade: BladeDef = {
 };
 
 function useSystemTypeRow(id: string): () => SystemType | undefined {
-  const types = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
+  const types = useRead(systemTypesQuery);
   return () => findCatalogRow(types.data, id);
 }
 
@@ -160,7 +159,6 @@ function SystemTypeBladeTitle(p: { id: string }): JSX.Element {
 }
 
 function SystemTypeBladeBody(p: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -190,7 +188,7 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteSystemType(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: SYSTEM_TYPES_KEY });
+      await revalidated(systemTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -219,7 +217,7 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
         abbrev: abbrev().trim(),
         icon: icon().trim(),
       });
-      await qc.invalidateQueries({ queryKey: SYSTEM_TYPES_KEY });
+      await revalidated(systemTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -304,8 +302,7 @@ function SystemTypeBladeBody(p: { id: string }): JSX.Element {
 // type inherits its parent's, except on a ROOT, where a stem is required
 // because there is no ancestor to inherit one from (the server refuses it).
 export function CreateSystemTypeForm(p: { onCreated: (t: SystemType) => void }): JSX.Element {
-  const qc = useQueryClient();
-  const types = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
+  const types = useRead(systemTypesQuery);
   const identity = createIdentity();
   const { display, name } = identity;
   const [parentId, setParentId] = createSignal("");
@@ -335,7 +332,7 @@ export function CreateSystemTypeForm(p: { onCreated: (t: SystemType) => void }):
         abbrev: abbrev().trim() || undefined,
         icon: icon().trim() || undefined,
       });
-      await qc.invalidateQueries({ queryKey: SYSTEM_TYPES_KEY });
+      await revalidated(systemTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

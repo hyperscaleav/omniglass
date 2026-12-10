@@ -115,7 +115,7 @@ describe("SlotEditor on a standard", () => {
 
   it("declares a slot, patching its name, label, quorum, and typed-slot guard", async () => {
     let put: Req | undefined;
-    const { getByLabelText } = await mount({
+    const { getByLabelText, findByLabelText } = await mount({
       routes: {
         [`PATCH ${SLOT}`]: (req: Req) => {
           put = req;
@@ -128,7 +128,7 @@ describe("SlotEditor on a standard", () => {
     fireEvent.input(getByLabelText("Slot name"), { target: { value: "camera" } });
     fireEvent.input(getByLabelText("Name for the new slot"), { target: { value: "Room camera" } });
     fireEvent.input(getByLabelText("Quorum for the new slot"), { target: { value: "3" } });
-    fireEvent.change(getByLabelText("Accept a component type…"), { target: { value: "video-bar" } });
+    fireEvent.change(await findByLabelText("Accept a component type…"), { target: { value: "video-bar" } });
     fireEvent.click(getByLabelText("Declare slot"));
 
     await waitFor(() => expect(put).toBeTruthy());

@@ -1,8 +1,7 @@
 import { createIdentity, entityLabel } from "../lib/entities";
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -256,7 +255,7 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteCommandType(r);
       blades.close();
-      await revalidate(commandTypesQuery.key);
+      await revalidated(commandTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -282,7 +281,7 @@ function CommandTypeBladeBody(p: { name: string }): JSX.Element {
         settle_window_seconds: w.seconds,
         ...splitTarget(target()),
       });
-      await revalidate(commandTypesQuery.key);
+      await revalidated(commandTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e;
@@ -383,7 +382,7 @@ export function CreateCommandTypeForm(p: { onCreated: (r: CommandTypeRow) => voi
         target_metric_type: arms.target_metric_type || undefined,
         settle_window_seconds: settleDraft().seconds,
       });
-      await revalidate(commandTypesQuery.key);
+      await revalidated(commandTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

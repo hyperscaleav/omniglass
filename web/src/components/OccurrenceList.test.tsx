@@ -1,7 +1,6 @@
 import { tipOf } from "../test-tip";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, within, waitFor, cleanup } from "../testing/render";
-import { revalidate } from "@solidjs/router";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import OccurrenceList from "./OccurrenceList";
@@ -10,6 +9,7 @@ import type { Occurrence } from "../lib/occurrence";
 import { type ComponentEvents } from "../lib/events";
 import { type ComponentLogs, type OutpostLogs } from "../lib/logs";
 import { serve, type Server, type Table } from "../testing/server";
+import { revalidated } from "../lib/read";
 
 // The one list and row every event or log line renders through (#2437). A fake API
 // server answers the reads, and a test asserts the request a filter sends from
@@ -92,7 +92,7 @@ describe("OccurrenceList events", () => {
     // The poll answers: the same events as new objects, one newer event first.
     const newer = { ts: new Date(Date.now() + 1000).toISOString(), key: "call-ended", event_type_id: "0192a5f0-3333-7000-8000-0000000000a3", origin: "caught" as const, message: "call ended", provenance: "observed" as const, source: "xapi" };
     server.set("/components/{name}/events", { component: events.component, events: [newer, ...events.events.map((e) => ({ ...e }))] });
-    await revalidate();
+    await revalidated();
     await server.settle();
     await waitFor(() => expect(getByText("call ended")).toBeTruthy());
     expect(getAllByTestId("occurrence-row")).toHaveLength(3);

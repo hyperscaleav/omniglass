@@ -1,8 +1,7 @@
 import { For, Show, createMemo, createSignal, createUniqueId } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import AlarmInstance from "./AlarmInstance";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import { Siren } from "./icons";
 import AlarmTimeline, { createTimelineToggles } from "./AlarmTimeline";
@@ -84,7 +83,7 @@ export default function AlarmsPanel(props: { component: string; canUpdate: boole
     try {
       await write();
       // An open timeline shows the write at once (#950).
-      await revalidate([...componentAlarmsKeys(props.component), ALARM_TIMELINE_PREFIX]);
+      await revalidated([...componentAlarmsKeys(props.component), ALARM_TIMELINE_PREFIX]);
       after?.();
     } catch (e) {
       setErr(describeError(e));

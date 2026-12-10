@@ -2,7 +2,7 @@ import { For, Show, createMemo, createSignal, createUniqueId, onCleanup } from "
 import AlarmInstance from "./AlarmInstance";
 import { useSearchParams } from "@solidjs/router";
 import { revalidate } from "@solidjs/router";
-import { keyPrefix, useRead, useReads } from "../lib/read";
+import { keyPrefix, revalidated, useRead, useReads } from "../lib/read";
 import TabRail from "./TabRail";
 import ConfigureFace from "./ConfigureFace";
 import DependenciesPanel from "./DependenciesPanel";
@@ -202,7 +202,7 @@ export default function ComponentDetail(props: { id: string; host: DetailHost })
   // the reads that count instances or hold an alarm on one read it again.
   const removeRow = async (instance: string, reads: { endpoint: string; poll: string }[]) => {
     await removeInstance(id(), instance, reads);
-    await revalidate([
+    await revalidated([
       COMPONENT_INSTANCES_PREFIX,
       keyPrefix(effectiveMetricsQuery, id()),
       keyPrefix(effectivePropertiesQuery, id()),

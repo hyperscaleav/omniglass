@@ -3,7 +3,7 @@ import Page from "../components/Page";
 import { Show, For, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import ModalDialog, { DialogHeading } from "../components/ui/ModalDialog";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import BladeField from "../components/BladeField";
@@ -24,8 +24,7 @@ import {
   type Outpost,
   type EnrollOutput,
   type OutpostStatus,
-  OUTPOSTS_KEY,
-  listOutposts,
+  outpostsQuery,
   createOutpost,
   updateOutpost,
   deleteOutpost,
@@ -36,8 +35,8 @@ import {
 } from "../lib/outposts";
 import LocationSelect from "../components/LocationSelect";
 import FieldRow from "../components/FieldRow";
-import { TASKS_KEY, listTasks } from "../lib/tasks";
-import { ENDPOINTS_KEY, listEndpoints } from "../lib/endpoints";
+import { tasksQuery } from "../lib/tasks";
+import { endpointsQuery } from "../lib/endpoints";
 import { useMe, can } from "../lib/auth";
 import { describeError, rel } from "../lib/format";
 import { pushToast } from "../lib/toast";
@@ -111,7 +110,7 @@ const columns: FlatColumn<Outpost>[] = [
 
 export default function Outposts() {
   const me = useMe();
-  const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: () => listOutposts() }));
+  const outposts = useRead(outpostsQuery);
   // ?open=<name> deep-links to an outpost's blade (Platform health's row link, #1644);
   // the older ?n=<name> still opens it.
 
@@ -164,7 +163,7 @@ export default function Outposts() {
 }
 
 function OutpostBladeTitle(props: { name: string }): JSX.Element {
-  const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: () => listOutposts() }));
+  const outposts = useRead(outpostsQuery);
   const n = () => (outposts.data ?? []).find((x) => x.name === props.name);
   return <BladeTitle row={n} fallback={props.name} />;
 }
@@ -177,13 +176,12 @@ function OutpostBladeTitle(props: { name: string }): JSX.Element {
 // Tasks panel lists the outpost's derived tasks (read-only): a task's outpost placement
 // projects from its interface, so it is read here, never authored.
 function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput) => void }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const edit = useBladeEdit();
   const blades = useBlades();
-  const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: () => listOutposts() }));
-  const tasks = useQuery(() => ({ queryKey: TASKS_KEY, queryFn: () => listTasks() }));
-  const interfaces = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: () => listEndpoints() }));
+  const outposts = useRead(outpostsQuery);
+  const tasks = useRead(tasksQuery);
+  const interfaces = useRead(endpointsQuery);
   const n = createMemo(() => outposts.data?.find((x) => x.name === props.name) ?? null);
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -201,7 +199,7 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
     try {
       await deleteOutpost(outpost.name);
       blades.close();
-      await qc.invalidateQueries({ queryKey: OUTPOSTS_KEY });
+      await revalidated(outpostsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -231,7 +229,7 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
     setErr(null);
     try {
       await updateOutpost(outpost.name, { label: label().trim(), description: description().trim(), location: location() });
-      await qc.invalidateQueries({ queryKey: OUTPOSTS_KEY });
+      await revalidated(outpostsQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -257,7 +255,7 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
     setErr(null);
     try {
       const out = await enrollOutpost(outpost.name);
-      await qc.invalidateQueries({ queryKey: OUTPOSTS_KEY });
+      await revalidated(outpostsQuery.key);
       props.onEnrolled(out);
     } catch (e) {
       setErr(describeError(e));
@@ -375,16 +373,16 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
               fallback={<p class="text-xs text-faint">No tasks. A task derives when an interface placed on this outpost is created.</p>}
             >
               <div class="overflow-hidden rounded-box border border-base-300">
-                <For each={outpostTasks()}>
-                  {(t, i) => (
+                <For each={outpostTasks()} keyed={(t) => t.id}>
+                  {(row, i) => (
                     <div class={["flex items-center gap-2 px-3 py-1.5 text-sm", { "border-t border-base-300": i() > 0 }]}>
-                      <span class="font-data text-base-content/80">{t.iface}</span>
+                      <span class="font-data text-base-content/80">{row().iface}</span>
                       <span class="text-faint">/</span>
                       <span class="text-faint">reachability</span>
                       <span class="flex-1" />
-                      <span class={`badge badge-xs ${t.enabled ? "badge-soft badge-success" : "bg-base-content/10 text-base-content/70 border-transparent"}`}>{t.enabled ? "enabled" : "disabled"}</span>
+                      <span class={`badge badge-xs ${row().enabled ? "badge-soft badge-success" : "bg-base-content/10 text-base-content/70 border-transparent"}`}>{row().enabled ? "enabled" : "disabled"}</span>
                     </div>
-                  )}
+                   )}
                 </For>
               </div>
             </Show>
@@ -408,7 +406,6 @@ function OutpostBladeBody(props: { name: string; onEnrolled: (out: EnrollOutput)
 // invalidates the list and hands the new row to onCreated, which opens its blade,
 // where Enroll is the primary action once the device is ready to claim a token.
 function CreateOutpostForm(props: { close: () => void; onCreated: (row: Outpost) => void }) {
-  const qc = useQueryClient();
   // Label leads and the address follows it, stopping the moment the
   // operator edits the address by hand (lib/entities).
   const { display, setDisplay, name, setName, nameDerived } = createIdentity();
@@ -436,7 +433,7 @@ function CreateOutpostForm(props: { close: () => void; onCreated: (row: Outpost)
         description: description().trim() || undefined,
         location: location() || undefined,
       });
-      await qc.invalidateQueries({ queryKey: OUTPOSTS_KEY });
+      await revalidated(outpostsQuery.key);
       pushToast({ tone: "success", title: "Outpost created. Enroll it when the device is ready." });
       props.onCreated(created);
     } catch (er) {

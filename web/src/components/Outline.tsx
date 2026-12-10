@@ -164,7 +164,7 @@ export default function Outline(props: {
   // The rows are rebuilt whenever anything changes (a toggle, a health read),
   // so <For> runs over their keys, which are strings and so equal across
   // rebuilds: a row's element, its focus and an open menu all survive.
-  const keys = createMemo(() => rows().map((r) => r.key), undefined, { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
+  const keys = createMemo(() => rows().map((r) => r.key), { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
   const byKey = createMemo(() => new Map(rows().map((r, i) => [r.key, { row: r, index: i }] as const)));
 
   const [focusKey, setFocusKey] = createSignal<string | null>(null);

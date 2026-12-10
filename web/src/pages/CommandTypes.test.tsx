@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CommandTypes from "./CommandTypes";
 import { type CommandTypeRow } from "../lib/command_types";
 import { type PropertyRow } from "../lib/properties";
@@ -8,6 +7,7 @@ import { type MetricRow } from "../lib/metric_types";
 import { type Me } from "../lib/auth";
 import { reply, serve, type Req } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { revalidated } from "../lib/read";
 
 // The Command Types page is a single FlatList over the /command-types catalog.
 // Official types are read-only; a custom type is writable only when the caller holds
@@ -51,14 +51,9 @@ async function mount(me: Me = admin, lateCatalogs = false) {
     "POST /command-types": (req: Req) => reply({ name: (req.body as { name: string }).name, settle_window_seconds: 0, official: false }, 201),
   });
   current = server;
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const view = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><CommandTypes /></SignedIn>
-    </QueryClientProvider>
-  ));
+  const view = render(() => <SignedIn><CommandTypes /></SignedIn>);
   await server.settle();
-  return Object.assign(view, { qc, server });
+  return Object.assign(view, { server });
 }
 
 describe("Command Types page", () => {
@@ -103,7 +98,7 @@ describe("Command Types page", () => {
     fireEvent.click(screen.getByText("set-input"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     expect(within(blade).queryByRole("alert")).toBeNull();
@@ -126,7 +121,7 @@ describe("Command Types page", () => {
     fireEvent.click(screen.getByText("Set volume"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -144,11 +139,11 @@ describe("Command Types page", () => {
     // (#772). set-gain targets a METRIC, so delivering the properties first must
     // not be enough, which is what makes this prove both sources are tracked
     // rather than just the first.
-    const { qc, server } = await mount(admin, true);
+    const { server } = await mount(admin, true);
     fireEvent.click(screen.getByText("Set gain"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));
@@ -157,12 +152,14 @@ describe("Command Types page", () => {
     expect(picker().value).toBe("");
 
     server.set("/property-types", { properties });
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(within(picker()).queryByRole("option", { name: "Video input" })).toBeTruthy());
     expect(picker().value).toBe(""); // still nothing to hold: its arm is the other catalog
 
     server.set("/metric-types", { metric_types: metrics });
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
 
     await waitFor(() => expect(picker().value).toBe("metric:mic-gain"));
   });
@@ -250,7 +247,7 @@ describe("Command Types settle window", () => {
     fireEvent.click(screen.getByText("Set volume"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     fireEvent.click(within(blade).getByLabelText("Edit"));

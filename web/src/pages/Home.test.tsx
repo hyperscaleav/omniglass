@@ -2,7 +2,6 @@ import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "../testing/render";
 import { useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Home from "./Home";
 import { type PlatformView } from "../lib/platformhealth";
 import { type FleetView } from "../lib/fleet";
@@ -52,7 +51,6 @@ async function mount(me: Me, platform: PlatformView | null = view, fleetData: Fl
     "/views/fleet": fleetData ?? reply({ title: "Boom", status: 500 }, 500),
     "/views/platform": platform ?? reply({ title: "Forbidden", status: 403, detail: "forbidden" }, 403),
   });
-  const qc = new QueryClient({ defaultOptions: { queries: platform ? { staleTime: Infinity, retry: false } : { staleTime: Infinity } } });
   let path = () => "";
   let search = () => "";
   const Probe = () => {
@@ -61,11 +59,7 @@ async function mount(me: Me, platform: PlatformView | null = view, fleetData: Fl
     search = () => loc.search;
     return <Home />;
   };
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Probe />
-    </QueryClientProvider>
-  ));
+  render(() => <Probe />);
   await server.settle();
   return { server, path: () => path(), search: () => search() };
 }

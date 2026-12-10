@@ -1,7 +1,7 @@
 import { createIdentity, entityLabel } from "../lib/entities";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -17,8 +17,7 @@ import {
   type MetricRow,
   type MetricDataType,
   METRIC_DATA_TYPES,
-  METRICS_KEY,
-  listMetricTypes,
+  metricTypesQuery,
   createMetricType,
   updateMetricType,
   deleteMetricType,
@@ -59,7 +58,7 @@ const columns: FlatColumn<MetricRow>[] = [
 
 export default function Metrics(): JSX.Element {
   const me = useMe();
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
+  const metrics = useRead(metricTypesQuery);
   const rows = () => (metrics.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const canCreate = () => can(me.data, "metric_type", "create");
 
@@ -106,7 +105,7 @@ function MetricBladeTitle(p: { name: string }): JSX.Element {
 }
 
 function useMetricRow(name: string): () => MetricRow | undefined {
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
+  const metrics = useRead(metricTypesQuery);
   return () => findCatalogRow(metrics.data, name);
 }
 
@@ -121,7 +120,6 @@ function parsePrecision(draft: string): { ok: true; value?: number } | { ok: fal
 }
 
 function MetricBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -151,7 +149,7 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteMetricType(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: METRICS_KEY });
+      await revalidated(metricTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -173,7 +171,7 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
         unit: unit().trim() || undefined,
         precision: prec.value,
       });
-      await qc.invalidateQueries({ queryKey: METRICS_KEY });
+      await revalidated(metricTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -245,7 +243,6 @@ function MetricBladeBody(p: { name: string }): JSX.Element {
 // required; the data types are the numeric lane (a categorical signal is a
 // property).
 export function CreateMetricForm(p: { onCreated: (r: MetricRow) => void }): JSX.Element {
-  const qc = useQueryClient();
   const identity = createIdentity();
   const { display, name } = identity;
   const [dataType, setDataType] = createSignal<MetricDataType>("float");
@@ -280,7 +277,7 @@ export function CreateMetricForm(p: { onCreated: (r: MetricRow) => void }): JSX.
         unit: unit().trim() || undefined,
         precision: prec.value,
       });
-      await qc.invalidateQueries({ queryKey: METRICS_KEY });
+      await revalidated(metricTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

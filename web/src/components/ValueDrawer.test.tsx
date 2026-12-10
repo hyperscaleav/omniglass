@@ -1,13 +1,11 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "../testing/render";
-import { Route, Router } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ValueDrawer, { type ValueDrawerProps } from "./ValueDrawer";
 import { type Me } from "../lib/auth";
 import { DEFAULT_RANGE } from "../lib/time_range";
 import { keyRows, type TelemetryItem } from "../lib/telemetry";
-import { type DrawerData, type Pt } from "../lib/value_drawer";
+import { forgetValueDrawer, type DrawerData, type Pt } from "../lib/value_drawer";
 import type { ValueSpan } from "../lib/timeline_lanes";
 import { axeViolations } from "../test-axe";
 import { serve } from "../testing/server";
@@ -62,21 +60,20 @@ function reads(d: DrawerData) {
 
 async function mount(items: TelemetryItem[], focusInstance: string | undefined, d: DrawerData, over: Partial<ValueDrawerProps> = {}) {
   const server = serve(reads(d));
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const row = keyRows(items)[0];
   const focus = focusInstance === undefined ? (row.instances.length ? undefined : row.own) : row.instances.find((x) => x.instance === focusInstance);
   const props: ValueDrawerProps = {
     target: { row, focus }, owner: "components", id: CID, componentId: "uuid-pdu", range: DEFAULT_RANGE, now: NOW,
     colorOf: (_k, v) => ["off", "on"].indexOf(v), canAlarm: true, canViews: true, open: true, onClose: () => {}, onFocus: () => {}, onTimeline: () => {}, ...over,
   };
+  // The lib holds a metric's samples between reads of one key, past an unmount;
+  // each test starts with none held.
+  forgetValueDrawer(props.owner, props.id, row.key, row.lane, props.range);
+  // The lib holds the samples a metric read walked, by its key, between reads:
+  // a test starts from a drawer that has read nothing.
+  forgetValueDrawer(props.owner, props.id, row.key, row.lane, props.range);
   window.history.pushState({}, "", "/web/components/c-pdu");
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router base="/web">
-        <Route path="/components/:id" component={() => <SignedIn><ValueDrawer {...props} /></SignedIn>} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  render(() => <SignedIn><ValueDrawer {...props} /></SignedIn>, { base: "/web" });
   await server.settle();
   return props;
 }
@@ -217,6 +214,9 @@ describe("a property with instances", () => {
     const plot = await screen.findByTestId("plot-lanes");
     plot.focus();
     fireEvent.keyDown(plot, { key: "ArrowRight" });
+    // The key comes back up, as it does on a keyboard: Kobalte 2's Escape
+    // shortcut reads Escape pressed while another key is held as another chord.
+    fireEvent.keyUp(plot, { key: "ArrowRight" });
     expect(screen.getByTestId("plot-cursor")).toBeInTheDocument();
     fireEvent.keyDown(plot, { key: "Escape" });
     expect(screen.queryByTestId("plot-cursor")).toBeNull();

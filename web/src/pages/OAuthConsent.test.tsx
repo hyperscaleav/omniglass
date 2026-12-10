@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { render, fireEvent, screen, waitFor, cleanup } from "../testing/render";
 import OAuthConsent from "./OAuthConsent";
 import { consentRequest, redirectHost } from "../lib/oauth";
 
@@ -18,12 +17,7 @@ function json(body: unknown, status = 200) {
 }
 
 function mount() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <OAuthConsent />
-    </QueryClientProvider>
-  ));
+  return render(() => <OAuthConsent />);
 }
 
 // stub opens the page at path, answers the client read, and records the
@@ -89,10 +83,10 @@ describe("OAuth consent page", () => {
 
   it("names the host serving a metadata document client, and no host for a registered one", async () => {
     stub(REQ, { ...CLIENT, metadata_host: "client.example" });
-    const { unmount } = mount();
+    mount();
     expect(await screen.findByText("client.example")).toBeTruthy();
     expect(screen.getByTestId("metadata-host").textContent).toContain("served from client.example");
-    unmount();
+    cleanup();
     vi.restoreAllMocks();
     stub(REQ);
     mount();

@@ -5,8 +5,8 @@ import { type Reachability } from "../lib/reachability";
 import { type Endpoint } from "../lib/endpoints";
 import { serve, type Server, type Table } from "../testing/server";
 import { uuidFor } from "../lib/testids";
-import { revalidate } from "@solidjs/router";
 import { tipOf } from "../test-tip";
+import { revalidated } from "../lib/read";
 
 // The panel is read-only and derives state/strip/reason client-side from the
 // real API fields. Data is seeded into the query cache so no server is needed.
@@ -315,7 +315,7 @@ describe("a held session on the row", () => {
     await server.settle();
     expect(screen.getByTestId("endpoint-detail")).toBeTruthy();
     server.set("/components/{name}/reachability", { component: compId, endpoints: [row(new Date(Date.now() + 5_000).toISOString())] });
-    await revalidate();
+    await revalidated();
     await server.settle();
     expect(document.body.contains(toggle)).toBe(true);
     expect(screen.getByTestId("endpoint-detail")).toBeTruthy();

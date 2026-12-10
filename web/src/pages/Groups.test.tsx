@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Groups from "./Groups";
 import { type Group, type GroupMapping, type GroupMember } from "../lib/groups";
 import { type User } from "../lib/users";
@@ -55,12 +54,7 @@ let current: Server;
 async function mount(opts: { members?: GroupMember[]; mappings?: GroupMapping[]; rows?: Group[] } = {}) {
   const state: State = { rows: opts.rows ?? [group], deleted: false };
   const server = (current = api(state, opts));
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Known />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <Known />);
   await server.settle();
   return { ...r, server, state };
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, fireEvent, within } from "../testing/render";
+import { render, fireEvent, within, flush } from "../testing/render";
 import type { JSX } from "@solidjs/web";
 import PropertiesPanel, { propertyResolutionBlade, ownerPropertyBladeId } from "./PropertiesPanel";
 import { type EffectiveProperty, type PropertyOwnerKind } from "../lib/owner_properties";
@@ -72,6 +72,7 @@ describe("PropertiesPanel on a system", () => {
     const edit = createEditSlot();
     const { getByText, server } = await mount("system", "boardroom", edit);
     edit.begin();
+    flush();
 
     const seats = editCell(getByText("Seat count"));
     fireEvent.click(within(seats).getByRole("checkbox")); // Override on
@@ -106,6 +107,7 @@ describe("PropertiesPanel on a location", () => {
     const edit = createEditSlot();
     const { getByText, server } = await mount("location", "hq", edit);
     edit.begin();
+    flush();
 
     const seats = editCell(getByText("Seat count"));
     fireEvent.click(within(seats).getByRole("checkbox"));
@@ -129,6 +131,7 @@ describe("PropertiesPanel on a location", () => {
     ));
     await server.settle();
     edit.begin();
+    flush();
     expect(queryAllByRole("checkbox").length).toBe(0);
   });
 });

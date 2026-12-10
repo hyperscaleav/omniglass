@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
-import { useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/solid-query";
+import { query, useLocation } from "@solidjs/router";
 import Systems from "./Systems";
 import { withTopBar } from "../lib/testheader";
 import { type FleetView } from "../lib/fleet";
@@ -16,6 +15,7 @@ import { pageHeader } from "../lib/handover";
 import { serve, reply, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
+import { revalidated } from "../lib/read";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -188,7 +188,6 @@ function world(r: Reads = {}): Table {
 
 async function mount(path = `/web/systems/${SYS}`, healthOverride: FleetHealth = health, metrics: unknown[] = [], standards: unknown[] = [], meOverride: Me = me, membersOverride?: unknown[], over: Table = {}) {
   const server = serve(world({ health: healthOverride, metrics, standards, me: meOverride, members: membersOverride, over }));
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
   const Page = withTopBar(Systems);
   const r = renderRoutes([
@@ -199,9 +198,9 @@ async function mount(path = `/web/systems/${SYS}`, healthOverride: FleetHealth =
             const loc = useLocation();
             return <div data-testid="component-page">{loc.pathname + loc.search}</div>;
           } },
-  ], { base: "/web", root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
+  ], { base: "/web" });
   await server.settle();
-  return Object.assign(r, { qc, server });
+  return Object.assign(r, { server });
 }
 
 // The members read the fleet view's dots stand for: one row per member, each
@@ -348,11 +347,12 @@ describe("the system zoom", () => {
     });
 
     it("refreshes the strip: acknowledging invalidates the system health read", async () => {
-      const { qc, server } = await mount(undefined, health, [], [], responder, undefined, { "POST /components/{name}/alarms/{id}:acknowledge": { id: "al-1", acknowledged: true } });
-      const spy = vi.spyOn(qc, "invalidateQueries");
+      const { server } = await mount(undefined, health, [], [], responder, undefined, { "POST /components/{name}/alarms/{id}:acknowledge": { id: "al-1", acknowledged: true } });
+      const healthReads = () => server.calls.filter((c) => c.method === "GET" && c.path === `/systems/${uuidFor("szp-sys")}/health`).length;
+      const before = healthReads();
       fireEvent.click(within(screen.getByTestId("alarm-strip")).getByRole("button", { name: "Acknowledge" }));
       await waitFor(() => expect(server.calls.some((c) => c.method === "POST" && c.path.endsWith("/alarms/al-1:acknowledge"))).toBe(true));
-      await waitFor(() => expect(spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey))).toContain(JSON.stringify(["system-health"])));
+      await waitFor(() => expect(healthReads()).toBeGreaterThan(before));
     });
   });
 
@@ -544,7 +544,8 @@ describe("the map tab (#791)", () => {
       ...health,
       transitions: [...(health.transitions ?? []), { ts: "2026-08-16T09:00:00Z", health: "degraded" }],
     });
-    await r.server.reload(r.qc);
+    await revalidated();
+    await r.server.settle();
     expect(screen.getByTestId("mapmarker-room-mic-1")).toBe(before);
   });
 
@@ -563,7 +564,8 @@ describe("the map tab (#791)", () => {
     r.server.set("/component-types", { component_types: [{ id: uuidFor("szp-t-bar"), name: "video-bar", label: "Video Bar", official: true, forked: false, resolved_icon: "video", default_tags: [] }] });
     r.server.set("/products", { products: [{ id: uuidFor("szp-p-bar"), name: "bar-pro", label: "Bar Pro", kind: "device", component_type: "video-bar", component_type_id: uuidFor("szp-t-bar") }] });
     r.server.set("/components", { components: [{ id: uuidFor("szp-c-bar"), name: "videobar-1", label: "Video Bar 1", product: "bar-pro" }] });
-    await r.server.reload(r.qc);
+    await revalidated();
+    await r.server.settle();
     const marker = screen.getByTestId("mapmarker-room-mic-1");
     await waitFor(() => expect(marker.querySelector("[data-maplabel]")?.textContent).toBe("Video Bar 1"));
     const row = screen.getByTestId(`member-${uuidFor("szp-c-bar")}`);
@@ -654,6 +656,8 @@ describe("Overview's Uptime (#795, #3097)", () => {
     expect(figure().textContent).toBe("100%");
     expect(figure().className).toContain("text-healthy");
     r.unmount();
+    // Each mount had its own cache before; the router keeps one, and the second mount reads other data.
+    query.clear();
     await mount();
     expect(figure().className).toContain("text-error");
     expect(figure().className).not.toContain("text-healthy");
@@ -756,7 +760,8 @@ describe("the location is context, the system the subject (#872)", () => {
   it("says a system named for its room once", async () => {
     const r = await mount();
     r.server.set("/views/fleet", { ...view, systems: (view.systems ?? []).map((s) => (s.id === uuidFor("szp-sys") ? { ...s, label: "Boardroom A" } : s)) });
-    await r.server.reload(r.qc);
+    await revalidated();
+    await r.server.settle();
     await waitFor(() => expect(within(screen.getByTestId("header-line-1")).getByRole("heading", { level: 1 }).textContent).toBe("Boardroom A"));
   });
 
@@ -854,7 +859,7 @@ describe("the configure tab (#800)", () => {
     expect(screen.queryByRole("tab", { name: "Configure" })).toBeNull();
     fireEvent.click(within(rail).getByRole("tab", { name: "Details" }));
     const face = await screen.findByTestId("configure-face");
-    expect(face.textContent).toContain("Classification");
+    await waitFor(() => expect(face.textContent).toContain("Classification"));
     expect(within(rail).queryByRole("button", { name: "Edit" })).toBeNull();
     expect(within(rail).queryByRole("button", { name: "More actions" })).toBeNull();
   });
@@ -1145,7 +1150,7 @@ describe("the system view refreshes (#940)", () => {
 
   it("holds what still polls while the tab is hidden", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
-    focusManager.setFocused(false);
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
     try {
       const { server } = await mount(undefined, calm, [], [], me, calmMembers(), { "/views:watch": watchResponse });
       const reads = () => server.calls.filter((c) => c.path !== "/views:watch").length;
@@ -1155,7 +1160,7 @@ describe("the system view refreshes (#940)", () => {
       await vi.advanceTimersByTimeAsync(20_000);
       expect(reads()).toBe(atMount);
     } finally {
-      focusManager.setFocused(undefined);
+      hidden.mockRestore();
     }
   });
 
@@ -1187,11 +1192,10 @@ describe("the lab's system page load", () => {
       "/auth/me": { username: "admin", permissions: ["*:*"], fleet_permissions: ["*:*"] },
       "/views:watch": idleWatch,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     window.history.pushState({}, "", `/web/systems/${id}`);
     renderRoutes([
     { path: "/systems/:id", component: Systems },
-  ], { base: "/web", root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
+  ], { base: "/web" });
     await waitFor(() => expect(open.calls.some((c) => c.path === `/systems/${id}/slots`)).toBe(true));
     await open.settle();
     // The page's live stream is its one held connection, not a read the lab's load times.

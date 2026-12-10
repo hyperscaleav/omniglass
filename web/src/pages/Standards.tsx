@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import { useNavigate } from "../lib/base";
 import TemplateNotice from "../components/TemplateNotice";
 import FlatList, { type FlatColumn } from "../components/FlatList";
@@ -21,8 +21,7 @@ import { Plus } from "../components/icons";
 import TemplateCreate, { CreateModeChoice, useTemplateChoice } from "../components/TemplateCreate";
 import {
   type Standard,
-  STANDARDS_KEY,
-  listStandards,
+  standardsQuery,
   createStandard,
   updateStandard,
   deleteStandard,
@@ -67,7 +66,7 @@ const columns: FlatColumn<Standard>[] = [
 
 export default function Standards() {
   const me = useMe();
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
+  const standards = useRead(standardsQuery);
 
   const rows = createMemo(() => standards.data ?? []);
   // ?open=<name> opens a standard's blade (the list's drawer address): a standard
@@ -113,7 +112,7 @@ export const standardBlade: BladeDef = {
 };
 
 function useStandardRow(id: string): () => Standard | undefined {
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
+  const standards = useRead(standardsQuery);
   return () => findCatalogRow(standards.data, id);
 }
 
@@ -123,7 +122,6 @@ function StandardBladeTitle(p: { id: string }): JSX.Element {
 }
 
 function StandardBladeBody(p: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -149,7 +147,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteStandard(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: STANDARDS_KEY });
+      await revalidated(standardsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -161,7 +159,7 @@ function StandardBladeBody(p: { id: string }): JSX.Element {
     setErr(null);
     try {
       await updateStandard(r, { label: label(), parent_standard_id: parentId() || undefined });
-      await qc.invalidateQueries({ queryKey: STANDARDS_KEY });
+      await revalidated(standardsQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -240,7 +238,6 @@ function CreateStandardBody(p: { onCreated: (s: Standard) => void; close: () => 
 // operator-facing address; the uuid is the database's to mint) derive from it;
 // the parent standard is optional (a variant of an existing one).
 export function CreateStandardForm(p: { onCreated: (s: Standard) => void }): JSX.Element {
-  const qc = useQueryClient();
   // Label leads and the handle follows it, stopping the moment the
   // operator edits the handle by hand (lib/entities).
   const identity = createIdentity();
@@ -266,7 +263,7 @@ export function CreateStandardForm(p: { onCreated: (s: Standard) => void }): JSX
         label: display().trim(),
         parent_standard_id: parentId() || undefined,
       });
-      await qc.invalidateQueries({ queryKey: STANDARDS_KEY });
+      await revalidated(standardsQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));
@@ -292,7 +289,7 @@ export function CreateStandardForm(p: { onCreated: (s: Standard) => void }): JSX
 // a "None" option. `exclude` drops the standard being edited, so a row cannot be
 // made a variant of itself.
 function ParentStandardSelect(p: { value: string; exclude?: string; onChange: (v: string) => void }): JSX.Element {
-  const standards = useQuery(() => ({ queryKey: STANDARDS_KEY, queryFn: listStandards }));
+  const standards = useRead(standardsQuery);
   const options = createMemo(() =>
     (standards.data ?? []).filter((s) => s.name !== p.exclude),
   );

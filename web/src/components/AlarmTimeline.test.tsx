@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AlarmTimeline from "./AlarmTimeline";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
@@ -34,12 +33,7 @@ const entries = () => [
 const timelineRoute = "/components/{name}/alarms/{id}:timeline";
 
 async function mount(me: Me, server: ReturnType<typeof serve>) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <AlarmTimeline component="disp-1" alarmId="a-1" label="Timeline of no video" />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <AlarmTimeline component="disp-1" alarmId="a-1" label="Timeline of no video" />);
   await server.settle();
   return r;
 }

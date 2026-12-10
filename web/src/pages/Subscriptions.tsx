@@ -486,8 +486,7 @@ function MatchRow(p: { match: RuleMatch }): JSX.Element {
   return (
     <li class="flex items-start gap-2 px-2.5 py-2 text-xs" data-testid="sub-test-match" data-verdict={verdict()}>
       <Tooltip as="span" tabIndex={0}
-        class="mt-0.5 flex-none"
-        classList={{ "text-healthy": verdict() === "matched", "text-faint": verdict() === "missed", "text-error": verdict() === "error" }}
+        class={["mt-0.5 flex-none", { "text-healthy": verdict() === "matched", "text-faint": verdict() === "missed", "text-error": verdict() === "error" }]}
         content={verdict() === "matched" ? "Would have told you" : verdict() === "missed" ? "Would not have told you" : "Could not be judged"}
       >
         <Show when={verdict() === "matched"} fallback={<X size={14} />}>

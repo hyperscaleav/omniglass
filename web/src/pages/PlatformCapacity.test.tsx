@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import PlatformCapacity from "./PlatformCapacity";
 import { kindLabel, queueName, type Capacity } from "../lib/capacity";
 import { type SystemType } from "../lib/system_types";
@@ -70,13 +69,8 @@ async function mount(body: Capacity | null, size?: Capacity) {
     "/system-types": { system_types: types },
     ...(size ? { [`POST ${SIZE}`]: size } : {}),
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", "/web/platform/capacity");
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><PlatformCapacity /></SignedIn>
-    </QueryClientProvider>
-  ), { base: "/web" });
+  render(() => <SignedIn><PlatformCapacity /></SignedIn>, { base: "/web" });
   await server.settle();
   current = server;
   return server;

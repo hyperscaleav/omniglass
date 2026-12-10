@@ -6,6 +6,9 @@ import Outposts from "../pages/Outposts";
 import { serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

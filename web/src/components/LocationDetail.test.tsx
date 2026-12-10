@@ -13,6 +13,9 @@ import { reply, serve, type Req } from "../testing/server";
 import { clickDelete } from "./configure.testkit";
 import { answerConfirms } from "../lib/confirm.testkit";
 
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
+
 // LocationDetail (#2423): the location page and the location blade render ONE
 // body, so a blade shows every section, tab and action its page shows: the
 // type, health, since-when and tags in the header, what it holds, the systems

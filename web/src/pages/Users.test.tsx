@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Users from "./Users";
 import { type User } from "../lib/users";
 import { useMe, type Me } from "../lib/auth";
@@ -65,12 +64,7 @@ async function mount(opts: { list?: User[]; archived?: User[]; me?: Me; over?: T
   }));
   // A Router wraps the page so its router hooks (the ?u= deep-link uses
   // useSearchParams) have a context; a catch-all route renders Users.
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Known />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <Known />);
   await server.settle();
   return Object.assign(r, { server, state });
 }

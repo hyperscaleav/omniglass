@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createSignal } from "solid-js";
 import { cleanup, fireEvent, render, screen, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CommandItem from "./CommandItem";
 import type { Command } from "../lib/commands";
 import { type CommandTypeRow } from "../lib/command_types";
@@ -76,16 +74,9 @@ async function mount(c: Command | (() => Command), opts: { instances?: Component
     "/command-types": { command_types: catalog },
     "/components/{name}/instances": { keys: opts.instances ?? [] },
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const [open, setOpen] = createSignal(opts.open ?? false);
   const get = typeof c === "function" ? c : () => c;
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route path="*" component={() => <ol><CommandItem c={get()} now={Date.now()} open={open()} onToggle={() => setOpen(!open())} /></ol>} />
-      </Router>
-    </QueryClientProvider>
-  ));
+  render(() => <ol><CommandItem c={get()} now={Date.now()} open={open()} onToggle={() => setOpen(!open())} /></ol>);
   await server.settle();
 }
 

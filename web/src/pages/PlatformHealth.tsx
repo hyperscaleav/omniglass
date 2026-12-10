@@ -1,7 +1,7 @@
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Eyebrow from "../components/Eyebrow";
 import TimeseriesChart from "../components/TimeseriesChart";
 import Page from "../components/Page";
@@ -23,7 +23,7 @@ import { createViewBinding } from "../lib/binding";
 import { OPEN_PARAM, isSectionOpen, outpostsSummary, pipelineSummary, serverSummary, setSectionOpen } from "../lib/platform_sections";
 import {
   NOT_REPORTED,
-  PLATFORM_VIEW_KEY,
+  platformViewQuery,
   figureText,
   figureTinted,
   lossTinted,
@@ -41,7 +41,6 @@ import {
   panelSeriesInit,
   platformColumns,
   platformRefusal,
-  platformView,
   retryPlatformView,
   serverUptime,
   type PanelRow,
@@ -94,7 +93,7 @@ const ROW_TONE: Record<string, string> = {
 // URL (?open=pipeline,server-lab-server,outposts,simulation), so a reload, a back
 // step and a shared link keep what the operator was reading.
 export default function PlatformHealth() {
-  const view = useQuery(() => ({ queryKey: PLATFORM_VIEW_KEY, queryFn: platformView, retry: retryPlatformView, refetchInterval: LEAF_POLL_MS }));
+  const view = useRead(platformViewQuery, undefined, { retry: retryPlatformView, refetchInterval: LEAF_POLL_MS });
   const [params, setParams] = useSearchParams();
   const openRaw = () => params[OPEN_PARAM];
   const isOpen = (id: string) => isSectionOpen(openRaw(), id);

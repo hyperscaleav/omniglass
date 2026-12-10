@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uuidFor } from "../lib/testids";
 import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import { createSignal } from "solid-js";
 import TimelineOverlay from "./TimelineOverlay";
 import TimeseriesChart from "./TimeseriesChart";
@@ -83,21 +81,12 @@ function stub(reads: Read[], permissions: string[] = ["*:*"]) {
 }
 
 function mount(range: () => TimeRange, extra?: () => unknown) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const cursor = createCursor();
   render(() => (
-    <Router
-      root={() => (
-        <QueryClientProvider client={qc}>
-          <CursorProvider cursor={cursor}>
-            <TimelineOverlay starred={starredProp()} kind="components" id="disp" range={range()} />
-            {extra?.() as never}
-          </CursorProvider>
-        </QueryClientProvider>
-      )}
-    >
-      <Route path="*" component={() => null} />
-    </Router>
+    <CursorProvider cursor={cursor}>
+      <TimelineOverlay starred={starredProp()} kind="components" id="disp" range={range()} />
+      {extra?.() as never}
+    </CursorProvider>
   ));
   return cursor;
 }

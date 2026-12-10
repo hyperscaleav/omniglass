@@ -1,13 +1,13 @@
 import { Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
 import Picker, { type PickerOption } from "./ui/Picker";
 import SegmentedControl from "./ui/SegmentedControl";
 import { moveComponent } from "../lib/components";
 import { moveSystem } from "../lib/systems";
 import { applyMembershipSteps, planSystemMove, type Member } from "../lib/members";
-import { systemSlots, systemSlotsKey, staffingLabel } from "../lib/system_slots";
+import { systemSlots, systemSlotsQuery, staffingLabel } from "../lib/system_slots";
+import { useRead } from "../lib/read";
 import { describeError } from "../lib/format";
 import { entityLabel } from "../lib/entities";
 
@@ -81,11 +81,7 @@ export default function MoveEntity(props: {
   });
 
   // The destination system's slots, for the optional slot choice.
-  const slots = useQuery(() => ({
-    queryKey: systemSlotsKey(dest() ?? ""),
-    queryFn: () => systemSlots(dest()!),
-    enabled: mode() === "system" && !!dest(),
-  }));
+  const slots = useRead(systemSlotsQuery, () => mode() === "system" && !!dest() && ([dest()!] as const));
   const slotOptions = createMemo<PickerOption[]>(() =>
     (slots.data ?? []).map((s) => {
       const full = s.capacity != null && s.assigned >= s.capacity;

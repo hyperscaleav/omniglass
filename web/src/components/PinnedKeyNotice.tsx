@@ -1,7 +1,6 @@
 import { For, Show, createSignal, type Component } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { keyPrefix } from "../lib/read";
+import { keyPrefix, revalidated } from "../lib/read";
 import Button from "./Button";
 import ConfirmDialog from "./ui/ConfirmDialog";
 import Eyebrow from "./Eyebrow";
@@ -118,7 +117,7 @@ export function TrustKeyButton(props: {
       await trustOfferedKey(props.endpointID, s.offered);
       markRetryPending(props.endpointID, { ts: mark, at: Date.now() });
       setShown(null);
-      await revalidate([keyPrefix(reachabilityQuery, props.component), endpointsQuery.key]);
+      await revalidated([keyPrefix(reachabilityQuery, props.component), endpointsQuery.key]);
     } catch (e) {
       setErr(describeError(e));
     } finally {

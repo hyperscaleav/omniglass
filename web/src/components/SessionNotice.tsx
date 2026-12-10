@@ -1,5 +1,4 @@
 import { Show, createSignal, type Component } from "solid-js";
-import { revalidate } from "@solidjs/router";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
 import PinnedKeyNotice, { TrustKeyButton } from "./PinnedKeyNotice";
@@ -9,6 +8,7 @@ import { entityLabel } from "../lib/entities";
 import { describeError } from "../lib/format";
 import { endpointsQuery } from "../lib/endpoints";
 import { reachabilityQuery, type ReachEndpoint } from "../lib/reachability";
+import { revalidated } from "../lib/read";
 import {
   endpointNotice,
   keyChangedHint,
@@ -84,7 +84,7 @@ export default function SessionNotice(props: {
     try {
       await retryEndpoint(id);
       markRetryPending(id, { ts: mark, at: Date.now() });
-      await revalidate([reachabilityQuery.keyFor(props.component), endpointsQuery.key]);
+      await revalidated([reachabilityQuery.keyFor(props.component), endpointsQuery.key]);
     } catch (e) {
       setErr(describeError(e));
     } finally {

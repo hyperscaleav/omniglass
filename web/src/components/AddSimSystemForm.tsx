@@ -1,7 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead, type Read } from "../lib/read";
+import { type Read, revalidated, useRead } from "../lib/read";
 import FieldRow from "./FieldRow";
 import Eyebrow from "./Eyebrow";
 import Button from "./Button";
@@ -84,7 +83,7 @@ export default function AddSimSystemForm(props: { outposts: string[]; close: () 
     const d = draft();
     try {
       const r = await addSimSystem(d.outpost, addSystemBody(d));
-      await revalidate([simulationQuery.keyFor(), componentsQuery.key]);
+      await revalidated([simulationQuery.keyFor(), componentsQuery.key]);
       props.onAdded(r);
       props.close();
     } catch (e) {

@@ -1,8 +1,8 @@
 import { entityLabel } from "../lib/entities";
-import { For, Show, createEffect, createMemo, createResource, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useSearchParams } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { query, revalidate, useSearchParams } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import GrantBuilder from "../components/GrantBuilder";
 import { RelatedList } from "../components/DetailShell";
 import KVStacked from "../components/KVStacked";
@@ -19,9 +19,9 @@ import type { TreeNode } from "../lib/treeselect";
 import type { ExistingGrant, GrantRef, ScopeOp } from "../lib/grantdraft";
 import {
   type User, type ScopeKind, type UpdateUser,
-  USERS_KEY, ROLES_KEY, getUser, updateUser, createGrant, revokeGrant, setUserActive, listRoles,
+  USERS_KEY, rolesQuery, userQuery, updateUser, createGrant, revokeGrant, setUserActive,
   archiveUser, restoreUser, purgeUser, resetUserPassword,
-  setUserAvatar, removeUserAvatar, userAvatarUrl,
+  setUserAvatar, removeUserAvatar, userAvatarQuery,
   userName, kindBadge, kindLabel, userInitials,
 } from "../lib/users";
 import { useMe, can } from "../lib/auth";
@@ -30,9 +30,9 @@ import { firstParam } from "../lib/drawer_address";
 import { impersonate } from "../lib/impersonation";
 import { describeError } from "../lib/format";
 import { handleError, emailError, passwordError, isPasswordPolicyMessage } from "../lib/validate";
-import { listLocations } from "../lib/locations";
-import { listSystems } from "../lib/systems";
-import { listComponents } from "../lib/components";
+import { locationsQuery } from "../lib/locations";
+import { systemsQuery } from "../lib/systems";
+import { componentsQuery } from "../lib/components";
 import { confirmAction, confirmDelete } from "../lib/confirm";
 import Tooltip from "../components/ui/Tooltip";
 
@@ -46,7 +46,6 @@ import Tooltip from "../components/ui/Tooltip";
 // (permanent), the reversible toggle in the left slot and the escalating steps in
 // the kebab.
 export function UserDetail(props: { id: string }) {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -73,18 +72,16 @@ export function UserDetail(props: { id: string }) {
   // Fetch by id, not from the directory list (which hides archived users),
   // so the blade still resolves a user it just soft-deleted and can offer Restore
   // / Purge. Mutations invalidate the USERS_KEY prefix, covering this and the list.
-  const user = useQuery(() => ({ queryKey: [...USERS_KEY, props.id], queryFn: () => getUser(props.id) }));
+  const user = useRead(userQuery, () => [props.id] as const);
   const p = () => user.data ?? null;
-  const refresh = () => qc.invalidateQueries({ queryKey: USERS_KEY });
+  const refresh = () => revalidate(USERS_KEY);
   const [actErr, setActErr] = createSignal<string | null>(null);
 
   // The profile picture, fetched as a data URL only when the user has one
   // (has_avatar rides on the detail read, so a pictureless user fires no request).
   // Shown in the header, and (for an admin who can set it) managed in the edit blade.
-  const [avatarUrl, { refetch: refetchAvatar }] = createResource(
-    () => p()?.person?.has_avatar ?? false,
-    (has) => (has ? userAvatarUrl(props.id) : Promise.resolve(null)),
-  );
+  const avatar = useRead(userAvatarQuery, () => (p()?.person?.has_avatar ?? false) && ([props.id] as const), { refetchOnFocus: false });
+  const avatarUrl = () => avatar.data ?? null;
   let avatarFileInput: HTMLInputElement | undefined;
 
   async function onPickAvatar(e: Event) {
@@ -94,8 +91,7 @@ export function UserDetail(props: { id: string }) {
     setActErr(null);
     try {
       await setUserAvatar(pr.id, file);
-      await refresh(); // refresh has_avatar so the flag and image agree
-      await refetchAvatar();
+      refresh(); // reads the user and its picture again (both sit under USERS_KEY), so the flag and image agree
     } catch (er) {
       setActErr(describeError(er));
     }
@@ -107,8 +103,7 @@ export function UserDetail(props: { id: string }) {
     setActErr(null);
     try {
       await removeUserAvatar(pr.id);
-      await refresh();
-      await refetchAvatar();
+      refresh();
     } catch (er) {
       setActErr(describeError(er));
     }
@@ -190,7 +185,7 @@ export function UserDetail(props: { id: string }) {
           if (Object.keys(patch).length) await updateUser(props.id, patch);
         }
         await grantCommit();
-        await qc.invalidateQueries({ queryKey: USERS_KEY });
+        revalidate(USERS_KEY);
       } catch (e) {
         setActErr(describeError(e));
         throw e; // keep edit mode open for a retry
@@ -215,7 +210,7 @@ export function UserDetail(props: { id: string }) {
     setActErr(null);
     try {
       await setUserActive(pr.id, !pr.active);
-      await refresh();
+      refresh();
     } catch (e) {
       setActErr(describeError(e));
     }
@@ -230,7 +225,7 @@ export function UserDetail(props: { id: string }) {
       // Archiving hides the user from the directory, so close its blade (like purge
       // and group delete). It stays restorable via the Show archived toggle.
       blades.close();
-      await refresh();
+      refresh();
     } catch (e) {
       setActErr(describeError(e));
     }
@@ -242,7 +237,7 @@ export function UserDetail(props: { id: string }) {
     setActErr(null);
     try {
       await restoreUser(pr.id);
-      await refresh();
+      refresh();
     } catch (e) {
       setActErr(describeError(e));
     }
@@ -259,8 +254,8 @@ export function UserDetail(props: { id: string }) {
       // directory. Refreshing before closing would refetch the purged id and 404,
       // leaving the blade open on a broken state.
       blades.close();
-      qc.removeQueries({ queryKey: [...USERS_KEY, pr.id] });
-      await refresh();
+      query.delete(userQuery.keyFor(pr.id));
+      refresh();
     } catch (e) {
       setActErr(describeError(e));
     }
@@ -268,7 +263,7 @@ export function UserDetail(props: { id: string }) {
 
   async function doImpersonate(pr: User, mode: "view_as" | "act_as") {
     setActErr(null);
-    const r = await impersonate(qc, pr.id, userName(pr), mode);
+    const r = await impersonate(pr.id, userName(pr), mode);
     if (!r.ok) setActErr(r.message);
   }
 
@@ -600,13 +595,12 @@ function IdentityLinksSection(props: { id: string; linkable: boolean }) {
 // live and binds its commit up so the blade's Save applies the grant diff. Inherited
 // grants (from a group) render read-only below in both modes and drill to the group.
 function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; canRevoke: boolean; onBind: (h: { commit: () => Promise<void>; cancel: () => void; dirty: () => boolean }) => void }) {
-  const qc = useQueryClient();
   const blades = useBlades();
   const needTrees = () => props.canGrant || props.canRevoke;
-  const roles = useQuery(() => ({ queryKey: ROLES_KEY, queryFn: listRoles, enabled: props.canGrant }));
-  const locations = useQuery(() => ({ queryKey: ["locations"], queryFn: listLocations, enabled: needTrees() }));
-  const systems = useQuery(() => ({ queryKey: ["systems"], queryFn: listSystems, enabled: needTrees() }));
-  const components = useQuery(() => ({ queryKey: ["components"], queryFn: listComponents, enabled: needTrees() }));
+  const roles = useRead(rolesQuery, () => props.canGrant && ([] as const));
+  const locations = useRead(locationsQuery, () => needTrees() && ([] as const));
+  const systems = useRead(systemsQuery, () => needTrees() && ([] as const));
+  const components = useRead(componentsQuery, () => needTrees() && ([] as const));
 
   const nameOf = createMemo(() => {
     const m = new Map<string, string>();
@@ -635,7 +629,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
     for (const r of diff.removes) {
       await revokeGrant(props.user.id, r.id);
     }
-    await qc.invalidateQueries({ queryKey: USERS_KEY });
+    revalidate(USERS_KEY);
   }
 
   return (
@@ -675,7 +669,7 @@ function GrantEditor(props: { user: User; editing: boolean; canGrant: boolean; c
 }
 
 function UserTitle(props: { id: string }) {
-  const user = useQuery(() => ({ queryKey: [...USERS_KEY, props.id], queryFn: () => getUser(props.id) }));
+  const user = useRead(userQuery, () => [props.id] as const);
   return <>{user.data ? userName(user.data) : "User"}</>;
 }
 

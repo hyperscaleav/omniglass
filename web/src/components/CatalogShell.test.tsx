@@ -1,8 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
 import CatalogShell from "./CatalogShell";
 import { CATALOG_GROUPS } from "../lib/catalog";
 import { type Me } from "../lib/auth";
@@ -55,7 +53,6 @@ const never = () => new Promise<never>(() => {});
 
 async function mount(me: Me = owner, opts: { url?: string; hang?: string[] } = {}) {
   window.history.replaceState(null, "", opts.url ?? "/catalog");
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const table: Record<string, unknown> = {
     "/auth/me": me,
     "/templates": { templates: TEMPLATE_ROWS },
@@ -69,19 +66,18 @@ async function mount(me: Me = owner, opts: { url?: string; hang?: string[] } = {
   };
   for (const [route, field, n] of COUNTS) table[route] = opts.hang?.includes(route) ? never : { [field]: rows(n) };
   const server = serve(table);
-  const result = render(() => (
-    <QueryClientProvider client={qc}>
-      <Router>
-        <Route component={CatalogShell}>
-          <Route path="/catalog" component={() => <div>overview lands here</div>} />
-          <Route path="/metrics" component={() => <div>metrics page body</div>} />
-          <Route path="*" component={() => <div>some page body</div>} />
-        </Route>
-      </Router>
-    </QueryClientProvider>
-  ));
+  const result = renderRoutes([
+    {
+      component: CatalogShell,
+      children: [
+        { path: "/catalog", component: () => <div>overview lands here</div> },
+        { path: "/metrics", component: () => <div>metrics page body</div> },
+        { path: "*", component: () => <div>some page body</div> },
+      ],
+    },
+  ]);
   if (!opts.hang) await server.settle();
-  return { ...result, qc, server };
+  return { ...result, server };
 }
 
 const nav = () => screen.getByRole("navigation", { name: "Catalog sections" });
@@ -201,16 +197,15 @@ describe("CatalogShell", () => {
   });
 
   it("drops a gated entry (and never creates its query) and drops an emptied group's header", async () => {
-    const { qc, server } = await mount(meWith(["metric_type:read"]));
+    const { server } = await mount(meWith(["metric_type:read"]));
     // Only the ungated Overview and the one readable catalog keep their links
     // (Rules, Notifications and the Templates slots are gated on their reads).
     expect(hrefs()).toEqual(["/catalog", "/metrics"]);
     // Every other group's entries are gated away, so their headers drop too.
     const headers = [...nav().querySelectorAll(".menu-title")].map((h) => h.textContent);
     expect(headers).toEqual(["Telemetry"]);
-    // The structural fact: the gated catalog's count query was never created,
+    // The structural fact: the gated catalog's count read was never made,
     // so no fetch can ever have been on its path.
-    expect(qc.getQueryCache().find({ queryKey: ["tags"] })).toBeUndefined();
     expect(server.callsTo("GET", "/tags")).toHaveLength(0);
   });
 });

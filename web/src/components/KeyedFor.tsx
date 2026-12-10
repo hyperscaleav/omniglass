@@ -15,7 +15,7 @@ export default function KeyedFor<T extends object>(props: {
   children: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
 }) {
   const items = () => props.each ?? [];
-  const keys = createMemo(() => items().map(props.by), undefined, {
+  const keys = createMemo(() => items().map(props.by), {
     equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]),
   });
   const byKey = createMemo(() => new Map(items().map((it) => [props.by(it), it])));

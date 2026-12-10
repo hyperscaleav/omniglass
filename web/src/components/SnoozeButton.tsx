@@ -96,7 +96,7 @@ export function SnoozeControl(props: { componentId: string; owner?: AlarmOwner; 
     try {
       await write();
       retries.delete(key());
-      await revalidate([
+      revalidate([
         COMPONENT_ALARMS_PREFIX,
         fleetViewQuery.key,
         FLEET_ALARMS_PREFIX,

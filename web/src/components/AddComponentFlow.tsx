@@ -1,8 +1,8 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { revalidate, useSearchParams } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { useSearchParams } from "@solidjs/router";
+import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import FieldRow from "./FieldRow";
 import Eyebrow from "./Eyebrow";
@@ -230,7 +230,7 @@ export default function AddComponentFlow(): JSX.Element {
     try {
       await undoCreated(made, IO);
     } finally {
-      await revalidate([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
+      await revalidated([componentsQuery.key, endpointsQuery.key, fleetViewQuery.key]);
     }
   }
   // Leaving the page before the end takes the half-made component with it.
@@ -263,7 +263,7 @@ export default function AddComponentFlow(): JSX.Element {
       // by) is not sent: the Where step said so, and the server would refuse it.
       const send = { ...draft, system: mayBind() ? draft.system : "", slot: mayBind() ? draft.slot : "" };
       const made = sim ? await commitReplanning(send, IO, replan) : await commitFlow(send, IO);
-      await revalidate(endpointsQuery.key);
+      await revalidated(endpointsQuery.key);
       setSimWait(sim);
       setCreated(made);
       setStep("test");
@@ -307,7 +307,7 @@ export default function AddComponentFlow(): JSX.Element {
     const made = created();
     if (!made) return;
     setFinished(true);
-    await revalidate([componentsQuery.key, fleetViewQuery.key]);
+    await revalidated([componentsQuery.key, fleetViewQuery.key]);
     // Its values are on Telemetry (#3093): the flow lands there.
     navigate(`/components/${encodeURIComponent(made.component)}?tab=telemetry`);
   }

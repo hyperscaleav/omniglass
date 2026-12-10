@@ -1,7 +1,7 @@
-import { For, Show, createEffect, createMemo, createSignal, createTrackedEffect } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, flush } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import BladeField from "./BladeField";
 import LabelPenField, { seedLabelPen } from "./LabelPenField";
@@ -240,7 +240,7 @@ export default function EntityForm(props: {
   // every breadcrumb and slot list reads, so the slots refresh too.
   const refresh = async () => {
     const key = props.kind === "system" ? systemsQuery.key : props.kind === "location" ? locationsQuery.key : componentsQuery.key;
-    await revalidate([
+    await revalidated([
       key,
       fleetViewQuery.key,
       ...(props.kind !== "location" ? [SYSTEM_SLOTS_PREFIX, systemsQuery.key] : []),
@@ -302,6 +302,8 @@ export default function EntityForm(props: {
         setParentName(parentID);
         setInitialParent(parentID);
       }
+      // The drafts above only read back once the writes land.
+      flush();
       seeded = draftState();
     },
     save: async () => {
@@ -383,7 +385,7 @@ export default function EntityForm(props: {
     try {
       const updated = await resetComponentName(r.id);
       setName(updated.name);
-      await revalidate(componentsQuery.key);
+      await revalidated(componentsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -706,13 +708,13 @@ export function EntityCreateForm(props: {
       let created: { id: string };
       if (isSystem()) {
         created = await createSystem({ name: nm || undefined, expected_name: nm ? undefined : labelDraft.data?.name, standard_id: standard() || undefined, system_type_id: systemType() || undefined, label: displayPen.value().trim() || undefined, location: location() || undefined, parent: parent() || undefined });
-        await revalidate([systemsQuery.key, fleetViewQuery.key]);
+        await revalidated([systemsQuery.key, fleetViewQuery.key]);
       } else if (isLocation()) {
         created = await createLocation({ name: nm || undefined, expected_name: nm ? undefined : labelDraft.data?.name, location_type: locationType().trim(), label: displayPen.value().trim() || undefined, parent: parent() || undefined });
-        await revalidate([locationsQuery.key, fleetViewQuery.key]);
+        await revalidated([locationsQuery.key, fleetViewQuery.key]);
       } else {
         created = await createComponent({ name: nm || undefined, expected_name: nm ? undefined : labelDraft.data?.name, label: displayPen.value().trim() || undefined, system: system() || undefined, location: location() || undefined, parent: parent() || undefined, product: product() });
-        await revalidate([componentsQuery.key, fleetViewQuery.key]);
+        await revalidated([componentsQuery.key, fleetViewQuery.key]);
       }
       props.onCreated(created);
     } catch (er) {
@@ -741,22 +743,20 @@ export function EntityCreateForm(props: {
     return out;
   });
   const shown = (key: string) => (formActions.attempted() ? problems().find((x) => x.key === key)?.message : undefined);
-  createTrackedEffect(() => {
-    formActions.bind({
-      submitLabel: `Create ${KIND_NOUN[props.kind]}`,
-      submitIcon: Plus,
-      submit: create,
-      busy,
-      // Held while the platform is still naming it: a submit now would post
-      // neither a name nor the draft's expected_name. A wait, not a gap, so
-      // nothing is listed as missing.
-      disabled: () => labelDraft.isFetching && namePen.value().trim() === "",
-      problems,
-      problemsAction: `create the ${KIND_NOUN[props.kind]}`,
-      focusField: (k) => focus.focus(k),
-      cancel: props.onCancel,
-      cancelLabel: "Cancel",
-    });
+  formActions.bind({
+    submitLabel: `Create ${KIND_NOUN[props.kind]}`,
+    submitIcon: Plus,
+    submit: create,
+    busy,
+    // Held while the platform is still naming it: a submit now would post
+    // neither a name nor the draft's expected_name. A wait, not a gap, so
+    // nothing is listed as missing.
+    disabled: () => labelDraft.isFetching && namePen.value().trim() === "",
+    problems,
+    problemsAction: `create the ${KIND_NOUN[props.kind]}`,
+    focusField: (k) => focus.focus(k),
+    cancel: props.onCancel,
+    cancelLabel: "Cancel",
   });
 
   return (

@@ -2,7 +2,7 @@ import { createIdentity, entityLabel } from "../lib/entities";
 import Page from "../components/Page";
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeField from "../components/BladeField";
 import { identityColumn } from "../components/IdentityCell";
@@ -19,16 +19,15 @@ import {
   type OwnerKind,
   type ValueType,
   VALUE_TYPES,
-  VARIABLES_KEY,
-  listVariables,
+  variablesQuery,
   createVariable,
   updateVariable,
   deleteVariable,
   displayValue,
   parseInput,
 } from "../lib/variables";
-import { SYSTEMS_KEY, listSystems } from "../lib/systems";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
+import { systemsQuery } from "../lib/systems";
+import { componentsQuery } from "../lib/components";
 import { useMe, can, canAtPlatform, platformTierGap, platformAuthorityHint } from "../lib/auth";
 import { describeError } from "../lib/format";
 import { type BladeDef, useBlades, useBladeEdit } from "../lib/blades";
@@ -57,7 +56,7 @@ const columns: FlatColumn<Variable>[] = [
 
 export default function Variables() {
   const me = useMe();
-  const variables = useQuery(() => ({ queryKey: VARIABLES_KEY, queryFn: listVariables }));
+  const variables = useRead(variablesQuery);
 
   // Rendered in the order ListVariables serves (`order by label nulls last, name`,
   // #613, #757).
@@ -98,7 +97,7 @@ export const variableBlade: BladeDef = {
 };
 
 function useVariableById(id: string): () => Variable | undefined {
-  const variables = useQuery(() => ({ queryKey: VARIABLES_KEY, queryFn: listVariables }));
+  const variables = useRead(variablesQuery);
   return () => (variables.data ?? []).find((v) => v.id === id);
 }
 
@@ -111,7 +110,6 @@ function VariableBladeTitle(p: { id: string }): JSX.Element {
 }
 
 function VariableBladeBody(p: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -138,7 +136,7 @@ function VariableBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteVariable(v.id);
       blades.close();
-      await qc.invalidateQueries({ queryKey: VARIABLES_KEY });
+      await revalidated(variablesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -157,7 +155,7 @@ function VariableBladeBody(p: { id: string }): JSX.Element {
     }
     try {
       await updateVariable(v.id, { value, label: label() });
-      await qc.invalidateQueries({ queryKey: VARIABLES_KEY });
+      await revalidated(variablesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -258,10 +256,9 @@ export function ValueInput(p: { valueType: ValueType; value: string; onInput: (v
 // enter the value. The value is parsed to its type client-side and validated
 // again server-side.
 function CreateVariableForm(p: { onCreated: (v: Variable) => void }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
-  const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  const systems = useRead(systemsQuery);
+  const components = useRead(componentsQuery);
 
   // The operator types the label and the cascade name follows it, until they
   // take the name over by hand (createIdentity, the catalog-page affordance).
@@ -329,7 +326,7 @@ function CreateVariableForm(p: { onCreated: (v: Variable) => void }): JSX.Elemen
         owner: ownerKind() === "platform" ? undefined : owner() || undefined,
         value: parsed,
       });
-      await qc.invalidateQueries({ queryKey: VARIABLES_KEY });
+      await revalidated(variablesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

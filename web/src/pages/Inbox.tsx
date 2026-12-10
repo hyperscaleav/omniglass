@@ -1,14 +1,14 @@
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import Button from "../components/Button";
 import InfoTip from "../components/InfoTip";
 import { Bell, Check, Plus, RotateCcw } from "../components/icons";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime, rel } from "../lib/format";
-import { INBOX_PAGE, inboxEntryHref, inboxListKey, listInbox, useInboxMarks, type InboxEntry } from "../lib/inbox";
+import { INBOX_PAGE, inboxEntryHref, inboxListQuery, useInboxMarks, type InboxEntry } from "../lib/inbox";
 import Tooltip from "../components/ui/Tooltip";
 import { useNavigate, withBase } from "../lib/base";
 
@@ -37,12 +37,7 @@ export default function Inbox(): JSX.Element {
   const canRead = () => can(me.data, "notification", "read");
   const canSubscribe = () => can(me.data, "notification", "subscribe");
   const [unreadOnly, setUnreadOnly] = createSignal(false);
-  const inbox = useQuery(() => ({
-    queryKey: inboxListKey(unreadOnly()),
-    queryFn: () => listInbox({ unread: unreadOnly(), limit: INBOX_PAGE }),
-    enabled: canRead(),
-    retry: false,
-  }));
+  const inbox = useRead(inboxListQuery, () => canRead() && [unreadOnly(), INBOX_PAGE], { retry: false });
   const entries = () => inbox.data?.notifications ?? [];
   const unread = () => inbox.data?.unread ?? 0;
 
@@ -155,9 +150,9 @@ export default function Inbox(): JSX.Element {
               <span>unread</span>
             </div>
             <ul class="divide-y divide-base-300">
-              <For each={entries()}>
-                {(e) => (
-                  <InboxRow entry={e} busy={marking() === e.id} disabled={marking() !== null} onMark={() => void markOne(e)} onFollow={() => follow(e)} />
+              <For each={entries()} keyed={(e) => e.id}>
+                {(row) => (
+                  <InboxRow entry={row()} busy={marking() === row().id} disabled={marking() !== null} onMark={() => void markOne(row())} onFollow={() => follow(row())} />
                 )}
               </For>
             </ul>

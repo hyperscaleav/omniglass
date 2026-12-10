@@ -1,19 +1,19 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within, renderRoutes } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import Simulation from "./Simulation";
 import Sidebar from "../components/Sidebar";
 import SimComponentDrawer, { chooseDrawerTab } from "../components/SimComponentDrawer";
 import SimulationSection from "../components/SimulationSection";
 import { SimFaultChipFor } from "../components/SimFaultChip";
 import { type Me } from "../lib/auth";
-import { COMPONENTS_KEY, type Component } from "../lib/components";
+import { componentsQuery, type Component } from "../lib/components";
 import { pickTree } from "../components/TreeSelect.testkit";
 import { type Standard } from "../lib/standards";
 import { type SystemType } from "../lib/system_types";
 import {
-  SIMULATION_KEY,
-  componentSimKey,
+  simulationQuery,
+  componentSimQuery,
   type ComponentSim,
   type SimSystemPlan,
   type SimComponent,
@@ -118,22 +118,32 @@ function stubFetch(answers: Record<string, unknown> = {}) {
 }
 
 // simSays changes what the simulator reports for a component and reads it again.
-async function simSays(qc: QueryClient, sim: ComponentSim, id = DISPLAY) {
+async function simSays(sim: ComponentSim, id = DISPLAY) {
   server.set(`/components/${id}/simulation`, sim);
-  await server.reload(qc);
+  await reload();
 }
+
+// reload reads again what the page shows, then waits for the answers.
+async function reload() {
+  await revalidated();
+  await server.settle();
+}
+
+// Reads takes the place of the pages that read the fleet and the components, so
+// a test can see a write read them again.
+function Reads() {
+  useRead(simulationQuery);
+  useRead(componentsQuery);
+  return null;
+}
+const getsOf = (path: string) => calls.filter((c) => c.method === "GET" && c.path === path).length;
 
 async function mount(node: () => import("@solidjs/web").JSX.Element, me: Me = admin, url = "/") {
   server.set("/auth/me", me);
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", url);
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn>{node()}</SignedIn>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <SignedIn>{node()}</SignedIn>);
   await server.settle();
-  return { qc, ...r };
+  return r;
 }
 
 afterEach(() => {
@@ -196,8 +206,8 @@ describe("a showcase's Simulation surfaces (#3225)", () => {
   it("hides the component page's fault chip in a showcase", async () => {
     status = showcaseStatus;
     stubFetch();
-    const { qc } = await mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
-    await seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
+    await mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
+    await seedSurface(simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByTestId("sim-fault-chip")).toBeNull();
   });
@@ -291,21 +301,21 @@ describe("the Simulation page", () => {
 
   it("highlights a row when its hit count rises between reads, only that row, and not on first load", async () => {
     stubFetch();
-    const { qc } = await mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const rows = await screen.findAllByTestId("sim-row");
     expect(rows.some((t) => t.classList.contains("og-blink"))).toBe(false);
     current = { fleet: fleet([5, 0]) };
-    await server.reload(qc);
+    await reload();
     await waitFor(() => expect(screen.getAllByTestId("sim-row")[0].classList.contains("og-blink")).toBe(true));
     expect(screen.getAllByTestId("sim-row")[1].classList.contains("og-blink")).toBe(false);
   });
 
   it("keeps the same row elements across polls", async () => {
     stubFetch();
-    const { qc } = await mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const rows = await screen.findAllByTestId("sim-row");
     current = { fleet: fleet([5, 2]) };
-    await server.reload(qc);
+    await reload();
     await waitFor(() => expect(within(screen.getAllByTestId("sim-row")[1]).getByTestId("row-hits").textContent).toBe("2"));
     const after = screen.getAllByTestId("sim-row");
     expect(after[0]).toBe(rows[0]);
@@ -571,14 +581,14 @@ function failNext(path: string, detail: string) {
 describe("the simulated component drawer's writes", () => {
   it("keeps the operator's product pick when a poll lands with only hits changed", async () => {
     stubFetch();
-    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await screen.findByTestId("sim-status");
     const sel = screen.getByLabelText("Product") as HTMLSelectElement;
     expect(sel.value).toBe("boreal-edge-55");
     fireEvent.change(sel, { target: { value: "boreal-edge-86" } });
     const change = screen.getByRole("button", { name: "Change" }) as HTMLButtonElement;
     await waitFor(() => expect(change.disabled).toBe(false));
-    await simSays(qc, { ...componentSim, activity: simRow(DISPLAY, "display-1", 9) });
+    await simSays({ ...componentSim, activity: simRow(DISPLAY, "display-1", 9) });
     await waitFor(() => expect(screen.getByTestId("sim-status").textContent).toContain("9"));
     expect(sel.value).toBe("boreal-edge-86");
     expect(change.disabled).toBe(false);
@@ -586,9 +596,9 @@ describe("the simulated component drawer's writes", () => {
 
   it("follows a product the server changed", async () => {
     stubFetch();
-    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await screen.findByTestId("sim-status");
-    await simSays(qc, { ...componentSim, product: "boreal-edge-86" });
+    await simSays({ ...componentSim, product: "boreal-edge-86" });
     await waitFor(() => expect((screen.getByLabelText("Product") as HTMLSelectElement).value).toBe("boreal-edge-86"));
   });
 
@@ -623,17 +633,17 @@ describe("the simulated component drawer's writes", () => {
     stubFetch({ [`DELETE /components/${DISPLAY}`]: {} });
     const confirm = answerConfirms(true);
     const onClose = vi.fn();
-    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
-    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    await mount(() => <><Reads /><SimComponentDrawer id={DISPLAY} onClose={onClose} /></>);
+    const reads = { fleet: getsOf("/simulation"), components: getsOf("/components"), sim: getsOf(`/components/${DISPLAY}/simulation`) };
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(confirm).toHaveBeenCalled();
     const del = calls.find((c) => c.method === "DELETE")!;
     expect(del.path).toBe(`/components/${DISPLAY}`);
-    const keys = invalidate.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
-    expect(keys).toContain(JSON.stringify(SIMULATION_KEY));
-    expect(keys).toContain(JSON.stringify(COMPONENTS_KEY));
-    expect(keys).toContain(JSON.stringify(componentSimKey(DISPLAY)));
+    await waitFor(() => expect(getsOf("/simulation")).toBeGreaterThan(reads.fleet));
+    await waitFor(() => expect(getsOf("/components")).toBeGreaterThan(reads.components));
+    // Its own sim read is dropped, not read again: it would only 404.
+    expect(getsOf(`/components/${DISPLAY}/simulation`)).toBe(reads.sim);
   });
 
   // The server refuses to delete a component that still owns an endpoint, so
@@ -680,10 +690,11 @@ describe("the simulated component drawer's writes", () => {
 
   it("warns that the state is the last known one when a poll fails after a read", async () => {
     stubFetch();
-    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await screen.findByTestId("sim-status");
     failNext(`/components/${DISPLAY}/simulation`, "simulator gone");
-    await qc.refetchQueries({ queryKey: componentSimKey(DISPLAY) });
+    await revalidated(componentSimQuery.keyFor(DISPLAY));
+    await server.settle();
     const warn = await screen.findByTestId("sim-stale");
     expect(warn.textContent).toContain("simulator gone");
     expect(warn.textContent).toContain("last known");
@@ -695,10 +706,11 @@ describe("the Simulation page's writes and stale state", () => {
   it("warns that the table is the last known state when a poll fails after a read", async () => {
     current = { fleet: fleet([3, 0]) };
     stubFetch();
-    const { qc } = await mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     await screen.findAllByTestId("sim-row");
     failNext("/simulation", "connection refused");
-    await qc.refetchQueries({ queryKey: SIMULATION_KEY, exact: true });
+    await revalidated(simulationQuery.keyFor());
+    await server.settle();
     const warn = await screen.findByTestId("sim-stale");
     expect(warn.textContent).toContain("connection refused");
     expect(warn.textContent).toContain("last known");
@@ -707,15 +719,15 @@ describe("the Simulation page's writes and stale state", () => {
 
   it("restarts a row's highlight when a second rise lands before the first ends", async () => {
     stubFetch();
-    const { qc } = await mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     await screen.findAllByTestId("sim-row");
     const reflow = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get");
     current = { fleet: fleet([5, 0]) };
-    await server.reload(qc);
+    await reload();
     await waitFor(() => expect(screen.getAllByTestId("sim-row")[0].classList.contains("og-blink")).toBe(true));
     const before = reflow.mock.calls.length;
     current = { fleet: fleet([6, 0]) };
-    await server.reload(qc);
+    await reload();
     await waitFor(() => expect(reflow.mock.calls.length).toBeGreaterThan(before));
     expect(screen.getAllByTestId("sim-row")[0].classList.contains("og-blink")).toBe(true);
   });
@@ -919,8 +931,8 @@ describe("adding a simulated system", () => {
         unstaffed: [{ slot: "camera", count: 0, missing: 1, reason: "no simulated product is a camera" }],
       }),
     });
-    const { qc } = await openAddSystem();
-    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    await openAddSystem();
+    const reads = { fleet: getsOf("/simulation"), components: getsOf("/components") };
     await fill();
     const add = screen.getByRole("button", { name: "Add system" }) as HTMLButtonElement;
     await waitFor(() => expect(add.disabled).toBe(false));
@@ -939,9 +951,8 @@ describe("adding a simulated system", () => {
     // The system's name links to its page, by id.
     const link = await within(note).findByRole("link", { name: "room-system-7" });
     expect(link.getAttribute("href")).toBe(`/systems/${uuidFor("sys-room-7")}`);
-    const keys = invalidate.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
-    expect(keys).toContain(JSON.stringify(SIMULATION_KEY));
-    expect(keys).toContain(JSON.stringify(COMPONENTS_KEY));
+    await waitFor(() => expect(getsOf("/simulation")).toBeGreaterThan(reads.fleet));
+    await waitFor(() => expect(getsOf("/components")).toBeGreaterThan(reads.components));
     fireEvent.click(within(note).getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByTestId("sim-system-added")).toBeNull();
   });
@@ -1102,12 +1113,11 @@ describe("removing from the component page", () => {
   it("leaves for the Simulation page once the component is gone", async () => {
     stubFetch({ [`DELETE /components/${DISPLAY}`]: {} });
     answerConfirms(true);
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     window.history.pushState({}, "", `/components/${DISPLAY}`);
     renderRoutes([
     { path: "/components/:id", component: () => <SignedIn><SimulationSection componentId={DISPLAY} /></SignedIn> },
     { path: "/simulation", component: () => <p data-testid="sim-page">simulation page</p> },
-  ], { root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
+  ]);
     await server.settle();
     const section = await screen.findByTestId("leaf-simulation");
     fireEvent.click(within(section).getByRole("button", { name: /Open simulation/ }));
@@ -1137,7 +1147,7 @@ const powerSurface = [
 ];
 // The simulator answers with the plain component simulation; a test that wants
 // the profile's surface has the simulator report it.
-const seedSurface = (qc: QueryClient, activity: SimComponent) => simSays(qc, withSurface(activity));
+const seedSurface = (activity: SimComponent) => simSays(withSurface(activity));
 const withSurface = (activity: SimComponent): ComponentSim => ({ ...componentSim, activity, surface: powerSurface });
 const poweredOff = { path: "status.device.power", value: "off", default: "on", since: SINCE };
 const fireUrl = `POST /components/${DISPLAY}/simulation:fire`;
@@ -1146,8 +1156,8 @@ const fired = () => calls.filter((c) => c.path.endsWith("simulation:fire")).map(
 describe("one-click faults on the Simulation page", () => {
   it("powers a display off from the row's menu, with no JSON typed", async () => {
     stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7)), [fireUrl]: { status: 200, body: "{}", took_ms: 2 } });
-    const { qc } = await mount(() => <Simulation />);
-    await seedSurface(qc, simRow(DISPLAY, "display-1", 7));
+    await mount(() => <Simulation />);
+    await seedSurface(simRow(DISPLAY, "display-1", 7));
     const rows = await screen.findAllByTestId("sim-row");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Break display-1" }));
     // The menu is the profile's: power, the connection, the input; no Restore while healthy.
@@ -1163,8 +1173,8 @@ describe("one-click faults on the Simulation page", () => {
 
   it("unplugs from the menu with an impairment write", async () => {
     stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7)), [`PUT /components/${DISPLAY}/impairment`]: { unplugged: true } });
-    const { qc } = await mount(() => <Simulation />);
-    await seedSurface(qc, simRow(DISPLAY, "display-1", 7));
+    await mount(() => <Simulation />);
+    await seedSurface(simRow(DISPLAY, "display-1", 7));
     const rows = await screen.findAllByTestId("sim-row");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Break display-1" }));
     fireEvent.click(await screen.findByRole("button", { name: "Unplug" }));
@@ -1180,8 +1190,8 @@ describe("one-click faults on the Simulation page", () => {
       [`GET /components/${DISPLAY}/simulation`]: withSurface(f.outposts![0].components![0]),
       [fireUrl]: { status: 200, body: "{}", took_ms: 2 },
     });
-    const { qc } = await mount(() => <Simulation />);
-    await seedSurface(qc, f.outposts![0].components![0]);
+    await mount(() => <Simulation />);
+    await seedSurface(f.outposts![0].components![0]);
     const rows = await screen.findAllByTestId("sim-row");
     const chip = within(rows[0]).getByTestId("sim-fault-chip");
     expect(within(chip).getByTestId("sim-fault-label").textContent).toBe("powered off");
@@ -1198,8 +1208,8 @@ describe("one-click faults on the Simulation page", () => {
     f.outposts![0].components = [simRow(DISPLAY, "display-1", 0, { faults: [poweredOff] })];
     current = { fleet: f };
     stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(f.outposts![0].components![0]) });
-    const { qc } = await mount(() => <Simulation />);
-    await seedSurface(qc, f.outposts![0].components![0]);
+    await mount(() => <Simulation />);
+    await seedSurface(f.outposts![0].components![0]);
     const rows = await screen.findAllByTestId("sim-row");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Break display-1" }));
     const menu = await screen.findByRole("dialog", { name: "Break or restore" });
@@ -1222,8 +1232,8 @@ describe("one-click faults on the Simulation page", () => {
   it("lists the faults in the drawer with the profile's actions as buttons, and the operations as closed rows", async () => {
     const act = simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] });
     stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(act), [fireUrl]: { status: 200, body: "{}", took_ms: 2 } });
-    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
-    await seedSurface(qc, act);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await seedSurface(act);
     const section = await screen.findByTestId("sim-faults");
     await waitFor(() => expect(within(section).getByTestId("sim-fault-label").textContent).toBe("powered off"));
     fireEvent.click(await within(section).findByRole("button", { name: "Power on" }));
@@ -1236,8 +1246,8 @@ describe("one-click faults on the Simulation page", () => {
 
   it("says nothing is broken for a healthy device, and shows no chip", async () => {
     stubFetch();
-    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
-    await seedSurface(qc, simRow(DISPLAY, "display-1", 7));
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await seedSurface(simRow(DISPLAY, "display-1", 7));
     const section = await screen.findByTestId("sim-faults");
     expect(within(section).getByTestId("sim-no-faults")).toBeTruthy();
     expect(within(section).queryByTestId("sim-fault-chip")).toBeNull();
@@ -1250,16 +1260,16 @@ describe("the fault chip on the component's page", () => {
       [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] })),
       [fireUrl]: { status: 200, body: "{}", took_ms: 2 },
     });
-    const { qc } = await mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
-    await seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
+    await mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
+    await seedSurface(simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
     const chip = await screen.findByTestId("sim-fault-chip");
     expect(chip.textContent).toContain("powered off");
     fireEvent.click(within(chip).getByRole("button", { name: /Clear the fault/ }));
     await waitFor(() => expect(fired()).toHaveLength(1));
     cleanup();
     stubFetch();
-    const healthy = await mount(() => <SimFaultChipFor componentId={DISPLAY} />);
-    await seedSurface(healthy.qc, simRow(DISPLAY, "display-1", 7));
+    await mount(() => <SimFaultChipFor componentId={DISPLAY} />);
+    await seedSurface(simRow(DISPLAY, "display-1", 7));
     expect(screen.queryByTestId("sim-fault-chip")).toBeNull();
     cleanup();
     stubFetch({ [`GET /components/${DSP}/simulation`]: { simulated: false, connected: false, impairments: { available: false } } });
@@ -1269,8 +1279,8 @@ describe("the fault chip on the component's page", () => {
 
   it("shows a viewer the fault and no clear", async () => {
     stubFetch();
-    const { qc } = await mount(() => <SimFaultChipFor componentId={DISPLAY} />, viewer);
-    await seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
+    await mount(() => <SimFaultChipFor componentId={DISPLAY} />, viewer);
+    await seedSurface(simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
     const chip = await screen.findByTestId("sim-fault-chip");
     expect(within(chip).queryByRole("button", { name: /Clear the fault/ })).toBeNull();
   });

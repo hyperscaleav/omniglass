@@ -16,7 +16,8 @@ import { createBoundCommands } from "../lib/bound_commands";
 // re-keys its rows on every poll, which would drop a form opened inside one
 // (and what was typed in it). The row's button only asks the host to open.
 type Request = { componentId: string; name: string; types: string[] };
-const [request, setRequest] = createSignal<Request | undefined>();
+// Written from the host's cleanup, so the write is allowed in an owned scope.
+const [request, setRequest] = createSignal<Request | undefined>(undefined, { ownedWrite: true });
 
 export function useSendCommand(componentId: () => string) {
   const b = createBoundCommands(componentId);

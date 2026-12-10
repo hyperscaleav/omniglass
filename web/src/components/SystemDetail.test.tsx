@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 import { cleanup, fireEvent, renderRoutes, screen, waitFor, within } from "../testing/render";
-import { revalidate } from "@solidjs/router";
 import SystemZoom from "../pages/SystemZoom";
 import { SYSTEM_LEGACY_TABS } from "./SystemDetail";
 import BladeStack from "./BladeStack";
@@ -18,6 +17,10 @@ import { answerConfirms } from "../lib/confirm.testkit";
 import { fmtTime } from "../lib/format";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { idleWatch } from "../testing/idle_watch";
+import { revalidated } from "../lib/read";
+
+// The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
+vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 
 // SystemDetail (#2423): the system page and the system blade render ONE body,
 // so a blade shows every section, tab and action its page shows.
@@ -278,16 +281,18 @@ describe("one body in two hosts", () => {
     expect(within(controls).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: /^Unsnooze/ })).toBeNull();
     cleanup();
+    await Promise.resolve(); // a live read of the same key, left in the same tick, would be reused
     const until = new Date(Date.now() + 3_600_000).toISOString();
     await mountPage(undefined, snoozed(until));
     controls = within(await screen.findByTestId("alarm-strip")).getByTestId("alarm-controls");
     expect(within(controls).getByRole("button", { name: /^Unsnooze/ })).toBeTruthy();
     expect(within(controls).queryByRole("button", { name: /^Snooze/ })).toBeNull();
     cleanup();
+    await Promise.resolve();
     await mountBlade(undefined, snoozed());
     const blade = await screen.findByRole("dialog");
     controls = within(await within(blade).findByTestId("alarm-strip")).getByTestId("alarm-controls");
-    expect(within(controls).getByRole("button", { name: /^Snooze/ })).toBeTruthy();
+    expect(await within(controls).findByRole("button", { name: /^Snooze/ })).toBeTruthy();
     expect(within(controls).getByRole("button", { name: /acknowledge/i })).toBeTruthy();
   });
 
@@ -766,7 +771,7 @@ describe("a system's At a glance", () => {
     const { server } = await mountPage(`/web/systems/${SID}`, glancing());
     const card = await screen.findByTestId("at-a-glance");
     server.set("/systems/{name}/members", { members: [{ system: "boardroom", system_id: SID, component: "mic-1", component_id: MIC, primary: true, system_count: 1, component_health: "outage" }] });
-    await revalidate();
+    await revalidated();
     await server.settle();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.getByTestId("at-a-glance")).toBe(card);

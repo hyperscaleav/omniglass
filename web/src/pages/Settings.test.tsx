@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Settings from "./Settings";
 import { type SettingsRead } from "../lib/settings";
 import { type Me } from "../lib/auth";
@@ -24,12 +23,7 @@ async function mount(read: SettingsRead, user: Me = me) {
     "/settings": read,
     "PATCH /settings/{namespace}": read,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><Settings /></SignedIn>
-    </QueryClientProvider>
-  ));
+  render(() => <SignedIn><Settings /></SignedIn>);
   await server.settle();
   return server;
 }

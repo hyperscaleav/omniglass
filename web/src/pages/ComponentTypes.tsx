@@ -1,8 +1,8 @@
-import { Show, createMemo, createSignal } from "solid-js";
+import { Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -212,7 +212,7 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteComponentType(r);
       blades.close();
-      await revalidate(componentTypesQuery.key);
+      await revalidated(componentTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -221,6 +221,14 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
   // Restore keeps the blade open: the row survives, it just goes back to the
   // shipped values, so closing would hide the very change the operator asked
   // for.
+  // The restored row lands with the next read, so the drafts are filled from
+  // it then, not from the fork the editor still holds.
+  let reseedOnRead = false;
+  createEffect(row, () => {
+    if (!reseedOnRead) return;
+    reseedOnRead = false;
+    edit.reseed();
+  });
   async function restoreType() {
     const r = row();
     if (!r) return;
@@ -228,8 +236,8 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
     setErr(null);
     try {
       await restoreComponentType(r);
-      await revalidate(componentTypesQuery.key);
-      edit.reseed();
+      reseedOnRead = true;
+      revalidate(componentTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -260,7 +268,7 @@ function ComponentTypeBladeBody(p: { id: string }): JSX.Element {
         abbrev: abbrev().trim(),
         icon: icon().trim(),
       });
-      await revalidate(componentTypesQuery.key);
+      await revalidated(componentTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -387,7 +395,7 @@ export function CreateComponentTypeForm(p: { onCreated: (t: ComponentType) => vo
         abbrev: abbrev().trim() || undefined,
         icon: icon().trim() || undefined,
       });
-      await revalidate(componentTypesQuery.key);
+      await revalidated(componentTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

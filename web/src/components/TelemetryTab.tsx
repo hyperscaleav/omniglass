@@ -2,7 +2,6 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCle
 import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
-import { useQuery } from "@tanstack/solid-query";
 import FlatTable, { type FlatColumn } from "./FlatTable";
 import { TrendCell, TrendHeader } from "./TelemetryTrend";
 import InfoTip from "./InfoTip";
@@ -16,21 +15,21 @@ import Tooltip from "./ui/Tooltip";
 import { ChevronRight, MoreHorizontal, Search } from "./icons";
 import { can, canFleet, useMe } from "../lib/auth";
 import { CursorProvider } from "../lib/cursor";
-import { liveQuery } from "../lib/live";
-import { PROPERTIES_KEY, listProperties } from "../lib/properties";
+import { useRead } from "../lib/read";
+import { propertiesQuery } from "../lib/properties";
 import { declaredValues, valueColorIndex } from "../lib/state_palette";
-import { itemTrend, keyTrend, telemetryTrends, telemetryTrendsKey, trendKeys, trendReadout, type RowTrend } from "../lib/telemetry_trends";
+import { itemTrend, keyTrend, telemetryTrendsLive, trendKeys, trendsArgs, trendReadout, type RowTrend } from "../lib/telemetry_trends";
 import { rangePhrase, type TimeRange } from "../lib/time_range";
 import { CLOCK_TICK_MS, createClock } from "../lib/clock";
 import { confirmAction } from "../lib/confirm";
-import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
-import { effectiveProperties, effectivePropertiesKey } from "../lib/component_properties";
-import { systemMetrics, systemMetricsKey } from "../lib/system_metrics";
-import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
-import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { effectiveMetricsQuery } from "../lib/component_metrics";
+import { effectivePropertiesQuery } from "../lib/component_properties";
+import { systemMetricsLive } from "../lib/system_metrics";
+import { systemPropertiesLive } from "../lib/owner_properties";
+import { componentInstancesQuery } from "../lib/component_instances";
 import { instanceName, type ProbeRow } from "../lib/component_leaf";
 import { glanceIntervals, type Glance } from "../lib/glance";
-import { DRIVERS_KEY, listDrivers } from "../lib/drivers";
+import { driversQuery } from "../lib/drivers";
 import { nounWords, removeWords, type InstanceGroup } from "../lib/instance_groups";
 import { alarmOnThisHref } from "../lib/rule_form";
 import { calcRuleHref } from "../lib/calc_rules";
@@ -156,24 +155,20 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // system's topic on the tab's stream, as its trends do (never a timer).
   const ofSystem = () => props.owner === "systems";
   // At a glance reads nothing itself: its host reads the glance view.
-  const listTopics = () => (ofSystem() ? [`system:${props.id}`] : []);
-  const propsQ = liveQuery(() =>
-    ofSystem()
-      ? { queryKey: ownerPropertiesKey("system", props.id) as readonly unknown[], queryFn: () => ownerProperties("system", props.id), topics: props.glance ? [] : listTopics(), enabled: !props.glance }
-      : { queryKey: effectivePropertiesKey(props.id) as readonly unknown[], queryFn: () => effectiveProperties(props.id), topics: listTopics(), enabled: !props.glance },
-  );
-  const metricsQ = liveQuery(() =>
-    ofSystem()
-      ? { queryKey: systemMetricsKey(props.id) as readonly unknown[], queryFn: () => systemMetrics(props.id), topics: props.glance ? [] : listTopics(), enabled: !props.glance }
-      : { queryKey: effectiveMetricsKey(props.id) as readonly unknown[], queryFn: () => effectiveMetrics(props.id), topics: listTopics(), enabled: !props.glance },
-  );
-  const instancesQ = useQuery(() => ({ queryKey: componentInstancesKey(props.id), queryFn: () => componentInstances(props.id), enabled: !ofSystem() && !props.glance }));
-  const driversQ = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: !props.glance && props.drivers.length > 0 && can(me.data, "driver", "read"), staleTime: 60_000 }));
+  const own = () => !props.glance;
+  const sysProps = useRead(systemPropertiesLive, () => ofSystem() && own() && ([props.id] as const));
+  const compProps = useRead(effectivePropertiesQuery, () => !ofSystem() && own() && ([props.id] as const));
+  const sysMetrics = useRead(systemMetricsLive, () => ofSystem() && own() && ([props.id] as const));
+  const compMetrics = useRead(effectiveMetricsQuery, () => !ofSystem() && own() && ([props.id] as const));
+  const propsQ = () => (ofSystem() ? sysProps : compProps);
+  const metricsQ = () => (ofSystem() ? sysMetrics : compMetrics);
+  const instancesQ = useRead(componentInstancesQuery, () => !ofSystem() && own() && ([props.id, undefined] as const));
+  const driversQ = useRead(driversQuery, () => own() && props.drivers.length > 0 && can(me.data, "driver", "read") && ([] as const), { staleTime: 60_000 });
   const intervals = createMemo(() => (props.glance ? glanceIntervals(props.glance) : driverIntervals(driversQ.data ?? [], props.drivers)));
   const items = createMemo(() =>
     props.glance
       ? telemetryItems({ properties: props.glance.properties, metrics: props.glance.metrics, instances: props.glance.instances, probes: [], intervals: intervals() })
-      : telemetryItems({ properties: propsQ.data ?? [], metrics: metricsQ.data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals() }),
+      : telemetryItems({ properties: propsQ().data ?? [], metrics: metricsQ().data ?? [], instances: instancesQ.data ?? [], probes: props.probes, intervals: intervals() }),
   );
   const glanceKeys = createMemo(() => (props.glance?.keys ?? []).map((k) => k.key));
   const shown = createMemo(() => filterItems(items(), state.kind(), state.text()));
@@ -190,7 +185,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   // row's ⋯ menu then acts on, until the menu closes.
   const [active, setActive] = createSignal<Record<string, TelemetryItem | undefined>>({});
   const setActiveFor = (key: string, x: TelemetryItem | undefined) => setActive((a) => ({ ...a, [key]: x }));
-  const pending = () => !props.glance && (propsQ.isPending || metricsQ.isPending || (!ofSystem() && instancesQ.isPending));
+  const pending = () => !props.glance && (propsQ().isPending || metricsQ().isPending || (!ofSystem() && instancesQ.isPending));
 
   // The trends (#3094): every key the list holds over the page's range, in
   // one views run that follows the component's topic on the tab's stream
@@ -199,16 +194,17 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
   const canTrend = () => can(me.data, "view", "read");
   // At a glance trends only the keys it lists.
   const trended = createMemo(() => (props.glance ? items().filter((x) => !x.probe && glanceKeys().includes(x.key)) : items()));
-  const keys = createMemo(() => trendKeys(trended()), undefined, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
-  const trendsQ = liveQuery(() => ({
-    queryKey: telemetryTrendsKey(props.id, keys().metrics, keys().properties, props.range, props.owner),
-    queryFn: () => telemetryTrends(props.id, keys().metrics, keys().properties, props.range, props.owner),
-    topics: props.glanceFollow ? [props.glanceFollow.topic] : [`${ofSystem() ? "system" : "component"}:${props.id}`],
-    enabled: canTrend() && keys().metrics.length + keys().properties.length > 0,
-  }));
+  const keys = createMemo(() => trendKeys(trended()), { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  const trendsQ = useRead(
+    telemetryTrendsLive,
+    () =>
+      canTrend() &&
+      keys().metrics.length + keys().properties.length > 0 &&
+      trendsArgs(props.id, keys().metrics, keys().properties, props.range, props.owner, props.glanceFollow?.topic ?? ""),
+  );
   // A value's colour is its place in the catalog's declared values, so it
   // keeps one colour in every row, view and range.
-  const typesQ = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties, enabled: can(me.data, "property", "read"), staleTime: 300_000 }));
+  const typesQ = useRead(propertiesQuery, () => can(me.data, "property", "read") && ([] as const), { staleTime: 300_000 });
   const declared = createMemo(() => declaredValues(typesQ.data ?? []));
   const colorOf = (key: string, value: string, seen: readonly string[]) => valueColorIndex(declared().get(key), value, seen);
   const trendOf = (e: TelemetryEntry): RowTrend | undefined => (e.kind === "key" ? keyTrend(trendsQ.data, e.row) : e.kind === "item" ? itemTrend(trendsQ.data, e.item) : undefined);

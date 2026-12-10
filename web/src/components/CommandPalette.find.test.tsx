@@ -2,8 +2,7 @@ import { uuidFor } from "../lib/testids";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createSignal } from "solid-js";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { MemoryRouter, Route, useLocation } from "@solidjs/router";
+import { useLocation } from "@solidjs/router";
 import CommandPalette from "./CommandPalette";
 import { type Me } from "../lib/auth";
 import type { SearchResult } from "../lib/palette";
@@ -37,26 +36,17 @@ function Where() {
 }
 
 async function mount(opts: { onAsk?: (p: string) => void } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  window.history.pushState({}, "", "/");
   const [open, setOpen] = createSignal(false);
   const onClose = vi.fn(() => setOpen(false));
   render(() => (
-    <QueryClientProvider client={qc}>
-      <MemoryRouter
-        root={(p) => (
-          <>
-            <button data-testid="trigger" onClick={() => setOpen(true)}>
-              open
-            </button>
-            <Where />
-            <CommandPalette open={open()} onClose={onClose} onAsk={opts.onAsk ?? (() => {})} />
-            {p.children}
-          </>
-        )}
-      >
-        <Route path="*" component={() => null} />
-      </MemoryRouter>
-    </QueryClientProvider>
+    <>
+      <button data-testid="trigger" onClick={() => setOpen(true)}>
+        open
+      </button>
+      <Where />
+      <CommandPalette open={open()} onClose={onClose} onAsk={opts.onAsk ?? (() => {})} />
+    </>
   ));
   const trigger = screen.getByTestId("trigger");
   trigger.focus();

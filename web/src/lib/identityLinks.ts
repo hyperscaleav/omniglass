@@ -1,6 +1,6 @@
-import { query, revalidate } from "@solidjs/router";
+import { query } from "@solidjs/router";
 import { api } from "../api/client";
-import { keyPrefix, useRead } from "./read";
+import { keyPrefix, revalidated, useRead } from "./read";
 
 // The identity-link data layer (#2362): a person signs in by single sign-on
 // only through a link to their identity at the identity provider, iss|sub.
@@ -53,7 +53,7 @@ export function useLinkIdentity(id: string) {
   return async (identifier: string): Promise<Result> => {
     const { error } = await api.POST("/users/{id}/identity-links", { params: { path: { id } }, body: { identifier } });
     if (error) return { ok: false, message: detail(error, "Could not link that identity.") };
-    await revalidate(keyPrefix(userIdentityLinksQuery, id));
+    await revalidated(keyPrefix(userIdentityLinksQuery, id));
     return { ok: true };
   };
 }
@@ -62,7 +62,7 @@ export function useUnlinkIdentity(id: string) {
   return async (link: string): Promise<Result> => {
     const { error, response } = await api.DELETE("/users/{id}/identity-links/{link}", { params: { path: { id, link } } });
     if (error && response.status !== 404) return { ok: false, message: detail(error, "Could not unlink that identity.") };
-    await revalidate(keyPrefix(userIdentityLinksQuery, id));
+    await revalidated(keyPrefix(userIdentityLinksQuery, id));
     return { ok: true };
   };
 }
@@ -87,7 +87,7 @@ export function useUnlinkSelf() {
       body: { current_password: currentPassword },
     });
     if (error) return { ok: false, message: detail(error, "Could not unlink that identity.") };
-    await revalidate(myIdentityLinksQuery.key);
+    await revalidated(myIdentityLinksQuery.key);
     return { ok: true };
   };
 }

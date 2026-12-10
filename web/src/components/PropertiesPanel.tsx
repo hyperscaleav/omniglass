@@ -4,8 +4,7 @@ import { entityLabel } from "../lib/entities";
 import { For, Show, createEffect, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import { ownerPropertiesKeys } from "../lib/component_properties";
 import {
   clearOwnerProperty,
@@ -229,7 +228,7 @@ export default function PropertiesPanel(
         if (!firstErr) firstErr = msg;
       }
     }
-    await revalidate(ownerPropertiesKeys(owner().kind, owner().name));
+    await revalidated(ownerPropertiesKeys(owner().kind, owner().name));
     if (firstErr) throw new Error(firstErr);
   };
   const off = props.edit?.onSave(flush);

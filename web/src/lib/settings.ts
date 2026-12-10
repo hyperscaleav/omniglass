@@ -1,6 +1,6 @@
-import { query, revalidate } from "@solidjs/router";
+import { query } from "@solidjs/router";
 import { api } from "../api/client";
-import { useRead } from "./read";
+import { revalidated, useRead } from "./read";
 
 // The settings data layer: thin typed wrappers over the generated client for the
 // settings engine (issue #271). The read side carries provenance (which cascade
@@ -79,8 +79,8 @@ export function usePatchNamespace() {
       body: patch,
     });
     if (error) return { ok: false, message: writeErrorMessage(response.status, "Could not save the setting.") };
-    await revalidate(settingsQuery.key);
-    await revalidate(settingsMeQuery.key);
+    await revalidated(settingsQuery.key);
+    await revalidated(settingsMeQuery.key);
     return { ok: true };
   };
 }
@@ -93,8 +93,8 @@ export function useRestoreNamespace() {
       params: { path: { namespace } },
     });
     if (error) return { ok: false, message: writeErrorMessage(response.status, "Could not restore the namespace.") };
-    await revalidate(settingsQuery.key);
-    await revalidate(settingsMeQuery.key);
+    await revalidated(settingsQuery.key);
+    await revalidated(settingsMeQuery.key);
     return { ok: true };
   };
 }
@@ -105,8 +105,8 @@ export function useRestoreAllDefaults() {
   return async (): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error, response } = await api.POST("/settings:restoreDefaults");
     if (error) return { ok: false, message: writeErrorMessage(response.status, "Could not restore defaults.") };
-    await revalidate(settingsQuery.key);
-    await revalidate(settingsMeQuery.key);
+    await revalidated(settingsQuery.key);
+    await revalidated(settingsMeQuery.key);
     return { ok: true };
   };
 }

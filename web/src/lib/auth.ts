@@ -1,6 +1,6 @@
-import { query, revalidate } from "@solidjs/router";
+import { query } from "@solidjs/router";
 import { api, setToken, clearToken } from "../api/client";
-import { setRead, useRead } from "./read";
+import { revalidated, setRead, useRead } from "./read";
 
 // Auth for the SPA. Authentication is an httpOnly session cookie set by
 // POST /auth/login; GET /auth/me resolves the user (200) or rejects (401).
@@ -42,7 +42,7 @@ export function useMe() {
 async function primeMe(): Promise<void> {
   const { data } = await api.GET("/auth/me");
   setRead(meQuery, [], (data as Me) ?? null);
-  await revalidate(meQuery.key);
+  await revalidated(meQuery.key);
 }
 
 // useLogin posts a username and password to /auth/login. On success the server
@@ -100,7 +100,7 @@ export function useTokenLogin() {
       return { ok: false, message: "Could not reach the server." };
     }
     setRead(meQuery, [], data as Me);
-    await revalidate(meQuery.key);
+    await revalidated(meQuery.key);
     return { ok: true };
   };
 }
@@ -112,7 +112,7 @@ export function useLogout() {
     await api.POST("/auth/logout");
     clearToken();
     setRead(meQuery, [], null);
-    await revalidate(meQuery.key);
+    await revalidated(meQuery.key);
   };
 }
 
@@ -125,7 +125,7 @@ export function useUpdateProfile() {
     if (error) {
       return { ok: false, message: "Could not save your profile." };
     }
-    await revalidate(meQuery.key);
+    await revalidated(meQuery.key);
     return { ok: true };
   };
 }
@@ -149,7 +149,7 @@ export function useChangePassword() {
     }
     // Refresh /auth/me so a cleared must_change_password flag releases the
     // force-change gate (and any other user state stays fresh).
-    await revalidate(meQuery.key);
+    await revalidated(meQuery.key);
     return { ok: true };
   };
 }

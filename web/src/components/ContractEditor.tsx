@@ -1,8 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { catalogAddress, findCatalogRow, type CatalogIdRef, type CatalogNameRef } from "../lib/catalog_key";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
 import { propertiesQuery } from "../lib/properties";
@@ -304,7 +303,7 @@ export default function ContractEditor(props: {
     setErr(null);
     try {
       await lane().set(props.classifier, parentRef(), ref, body);
-      await revalidate(key());
+      await revalidated(key());
       after();
     } catch (e) {
       setErr(describeError(e));
@@ -335,7 +334,7 @@ export default function ContractEditor(props: {
     setErr(null);
     try {
       await lane().del(props.classifier, parentRef(), r.ref);
-      await revalidate(key());
+      await revalidated(key());
       if (editing() === r.key) setEditing(null);
     } catch (e) {
       setErr(describeError(e));

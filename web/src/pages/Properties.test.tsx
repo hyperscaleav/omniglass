@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Properties from "./Properties";
 import { type PropertyRow } from "../lib/properties";
 import { type Me } from "../lib/auth";
@@ -43,12 +42,7 @@ async function mount(me: Me = admin) {
     "/calc-rules": { calc_rules: [] },
     "/system-calc-rules": { calc_rules: [] },
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><Properties /></SignedIn>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <SignedIn><Properties /></SignedIn>);
   await server.settle();
   return r;
 }
@@ -66,7 +60,7 @@ describe("Properties page", () => {
     fireEvent.click(screen.getByText("rack-unit"));
     const blade = await waitFor(() => {
       const el = document.querySelectorAll("aside[data-blade]")[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     expect(within(blade).getByText(/Written by calc rule/)).toBeTruthy();
@@ -114,7 +108,7 @@ describe("Properties page", () => {
     fireEvent.click(screen.getByText("Rack unit"));
     const blade = await waitFor(() => {
       const el = asides()[0];
-      if (!el) throw new Error("no blade yet");
+      if (!el || /not found/.test(el.textContent ?? "")) throw new Error("no blade yet");
       return el as HTMLElement;
     });
     expect(within(blade).getByLabelText("Edit")).toBeTruthy();

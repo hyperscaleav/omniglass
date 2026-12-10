@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, fireEvent, screen } from "../testing/render";
+import { render, fireEvent, screen, flush } from "../testing/render";
 import { createSignal, Show } from "solid-js";
 import Drawer from "./Drawer";
 import { useFormActions } from "../lib/formactions";
@@ -89,8 +89,10 @@ describe("Drawer action rail", () => {
     const btn = screen.getByRole("button", { name: "Create tag key" }) as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     setOk(true);
+    flush();
     expect(btn.disabled).toBe(false);
     setBusy(true);
+    flush();
     expect(btn.disabled).toBe(true);
     expect(btn.querySelector(".loading-spinner")).toBeTruthy();
   });

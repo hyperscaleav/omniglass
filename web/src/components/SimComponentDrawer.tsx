@@ -1,7 +1,8 @@
-import { For, Show, createEffect, createMemo, createSignal, createTrackedEffect } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { query, revalidate } from "@solidjs/router";
+import { useRead, setRead } from "../lib/read";
 import Drawer from "./Drawer";
 import Button from "./Button";
 import Eyebrow from "./Eyebrow";
@@ -18,20 +19,18 @@ import { useFormActions } from "../lib/formactions";
 import { can, useMe } from "../lib/auth";
 import { describeError, fmtCount, rel } from "../lib/format";
 import { entityLabel } from "../lib/entities";
-import { ENDPOINTS_KEY, deleteEndpoint, listEndpoints, endpointTarget, type Endpoint } from "../lib/endpoints";
-import { COMPONENTS_KEY, deleteComponent, listComponents, updateComponent } from "../lib/components";
+import { deleteEndpoint, endpointsQuery, listEndpoints, endpointTarget, type Endpoint } from "../lib/endpoints";
+import { componentsQuery, deleteComponent, updateComponent } from "../lib/components";
 import {
-  SIMULATION_KEY,
-  componentSimKey,
+  simulationQuery,
+  componentSimQuery,
   draftOf,
   fireBody,
   fireDraftFor,
   fireReady,
   fireSim,
-  getComponentSim,
-  getImpairment,
   hitsByProtocol,
-  impairmentKey,
+  impairmentQuery,
   isImpaired,
   parseImpairment,
   sameImpairment,
@@ -69,7 +68,7 @@ export default function SimComponentDrawer(props: {
   showOpen?: boolean;
 }): JSX.Element {
   const navigate = useNavigate();
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents, enabled: !!props.id }));
+  const components = useRead(componentsQuery, () => !!props.id && ([] as const));
   const title = () => {
     const c = (components.data ?? []).find((x) => x.id === props.id);
     return c ? entityLabel(c) : "Simulated component";
@@ -123,20 +122,14 @@ export function chooseDrawerTab(t: string) {
 const KV_GRID = "grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3";
 
 function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const canImpair = () => can(me.data, "simulation", "update");
   const canReclassify = () => can(me.data, "component", "update");
   const canRemove = () => can(me.data, "component", "delete");
 
   // Status refreshes on its own so hits climb while the drawer is open.
-  const sim = useQuery(() => ({
-    queryKey: componentSimKey(props.id),
-    queryFn: () => getComponentSim(props.id),
-    refetchInterval: 2_000,
-    retry: false,
-  }));
-  const imp = useQuery(() => ({ queryKey: impairmentKey(props.id), queryFn: () => getImpairment(props.id), retry: false }));
+  const sim = useRead(componentSimQuery, () => [props.id] as const, { refetchInterval: 2_000, retry: false });
+  const imp = useRead(impairmentQuery, () => [props.id] as const, { retry: false });
 
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -160,12 +153,9 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
     setErr(null);
     try {
       const saved = await setImpairment(props.id, body);
-      qc.setQueryData(impairmentKey(props.id), saved);
+      setRead(impairmentQuery, [props.id], saved);
       setDraft(draftOf(saved));
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: componentSimKey(props.id) }),
-        qc.invalidateQueries({ queryKey: SIMULATION_KEY, exact: true }),
-      ]);
+      revalidate([componentSimQuery.keyFor(props.id), simulationQuery.keyFor()]);
     } catch (e) {
       setErr(describeError(e));
     } finally {
@@ -196,17 +186,13 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
       } catch (er) {
         // Not one transaction: say what was already removed, so the operator
         // is not left guessing why the component stopped collecting.
-        await qc.invalidateQueries({ queryKey: ENDPOINTS_KEY });
+        revalidate(endpointsQuery.key);
         throw { detail: `${describeError(er)}${gone.length ? ` (already removed: its ${gone.join(", ")} endpoint${gone.length === 1 ? "" : "s"}; the component remains)` : ""}` };
       }
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: SIMULATION_KEY, exact: true }),
-        qc.invalidateQueries({ queryKey: COMPONENTS_KEY }),
-        qc.invalidateQueries({ queryKey: ENDPOINTS_KEY }),
-        // Marked stale, not refetched: the component is gone, and a read now
-        // would only 404 under a page that is about to close or leave.
-        qc.invalidateQueries({ queryKey: componentSimKey(props.id), refetchType: "none" }),
-      ]);
+      // Its own sim read is dropped, not read again: the component is gone, and
+      // a read now would only 404 under a page that is about to close or leave.
+      query.delete(componentSimQuery.keyFor(props.id));
+      revalidate([simulationQuery.keyFor(), componentsQuery.key, endpointsQuery.key]);
       props.onRemoved();
     } catch (e) {
       setErr(describeError(e));
@@ -216,32 +202,40 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
   }
 
   // The rail: Save and Repair for whoever may impair, Remove for whoever may
-  // delete; a reader who may do neither gets no rail at all. Bound inside an
-  // effect so it follows the user (an impersonation swaps it); each run's
-  // binding clears itself when the next replaces it.
+  // delete; a reader who may do neither gets no rail at all. Bound by a child
+  // that exists only while one of the two holds, so the binding clears itself
+  // when the user changes (an impersonation swaps it), and each field reads the
+  // user's permissions as it stands.
   const actions = useFormActions();
-  createTrackedEffect(() => {
-    if (!canImpair() && !canRemove()) return;
+  const Rail = () => {
     actions.bind({
-      ...(canImpair()
-        ? {
-            submitLabel: "Save impairment",
-            submitIcon: Save,
-            submit: () => {
+      get submitLabel() {
+        return canImpair() ? "Save impairment" : undefined;
+      },
+      get submitIcon() {
+        return canImpair() ? Save : undefined;
+      },
+      get submit() {
+        return canImpair()
+          ? () => {
               const v = parsed().value;
               if (v) void writeImpairment(v);
-            },
-            disabled: () => !dirty(),
-            secondary: () => ({ label: "Repair", icon: RotateCcw, onClick: () => void writeImpairment(HEALTHY), disabled: !isImpaired(stored()) }),
-          }
-        : {}),
+            }
+          : undefined;
+      },
+      disabled: () => !dirty(),
+      secondary: () => (canImpair() ? { label: "Repair", icon: RotateCcw, onClick: () => void writeImpairment(HEALTHY), disabled: !isImpaired(stored()) } : undefined),
       busy,
       destructive: () => (canRemove() ? { label: "Remove", onClick: () => void remove() } : undefined),
     });
-  });
+    return null;
+  };
 
   return (
     <div class="flex flex-col gap-6">
+      <Show when={canImpair() || canRemove()}>
+        <Rail />
+      </Show>
       <Show when={err()}>
         <div role="alert" class="alert alert-error alert-soft text-sm"><span>{err()}</span></div>
       </Show>
@@ -329,18 +323,17 @@ function FaultSection(props: { sim: ComponentSim; id: string }) {
 // so the faults, the chip and this form always agree. A path with no route (a
 // temperature that drifts by itself) is not here: nothing can set it.
 function StateSection(props: { sim: ComponentSim; canSet: boolean; id: string }) {
-  const qc = useQueryClient();
   const [err, setErr] = createSignal<string | null>(null);
   const held = (): HeldFault[] => (props.sim.activity?.faults ?? []).map((f) => ({ path: f.path, value: f.value, default: f.default, since: f.since }));
   const fields = createMemo(() => stateFields(props.sim.surface ?? [], held()));
-  const paths = createMemo(() => fields().map((f) => f.path), undefined, { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) });
+  const paths = createMemo(() => fields().map((f) => f.path), { equals: (a, b) => a.length === b.length && a.every((x, i) => x === b[i]) });
   const fieldOf = (path: string) => fields().find((f) => f.path === path);
   async function set(path: string, value: string) {
     const f = fieldOf(path);
     if (!f) return;
     setErr(null);
     try {
-      await applyFaultSteps(qc, props.id, [f.stepFor(value)]);
+      await applyFaultSteps(props.id, [f.stepFor(value)]);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -380,11 +373,11 @@ function BehaviorsSection(props: { sim: ComponentSim }) {
       <Eyebrow label="Behaviors" hint="What the device's profile changes on its own over time (a temperature that drifts, a heartbeat), so a collector sees live data without anyone touching it." />
       <Show when={items().length > 0} fallback={<p class="text-sm text-muted">No behaviors declared: this device changes only when something is sent to it.</p>}>
         <ul class="divide-y divide-base-300 rounded-box border border-base-300">
-          <For each={items()}>
+          <For each={items()} keyed={(b) => b.name}>
             {(b) => (
               <li class="flex flex-col gap-0.5 px-3 py-2 text-sm">
-                <span class="flex items-center gap-2"><span class="font-data font-medium">{b.name}</span><span class="badge badge-sm badge-ghost font-data">every {b.interval}</span></span>
-                <Show when={(b.writes ?? []).length > 0}><span class="text-xs text-muted">changes <span class="font-data">{(b.writes ?? []).join(", ")}</span></span></Show>
+                <span class="flex items-center gap-2"><span class="font-data font-medium">{b().name}</span><span class="badge badge-sm badge-ghost font-data">every {b().interval}</span></span>
+                <Show when={(b().writes ?? []).length > 0}><span class="text-xs text-muted">changes <span class="font-data">{(b().writes ?? []).join(", ")}</span></span></Show>
               </li>
             )}
           </For>
@@ -423,7 +416,6 @@ function StatusSection(props: {
   setBusy: (b: boolean) => void;
   setErr: (e: string | null) => void;
 }) {
-  const qc = useQueryClient();
   const activity = (): SimComponent | undefined => props.sim.activity;
   // The pick follows the server's product only when that product changes: every
   // poll hands back a fresh object, and re-seeding on each would undo the
@@ -438,11 +430,7 @@ function StatusSection(props: {
     props.setErr(null);
     try {
       await updateComponent(props.id, { product: product() });
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: componentSimKey(props.id) }),
-        qc.invalidateQueries({ queryKey: SIMULATION_KEY, exact: true }),
-        qc.invalidateQueries({ queryKey: COMPONENTS_KEY }),
-      ]);
+      revalidate([componentSimQuery.keyFor(props.id), simulationQuery.keyFor(), componentsQuery.key]);
     } catch (e) {
       props.setErr(describeError(e));
     } finally {
@@ -485,11 +473,11 @@ function StatusSection(props: {
         <div class="flex flex-col gap-1.5">
           <span class="eyebrow">Hits by protocol</span>
           <div class="flex flex-wrap gap-1.5" data-testid="hits-by-protocol">
-            <For each={hitsByProtocol(activity()!)}>
+            <For each={hitsByProtocol(activity()!)} keyed={(p) => p.protocol}>
               {(p) => (
                 <span class="badge badge-sm badge-ghost gap-1.5">
-                  <span class="font-data">{p.protocol}</span>
-                  <span class="font-data tnum text-muted">{fmtCount(p.hits)}</span>
+                  <span class="font-data">{p().protocol}</span>
+                  <span class="font-data tnum text-muted">{fmtCount(p().hits)}</span>
                 </span>
               )}
             </For>
@@ -620,32 +608,32 @@ function ImpairmentSection(props: {
               label="Faults inside"
               hint="What goes wrong inside the device rather than on its link, as its family declares it. The simulator holds the state each fault sets, the device reports it on its own faces, and the shipped rules raise the alarm a real one would. Repair clears them and the device reads healthy again."
             />
-            <For each={choices()}>
+            <For each={choices()} keyed={(c) => c.name}>
               {(c) => {
-                const planted = () => props.draft.faults.find((f) => f.name === c.name);
-                const id = `sim-fault-${c.name}`;
+                const planted = () => props.draft.faults.find((f) => f.name === c().name);
+                const id = `sim-fault-${c().name}`;
                 return (
-                  <div class="flex flex-wrap items-center gap-2" data-fault={c.name}>
+                  <div class="flex flex-wrap items-center gap-2" data-fault={c().name}>
                     <input
                       id={id}
                       type="checkbox"
                       class="toggle toggle-sm"
                       checked={!!planted()}
                       disabled={!props.loaded}
-                      onChange={(e) => props.setDraft({ ...props.draft, faults: toggleFault(props.draft.faults, c.name, e.currentTarget.checked, planted()?.input) })}
+                      onChange={(e) => props.setDraft({ ...props.draft, faults: toggleFault(props.draft.faults, c().name, e.currentTarget.checked, planted()?.input) })}
                     />
-                    <label for={id} class="font-data text-sm">{c.name}</label>
-                    <InfoTip text={c.summary} label={c.name} />
-                    <Show when={(c.inputs ?? []).length > 0}>
+                    <label for={id} class="font-data text-sm">{c().name}</label>
+                    <InfoTip text={c().summary} label={c().name} />
+                    <Show when={(c().inputs ?? []).length > 0}>
                       <select
                         class="select select-bordered select-sm ml-auto w-auto"
-                        aria-label={`${c.name} input`}
+                        aria-label={`${c().name} input`}
                         value={planted()?.input ?? ""}
                         disabled={!props.loaded || !planted()}
-                        onChange={(e) => props.setDraft({ ...props.draft, faults: toggleFault(props.draft.faults, c.name, true, e.currentTarget.value) })}
+                        onChange={(e) => props.setDraft({ ...props.draft, faults: toggleFault(props.draft.faults, c().name, true, e.currentTarget.value) })}
                       >
                         <option value="">Selected input</option>
-                        <For each={c.inputs ?? []}>{(i) => <option value={i}>{i}</option>}</For>
+                        <For each={c().inputs ?? []}>{(i) => <option value={i}>{i}</option>}</For>
                       </select>
                     </Show>
                   </div>
@@ -671,7 +659,7 @@ function SurfaceSection(props: { sim: ComponentSim; canFire: boolean; id: string
   // Surfaces and rows are iterated by name and key, never by the objects a poll
   // hands back: every read is a fresh object, and rebuilding a row would end
   // the operation open in it, its draft and its answer, every two seconds.
-  const names = createMemo(() => (props.sim.surface ?? []).map((x) => x.name), undefined, { equals: sameStrings });
+  const names = createMemo(() => (props.sim.surface ?? []).map((x) => x.name), { equals: sameStrings });
   const surfaceBy = (name: string) => (props.sim.surface ?? []).find((x) => x.name === name);
   const toggle = (key: string) => setOpen(open() === key ? null : key);
   return (
@@ -718,7 +706,7 @@ function OperationList(props: { surface: SimSurface; address: string; canFire: b
       ...own,
     ];
   });
-  const keys = createMemo(() => rows().map((r) => r.key), undefined, { equals: sameStrings });
+  const keys = createMemo(() => rows().map((r) => r.key), { equals: sameStrings });
   const rowBy = (key: string) => rows().find((r) => r.key === key);
   return (
     <Show when={keys().length > 0}>
@@ -773,7 +761,6 @@ const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 // what the route writes, the request the operator may edit, Send, and the
 // answer beneath. Nothing is scrolled into view.
 function OperationBody(props: { id: string; initial: FireDraft; sets: SimSet[]; target: string }) {
-  const qc = useQueryClient();
   const [d, setD] = createSignal<FireDraft>(props.initial);
   const [busy, setBusy] = createSignal(false);
   const [answer, setAnswer] = createSignal<SimResult | null>(null);
@@ -786,8 +773,7 @@ function OperationBody(props: { id: string; initial: FireDraft; sets: SimSet[]; 
     setErr(null);
     try {
       setAnswer(await fireSim(props.id, fireBody(d())));
-      void qc.invalidateQueries({ queryKey: componentSimKey(props.id) });
-      void qc.invalidateQueries({ queryKey: SIMULATION_KEY, exact: true });
+      void revalidate([componentSimQuery.keyFor(props.id), simulationQuery.keyFor()]);
     } catch (e) {
       setAnswer(null);
       setErr(describeError(e));
@@ -802,11 +788,11 @@ function OperationBody(props: { id: string; initial: FireDraft; sets: SimSet[]; 
       <Show when={props.sets.length > 0}>
         <div class="flex flex-col gap-1 text-xs" data-testid="op-writes">
           <span class="eyebrow">Writes</span>
-          <For each={props.sets}>
+          <For each={props.sets} keyed={(w) => w.path}>
             {(w) => (
               <span>
-                <span class="font-data">{w.path}</span> from <span class="font-data">{w.field}</span>: <span class="font-data">{(w.values ?? []).join(", ")}</span>
-                <Show when={w.default}> (default <span class="font-data">{w.default}</span>)</Show>
+                <span class="font-data">{w().path}</span> from <span class="font-data">{w().field}</span>: <span class="font-data">{(w().values ?? []).join(", ")}</span>
+                <Show when={w().default}> (default <span class="font-data">{w().default}</span>)</Show>
               </span>
             )}
           </For>

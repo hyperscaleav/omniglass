@@ -1,16 +1,17 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SeverityLevels from "./SeverityLevels";
 import { type Me } from "../lib/auth";
 import { MAJOR_LEVEL, SEEDED_LEVELS } from "../lib/testseverity";
-import { componentAlarmsKey } from "../lib/alarms";
-import { SYSTEM_HEALTHS_KEY, locationHealthKey, systemHealthKey } from "../lib/health";
-import { reply, serve, type Req } from "../testing/server";
+import { componentAlarmsQuery } from "../lib/alarms";
+import { locationHealthQuery, systemHealthQuery, systemHealthsQuery } from "../lib/health";
+import { reply, serve, type Req, type Server, type Table } from "../testing/server";
+import type { JSX } from "@solidjs/web";
 import { SignedIn } from "../testing/signed_in";
-import { FLEET_VIEW_KEY } from "../lib/fleet";
-import { COMPONENTS_KEY } from "../lib/components";
-import { EVENT_RULES_KEY } from "../lib/event_rules";
+import { fleetViewQuery } from "../lib/fleet";
+import { componentsQuery } from "../lib/components";
+import { eventRulesQuery } from "../lib/event_rules";
+import { useRead } from "../lib/read";
 import { answerConfirms } from "../lib/confirm.testkit";
 
 // The severity levels page (#921, authored since #930): the catalog an event
@@ -31,9 +32,13 @@ const placeOwner: Me = {
   grants: [{ role: "owner", scope_kind: "location", scope_id: "loc-hq" }, { role: "viewer", scope_kind: "all" }],
 };
 
+// The fake server of the page under test. A blade or a drawer reads the levels
+// and who is signed in itself, and those reads answer a moment after it opens.
+let page: Server;
+
 // Every write lands in the server's calls; fail answers each write with that
 // problem instead of taking it.
-async function mount(me: Me = owner, levels = [...SEEDED_LEVELS, MAJOR_LEVEL], fail?: { status: number; detail: string }) {
+async function mount(me: Me = owner, levels = [...SEEDED_LEVELS, MAJOR_LEVEL], fail?: { status: number; detail: string }, extra?: () => JSX.Element, more: Table = {}) {
   const refused = () => reply({ title: "Conflict", status: fail!.status, detail: fail!.detail }, fail!.status);
   const server = serve({
     "/auth/me": me,
@@ -42,17 +47,17 @@ async function mount(me: Me = owner, levels = [...SEEDED_LEVELS, MAJOR_LEVEL], f
     "POST /severity-levels": fail ? refused : (req: Req) => ({ ...MAJOR_LEVEL, ...(req.body as object) }),
     "PATCH /severity-levels/{namespace}/{name}": fail ? refused : (req: Req) => ({ ...MAJOR_LEVEL, ...(req.body as object) }),
     "DELETE /severity-levels/{namespace}/{name}": fail ? refused : () => reply(null, 204),
+    ...more,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn>
-        <SeverityLevels />
-      </SignedIn>
-    </QueryClientProvider>
+    <SignedIn>
+      <SeverityLevels />
+      {extra?.()}
+    </SignedIn>
   ));
   await server.settle();
-  return Object.assign(r, { qc, server });
+  page = server;
+  return Object.assign(r, { server });
 }
 
 const writesOf = (server: ReturnType<typeof serve>) => server.calls.filter((c) => c.method !== "GET");
@@ -60,12 +65,19 @@ const writesOf = (server: ReturnType<typeof serve>) => server.calls.filter((c) =
 const bodyRows = () => screen.getAllByRole("row").filter((r) => r.querySelector("td"));
 // Open a level's blade from its row (its label also rides the color chip).
 const openLevel = (name: string) => fireEvent.click(bodyRows().find((r) => r.querySelector(`[data-severity="${name}"]`))!.querySelector("td")!);
-const blade = () =>
-  waitFor(() => {
+const blade = async () => {
+  const el = await waitFor(() => {
     const el = document.querySelectorAll("aside[data-blade]")[0];
     if (!el) throw new Error("no blade yet");
     return el as HTMLElement;
   });
+  await page.settle();
+  return el;
+};
+const openNew = async () => {
+  fireEvent.click(screen.getByText("New severity level"));
+  await page.settle();
+};
 
 describe("Severity levels page", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -129,7 +141,7 @@ describe("Severity levels page", () => {
 
   it("creates a level, teaching where its rank sits and what its alarms do", async () => {
     const { server } = await mount();
-    fireEvent.click(screen.getByText("New severity level"));
+    await openNew();
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     fireEvent.input(name, { target: { value: "p2" } });
     fireEvent.input(screen.getByLabelText("Label"), { target: { value: "P2" } });
@@ -155,7 +167,7 @@ describe("Severity levels page", () => {
 
   it("refuses a rank another level holds before it sends anything", async () => {
     const { server } = await mount();
-    fireEvent.click(screen.getByText("New severity level"));
+    await openNew();
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     fireEvent.input(name, { target: { value: "p2" } });
     fireEvent.change(screen.getByLabelText("Color"), { target: { value: "red" } });
@@ -187,17 +199,37 @@ describe("Severity levels page", () => {
   // move a component across the outage line: the alarm, health and fleet views
   // already cached are stale the moment the write lands.
   it("refreshes the alarm, health and fleet views on a save", async () => {
-    const { qc } = await mount();
-    const stale = [
-      componentAlarmsKey("display-1"),
-      systemHealthKey("huddle-1"),
-      locationHealthKey("hq"),
-      SYSTEM_HEALTHS_KEY,
-      FLEET_VIEW_KEY,
-      COMPONENTS_KEY,
-      EVENT_RULES_KEY,
+    // Each of these is on screen somewhere in the app; here one probe holds
+    // them open. A save must make every one of them read again.
+    const Probe = () => {
+      useRead(componentAlarmsQuery, () => ["display-1"] as const);
+      useRead(systemHealthQuery, () => ["huddle-1"] as const);
+      useRead(locationHealthQuery, () => ["hq"] as const);
+      useRead(systemHealthsQuery);
+      useRead(fleetViewQuery);
+      useRead(componentsQuery);
+      useRead(eventRulesQuery);
+      return null;
+    };
+    const reads: [string, string][] = [
+      ["GET", "/components/display-1/alarms"],
+      ["GET", "/systems/huddle-1/health"],
+      ["GET", "/locations/hq/health"],
+      ["GET", "/systems:health"],
+      ["GET", "/views/fleet"],
+      ["GET", "/components"],
+      ["GET", "/event-rules"],
     ];
-    for (const k of stale) await qc.prefetchQuery({ queryKey: [...k], queryFn: async () => [] });
+    const { server } = await mount(owner, undefined, undefined, () => <Probe />, {
+      "/components/{name}/alarms": { alarms: [] },
+      "/systems/{name}/health": { health: "healthy", slots: [], systems: [], transitions: [] },
+      "/locations/{name}/health": { health: "healthy", slots: [], systems: [], transitions: [] },
+      "/systems:health": { systems: [] },
+      "/views/fleet": { locations: [], systems: [] },
+      "/components": { components: [] },
+    });
+    const before = reads.map(([m, p]) => server.callsTo(m, p).length);
+    for (const n of before) expect(n).toBeGreaterThan(0);
     openLevel("major");
     const b = await blade();
     fireEvent.click(within(b).getByText("Edit"));
@@ -205,7 +237,7 @@ describe("Severity levels page", () => {
     fireEvent.input(rank, { target: { value: "45" } });
     fireEvent.click(screen.getByText("Save level").closest("button")!);
     await blade();
-    for (const k of stale) expect(qc.getQueryState([...k])?.isInvalidated, k.join("/")).toBe(true);
+    for (const [i, [m, p]] of reads.entries()) await waitFor(() => expect(server.callsTo(m, p).length, p).toBeGreaterThan(before[i]));
   });
 
   it("keeps an official level read-only: the pair greys with the official reason", async () => {

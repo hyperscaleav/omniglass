@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within, renderRoutes } from "../testing/render";
 import { useLocation } from "@solidjs/router";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Explore from "./Explore";
 import { type FleetView } from "../lib/fleet";
 import { type Me } from "../lib/auth";
@@ -128,12 +127,11 @@ async function mount(path = "/web/explore", me: Me = owner, fleet: FleetView | "
     ...panelReads,
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
   const r = renderRoutes([
     { path: "/explore", component: Explore },
     { path: "/:kind/create", component: () => { const l = useLocation(); return <div data-testid="create-page">{l.pathname + l.search}</div>; } },
-  ], { base: "/web", root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
+  ], { base: "/web" });
   await server.settle();
   return { ...r, server };
 }

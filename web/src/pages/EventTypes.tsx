@@ -1,7 +1,7 @@
 import { createIdentity, entityLabel } from "../lib/entities";
 import { Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -13,8 +13,7 @@ import { useFormActions } from "../lib/formactions";
 import { Plus } from "../components/icons";
 import {
   type EventTypeRow,
-  EVENT_TYPES_KEY,
-  listEventTypes,
+  eventTypesQuery,
   createEventType,
   updateEventType,
   deleteEventType,
@@ -48,7 +47,7 @@ const columns: FlatColumn<EventTypeRow>[] = [
 
 export default function EventTypes(): JSX.Element {
   const me = useMe();
-  const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
+  const eventTypes = useRead(eventTypesQuery);
   const rows = () => (eventTypes.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const canCreate = () => can(me.data, "event_type", "create");
 
@@ -95,12 +94,11 @@ function EventTypeBladeTitle(p: { name: string }): JSX.Element {
 }
 
 function useEventTypeRow(name: string): () => EventTypeRow | undefined {
-  const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
+  const eventTypes = useRead(eventTypesQuery);
   return () => findCatalogRow(eventTypes.data, name);
 }
 
 function EventTypeBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -126,7 +124,7 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteEventType(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: EVENT_TYPES_KEY });
+      await revalidated(eventTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -138,7 +136,7 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateEventType(r, { label: label(), description: description() });
-      await qc.invalidateQueries({ queryKey: EVENT_TYPES_KEY });
+      await revalidated(eventTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -195,7 +193,6 @@ function EventTypeBladeBody(p: { name: string }): JSX.Element {
 
 // CreateEventTypeForm: register a custom event type. Only the name is required.
 export function CreateEventTypeForm(p: { onCreated: (r: EventTypeRow) => void }): JSX.Element {
-  const qc = useQueryClient();
   const identity = createIdentity();
   const { display, name } = identity;
   const [description, setDescription] = createSignal("");
@@ -219,7 +216,7 @@ export function CreateEventTypeForm(p: { onCreated: (r: EventTypeRow) => void })
         label: display().trim() || undefined,
         description: description().trim() || undefined,
       });
-      await qc.invalidateQueries({ queryKey: EVENT_TYPES_KEY });
+      await revalidated(eventTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

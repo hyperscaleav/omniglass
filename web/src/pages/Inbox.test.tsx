@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { screen, waitFor, fireEvent, within, renderRoutes } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Inbox from "./Inbox";
 import { type Me } from "../lib/auth";
 import { type Inbox as InboxRead, type InboxEntry } from "../lib/inbox";
@@ -44,13 +43,12 @@ async function mount(opts: { me?: Me; all?: InboxRead; unread?: InboxRead; route
     [NOTIFICATIONS]: inboxReads(opts.all ?? { notifications: [], unread: 0 }, opts.unread),
     ...opts.routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", "/inbox");
   renderRoutes([
     { path: "/inbox", component: Inbox },
     { path: "/profile/subscriptions", component: () => <div data-testid="subscriptions-page" /> },
     { path: "/components/:id", component: () => <div data-testid="component-page" /> },
-  ], { root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
+  ]);
   await server.settle();
   return server;
 }

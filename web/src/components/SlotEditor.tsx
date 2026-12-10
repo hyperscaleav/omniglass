@@ -1,18 +1,18 @@
 import { For, Show, createEffect, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
 import Button from "./Button";
 import CatalogRef from "./CatalogRef";
 import { Check, Pencil, Plus, Trash, X } from "./icons";
-import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
+import { componentTypesQuery } from "../lib/component_types";
+import { productsQuery } from "../lib/products";
+import { useRead } from "../lib/read";
 import {
   deleteStandardSlot,
   deleteSystemSlot,
   setStandardSlot,
   setSystemSlot,
-  standardSlots,
-  standardSlotsKey,
+  standardSlotsQuery,
   type DeclaredSlot,
   type SlotSpec,
 } from "../lib/system_slots";
@@ -276,8 +276,8 @@ function SlotDraftFields(p: {
   names: { display: string; quorum: string; capacity: string; impact: string };
   actions: JSX.Element;
 }): JSX.Element {
-  const typeCatalog = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes }));
-  const productCatalog = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
+  const typeCatalog = useRead(componentTypesQuery);
+  const productCatalog = useRead(productsQuery);
   return (
     <>
       <div class="flex items-center gap-2">
@@ -352,7 +352,7 @@ const ErrorAlert = (p: { message: string | null }): JSX.Element => (
 export function SlotEditForm(p: {
   owner: SlotOwner;
   slot: Pick<DeclaredSlot, "name" | "label" | "quorum" | "impact" | "capacity" | "accepted_types" | "pinned_products" | "position_labels">;
-  onWritten: () => Promise<unknown>;
+  onWritten: () => unknown;
   onClose: () => void;
 }): JSX.Element {
   const [draft, setDraft] = createSignal<SlotDraft>(draftOf(p.slot));
@@ -403,7 +403,7 @@ export function SlotEditForm(p: {
 // name the owner's standard already declares is a 409 on a system) reads inline
 // here and leaves the draft as typed. Its drafts live as long as it is mounted,
 // so a host that unmounts it on leaving edit mode drops them.
-export function SlotDeclareRow(p: { owner: SlotOwner; onWritten: () => Promise<unknown> }): JSX.Element {
+export function SlotDeclareRow(p: { owner: SlotOwner; onWritten: () => unknown }): JSX.Element {
   const [name, setName] = createSignal("");
   const [draft, setDraft] = createSignal<SlotDraft>(emptyDraft());
   const [err, setErr] = createSignal<string | null>(null);
@@ -466,17 +466,12 @@ export function SlotDeclareRow(p: { owner: SlotOwner; onWritten: () => Promise<u
 }
 
 export default function SlotEditor(props: { namespace: string; id: string; official: boolean }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const owner = (): SlotOwner => ({ kind: "standard", namespace: props.namespace, id: props.id });
-  const key = () => standardSlotsKey(props.id);
-  const q = useQuery(() => ({
-    queryKey: key(),
-    queryFn: () => standardSlots({ namespace: props.namespace, id: props.id }),
-    // Slots are edited inline; a background window-focus refetch would rebuild the
-    // list and discard an in-progress edit.
-    refetchOnWindowFocus: false,
-  }));
+  const key = () => standardSlotsQuery.keyFor(props.id, props.namespace);
+  // Slots are edited inline; a background window-focus refetch would rebuild the
+  // list and discard an in-progress edit.
+  const q = useRead(standardSlotsQuery, () => [props.id, props.namespace] as const, { refetchOnFocus: false });
 
   // In the standard's own declared order, as the API lists them (#3287).
   const rows = createMemo<DeclaredSlot[]>(() => [...(q.data ?? [])]);
@@ -509,7 +504,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     }
   });
 
-  const refresh = () => qc.invalidateQueries({ queryKey: key() });
+  const refresh = () => revalidate(key());
 
   async function withdraw(slot: string) {
     if (!(await confirmAction({ title: `Withdraw "${slot}" from this standard?`, body: "Every conforming system loses it, and its assignments with it.", confirmLabel: "Withdraw slot", tone: "danger" }))) return;
@@ -517,7 +512,7 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
     setErr(null);
     try {
       await withdrawSlot(owner(), slot);
-      await refresh();
+      refresh();
       if (editing() === slot) setEditing(null);
     } catch (e) {
       setErr(describeError(e));
@@ -553,51 +548,51 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
 
       <Show when={rows().length}>
         <div class="divide-y divide-base-300 overflow-hidden rounded-box border border-base-300">
-          <For each={rows()}>
+          <For each={rows()} keyed={(x) => x.name}>
             {(r) => (
               <div class="flex flex-col gap-1.5 px-3 py-2">
                 <div class="flex items-center gap-2">
                   <span class="min-w-0 flex-1 truncate">
-                    <span class="font-data text-sm">{r.name}</span>
-                    <Show when={r.label && r.label !== r.name}>
-                      <span class="ml-2 text-[11px] text-faint">{r.label}</span>
+                    <span class="font-data text-sm">{r().name}</span>
+                    <Show when={r().label && r().label !== r().name}>
+                      <span class="ml-2 text-[11px] text-faint">{r().label}</span>
                     </Show>
                   </span>
-                  <span class="badge badge-ghost badge-sm shrink-0 tnum">{r.quorum} wanted</span>
-                  <span class="badge badge-ghost badge-sm shrink-0 capitalize">{r.impact} impact</span>
-                  <Show when={canDeclare() && editing() !== r.name}>
-                    <Button square size="xs" icon={Pencil} label={`Edit ${r.name}`} title="Edit" onClick={() => { setEditing(r.name); setErr(null); }} />
+                  <span class="badge badge-ghost badge-sm shrink-0 tnum">{r().quorum} wanted</span>
+                  <span class="badge badge-ghost badge-sm shrink-0 capitalize">{r().impact} impact</span>
+                  <Show when={canDeclare() && editing() !== r().name}>
+                    <Button square size="xs" icon={Pencil} label={`Edit ${r().name}`} title="Edit" onClick={() => { setEditing(r().name); setErr(null); }} />
                   </Show>
                   <Show when={canWithdraw()}>
-                    <Button square size="xs" icon={Trash} label={`Withdraw ${r.name}`} title="Withdraw" disabled={busy()} onClick={() => withdraw(r.name)} />
+                    <Button square size="xs" icon={Trash} label={`Withdraw ${r().name}`} title="Withdraw" disabled={busy()} onClick={() => withdraw(r().name)} />
                   </Show>
                 </div>
 
                 {/* canDeclare in the condition collapses a slot left open when
                     the blade drops out of edit mode. */}
                 <Show
-                  when={canDeclare() && editing() === r.name}
+                  when={canDeclare() && editing() === r().name}
                   fallback={
                     <div class="flex flex-col gap-1">
                       <div class="flex flex-wrap items-center gap-1.5">
                         <span class="text-[10.5px] uppercase tracking-wide text-faint">accepts</span>
                         <Show
-                          when={(r.accepted_types ?? []).length}
+                          when={(r().accepted_types ?? []).length}
                           fallback={<span class="text-[11px] italic text-faint">any type</span>}
                         >
-                          <For each={r.accepted_types ?? []}>{(c) => <span class="badge badge-ghost badge-sm"><CatalogRef kind="component_type" name={c} /></span>}</For>
+                          <For each={r().accepted_types ?? []}>{(c) => <span class="badge badge-ghost badge-sm"><CatalogRef kind="component_type" name={c} /></span>}</For>
                         </Show>
                       </div>
-                      <Show when={(r.pinned_products ?? []).length}>
+                      <Show when={(r().pinned_products ?? []).length}>
                         <div class="flex flex-wrap items-center gap-1.5">
                           <span class="text-[10.5px] uppercase tracking-wide text-faint">pinned to</span>
-                          <For each={r.pinned_products ?? []}>{(c) => <span class="badge badge-ghost badge-sm"><CatalogRef kind="product" name={c} /></span>}</For>
+                          <For each={r().pinned_products ?? []}>{(c) => <span class="badge badge-ghost badge-sm"><CatalogRef kind="product" name={c} /></span>}</For>
                         </div>
                       </Show>
                     </div>
                   }
                 >
-                  <SlotEditForm owner={owner()} slot={r} onWritten={refresh} onClose={() => setEditing(null)} />
+                  <SlotEditForm owner={owner()} slot={r()} onWritten={refresh} onClose={() => setEditing(null)} />
                 </Show>
               </div>
             )}

@@ -1,7 +1,7 @@
 import { Show, createSignal } from "solid-js";
 import Page from "../components/Page";
-import { revalidate, useSearchParams } from "@solidjs/router";
-import { useRead, setRead } from "../lib/read";
+import { useSearchParams } from "@solidjs/router";
+import { revalidated, setRead, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import { identityColumn } from "../components/IdentityCell";
 import { createIdentity } from "../lib/entities";
@@ -116,7 +116,7 @@ function CreateGroupForm(props: { onCreated: (g: Group) => void; onClose: () => 
       setRead(groupQuery, [g.id], g);
       setRead(groupMembersQuery, [g.id], []);
       setRead(groupGrantsQuery, [g.id], []);
-      await revalidate(GROUPS_KEY);
+      await revalidated(GROUPS_KEY);
       props.onCreated(g);
     } catch (e2) {
       setErr(describeError(e2));

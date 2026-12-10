@@ -1,7 +1,7 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
-import { keyPrefix, useRead } from "../lib/read";
+import { keyPrefix, revalidated, useRead } from "../lib/read";
 import { Sliders } from "./icons";
 import InfoTip from "./InfoTip";
 import BladeTitle from "./BladeTitle";
@@ -128,7 +128,7 @@ function EndpointBladeBody(props: { id: string }): JSX.Element {
   // component's uuid (#627 review finding 1), and a name-keyed invalidate here
   // missed that cache entry entirely (review round 3, regression 2).
   async function refresh(iface: Endpoint) {
-    await revalidate([endpointsQuery.key, ...(iface.component_id ? [keyPrefix(reachabilityQuery, iface.component_id)] : [])]);
+    await revalidated([endpointsQuery.key, ...(iface.component_id ? [keyPrefix(reachabilityQuery, iface.component_id)] : [])]);
   }
 
   // Fill the drafts from the row as it stands; bound below, the slot runs this
@@ -387,7 +387,7 @@ export function CreateEndpointForm(props: { onCreated: (i: Endpoint) => void; co
               params: target().trim() ? { target: target().trim() } : undefined,
             },
       );
-      await revalidate(endpointsQuery.key);
+      await revalidated(endpointsQuery.key);
       props.onCreated(created);
     } catch (er) {
       setErr(describeError(er));

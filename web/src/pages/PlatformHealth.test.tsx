@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import PlatformHealth from "./PlatformHealth";
 import { WARMING_UP, type PlatformServer, type PlatformSimOutpost, type PlatformSimulation, type PlatformView } from "../lib/platformhealth";
 import { type SimFleet } from "../lib/simulation";
@@ -13,6 +12,7 @@ import { axeViolations } from "../test-axe";
 import { reply, serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
+import { revalidated } from "../lib/read";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -115,10 +115,8 @@ function openAll(view: PlatformView | null): string {
 // disclosure state a row cannot.
 const disclosure = (row: HTMLElement) => within(row).getByRole("button", { name: /^Chart for / });
 async function mount(view: PlatformView | null, sim: { me?: Me; fleet?: SimFleet; body?: PlatformSimulation; open?: string; presentation?: string } = {}) {
-  // A refused view (null) answers the server's own 403 and mounts on the
-  // production default, three retries with backoff, so only the page's own
-  // retry policy can surface the refusal promptly.
-  const qc = new QueryClient({ defaultOptions: { queries: view ? { staleTime: Infinity, retry: false } : { staleTime: Infinity } } });
+  // A refused view (null) answers the server's own 403, which only the page's
+  // own retry policy surfaces without trying again.
   const server = serve({
     "/auth/me": sim.me ?? viewer,
     "/views/platform": view ?? reply({ title: "Forbidden", status: 403, detail: "forbidden" }, 403),
@@ -131,13 +129,9 @@ async function mount(view: PlatformView | null, sim: { me?: Me; fleet?: SimFleet
   // Under the console's own base, so an in-app link proves it routes there.
   const open = sim.open ?? openAll(view);
   window.history.pushState({}, "", open ? `/web/platform?open=${open}` : "/web/platform");
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><PlatformHealth /></SignedIn>
-    </QueryClientProvider>
-  ), { base: "/web" });
+  const r = render(() => <SignedIn><PlatformHealth /></SignedIn>, { base: "/web" });
   await server.settle();
-  return Object.assign(r, { qc, server });
+  return Object.assign(r, { server });
 }
 
 afterEach(() => {
@@ -367,7 +361,7 @@ describe("PlatformHealth page", () => {
   // page (a set they opened or closed, a row's chart, a key's tooltip) is the
   // same server, key and route in the next body, so it survives the poll.
   it("keeps an opened set, an expanded row and an open tooltip across a poll, with the poll's figures", async () => {
-    const { qc, server } = await mount(twoServers(), { open: "server-lab-server" });
+    const { server } = await mount(twoServers(), { open: "server-lab-server" });
     const first = screen.getByTestId("server-panels-lab-server");
     const second = screen.getByTestId("server-panels-lab-server-b");
     fireEvent.click(within(second).getByRole("button", { name: /^Server lab-server-b/ }));
@@ -383,7 +377,8 @@ describe("PlatformHealth page", () => {
     const next = twoServers();
     next.servers![0].groups![0].figures![0].value = 900;
     server.set("/views/platform", next);
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(slow()).toHaveTextContent("900 ms"));
 
     expect(slow()).toBe(row);
@@ -397,7 +392,7 @@ describe("PlatformHealth page", () => {
   // What is open is held by the server's name in the URL, so a server that later
   // sorts ahead of it moves the index, not the set the operator is reading.
   it("keeps the set the operator is reading open when a new server sorts ahead of it", async () => {
-    const { qc, server } = await mount(twoServers(), { open: "server-lab-server" });
+    const { server } = await mount(twoServers(), { open: "server-lab-server" });
     const first = screen.getByTestId("server-panels-lab-server");
     expect(within(first).getByRole("button", { name: /^Server lab-server/ })).toHaveAttribute("aria-expanded", "true");
     const next = twoServers();
@@ -406,7 +401,8 @@ describe("PlatformHealth page", () => {
       ...next.servers!,
     ];
     server.set("/views/platform", next);
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(screen.getByTestId("server-panels-aa-server")).toBeInTheDocument());
     expect(screen.getByTestId("server-panels-lab-server")).toBe(first);
     expect(within(first).getByRole("button", { name: /^Server lab-server/ })).toHaveAttribute("aria-expanded", "true");
@@ -621,14 +617,16 @@ describe("PlatformHealth simulator device table", () => {
   });
 
   it("keeps the filter when the window flaps to restarted and back, which unmounts the table", async () => {
-    const { qc, server } = await mount(full, { fleet: connected, body: simBody([many(60)]) });
+    const { server } = await mount(full, { fleet: connected, body: simBody([many(60)]) });
     fireEvent.input(screen.getByRole("searchbox", { name: /Filter edge-alpha's devices/ }), { target: { value: "room-1" } });
     await waitFor(() => expect(screen.getByTestId("pager-range")).toHaveTextContent("of 11"));
     server.set("/views/platform/simulation", simBody([{ ...many(60), state: "restarted" }]));
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(screen.queryByTestId("platform-sim-devices")).toBeNull());
     server.set("/views/platform/simulation", simBody([many(60)]));
-    await server.reload(qc);
+    await revalidated();
+    await server.settle();
     await waitFor(() => expect(screen.getByTestId("pager-range")).toHaveTextContent("1-11 of 11"));
     expect((screen.getByRole("searchbox", { name: /Filter edge-alpha's devices/ }) as HTMLInputElement).value).toBe("room-1");
   });

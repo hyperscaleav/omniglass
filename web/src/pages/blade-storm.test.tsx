@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { type Component } from "solid-js";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
@@ -33,7 +32,7 @@ import Vendors from "./Vendors";
 // Each case opens a catalog page's blade against a stale cache and counts
 // the page's list fetches: a storm runs into the hundreds within the window,
 // a healthy page reads the list a handful of times (the page, the title and
-// the body each mount an observer, and each stale mount may fetch once).
+// the body each mount a reader, and the router shares one fetch between them).
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 
@@ -80,8 +79,7 @@ describe("opening a blade reads its list a bounded number of times (#953)", () =
   for (const [name, c] of Object.entries(CASES)) {
     it(`${name}: no storm of list refetches with a blade open`, async () => {
       const row = { id: uuidFor(`storm-${name}`), name: "storm-row", label: "Storm Row", official: false, ...c.extra };
-      // Default staleness (0): every observer that mounts is stale and may fetch.
-      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      // No fresh answer held: every reader that mounts may send a read.
       let lists = 0;
       serve({
         "/auth/me": admin,
@@ -99,9 +97,7 @@ describe("opening a blade reads its list a bounded number of times (#953)", () =
       });
       const Page = c.page;
       render(() => (
-        <QueryClientProvider client={qc}>
-          <Page />
-        </QueryClientProvider>
+        <Page />
       ));
       fireEvent.click((await screen.findAllByText("Storm Row"))[0]);
       await waitFor(() => expect(document.querySelector("aside[data-blade]")).not.toBeNull());

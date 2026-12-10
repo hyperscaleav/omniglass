@@ -1,4 +1,5 @@
 import { createMemo, createSignal, createTrackedEffect, For, Show } from "solid-js";
+import { Dynamic } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
 import { useRead, useReads } from "../lib/read";
@@ -385,27 +386,27 @@ function targetOfEntry(e: OutlineEntry, roots: LocationNode[]): OpenTarget | nul
 function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[]; onOpen: (e: OutlineEntry) => void; onReveal: (e: OutlineEntry) => void }) {
   return (
     <ul role="list" aria-label="Matches" class={`${OUTLINE_FRAME} py-2`}>
-      <For each={props.entries}>
+      <For each={props.entries} keyed={(e) => `${e.kind}:${e.id}`}>
         {(e) => {
-          const location = () => (e.kind === "location" ? findLocation(props.outlineRoots, e.id) : undefined);
-          const Icon = e.kind === "system" ? LayoutDashboard : resolveIcon(location()?.icon || (e.kind === "component" ? "box" : "map-pin"));
-          const nameKind: NameKind = e.kind;
+          const location = () => (e().kind === "location" ? findLocation(props.outlineRoots, e().id) : undefined);
+          const Icon = () => (e().kind === "system" ? LayoutDashboard : resolveIcon(location()?.icon || (e().kind === "component" ? "box" : "map-pin")));
+          const nameKind = (): NameKind => e().kind;
           return (
             <Tooltip as="li"
               role="listitem"
               tabindex={0}
               content="Enter shows it in the tree, Space opens it"
               class={`grid ${OUTLINE_COLS} h-9 cursor-pointer items-center px-4 outline-none hover:bg-base-content/[0.03] focus-visible:shadow-[inset_0_0_0_1px_var(--color-primary)]`}
-              onClick={() => props.onOpen(e)}
+              onClick={() => props.onOpen(e())}
               onKeyDown={(ev) => {
-                if (ev.key === "Enter") { ev.preventDefault(); props.onReveal(e); }
-                else if (ev.key === " ") { ev.preventDefault(); props.onOpen(e); }
+                if (ev.key === "Enter") { ev.preventDefault(); props.onReveal(e()); }
+                else if (ev.key === " ") { ev.preventDefault(); props.onOpen(e()); }
               }}
             >
               <span class="col-span-2 flex min-w-0 items-center gap-2 pr-4 @max-[40rem]:col-span-1">
-                <span class="flex-none text-faint"><Icon size={16} /></span>
+                <span class="flex-none text-faint"><Dynamic component={Icon()} size={16} /></span>
                 <span class="flex min-w-0 items-baseline">
-                  <Show when={e.name}>
+                  <Show when={e().name}>
                     {(name) => (
                       <>
                         <span data-system-label class="min-w-0 shrink-[2] truncate font-semibold">{name()}</span>
@@ -413,13 +414,13 @@ function Results(props: { entries: OutlineEntry[]; outlineRoots: LocationNode[];
                       </>
                     )}
                   </Show>
-                  <Show when={e.path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-faint">{e.path.join(" / ")} /</span></Show>
-                  <OutlineName kind={e.name ? "address" : nameKind} label={e.label} class="min-w-0 shrink-0 max-w-full" />
+                  <Show when={e().path.length > 0}><span class="mr-1.5 min-w-0 shrink-[999] truncate text-faint">{e().path.join(" / ")} /</span></Show>
+                  <OutlineName kind={e().name ? "address" : nameKind()} label={e().label} class="min-w-0 shrink-0 max-w-full" />
                 </span>
               </span>
-              <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{e.kind === "component" ? e.product : e.standard}</span>
+              <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{e().kind === "component" ? e().product : e().standard}</span>
               <span class={`pr-4 text-[13px] leading-4 text-muted ${NARROW_HIDDEN}`}><DetailText text={location()?.contents ?? ""} /></span>
-              <span>{e.health ? <HealthSlots single={e.health} /> : null}</span>
+              <span><Show when={e().health}>{(h) => <HealthSlots single={h()} />}</Show></span>
               <span />
             </Tooltip>
           );

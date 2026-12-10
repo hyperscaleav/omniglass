@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within, cleanup } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import LocationTypes from "./LocationTypes";
 import { type LocationType } from "../lib/location_types";
 import { type ClassifierProperty } from "../lib/classifier_properties";
@@ -53,6 +52,8 @@ function Known(p: { children: JSX.Element }) {
 // and metric catalogs, and each location type's contract (only wing declares
 // one). `over` adds or replaces routes.
 function host(rows: LocationType[], me: Me, over: Table = {}) {
+  // A blade an earlier mount left open is in the address; every mount starts clean.
+  window.history.pushState({}, "", "/");
   current = serve({
     "/auth/me": me,
     "/location-types": { location_types: rows },
@@ -62,13 +63,10 @@ function host(rows: LocationType[], me: Me, over: Table = {}) {
     "/location-types/{namespace}/{id}/metrics": { metrics: [] },
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   return render(() => (
-    <QueryClientProvider client={qc}>
-      <Known>
-        <LocationTypes />
-      </Known>
-    </QueryClientProvider>
+    <Known>
+      <LocationTypes />
+    </Known>
   ));
 }
 
@@ -199,8 +197,8 @@ describe("LocationTypes page", async () => {
     // root]. The chip resolves the type name to its label (Campus, not
     // the raw "campus"), and the sentinel renders as "Root", so the two read
     // consistently.
-    expect((within(blade).getByLabelText("Edit") as HTMLButtonElement).disabled).toBe(true);
-    expect(within(blade).getByText("Campus")).toBeTruthy();
+    expect(((await within(blade).findByLabelText("Edit")) as HTMLButtonElement).disabled).toBe(true);
+    expect(await within(blade).findByText("Campus")).toBeTruthy();
     expect(within(blade).getByText("Root")).toBeTruthy();
     expect(within(blade).queryByText("campus")).toBeNull();
     // No pencil means no route into edit mode: the contract panels stay facts.
@@ -219,7 +217,7 @@ describe("LocationTypes page", async () => {
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
-    const editBtn = within(blade).getByLabelText("Edit") as HTMLButtonElement;
+    const editBtn = (await within(blade).findByLabelText("Edit")) as HTMLButtonElement;
     const deleteBtn = within(blade).getByText("Delete").closest("button") as HTMLButtonElement;
     expect(editBtn.disabled).toBe(true);
     expect(deleteBtn.disabled).toBe(true);
@@ -631,6 +629,6 @@ describe("LocationTypes blade heading", async () => {
       return el as HTMLElement;
     });
     const heading = blade.querySelector("header .truncate") as HTMLElement;
-    expect(heading.textContent).toBe("Machine hall");
+    await waitFor(() => expect(heading.textContent).toBe("Machine hall"));
   });
 });

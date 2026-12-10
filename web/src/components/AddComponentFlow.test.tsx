@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { renderRoutes, screen, waitFor, fireEvent, within } from "../testing/render";
-import { revalidate, useLocation, useParams } from "@solidjs/router";
+import { useLocation, useParams } from "@solidjs/router";
 import AddComponentFlow from "./AddComponentFlow";
 import { type Product } from "../lib/products";
 import { type ComponentType } from "../lib/component_types";
@@ -12,6 +12,7 @@ import { uuidFor } from "../lib/testids";
 import { reply, serve, type Req, type Server } from "../testing/server";
 import { pickInPicker, typeInPicker } from "./ui/Picker.testkit";
 import { pickTree } from "./TreeSelect.testkit";
+import { revalidated } from "../lib/read";
 
 // The add-a-component flow (#2460), walked as an operator walks it against a
 // stubbed API: each step, the driver the product suggests, the simulated
@@ -322,7 +323,7 @@ describe("AddComponentFlow", () => {
     const calls = stub();
     await mount("/components/add?product=boreal-edge-55");
     calls.server.set("/auth/me", { ...me, permissions: ["component:create", "component:read"] });
-    await revalidate();
+    await revalidated();
     await calls.server.settle();
     expect(await screen.findByText(/needs/)).toBeTruthy();
     const b = await screen.findByRole("button", { name: "Next" });

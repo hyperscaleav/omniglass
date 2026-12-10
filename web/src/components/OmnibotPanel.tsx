@@ -1,4 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { revalidate } from "@solidjs/router";
 import { useRead } from "../lib/read";
 import Button from "./Button";
 import Drawer from "./Drawer";
@@ -94,6 +95,13 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
   const page = () => (props.page && props.page.ref !== leftOut() ? props.page : undefined);
   // What omnibot answers from: a recording plays only its prompts (#2443).
   const facts = useRead(omnibotFactsQuery, () => props.open && ([] as const), { keepPrevious: true, refetchOnFocus: false });
+  // Each opening reads it again: a model configured meanwhile ends the demo.
+  createEffect(
+    () => props.open,
+    (open, was) => {
+      if (open && was === false) revalidate(omnibotFactsQuery.key);
+    },
+  );
   const replay = () => facts.data?.mode === "replay";
   const recorded = () => (replay() ? (facts.data?.prompts ?? []) : []);
   let controller: AbortController | undefined;

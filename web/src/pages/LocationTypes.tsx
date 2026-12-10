@@ -1,6 +1,7 @@
-import { For, Show, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -15,10 +16,9 @@ import { Plus } from "../components/icons";
 import {
   type LocationType,
   type UpdateLocationType,
-  LOCATION_TYPES_KEY,
+  locationTypesQuery,
   LOCATION_TYPE_PATCH_FIELDS,
   ROOT_PLACEMENT,
-  listLocationTypes,
   createLocationType,
   updateLocationType,
   deleteLocationType,
@@ -97,7 +97,7 @@ const columns: FlatColumn<LocationType>[] = [
 
 export default function LocationTypes() {
   const me = useMe();
-  const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
+  const types = useRead(locationTypesQuery);
 
   // The server's order: by label, unlabelled last, then name (ListLocationTypes).
   const rows = () => types.data ?? [];
@@ -140,7 +140,7 @@ export const locationTypeBlade: BladeDef = {
 // The blade id is the name (unique within the catalog); the row is looked up
 // from the cached catalog query.
 function useLocationTypeRow(id: string): () => LocationType | undefined {
-  const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
+  const types = useRead(locationTypesQuery);
   return () => findCatalogRow(types.data, id);
 }
 
@@ -150,7 +150,6 @@ function LocationTypeBladeTitle(p: { id: string }): JSX.Element {
 }
 
 function LocationTypeBladeBody(p: { id: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -158,7 +157,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
   const [err, setErr] = createSignal<string | null>(null);
   const [label, setLabel] = createSignal("");
   const [icon, setIcon] = createSignal("");
-  const allTypes = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
+  const allTypes = useRead(locationTypesQuery);
   const typeOptions = () => allTypes.data ?? [];
   // An allowed parent is stored as a type NAME (or the root sentinel), and the
   // badge reads its label. A name with no row behind it (a type deleted out from
@@ -208,7 +207,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteLocationType(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: LOCATION_TYPES_KEY });
+      revalidate(locationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -216,6 +215,14 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
 
   // Restore keeps the blade open: the row survives, it just goes back to the
   // shipped values, so closing would hide the very change the operator asked for.
+  // The restored row lands with the next read, so the drafts are filled from it
+  // then, not from the fork the editor still holds.
+  let reseedOnRead = false;
+  createEffect(row, () => {
+    if (!reseedOnRead) return;
+    reseedOnRead = false;
+    edit.reseed();
+  });
   async function restoreType() {
     const r = row();
     if (!r) return;
@@ -223,8 +230,8 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
     setErr(null);
     try {
       await restoreLocationType(r);
-      await qc.invalidateQueries({ queryKey: LOCATION_TYPES_KEY });
-      edit.reseed();
+      reseedOnRead = true;
+      revalidate(locationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -256,7 +263,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
     }
     try {
       await updateLocationType(r, body);
-      await qc.invalidateQueries({ queryKey: LOCATION_TYPES_KEY });
+      revalidate(locationTypesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -381,8 +388,7 @@ function LocationTypeBladeBody(p: { id: string }): JSX.Element {
 // name by hand (lib/entities). An icon glyph key and the allowed-parents
 // constraint round it out.
 export function CreateLocationTypeForm(p: { onCreated: (t: LocationType) => void }): JSX.Element {
-  const qc = useQueryClient();
-  const types = useQuery(() => ({ queryKey: LOCATION_TYPES_KEY, queryFn: listLocationTypes }));
+  const types = useRead(locationTypesQuery);
   const typeOptions = () => types.data ?? [];
   const identity = createIdentity();
   const { display, name } = identity;
@@ -409,7 +415,7 @@ export function CreateLocationTypeForm(p: { onCreated: (t: LocationType) => void
         icon: icon().trim() || "map-pin",
         allowed_parent_types: allowedParents(),
       });
-      await qc.invalidateQueries({ queryKey: LOCATION_TYPES_KEY });
+      revalidate(locationTypesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

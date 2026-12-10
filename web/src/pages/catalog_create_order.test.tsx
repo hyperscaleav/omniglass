@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import type { Component } from "solid-js";
 import { type Me } from "../lib/auth";
 import { serve } from "../testing/server";
@@ -81,12 +80,7 @@ describe("catalog create forms open on Label, then Name", () => {
   });
   it.each(PAGES)("%s", async (_name, Page) => {
     const server = serve({ ...catalogs, "/auth/me": admin });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <SignedIn><Page /></SignedIn>
-      </QueryClientProvider>
-    ));
+    render(() => <SignedIn><Page /></SignedIn>);
     await server.settle();
     fireEvent.click(await screen.findByRole("button", { name: /^new /i }));
     const dialog = await screen.findByRole("dialog");

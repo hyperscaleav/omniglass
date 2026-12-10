@@ -13,14 +13,12 @@ import { CursorProvider, createCursor } from "../lib/cursor";
 import { fmtCount } from "../lib/format";
 import { nounWords } from "../lib/instance_groups";
 import { instanceName } from "../lib/component_leaf";
-import { liveQuery } from "../lib/live";
+import { useRead } from "../lib/read";
 import { alarmOnThisHref } from "../lib/rule_form";
-import { metricSeriesRange, metricSeriesRefresh, type MetricPoint } from "../lib/series";
 import { instanceLabel, spanWords, type TelemetryItem } from "../lib/telemetry";
 import { trendReadout } from "../lib/telemetry_trends";
 import { rangeKey, resolveRange, type TimeRange } from "../lib/time_range";
-import { propertiesOver } from "../lib/timeline_reads";
-import { propertyBands, type ValueSpan } from "../lib/timeline_lanes";
+import type { ValueSpan } from "../lib/timeline_lanes";
 import { envelope } from "../lib/trends";
 import { stateFill } from "../lib/state_palette";
 import { displayUnit, valueWords } from "../lib/value_format";
@@ -32,12 +30,11 @@ import {
   laneLabel,
   metricHistory,
   metricStats,
-  pointsBy,
   propertyHistory,
   samplesAsBuckets,
   seriesOf,
-  valueDrawerKey,
-  type DrawerData,
+  forgetValueDrawer,
+  valueDrawerLive,
   type DrawerTarget,
   type Pt,
 } from "../lib/value_drawer";
@@ -87,39 +84,13 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
   const metric = () => row().lane === "metric";
   const many = () => !focus() && row().instances.length > 0;
   const noun = () => nounWords(row().group?.noun ?? "");
-  const kind = () => (p.owner === "systems" ? "system" : "component");
 
   // One read over the drawer's range, resolved when it runs (a preset slides
-  // to now on each refetch), refreshed by the owner's topic on the stream.
-  // A metric's range walks its pages once; a topic notice then reads only
-  // what came after the newest sample held. A range change (another key) or
-  // Retry (reload) walks the whole range again.
-  let held: { key: string; samples: MetricPoint[] } | undefined;
-  let reload = false;
-  const q = liveQuery(() => ({
-    queryKey: valueDrawerKey(p.owner, p.id, row().key, row().lane, range()),
-    queryFn: async (): Promise<DrawerData> => {
-      const now = Date.now();
-      const w = resolveRange(range(), now);
-      const to = Math.min(w.to, now);
-      if (metric()) {
-        const key = JSON.stringify(valueDrawerKey(p.owner, p.id, row().key, row().lane, range()));
-        const prior = !reload && held?.key === key ? held.samples : [];
-        reload = false;
-        const samples = prior.length
-          ? await metricSeriesRefresh(p.owner, p.id, row().key, prior, w.from, to)
-          : await metricSeriesRange(p.owner, p.id, row().key, w.from, to);
-        held = { key, samples };
-        return { from: w.from, to, points: pointsBy(samples, w.from, to), spans: new Map<string, ValueSpan[]>() };
-      }
-      const series = await propertiesOver(p.owner, p.id, [row().key], w.from, to);
-      const spans = new Map<string, ValueSpan[]>();
-      for (const s of series) spans.set(s.instance ?? "", propertyBands(s.points ?? [], s.carried_in, { from: w.from, to }, now));
-      return { from: w.from, to, points: new Map<string, Pt[]>(), spans };
-    },
-    topics: [`${kind()}:${p.id}`],
-    enabled: metric() || p.canViews,
-  }));
+  // to now on each read), refreshed by the owner's topic on the stream. A
+  // metric's range walks its pages once; a topic notice then reads only what
+  // came after the newest sample held (lib/value_drawer). A range change
+  // (another key) or Retry (forgetValueDrawer) walks the whole range again.
+  const q = useRead(valueDrawerLive, () => (metric() || p.canViews) && ([p.owner, p.id, row().key, row().lane, range()] as const));
   const unreadable = () => !metric() && !p.canViews;
   const from = () => q.data?.from ?? resolveRange(range(), p.now).from;
   const to = () => q.data?.to ?? p.now;
@@ -229,7 +200,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
           <Show when={!q.isError} fallback={
             <div role="alert" class="alert alert-error alert-soft flex items-center justify-between gap-2 py-1 text-xs">
               <span>The history did not load.</span>
-              <Button size="xs" intent="quiet" onClick={() => { reload = true; void q.refetch(); }}>Retry</Button>
+              <Button size="xs" intent="quiet" onClick={() => { forgetValueDrawer(p.owner, p.id, row().key, row().lane, range()); q.refetch(); }}>Retry</Button>
             </div>
           }>
             <Show when={metric()}>

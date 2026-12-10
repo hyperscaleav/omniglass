@@ -1,10 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, screen, waitFor } from "../testing/render";
-import { revalidate } from "@solidjs/router";
 import InboxIndicator from "./InboxIndicator";
 import { type Me } from "../lib/auth";
 import { INBOX_PREFIX } from "../lib/inbox";
 import { serve } from "../testing/server";
+import { revalidated } from "../lib/read";
 
 // The top bar's bell (#1355): the unread count from the inbox read, a link
 // to the inbox, and nothing at all for a user without notification:read.
@@ -51,7 +51,7 @@ describe("InboxIndicator", () => {
     const { server } = await mount(viewer, 5);
     expect((await screen.findByTestId("inbox-unread")).textContent).toBe("5");
     server.set("/auth/me/notifications", { notifications: [], unread: 1 });
-    await revalidate(INBOX_PREFIX);
+    await revalidated(INBOX_PREFIX);
     await waitFor(() => expect(screen.getByTestId("inbox-unread").textContent).toBe("1"));
     const call = server.callsTo("GET", "/auth/me/notifications")[0];
     expect(call.query).toContain("unread=true");

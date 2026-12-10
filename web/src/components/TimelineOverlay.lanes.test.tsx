@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import { Router, Route } from "@solidjs/router";
 import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider, createCursor } from "../lib/cursor";
 import type { TimeRange } from "../lib/time_range";
@@ -86,26 +84,17 @@ function stub(o: Opts = {}) {
 }
 
 function mount(o: { kind?: "components" | "systems"; id?: string; open?: number; commands?: boolean } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const cursor = createCursor();
   render(() => (
-    <Router
-      root={() => (
-        <QueryClientProvider client={qc}>
-          <CursorProvider cursor={cursor}>
-            <TimelineOverlay starred={starredProp()}
-              kind={o.kind ?? "components"}
-              id={o.id ?? "disp"}
-              range={hour}
-              openCommand={o.open}
-              commands={o.commands === false ? undefined : { component: "disp", name: "disp", componentId: "disp" }}
-            />
-          </CursorProvider>
-        </QueryClientProvider>
-      )}
-    >
-      <Route path="*" component={() => null} />
-    </Router>
+    <CursorProvider cursor={cursor}>
+      <TimelineOverlay starred={starredProp()}
+        kind={o.kind ?? "components"}
+        id={o.id ?? "disp"}
+        range={hour}
+        openCommand={o.open}
+        commands={o.commands === false ? undefined : { component: "disp", name: "disp", componentId: "disp" }}
+      />
+    </CursorProvider>
   ));
   return cursor;
 }

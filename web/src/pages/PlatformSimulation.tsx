@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, type Signal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import InfoTip from "../components/InfoTip";
 import KeyedFor from "../components/KeyedFor";
 import Pager from "../components/Pager";
@@ -11,14 +11,13 @@ import { can, useMe } from "../lib/auth";
 import { describeError, fmtTime } from "../lib/format";
 import { LEAF_POLL_MS } from "../lib/component_leaf";
 import { useShowcase } from "../lib/authStatus";
-import { SIMULATION_KEY, getSimulation, sidebarPollMs, simulatorConnected } from "../lib/simulation";
+import { simulationQuery, sidebarPollMs, simulatorConnected } from "../lib/simulation";
 import {
-  PLATFORM_SIM_KEY,
   deviceReceived,
   gapName,
   gapProtocolText,
   gapTone,
-  platformSimulation,
+  platformSimulationQuery,
   ratioText,
   retryPlatformView,
   simStateNote,
@@ -66,21 +65,12 @@ const READING_BADGE: Record<string, string> = {
 export default function PlatformSimulation(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const me = useMe();
   const showcase = useShowcase();
-  const fleet = useQuery(() => ({
-    queryKey: SIMULATION_KEY,
-    queryFn: getSimulation,
-    enabled: can(me.data, "simulation", "read") && !showcase(),
-    refetchInterval: (q) => sidebarPollMs(q.state.data),
+  const fleet = useRead(simulationQuery, () => can(me.data, "simulation", "read") && !showcase() && ([] as const), {
+    refetchInterval: (d) => sidebarPollMs(d),
     retry: false,
-  }));
+  });
   const on = () => simulatorConnected(me.data, fleet.data, showcase());
-  const sim = useQuery(() => ({
-    queryKey: PLATFORM_SIM_KEY,
-    queryFn: platformSimulation,
-    enabled: on(),
-    retry: retryPlatformView,
-    refetchInterval: LEAF_POLL_MS,
-  }));
+  const sim = useRead(platformSimulationQuery, () => on() && ([] as const), { retry: retryPlatformView, refetchInterval: LEAF_POLL_MS });
   return (
     <Show when={on()}>
       <div data-testid="platform-simulation">

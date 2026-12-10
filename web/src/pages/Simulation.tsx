@@ -1,7 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import { useSearchParams } from "@solidjs/router";
 import Page from "../components/Page";
 import Button from "../components/Button";
@@ -562,7 +561,7 @@ function AddComponentForm(props: { outposts: string[]; close: () => void }) {
     const d = draft();
     try {
       await addSimComponent(d.outpost, { name: d.name.trim(), product: d.product, ...(d.location ? { location: d.location } : {}) });
-      await revalidate([simulationQuery.keyFor(), componentsQuery.key]);
+      await revalidated([simulationQuery.keyFor(), componentsQuery.key]);
       props.close();
     } catch (e) {
       setErr(describeError(e));

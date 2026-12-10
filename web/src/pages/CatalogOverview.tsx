@@ -1,7 +1,7 @@
 import { For, Show, createMemo } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import Page from "../components/Page";
 import { useMe, can } from "../lib/auth";
 import { entryCount, entryHref, visibleGroups, type CatalogEntry, type CatalogGroup } from "../lib/catalog";
@@ -91,7 +91,7 @@ function EntryRow(props: { entry: CatalogEntry; catalogName: string }) {
 // marks only this row (the #598 lesson: no aggregate query whose one rejection
 // takes every count down).
 function Count(props: { entry: CatalogEntry; name: string }) {
-  const q = useQuery(() => ({ queryKey: [...props.entry.key!], queryFn: props.entry.list! }));
+  const q = useRead(props.entry.read!);
   return (
     <Show
       when={!q.isError}

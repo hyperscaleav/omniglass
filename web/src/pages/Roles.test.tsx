@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Roles from "./Roles";
 import { type Role } from "../lib/users";
 import { uuidFor } from "../lib/testids";
@@ -25,12 +24,7 @@ const seed: Role[] = [
 async function mount() {
   // The API sends the universe once, beside the roles; the page folds it onto each.
   const server = serve({ "/roles": { roles: seed.map(({ permission_universe: _u, ...r }) => r), permission_universe: UNIVERSE } });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const r = render(() => (
-    <QueryClientProvider client={qc}>
-      <Roles />
-    </QueryClientProvider>
-  ));
+  const r = render(() => <Roles />);
   await server.settle();
   return r;
 }

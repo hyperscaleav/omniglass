@@ -1,7 +1,6 @@
 import { For, Show, createContext, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -163,7 +162,7 @@ export default function ActionRules(): JSX.Element {
               mode="edit"
               rule={r()}
               onSaved={async (saved) => {
-                await revalidate(actionRulesQuery.key);
+                await revalidated(actionRulesQuery.key);
                 backToBlade(saved.name);
               }}
             />
@@ -204,7 +203,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateActionRule(r, { enabled: !r.enabled });
-      await revalidate(actionRulesQuery.key);
+      await revalidated(actionRulesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -216,7 +215,7 @@ function ActionRuleBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteActionRule(r);
       blades.close();
-      await revalidate(actionRulesQuery.key);
+      await revalidated(actionRulesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -377,7 +376,7 @@ export function ActionRuleForm(p: { mode: "create" | "edit"; rule?: ActionRule; 
       const saved = editing
         ? await updateActionRule(p.rule!, updateActionRuleBody(draft(), p.rule!))
         : await createActionRule(createActionRuleBody(draft()));
-      await revalidate(actionRulesQuery.key);
+      await revalidated(actionRulesQuery.key);
       p.onSaved(saved);
     } catch (e) {
       const w = whenError(e);

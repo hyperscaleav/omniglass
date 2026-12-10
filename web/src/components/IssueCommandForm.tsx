@@ -1,8 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
-import { revalidate } from "@solidjs/router";
-import { setRead, useRead } from "../lib/read";
+import { revalidated, setRead, useRead } from "../lib/read";
 import FieldRow from "./FieldRow";
 import { Zap } from "./icons";
 import { useFormActions } from "../lib/formactions";
@@ -89,11 +88,11 @@ export default function IssueCommandForm(props: { component: string; name: strin
       if (r.params) body.params = r.params;
       const cmd = await issueCommand(props.component, body);
       setRead(commandQuery, [props.component, cmd.id], cmd);
-      await revalidate(componentCommandsQuery.keyFor(props.component));
+      await revalidated(componentCommandsQuery.keyFor(props.component));
       // The Timeline's Commands lane reads by window, under its own keys; the
       // component is addressed by name or id, so both are refreshed.
       for (const owner of new Set([props.component, props.componentId ?? props.component])) {
-        await revalidate(commandsOverPrefix(owner));
+        await revalidated(commandsOverPrefix(owner));
       }
       const where = props.componentId ?? props.component;
       pushToast({

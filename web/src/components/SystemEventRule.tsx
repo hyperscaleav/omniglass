@@ -5,7 +5,7 @@ import { For, Show, createMemo, createSignal, useContext } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import BladeTitle from "./BladeTitle";
 import FieldRow from "./FieldRow";
 import KVStacked from "./KVStacked";
@@ -441,7 +441,7 @@ export function SystemEventRuleForm(p: { mode: "create" | "edit"; rule?: SystemE
     } catch (e) {
       setErr(describeError(e));
       // A PATCH that landed before a refused rename is saved: show it.
-      if (p.mode === "edit") await revalidate(SYSTEM_EVENT_RULES_KEY);
+      if (p.mode === "edit") await revalidated(SYSTEM_EVENT_RULES_KEY);
     } finally {
       setBusy(false);
     }

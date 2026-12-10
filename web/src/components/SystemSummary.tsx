@@ -70,12 +70,12 @@ export default function SystemSummary(props: { systemId: string; onOpen?: (id: s
           <span data-testid="summary-hidden-occupants" class="tabular-nums text-muted">{strip()!.hiddenNote}</span>
         </Show>
       </span>
-      <For each={why()}>
+      <For each={why()} keyed={(a) => a.id}>
         {(a) => (
           <span class="flex items-baseline gap-2 text-xs">
-            <SeverityBadge name={a.severity} size="xs" />
-            <span class="font-data text-base-content/80">{a.component}</span>
-            <span class="min-w-0 flex-1 truncate text-muted">{a.message}<AlarmInstance instance={a.instance} /></span>
+            <SeverityBadge name={a().severity} size="xs" />
+            <span class="font-data text-base-content/80">{a().component}</span>
+            <span class="min-w-0 flex-1 truncate text-muted">{a().message}<AlarmInstance instance={a().instance} /></span>
           </span>
         )}
       </For>

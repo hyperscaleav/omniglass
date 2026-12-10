@@ -1,7 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import FieldRow from "../components/FieldRow";
 import IdentityFields from "../components/IdentityFields";
@@ -146,7 +145,7 @@ function TagBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteTag(t.name);
       blades.close();
-      await revalidate(tagsQuery.key);
+      await revalidated(tagsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -158,7 +157,7 @@ function TagBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateTag(t.name, { label: label(), applies_to: appliesTo(), propagates: propagates(), allowed_values: isEnum() ? allowedValues() : [] });
-      await revalidate(tagsQuery.key);
+      await revalidated(tagsQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -266,7 +265,7 @@ export function CreateTagForm(p: { onCreated: (t: Tag) => void; initialName?: st
         propagates: propagates(),
         allowed_values: isEnum() ? allowedValues() : [],
       });
-      await revalidate(tagsQuery.key);
+      await revalidated(tagsQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

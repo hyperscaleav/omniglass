@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import FieldRow from "./FieldRow";
 import Eyebrow from "./Eyebrow";
 import LocationSelect from "./LocationSelect";
@@ -10,13 +10,13 @@ import { useFormActions } from "../lib/formactions";
 import { useMe, can } from "../lib/auth";
 import { entityLabel } from "../lib/entities";
 import { nameStemError } from "../lib/validate";
-import { STANDARDS_KEY } from "../lib/standards";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { COMPONENTS_KEY } from "../lib/components";
-import { FLEET_VIEW_KEY } from "../lib/fleet";
-import { SYSTEM_TYPES_KEY, listSystemTypes } from "../lib/system_types";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { COMPONENT_TYPES_KEY, listComponentTypes } from "../lib/component_types";
+import { standardsQuery } from "../lib/standards";
+import { systemsQuery } from "../lib/systems";
+import { componentsQuery } from "../lib/components";
+import { fleetViewQuery } from "../lib/fleet";
+import { systemTypesQuery } from "../lib/system_types";
+import { productsQuery } from "../lib/products";
+import { componentTypesQuery } from "../lib/component_types";
 import { locationValue, missingNeeds, needsOutpost } from "../lib/templates";
 import { pushToast } from "../lib/toast";
 import { bindSelectValue } from "../lib/selectvalue";
@@ -53,13 +53,12 @@ import {
 // write (POST /systems given slots). A refusal shows the API's own
 // detail.
 export default function SystemFromStandardForm(props: { location?: string; onDone: (href: string) => void; onCancel?: () => void }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const location = useCarriedLocation(props.location);
   const { standards, byName } = useHeldStandards();
-  const systemTypes = useQuery(() => ({ queryKey: SYSTEM_TYPES_KEY, queryFn: listSystemTypes }));
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts, enabled: can(me.data, "product", "read") }));
-  const types = useQuery(() => ({ queryKey: COMPONENT_TYPES_KEY, queryFn: listComponentTypes, enabled: can(me.data, "component_type", "read") }));
+  const systemTypes = useRead(systemTypesQuery);
+  const products = useRead(productsQuery, () => can(me.data, "product", "read") && ([] as const));
+  const types = useRead(componentTypesQuery, () => can(me.data, "component_type", "read") && ([] as const));
   const [d, setD] = createSignal<Omit<StandardSystemDraft, "location">>({ standard: "", systemType: "", name: "", label: "", outpost: "", products: {}, addresses: {} });
   const set = <K extends keyof Omit<StandardSystemDraft, "location">>(k: K, v: StandardSystemDraft[K]) => setD({ ...d(), [k]: v });
   const slots = useHeldSlots(byName, () => d().standard);
@@ -95,12 +94,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
   const { busy, err, submit } = useSubmit(async () => {
     const slotCount = (slots() ?? []).length; // read before the refetches below
     const made = await createSystemFromStandard(systemFromStandardBody({ ...d(), products: chosen(), location: location.value() }));
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: SYSTEMS_KEY }),
-      qc.invalidateQueries({ queryKey: COMPONENTS_KEY }),
-      qc.invalidateQueries({ queryKey: STANDARDS_KEY }),
-      qc.invalidateQueries({ queryKey: FLEET_VIEW_KEY }),
-    ]);
+    await revalidated([systemsQuery.key, componentsQuery.key, standardsQuery.key, fleetViewQuery.key]);
     pushToast({ tone: "success", title: createdNote(made, slotCount) });
     return `/systems/${encodeURIComponent(made.id)}`;
   }, props.onDone);

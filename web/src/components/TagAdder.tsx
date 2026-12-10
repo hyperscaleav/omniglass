@@ -1,7 +1,7 @@
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { revalidate } from "@solidjs/router";
-import { keyPrefix, useRead } from "../lib/read";
+import { keyPrefix, revalidated, useRead } from "../lib/read";
 import { X, Plus, Check } from "./icons";
 import Button from "./Button";
 import { tagHue } from "../lib/tagcolor";
@@ -77,7 +77,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
     setErr(null);
     try {
       await setTag(props.kind, props.name, pendKey(), pendValue().trim());
-      await revalidate(listKey());
+      await revalidated(listKey());
       resetAdd();
     } catch (e) {
       setErr(describeError(e));
@@ -90,7 +90,7 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
     setErr(null);
     try {
       await removeTag(props.kind, props.name, key);
-      await revalidate(listKey());
+      await revalidated(listKey());
     } catch (e) {
       setErr(describeError(e));
     }
@@ -106,18 +106,18 @@ export default function TagAdder(props: { kind: EntityKind; name: string; canUpd
       >
         <div class="flex flex-wrap items-center gap-1.5">
           <For each={bindings.data} keyed={(b) => b.key}>
-            {(row) => { const b = row(); return (
-              <span class="badge badge-sm tag-pill gap-1" style={{ "--tag-h": String(tagHue(b.key)) }}>
-                <span class="font-medium">{b.key}</span>
+            {(row) => (
+              <span class="badge badge-sm tag-pill gap-1" style={{ "--tag-h": String(tagHue(row().key)) }}>
+                <span class="font-medium">{row().key}</span>
                 <span class="opacity-40">=</span>
-                <span>{b.value}</span>
+                <span>{row().value}</span>
                 <Show when={props.canUpdate}>
-                  <button type="button" class="ml-0.5 inline-flex opacity-60 hover:opacity-100" aria-label={`Remove ${b.key}`} onClick={() => unbind(b.key)}>
+                  <button type="button" class="ml-0.5 inline-flex opacity-60 hover:opacity-100" aria-label={`Remove ${row().key}`} onClick={() => unbind(row().key)}>
                     <X size={11} />
                   </button>
                 </Show>
               </span>
-            ); }}
+            )}
           </For>
         </div>
       </Show>

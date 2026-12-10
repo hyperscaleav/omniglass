@@ -1,7 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import Button from "./Button";
 import NotificationStatusPill from "./NotificationStatusPill";
 import { Clock } from "./icons";
@@ -154,7 +153,7 @@ function RetryButton(props: { id: string; component: string; alarmId: string; on
     props.onError(null);
     try {
       await retryNotification(props.id);
-      await revalidate(alarmTimelineQuery.keyFor(props.component, props.alarmId));
+      await revalidated(alarmTimelineQuery.keyFor(props.component, props.alarmId));
     } catch (e) {
       props.onError(describeError(e));
     } finally {

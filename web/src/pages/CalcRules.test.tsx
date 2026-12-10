@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CalcRules from "./CalcRules";
 import { type CalcRule, type CalcRuleState } from "../lib/calc_rules";
 import { type PropertyRow } from "../lib/properties";
@@ -63,6 +62,9 @@ const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username:
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
 let current: Server;
+// What the create routes made, which the type lists then answer too, as the
+// real server does: the page reads the lists again after a create.
+let made: { metrics: unknown[]; properties: unknown[] } = { metrics: [], properties: [] };
 const blade = async () => {
   const el = await waitFor(() => {
     const el = asides()[0];
@@ -87,6 +89,7 @@ let extra: Table = {};
 async function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: PropertyRow[] = properties) {
   // Each catalog lists its own tier: the route says the tier, the wire
   // names none (the console's rows carry it once read).
+  made = { metrics: [], properties: [] };
   const wire = ({ owner_kind: _tier, ...r }: CalcRule) => r;
   const server = (current = serve({
     "/auth/me": me,
@@ -94,8 +97,8 @@ async function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: Pr
     "/system-calc-rules": { calc_rules: rules.filter((r) => r.owner_kind === "system").map(wire) },
     "/system-calc-rules/{namespace}/{name}/state": stateAnswer,
     "/calc-rules/{namespace}/{name}/state": { owners: [], total: 0, pending_depth: 0 },
-    "/property-types": { properties: props },
-    "/metric-types": { metric_types: metrics },
+    "/property-types": () => ({ properties: [...props, ...made.properties] }),
+    "/metric-types": () => ({ metric_types: [...metrics, ...made.metrics] }),
     "/component-types": { component_types: [] },
     "/components": { components: [] },
     "/system-types": { system_types: [{ id: uuidFor("st-av"), name: "av", label: "AV", namespace: "builtin", official: true }] },
@@ -105,11 +108,7 @@ async function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: Pr
     "/views/{kind}/{namespace}/{name}/bindings": { bindings: [], bind_points: ["standard", "system"] },
     ...extra,
   }));
-  const r = render(() => (
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })}>
-      <SignedIn><CalcRules /></SignedIn>
-    </QueryClientProvider>
-  ));
+  const r = render(() => <SignedIn><CalcRules /></SignedIn>);
   await server.settle();
   return r;
 }
@@ -123,6 +122,8 @@ function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total:
     reqs.push({ method: req.method, url: `http://localhost/api/v1${req.path}${req.query.size ? `?${req.query}` : ""}`, body: req.body });
     return fn(req);
   };
+  const madeMetrics: MetricRow[] = [];
+  const madeProps: PropertyRow[] = [];
   extra = {
     "POST /expressions:validate": rec((req) => {
       const b = req.body as { source: string; inputs?: { alias: string }[] };
@@ -134,8 +135,11 @@ function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total:
         budget: { iterations: 100000, memory: 50000, deadline: "25ms" } };
     }),
     "/system-calc-rules/{namespace}/{name}/state": rec(stateAnswer),
-    "POST /metric-types": rec(createType),
-    "POST /property-types": rec(createType),
+    // Like the real server, the lists answer with what was created.
+    "POST /metric-types": rec((req) => { const r = createType(req); if (r.status === 201) madeMetrics.push({ namespace: "local", official: false, ...(req.body as object) } as MetricRow); return r; }),
+    "POST /property-types": rec((req) => { const r = createType(req); if (r.status === 201) madeProps.push({ namespace: "local", official: false, ...(req.body as object) } as PropertyRow); return r; }),
+    "/metric-types": () => ({ metric_types: [...metrics, ...madeMetrics] }),
+    "/property-types": () => ({ properties: [...properties, ...madeProps] }),
     "POST /calc-rules:preview": rec(() => preview),
     "POST /system-calc-rules:preview": rec(() => preview),
     "POST /calc-rules": rec(write),
@@ -156,7 +160,9 @@ function createType(req: Req) {
     return reply({ title: "Unprocessable Entity", status: 422, detail: "validation failed",
       errors: [{ location: "body.name", message: "expected string to match pattern", value: b.name }] }, 422);
   }
-  return reply({ namespace: "local", official: false, ...b }, 201);
+  const row = { namespace: "local", official: false, ...b };
+  (req.path.includes("/metric-types") ? made.metrics : made.properties).push(row);
+  return reply(row, 201);
 }
 
 const write = (req: Req) => ({ ...mean, ...(req.body as object) });

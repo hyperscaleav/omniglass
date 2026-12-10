@@ -1,5 +1,4 @@
 import { Show, createSignal } from "solid-js";
-import { revalidate } from "@solidjs/router";
 import Button from "./Button";
 import ActionFailure from "./ActionFailure";
 import { Eye } from "./icons";
@@ -8,6 +7,7 @@ import { fleetViewQuery } from "../lib/fleet";
 import { SYSTEM_HEALTH_PREFIX } from "../lib/health";
 import { can, useMe } from "../lib/auth";
 import { describeError } from "../lib/format";
+import { revalidated } from "../lib/read";
 
 // AcknowledgeButton (#872): "I have seen this", wherever an alarm is read as
 // the reason. Acknowledging is gated on its own permission, never on the
@@ -24,7 +24,7 @@ export default function AcknowledgeButton(props: { componentId: string; owner?: 
     setErr(null);
     try {
       await acknowledgeAlarm(props.owner ?? props.componentId, props.alarm.id);
-      await revalidate([
+      await revalidated([
         ...componentAlarmsKeys(props.componentId),
         fleetViewQuery.key,
         // The alarm queue (#2333) reads the same fact fleet-wide.

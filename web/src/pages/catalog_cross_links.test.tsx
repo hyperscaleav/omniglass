@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, waitFor, within, cleanup } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import type { Component } from "solid-js";
 import Products from "./Products";
 import Drivers from "./Drivers";
@@ -125,12 +124,7 @@ async function mount(Page: Component, path: string, over: Table = {}) {
   window.history.replaceState({}, "", path);
   const server = serve({ ...catalogs(), ...over });
   current = server;
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const view = render(() => (
-    <QueryClientProvider client={qc}>
-      <SignedIn><Page /></SignedIn>
-    </QueryClientProvider>
-  ));
+  const view = render(() => <SignedIn><Page /></SignedIn>);
   await server.settle();
   return view;
 }

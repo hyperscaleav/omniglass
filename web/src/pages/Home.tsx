@@ -1,15 +1,15 @@
 import { Loading, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "../lib/read";
 import { useNavigate } from "../lib/base";
 import Page from "../components/Page";
-import { fleetView, FLEET_VIEW_KEY } from "../lib/fleet";
-import { listLocations, LOCATIONS_KEY } from "../lib/locations";
-import { listOutposts, OUTPOSTS_KEY } from "../lib/outposts";
+import { fleetViewQuery } from "../lib/fleet";
+import { locationsQuery } from "../lib/locations";
+import { outpostsQuery } from "../lib/outposts";
 import { can, canFleet, useMe } from "../lib/auth";
 import { HEALTH_HUE, healthOf } from "../lib/health";
 import { ATTENTION_CHIP, attentionCount, attentionPhrase, fleetAttentionRows } from "../lib/attention";
-import { notUpCount, platformView, PLATFORM_VIEW_KEY, retryPlatformView } from "../lib/platformhealth";
+import { notUpCount, platformViewQuery, retryPlatformView } from "../lib/platformhealth";
 
 // Home is the situation room. Every tile is a real, scoped read: locations,
 // systems and open alarms (the fleet view), collectors (the outposts list) and
@@ -18,20 +18,20 @@ import { notUpCount, platformView, PLATFORM_VIEW_KEY, retryPlatformView } from "
 export default function Home() {
   const navigate = useNavigate();
   const me = useMe();
-  const locs = useQuery(() => ({ queryKey: LOCATIONS_KEY, queryFn: listLocations }));
-  const fleet = useQuery(() => ({ queryKey: FLEET_VIEW_KEY, queryFn: fleetView }));
+  const locs = useRead(locationsQuery);
+  const fleet = useRead(fleetViewQuery);
   // The outposts list is fleet-wide: the server lists it only to an outpost read
   // that reaches the whole fleet (#3449), so a read held at some locations
   // neither asks for it nor shows the tile.
   const readsOutposts = () => canFleet(me.data, "outpost", "read");
   const readsPlatform = () => can(me.data, "platform", "read");
   // The Outposts tile counts the outposts list, which the outpost read opens.
-  const outposts = useQuery(() => ({ queryKey: OUTPOSTS_KEY, queryFn: listOutposts, enabled: readsOutposts() }));
+  const outposts = useRead(outpostsQuery, () => readsOutposts() && ([] as const));
   // The Platform tile (#1644): the platform system's health and how many
   // outposts are not up, the door to Platform health. Shown only where the page
   // itself opens, a platform read. A platform read held for only some locations is
   // refused by the view, and the tile says so rather than reading forever.
-  const platform = useQuery(() => ({ queryKey: PLATFORM_VIEW_KEY, queryFn: platformView, retry: retryPlatformView, enabled: readsPlatform() }));
+  const platform = useRead(platformViewQuery, () => readsPlatform() && ([] as const), { retry: retryPlatformView });
   const platformHealth = () => healthOf(platform.data?.system?.health);
   const platformUnit = () => {
     const v = platform.data;

@@ -4,7 +4,7 @@ import { RULE_FIELD_LABELS } from "../lib/rule_words";
 import SeverityOptions from "../components/SeverityOptions";
 import { createStore } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -17,7 +17,7 @@ import ExpressionNotes from "../components/ExpressionNotes";
 import Picker, { PICKER_CLASS } from "../components/ui/Picker";
 import Collapsible from "../components/ui/Collapsible";
 import AlarmTimeline, { createTimelineToggles } from "../components/AlarmTimeline";
-import { EVENT_TYPES_KEY, listEventTypes } from "../lib/event_types";
+import { eventTypesQuery } from "../lib/event_types";
 import SeverityBadge from "../components/SeverityBadge";
 import CatalogRef from "../components/CatalogRef";
 import EntityLink from "../components/EntityLink";
@@ -27,21 +27,21 @@ import { entityLabel } from "../lib/entities";
 import { useFormActions } from "../lib/formactions";
 import { bindSelectValue } from "../lib/selectvalue";
 import { useMe, canFleet, fleetView } from "../lib/auth";
-import { PRODUCTS_KEY, listProducts } from "../lib/products";
-import { bindBody, effectiveKey, listEffective } from "../lib/rule_bindings";
+import { productsQuery } from "../lib/products";
+import { bindBody, effectiveQuery } from "../lib/rule_bindings";
 import { invalidateRuleReads } from "../components/RuleBindings";
 import SegmentedControl from "../components/ui/SegmentedControl";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
 import { useSeverity } from "../lib/severity";
-import { PROPERTIES_KEY, listProperties } from "../lib/properties";
-import { METRICS_KEY, listMetricTypes, type MetricRow } from "../lib/metric_types";
-import { COMPONENTS_KEY, listComponents } from "../lib/components";
-import { effectiveMetrics, effectiveMetricsKey } from "../lib/component_metrics";
-import { ownerProperties, ownerPropertiesKey } from "../lib/owner_properties";
+import { propertiesQuery } from "../lib/properties";
+import { metricTypesQuery, type MetricRow } from "../lib/metric_types";
+import { componentsQuery } from "../lib/components";
+import { effectiveMetricsQuery } from "../lib/component_metrics";
+import { ownerPropertiesQuery } from "../lib/owner_properties";
 import { alarmsForRuleHref } from "../lib/alarmqueue";
-import { componentInstances, componentInstancesKey } from "../lib/component_instances";
+import { componentInstancesQuery } from "../lib/component_instances";
 import { nounWords, rowNoun } from "../lib/instance_groups";
 import { humanizeName, placeOf, readsKeyFromParam, readsOptions, readsValue, ruleFormPrefill, type RuleFormPrefill } from "../lib/rule_form";
 import { createFieldFocus, formProblems } from "../lib/form_problems";
@@ -53,7 +53,7 @@ import RuleSeverity from "../components/RuleSeverity";
 import {
   SYSTEM_EVENT_RULES_KEY,
   isSystemAddress,
-  listSystemEventRules,
+  systemEventRulesQuery,
   readsSummary,
   systemAddressOf,
   systemEventRuleRowId,
@@ -78,14 +78,13 @@ import {
   draftFromRule,
   emptyDraft,
   fireWords,
-  getRuleState,
   judgedWords,
-  listEventRules,
+  eventRulesQuery,
+  ruleStateQuery,
   lowerShort,
   opLabel,
   previewBody,
   readValue,
-  ruleStateKey,
   updateBody,
   toBuilder,
   toExpression,
@@ -178,7 +177,7 @@ function originBadge(official: boolean): JSX.Element {
 
 // The unit a metric reads in, for the criteria words ("above 40 °C").
 function useMetricUnit(): (r: EventRule) => string | undefined {
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
+  const metrics = useRead(metricTypesQuery);
   const byName = createMemo(() => new Map((metrics.data ?? []).map((m: MetricRow) => [m.name, m.unit])));
   return (r) => (r.sample_lane === "metric" ? byName().get(r.sample_key) || undefined : undefined);
 }
@@ -284,9 +283,8 @@ const SYSTEM_TIER_HINT =
 
 export default function Rules(): JSX.Element {
   const me = useMe();
-  const qc = useQueryClient();
-  const rules = useQuery(() => ({ queryKey: EVENT_RULES_KEY, queryFn: listEventRules, refetchInterval: LIST_POLL_MS }));
-  const systemRules = useQuery(() => ({ queryKey: SYSTEM_EVENT_RULES_KEY, queryFn: listSystemEventRules, refetchInterval: LIST_POLL_MS }));
+  const rules = useRead(eventRulesQuery, undefined, { refetchInterval: LIST_POLL_MS });
+  const systemRules = useRead(systemEventRulesQuery, undefined, { refetchInterval: LIST_POLL_MS });
   const all = createMemo<Row[]>(() => [
     ...(rules.data ?? []).map((r) => ({ ...r, tier: "component" as const })),
     ...(systemRules.data ?? []).map((r) => ({ ...r, tier: "system" as const })),
@@ -366,6 +364,8 @@ export default function Rules(): JSX.Element {
   return (
     <RulesUiContext value={{ openEdit: (id) => { blades.close(); setEditing(id); } }}>
       <div class="flex min-h-full flex-col gap-4">
+        {/* The list decides once, at its first render, whether a link opens the create form, so it waits for who is signed in. */}
+        <Show when={!me.isPending}>
         <FlatList<Row>
           config={{
             entity: { name: "event rule", plural: "event rules" },
@@ -418,6 +418,7 @@ export default function Rules(): JSX.Element {
               : undefined,
           }}
         />
+        </Show>
       </div>
       <Show when={editing() ? editRow() : undefined}>
         {(r) => (
@@ -430,7 +431,7 @@ export default function Rules(): JSX.Element {
                     mode="edit"
                     rule={row}
                     onSaved={async (saved) => {
-                      await qc.invalidateQueries({ queryKey: SYSTEM_EVENT_RULES_KEY });
+                      await revalidated(SYSTEM_EVENT_RULES_KEY);
                       backToBlade({ ...saved, tier: "system" });
                     }}
                   />
@@ -440,7 +441,7 @@ export default function Rules(): JSX.Element {
                     mode="edit"
                     rule={row}
                     onSaved={async (saved) => {
-                      await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
+                      await revalidated(EVENT_RULES_KEY);
                       backToBlade({ ...saved, tier: "component" });
                     }}
                   />
@@ -488,7 +489,7 @@ function useRuleRow(name: string): () => EventRule | undefined {
 // The ref is the rule's name or its uuid: an event links its rule by uuid
 // (#977), so a link written before a rename still opens the rule.
 function useRuleLookup(ref: string): { row: () => EventRule | undefined; loaded: () => boolean } {
-  const rules = useQuery(() => ({ queryKey: EVENT_RULES_KEY, queryFn: listEventRules }));
+  const rules = useRead(eventRulesQuery);
   return { row: () => findCatalogRow(rules.data, ref), loaded: () => rules.isSuccess };
 }
 
@@ -524,32 +525,34 @@ function StateList<T extends { component: string; component_id: string; instance
   // open alarm's timeline).
   detail?: (item: T) => JSX.Element;
 }): JSX.Element {
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
+  const components = useRead(componentsQuery);
   const byId = createMemo(() => new Map((components.data ?? []).map((c) => [c.id, c])));
   const where = (id: string) => {
     const c = byId().get(id);
     return c?.system ?? c?.location ?? "";
   };
   const shown = () => p.items.slice(0, STATE_ROWS);
+  // An alarm row is its alarm; a streak row is its component and instance.
+  const rowKey = (it: T) => `${"alarm_id" in it ? String(it.alarm_id) : ""}|${it.component_id}|${it.instance ?? ""}`;
   return (
     <Show when={p.items.length > 0} fallback={<span class="text-[12px] text-faint">{p.empty}</span>}>
       <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-        <For each={shown()}>
+        <For each={shown()} keyed={rowKey}>
           {(it) => (
             <li class="flex flex-col gap-1.5 px-3 py-2 text-sm">
               <span class="flex items-center gap-2">
                 <span class="flex min-w-0 flex-col">
                   <span class="flex min-w-0 items-baseline gap-1.5">
-                    <a href={withBase(`/components/${it.component_id}`)} class="truncate font-medium hover:underline">{it.component}</a>
-                    <Show when={it.instance}><span class="font-data text-[11px] text-faint">{it.instance}</span></Show>
+                    <a href={withBase(`/components/${it().component_id}`)} class="truncate font-medium hover:underline">{it().component}</a>
+                    <Show when={it().instance}><span class="font-data text-[11px] text-faint">{it().instance}</span></Show>
                   </span>
-                  <Show when={where(it.component_id)}>
-                    <span class="truncate text-[11px] text-faint">in {where(it.component_id)}</span>
+                  <Show when={where(it().component_id)}>
+                    <span class="truncate text-[11px] text-faint">in {where(it().component_id)}</span>
                   </Show>
                 </span>
-                <span class="ml-auto flex flex-none items-center gap-2">{p.trailing(it)}</span>
+                <span class="ml-auto flex flex-none items-center gap-2">{p.trailing(it())}</span>
               </span>
-              {p.detail?.(it)}
+              {p.detail?.(it())}
             </li>
           )}
         </For>
@@ -562,7 +565,6 @@ function StateList<T extends { component: string; component_id: string; instance
 }
 
 function RuleBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -577,12 +579,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
   // The state reads by the rule's current name: the blade may be opened by uuid.
   const ruleName = () => row()?.name ?? p.name;
   const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
-  const state = useQuery(() => ({
-    queryKey: ruleStateKey(stateRef()),
-    queryFn: () => getRuleState(stateRef()),
-    refetchInterval: DETAIL_POLL_MS,
-    enabled: !!row(),
-  }));
+  const state = useRead(ruleStateQuery, () => row() && ([stateRef().namespace, stateRef().name] as const), { refetchInterval: DETAIL_POLL_MS });
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
 
@@ -590,7 +587,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateEventRule(r, { enabled: !r.enabled });
-      await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
+      await revalidated(EVENT_RULES_KEY);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -602,7 +599,7 @@ function RuleBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteEventRule(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
+      await revalidated(EVENT_RULES_KEY);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -866,13 +863,12 @@ const FORM_LABELS: Record<(typeof FORM_ORDER)[number], string> = {
 };
 
 export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill?: RuleFormPrefill; onSaved: (r: EventRule) => void }): JSX.Element {
-  const qc = useQueryClient();
   const severity = useSeverity();
-  const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
-  const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
-  const eventTypes = useQuery(() => ({ queryKey: EVENT_TYPES_KEY, queryFn: listEventTypes }));
-  const products = useQuery(() => ({ queryKey: PRODUCTS_KEY, queryFn: listProducts }));
+  const properties = useRead(propertiesQuery);
+  const metrics = useRead(metricTypesQuery);
+  const components = useRead(componentsQuery);
+  const eventTypes = useRead(eventTypesQuery);
+  const products = useRead(productsQuery);
   // Where a rule started from a component ("Alarm on this") applies once
   // saved (#3257): on that component, on every component of its product, or
   // nowhere yet. Saving binds it there in the same flow.
@@ -881,16 +877,14 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const startedProduct = createMemo(() => (products.data ?? []).find((x) => x.id === startedOn()?.product_id));
   // Which the caller may bind at, the server says: each point's effective
   // read carries its actions, the checks a bind there takes.
-  const hereCaps = useQuery(() => ({
-    queryKey: effectiveKey("component-event", "component", startedOn()?.id ?? ""),
-    queryFn: () => listEffective("component-event", { kind: "component", id: startedOn()!.id }),
-    enabled: !!startedOn(),
-  }));
-  const productCaps = useQuery(() => ({
-    queryKey: effectiveKey("component-event", "product", startedProduct()?.id ?? ""),
-    queryFn: () => listEffective("component-event", { kind: "product", id: startedProduct()!.id, namespace: startedProduct()!.namespace }),
-    enabled: !!startedProduct(),
-  }));
+  const hereCaps = useRead(effectiveQuery, () => {
+    const c = startedOn();
+    return c && (["component-event", "component", c.id] as const);
+  });
+  const productCaps = useRead(effectiveQuery, () => {
+    const pr = startedProduct();
+    return pr && (["component-event", "product", pr.id, pr.namespace] as const);
+  });
   const applyChoices = createMemo(() => {
     const c = startedOn();
     if (!c) return [];
@@ -965,8 +959,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   const watched = createMemo(() => (d.previewAt?.kind === "component" ? componentById().get(d.previewAt.id) : undefined));
   // Both read by id (#2909, ADR-0062): a component's name is unique only
   // within its location, and two of the same name answer 409.
-  const ownMetrics = useQuery(() => ({ queryKey: effectiveMetricsKey(watched()?.id ?? ""), queryFn: () => effectiveMetrics(watched()!.id), enabled: !!watched() }));
-  const ownProperties = useQuery(() => ({ queryKey: ownerPropertiesKey("component", watched()?.id ?? ""), queryFn: () => ownerProperties("component", watched()!.id), enabled: !!watched() }));
+  const ownMetrics = useRead(effectiveMetricsQuery, () => watched() && ([watched()!.id] as const));
+  const ownProperties = useRead(ownerPropertiesQuery, () => watched() && (["component", watched()!.id] as const));
   const readsChoices = createMemo(() => {
     const keys = [
       ...(ownMetrics.data ?? []).map((m) => readsValue("metric", m.metric_type_name)),
@@ -978,12 +972,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
   // The watched component's instances of the key (#2889): the rule may name
   // one, its criteria then wrapped in it. A rule already on an instance the
   // read no longer lists keeps it as a choice.
-  const ownInstances = useQuery(() => ({
-    // By id: a component's name is unique only within its location.
-    queryKey: componentInstancesKey(watched()?.id ?? "", d.sampleKey),
-    queryFn: () => componentInstances(watched()!.id, d.sampleKey),
-    enabled: !!watched() && !!d.sampleKey,
-  }));
+  const ownInstances = useRead(componentInstancesQuery, () => (watched() && d.sampleKey ? ([watched()!.id, d.sampleKey] as const) : undefined));
   const instanceKey = createMemo(() => (ownInstances.data ?? []).find((x) => x.key === d.sampleKey && x.lane === d.lane));
   // The field says the read's row noun (#2889): an Outlet, a Port, else an Instance.
   const instanceWords = createMemo(() => nounWords(instanceKey() ? rowNoun(instanceKey()!) : ""));
@@ -1087,8 +1076,8 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
         const where = applied();
         const target = where === "component" ? startedOn()?.id : where === "product" ? startedProduct()?.id : undefined;
         const saved = await createEventRule({ ...createBody(d, dataType()), ...(where !== "none" && target ? bindBody(where, target) : {}) });
-        if (where !== "none" && target) await invalidateRuleReads(qc);
-        await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
+        if (where !== "none" && target) await invalidateRuleReads();
+        await revalidated(EVENT_RULES_KEY);
         p.onSaved(saved);
         return;
       }
@@ -1099,12 +1088,12 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
       // A rename alone sends no PATCH: there is nothing else to write.
       if (to === was.name || Object.keys(body).length > 0) saved = await updateEventRule(was, body);
       if (to !== was.name) saved = await renameEventRule(was, to);
-      await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
+      await revalidated(EVENT_RULES_KEY);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));
       // A PATCH that landed before a refused rename is saved: show it.
-      if (p.mode === "edit") await qc.invalidateQueries({ queryKey: EVENT_RULES_KEY });
+      if (p.mode === "edit") await revalidated(EVENT_RULES_KEY);
     } finally {
       setBusy(false);
     }
@@ -1296,7 +1285,7 @@ export function RuleForm(p: { mode: "create" | "edit"; rule?: EventRule; prefill
 
       <FieldRow label="Fire event type" info={RULE_HINTS.events}>
         <select
-          ref={(el) => { focus.register("fireEventType")(el); bindSelectValue(() => d.fireEventType, () => eventTypes.data)(el); }}
+          ref={[focus.register("fireEventType"), bindSelectValue(() => d.fireEventType, () => eventTypes.data)]}
           class={["select select-bordered w-full font-data", { "select-error": !!shown("fireEventType") }]}
           onChange={(e) => { setD((s) => { s.fireEventType = e.currentTarget.value; }); touch("fireEventType"); }}
         >

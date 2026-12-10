@@ -1,8 +1,7 @@
 import { createIdentity, entityLabel } from "../lib/entities";
 import { For, Show, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -140,7 +139,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteProperty(r);
       blades.close();
-      await revalidate(propertiesQuery.key);
+      await revalidated(propertiesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -152,7 +151,7 @@ function PropertyBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateProperty(r, { label: label(), description: description() });
-      await revalidate(propertiesQuery.key);
+      await revalidated(propertiesQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -238,7 +237,7 @@ export function CreatePropertyForm(p: { onCreated: (r: PropertyRow) => void }): 
         label: display().trim() || undefined,
         description: description().trim() || undefined,
       });
-      await revalidate(propertiesQuery.key);
+      await revalidated(propertiesQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

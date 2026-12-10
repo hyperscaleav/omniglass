@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { screen, waitFor, fireEvent, renderRoutes } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Systems from "./Systems";
 import { type System } from "../lib/systems";
 import { type Standard } from "../lib/standards";
@@ -93,12 +92,11 @@ async function mount(path: string, systems: System[] = [sys], over: Table = {}) 
     "POST /systems:renderLabel": renderLabel,
     ...over,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
   const r = renderRoutes([
     { path: "/systems", component: () => <SignedIn><Systems /></SignedIn> },
     { path: "/systems/:id", component: () => <SignedIn><Systems /></SignedIn> },
-  ], { root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
+  ]);
   await server.settle();
   return Object.assign(r, { server });
 }

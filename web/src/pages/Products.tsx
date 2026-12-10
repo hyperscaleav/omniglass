@@ -1,8 +1,7 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import BladeTitle from "../components/BladeTitle";
 import FieldRow from "../components/FieldRow";
@@ -170,7 +169,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
     try {
       await deleteProduct(r);
       blades.close();
-      await revalidate(productsQuery.key);
+      await revalidated(productsQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -195,7 +194,7 @@ function ProductBladeBody(p: { id: string }): JSX.Element {
         vendor_id: vendorId(),
         driver_id: driverId(),
       });
-      await revalidate(productsQuery.key);
+      await revalidated(productsQuery.key);
     } catch (e) {
       setErr(describeError(e));
       throw e; // keep the blade in edit mode on failure
@@ -307,7 +306,7 @@ export function CreateProductForm(p: { onCreated: (r: Product) => void }): JSX.E
         vendor_id: vendorId() || undefined,
         driver_id: driverId() || undefined,
       });
-      await revalidate(productsQuery.key);
+      await revalidated(productsQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));

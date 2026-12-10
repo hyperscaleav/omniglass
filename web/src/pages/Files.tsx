@@ -1,8 +1,7 @@
 import { Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import Page from "../components/Page";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import { useParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
 import TreeList, { type FormState, type ListConfig, type ListCtx, type ListNode, type PageDescriptor } from "../components/TreeList";
@@ -86,7 +85,7 @@ export default function Files() {
     setErr(null);
     try {
       await deleteFile(n.raw.id);
-      await revalidate(filesQuery.key);
+      await revalidated(filesQuery.key);
       navigate("/files");
     } catch (e) {
       setErr(describeError(e));
@@ -277,7 +276,7 @@ function FileForm(props: { form: FormState<FileNode>; close: () => void; ctx: Li
         content: c,
         sensitive: sensitive(),
       });
-      await revalidate(filesQuery.key);
+      await revalidated(filesQuery.key);
       props.close();
     } catch (er) {
       setFormErr(describeError(er));

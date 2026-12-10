@@ -1,6 +1,5 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { screen, waitFor, fireEvent, renderRoutes } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Components from "./Components";
 import { type Component } from "../lib/components";
 import { type System } from "../lib/systems";
@@ -78,12 +77,11 @@ async function mount(path: string, who: Me = me, sys: System[] = systems, comps:
     "POST /components:renderLabel": (req: Req) => draftJSON(req.body as { product?: string; name?: string }),
     ...routes,
   });
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   window.history.pushState({}, "", path);
   const r = renderRoutes([
     { path: "/components", component: () => <SignedIn><Components /></SignedIn> },
     { path: "/components/:id", component: () => <SignedIn><Components /></SignedIn> },
-  ], { root: (props) => <QueryClientProvider client={qc}>{props.children}</QueryClientProvider> });
+  ]);
   await server.settle();
   return Object.assign(r, { server });
 }

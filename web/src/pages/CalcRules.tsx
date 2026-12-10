@@ -2,7 +2,8 @@ import { For, Show, createContext, createMemo, createSignal, createUniqueId, use
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
+import { revalidated, setRead, useRead } from "../lib/read";
 import FlatList, { type FlatColumn } from "../components/FlatList";
 import Drawer from "../components/Drawer";
 import BladeTitle from "../components/BladeTitle";
@@ -23,27 +24,25 @@ import { useMe, canFleet, fleetView } from "../lib/auth";
 import { OFFICIAL_LOCK, catalogLock } from "../lib/catalog";
 import { describeError, fmtTime, rel } from "../lib/format";
 import { type BladeDef, createBladeController, useBlades, useBladeEdit } from "../lib/blades";
-import { PROPERTIES_KEY, PROPERTY_DATA_TYPES, type PropertyDataType, type PropertyRow, createProperty, listProperties } from "../lib/properties";
-import { METRICS_KEY, type MetricRow, createMetricType, listMetricTypes } from "../lib/metric_types";
+import { propertiesQuery, PROPERTY_DATA_TYPES, type PropertyDataType, createProperty } from "../lib/properties";
+import { metricTypesQuery, createMetricType } from "../lib/metric_types";
 import {
   type CalcDraft,
   type CalcOwnerState,
   type CalcRule,
   type OwnerKind,
-  CALC_RULES_KEY,
+  calcRulesQuery,
   boundInputs,
-  calcStateKey,
+  calcStateQuery,
   calcStarters,
   createCalcBody,
   createCalcRule,
   deleteCalcRule,
   draftFromCalcRule,
   emptyCalcDraft,
-  getCalcState,
   hasErrors,
   hiddenWords,
   inputKeyLabel,
-  listCalcRules,
   liveWords,
   previewCalcBody,
   previewCalcRule,
@@ -194,8 +193,7 @@ const CalcUiContext = createContext<CalcUi | null>(null);
 
 export default function CalcRules(): JSX.Element {
   const me = useMe();
-  const qc = useQueryClient();
-  const rules = useQuery(() => ({ queryKey: CALC_RULES_KEY, queryFn: listCalcRules, refetchInterval: LIST_POLL_MS }));
+  const rules = useRead(calcRulesQuery, undefined, { refetchInterval: LIST_POLL_MS });
   const rows = () => (rules.data ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
   const canCreate = () => canFleet(me.data, "rule", "create");
   const blades = createBladeController();
@@ -276,7 +274,7 @@ export default function CalcRules(): JSX.Element {
               mode="edit"
               rule={r()}
               onSaved={async (saved) => {
-                await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+                await revalidated(calcRulesQuery.key);
                 backToBlade(calcRowId(saved));
               }}
             />
@@ -291,7 +289,7 @@ export default function CalcRules(): JSX.Element {
 // rule's carries system:) or a uuid, and whether the list has loaded, so a
 // blade says "not found" only once it knows.
 function useCalcLookup(ref: string): { row: () => CalcRule | undefined; loaded: () => boolean } {
-  const rules = useQuery(() => ({ queryKey: CALC_RULES_KEY, queryFn: listCalcRules }));
+  const rules = useRead(calcRulesQuery);
   return { row: () => findCalcRow(rules.data, ref), loaded: () => rules.isSuccess };
 }
 
@@ -395,7 +393,6 @@ function StateRow(p: { o: CalcOwnerState }): JSX.Element {
 }
 
 function CalcBladeBody(p: { name: string }): JSX.Element {
-  const qc = useQueryClient();
   const me = useMe();
   const blades = useBlades();
   const edit = useBladeEdit();
@@ -406,14 +403,12 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
   const ruleName = () => row()?.name ?? p.name.replace(/^system:/, "");
   const stateRef = () => ({ namespace: row()?.namespace ?? "local", name: ruleName() });
   const [stateLimit, setStateLimit] = createSignal(STATE_ROWS);
-  const state = useQuery(() => ({
-    queryKey: calcStateKey(stateRef(), stateLimit(), row()?.owner_kind),
-    queryFn: () => getCalcState(stateRef(), stateLimit(), row()?.owner_kind),
-    refetchInterval: DETAIL_POLL_MS,
-    enabled: !!row(),
-    // Asking for more keeps the owners shown until the longer answer lands.
-    placeholderData: (prev: Awaited<ReturnType<typeof getCalcState>> | undefined) => prev,
-  }));
+  // Asking for more keeps the owners shown until the longer answer lands.
+  const state = useRead(
+    calcStateQuery,
+    () => { const r = row(); return r ? ([r.owner_kind, stateRef().namespace, stateRef().name, stateLimit()] as const) : false; },
+    { refetchInterval: DETAIL_POLL_MS, keepPrevious: true },
+  );
   const canUpdate = () => canFleet(me.data, "rule", "update");
   const canDelete = () => canFleet(me.data, "rule", "delete");
 
@@ -421,7 +416,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     setErr(null);
     try {
       await updateCalcRule(r, { enabled: !r.enabled });
-      await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+      await revalidated(calcRulesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -433,7 +428,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
     try {
       await deleteCalcRule(r);
       blades.close();
-      await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+      await revalidated(calcRulesQuery.key);
     } catch (e) {
       setErr(describeError(e));
     }
@@ -552,7 +547,7 @@ function CalcBladeBody(p: { name: string }): JSX.Element {
                 {/* In the server's order: failing, pending, missing an input,
                     valued, each by name. */}
                 <ul class="flex flex-col divide-y divide-base-300 rounded-box border border-base-300">
-                  <For each={state.data!.owners}>{(o) => <StateRow o={o} />}</For>
+                  <For each={state.data!.owners} keyed={(o) => o.owner_id}>{(o) => <StateRow o={o()} />}</For>
                 </ul>
                 <Show when={state.data!.total > state.data!.owners.length}>
                   <Button
@@ -602,7 +597,6 @@ function BindingLine(p: { outputKey: string; ownerKind: OwnerKind }): JSX.Elemen
 // name, a label, a data type), through the create route the Metrics and
 // Properties pages use, its refusals shown at the fields they name.
 function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string) => void; onCancel: () => void }): JSX.Element {
-  const qc = useQueryClient();
   const noun = p.lane;
   const [name, setName] = createSignal("");
   const [label, setLabel] = createSignal("");
@@ -622,13 +616,13 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
       if (p.lane === "metric") {
         const u = unit().trim() || undefined;
         const row = await createMetricType({ name: name().trim(), data_type: "float", ...(lbl ? { label: lbl } : {}), ...(u ? { unit: u } : {}) });
-        qc.setQueryData<MetricRow[]>([...METRICS_KEY], (rows) => [...(rows ?? []), row]);
-        void qc.invalidateQueries({ queryKey: METRICS_KEY });
+        setRead(metricTypesQuery, [], [...(await metricTypesQuery()), row]);
+        void revalidate(metricTypesQuery.key);
         p.onCreated(row.name);
       } else {
         const row = await createProperty({ name: name().trim(), data_type: dataType(), ...(lbl ? { label: lbl } : {}) });
-        qc.setQueryData<PropertyRow[]>([...PROPERTIES_KEY], (rows) => [...(rows ?? []), row]);
-        void qc.invalidateQueries({ queryKey: PROPERTIES_KEY });
+        setRead(propertiesQuery, [], [...(await propertiesQuery()), row]);
+        void revalidate(propertiesQuery.key);
         p.onCreated(row.name);
       }
     } catch (e) {
@@ -729,9 +723,8 @@ function OutputCreate(p: { lane: "metric" | "property"; onCreated: (name: string
 // (lib/calc_rules, the alias rules generated from the server's) and gates
 // the submit, with the expression's own verdict.
 export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSaved: (r: CalcRule) => void }): JSX.Element {
-  const qc = useQueryClient();
-  const properties = useQuery(() => ({ queryKey: PROPERTIES_KEY, queryFn: listProperties }));
-  const metrics = useQuery(() => ({ queryKey: METRICS_KEY, queryFn: listMetricTypes }));
+  const properties = useRead(propertiesQuery);
+  const metrics = useRead(metricTypesQuery);
   const [d, setD] = createStore<CalcDraft>(p.rule ? draftFromCalcRule(p.rule) : emptyCalcDraft());
   const [touched, setTouched] = createSignal(false);
   // Leaving the name says what is wrong with the name alone: revealing every
@@ -777,7 +770,7 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
     try {
       if (p.mode === "create") {
         const saved = await createCalcRule(createCalcBody(d), d.ownerKind);
-        await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+        await revalidated(calcRulesQuery.key);
         p.onSaved(saved);
         return;
       }
@@ -787,11 +780,11 @@ export function CalcRuleForm(p: { mode: "create" | "edit"; rule?: CalcRule; onSa
       let saved = was;
       if (to === was.name || Object.keys(body).length > 0) saved = await updateCalcRule(was, body);
       if (to !== was.name) saved = await renameCalcRule(was, to);
-      await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+      await revalidated(calcRulesQuery.key);
       p.onSaved(saved);
     } catch (e) {
       setFormErr(describeError(e));
-      if (p.mode === "edit") await qc.invalidateQueries({ queryKey: CALC_RULES_KEY });
+      if (p.mode === "edit") await revalidated(calcRulesQuery.key);
     } finally {
       setBusy(false);
     }

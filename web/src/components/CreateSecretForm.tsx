@@ -1,7 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { revalidate } from "@solidjs/router";
-import { useRead } from "../lib/read";
+import { revalidated, useRead } from "../lib/read";
 import { createIdentity, entityLabel } from "../lib/entities";
 import TreeSelect from "./TreeSelect";
 import LocationSelect from "./LocationSelect";
@@ -94,7 +93,7 @@ export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; ty
         owner: ownerKind() === "platform" ? undefined : owner() || undefined,
         fields: fields(),
       });
-      await revalidate(secretsQuery.key);
+      await revalidated(secretsQuery.key);
       p.onCreated(created);
     } catch (er) {
       setFormErr(describeError(er));
