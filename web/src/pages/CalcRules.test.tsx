@@ -10,6 +10,7 @@ import { expressionText, typeExpression, warmExpressionEditor } from "../compone
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Server, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
+import { freezeClock } from "../testing/clock";
 
 // The Calc rules page (#999, #1018): a FlatList over /calc-rules, each row
 // reading its owner kind, inputs, reduce (an expression, as code), output and
@@ -171,6 +172,7 @@ const write = (req: Req) => ({ ...mean, ...(req.body as object) });
 beforeAll(warmExpressionEditor);
 
 describe("Calc rules page", () => {
+  freezeClock();
   afterEach(() => {
     extra = {};
   });

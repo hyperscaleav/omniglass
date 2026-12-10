@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSignal, flush } from "solid-js";
 import { query, revalidate } from "@solidjs/router";
 import { render, screen, waitFor } from "../testing/render";
-import { keyPrefix, readDefaults, revalidated, retryDelay, useRead, useReads } from "./read";
+import { keyPrefix, readDefaults, revalidated, retryDelay, setRead, useRead, useReads } from "./read";
+import { freezeClock } from "../testing/clock";
 
 // A read that answers after a moment, counting its calls; fail makes the next
 // answers reject.
@@ -329,5 +330,35 @@ describe("revalidated", () => {
     flush();
     r.unmount();
     await revalidated();
+  });
+});
+
+describe("setRead", () => {
+  // A write that knows the new answer (an inline create knows the row it made)
+  // sets it, then reads the key again to agree with the server. Every reader
+  // shows the set answer at once, and the server's once it lands, as
+  // TanStack's setQueryData then invalidateQueries did.
+  const written = async (name: string) => {
+    const { s, get } = source(name, 200);
+    render(() => {
+      const r = useRead(get, () => ["a"]);
+      return <p data-testid="v">{`${r.data?.n ?? "-"}${r.isFetching ? "*" : ""}`}</p>;
+    });
+    await waitFor(() => expect(text("v")).toBe("1"));
+    setRead(get, ["a"], { id: "a", n: 99 });
+    revalidate(get.key);
+    flush();
+    expect(text("v")).toBe("99*");
+    await waitFor(() => expect(text("v")).toBe("2"));
+    expect(s.calls).toBe(2);
+  };
+
+  it("shows the set answer at once, then the server's", () => written("sr1"));
+
+  // The router tells readers by moving a stamp taken from the clock. Two moves
+  // in one moment must not cancel out when the clock reads the same both times.
+  describe("on a clock that stands still", () => {
+    freezeClock();
+    it("shows the set answer at once, then the server's", () => written("sr2"));
   });
 });
