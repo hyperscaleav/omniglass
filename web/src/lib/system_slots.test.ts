@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { staffingLabel, standardSlotsKey, swapPath, systemSlotsKey } from "./system_slots";
+import { staffingLabel, standardSlotsQuery, swapPath, systemSlotsQuery } from "./system_slots";
 
 // The staffing line every slots surface reads a quorum through. It is pure, so it
 // is tested without a server.
@@ -23,7 +23,7 @@ describe("staffingLabel", () => {
 // never collide.
 describe("slot cache keys", () => {
   it("keeps the system arc and the standard arc apart", () => {
-    expect([...systemSlotsKey("meeting-room")]).not.toEqual([...standardSlotsKey("meeting-room")]);
+    expect(systemSlotsQuery.keyFor("meeting-room")).not.toEqual(standardSlotsQuery.keyFor("meeting-room", "local"));
   });
 });
 

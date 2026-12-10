@@ -76,7 +76,7 @@ export function contextEntries(subjects: Subject[]): ContextEntry[] {
   return kept.map((s) => ({ description: s.kind, value: s.ref }));
 }
 
-const [pageName, setPageName] = createSignal<string | undefined>();
+const [pageName, setPageName] = createSignal<string | undefined>(undefined, { ownedWrite: true });
 
 // namePage is the name or address of the entity the page shows, set by the
 // Page primitive for a detail page, so omnibot is handed the page by its
@@ -89,7 +89,7 @@ export function namePage(name: string | undefined) {
 // `kind` is the list link before the h1, `system` the primary system after it, and
 // `trail` the location path on the second line.
 export type PageHeader = { title: string | JSX.Element; hint?: string; trail?: Crumb[]; kind?: Crumb; system?: Crumb };
-const [header, setHeader] = createSignal<PageHeader | undefined>();
+const [header, setHeader] = createSignal<PageHeader | undefined>(undefined, { ownedWrite: true });
 
 // pageHeader is the title and hint of the mounted Page, which the top bar renders
 // as the page's one header row (#2575); pageHeaded is true while one is mounted.
@@ -123,7 +123,7 @@ export function triageCall(s: Subject): SkillCall | undefined {
   };
 }
 
-const [triage, setTriage] = createSignal<Subject | undefined>();
+const [triage, setTriage] = createSignal<Subject | undefined>(undefined, { ownedWrite: true });
 
 // pendingTriage is an alarm the person asked to triage from outside the panel,
 // for the panel to run once it is open.

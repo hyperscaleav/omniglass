@@ -3,6 +3,7 @@ import type { CatalogNameRef } from "./catalog_key";
 import type { ActionRuleBody, CreateActionRuleInputBody, NotificationBody, UpdateActionRuleInputBody } from "../api/api.gen";
 import { entityNameError } from "./names";
 import { TRANSITIONS, type Transition } from "./subscriptions";
+import { query } from "@solidjs/router";
 
 // The platform action rules data layer (#1346, the console half of #618): thin
 // typed wrappers over /action-rules plus the pure rules the console's form
@@ -16,7 +17,7 @@ import { TRANSITIONS, type Transition } from "./subscriptions";
 export type ActionRule = ActionRuleBody;
 export type Notification = NotificationBody;
 
-export const ACTION_RULES_KEY = ["action_rules"] as const;
+export const actionRulesQuery = query(listActionRules, "action_rules");
 
 export type ActionRuleDraft = {
   name: string;
@@ -131,10 +132,6 @@ export const RECENT_WINDOW = 500;
 // How many a blade shows.
 export const RECENT_SHOWN = 10;
 
-export const NOTIFICATIONS_KEY = ["notifications"] as const;
-export const recentNotificationsKey = (filter: { target?: string }) =>
-  [...NOTIFICATIONS_KEY, "recent", filter.target ?? ""] as const;
-
 export async function listRecentNotifications(filter: { target?: string } = {}): Promise<Notification[]> {
   // A target is narrowed by the server, so only what a panel shows is read;
   // a rule is picked out of the whole window.
@@ -143,6 +140,8 @@ export async function listRecentNotifications(filter: { target?: string } = {}):
   if (error) throw error;
   return (data?.notifications ?? []) as Notification[];
 }
+
+export const recentNotificationsQuery = query((filter: { target?: string }) => listRecentNotifications(filter), "notifications/recent");
 
 // ofRule picks a platform rule's notifications out of a list, newest first as
 // served. A person's own subscription may share a platform rule's name (names

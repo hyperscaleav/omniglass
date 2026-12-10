@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { query } from "@solidjs/router";
 
 // The tasks data layer: thin typed READ wrappers over the generated client. A task
 // is DERIVED (created when an endpoint is created) and read-only, so there is no
@@ -15,7 +16,7 @@ export type Task = {
   spec?: unknown;
 };
 
-export const TASKS_KEY = ["tasks"] as const;
+export const tasksQuery = query(listTasks, "tasks");
 
 export async function listTasks(): Promise<Task[]> {
   const { data, error } = await api.GET("/tasks");

@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { Product } from "./products";
+import { query } from "@solidjs/router";
 
 // The fleet half of the catalog's "used by" (#2430): how many components or
 // systems a catalog row classifies, and the first few of them. The count and the
@@ -19,9 +20,9 @@ export type ComponentFilter = { product?: string; driver?: string; component_typ
 
 // Under the components root, so any component write refetches the counts with the
 // lists they sit beside.
-export const componentUsageKey = (f: ComponentFilter) => ["components", "usage", f] as const;
-export const systemUsageKey = (standard: string) => ["systems", "usage", standard] as const;
-export const declaringKey = (lane: "metric" | "property", name: string) => ["products", "declares", lane, name] as const;
+export const componentUsageQuery = query((f: ComponentFilter) => componentUsage(f), "components/usage");
+export const systemUsageQuery = query((standard: string) => systemUsage(standard), "systems/usage");
+export const declaringQuery = query((lane: "metric" | "property", name: string) => productsDeclaring(lane, name), "products/declares");
 
 export async function componentUsage(f: ComponentFilter, limit = USED_BY_PAGE): Promise<FleetUsage> {
   const { data, error } = await api.GET("/components", { params: { query: { ...f, limit } } });

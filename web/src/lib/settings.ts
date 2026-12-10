@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { query, revalidate } from "@solidjs/router";
 import { api } from "../api/client";
+import { useRead } from "./read";
 
 // The settings data layer: thin typed wrappers over the generated client for the
 // settings engine (issue #271). The read side carries provenance (which cascade
@@ -23,20 +24,25 @@ export type SettingsRead = {
 // namespaces only, no provenance.
 export type SettingsMe = { values: SettingsDoc };
 
-export const SETTINGS_KEY = ["settings"] as const;
-export const SETTINGS_ME_KEY = ["settings", "me"] as const;
+async function readSettings(): Promise<SettingsRead> {
+  const { data, error } = await api.GET("/settings");
+  if (error) throw error;
+  return data as SettingsRead;
+}
+
+async function readSettingsMe(): Promise<SettingsMe> {
+  const { data, error } = await api.GET("/settings/me");
+  if (error) throw error;
+  return data as SettingsMe;
+}
+
+export const settingsQuery = query(readSettings, "settings");
+export const settingsMeQuery = query(readSettingsMe, "settings/me");
 
 // useSettings reads the effective settings with provenance and lock state. Gated
 // server-side by settings:read (admin); the console route also gates it.
 export function useSettings() {
-  return useQuery(() => ({
-    queryKey: SETTINGS_KEY,
-    queryFn: async (): Promise<SettingsRead> => {
-      const { data, error } = await api.GET("/settings");
-      if (error) throw error;
-      return data as SettingsRead;
-    },
-  }));
+  return useRead(settingsQuery);
 }
 
 // Every settings write lands at the platform tier, the least-specific level of the
@@ -49,7 +55,7 @@ export const PLATFORM_AUTHORITY_HINT =
 
 // writeErrorMessage maps a failed settings write to what the operator should read:
 // the install-wide authority hint on a 403, the caller's own wording otherwise. Pure,
-// so the mapping is unit-tested without a query client.
+// so the mapping is unit-tested without a server.
 export function writeErrorMessage(status: number, fallback: string): string {
   return status === 403 ? PLATFORM_AUTHORITY_HINT : fallback;
 }
@@ -57,21 +63,13 @@ export function writeErrorMessage(status: number, fallback: string): string {
 // useSettingsMe reads the caller's effective settings (client-visible namespaces
 // only). Authn-only, so any signed-in user may read it; it feeds the theme.
 export function useSettingsMe() {
-  return useQuery(() => ({
-    queryKey: SETTINGS_ME_KEY,
-    queryFn: async (): Promise<SettingsMe> => {
-      const { data, error } = await api.GET("/settings/me");
-      if (error) throw error;
-      return data as SettingsMe;
-    },
-  }));
+  return useRead(settingsMeQuery);
 }
 
 // usePatchNamespace merge-patches a namespace's platform override, then invalidates
 // the read (and /settings/me, since a client-visible change re-themes the SPA). A
 // null value on a key restores that one key to the lower layer.
 export function usePatchNamespace() {
-  const qc = useQueryClient();
   return async (
     namespace: string,
     patch: Record<string, unknown>,
@@ -81,8 +79,8 @@ export function usePatchNamespace() {
       body: patch,
     });
     if (error) return { ok: false, message: writeErrorMessage(response.status, "Could not save the setting.") };
-    await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
-    await qc.invalidateQueries({ queryKey: SETTINGS_ME_KEY });
+    await revalidate(settingsQuery.key);
+    await revalidate(settingsMeQuery.key);
     return { ok: true };
   };
 }
@@ -90,14 +88,13 @@ export function usePatchNamespace() {
 // useRestoreNamespace drops a namespace's platform override, restoring the env layer,
 // the file layer and the declared defaults, then invalidates the read and /settings/me.
 export function useRestoreNamespace() {
-  const qc = useQueryClient();
   return async (namespace: string): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error, response } = await api.DELETE("/settings/{namespace}", {
       params: { path: { namespace } },
     });
     if (error) return { ok: false, message: writeErrorMessage(response.status, "Could not restore the namespace.") };
-    await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
-    await qc.invalidateQueries({ queryKey: SETTINGS_ME_KEY });
+    await revalidate(settingsQuery.key);
+    await revalidate(settingsMeQuery.key);
     return { ok: true };
   };
 }
@@ -105,12 +102,11 @@ export function useRestoreNamespace() {
 // useRestoreAllDefaults removes every platform override (a factory reset), then
 // invalidates the read and /settings/me.
 export function useRestoreAllDefaults() {
-  const qc = useQueryClient();
   return async (): Promise<{ ok: true } | { ok: false; message: string }> => {
     const { error, response } = await api.POST("/settings:restoreDefaults");
     if (error) return { ok: false, message: writeErrorMessage(response.status, "Could not restore defaults.") };
-    await qc.invalidateQueries({ queryKey: SETTINGS_KEY });
-    await qc.invalidateQueries({ queryKey: SETTINGS_ME_KEY });
+    await revalidate(settingsQuery.key);
+    await revalidate(settingsMeQuery.key);
     return { ok: true };
   };
 }

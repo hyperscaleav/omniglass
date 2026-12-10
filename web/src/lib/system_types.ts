@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
 import { pickInheritedFacts, type InheritedFacts } from "./catalog";
+import { query } from "@solidjs/router";
 
 // The system_type catalog data layer: the taxonomy of what a system is
 // for (ADR-0096, ADR-2034): meeting, teaching, signage. It is
@@ -33,7 +34,7 @@ export type SystemType = {
   abbrev?: string;
 } & InheritedFacts;
 
-export const SYSTEM_TYPES_KEY = ["system_types"] as const;
+export const systemTypesQuery = query(listSystemTypes, "system_types");
 
 function toSystemType(t: {
   namespace: string; id: string; name: string; label: string; official: boolean;

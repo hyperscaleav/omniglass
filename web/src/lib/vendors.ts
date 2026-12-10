@@ -1,5 +1,6 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
+import { query } from "@solidjs/router";
 
 // The vendors data layer: thin typed wrappers over the generated client for
 // the vendor catalog (the vendor picker on the product form). A vendor is
@@ -23,7 +24,7 @@ export type Vendor = {
   website?: string;
 };
 
-export const VENDORS_KEY = ["vendors"] as const;
+export const vendorsQuery = query(listVendors, "vendors");
 
 export async function listVendors(): Promise<Vendor[]> {
   const { data, error } = await api.GET("/vendors");

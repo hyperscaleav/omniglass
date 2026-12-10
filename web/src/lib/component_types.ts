@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { CatalogIdRef } from "./catalog_key";
 import { pickInheritedFacts, type InheritedFacts } from "./catalog";
+import { query } from "@solidjs/router";
 
 // The component_type catalog data layer: the device-class type a product is
 // classified under (ADR-0085 partially reverses ADR-0047: the shape returns
@@ -40,7 +41,7 @@ export type ComponentType = {
   default_tags: string[];
 } & InheritedFacts;
 
-export const COMPONENT_TYPES_KEY = ["component_types"] as const;
+export const componentTypesQuery = query(listComponentTypes, "component_types");
 
 export async function listComponentTypes(): Promise<ComponentType[]> {
   const { data, error } = await api.GET("/component-types");

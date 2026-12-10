@@ -10,6 +10,8 @@ import type {
 } from "../api/api.gen";
 import type { DrawerKind } from "./drawer_address";
 import type { CatalogNameRef } from "./catalog_key";
+import { query } from "@solidjs/router";
+import { keyPrefix } from "./read";
 
 // Rule bindings in the console (#3224, #3257): one model for every rule kind.
 // A rule is written once in a catalog and applies where a binding says: a
@@ -340,13 +342,26 @@ const BASE: Record<RuleKind, string> = {
   "system-calc": "/system-calc-rules",
 };
 
-export const BINDINGS_PREFIX = ["rule-bindings"] as const;
-export const EFFECTIVE_PREFIX = ["effective-rules"] as const;
-export const bindingsKey = (kind: RuleKind, ref: CatalogNameRef) => [...BINDINGS_PREFIX, kind, ref.namespace, ref.name] as const;
-export const bindOptionsKey = (kind: RuleKind, ref: CatalogNameRef, point: PointKind) => [...BINDINGS_PREFIX, kind, ref.namespace, ref.name, "options", point] as const;
+export const BINDINGS_PREFIX = "rule-bindings";
+export const EFFECTIVE_PREFIX = "effective-rules";
+export const bindingsQuery = query((kind: RuleKind, namespace: string, name: string) => listBindings(kind, { namespace, name }), BINDINGS_PREFIX);
+export const bindOptionsQuery = query(
+  (kind: RuleKind, namespace: string, name: string, point: PointKind) => listBindOptions(kind, { namespace, name }, point),
+  `${BINDINGS_PREFIX}/options`,
+);
+// ruleBindingsKeys is every bindings read of one rule (the bindings and the
+// bind options), for revalidate.
+export const ruleBindingsKeys = (kind: RuleKind, ref: CatalogNameRef): string[] => [
+  keyPrefix(bindingsQuery, kind, ref.namespace, ref.name),
+  keyPrefix(bindOptionsQuery, kind, ref.namespace, ref.name),
+];
 // Keyed by the entity's uuid: two catalog rows of one name (builtin and
-// local) never share an entry.
-export const effectiveKey = (kind: RuleKind, entity: EntityKind, id: string) => [...EFFECTIVE_PREFIX, kind, entity, id] as const;
+// local) never share an entry. The namespace rides last, for a catalog row's
+// read.
+export const effectiveQuery = query(
+  (kind: RuleKind, entity: EntityKind, id: string, namespace?: string) => listEffective(kind, { kind: entity, id, namespace }),
+  EFFECTIVE_PREFIX,
+);
 
 type Loose = { GET: (p: string, o?: unknown) => Promise<{ data?: unknown; error?: unknown }>; POST: (p: string, o?: unknown) => Promise<{ data?: unknown; error?: unknown }>; PATCH: (p: string, o?: unknown) => Promise<{ data?: unknown; error?: unknown }>; DELETE: (p: string, o?: unknown) => Promise<{ data?: unknown; error?: unknown }> };
 // The routes are chosen by kind at run time; each is a generated route the
@@ -423,4 +438,4 @@ export async function listCatalog(kind: RuleKind): Promise<CatalogRule[]> {
   return rows.map((r) => ({ namespace: r.namespace, name: r.name, label: r.label, official: r.official, enabled: r.enabled }));
 }
 
-export const catalogKey = (kind: RuleKind) => ["rule-catalog", kind] as const;
+export const ruleCatalogQuery = query(listCatalog, "rule-catalog");

@@ -2,6 +2,7 @@ import { drawerHref } from "./drawer_address";
 import { api } from "../api/client";
 import type { EndpointWebhookBody, ReachGateReasonBody, ReachRejectionBody, ReachSessionBody, ReachTLSBody } from "../api/api.gen";
 import { share, spans } from "./timeline";
+import { query } from "@solidjs/router";
 
 // The reachability data layer: a thin typed wrapper over the generated client
 // plus the pure read-time derivations the panel renders. The API returns the raw
@@ -73,7 +74,7 @@ export type ReachEndpoint = {
 };
 export type Reachability = { component: string; endpoints: ReachEndpoint[] };
 
-export const REACHABILITY_KEY = (name: string) => ["reachability", name] as const;
+export const reachabilityQuery = query(getReachability, "reachability");
 
 export async function getReachability(name: string): Promise<Reachability> {
   const { data, error } = await api.GET("/components/{name}/reachability", { params: { path: { name } } });

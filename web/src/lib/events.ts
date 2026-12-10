@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { EventBody } from "../api/api.gen";
-import { rangeKey, rangeQuery, type TimeRange } from "./time_range";
+import { rangeQuery, type TimeRange } from "./time_range";
+import { query } from "@solidjs/router";
 
 // The events data layer: a thin typed wrapper over the generated client for a
 // component's recent events. Where reachability samples a value on a cadence (a
@@ -19,8 +20,6 @@ export type ComponentEvents = { component: string; events: ComponentEvent[] };
 // range (#2750), the last 24 hours when absent.
 export type EventFilter = { key?: string; source?: string; q?: string; range?: TimeRange };
 
-export const EVENTS_KEY = (name: string, f: EventFilter = {}) => ["events", name, f.key ?? "", f.source ?? "", f.q ?? "", rangeKey(f.range)] as const;
-
 // eventQuery renders a filter as the read's query parameters, leaving out what is empty.
 export function eventQuery(f: EventFilter = {}, now: number = Date.now()): { key?: string; source?: string; q?: string; since?: string; until?: string } {
   const q: { key?: string; source?: string; q?: string; since?: string; until?: string } = {};
@@ -36,6 +35,9 @@ export async function getEvents(name: string, f: EventFilter = {}): Promise<Comp
   if (error) throw error;
   return { component: data?.component ?? name, events: (data?.events ?? []) as ComponentEvent[] };
 }
+
+// The filter rides as its four fields and the range, so the key names the read.
+export const eventsQuery = query((name: string, key: string, source: string, q: string, range?: TimeRange) => getEvents(name, { key, source, q, range }), "events");
 
 // formatAttributes renders an event's structured payload as a compact JSON snippet
 // for the row's disclosure. Returns null when the occurrence carried no payload (so

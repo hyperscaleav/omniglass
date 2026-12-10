@@ -44,7 +44,7 @@ export type BladeController = {
 const key = (r: BladeRef) => `${r.kind}:${r.id}`;
 
 export function createBladeController(): BladeController {
-  const [stack, setStack] = createSignal<BladeRef[]>([]);
+  const [stack, setStack] = createSignal<BladeRef[]>([], { ownedWrite: true });
   const guards = new Map<string, { confirmLeave: () => true | Promise<boolean> }>();
   // May these blades be dropped? Each one's guard is asked, top first; a clean
   // guard answers at once, a dirty one in the one confirm dialog (#2463). Only
@@ -209,10 +209,11 @@ export type BladeEdit = {
 };
 
 export function createEditSlot(): BladeEdit {
-  const [editing, setEditing] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
-  const [saveError, setSaveError] = createSignal<string | null>(null);
-  const [bound, setBound] = createSignal(false);
+  const [editing, setEditing] = createSignal(false, { ownedWrite: true });
+  const [saving, setSaving] = createSignal(false, { ownedWrite: true });
+  const [saveError, setSaveError] = createSignal<string | null>(null, { ownedWrite: true });
+  // bind runs in a body's setup, an owned scope, so the write is owned.
+  const [bound, setBound] = createSignal(false, { ownedWrite: true });
   let handler: { save: () => Promise<void>; cancel: () => void } = { save: async () => {}, cancel: () => {} };
   let editablePred: () => boolean = () => false;
   let validPred: () => boolean = () => true;

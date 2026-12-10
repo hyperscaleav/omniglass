@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "../testing/render";
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
-import type { JSX } from "@solidjs/web";
 import { ViewHub, bindingKey, createViewBinding, foldMetricBuckets, laterCursor, sseParser, type ViewBinding, type ViewTail } from "./binding";
 import type { ChartBucket } from "./chart";
 
@@ -260,12 +258,7 @@ describe("createViewBinding", () => {
       },
       settleMs: 0,
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const wrapper = (p: { children: JSX.Element }) => <QueryClientProvider client={qc}>{p.children}</QueryClientProvider>;
-    const { result } = renderHook(
-      () => createViewBinding({ binding: () => metric(["a"]), init: (r) => r.cursor, fold: (s, t) => `${s}+${t.metric?.length}`, hub }),
-      { wrapper },
-    );
+    const { result } = renderHook(() => createViewBinding({ binding: () => metric(["a"]), init: (r) => r.cursor, fold: (s, t) => `${s}+${t.metric?.length}`, hub }));
 
     await vi.waitFor(() => expect(opened).toHaveLength(1));
     expect(result.state()).toBe("boot.1");

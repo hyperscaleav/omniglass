@@ -1,8 +1,8 @@
 import { createMemo } from "solid-js";
-import { useQuery } from "@tanstack/solid-query";
+import { useRead } from "./read";
 import { boundCommandTypes } from "./commands";
-import { ENDPOINTS_KEY, listEndpoints } from "./endpoints";
-import { DRIVERS_KEY, listDrivers } from "./drivers";
+import { endpointsQuery } from "./endpoints";
+import { driversQuery } from "./drivers";
 import { can, useMe } from "./auth";
 
 // createBoundCommands is the one answer to "can a command reach this component":
@@ -14,8 +14,8 @@ export function createBoundCommands(componentId: () => string | undefined) {
   const me = useMe();
   const canIssue = () => can(me.data, "command", "issue");
   const on = () => canIssue() && !!componentId();
-  const endpoints = useQuery(() => ({ queryKey: ENDPOINTS_KEY, queryFn: listEndpoints, enabled: on() }));
-  const drivers = useQuery(() => ({ queryKey: DRIVERS_KEY, queryFn: listDrivers, enabled: on() }));
+  const endpoints = useRead(endpointsQuery, () => on() && ([] as const));
+  const drivers = useRead(driversQuery, () => on() && ([] as const));
   const bound = createMemo(() => {
     const id = componentId();
     return id ? boundCommandTypes(id, endpoints.data ?? [], drivers.data ?? []) : [];

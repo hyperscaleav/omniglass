@@ -3,6 +3,9 @@ import type { SystemMemberBody } from "../api/api.gen";
 import { entityLabel } from "./entities";
 import type { TreeNode } from "./treeselect";
 import { assignSlot, unassignSlot } from "./system_slots";
+import { query } from "@solidjs/router";
+import { liveRead } from "./live";
+import { keyPrefix } from "./read";
 
 // The membership data layer: thin typed wrappers over the generated client.
 //
@@ -21,8 +24,6 @@ import { assignSlot, unassignSlot } from "./system_slots";
 
 export type Member = SystemMemberBody;
 
-export const componentSystemsKey = (name: string) => ["component-systems", name] as const;
-
 // componentSystems reads the systems this component belongs to. A shared device
 // answers with more than one, which is the whole reason the relation exists.
 export async function componentSystems(name: string): Promise<Member[]> {
@@ -33,11 +34,11 @@ export async function componentSystems(name: string): Promise<Member[]> {
   return (data?.memberships ?? []) as Member[];
 }
 
+export const componentSystemsQuery = query(componentSystems, "component-systems");
+
 // The system's end of the same relation (#940): every member of one system,
 // each carrying its own recorded health. A system's view polls its members'
 // health here, one request for the system, never the whole fleet view.
-export const systemMembersKey = (name: string) => ["system-members", name] as const;
-
 export async function systemMembers(name: string): Promise<Member[]> {
   const { data, error } = await api.GET("/systems/{name}/members", {
     params: { path: { name } },
@@ -45,6 +46,12 @@ export async function systemMembers(name: string): Promise<Member[]> {
   if (error) throw error;
   return (data?.members ?? []) as Member[];
 }
+
+export const systemMembersQuery = query(systemMembers, "system-members");
+// The system page's read: fresh over the tab's stream on the system's topic.
+// systemMembersKeys is every read of one system's members, for revalidate.
+export const systemMembersKeys = (name: string): string[] => [keyPrefix(systemMembersQuery, name), keyPrefix(systemMembersLive, name)];
+export const systemMembersLive = liveRead("system-members/live", (name: string) => systemMembers(name), (name) => [`system:${name}`]);
 
 // The writes (#767). Membership is its own verb, not a field on the component's
 // PATCH or move: the three routes below are the whole write surface, and each
@@ -160,8 +167,8 @@ export async function applyMembershipSteps(component: string, steps: MembershipS
 // stale: the component's own memberships, and each system's member list
 // (SystemZoom polls it), under whatever address (name or uuid) the caller keyed
 // it by. The prefixes cover all of them. The component's row (primary_system) is
-// the form's own COMPONENTS_KEY invalidation.
-export const MEMBERSHIP_KEYS = [["component-systems"], ["system-members"]] as const;
+// the form's own componentsQuery revalidation.
+export const MEMBERSHIP_KEYS = ["component-systems", "system-members"] as const;
 
 // bindableSystemNodes: the systems a component may be put into, as picker
 // nodes. Those the caller's system:update SCOPE actually reaches (#707), read

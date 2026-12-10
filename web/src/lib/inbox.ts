@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { query, revalidate } from "@solidjs/router";
 import { api } from "../api/client";
+import { useRead } from "./read";
 import type { NotificationBody } from "../api/api.gen";
 import { can, useMe } from "./auth";
 
@@ -13,10 +14,8 @@ export type InboxEntry = NotificationBody;
 export type Inbox = { notifications: InboxEntry[]; unread: number };
 
 // Every inbox read shares one prefix, so a mark (one entry or all) refreshes
-// the shell's count and the page's list in a single invalidation.
-export const INBOX_PREFIX = ["auth", "me", "notifications"] as const;
-export const INBOX_COUNT_KEY = [...INBOX_PREFIX, "count"] as const;
-export const inboxListKey = (unreadOnly: boolean) => [...INBOX_PREFIX, "list", unreadOnly ? "unread" : "all"] as const;
+// the shell's count and the page's list in a single revalidate.
+export const INBOX_PREFIX = "auth/me/notifications";
 
 // How often the shell asks for the unread count. There is no live channel for
 // alarms or notifications in the console today (every alarm surface polls), so
@@ -33,6 +32,9 @@ export async function listInbox(opts: { unread?: boolean; limit?: number } = {})
   if (error) throw error;
   return { notifications: (data?.notifications ?? []) as InboxEntry[], unread: data?.unread ?? 0 };
 }
+
+// The page's list, by whether it shows only unread entries and how many it holds.
+export const inboxListQuery = query((unread: boolean, limit: number) => listInbox({ unread, limit }), `${INBOX_PREFIX}/list`);
 
 // unreadCount reads the count alone: one entry is the least the route returns,
 // and the count it carries covers the whole inbox.
@@ -52,24 +54,19 @@ export async function markAllRead(): Promise<number> {
   return data?.marked ?? 0;
 }
 
+export const inboxCountQuery = query(unreadCount, `${INBOX_PREFIX}/count`);
+
 // useUnreadCount is the shell's badge query: polled, and never asked by a
 // user the server would refuse.
 export function useUnreadCount() {
   const me = useMe();
-  return useQuery(() => ({
-    queryKey: INBOX_COUNT_KEY,
-    queryFn: unreadCount,
-    enabled: can(me.data, "notification", "read"),
-    refetchInterval: INBOX_POLL_MS,
-    retry: false,
-  }));
+  return useRead(inboxCountQuery, () => can(me.data, "notification", "read") && ([] as const), { refetchInterval: INBOX_POLL_MS, retry: false });
 }
 
 // useInboxMarks returns the two marks, each refreshing every inbox read after
 // it lands (the badge, both list filters).
 export function useInboxMarks() {
-  const qc = useQueryClient();
-  const refresh = () => qc.invalidateQueries({ queryKey: INBOX_PREFIX });
+  const refresh = () => revalidate(INBOX_PREFIX);
   return {
     one: async (id: string) => {
       await markRead(id);

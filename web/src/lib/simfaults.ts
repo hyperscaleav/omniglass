@@ -1,7 +1,8 @@
-import type { QueryClient } from "@tanstack/solid-query";
+import { revalidate } from "@solidjs/router";
 import { rel } from "./format";
 import { COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX } from "./alarms";
-import { SIMULATION_KEY, componentSimKey, impairmentKey, fireSim, impairmentSummary, isImpaired, setImpairment, toImpairment, HEALTHY, type Impairment, type SimComponent, type SimSurface } from "./simulation";
+import { keyPrefix } from "./read";
+import { componentSimQuery, impairmentQuery, simulationQuery, fireSim, impairmentSummary, isImpaired, setImpairment, toImpairment, HEALTHY, type Impairment, type SimComponent, type SimSurface } from "./simulation";
 
 // The fault vocabulary of the Simulation console (#2462): what an operator can
 // break on a simulated device, in named actions generated from what its profile
@@ -184,16 +185,12 @@ export function activeFaults(d: Pick<SimComponent, "impairment" | "impairment_si
 // applyFaultSteps runs the steps, then refreshes what shows them: the fleet and
 // the component's simulation reads, its impairment, and the alarms the change
 // is about to raise or clear.
-export async function applyFaultSteps(qc: QueryClient, componentId: string, steps: readonly FaultStep[]): Promise<void> {
+export async function applyFaultSteps(componentId: string, steps: readonly FaultStep[]): Promise<void> {
   try {
     await runFaultSteps(componentId, steps);
   } finally {
     await Promise.all([
-      qc.invalidateQueries({ queryKey: SIMULATION_KEY, exact: true }),
-      qc.invalidateQueries({ queryKey: componentSimKey(componentId) }),
-      qc.invalidateQueries({ queryKey: impairmentKey(componentId) }),
-      qc.invalidateQueries({ queryKey: [...COMPONENT_ALARMS_PREFIX] }),
-      qc.invalidateQueries({ queryKey: [...FLEET_ALARMS_PREFIX] }),
+      revalidate([simulationQuery.keyFor(), keyPrefix(componentSimQuery, componentId), keyPrefix(impairmentQuery, componentId), COMPONENT_ALARMS_PREFIX, FLEET_ALARMS_PREFIX]),
     ]);
   }
 }

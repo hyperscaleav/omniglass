@@ -204,9 +204,9 @@ export function deriveName(display: string): string {
 // components/CreateIdentity.tsx, which holds the two fields independent and
 // shows what the blank one will be filled with.
 export function createIdentity(initial?: { display?: string; name?: string }) {
-  const [display, setDisplayRaw] = createSignal(initial?.display ?? "");
-  const [name, setNameRaw] = createSignal(initial?.name ?? "");
-  const [nameOwned, setNameOwned] = createSignal(Boolean(initial?.name));
+  const [display, setDisplayRaw] = createSignal(initial?.display ?? "", { ownedWrite: true });
+  const [name, setNameRaw] = createSignal(initial?.name ?? "", { ownedWrite: true });
+  const [nameOwned, setNameOwned] = createSignal(Boolean(initial?.name), { ownedWrite: true });
 
   return {
     display,

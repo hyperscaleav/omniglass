@@ -24,6 +24,7 @@ import { humanSize } from "./files";
 import { valueWords } from "./value_format";
 import { foldMetricBuckets, type ViewBinding, type ViewResult, type ViewTail } from "./binding";
 import type { ChartBucket } from "./chart";
+import { query } from "@solidjs/router";
 
 // The Platform health data layer (#1644): the one read behind the page, and the
 // pure derivations it renders. Every figure is a sample on a platform component
@@ -51,7 +52,7 @@ export type PlatformPanelKey = PlatformPanelKeyBody;
 export type PlatformAlarm = PlatformAlarmBody;
 export type PlatformInstanceFigure = PlatformInstanceFigureBody;
 
-export const PLATFORM_VIEW_KEY = ["platform-view"] as const;
+export const platformViewQuery = query(platformView, "platform-view");
 
 export async function platformView(): Promise<PlatformView> {
   const { data, error } = await api.GET("/views/platform");
@@ -147,7 +148,7 @@ export type PlatformSimOutpost = PlatformSimulationOutpost;
 export type PlatformSimGap = PlatformSimulationGap;
 export type PlatformSimDevice = PlatformSimulationDevice;
 
-export const PLATFORM_SIM_KEY = ["platform-simulation"] as const;
+export const platformSimulationQuery = query(platformSimulation, "platform-simulation");
 
 export async function platformSimulation(): Promise<PlatformSimulation> {
   const { data, error } = await api.GET("/views/platform/simulation");

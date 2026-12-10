@@ -1,5 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import { query, revalidate } from "@solidjs/router";
 import { api } from "../api/client";
+import { keyPrefix, useRead } from "./read";
 
 // The identity-link data layer (#2362): a person signs in by single sign-on
 // only through a link to their identity at the identity provider, iss|sub.
@@ -27,49 +28,47 @@ function detail(error: unknown, fallback: string): string {
   return d ? d.charAt(0).toUpperCase() + d.slice(1) + "." : fallback;
 }
 
-export const userIdentityLinksKey = (id: string) => ["users", id, "identity-links"] as const;
-export const MY_IDENTITY_LINKS_KEY = ["auth", "me", "identity-links"] as const;
+async function listUserIdentityLinks(id: string): Promise<IdentityLink[]> {
+  const { data, error } = await api.GET("/users/{id}/identity-links", { params: { path: { id } } });
+  if (error) throw error;
+  return (data?.links ?? []) as IdentityLink[];
+}
+
+async function listMyIdentityLinks(): Promise<IdentityLink[]> {
+  const { data, error } = await api.GET("/auth/me/identity-links");
+  if (error) throw error;
+  return (data?.links ?? []) as IdentityLink[];
+}
+
+// Named under "users" and "auth/me", the prefixes of lib/users.ts's USERS_KEY
+// and lib/auth.ts's meQuery (not imported from there: users.ts reads this file).
+export const userIdentityLinksQuery = query(listUserIdentityLinks, "users/identity-links");
+export const myIdentityLinksQuery = query(listMyIdentityLinks, "auth/me/identity-links");
 
 export function useUserIdentityLinks(id: string) {
-  return useQuery(() => ({
-    queryKey: userIdentityLinksKey(id),
-    queryFn: async (): Promise<IdentityLink[]> => {
-      const { data, error } = await api.GET("/users/{id}/identity-links", { params: { path: { id } } });
-      if (error) throw error;
-      return (data?.links ?? []) as IdentityLink[];
-    },
-  }));
+  return useRead(userIdentityLinksQuery, () => [id] as const);
 }
 
 export function useLinkIdentity(id: string) {
-  const qc = useQueryClient();
   return async (identifier: string): Promise<Result> => {
     const { error } = await api.POST("/users/{id}/identity-links", { params: { path: { id } }, body: { identifier } });
     if (error) return { ok: false, message: detail(error, "Could not link that identity.") };
-    await qc.invalidateQueries({ queryKey: userIdentityLinksKey(id) });
+    await revalidate(keyPrefix(userIdentityLinksQuery, id));
     return { ok: true };
   };
 }
 
 export function useUnlinkIdentity(id: string) {
-  const qc = useQueryClient();
   return async (link: string): Promise<Result> => {
     const { error, response } = await api.DELETE("/users/{id}/identity-links/{link}", { params: { path: { id, link } } });
     if (error && response.status !== 404) return { ok: false, message: detail(error, "Could not unlink that identity.") };
-    await qc.invalidateQueries({ queryKey: userIdentityLinksKey(id) });
+    await revalidate(keyPrefix(userIdentityLinksQuery, id));
     return { ok: true };
   };
 }
 
 export function useMyIdentityLinks() {
-  return useQuery(() => ({
-    queryKey: MY_IDENTITY_LINKS_KEY,
-    queryFn: async (): Promise<IdentityLink[]> => {
-      const { data, error } = await api.GET("/auth/me/identity-links");
-      if (error) throw error;
-      return (data?.links ?? []) as IdentityLink[];
-    },
-  }));
+  return useRead(myIdentityLinksQuery);
 }
 
 // startSelfLink confirms the password and returns the provider URL the
@@ -82,14 +81,13 @@ export async function startSelfLink(currentPassword: string): Promise<{ ok: true
 }
 
 export function useUnlinkSelf() {
-  const qc = useQueryClient();
   return async (link: string, currentPassword: string): Promise<Result> => {
     const { error } = await api.POST("/auth/me/identity-links/{link}:unlink", {
       params: { path: { link } },
       body: { current_password: currentPassword },
     });
     if (error) return { ok: false, message: detail(error, "Could not unlink that identity.") };
-    await qc.invalidateQueries({ queryKey: MY_IDENTITY_LINKS_KEY });
+    await revalidate(myIdentityLinksQuery.key);
     return { ok: true };
   };
 }

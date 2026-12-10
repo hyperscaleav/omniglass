@@ -70,8 +70,9 @@ export type FormActions = {
 };
 
 export function createFormActions(): FormActions {
-  const [binding, setBinding] = createSignal<FormBinding | undefined>();
-  const [attempted, setAttempted] = createSignal(false);
+  // bind runs in a body's setup (and its cleanup), an owned scope, so the write is owned.
+  const [binding, setBinding] = createSignal<FormBinding | undefined>(undefined, { ownedWrite: true });
+  const [attempted, setAttempted] = createSignal(false, { ownedWrite: true });
   return {
     binding,
     attempted,

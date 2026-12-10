@@ -160,8 +160,8 @@ const sameRange = (a: TimeRange | undefined, b: TimeRange | undefined) => JSON.s
 
 export function useTimeRange(): HostRange {
   const [params, setParams] = useSearchParams();
-  const given = createMemo(() => parseGivenRange(params as Record<string, string | string[] | undefined>), undefined, { equals: sameRange });
-  const range = createMemo(() => given() ?? DEFAULT_RANGE, DEFAULT_RANGE, { equals: sameRange });
+  const given = createMemo(() => parseGivenRange(params as Record<string, string | string[] | undefined>), { equals: sameRange });
+  const range = createMemo(() => given() ?? DEFAULT_RANGE, { equals: sameRange });
   return {
     range,
     given,

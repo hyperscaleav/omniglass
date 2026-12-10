@@ -1,6 +1,7 @@
 import { api } from "../api/client";
 import type { CatalogIdRef, CatalogNameRef } from "./catalog_key";
 import type { ClassifierKind } from "./classifier_properties";
+import { query } from "@solidjs/router";
 
 // The classifier-metrics data layer: the metric lane of lib/classifier_properties,
 // thin typed wrappers over the generated client for the declared-METRIC contract
@@ -37,11 +38,10 @@ export type SetClassifierMetric = {
   required: boolean;
 };
 
-// One cache namespace per classifier kind, so two classifiers that share an id
-// never collide, and separate from the property lane's namespace.
-// The classifier is keyed by its namespace and key (ADR-0318), so a shipped
-// classifier and the operator's of the same name never share an entry.
-export const classifierMetricsKey = (kind: ClassifierKind, ref: CatalogIdRef) => [`${kind}-metrics`, ref.namespace, ref.id] as const;
+// The kind is the first argument, so two classifiers that share an id never
+// collide, and the classifier is keyed by its namespace and key (ADR-0318), so a
+// shipped classifier and the operator's of the same name never share an entry.
+export const classifierMetricsQuery = query((kind: ClassifierKind, namespace: string, id: string) => classifierMetrics(kind, { namespace, id }), "classifier-metrics");
 
 export async function classifierMetrics(kind: ClassifierKind, parent: CatalogIdRef): Promise<ClassifierMetric[]> {
   const res =
