@@ -1,27 +1,24 @@
-import { describe, it, expect, afterEach, beforeAll, vi } from "vitest";
+import { describe, it, expect, afterEach, beforeAll } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CalcRules from "./CalcRules";
-import { CALC_RULES_KEY, calcStateKey, type CalcRule, type CalcRuleState } from "../lib/calc_rules";
-import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
-import { METRICS_KEY, type MetricRow } from "../lib/metric_types";
-import { COMPONENT_TYPES_KEY } from "../lib/component_types";
-import { COMPONENTS_KEY } from "../lib/components";
-import { SYSTEM_TYPES_KEY } from "../lib/system_types";
-import { SYSTEMS_KEY } from "../lib/systems";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type CalcRule, type CalcRuleState } from "../lib/calc_rules";
+import { type PropertyRow } from "../lib/properties";
+import { type MetricRow } from "../lib/metric_types";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { expressionText, typeExpression, warmExpressionEditor } from "../components/ExpressionField.testing";
 import { answerConfirms } from "../lib/confirm.testkit";
+import { reply, serve, type Req, type Server, type Table } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The Calc rules page (#999, #1018): a FlatList over /calc-rules, each row
 // reading its owner kind, inputs, reduce (an expression, as code), output and
 // live counts; a row opens a blade with the rule and its state per owner, in
 // the server's order; New and Edit open the one CalcRuleForm in a Drawer: the
 // inputs (a key and its alias), then the expression editor with starters,
-// then the preview. Data is seeded into the query cache; writes
-// are caught at fetch.
+// then the preview. A fake API server answers the reads and records the writes.
 
 const mean: CalcRule = {
   id: uuidFor("calc-room-mean"), name: "room-mean", label: "Room mean", owner_kind: "system",
@@ -66,85 +63,116 @@ const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: 
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], fleet_permissions: ["*:read"], grants: [{ role: "viewer", scope_kind: "all" }] };
 
 const asides = () => document.querySelectorAll("aside[data-blade]");
-const blade = () =>
-  waitFor(() => {
+let current: Server;
+const blade = async () => {
+  const el = await waitFor(() => {
     const el = asides()[0];
     if (!el) throw new Error("no blade yet");
     return el as HTMLElement;
   });
+  await current.settle();
+  return el;
+};
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
+// The state route answers the first owners, and every owner when the page asks
+// for more (limit=1000).
+const stateAnswer = (req: Req) =>
+  req.query.get("limit") === "1000"
+    ? { owners: [...state.owners, { ...state.owners[1], owner: "sys-n", owner_id: uuidFor("sys-n") }], total: 14, pending_depth: 1 }
+    : state;
 
-function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: PropertyRow[] = properties) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...CALC_RULES_KEY], rules);
-  qc.setQueryData([...calcStateKey({ namespace: "local", name: "room-mean" }, 12, "system")], state);
-  qc.setQueryData([...calcStateKey({ namespace: "local", name: "busy" }, 12)], { owners: [], total: 0, pending_depth: 0 });
-  qc.setQueryData([...PROPERTIES_KEY], props);
-  qc.setQueryData([...METRICS_KEY], metrics);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], []);
-  qc.setQueryData([...COMPONENTS_KEY], []);
-  qc.setQueryData([...SYSTEM_TYPES_KEY], [{ id: uuidFor("st-av"), name: "av", label: "AV", namespace: "builtin", official: true }]);
-  qc.setQueryData([...SYSTEMS_KEY], []);
-  qc.setQueryData([...ME_KEY], me);
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <Router><Route path="*" component={CalcRules} /></Router>
+// What routes() set up for the next mount: the write, validate and preview
+// routes, plus the lists.
+let extra: Table = {};
+
+async function mount(me: Me = admin, rules: CalcRule[] = [mean, busy], props: PropertyRow[] = properties) {
+  // Each catalog lists its own tier: the route says the tier, the wire
+  // names none (the console's rows carry it once read).
+  const wire = ({ owner_kind: _tier, ...r }: CalcRule) => r;
+  const server = (current = serve({
+    "/auth/me": me,
+    "/calc-rules": { calc_rules: rules.filter((r) => r.owner_kind === "component").map(wire) },
+    "/system-calc-rules": { calc_rules: rules.filter((r) => r.owner_kind === "system").map(wire) },
+    "/system-calc-rules/{namespace}/{name}/state": stateAnswer,
+    "/calc-rules/{namespace}/{name}/state": { owners: [], total: 0, pending_depth: 0 },
+    "/property-types": { properties: props },
+    "/metric-types": { metric_types: metrics },
+    "/component-types": { component_types: [] },
+    "/components": { components: [] },
+    "/system-types": { system_types: [{ id: uuidFor("st-av"), name: "av", label: "AV", namespace: "builtin", official: true }] },
+    "/systems": { systems: [] },
+    "/standards": { standards: [] },
+    "/products": { products: [] },
+    "/views/{kind}/{namespace}/{name}/bindings": { bindings: [], bind_points: ["standard", "system"] },
+    ...extra,
+  }));
+  const r = render(() => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })}>
+      <Router><Route path="*" component={() => <SignedIn><CalcRules /></SignedIn>} /></Router>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return r;
 }
 
 // Answers the write, validate and preview routes, recording every request.
 // validate binds each input it is sent, and answers a name no input binds
 // with its position and the name.
-function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false }, lists: { component: CalcRule[]; system: CalcRule[] } = { component: [busy], system: [mean] }) {
+function routes(preview: unknown = { owners: [], owners_judged: 0, owners_total: 0, owner_cap: 200, truncated: false }) {
   const reqs: { method: string; url: string; body: unknown }[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    const body = req.method === "GET" || req.method === "DELETE" ? undefined : await req.clone().json();
-    reqs.push({ method: req.method, url: req.url, body });
-    if (req.url.endsWith("/expressions:validate")) {
-      const b = body as { source: string; inputs?: { alias: string }[] };
+  const rec = (fn: (req: Req) => unknown) => (req: Req) => {
+    reqs.push({ method: req.method, url: `http://localhost/api/v1${req.path}${req.query.size ? `?${req.query}` : ""}`, body: req.body });
+    return fn(req);
+  };
+  extra = {
+    "POST /expressions:validate": rec((req) => {
+      const b = req.body as { source: string; inputs?: { alias: string }[] };
       const bound = new Set((b.inputs ?? []).map((i) => i.alias));
       const unbound = /\bfan\b/.test(b.source) && !bound.has("fan");
-      return json({ ok: !unbound, site: "calc", value_type: "bool", result_type: "bool",
+      return { ok: !unbound, site: "calc", value_type: "bool", result_type: "bool",
         diagnostics: unbound ? [{ line: 1, column: b.source.indexOf("fan") + 1, phase: "type", severity: "error", message: "fan is not an input of this rule", unbound: "fan" }] : [],
         bindings: (b.inputs ?? []).map((i) => ({ name: i.alias, type: "[]bool" })), builtins: ["any", "avg", "max"],
-        budget: { iterations: 100000, memory: 50000, deadline: "25ms" } });
-    }
-    if (req.url.endsWith("/metric-types") || req.url.endsWith("/property-types")) {
-      const b = body as { name: string };
-      if (b.name === "Bad Name") {
-        return json({ title: "Unprocessable Entity", status: 422, detail: "validation failed",
-          errors: [{ location: "body.name", message: "expected string to match pattern", value: b.name }] }, 422);
-      }
-      return json({ namespace: "local", official: false, ...(body as object) }, 201);
-    }
-    if (req.url.endsWith("/calc-rules:preview")) return json(preview);
-    if (req.url.includes("/state")) {
-      return json({ owners: [...state.owners, { ...state.owners[1], owner: "sys-n", owner_id: uuidFor("sys-n") }], total: 14, pending_depth: 1 });
-    }
-    if (req.method === "POST" || req.method === "PATCH") return json({ ...mean, ...(body as object) });
-    // Each catalog lists its own tier: the route says the tier, the wire
-    // names none (the console's rows carry it once read).
-    const wire = ({ owner_kind: _tier, ...r }: CalcRule) => r;
-    if (new URL(req.url).pathname.endsWith("/system-calc-rules")) return json({ calc_rules: lists.system.map(wire) });
-    return json({ calc_rules: lists.component.map(wire) });
-  });
+        budget: { iterations: 100000, memory: 50000, deadline: "25ms" } };
+    }),
+    "/system-calc-rules/{namespace}/{name}/state": rec(stateAnswer),
+    "POST /metric-types": rec(createType),
+    "POST /property-types": rec(createType),
+    "POST /calc-rules:preview": rec(() => preview),
+    "POST /system-calc-rules:preview": rec(() => preview),
+    "POST /calc-rules": rec(write),
+    "POST /system-calc-rules": rec(write),
+    "PATCH /calc-rules/{namespace}/{name}": rec(write),
+    "PATCH /system-calc-rules/{namespace}/{name}": rec(write),
+    "POST /calc-rules/{namespace}/{name}:rename": rec(write),
+    "POST /system-calc-rules/{namespace}/{name}:rename": rec(write),
+    "DELETE /calc-rules/{namespace}/{name}": rec(() => reply({}, 204)),
+    "DELETE /system-calc-rules/{namespace}/{name}": rec(() => reply({}, 204)),
+  };
   return reqs;
 }
+
+function createType(req: Req) {
+  const b = req.body as { name: string };
+  if (b.name === "Bad Name") {
+    return reply({ title: "Unprocessable Entity", status: 422, detail: "validation failed",
+      errors: [{ location: "body.name", message: "expected string to match pattern", value: b.name }] }, 422);
+  }
+  return reply({ namespace: "local", official: false, ...b }, 201);
+}
+
+const write = (req: Req) => ({ ...mean, ...(req.body as object) });
 
 // The editor's lazy chunk is loaded once, before any test (see warmExpressionEditor).
 beforeAll(warmExpressionEditor);
 
 describe("Calc rules page", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    extra = {};
+  });
 
-  it("lists each rule with its owner kind, inputs, reduce as code, output and live counts", () => {
+  it("lists each rule with its owner kind, inputs, reduce as code, output and live counts", async () => {
     routes();
-    mount();
+    await mount();
     expect(screen.getByText("Room mean")).toBeTruthy();
     const code = screen.getByText("avg(t)");
     expect(code.tagName).toBe("CODE");
@@ -160,7 +188,7 @@ describe("Calc rules page", () => {
 
   it("filters by tier with the All / Component / System control, in step with a typed tier chip", async () => {
     routes();
-    mount();
+    await mount();
     const tier = (name: string) => within(screen.getByTestId("tier-filter")).getByRole("radio", { name }) as HTMLInputElement;
     expect(tier("All").checked).toBe(true);
     fireEvent.click(tier("Component"));
@@ -179,7 +207,7 @@ describe("Calc rules page", () => {
 
   it("shows a rule's state per owner in the server's order, naming what it may and counting what it may not", async () => {
     const reqs = routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Room mean"));
     const b = await blade();
     const region = within(b).getByRole("region", { name: "State" });
@@ -204,7 +232,7 @@ describe("Calc rules page", () => {
 
   it("alerts a rule whose stored reduce does not compile", async () => {
     routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Busy"));
     const b = await blade();
     const alert = within(b).getByTestId("calc-error");
@@ -220,7 +248,7 @@ describe("Calc rules page", () => {
     routes();
     const warned: CalcRule = { ...mean, calc_warnings: [{ field: "reduce.expr", line: 0, column: 0, code: "unused-alias",
       message: "the input up is never named in the expression, so the rule reads it for nothing; use it, or remove the input" }] };
-    mount(admin, [warned, busy]);
+    await mount(admin, [warned, busy]);
     fireEvent.click(screen.getByText("Room mean"));
     const b = await blade();
     const note = within(b).getByTestId("calc-warnings");
@@ -230,16 +258,17 @@ describe("Calc rules page", () => {
     expect(within(b).queryByTestId("calc-error")).toBeNull();
   });
 
-  it("offers New rule only on an all-scope grant", () => {
+  it("offers New rule only on an all-scope grant", async () => {
     routes();
-    mount(viewer);
+    await mount(viewer);
     expect(screen.queryByText("New rule")).toBeNull();
   });
 
   it("creates a rule: the key pre-fills its alias, a starter starts the expression", async () => {
     const reqs = routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     fireEvent.input(name, { target: { value: "temp-peak" } });
     fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "room-temperature" } });
@@ -265,8 +294,9 @@ describe("Calc rules page", () => {
 
   it("refuses an alias the server would, saying why", async () => {
     routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "in-call" } });
     const alias = screen.getByLabelText("Input 1 alias") as HTMLInputElement;
@@ -284,8 +314,9 @@ describe("Calc rules page", () => {
 
   it("binds a name the expression uses to a new input, from the fault", async () => {
     routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "in-call" } });
     fireEvent.change(screen.getByLabelText("Writes"), { target: { value: "busy-flag" } });
@@ -304,8 +335,9 @@ describe("Calc rules page", () => {
       ],
       owners_judged: 2, owners_total: 3, owner_cap: 2, truncated: true,
     });
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     fireEvent.input(await waitFor(() => screen.getByLabelText("Name")), { target: { value: "in-use" } });
     fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "in-call" } });
     fireEvent.input(screen.getByLabelText("Input 1 alias"), { target: { value: "call" } });
@@ -333,8 +365,9 @@ describe("Calc rules page", () => {
   // created metric is selected as what the rule writes.
   it("registers the output inline and selects it", async () => {
     const reqs = routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     fireEvent.click(screen.getByRole("button", { name: "New metric" }));
     const name = screen.getByLabelText("New metric name") as HTMLInputElement;
@@ -357,8 +390,9 @@ describe("Calc rules page", () => {
 
   it("registers a property output inline with its data type", async () => {
     const reqs = routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     fireEvent.click(screen.getByRole("button", { name: "New property" }));
     fireEvent.input(screen.getByLabelText("New property name"), { target: { value: "is-busy" } });
@@ -370,7 +404,7 @@ describe("Calc rules page", () => {
 
   it("states the binding on the blade", async () => {
     routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Room mean"));
     const b = await blade();
     expect(within(b).getByTestId("calc-binding").textContent).toContain("Writes avg-temp on each system. No other rule or collector may write it.");
@@ -389,11 +423,12 @@ describe("Calc rules page", () => {
     const props: PropertyRow[] = [...properties, { name: "outlet-state", data_type: "string", label: "Outlet State", namespace: "builtin", official: true },
       { name: "pair-state", data_type: "string", label: "Pair", namespace: "local", official: false }];
     const reqs = routes();
-    mount(admin, [mean, pair], props);
+    await mount(admin, [mean, pair], props);
     fireEvent.click(screen.getByText("Pair"));
     const b = await blade();
     expect(b.textContent).toContain("[3]");
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await current.settle();
     const instance = await waitFor(() => screen.getByLabelText("Input 2 instance") as HTMLInputElement);
     expect(instance.value).toBe("3");
     fireEvent.input(screen.getByLabelText("Label"), { target: { value: "Video and amp" } });
@@ -406,10 +441,11 @@ describe("Calc rules page", () => {
 
   it("edits a rule, renaming it with its own method after the patch", async () => {
     const reqs = routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Room mean"));
     await blade();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await current.settle();
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     expect((screen.getByLabelText("Derives on") as HTMLSelectElement).disabled).toBe(true);
     expect((screen.getByLabelText("Input 1 alias") as HTMLInputElement).value).toBe("t");
@@ -427,8 +463,9 @@ describe("Calc rules page", () => {
   // tier, never the deprecated owner_kind.
   it("checks a system rule's reduce at the system tier", async () => {
     const reqs = routes();
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New rule"));
+    await current.settle();
     await waitFor(() => screen.getByLabelText("Name"));
     fireEvent.change(screen.getByLabelText("Derives on"), { target: { value: "system" } });
     fireEvent.change(screen.getByLabelText("Input 1 key"), { target: { value: "room-temperature" } });
@@ -445,13 +482,14 @@ describe("Calc rules page", () => {
   it("keeps a component rule and a system rule of one name apart", async () => {
     const compMean: CalcRule = { ...busy, id: uuidFor("calc-comp-room-mean"), name: "room-mean", label: "Room mean (component)", calc_error: undefined, enabled: true };
     const sysMean: CalcRule = { ...mean, label: "Room mean (system)" };
-    const reqs = routes(undefined, { component: [compMean], system: [sysMean] });
-    mount(admin, [compMean, sysMean]);
+    const reqs = routes();
+    await mount(admin, [compMean, sysMean]);
     for (const [label, tier, route] of [["Room mean (system)", "system", "/system-calc-rules/local/room-mean"], ["Room mean (component)", "component", "/calc-rules/local/room-mean"]] as const) {
       fireEvent.click(screen.getByText(label, { selector: "a, span, div" }));
       const b = await blade();
       await waitFor(() => expect(within(b).getByTestId("calc-binding").textContent).toContain(`on each ${tier}`));
       fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await current.settle();
       await waitFor(() => expect((screen.getByLabelText("Derives on") as HTMLSelectElement).value).toBe(tier));
       fireEvent.input(screen.getByLabelText("Label"), { target: { value: `${label} edited` } });
       const submit = screen.getByText("Save rule").closest("button") as HTMLButtonElement;
@@ -473,7 +511,7 @@ describe("Calc rules page", () => {
   it("deletes from the destructive slot, the toggle under More actions", async () => {
     const reqs = routes();
     answerConfirms(true);
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Room mean"));
     const b = await blade();
     const del = within(b).getByRole("button", { name: "Delete" });

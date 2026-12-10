@@ -3,9 +3,9 @@ import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { createSignal } from "solid-js";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SessionNotice from "./SessionNotice";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
 import { REACHABILITY_KEY, type ReachEndpoint } from "../lib/reachability";
-import { ENDPOINTS_KEY } from "../lib/endpoints";
+import { serve } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { isOff } from "../test-tip";
 
@@ -14,7 +14,7 @@ import { isOff } from "../test-tip";
 // of the reason), and offers Trust this key behind endpoint:retry. Trusting is
 // a security decision, so it confirms first, teaching why a key changes; the
 // confirm sends exactly the key it showed, and a key that changed while it was
-// open is never sent. Data is seeded into the query cache, the house shape.
+// open is never sent. The API is a fake server.
 
 const now = Date.now();
 const ago = (ms: number) => new Date(now - ms).toISOString();
@@ -44,14 +44,18 @@ const hostKeyRejected = (over: Partial<ReachEndpoint> = {}): ReachEndpoint => ({
 const operator: Me = { user: { id: "p1", kind: "person" }, permissions: ["*:read", "endpoint:update", "endpoint:retry"], grants: [] };
 const viewer: Me = { user: { id: "p2", kind: "person" }, permissions: ["*:read"], grants: [] };
 
-const ok = () =>
-  new Response(JSON.stringify({ id: epId, name: "ssh", transport: "ssh" }), { status: 200, headers: { "Content-Type": "application/json" } });
+const retryPath = `/endpoints/${epId}:retry`;
+const ok = () => ({ id: epId, name: "ssh", transport: "ssh" });
+const trusts = (server: { callsTo(m: string, p: string): unknown[] }) => server.callsTo("POST", retryPath);
 
-function mount(start: ReachEndpoint, me: Me | null = operator) {
+async function mount(start: ReachEndpoint, me: Me | null = operator, retry: unknown = ok()) {
+  const server = serve({
+    "/auth/me": me ?? new Response(null, { status: 401 }),
+    "/components/{name}/reachability": { component: "panel", endpoints: [start] },
+    "/endpoints": { endpoints: [] },
+    [`POST ${retryPath}`]: retry,
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...REACHABILITY_KEY(compId)], { component: "panel", endpoints: [start] });
-  qc.setQueryData([...ENDPOINTS_KEY], []);
   const invalidate = vi.spyOn(qc, "invalidateQueries");
   const [iface, setIface] = createSignal(start);
   render(() => (
@@ -59,7 +63,8 @@ function mount(start: ReachEndpoint, me: Me | null = operator) {
       <SessionNotice iface={iface()} component={compId} now={now} />
     </QueryClientProvider>
   ));
-  return { setIface, invalidate };
+  await server.settle();
+  return { setIface, invalidate, server };
 }
 
 const trustButton = () => screen.getByRole("button", { name: "Trust this key" }) as HTMLButtonElement;
@@ -68,11 +73,11 @@ const dialog = () => screen.getByRole("alertdialog");
 // Kobalte hides the page outside a modal a frame after it opens, not on open.
 const confirmButton = () => within(dialog()).getByRole("button", { name: "Trust this key" }) as HTMLButtonElement;
 
-describe("PinnedKeyNotice", () => {
+describe("PinnedKeyNotice", async () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it("names the pinned and the offered key from the gate, never from the reason", () => {
-    mount(hostKeyRejected());
+  it("names the pinned and the offered key from the gate, never from the reason", async () => {
+    await mount(hostKeyRejected());
     const notice = screen.getByTestId("pinned-key-notice");
     expect(screen.getByTestId("pinned-key").textContent).toBe(pinned);
     expect(screen.getByTestId("offered-key").textContent).toBe(offered);
@@ -81,7 +86,7 @@ describe("PinnedKeyNotice", () => {
   });
 
   it("teaches each key on its label", async () => {
-    mount(hostKeyRejected());
+    await mount(hostKeyRejected());
     const tip = screen.getByRole("button", { name: "More about Offered host key" });
     fireEvent.keyDown(document.body, { key: "Tab" });
     tip.focus();
@@ -89,8 +94,7 @@ describe("PinnedKeyNotice", () => {
   });
 
   it("confirms before trusting, teaching why a key changes, and Cancel sends nothing", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch");
-    mount(hostKeyRejected());
+    const { server } = await mount(hostKeyRejected());
     fireEvent.click(trustButton());
     const d = dialog();
     expect(d.textContent).toContain(pinned);
@@ -104,19 +108,15 @@ describe("PinnedKeyNotice", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     await new Promise((r) => setTimeout(r, 20));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(trusts(server)).toHaveLength(0);
   });
 
   it("trusts exactly the offered key it showed, then waits on the session", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(ok());
-    const { invalidate } = mount(hostKeyRejected());
+    const { invalidate, server } = await mount(hostKeyRejected());
     fireEvent.click(trustButton());
     fireEvent.click(confirmButton());
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    const req = fetchMock.mock.calls[0][0] as Request;
-    expect(req.method).toBe("POST");
-    expect(req.url).toContain(`/endpoints/${epId}:retry`);
-    expect(await req.json()).toEqual({ host_key: offered });
+    await waitFor(() => expect(trusts(server)).toHaveLength(1));
+    expect(server.callsTo("POST", retryPath)[0].body).toEqual({ host_key: offered });
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: [...REACHABILITY_KEY(compId)] }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     // Until the session moves, neither Trust nor Retry can stack a second redial.
@@ -128,8 +128,7 @@ describe("PinnedKeyNotice", () => {
   // confirm was open. The confirm keeps showing the key it opened with, says
   // the offer moved, and will not send a key the operator did not read.
   it("never sends a key that changed while the confirm was open", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(ok());
-    const { setIface } = mount(hostKeyRejected());
+    const { setIface, server } = await mount(hostKeyRejected());
     fireEvent.click(trustButton());
     setIface(hostKeyRejected({ rejection: { rung: "responsive", class: "host-key", ts: "2026-10-23T11:58:00.000Z", pinned_key: pinned, offered_key: offeredAgain } }));
     const d = dialog();
@@ -139,17 +138,18 @@ describe("PinnedKeyNotice", () => {
     expect(isOff(confirm)).toBe(true);
     fireEvent.click(confirm);
     await new Promise((r) => setTimeout(r, 20));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(trusts(server)).toHaveLength(0);
   });
 
   it("says why the server refused a trust, in the confirm", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    await mount(
+      hostKeyRejected(),
+      operator,
       new Response(JSON.stringify({ title: "Conflict", status: 409, detail: `the component now offers ${offeredAgain}, not the key sent` }), {
         status: 409,
         headers: { "Content-Type": "application/problem+json" },
       }),
     );
-    mount(hostKeyRejected());
     fireEvent.click(trustButton());
     fireEvent.click(confirmButton());
     expect((await screen.findByRole("alert")).textContent).toContain(offeredAgain);
@@ -157,20 +157,19 @@ describe("PinnedKeyNotice", () => {
   });
 
   it("greys Trust with its reason for a caller without endpoint:retry, and never opens or calls", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch");
-    mount(hostKeyRejected(), viewer);
+    const { server } = await mount(hostKeyRejected(), viewer);
     expect(isOff(trustButton())).toBe(true);
     expect(screen.getByLabelText(/trusting a key needs the endpoint:retry permission/i)).toBeTruthy();
     fireEvent.click(trustButton());
     expect(screen.queryByRole("alertdialog")).toBeNull();
     await new Promise((r) => setTimeout(r, 20));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(trusts(server)).toHaveLength(0);
     // The keys are still read: a viewer can tell the operator what changed.
     expect(screen.getByTestId("offered-key").textContent).toBe(offered);
   });
 
-  it("offers no trust for a refusal that is not about a key", () => {
-    mount(hostKeyRejected({ session: { state: "rejected", ts: ago(30_000), reason: "auth: auth rejected" }, rejection: { rung: "authenticated", class: "auth", ts: "2026-10-23T11:58:00.000Z" } }));
+  it("offers no trust for a refusal that is not about a key", async () => {
+    await mount(hostKeyRejected({ session: { state: "rejected", ts: ago(30_000), reason: "auth: auth rejected" }, rejection: { rung: "authenticated", class: "auth", ts: "2026-10-23T11:58:00.000Z" } }));
     expect(screen.queryByTestId("pinned-key-notice")).toBeNull();
     expect(screen.queryByRole("button", { name: "Trust this key" })).toBeNull();
     expect(screen.getByTestId("session-reason").textContent).toBe("auth: auth rejected");
@@ -181,35 +180,34 @@ describe("PinnedKeyNotice", () => {
 // session (an ssh probe's host key, a pinned tls certificate's key), reads the
 // same: both keys from the gate, Trust this key behind endpoint:retry, and the
 // trust waits on the gate rather than a session there is none of.
-describe("PinnedKeyNotice for a probe's gate, no session held", () => {
+describe("PinnedKeyNotice for a probe's gate, no session held", async () => {
   beforeEach(() => vi.restoreAllMocks());
 
   it.each([
     ["ssh", "host-key", "The host key changed"],
     ["tls", "certificate", "The certificate key changed"],
   ] as const)("names both keys of a %s probe's refusal and trusts the offered one", async (transport, cls, heading) => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(ok());
     const probe = hostKeyRejected({
       endpoint: transport,
       transport,
       session: undefined,
       rejection: { rung: "responsive", class: cls, ts: ago(40_000), pinned_key: pinned, offered_key: offered, reason: `${cls}: the key changed` },
     });
-    const { invalidate } = mount(probe);
+    const { invalidate, server } = await mount(probe);
     expect(screen.getByText(heading)).toBeTruthy();
     expect(screen.getByTestId("pinned-key").textContent).toBe(pinned);
     expect(screen.getByTestId("offered-key").textContent).toBe(offered);
     expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
     fireEvent.click(trustButton());
     fireEvent.click(confirmButton());
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-    expect(await (fetchMock.mock.calls[0][0] as Request).json()).toEqual({ host_key: offered });
+    await waitFor(() => expect(trusts(server)).toHaveLength(1));
+    expect(trusts(server)[0]).toMatchObject({ body: { host_key: offered } });
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: [...REACHABILITY_KEY(compId)] }));
     await waitFor(() => expect(isOff(trustButton())).toBe(true));
   });
 
-  it("greys Trust for a caller without endpoint:retry, the keys still read", () => {
-    mount(hostKeyRejected({ session: undefined, rejection: { rung: "responsive", class: "host-key", ts: ago(40_000), pinned_key: pinned, offered_key: offered } }), viewer);
+  it("greys Trust for a caller without endpoint:retry, the keys still read", async () => {
+    await mount(hostKeyRejected({ session: undefined, rejection: { rung: "responsive", class: "host-key", ts: ago(40_000), pinned_key: pinned, offered_key: offered } }), viewer);
     expect(isOff(trustButton())).toBe(true);
     expect(screen.getByTestId("offered-key").textContent).toBe(offered);
   });

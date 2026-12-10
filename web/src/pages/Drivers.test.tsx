@@ -1,15 +1,16 @@
 import "@testing-library/jest-dom/vitest";
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import Drivers from "./Drivers";
-import { DRIVERS_KEY, type Driver } from "../lib/drivers";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Driver } from "../lib/drivers";
+import { type Me } from "../lib/auth";
+import { reply, serve } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 import { uuidFor } from "../lib/testids";
 
 // Drivers is the driver catalog on the flat FlatList surface (the driver
-// picker on the product form). Data is seeded into the query cache so no
-// server is needed. Catalog rows carry a uuid id and the name in
+// picker on the product form). The fake server answers its reads. Catalog rows carry a uuid id and the name in
 // name (ADR-0062); the console addresses rows by the handle.
 const seed: Driver[] = [
   { id: uuidFor("drv-snmp-generic"), name: "snmp-generic", label: "Generic SNMP", namespace: "builtin", official: true, version: "1.0.0" },
@@ -18,13 +19,22 @@ const seed: Driver[] = [
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 
-function mount(me: Me = admin) {
+function mount(me: Me = admin, over: Record<string, unknown> = {}) {
+  serve({
+    "/auth/me": me,
+    "/drivers": { drivers: seed },
+    // What the blade of a driver reads beside it.
+    "/metric-types": { metric_types: [] },
+    "/property-types": { properties: [] },
+    "/event-types": { event_types: [] },
+    "/products": { products: [] },
+    "/components": { components: [] },
+    ...over,
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...DRIVERS_KEY], seed);
-  qc.setQueryData([...ME_KEY], me);
   return render(() => (
     <QueryClientProvider client={qc}>
-      <Drivers />
+      <SignedIn><Drivers /></SignedIn>
     </QueryClientProvider>
   ));
 }
@@ -33,8 +43,6 @@ function mount(me: Me = admin) {
 // shows it, and the substring filter matches it. With uuid-shaped fixture ids
 // these fail when the page feeds the uuid anywhere an operator reads or types.
 describe("Drivers addressing honesty (#469)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("shows the handle in the Name column and finds the row by it in the filter", async () => {
     mount();
     expect(await screen.findByText("Generic SNMP")).toBeInTheDocument();
@@ -51,8 +59,6 @@ describe("Drivers addressing honesty (#469)", () => {
 // The identity primitive: one "Name" column carrying the label over the handle,
 // not a pair of columns that read differently here than on the next page.
 describe("Drivers identity column", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("carries both identities in one Name column", async () => {
     mount();
     await screen.findByText("Generic SNMP");
@@ -65,8 +71,6 @@ describe("Drivers identity column", () => {
 // and the handle follows, which is the only way the kebab constraint stays out of
 // their way. Hand-editing the handle ends the coupling for good.
 describe("Drivers create derives the handle", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("derives the handle from the label until the operator edits it", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: /new driver/i }));
@@ -89,19 +93,17 @@ describe("Drivers create derives the handle", () => {
 // create ctx exposes select for exactly this, but every catalog page wired
 // onCreated to close, silently discarding the created row.
 describe("Drivers create lands on the new row (#471)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("opens the created driver's blade after a successful create", async () => {
     const created = { id: uuidFor("drv-custom-x"), name: "custom-x", label: "Custom X", namespace: "local", official: false };
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.includes("/drivers")) {
-        return new Response(JSON.stringify(created), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
+    let made = false;
+    mount(admin, {
+      "POST /drivers": () => {
+        made = true;
+        return reply(created, 201);
+      },
       // The post-create invalidation refetch sees the new row.
-      return new Response(JSON.stringify({ drivers: [...seed, created] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      "/drivers": () => ({ drivers: made ? [...seed, created] : seed }),
     });
-    mount();
     fireEvent.click(await screen.findByRole("button", { name: /new driver/i }));
     fireEvent.input(screen.getByPlaceholderText("snmp-generic"), { target: { value: "custom-x" } });
     fireEvent.input(screen.getByPlaceholderText("Generic SNMP"), { target: { value: "Custom X" } });

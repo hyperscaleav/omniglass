@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import TreeList, { type ListConfig, type ListNode } from "./TreeList";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
+import { serve } from "../testing/server";
 
 // Opening the same row twice lands on the same ?open= address and renders one drawer, so a
 // double open is invisible in the DOM. Record every open the list issues to count them.
@@ -29,9 +30,9 @@ type N = ListNode & { kind: string };
 const node = (id: string, children: N[] = []): N => ({ id, display: id, kind: "t", children });
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], grants: [] };
 
-function mount(flat: boolean, onOpenNode = vi.fn()) {
+async function mount(flat: boolean, onOpenNode = vi.fn()) {
+  const server = serve({ "/auth/me": admin });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], admin);
   const nodes = [node("alpha", [node("beta")]), node("gamma")];
   const config: ListConfig<N> = {
     entity: { name: "file", plural: "Files" },
@@ -53,6 +54,7 @@ function mount(flat: boolean, onOpenNode = vi.fn()) {
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
   return onOpenNode;
 }
 
@@ -65,8 +67,8 @@ describe("TreeList rows", () => {
   });
 
   for (const flat of [true, false]) {
-    it(`no role=button element holds a focusable descendant (${flat ? "flat" : "tree"})`, () => {
-      mount(flat);
+    it(`no role=button element holds a focusable descendant (${flat ? "flat" : "tree"})`, async () => {
+      await mount(flat);
       const buttons = document.querySelectorAll("[role='button']");
       for (const b of buttons) expect(b.querySelectorAll(FOCUSABLE).length).toBe(0);
       // And the row itself is not one.
@@ -75,7 +77,7 @@ describe("TreeList rows", () => {
   }
 
   it("the name cell's primary control opens the node by keyboard activation and click", async () => {
-    mount(true);
+    await mount(true);
     const open = screen.getByRole("button", { name: /gamma/ });
     expect(open.tagName).toBe("BUTTON");
     // A native button turns Enter/Space into a click; assert the click path.
@@ -85,7 +87,7 @@ describe("TreeList rows", () => {
   });
 
   it("clicking elsewhere on the row still opens the node, once", async () => {
-    mount(true);
+    await mount(true);
     opens.length = 0;
     fireEvent.click(screen.getByText("gamma").closest("tr")!.querySelectorAll("td")[1]);
     await waitFor(() => expect(document.querySelectorAll("aside[data-blade]").length).toBe(1));
@@ -93,7 +95,7 @@ describe("TreeList rows", () => {
   });
 
   it("clicking the name button opens the node exactly once (the click does not also reach the row)", async () => {
-    mount(true);
+    await mount(true);
     opens.length = 0;
     fireEvent.click(screen.getByRole("button", { name: /gamma/ }));
     await waitFor(() => expect(document.querySelectorAll("aside[data-blade]").length).toBe(1));

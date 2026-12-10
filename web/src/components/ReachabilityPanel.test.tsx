@@ -2,8 +2,9 @@ import { describe, it, expect, vi } from "vitest";
 import { render, fireEvent, screen } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ReachabilityPanel from "./ReachabilityPanel";
-import { REACHABILITY_KEY, type Reachability } from "../lib/reachability";
-import { ENDPOINTS_KEY, type Endpoint } from "../lib/endpoints";
+import { type Reachability } from "../lib/reachability";
+import { type Endpoint } from "../lib/endpoints";
+import { serve, type Server, type Table } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { Router, Route } from "@solidjs/router";
 import { tipOf } from "../test-tip";
@@ -46,31 +47,54 @@ const seed: Reachability = {
   ],
 };
 
-function mount(data: Reachability = seed) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  // The expanded row is the endpoint detail body (#2436), which reads the
-  // endpoint by id: every row carries one, and the endpoints list holds it.
+// What the API answers: the component's reachability and its endpoints, plus
+// the reads an expanded row (the endpoint detail body) makes.
+let current: Server;
+const settle = () => current.settle();
+
+function api(data: Reachability, endpoints: Endpoint[], over: Table = {}) {
+  current = serve({
+    "/auth/me": { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] },
+    "/components/{name}/reachability": data,
+    "/endpoints": { endpoints },
+    "/drivers": { drivers: [] },
+    "/metric-types": { metric_types: [] },
+    "/components/{name}/metrics": { metrics: [] },
+    "/components/{name}/properties": { properties: [] },
+    ...over,
+  });
+  return current;
+}
+
+// The expanded row is the endpoint detail body (#2436), which reads the
+// endpoint by id: every row carries one, and the endpoints list holds it.
+function withIds(data: Reachability) {
   const rows = data.endpoints.map((e, i) => ({ ...e, id: e.id ?? uuidFor(`${data.component}-${e.endpoint}-${i}`) }));
-  qc.setQueryData([...REACHABILITY_KEY(data.component)], { ...data, endpoints: rows });
-  qc.setQueryData(
-    [...ENDPOINTS_KEY],
-    rows.map((e) => ({ id: e.id, name: e.endpoint, transport: e.transport, component_id: data.component, component: data.component, outpost: e.outpost })),
-  );
-  return render(() => (
+  const endpoints = rows.map((e) => ({ id: e.id, name: e.endpoint, transport: e.transport, component_id: data.component, component: data.component, outpost: e.outpost })) as Endpoint[];
+  return { data: { ...data, endpoints: rows }, endpoints };
+}
+
+async function mount(data: Reachability = seed) {
+  const w = withIds(data);
+  const server = api(w.data, w.endpoints);
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  const r = render(() => (
     <QueryClientProvider client={qc}>
       <Router>
         <Route path="/*" component={() => <ReachabilityPanel name={data.component} />} />
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
+  return r;
 }
 
 describe("ReachabilityPanel", () => {
   // An endpoint answering every probe since an old transition (#931): the
   // pill reads responding and "last checked" is its newest probe sample.
-  it("ages a long-up endpoint by its newest sample, not its last transition", () => {
+  it("ages a long-up endpoint by its newest sample, not its last transition", async () => {
     const old = ago(21 * 60_000);
-    const { getByText, queryByText } = mount({
+    const { getByText, queryByText } = await mount({
       component: "disp-2",
       endpoints: [{
         endpoint: "disp-2-tcp", transport: "tcp", outpost: "outpost-a",
@@ -83,11 +107,12 @@ describe("ReachabilityPanel", () => {
     expect(getByText("responding")).toBeTruthy();
     expect(queryByText("stale")).toBeNull();
     fireEvent.click(getByText("disp-2-tcp"));
+    await settle();
     expect(getByText(/last checked/).textContent).not.toMatch(/21 ?m/);
   });
 
-  it("renders the endpoint count and a state pill per endpoint", () => {
-    const { getByText, getAllByText } = mount();
+  it("renders the endpoint count and a state pill per endpoint", async () => {
+    const { getByText, getAllByText } = await mount();
     expect(getByText("2 endpoints")).toBeTruthy();
     expect(getByText("responding")).toBeTruthy();
     expect(getByText("down")).toBeTruthy();
@@ -95,18 +120,19 @@ describe("ReachabilityPanel", () => {
     expect(getAllByText(/10\.20\.4\.11/).length).toBeGreaterThan(0);
   });
 
-  it("shows an availability strip with an uptime hint", () => {
-    const { getAllByText } = mount();
+  it("shows an availability strip with an uptime hint", async () => {
+    const { getAllByText } = await mount();
     // the icmp interface (up 120s->30s, down 30s->now) is ~75% up
     expect(getAllByText(/% up/).length).toBe(2);
   });
 
-  it("expands a row to the gate breakdown and the reason line for a down endpoint", () => {
-    const { getByText, queryByText } = mount();
+  it("expands a row to the gate breakdown and the reason line for a down endpoint", async () => {
+    const { getByText, queryByText } = await mount();
     // reason line hidden until expanded
     expect(queryByText(/service down, box up/i)).toBeNull();
     // expand the down (icmp) interface row via its name button
     fireEvent.click(getByText("disp-1-icmp"));
+    await settle();
     expect(getByText(/service down, box up/i)).toBeTruthy();
     // the gate breakdown lists the layer checks and the state line
     expect(getByText("icmp-reachable")).toBeTruthy();
@@ -115,7 +141,7 @@ describe("ReachabilityPanel", () => {
     expect(getByText("outpost-a")).toBeTruthy();
   });
 
-  it("derives stale and unknown health results client-side", () => {
+  it("derives stale and unknown health results client-side", async () => {
     const stale: Reachability = {
       component: "c2",
       endpoints: [
@@ -123,13 +149,13 @@ describe("ReachabilityPanel", () => {
         { endpoint: "i-unknown", transport: "tcp", reachability: null, layers: [], history: [] },
       ],
     };
-    const { getByText } = mount(stale);
+    const { getByText } = await mount(stale);
     expect(getByText("stale")).toBeTruthy();
     expect(getByText("unknown")).toBeTruthy();
   });
 
-  it("shows the empty state when a component has no endpoints", () => {
-    const { getByText } = mount({ component: "c3", endpoints: [] });
+  it("shows the empty state when a component has no endpoints", async () => {
+    const { getByText } = await mount({ component: "c3", endpoints: [] });
     expect(getByText(/no endpoints on this component/i)).toBeTruthy();
   });
 });
@@ -147,38 +173,39 @@ const ifaceSeed: Endpoint[] = [
   { id: uuidFor("if-2"), name: "disp-1-icmp", transport: "icmp", component: "disp-1", component_id: compId },
 ];
 
-function mountManaged(opts: { onAdd?: () => void; onOpenEndpoint?: (id: string) => void }) {
+async function mountManaged(opts: { onAdd?: () => void; onOpenEndpoint?: (id: string) => void }) {
+  const server = api(seed, ifaceSeed);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...REACHABILITY_KEY(compId)], seed);
-  qc.setQueryData([...ENDPOINTS_KEY], ifaceSeed);
-  return render(() => (
+  const r = render(() => (
     <QueryClientProvider client={qc}>
       <ReachabilityPanel name={compId} onAdd={opts.onAdd} onOpenEndpoint={opts.onOpenEndpoint} />
     </QueryClientProvider>
   ));
+  await server.settle();
+  return r;
 }
 
 describe("ReachabilityPanel management affordances", () => {
-  it("shows the Add endpoint affordance only when onAdd is provided", () => {
-    const { queryByText, unmount } = mountManaged({});
+  it("shows the Add endpoint affordance only when onAdd is provided", async () => {
+    const { queryByText, unmount } = await mountManaged({});
     expect(queryByText("Add endpoint")).toBeNull();
     unmount();
     const onAdd = vi.fn();
-    mountManaged({ onAdd });
+    await mountManaged({ onAdd });
     fireEvent.click(screen.getByText("Add endpoint"));
     expect(onAdd).toHaveBeenCalledOnce();
   });
 
-  it("surfaces a per-row Manage affordance that opens the endpoint by id", () => {
+  it("surfaces a per-row Manage affordance that opens the endpoint by id", async () => {
     const opened: string[] = [];
-    mountManaged({ onOpenEndpoint: (id) => opened.push(id) });
+    await mountManaged({ onOpenEndpoint: (id) => opened.push(id) });
     // No Manage affordance without the callback.
     fireEvent.click(screen.getByLabelText("Manage disp-1-tcp"));
     expect(opened).toEqual([uuidFor("if-1")]);
   });
 
-  it("omits the Manage affordance when onOpenEndpoint is absent", () => {
-    mountManaged({});
+  it("omits the Manage affordance when onOpenEndpoint is absent", async () => {
+    await mountManaged({});
     expect(screen.queryByLabelText("Manage disp-1-tcp")).toBeNull();
   });
 });
@@ -196,8 +223,8 @@ describe("ReachabilityPanel identity", () => {
     ],
   };
 
-  it("reads the label where there is one and the derived name where there is not", () => {
-    mount(twoOfAKind);
+  it("reads the label where there is one and the derived name where there is not", async () => {
+    await mount(twoOfAKind);
     expect(screen.getByText("Control processor")).toBeTruthy();
     // The unlabelled row still says `ssh`, exactly, in its identity line.
     expect(screen.getAllByText("ssh").length).toBeGreaterThan(0);
@@ -209,8 +236,8 @@ describe("ReachabilityPanel identity", () => {
 // the transport rung, and the login only once a credential was tried, so a
 // plain tcp endpoint's row carries no login rung.
 describe("the layer-7 rungs", () => {
-  it("reads the ladder from the read, the login rung only where a credential was tried", () => {
-    mount({
+  it("reads the ladder from the read, the login rung only where a credential was tried", async () => {
+    await mount({
       component: compId,
       endpoints: [
         {
@@ -235,7 +262,7 @@ describe("the layer-7 rungs", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     try {
       const t0 = new Date().toISOString();
-      const { getByText, queryByText } = mount({
+      const { getByText, queryByText } = await mount({
         component: "disp-3",
         endpoints: [{ endpoint: "disp-3-tcp", transport: "tcp", outpost: "outpost-a", reachability: { value: "up", ts: t0 }, last_seen: t0, layers: [], history: [] }],
       } as unknown as Reachability);
@@ -262,8 +289,8 @@ describe("a held session on the row", () => {
     layers: [], history: [],
   });
 
-  it("wears the session pill and shows a rejected session's reason and Retry, unexpanded", () => {
-    mount({ component: compId, endpoints: [telnetRow("rejected")] });
+  it("wears the session pill and shows a rejected session's reason and Retry, unexpanded", async () => {
+    await mount({ component: compId, endpoints: [telnetRow("rejected")] });
     expect(screen.getByTestId("session-pill").dataset.state).toBe("rejected");
     expect(screen.getByTestId("session-reason").textContent).toBe("auth: auth rejected");
     expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
@@ -272,16 +299,17 @@ describe("a held session on the row", () => {
   // The expanded body renders no notice of its own in the row host (#2436): the
   // row's own notice, above the body, is the one place a refusal reads, so
   // expanding a rejected row must neither drop the reason nor repeat it.
-  it("keeps a rejected session's reason on an expanded row, once", () => {
-    mount({ component: compId, endpoints: [telnetRow("rejected")] });
+  it("keeps a rejected session's reason on an expanded row, once", async () => {
+    await mount({ component: compId, endpoints: [telnetRow("rejected")] });
     fireEvent.click(screen.getByRole("button", { expanded: false }));
+    await settle();
     expect(screen.getByTestId("endpoint-detail").dataset.host).toBe("row");
     expect(screen.getAllByTestId("session-reason")).toHaveLength(1);
     expect(screen.getByTestId("session-reason").textContent).toBe("auth: auth rejected");
   });
 
-  it("shows no notice for an up session", () => {
-    mount({ component: compId, endpoints: [telnetRow("up")] });
+  it("shows no notice for an up session", async () => {
+    await mount({ component: compId, endpoints: [telnetRow("up")] });
     expect(screen.getByTestId("session-pill").dataset.state).toBe("up");
     expect(screen.queryByTestId("session-notice")).toBeNull();
   });
@@ -293,8 +321,7 @@ describe("a held session on the row", () => {
   it("keeps an expanded row open across a poll that hands back fresh objects", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     const row = (ts?: string) => ({ ...telnetRow("up", ts), id: uuidFor("telnet-row") });
-    qc.setQueryData([...REACHABILITY_KEY(compId)], { component: compId, endpoints: [row()] });
-    qc.setQueryData([...ENDPOINTS_KEY], [{ id: uuidFor("telnet-row"), name: "telnet", transport: "telnet", component_id: compId, component: "panel-1", outpost: "outpost-a" }]);
+    const server = api({ component: compId, endpoints: [row()] }, [{ id: uuidFor("telnet-row"), name: "telnet", transport: "telnet", component_id: compId, component: "panel-1", outpost: "outpost-a" } as Endpoint]);
     render(() => (
       <QueryClientProvider client={qc}>
         <Router>
@@ -302,12 +329,13 @@ describe("a held session on the row", () => {
         </Router>
       </QueryClientProvider>
     ));
+    await server.settle();
     const toggle = screen.getByRole("button", { expanded: false });
     fireEvent.click(toggle);
+    await server.settle();
     expect(screen.getByTestId("endpoint-detail")).toBeTruthy();
-    qc.setQueryData([...REACHABILITY_KEY(compId)], { component: compId, endpoints: [row(new Date(Date.now() + 5_000).toISOString())] });
-    // The query notifies its observers asynchronously: let the poll land.
-    await new Promise((r) => setTimeout(r, 20));
+    server.set("/components/{name}/reachability", { component: compId, endpoints: [row(new Date(Date.now() + 5_000).toISOString())] });
+    await server.reload(qc);
     expect(document.body.contains(toggle)).toBe(true);
     expect(screen.getByTestId("endpoint-detail")).toBeTruthy();
   });
@@ -328,16 +356,16 @@ describe("a probe's gate on the row, no session held", () => {
     history: [],
   });
 
-  it("shows the refusal's reason and Retry beneath the row, with no session pill", () => {
-    mount({ component: compId, endpoints: [snmpRow(true)] });
+  it("shows the refusal's reason and Retry beneath the row, with no session pill", async () => {
+    await mount({ component: compId, endpoints: [snmpRow(true)] });
     expect(screen.queryByTestId("session-pill")).toBeNull();
     expect(screen.getByTestId("session-notice").dataset.state).toBe("rejected");
     expect(screen.getByTestId("session-reason").textContent).toBe("auth: the agent answered authorizationError for the community");
     expect(screen.getByRole("button", { name: /retry/i })).toBeTruthy();
   });
 
-  it("carries no notice slot on a row that is neither gated nor holding a session", () => {
-    const { container } = mount({ component: compId, endpoints: [snmpRow(false)] });
+  it("carries no notice slot on a row that is neither gated nor holding a session", async () => {
+    const { container } = await mount({ component: compId, endpoints: [snmpRow(false)] });
     expect(screen.queryByTestId("session-notice")).toBeNull();
     expect(container.querySelector("[data-testid=endpoint-notice-slot]")).toBeNull();
   });
@@ -363,8 +391,9 @@ describe("a tls endpoint", () => {
   });
 
   it("lists the handshake, the days left and the pinned key in the breakdown", async () => {
-    const { getByText } = mount({ component: "panel-1", endpoints: [tlsRow("pin", 10.02)] });
+    const { getByText } = await mount({ component: "panel-1", endpoints: [tlsRow("pin", 10.02)] });
     fireEvent.click(getByText("Panel over TLS"));
+    await settle();
     expect(getByText("handshake")).toBeTruthy();
     expect(getByText(/12\.5 ms/)).toBeTruthy();
     expect(getByText("10 days left")).toBeTruthy();
@@ -375,36 +404,40 @@ describe("a tls endpoint", () => {
   // The handshake row follows the latest probe: a handshake time from an
   // earlier answer is not this probe's, so a transport that stopped
   // answering reads not answered, never "answered" beside a red dot.
-  it("reads a handshake the latest probe did not get as not answered", () => {
+  it("reads a handshake the latest probe did not get as not answered", async () => {
     const row = { ...tlsRow("pin", 10), responsive: { value: "down", ts: nowIso } };
-    const { getByText, queryByText } = mount({ component: "panel-1", endpoints: [row] });
+    const { getByText, queryByText } = await mount({ component: "panel-1", endpoints: [row] });
     fireEvent.click(getByText("Panel over TLS"));
+    await settle();
     expect(getByText("not answered")).toBeTruthy();
     expect(queryByText("answered")).toBeNull();
     expect(queryByText(/12\.5 ms/)).toBeNull();
   });
 
-  it("marks a certificate inside a month amber", () => {
-    const { getByText, getByTestId } = mount({ component: "panel-1", endpoints: [tlsRow("pin", 12)] });
+  it("marks a certificate inside a month amber", async () => {
+    const { getByText, getByTestId } = await mount({ component: "panel-1", endpoints: [tlsRow("pin", 12)] });
     fireEvent.click(getByText("Panel over TLS"));
+    await settle();
     expect(getByTestId("tls-cert").dataset.tone).toBe("warn");
   });
 
-  it("shows a skipped verification on the row, unexpanded", () => {
-    const { getByText, queryByText } = mount({ component: "panel-1", endpoints: [tlsRow("skip", 300)] });
+  it("shows a skipped verification on the row, unexpanded", async () => {
+    const { getByText, queryByText } = await mount({ component: "panel-1", endpoints: [tlsRow("skip", 300)] });
     expect(getByText("unverified")).toBeTruthy();
     expect(queryByText("handshake")).toBeNull();
     fireEvent.click(getByText("Panel over TLS"));
+    await settle();
     expect(getByText("not verified")).toBeTruthy();
   });
 
   // Review of #1035, finding 4: under a certificate gate the probe connects
   // only, so the read withholds the last accepted certificate's facts; the
   // row says the offered certificate is refused rather than "none yet".
-  it("reads a refused certificate under a certificate gate", () => {
+  it("reads a refused certificate under a certificate gate", async () => {
     const row = { ...tlsRow("pin", undefined), rejection: { rung: "responsive" as const, class: "certificate", ts: "2026-10-23T11:58:00.000Z", pinned_key: key, offered_key: "SHA256:" + "Z".repeat(43) } };
-    const { getByText, getByTestId, queryByText } = mount({ component: "panel-1", endpoints: [row] });
+    const { getByText, getByTestId, queryByText } = await mount({ component: "panel-1", endpoints: [row] });
     fireEvent.click(getByText("Panel over TLS"));
+    await settle();
     expect(getByText("the offered certificate is refused")).toBeTruthy();
     expect(queryByText("no certificate accepted yet")).toBeNull();
     expect(getByTestId("tls-cert").dataset.tone).toBe("bad");
@@ -414,9 +447,10 @@ describe("a tls endpoint", () => {
     expect(queryByText(/12\.5 ms/)).toBeNull();
   });
 
-  it("says nothing of tls on a row that is not tls", () => {
-    const { queryByText, getByText } = mount();
+  it("says nothing of tls on a row that is not tls", async () => {
+    const { queryByText, getByText } = await mount();
     fireEvent.click(getByText("disp-1-tcp"));
+    await settle();
     expect(queryByText("handshake")).toBeNull();
     expect(queryByText("unverified")).toBeNull();
   });
@@ -443,9 +477,10 @@ describe("a udp endpoint", () => {
     history: [{ ts: ago(120_000), value: answered ? "up" : "down" }],
   });
 
-  it("lists the request rung in the breakdown, once, with its round trip", () => {
-    const { getByText, getByTestId, queryAllByText } = mount({ component: "panel-1", endpoints: [udpRow(true)] });
+  it("lists the request rung in the breakdown, once, with its round trip", async () => {
+    const { getByText, getByTestId, queryAllByText } = await mount({ component: "panel-1", endpoints: [udpRow(true)] });
     fireEvent.click(getByText("Panel over UDP"));
+    await settle();
     const row = getByTestId("request-rung");
     expect(row.textContent).toMatch(/request/);
     expect(row.textContent).toMatch(/answered/);
@@ -454,40 +489,45 @@ describe("a udp endpoint", () => {
     expect(queryAllByText("endpoint-responsive")).toHaveLength(0);
   });
 
-  it("reads an unanswered request down and says why", () => {
-    const { getByText, getByTestId } = mount({ component: "panel-1", endpoints: [udpRow(false)] });
+  it("reads an unanswered request down and says why", async () => {
+    const { getByText, getByTestId } = await mount({ component: "panel-1", endpoints: [udpRow(false)] });
     fireEvent.click(getByText("Panel over UDP"));
+    await settle();
     expect(getByTestId("request-rung").textContent).toMatch(/not answered/);
     expect(getByText(/request goes unanswered/)).toBeTruthy();
   });
 
-  it("reads a gated request rung as refused beneath the gate", () => {
+  it("reads a gated request rung as refused beneath the gate", async () => {
     const row = { ...udpRow(false), rejection: { rung: "responsive" as const, class: "auth", ts: "2026-10-23T11:58:00.000Z" } };
-    const { getByText, getByTestId } = mount({ component: "panel-1", endpoints: [row] });
+    const { getByText, getByTestId } = await mount({ component: "panel-1", endpoints: [row] });
     fireEvent.click(getByText("Panel over UDP"));
+    await settle();
     expect(getByTestId("request-rung").textContent).toMatch(/refused/);
     expect(getByTestId("request-rung").textContent).not.toMatch(/not answered/);
   });
 
-  it("names an snmp endpoint's rung its get", () => {
+  it("names an snmp endpoint's rung its get", async () => {
     const row = { ...udpRow(true), endpoint: "snmp", label: "Panel SNMP", transport: "snmp" };
-    const { getByText, getByTestId } = mount({ component: "panel-1", endpoints: [row] });
+    const { getByText, getByTestId } = await mount({ component: "panel-1", endpoints: [row] });
     fireEvent.click(getByText("Panel SNMP"));
+    await settle();
     expect(getByTestId("request-rung").textContent).toMatch(/get/);
     expect(getByTestId("request-rung").textContent).toMatch(/answered/);
   });
 
-  it("reads an snmp get beneath its auth gate as refused, not unanswered", () => {
+  it("reads an snmp get beneath its auth gate as refused, not unanswered", async () => {
     const row = { ...udpRow(false), endpoint: "snmp", label: "Panel SNMP", transport: "snmp", rejection: { rung: "authenticated" as const, class: "auth", ts: "2026-10-23T11:58:00.000Z" } };
-    const { getByText, getByTestId } = mount({ component: "panel-1", endpoints: [row] });
+    const { getByText, getByTestId } = await mount({ component: "panel-1", endpoints: [row] });
     fireEvent.click(getByText("Panel SNMP"));
+    await settle();
     expect(getByTestId("request-rung").textContent).toMatch(/refused/);
     expect(getByTestId("request-rung").textContent).not.toMatch(/not answered/);
   });
 
-  it("lists no request rung on a row with a port", () => {
-    const { getByText, queryByTestId } = mount();
+  it("lists no request rung on a row with a port", async () => {
+    const { getByText, queryByTestId } = await mount();
     fireEvent.click(getByText("disp-1-tcp"));
+    await settle();
     expect(queryByTestId("request-rung")).toBeNull();
   });
 });
@@ -496,21 +536,23 @@ describe("a udp endpoint", () => {
 // expanding it, with a link to where the operator fixes it. The panel sits in
 // the app's router, so these mount inside one for the link.
 describe("ReachabilityPanel pending reason", () => {
-  function mountPending(endpoint: Reachability["endpoints"][number]) {
+  async function mountPending(endpoint: Reachability["endpoints"][number]) {
     const data: Reachability = { component: "panel-1", endpoints: [endpoint] };
+    const server = api(data, []);
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...REACHABILITY_KEY(data.component)], data);
-    return render(() => (
+    const r = render(() => (
       <QueryClientProvider client={qc}>
         <Router>
           <Route path="*" component={() => <ReachabilityPanel name={data.component} />} />
         </Router>
       </QueryClientProvider>
     ));
+    await server.settle();
+    return r;
   }
 
-  it("explains an endpoint with no outpost and links to the Outposts page", () => {
-    const { getByTestId } = mountPending({
+  it("explains an endpoint with no outpost and links to the Outposts page", async () => {
+    const { getByTestId } = await mountPending({
       endpoint: "panel-1-icmp", transport: "icmp", reachability: null, pending: "no-outpost", layers: [], history: [],
     });
     const notice = getByTestId("endpoint-pending-notice");
@@ -518,8 +560,8 @@ describe("ReachabilityPanel pending reason", () => {
     expect(notice.querySelector("a")?.getAttribute("href")).toMatch(/\/outposts$/);
   });
 
-  it("names the outpost an endpoint awaits its first probe from, linking its blade", () => {
-    const { getByTestId } = mountPending({
+  it("names the outpost an endpoint awaits its first probe from, linking its blade", async () => {
+    const { getByTestId } = await mountPending({
       endpoint: "panel-1-icmp", transport: "icmp", outpost: "edge-1", reachability: null, pending: "awaiting-probe", layers: [], history: [],
     });
     const notice = getByTestId("endpoint-pending-notice");
@@ -527,8 +569,8 @@ describe("ReachabilityPanel pending reason", () => {
     expect(notice.querySelector("a")?.getAttribute("href")).toMatch(/\/outposts\?open=edge-1$/);
   });
 
-  it("shows no reason once the endpoint has a state", () => {
-    const { queryByTestId } = mountPending({
+  it("shows no reason once the endpoint has a state", async () => {
+    const { queryByTestId } = await mountPending({
       endpoint: "panel-1-icmp", transport: "icmp", outpost: "edge-1", reachability: { value: "up", ts: nowIso }, layers: [], history: [],
     });
     expect(queryByTestId("endpoint-pending-notice")).toBeNull();

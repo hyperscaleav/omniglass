@@ -1,21 +1,16 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, screen, waitFor, fireEvent, within } from "../testing/render";
 import { Router, Route, useLocation, useParams } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import AddComponentFlow from "./AddComponentFlow";
-import { PRODUCTS_KEY, type Product } from "../lib/products";
-import { COMPONENT_TYPES_KEY, type ComponentType } from "../lib/component_types";
-import { DRIVERS_KEY, type Driver } from "../lib/drivers";
-import { SYSTEMS_KEY, type System } from "../lib/systems";
-import { LOCATIONS_KEY, type Location } from "../lib/locations";
-import { LOCATION_TYPES_KEY } from "../lib/location_types";
-import { OUTPOSTS_KEY } from "../lib/outposts";
-import { SECRETS_KEY } from "../lib/secrets";
-import { SIMULATION_KEY } from "../lib/simulation";
-import { AUTH_STATUS_KEY } from "../lib/authStatus";
-import { METRICS_KEY } from "../lib/metric_types";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Product } from "../lib/products";
+import { type ComponentType } from "../lib/component_types";
+import { type Driver } from "../lib/drivers";
+import { type System } from "../lib/systems";
+import { type Location } from "../lib/locations";
+import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
+import { reply, serve, type Req, type Server } from "../testing/server";
 import { pickInPicker, typeInPicker } from "./ui/Picker.testkit";
 import { pickTree } from "./TreeSelect.testkit";
 
@@ -70,72 +65,90 @@ const slots = [
   { name: "codec", label: "Codec", accepted_types: ["codec"], pinned_products: null, assigned: 0, assigned_to: [], from_standard: true, impact: "outage", quorum: 1 },
 ];
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": status >= 400 ? "application/problem+json" : "application/json" } });
+type Calls = string[] & { server: Server };
+let fake!: Server;
 
-type Calls = string[];
-function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean } = {}) {
-  const calls: Calls = [];
+// What the API answers the flow: the catalogs its pickers read, the system's slots,
+// the simulator's plan, and the writes it makes. `calls` lists the writes, each as
+// its method, path and body, in the order the flow made them.
+function stub(opts: { pollFails?: { status: number; detail: string }; addressTaken?: boolean; hiddenOccupants?: boolean; presentation?: string } = {}) {
+  const log: string[] = [];
   let endpoints: unknown[] = [];
+  let created = false;
   // The simulator takes the new device on at its next pull: the first read
   // after the create does not list it, the next one serves it.
   let simReads = 0;
   let plans = 0;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    const url = new URL(req.url);
-    const path = decodeURIComponent(url.pathname.replace(/^.*\/api\/v1/, ""));
-    const line = `${req.method} ${path}`;
-    if (req.method === "POST" && path.endsWith(":renderLabel")) {
-      const b = JSON.parse(await req.clone().text());
-      return json(b.name ? { name: b.name, label: "", rule: "" } : { name: "display-3", ordinal: 3, label: "Display 3", rule: "" });
-    }
-    if (line === `GET /systems/${systems[0].id}/slots`) return json({ slots: opts.hiddenOccupants ? slots.map((r) => (r.name === "display" ? { ...r, assigned: 3, assigned_to: ["display-1"] } : r)) : slots });
-    if (line === "GET /outposts/edge-hq/simulation/components:plan") {
+  const wrote = (req: Req) => log.push(`${req.method} ${req.path}` + (req.method === "POST" || req.method === "PUT" ? ` ${req.body === undefined ? "" : JSON.stringify(req.body)}` : ""));
+  const renderLabel = (req: Req) => {
+    const b = req.body as { name?: string };
+    return b.name ? { name: b.name, label: "", rule: "" } : { name: "display-3", ordinal: 3, label: "Display 3", rule: "" };
+  };
+  const server = serve({
+    "/auth/me": me,
+    "/auth/status": { bootstrapped: true, lab: true, presentation: opts.presentation ?? "lab", sso_providers: [] },
+    "/products": { products },
+    "/component-types": { component_types: types },
+    "/drivers": { drivers },
+    "/systems": { systems },
+    "/locations": { locations: [room] },
+    "/location-types": { location_types: [] },
+    "/outposts": { outposts: [{ name: "edge-hq", enrolled: true }] },
+    "/secrets": { secrets },
+    "/metric-types": { metric_types: [] },
+    "POST /components:renderLabel": renderLabel,
+    "POST /systems:renderLabel": renderLabel,
+    "POST /locations:renderLabel": renderLabel,
+    "/systems/{name}/slots": { slots: opts.hiddenOccupants ? slots.map((r) => (r.name === "display" ? { ...r, assigned: 3, assigned_to: ["display-1"] } : r)) : slots },
+    "/outposts/{outpost}/simulation/components:plan": () => {
       plans++;
       // Another add took the first address between the step and the commit.
-      if (opts.addressTaken && plans > 1) return json({ ...plan, address: "127.60.0.10", endpoints: [{ ...plan.endpoints[0], inputs: { ...plan.endpoints[0].inputs, host: "127.60.0.10" } }] });
-      return json(plan);
-    }
-    if (line === "GET /endpoints") return json({ endpoints });
-    if (line === "GET /simulation") {
+      if (opts.addressTaken && plans > 1) return { ...plan, address: "127.60.0.10", endpoints: [{ ...plan.endpoints[0], inputs: { ...plan.endpoints[0].inputs, host: "127.60.0.10" } }] };
+      return plan;
+    },
+    "/endpoints": () => ({ endpoints }),
+    "/simulation": () => {
+      if (!created) return fleet;
       simReads++;
       const mine = { ...fleet.outposts[0].components[0], component_id: C_NEW, component: "display-3", address: "127.60.0.9", serving: simReads > 1 };
-      return json({ ...fleet, outposts: [{ ...fleet.outposts[0], components: [...fleet.outposts[0].components, mine] }] });
-    }
-    calls.push(line + (req.method === "POST" || req.method === "PUT" ? ` ${await req.clone().text()}` : ""));
-    if (line === "POST /components") return json({ id: C_NEW, name: "display-3" }, 201);
-    if (line.startsWith("PUT /systems/")) return new Response(null, { status: 204 });
-    if (line === "POST /endpoints") {
+      return { ...fleet, outposts: [{ ...fleet.outposts[0], components: [...fleet.outposts[0].components, mine] }] };
+    },
+    "POST /components": (req: Req) => {
+      wrote(req);
+      created = true;
+      return reply({ id: C_NEW, name: "display-3" }, 201);
+    },
+    "PUT /systems/{name}/slots/{slot}/assignments/{component}": (req: Req) => {
+      wrote(req);
+      return reply(null, 204);
+    },
+    "POST /endpoints": (req: Req) => {
+      wrote(req);
       endpoints = [{ id: E_NEW, name: "snmp", transport: "snmp", driver: "boreal-edge-snmp", outpost: "edge-hq", component_id: C_NEW }];
-      return json(endpoints[0], 201);
-    }
-    if (line === `POST /endpoints/${E_NEW}/polls/identity:run`) {
-      if (opts.pollFails) return json({ title: "x", ...opts.pollFails }, opts.pollFails.status);
-      return json({ endpoint: "snmp", outpost: "edge-hq", poll: "identity", samples: [{ name: "model-number", text: "Edge 55", ts: "2026-11-23T14:00:00Z" }], took_ms: 4 });
-    }
-    if (req.method === "DELETE") {
+      return reply(endpoints[0], 201);
+    },
+    "POST /endpoints/{endpoint}/polls/{poll}:run": (req: Req) => {
+      wrote(req);
+      if (opts.pollFails) return reply({ title: "x", ...opts.pollFails }, opts.pollFails.status);
+      return { endpoint: "snmp", outpost: "edge-hq", poll: "identity", samples: [{ name: "model-number", text: "Edge 55", ts: "2026-11-23T14:00:00Z" }], took_ms: 4 };
+    },
+    "DELETE /endpoints/{endpoint}": (req: Req) => {
+      wrote(req);
       endpoints = [];
-      return new Response(null, { status: 204 });
-    }
-    throw new Error(`unexpected fetch: ${line}`);
+      return reply(null, 204);
+    },
+    "DELETE /components/{name}": (req: Req) => {
+      wrote(req);
+      endpoints = [];
+      return reply(null, 204);
+    },
   });
-  return calls;
+  fake = server;
+  return Object.assign(log, { server }) as Calls;
 }
 
-function mount(path = "/components/add", presentation = "lab") {
+async function mount(path = "/components/add") {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...PRODUCTS_KEY], products);
-  qc.setQueryData([...COMPONENT_TYPES_KEY], types);
-  qc.setQueryData([...DRIVERS_KEY], drivers);
-  qc.setQueryData([...SYSTEMS_KEY], systems);
-  qc.setQueryData([...LOCATIONS_KEY], [room]);
-  qc.setQueryData([...LOCATION_TYPES_KEY], []);
-  qc.setQueryData([...OUTPOSTS_KEY], [{ name: "edge-hq", enrolled: true }]);
-  qc.setQueryData([...SECRETS_KEY], secrets);
-  qc.setQueryData([...SIMULATION_KEY], fleet);
-  qc.setQueryData([...AUTH_STATUS_KEY], { bootstrapped: true, lab: true, presentation, sso_providers: [] });
-  qc.setQueryData([...METRICS_KEY], []);
   window.history.pushState({}, "", path);
   render(() => (
     <QueryClientProvider client={qc}>
@@ -146,6 +159,7 @@ function mount(path = "/components/add", presentation = "lab") {
       </Router>
     </QueryClientProvider>
   ));
+  await fake.settle();
   return qc;
 }
 
@@ -174,9 +188,8 @@ async function walkToCredentials() {
   await waitFor(() => expect((screen.getByLabelText(/host/) as HTMLInputElement).value).toBe("127.60.0.9"));
   await next();
   await waitFor(() => expect(current()).toBe("Credentials"));
+  await fake.settle();
 }
-
-afterEach(() => vi.restoreAllMocks());
 
 describe("AddComponentFlow", () => {
   // A showcase hides the lab's simulator (#3225): the Endpoint step offers no
@@ -185,8 +198,8 @@ describe("AddComponentFlow", () => {
     ["showcase", false],
     ["lab", true],
   ])("in %s, the Endpoint step's simulated device block shown is %s", async (presentation, shown) => {
-    stub();
-    mount("/components/add", presentation);
+    stub({ presentation });
+    await mount("/components/add");
     await pickInPicker(screen.getByLabelText("Product"), "Boreal Edge 55");
     await next();
     await waitFor(() => expect(current()).toBe("Where"));
@@ -208,18 +221,18 @@ describe("AddComponentFlow", () => {
 
   it("offers products by name, type and vendor", async () => {
     stub();
-    mount();
+    await mount();
     const offered = await typeInPicker(screen.getByLabelText("Product"), "display");
     expect(offered).toEqual(["Boreal Edge 55Display, boreal", "Boreal Edge 65Display, boreal"]);
   });
 
   it("walks product, location, simulated endpoint and picked credential to a test that read values, then lands on the component", async () => {
     const calls = stub();
-    mount();
+    await mount();
     await walkToCredentials();
     // The credential is a picker, preset from the simulator's plan, never a typed name.
     expect((screen.getByLabelText("community") as HTMLInputElement).value).toBe("Sim community");
-    expect(calls).toEqual([]);
+    expect([...calls]).toEqual([]);
     await next("Create and test");
     await waitFor(() => expect(current()).toBe("Test"));
     expect(calls[0]).toMatch(/^POST \/components .*"product":"boreal-edge-55".*/);
@@ -240,7 +253,7 @@ describe("AddComponentFlow", () => {
 
   it("preselects the product's own driver and lists its kin before the rest", async () => {
     stub();
-    mount("/components/add?product=boreal-edge-55");
+    await mount("/components/add?product=boreal-edge-55");
     await next();
     await next();
     await waitFor(() => expect(current()).toBe("Endpoint"));
@@ -252,7 +265,7 @@ describe("AddComponentFlow", () => {
 
   it("takes the component and its endpoint back out on a cancel from the test", async () => {
     const calls = stub();
-    mount();
+    await mount();
     await walkToCredentials();
     await next("Create and test");
     await screen.findByText("Edge 55", {}, { timeout: 5000 });
@@ -263,16 +276,16 @@ describe("AddComponentFlow", () => {
 
   it("creates nothing when cancelled before the commit", async () => {
     const calls = stub();
-    mount();
+    await mount();
     await walkToCredentials();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await screen.findByTestId("explore");
-    expect(calls).toEqual([]);
+    expect([...calls]).toEqual([]);
   });
 
   it("names a refused login and goes back to the credentials, taking the pair back out", async () => {
     const calls = stub({ pollFails: { status: 409, detail: "the endpoint is gated, so the poll was not sent: auth: the agent answered authorizationError for the community" } });
-    mount();
+    await mount();
     await walkToCredentials();
     await next("Create and test");
     const fix = await screen.findByTestId("flow-fix", {}, { timeout: 5000 });
@@ -284,7 +297,7 @@ describe("AddComponentFlow", () => {
 
   it("starts in the system it was opened from, by name, with the system's location", async () => {
     stub();
-    mount("/components/add?system=lobby-av&product=boreal-edge-55");
+    await mount("/components/add?system=lobby-av&product=boreal-edge-55");
     await next();
     await waitFor(() => expect(current()).toBe("Where"));
     expect(screen.getByLabelText("System").textContent).toBe("Lobby AV");
@@ -295,7 +308,7 @@ describe("AddComponentFlow", () => {
   // occupants, one of them named, reads "3 in it".
   it("counts a slot's occupants from its assigned count, not the names the reader may read", async () => {
     stub({ hiddenOccupants: true });
-    mount("/components/add?system=lobby-av&product=boreal-edge-55");
+    await mount("/components/add?system=lobby-av&product=boreal-edge-55");
     await next();
     await waitFor(() => expect(current()).toBe("Where"));
     const slot = (await screen.findByLabelText("Slot")) as HTMLSelectElement;
@@ -304,7 +317,7 @@ describe("AddComponentFlow", () => {
 
   it("plans the simulated device again at the commit, so an address taken since is not reused", async () => {
     const calls = stub({ addressTaken: true });
-    mount();
+    await mount();
     await walkToCredentials();
     await next("Create and test");
     await waitFor(() => expect(current()).toBe("Test"));
@@ -313,9 +326,10 @@ describe("AddComponentFlow", () => {
   });
 
   it("holds every step for a caller who may not create the endpoint", async () => {
-    stub();
-    const qc = mount("/components/add?product=boreal-edge-55");
-    qc.setQueryData([...ME_KEY], { ...me, permissions: ["component:create", "component:read"] });
+    const calls = stub();
+    const qc = await mount("/components/add?product=boreal-edge-55");
+    calls.server.set("/auth/me", { ...me, permissions: ["component:create", "component:read"] });
+    await calls.server.reload(qc);
     expect(await screen.findByText(/needs/)).toBeTruthy();
     const b = await screen.findByRole("button", { name: "Next" });
     await waitFor(() => expect((b as HTMLButtonElement).disabled).toBe(true));
@@ -323,7 +337,7 @@ describe("AddComponentFlow", () => {
 
   it("sends an address that did not answer back to the endpoint step", async () => {
     stub({ pollFails: { status: 504, detail: "no answer from 127.60.0.9:161" } });
-    mount();
+    await mount();
     await walkToCredentials();
     await next("Create and test");
     const fix = await screen.findByTestId("flow-fix", {}, { timeout: 5000 });

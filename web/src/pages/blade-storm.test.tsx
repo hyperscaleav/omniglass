@@ -1,9 +1,10 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, fireEvent, screen, waitFor } from "../testing/render";
 import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import { type Component } from "solid-js";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
+import { serve } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import ComponentTypes from "./ComponentTypes";
 import CommandTypes from "./CommandTypes";
@@ -76,29 +77,26 @@ const CASES: Record<string, Case> = {
 
 const STORM_CAP = 50;
 
-const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
-
 describe("opening a blade reads its list a bounded number of times (#953)", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   for (const [name, c] of Object.entries(CASES)) {
     it(`${name}: no storm of list refetches with a blade open`, async () => {
       const row = { id: uuidFor(`storm-${name}`), name: "storm-row", label: "Storm Row", official: false, ...c.extra };
       // Default staleness (0): every observer that mounts is stale and may fetch.
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-      qc.setQueryData([...ME_KEY], admin);
       let lists = 0;
-      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-        const url = new URL((input as Request).url);
-        if (url.pathname.endsWith("/auth/me")) return json(admin);
-        if (url.pathname.endsWith(c.path)) {
+      serve({
+        "/auth/me": admin,
+        // Lists a page reads beside its own: empty, and not counted.
+        "/secret-types": {},
+        "/system-event-rules": {},
+        "/metric-types": {},
+        [c.path]: () => {
           lists++;
           // A storm answered at once never yields the event loop, so the
           // test would hang rather than fail: past the cap, park the request.
           if (lists > STORM_CAP) return new Promise<Response>(() => {});
-          return json({ [c.key]: [row] });
-        }
-        return json({});
+          return { [c.key]: [row] };
+        },
       });
       const Page = c.page;
       render(() => (

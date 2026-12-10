@@ -1,12 +1,13 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { createSignal } from "solid-js";
 import { render, screen, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import LocationSelect from "./LocationSelect";
-import { LOCATIONS_KEY, type Location } from "../lib/locations";
-import { LOCATION_TYPES_KEY, type LocationType } from "../lib/location_types";
+import { type Location } from "../lib/locations";
+import { type LocationType } from "../lib/location_types";
 import { uuidFor } from "../lib/testids";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type Me } from "../lib/auth";
+import { serve } from "../testing/server";
 import { openTree, pickTree, treeOptions } from "./TreeSelect.testkit";
 
 const types = [
@@ -22,27 +23,28 @@ const locs = [
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
 
-function mount(ui: () => import("solid-js").JSX.Element, seed = true, me: Me = owner) {
+async function mount(ui: () => import("solid-js").JSX.Element, seed = true, me: Me = owner) {
+  const server = serve({
+    "/auth/me": me,
+    "/locations": { locations: seed ? locs : [] },
+    "/location-types": { location_types: seed ? types : [] },
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  qc.setQueryData(ME_KEY, me);
-  if (seed) {
-    qc.setQueryData(LOCATIONS_KEY, locs);
-    qc.setQueryData(LOCATION_TYPES_KEY, types);
-  }
   render(() => <QueryClientProvider client={qc}>{ui()}</QueryClientProvider>);
-  return qc;
+  await server.settle();
+  return { qc, server };
 }
 const trigger = () => screen.getByRole("button") as HTMLElement;
 
 describe("LocationSelect", () => {
   it("lists the fleet's locations as a tree, root option first", async () => {
-    mount(() => <LocationSelect value="" onChange={() => {}} rootLabel="None" />);
+    await mount(() => <LocationSelect value="" onChange={() => {}} rootLabel="None" />);
     expect(await treeOptions(trigger())).toEqual(["None", "HQ", "Building 1", "Boardroom"]);
   });
 
   it("commits the uuid by default and the address a caller asks for", async () => {
     const picked: string[] = [];
-    mount(() => (
+    await mount(() => (
       <>
         <LocationSelect value="" onChange={(v) => picked.push(v)} />
         <LocationSelect value="" onChange={(v) => picked.push(v)} addressOf={(l) => l.path || l.name} />
@@ -55,16 +57,17 @@ describe("LocationSelect", () => {
   });
 
   it("shows a selection made before the locations land, with its ancestor path", async () => {
-    const qc = mount(() => <LocationSelect value="hq" onChange={() => {}} addressOf={(l) => l.name} rootLabel="(unplaced)" />, false);
+    const { qc, server } = await mount(() => <LocationSelect value="hq" onChange={() => {}} addressOf={(l) => l.name} rootLabel="(unplaced)" />, false);
     expect(trigger().textContent).toBe("(unplaced)");
-    qc.setQueryData(LOCATION_TYPES_KEY, types);
-    qc.setQueryData(LOCATIONS_KEY, locs);
+    server.set("/location-types", { location_types: types });
+    server.set("/locations", { locations: locs });
+    await server.reload(qc);
     await waitFor(() => expect(trigger().textContent).toBe("HQ"));
   });
 
   it("keeps a location that may not be picked in the tree but refuses it", async () => {
     const [v, setV] = createSignal("");
-    mount(() => <LocationSelect value={v()} onChange={setV} pickable={(l) => l.location_type === "building"} />);
+    await mount(() => <LocationSelect value={v()} onChange={setV} pickable={(l) => l.location_type === "building"} />);
     const options = await openTree(trigger());
     expect(options.map((o) => [o.textContent, o.getAttribute("aria-disabled") === "true"])).toEqual([
       ["HQ", true],
@@ -74,18 +77,14 @@ describe("LocationSelect", () => {
   });
 
   it("leaves a location and its subtree out of its own reparent choices", async () => {
-    mount(() => <LocationSelect value="" onChange={() => {}} excludeSubtreeOf={uuidFor("b1")} rootLabel="Root" />);
+    await mount(() => <LocationSelect value="" onChange={() => {}} excludeSubtreeOf={uuidFor("b1")} rootLabel="Root" />);
     expect(await treeOptions(trigger())).toEqual(["Root", "HQ"]);
   });
 
   it("does not ask for the type catalog when the viewer cannot read it", async () => {
-    const fetches = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ locations: [] }), { headers: { "content-type": "application/json" } }));
     const placer: Me = { user: { id: "q", kind: "person" }, permissions: ["location:read"], grants: [] };
-    const qc = mount(() => <LocationSelect value="" onChange={() => {}} rootLabel="None" />, false, placer);
-    await waitFor(() => expect(qc.getQueryState(LOCATIONS_KEY)?.status).toBe("success"));
-    const urls = fetches.mock.calls.map(([input]) => (typeof input === "string" ? input : (input as Request).url));
-    expect(urls.some((u) => u.includes("/location-types"))).toBe(false);
+    const { server } = await mount(() => <LocationSelect value="" onChange={() => {}} rootLabel="None" />, false, placer);
+    expect(server.callsTo("GET", "/locations")).toHaveLength(1);
+    expect(server.callsTo("GET", "/location-types")).toEqual([]);
   });
 });
-
-afterEach(() => vi.restoreAllMocks());

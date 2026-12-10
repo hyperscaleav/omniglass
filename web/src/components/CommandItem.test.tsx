@@ -5,9 +5,10 @@ import { Router, Route } from "@solidjs/router";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import CommandItem from "./CommandItem";
 import type { Command } from "../lib/commands";
-import { COMMAND_TYPES_KEY, type CommandTypeRow } from "../lib/command_types";
-import { componentInstancesKey, type ComponentKeyInstances } from "../lib/component_instances";
+import { type CommandTypeRow } from "../lib/command_types";
+import { type ComponentKeyInstances } from "../lib/component_instances";
 import { uuidFor } from "../lib/testids";
+import { serve } from "../testing/server";
 
 // A command as an item of an event list (#2929): one quiet line (when, what was
 // asked, its outcome) that opens in place to its lifecycle and its detail,
@@ -70,10 +71,12 @@ const catalog: CommandTypeRow[] = [
   },
 ];
 
-function mount(c: Command | (() => Command), opts: { instances?: ComponentKeyInstances[]; open?: boolean } = {}) {
+async function mount(c: Command | (() => Command), opts: { instances?: ComponentKeyInstances[]; open?: boolean } = {}) {
+  const server = serve({
+    "/command-types": { command_types: catalog },
+    "/components/{name}/instances": { keys: opts.instances ?? [] },
+  });
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...COMMAND_TYPES_KEY], catalog);
-  if (opts.instances) qc.setQueryData([...componentInstancesKey(comp)], opts.instances);
   const [open, setOpen] = createSignal(opts.open ?? false);
   const get = typeof c === "function" ? c : () => c;
   render(() => (
@@ -83,6 +86,7 @@ function mount(c: Command | (() => Command), opts: { instances?: ComponentKeyIns
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
 }
 
 afterEach(() => {
@@ -91,8 +95,8 @@ afterEach(() => {
 });
 
 describe("CommandItem", () => {
-  it("reads as one quiet line: when, what was asked, its outcome and why", () => {
-    mount(settledReply);
+  it("reads as one quiet line: when, what was asked, its outcome and why", async () => {
+    await mount(settledReply);
     const row = screen.getByTestId("command-3");
     expect(within(row).queryByTestId("command-detail")).toBeNull();
     expect(row.textContent).toContain("set-volume");
@@ -104,14 +108,14 @@ describe("CommandItem", () => {
     expect(within(row).getByTestId("command-line").className).not.toContain("flex-wrap");
   });
 
-  it("reads a value-in-a-param command as what was asked, by its table's row noun", () => {
+  it("reads a value-in-a-param command as what was asked, by its table's row noun", async () => {
     const sockets = {
       key: "outlet-state", lane: "property", data_type: "string", table: true, static: false,
       tables: [{ endpoint: "snmp", poll: "outlets", expiry_seconds: 604800, read_at: at(5) }],
       polls: [{ endpoint: "snmp", poll: "outlets", row: "socket" }],
       instances: [],
     } as unknown as ComponentKeyInstances;
-    mount(
+    await mount(
       command({
         id: 7, command_type: "set-outlet", target_kind: "property", target: "outlet-state", instance: "1",
         params: { outlet: 1, state: "reboot" }, intended: "on" as unknown as Command["intended"],
@@ -126,15 +130,15 @@ describe("CommandItem", () => {
     expect(row.textContent).toContain("observed on, the intended value");
   });
 
-  it("counts a command in flight down in place of a reason", () => {
-    mount(command({ id: 4, phase: "awaiting-reply", delivered_at: at(2) }));
+  it("counts a command in flight down in place of a reason", async () => {
+    await mount(command({ id: 4, phase: "awaiting-reply", delivered_at: at(2) }));
     const row = screen.getByTestId("command-4");
     expect(within(row).getByTestId("command-phase").textContent).toBe("awaiting reply");
     expect(row.textContent).toMatch(/window closes in 1\ds/);
   });
 
-  it("opens in place to the lifecycle, then the detail grouped as asked, settled and ran", () => {
-    mount(settledReply);
+  it("opens in place to the lifecycle, then the detail grouped as asked, settled and ran", async () => {
+    await mount(settledReply);
     const row = screen.getByTestId("command-3");
     const toggle = within(row).getByRole("button", { name: "Details of set-volume command 3" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -162,8 +166,8 @@ describe("CommandItem", () => {
     expect(ran.textContent).toContain("wss");
   });
 
-  it("opens by the keyboard", () => {
-    mount(settledReply);
+  it("opens by the keyboard", async () => {
+    await mount(settledReply);
     const toggle = screen.getByRole("button", { name: "Details of set-volume command 3" });
     toggle.focus();
     expect(document.activeElement).toBe(toggle);
@@ -172,7 +176,7 @@ describe("CommandItem", () => {
   });
 
   it("words a value_map command's wait in its own terms on its phase tooltip", async () => {
-    mount(
+    await mount(
       command({
         id: 9, command_type: "set-outlet", target_kind: "property", target: "outlet-state", instance: "1",
         params: { outlet: 1, state: "reboot" }, intended: "on" as unknown as Command["intended"],
@@ -184,9 +188,9 @@ describe("CommandItem", () => {
     expect(await screen.findByText("Waiting to see outlet 1 off, then on after 10 s before its settle window closes.")).toBeTruthy();
   });
 
-  it("words a fire-and-forget command by its outpost's report and its delivery window", () => {
+  it("words a fire-and-forget command by its outpost's report and its delivery window", async () => {
     const issued = at(30);
-    mount(
+    await mount(
       command({
         id: 12, command_type: "reboot", target_kind: undefined, target: undefined, intended: undefined,
         phase: "delivered", settle_mode: "none", settle_window_seconds: 0,
@@ -201,18 +205,18 @@ describe("CommandItem", () => {
     expect(detail.textContent).not.toMatch(/Window0s/);
   });
 
-  it("tells a redelivered command's last delivery and how many times an outpost took it", () => {
+  it("tells a redelivered command's last delivery and how many times an outpost took it", async () => {
     const issued = Date.now() - 70_000;
     const iso = (ms: number) => new Date(issued + ms).toISOString();
-    mount(command({ id: 5, phase: "awaiting-reply", issued_at: iso(0), first_delivered_at: iso(2000), delivered_at: iso(62_000), delivery_count: 3 }), { open: true });
+    await mount(command({ id: 5, phase: "awaiting-reply", issued_at: iso(0), first_delivered_at: iso(2000), delivered_at: iso(62_000), delivery_count: 3 }), { open: true });
     const detail = screen.getByTestId("command-detail");
     const delivered = within(detail).getAllByRole("listitem").find((li) => li.dataset.step === "delivered")!;
     expect(delivered.textContent).toContain("+2.0s");
     expect(within(delivered).getByTestId("command-delivery-note").textContent).toBe("delivered 3 times, last +1m 2s");
   });
 
-  it("shows an observation-settled command's sample, with no wire it never rode", () => {
-    mount(
+  it("shows an observation-settled command's sample, with no wire it never rode", async () => {
+    await mount(
       command({
         id: 2, command_type: "set-input", target_kind: "property", target: "video-input", intended: "hdmi3" as unknown as Command["intended"],
         status: "settled", phase: "settled", settle_mode: "observation", settled_by: "observation", reason: "observed hdmi3, the intended value",

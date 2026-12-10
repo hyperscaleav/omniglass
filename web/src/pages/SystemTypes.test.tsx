@@ -3,8 +3,10 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SystemTypes from "./SystemTypes";
-import { SYSTEM_TYPES_KEY, type SystemType } from "../lib/system_types";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type SystemType } from "../lib/system_types";
+import { useMe, type Me } from "../lib/auth";
+import { Show, type JSX } from "solid-js";
+import { serve, reply, type Server, type Table, type Req } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { pickTree, treeOptions } from "../components/TreeSelect.testkit";
 
@@ -68,22 +70,39 @@ function cellOf(row: HTMLElement, column: string): HTMLElement {
   return within(row).getAllByRole("cell")[i];
 }
 
-function mount(me: Me = admin) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...SYSTEM_TYPES_KEY], seed);
-  qc.setQueryData([...ME_KEY], me);
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <SystemTypes />
-    </QueryClientProvider>
-  ));
+let current: Server;
+
+// The app mounts a page once the caller is known (the route guard), and this
+// page builds its New button from the caller when it mounts.
+function Known(p: { children: JSX.Element }) {
+  const me = useMe();
+  return <Show when={me.data}>{p.children}</Show>;
 }
 
-describe("SystemTypes page", () => {
+// `over` adds or replaces routes on the fake server.
+async function mount(me: Me = admin, over: Table = {}) {
+  current = serve({
+    "/auth/me": me,
+    "/system-types": { system_types: seed },
+    ...over,
+  });
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  const r = render(() => (
+    <QueryClientProvider client={qc}>
+      <Known>
+        <SystemTypes />
+      </Known>
+    </QueryClientProvider>
+  ));
+  await current.settle();
+  return r;
+}
+
+describe("SystemTypes page", async () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("renders the shipped tree, a child row immediately after its parent", () => {
-    mount();
+  it("renders the shipped tree, a child row immediately after its parent", async () => {
+    await mount();
     const rows = screen.getAllByRole("row").slice(1); // drop the header row
     const names = rows.map((r) => within(r).getAllByRole("cell")[0].textContent);
     const avAt = names.findIndex((t) => t?.includes("AV"));
@@ -95,8 +114,8 @@ describe("SystemTypes page", () => {
     expect(boardAt).toBe(roomAt + 1);
   });
 
-  it("shows the resolved icon the server sent, not the row's own blank one", () => {
-    mount();
+  it("shows the resolved icon the server sent, not the row's own blank one", async () => {
+    await mount();
     const rows = screen.getAllByRole("row").slice(1);
     const boardRow = rows.find((r) => within(r).getAllByRole("cell")[0].textContent?.includes("Board Meeting"))!;
     // board sets no icon of its own, so the Icon cell names the one the server
@@ -108,8 +127,8 @@ describe("SystemTypes page", () => {
   // #743, the system catalog's half: the same defect, the same fix, the same
   // vocabulary. The strings are the SERVER's, seeded so that a list climbing the
   // chain in TypeScript would print `collaboration`'s real stem and fail here.
-  it("shows the value an inheriting row takes, in the list, rather than an em dash", () => {
-    mount();
+  it("shows the value an inheriting row takes, in the list, rather than an em dash", async () => {
+    await mount();
     const row = rowFor("Studio");
     const stem = cellOf(row, "Stem");
     expect(stem.textContent).toContain("stem-from-the-server");
@@ -123,8 +142,8 @@ describe("SystemTypes page", () => {
   // is a blade and detail affordance, because a table is for scanning values and
   // the blade is where a value's origin is explained. One table, one column,
   // both states, nothing telling them apart.
-  it("renders an inherited value exactly as a stated one, in the same column", () => {
-    mount();
+  it("renders an inherited value exactly as a stated one, in the same column", async () => {
+    await mount();
     const stated = cellOf(rowFor("Lab"), "Stem");
     expect(stated.textContent).toContain("lab");
     expect(within(stated).queryByRole("button", { name: /is inherited from/ })).toBeNull();
@@ -138,8 +157,8 @@ describe("SystemTypes page", () => {
   // the control: it states no icon and the server served it no inherited answer,
   // so the cell names what it shows and, like every other cell, attributes
   // nothing.
-  it("shows an inherited icon as plainly as a resolved one with no ancestor named", () => {
-    mount();
+  it("shows an inherited icon as plainly as a resolved one with no ancestor named", async () => {
+    await mount();
     const inherited = cellOf(rowFor("Studio"), "Icon");
     expect(inherited.textContent).toContain("icon-from-the-server");
     expect(within(inherited).queryByRole("button", { name: /is inherited from/ })).toBeNull();
@@ -151,21 +170,21 @@ describe("SystemTypes page", () => {
   // The guard for the ruling, asked of the WHOLE table rather than of the two
   // columns that changed. The blade's own marks are asserted below and are
   // untouched, so this is a statement about the surface, not about the feature.
-  it("puts no provenance mark anywhere in the table, which is a blade affordance", () => {
-    mount();
+  it("puts no provenance mark anywhere in the table, which is a blade affordance", async () => {
+    await mount();
     const table = screen.getAllByRole("table")[0];
     expect(within(table).queryAllByRole("button", { name: /is inherited from/ })).toHaveLength(0);
   });
 
-  it("shows New system type only for a caller holding system_type:create", () => {
-    mount(admin);
+  it("shows New system type only for a caller holding system_type:create", async () => {
+    await mount(admin);
     expect(screen.getByText("New system type")).toBeTruthy();
-    mount(viewer);
+    await mount(viewer);
     expect(screen.queryAllByText("New system type")).toHaveLength(1); // the admin mount's, not a second
   });
 
   it("offers the shipped tree, with Root, in the create form's Parent picker", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New system type"));
     const labels = await treeOptions(await screen.findByLabelText("Parent"));
     expect(labels[0]).toMatch(/root/i);
@@ -175,15 +194,12 @@ describe("SystemTypes page", () => {
 
   it("sends the chosen parent and facts on create", async () => {
     let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "POST" && req.url.endsWith("/system-types")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({ id: uuidFor("st-lecture"), name: "lecture", label: "Lecture Hall", namespace: "local", official: false, parent: "collaboration", parent_id: uuidFor("st-collab") }), { status: 201, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ system_types: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount(admin, {
+      "POST /system-types": (req: Req) => {
+        sent = req.body;
+        return reply({ id: uuidFor("st-lecture"), name: "lecture", label: "Lecture Hall", namespace: "local", official: false, parent: "collaboration", parent_id: uuidFor("st-collab") }, 201);
+      },
     });
-    mount();
     fireEvent.click(screen.getByText("New system type"));
     fireEvent.input(await screen.findByPlaceholderText("Huddle"), { target: { value: "Lecture Hall" } });
     await pickTree(screen.getByLabelText("Parent"), "Collaboration");
@@ -199,7 +215,7 @@ describe("SystemTypes page", () => {
   // the mark nor `InheritedField` reaches this form, and nothing at all conveys
   // the root constraint, so both halves of this hint stay.
   it("tells the create form's operator that a blank fact inherits, and that a root's stem is required", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("New system type"));
     await screen.findByPlaceholderText("Huddle");
     const form = screen.getByPlaceholderText("huddle").closest("form") as HTMLElement;
@@ -214,7 +230,7 @@ describe("SystemTypes page", () => {
   });
 
   it("an official row greys Edit; a custom row carries it live", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Board Meeting"));
     const officialBlade = await waitFor(() => {
       const el = asides()[0];
@@ -237,21 +253,19 @@ describe("SystemTypes page", () => {
 
   it("edit mode exposes stem/abbrev/icon and saves them, never the parent", async () => {
     let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes("/system-types/")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ system_types: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount(admin, {
+      "PATCH /system-types/{namespace}/{id}": (req: Req) => {
+        sent = req.body;
+        return {};
+      },
     });
-    mount();
     fireEvent.click(screen.getByText("Lab"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     fireEvent.input(within(blade).getByLabelText("Abbrev") as HTMLInputElement, { target: { value: "lb" } });
     fireEvent.click(within(blade).getByText("Save"));
@@ -273,21 +287,19 @@ describe("SystemTypes page", () => {
   // emptying both boxes has to reach the server as the sentinel on each.
   it("sends the sentinel for a fact the operator cleared back to inheriting", async () => {
     let sent: unknown;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PATCH" && req.url.includes("/system-types/")) {
-        sent = JSON.parse(await req.clone().text());
-        return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
-      return new Response(JSON.stringify({ system_types: seed }), { status: 200, headers: { "Content-Type": "application/json" } });
+    await mount(admin, {
+      "PATCH /system-types/{namespace}/{id}": (req: Req) => {
+        sent = req.body;
+        return {};
+      },
     });
-    mount();
     fireEvent.click(screen.getByText("Lab"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     fireEvent.click(within(blade).getByLabelText("Edit"));
     for (const label of ["Stem", "Abbrev"]) {
       fireEvent.input(within(blade).getByLabelText(label) as HTMLInputElement, { target: { value: "" } });
@@ -301,13 +313,14 @@ describe("SystemTypes page", () => {
   // vocabulary, the same served answers. Lab states a stem and an abbrev and no
   // icon, so one field is inheriting and two are not, on one blade.
   it("shows what an inherited fact inherits, and names the ancestor it came from", async () => {
-    mount();
+    await mount();
     fireEvent.click(screen.getByText("Lab"));
     const blade = await waitFor(() => {
       const el = asides()[0];
       if (!el) throw new Error("no blade yet");
       return el as HTMLElement;
     });
+    await current.settle();
     // Read mode first: the icon is inheriting, so it reads as the value it
     // takes rather than as an em dash, attributed two levels up.
     const iconEyebrow = within(blade).getAllByText("Icon").find((el) => el.classList.contains("eyebrow"));

@@ -2,10 +2,12 @@ import { describe, it, expect, afterEach, vi } from "vitest";
 import { render, fireEvent, screen, waitFor, within } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import SeverityLevels from "./SeverityLevels";
-import { ME_KEY, type Me } from "../lib/auth";
-import { MAJOR_LEVEL, SEEDED_LEVELS, seedSeverityLevels } from "../lib/testseverity";
+import { type Me } from "../lib/auth";
+import { MAJOR_LEVEL, SEEDED_LEVELS } from "../lib/testseverity";
 import { componentAlarmsKey } from "../lib/alarms";
 import { SYSTEM_HEALTHS_KEY, locationHealthKey, systemHealthKey } from "../lib/health";
+import { reply, serve, type Req } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 import { FLEET_VIEW_KEY } from "../lib/fleet";
 import { COMPONENTS_KEY } from "../lib/components";
 import { EVENT_RULES_KEY } from "../lib/event_rules";
@@ -17,8 +19,8 @@ import { answerConfirms } from "../lib/confirm.testkit";
 // and its origin; worst first, the order an operator triages in. An operator
 // level is created, edited and deleted in a Drawer; official levels stay
 // read-only. A level's rank moves health fleet-wide, so a write is judged on the
-// caller's all-scope permissions (fleet_permissions), like an event rule's. Data
-// is seeded into the query cache; writes are caught at fetch.
+// caller's all-scope permissions (fleet_permissions), like an event rule's. The
+// fake server answers the catalog and takes the writes.
 
 const owner: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [{ role: "owner", scope_kind: "all" }] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer" }, permissions: ["*:read"], fleet_permissions: ["*:read"], grants: [{ role: "viewer", scope_kind: "all" }] };
@@ -29,40 +31,31 @@ const placeOwner: Me = {
   grants: [{ role: "owner", scope_kind: "location", scope_id: "loc-hq" }, { role: "viewer", scope_kind: "all" }],
 };
 
-function mount(me: Me = owner, levels = [...SEEDED_LEVELS, MAJOR_LEVEL]) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  seedSeverityLevels(qc, levels);
-  return Object.assign(
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <SeverityLevels />
-      </QueryClientProvider>
-    )),
-    { qc },
-  );
-}
-
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-}
-
-// Every write lands here; a GET answers from the fixtures. fail answers each
-// write with that problem instead.
-function catchWrites(fail?: { status: number; detail: string }) {
-  const writes: { method: string; url: string; body: unknown }[] = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    if (req.method !== "GET") {
-      const body = req.method === "DELETE" ? undefined : await req.clone().json();
-      writes.push({ method: req.method, url: req.url, body });
-      if (fail) return json({ title: "Conflict", status: fail.status, detail: fail.detail }, fail.status);
-      return req.method === "DELETE" ? new Response(null, { status: 204 }) : json({ ...MAJOR_LEVEL, ...(body as object) });
-    }
-    return json({ severity_levels: [...SEEDED_LEVELS, MAJOR_LEVEL] });
+// Every write lands in the server's calls; fail answers each write with that
+// problem instead of taking it.
+async function mount(me: Me = owner, levels = [...SEEDED_LEVELS, MAJOR_LEVEL], fail?: { status: number; detail: string }) {
+  const refused = () => reply({ title: "Conflict", status: fail!.status, detail: fail!.detail }, fail!.status);
+  const server = serve({
+    "/auth/me": me,
+    "/severity-levels": { severity_levels: levels },
+    "/event-rules": { event_rules: [] },
+    "POST /severity-levels": fail ? refused : (req: Req) => ({ ...MAJOR_LEVEL, ...(req.body as object) }),
+    "PATCH /severity-levels/{namespace}/{name}": fail ? refused : (req: Req) => ({ ...MAJOR_LEVEL, ...(req.body as object) }),
+    "DELETE /severity-levels/{namespace}/{name}": fail ? refused : () => reply(null, 204),
   });
-  return writes;
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+  const r = render(() => (
+    <QueryClientProvider client={qc}>
+      <SignedIn>
+        <SeverityLevels />
+      </SignedIn>
+    </QueryClientProvider>
+  ));
+  await server.settle();
+  return Object.assign(r, { qc, server });
 }
+
+const writesOf = (server: ReturnType<typeof serve>) => server.calls.filter((c) => c.method !== "GET");
 
 const bodyRows = () => screen.getAllByRole("row").filter((r) => r.querySelector("td"));
 // Open a level's blade from its row (its label also rides the color chip).
@@ -77,8 +70,8 @@ const blade = () =>
 describe("Severity levels page", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("lists every level worst first, an operator level in its ranked place", () => {
-    mount();
+  it("lists every level worst first, an operator level in its ranked place", async () => {
+    await mount();
     const names = bodyRows().map((r) => r.querySelector("td")!.textContent);
     expect(names.map((n) => n?.replace(/\s+/g, " "))).toEqual([
       expect.stringContaining("disaster"),
@@ -90,8 +83,8 @@ describe("Severity levels page", () => {
     ]);
   });
 
-  it("renders each level's label in the catalog's color, the chip an alarm wears", () => {
-    mount();
+  it("renders each level's label in the catalog's color, the chip an alarm wears", async () => {
+    await mount();
     const row = bodyRows().find((r) => r.textContent?.includes("major"))!;
     const chip = row.querySelector('[data-severity="major"]')!;
     expect(chip.textContent).toBe("Major");
@@ -100,8 +93,8 @@ describe("Severity levels page", () => {
     expect(disaster.classList.contains("badge-disaster")).toBe(true);
   });
 
-  it("shows the rank and what an alarm at the level does to its component", () => {
-    mount();
+  it("shows the rank and what an alarm at the level does to its component", async () => {
+    await mount();
     const high = bodyRows().find((r) => r.querySelector('[data-severity="high"]'))!;
     expect(within(high).getByText("40")).toBeTruthy();
     expect(within(high).getByText("outage")).toBeTruthy();
@@ -113,18 +106,18 @@ describe("Severity levels page", () => {
     expect(within(high).getByText("official")).toBeTruthy();
   });
 
-  it("offers New severity level to a caller holding severity_level:create", () => {
-    mount();
+  it("offers New severity level to a caller holding severity_level:create", async () => {
+    await mount();
     expect(screen.getByText("New severity level")).toBeTruthy();
   });
 
-  it("offers no create to a reader", () => {
-    mount(viewer);
+  it("offers no create to a reader", async () => {
+    await mount(viewer);
     expect(screen.queryByText("New severity level")).toBeNull();
   });
 
   it("offers no level write to a caller whose severity_level permissions stop at one location", async () => {
-    mount(placeOwner);
+    await mount(placeOwner);
     expect(screen.queryByText("New severity level")).toBeNull();
     openLevel("major");
     const b = await blade();
@@ -135,8 +128,7 @@ describe("Severity levels page", () => {
   });
 
   it("creates a level, teaching where its rank sits and what its alarms do", async () => {
-    const writes = catchWrites();
-    mount();
+    const { server } = await mount();
     fireEvent.click(screen.getByText("New severity level"));
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     fireEvent.input(name, { target: { value: "p2" } });
@@ -156,14 +148,13 @@ describe("Severity levels page", () => {
     const submit = screen.getByText("Create level").closest("button") as HTMLButtonElement;
     await waitFor(() => expect(submit.disabled).toBe(false));
     fireEvent.click(submit);
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0].method).toBe("POST");
-    expect(writes[0].body).toEqual({ name: "p2", label: "P2", color: "orange", rank: 45, health_effect: "outage" });
+    await waitFor(() => expect(writesOf(server)).toHaveLength(1));
+    expect(writesOf(server)[0].method).toBe("POST");
+    expect(writesOf(server)[0].body).toEqual({ name: "p2", label: "P2", color: "orange", rank: 45, health_effect: "outage" });
   });
 
   it("refuses a rank another level holds before it sends anything", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-    mount();
+    const { server } = await mount();
     fireEvent.click(screen.getByText("New severity level"));
     const name = await waitFor(() => screen.getByLabelText("Name") as HTMLInputElement);
     fireEvent.input(name, { target: { value: "p2" } });
@@ -171,12 +162,11 @@ describe("Severity levels page", () => {
     fireEvent.input(screen.getByLabelText("Rank"), { target: { value: "40" } });
     expect(screen.getByText("High already holds rank 40; each level has its own.")).toBeTruthy();
     expect((screen.getByText("Create level").closest("button") as HTMLButtonElement).disabled).toBe(true);
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(writesOf(server)).toEqual([]);
   });
 
   it("edits an operator level in a Drawer, sending only what changed", async () => {
-    const writes = catchWrites();
-    mount();
+    const { server } = await mount();
     openLevel("major");
     const b = await blade();
     fireEvent.click(within(b).getByText("Edit"));
@@ -185,10 +175,10 @@ describe("Severity levels page", () => {
     expect((screen.getByLabelText("Rank") as HTMLInputElement).value).toBe("35");
     fireEvent.input(label, { target: { value: "P2" } });
     fireEvent.click(screen.getByText("Save level").closest("button")!);
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0].method).toBe("PATCH");
-    expect(writes[0].url).toMatch(/\/severity-levels\/local\/major$/);
-    expect(writes[0].body).toEqual({ label: "P2" });
+    await waitFor(() => expect(writesOf(server)).toHaveLength(1));
+    expect(writesOf(server)[0].method).toBe("PATCH");
+    expect(writesOf(server)[0].path).toMatch(/\/severity-levels\/local\/major$/);
+    expect(writesOf(server)[0].body).toEqual({ label: "P2" });
     // Saving lands back on the level's blade.
     await blade();
   });
@@ -197,8 +187,7 @@ describe("Severity levels page", () => {
   // move a component across the outage line: the alarm, health and fleet views
   // already cached are stale the moment the write lands.
   it("refreshes the alarm, health and fleet views on a save", async () => {
-    catchWrites();
-    const { qc } = mount();
+    const { qc } = await mount();
     const stale = [
       componentAlarmsKey("display-1"),
       systemHealthKey("huddle-1"),
@@ -208,7 +197,7 @@ describe("Severity levels page", () => {
       COMPONENTS_KEY,
       EVENT_RULES_KEY,
     ];
-    for (const k of stale) qc.setQueryData([...k], []);
+    for (const k of stale) await qc.prefetchQuery({ queryKey: [...k], queryFn: async () => [] });
     openLevel("major");
     const b = await blade();
     fireEvent.click(within(b).getByText("Edit"));
@@ -220,7 +209,7 @@ describe("Severity levels page", () => {
   });
 
   it("keeps an official level read-only: the pair greys with the official reason", async () => {
-    mount();
+    await mount();
     openLevel("high");
     const b = await blade();
     expect(within(b).getByTestId("footer-note").textContent).toBe("Official, read-only");
@@ -229,7 +218,7 @@ describe("Severity levels page", () => {
   });
 
   it("greys an operator level's Edit for a reader with what it needs", async () => {
-    mount(viewer);
+    await mount(viewer);
     openLevel("major");
     const b = await blade();
     const editBtn = within(b).getByLabelText("Edit") as HTMLButtonElement;
@@ -238,22 +227,20 @@ describe("Severity levels page", () => {
   });
 
   it("deletes an operator level after a confirmation", async () => {
-    const writes = catchWrites();
     const ask = answerConfirms(true);
-    mount();
+    const { server } = await mount();
     openLevel("major");
     const b = await blade();
     fireEvent.click(within(b).getByText("Delete"));
-    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(writesOf(server)).toHaveLength(1));
     expect(ask.mock.calls[0][0]).toMatch(/an alarm or a rule still names it/);
-    expect(writes[0].method).toBe("DELETE");
-    expect(writes[0].url).toMatch(/\/severity-levels\/local\/major$/);
+    expect(writesOf(server)[0].method).toBe("DELETE");
+    expect(writesOf(server)[0].path).toMatch(/\/severity-levels\/local\/major$/);
   });
 
   it("says why the server refused a delete: a level in use stays", async () => {
-    catchWrites({ status: 409, detail: "an alarm or an event rule still names this severity level" });
     answerConfirms(true);
-    mount();
+    await mount(owner, undefined, { status: 409, detail: "an alarm or an event rule still names this severity level" });
     openLevel("major");
     const b = await blade();
     fireEvent.click(within(b).getByText("Delete"));

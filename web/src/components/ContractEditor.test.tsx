@@ -1,23 +1,24 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, fireEvent, waitFor } from "../testing/render";
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query";
 import ContractEditor from "./ContractEditor";
-import { classifierPropertiesKey, type ClassifierKind, type ClassifierProperty } from "../lib/classifier_properties";
-import { classifierMetricsKey, type ClassifierMetric } from "../lib/classifier_metrics";
-import { PROPERTIES_KEY, type PropertyRow } from "../lib/properties";
-import { METRICS_KEY, type MetricRow } from "../lib/metric_types";
-import { ME_KEY, type Me } from "../lib/auth";
+import { type ClassifierKind, type ClassifierProperty } from "../lib/classifier_properties";
+import { type ClassifierMetric } from "../lib/classifier_metrics";
+import { type PropertyRow } from "../lib/properties";
+import { type MetricRow } from "../lib/metric_types";
+import { type Me } from "../lib/auth";
 import { BladeEditContext, createEditSlot } from "../lib/blades";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { uuidFor } from "../lib/testids";
+import { serve, reply, type Server } from "../testing/server";
 
 // One editor curates the declared-properties contract of all three classifiers: a
 // product (for its components), a standard (for the systems conforming to it), and
 // a location type (for the locations of that type). These cover the two arcs the
 // product editor's own test does not, plus the seam itself: the kind picks the API
-// route, the authorization resource, and the copy. Data is seeded into the query
-// cache so no server is needed; the PUT / DELETE fetches are faked where a test
-// drives them.
+// route, the authorization resource, and the copy. A fake server answers
+// the contract, the catalog and the caller; the PUT / DELETE writes land on it
+// where a test drives them.
 //
 // The mount hosts the editor inside a blade edit slot, as the pages do: the
 // controls are edit-state affordances (#621), so the default mount enters edit
@@ -37,32 +38,48 @@ const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grant
 // A reader of everything: it can see a contract but never write one.
 const reader: Me = { user: { id: "r", kind: "person" }, permissions: ["*:read"], grants: [] };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const plural = { product: "products", standard: "standards", "location-type": "location-types" } as const;
+const base = (kind: ClassifierKind) => `/${plural[kind]}/local/meeting-room`;
+
+type Lane = "property" | "metric";
+
+// What the API answers for one classifier's contract, the catalog its picker
+// reads, and the caller. A write answers as the server does and the contract
+// read keeps answering the same lines.
+function api(kind: ClassifierKind, lane: Lane, me: Me, lines: unknown[], catalog: unknown[], over: Record<string, unknown> = {}) {
+  const word = lane === "metric" ? "metrics" : "properties";
+  return serve({
+    "/auth/me": me,
+    [`/${plural[kind]}/{namespace}/{id}/${word}`]: { [word]: lines },
+    [lane === "metric" ? "/metric-types" : "/property-types"]: { [lane === "metric" ? "metric_types" : "properties"]: catalog },
+    ...over,
+  });
 }
 
-function mount(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?: ClassifierProperty[]; editing?: boolean } = {}) {
+function host(server: Server, kind: ClassifierKind, opts: { lane?: Lane; official?: boolean; editing?: boolean }) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...classifierPropertiesKey(kind, { namespace: "local", id: "meeting-room" })], opts.lines ?? contract);
-  qc.setQueryData([...PROPERTIES_KEY], catalog);
-  qc.setQueryData([...ME_KEY], opts.me ?? owner);
   const edit = createEditSlot();
   if (opts.editing ?? true) edit.begin();
   const result = render(() => (
     <QueryClientProvider client={qc}>
       <BladeEditContext.Provider value={edit}>
-        <ContractEditor namespace="local" classifier={kind} id="meeting-room" official={opts.official ?? false} />
+        <ContractEditor namespace="local" classifier={kind} lane={opts.lane} id="meeting-room" official={opts.official ?? false} />
       </BladeEditContext.Provider>
     </QueryClientProvider>
   ));
-  return { ...result, edit };
+  return { ...result, edit, server };
+}
+
+async function mount(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?: ClassifierProperty[]; editing?: boolean; over?: Record<string, unknown> } = {}) {
+  const server = api(kind, "property", opts.me ?? owner, opts.lines ?? contract, catalog, opts.over);
+  const r = host(server, kind, opts);
+  await server.settle();
+  return r;
 }
 
 describe("ContractEditor on a standard", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("lists each declared property with its default and required marker", () => {
-    const { getByText } = mount("standard");
+  it("lists each declared property with its default and required marker", async () => {
+    const { getByText } = await mount("standard");
     expect(getByText("Declared properties")).toBeTruthy();
     expect(getByText("the standard contract")).toBeTruthy();
     // The copy names what conforms to a standard: a system, not a component.
@@ -75,17 +92,10 @@ describe("ContractEditor on a standard", () => {
   });
 
   it("declares a picked catalog property, PUTting to the standards contract route", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") {
-        put = req.clone();
-        return json({ property_type_name: "has_camera", property_type_id: "has_camera-id", default_value: true, required: false });
-      }
-      return json({ properties: contract });
+    const put = "PUT /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+    const { getByLabelText, server } = await mount("standard", {
+      over: { [put]: reply({ property_type_name: "has_camera", property_type_id: "has_camera-id", default_value: true, required: false }) },
     });
-
-    const { getByLabelText } = mount("standard");
     // Only the properties NOT already declared are offered.
     const picker = getByLabelText("Property to declare") as HTMLSelectElement;
     expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "has_camera"]);
@@ -94,56 +104,39 @@ describe("ContractEditor on a standard", () => {
     fireEvent.input(getByLabelText("Default for the new property"), { target: { value: "true" } });
     fireEvent.click(getByLabelText("Declare property"));
 
-    await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/local/meeting-room/properties/builtin/has_camera");
-    expect(await put!.json()).toEqual({ required: false, default_value: true }); // coerced to bool
+    const calls = () => server.callsTo("PUT", `${base("standard")}/properties/builtin/has_camera`);
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    expect(calls()[0].body).toEqual({ required: false, default_value: true }); // coerced to bool
   });
 
   it("edits a line in place, PUTting the revised default", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") {
-        put = req.clone();
-        return json({ property_type_name: "display_count", property_type_id: "display_count-id", default_value: 3, required: false });
-      }
-      return json({ properties: contract });
+    const put = "PUT /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+    const { getByLabelText, server } = await mount("standard", {
+      over: { [put]: reply({ property_type_name: "display_count", property_type_id: "display_count-id", default_value: 3, required: false }) },
     });
-
-    const { getByLabelText } = mount("standard");
     fireEvent.click(getByLabelText("Edit display_count"));
     const input = getByLabelText("Default for display_count") as HTMLInputElement;
     expect(input.value).toBe("2"); // seeded from the declared default
     fireEvent.input(input, { target: { value: "3" } });
     fireEvent.click(getByLabelText("Save display_count"));
 
-    await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/standards/local/meeting-room/properties/builtin/display_count");
-    expect(await put!.json()).toEqual({ required: false, default_value: 3 });
+    const calls = () => server.callsTo("PUT", `${base("standard")}/properties/builtin/display_count`);
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    expect(calls()[0].body).toEqual({ required: false, default_value: 3 });
   });
 
   it("withdraws a line after confirmation, calling DELETE", async () => {
     const confirmSpy = answerConfirms(true);
-    let del: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "DELETE") {
-        del = req.clone();
-        return new Response(null, { status: 204 });
-      }
-      return json({ properties: contract });
-    });
-
-    const { getByLabelText } = mount("standard");
+    const del = "DELETE /standards/{namespace}/{id}/properties/{property_namespace}/{property}";
+    const { getByLabelText, server } = await mount("standard", { over: { [del]: reply(null, 204) } });
     fireEvent.click(getByLabelText("Withdraw seat_count"));
 
-    await waitFor(() => expect(del).toBeTruthy());
+    await waitFor(() => expect(server.callsTo("DELETE", `${base("standard")}/properties/builtin/seat_count`)).toHaveLength(1));
     expect(confirmSpy.mock.calls[0][0]).toContain("standard's contract"); // the copy names the classifier
-    expect(del!.url).toContain("/standards/local/meeting-room/properties/builtin/seat_count");
   });
 
-  it("renders an official standard's contract read-only", () => {
-    const { getByText, queryByLabelText } = mount("standard", { official: true });
+  it("renders an official standard's contract read-only", async () => {
+    const { getByText, queryByLabelText } = await mount("standard", { official: true });
     expect(getByText("seat_count")).toBeTruthy(); // the list still renders
     expect(getByText("official, read-only")).toBeTruthy();
     expect(queryByLabelText("Property to declare")).toBeNull();
@@ -151,8 +144,8 @@ describe("ContractEditor on a standard", () => {
     expect(queryByLabelText("Withdraw seat_count")).toBeNull();
   });
 
-  it("hides the write controls from a user without standard:update", () => {
-    const { getByText, queryByLabelText } = mount("standard", { me: reader });
+  it("hides the write controls from a user without standard:update", async () => {
+    const { getByText, queryByLabelText } = await mount("standard", { me: reader });
     expect(getByText("seat_count")).toBeTruthy();
     expect(queryByLabelText("Property to declare")).toBeNull();
     expect(queryByLabelText("Edit seat_count")).toBeNull();
@@ -161,8 +154,8 @@ describe("ContractEditor on a standard", () => {
 
   // The blade model (#621): outside blade edit mode the panel is facts alone,
   // whatever the caller may do; the pencil is the one route to the controls.
-  it("renders the contract as facts alone while the blade is in read mode", () => {
-    const { getByText, queryByLabelText } = mount("standard", { editing: false });
+  it("renders the contract as facts alone while the blade is in read mode", async () => {
+    const { getByText, queryByLabelText } = await mount("standard", { editing: false });
     expect(getByText("seat_count")).toBeTruthy();
     expect(getByText("2")).toBeTruthy();
     expect(queryByLabelText("Property to declare")).toBeNull();
@@ -170,49 +163,39 @@ describe("ContractEditor on a standard", () => {
     expect(queryByLabelText("Withdraw seat_count")).toBeNull();
   });
 
-  it("shows the empty state when a standard declares nothing", () => {
-    const { getByText } = mount("standard", { lines: [] });
+  it("shows the empty state when a standard declares nothing", async () => {
+    const { getByText } = await mount("standard", { lines: [] });
     expect(getByText("This standard declares no properties.")).toBeTruthy();
   });
 });
 
 describe("ContractEditor on a location type", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("speaks location-type language over the location-types route", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") {
-        put = req.clone();
-        return json({ property_type_name: "has_camera", property_type_id: "has_camera-id", required: true });
-      }
-      return json({ properties: contract });
+    const put = "PUT /location-types/{namespace}/{id}/properties/{property_namespace}/{property}";
+    const { getByText, getByLabelText, server } = await mount("location-type", {
+      over: { [put]: reply({ property_type_name: "has_camera", property_type_id: "has_camera-id", required: true }) },
     });
-
-    const { getByText, getByLabelText } = mount("location-type");
     expect(getByText("the location type contract")).toBeTruthy();
     expect(getByText(/A location of this type inherits/)).toBeTruthy();
 
     fireEvent.change(getByLabelText("Property to declare"), { target: { value: "has_camera" } });
     fireEvent.click(getByLabelText("Declare property"));
 
-    await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/location-types/local/meeting-room/properties/builtin/has_camera");
+    await waitFor(() => expect(server.callsTo("PUT", `${base("location-type")}/properties/builtin/has_camera`)).toHaveLength(1));
   });
 
   // A location type's contract is part of the location_type catalog, so the
   // server gates it on location_type:update, not location:update. A user
   // holding only location writes must not see the write controls.
-  it("gates its write controls on location_type:update, not location:update", () => {
+  it("gates its write controls on location_type:update, not location:update", async () => {
     const locationWriter: Me = { user: { id: "l", kind: "person" }, permissions: ["*:read", "location:update", "location:delete"], grants: [] };
     const typeWriter: Me = { user: { id: "t", kind: "person" }, permissions: ["*:read", "location_type:update", "location_type:delete"], grants: [] };
-    expect(mount("location-type", { me: locationWriter }).queryByLabelText("Property to declare")).toBeNull();
-    expect(mount("location-type", { me: typeWriter }).getByLabelText("Property to declare")).toBeTruthy();
+    expect((await mount("location-type", { me: locationWriter })).queryByLabelText("Property to declare")).toBeNull();
+    expect((await mount("location-type", { me: typeWriter })).getByLabelText("Property to declare")).toBeTruthy();
   });
 
-  it("shows the empty state when a location type declares nothing", () => {
-    const { getByText } = mount("location-type", { lines: [] });
+  it("shows the empty state when a location type declares nothing", async () => {
+    const { getByText } = await mount("location-type", { lines: [] });
     expect(getByText("This location type declares no properties.")).toBeTruthy();
   });
 });
@@ -232,27 +215,16 @@ const metricCatalog: MetricRow[] = [
   { name: "tcp-connect-time", data_type: "float", label: "TCP Connect Time", namespace: "builtin", official: true },
 ];
 
-function mountMetric(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?: ClassifierMetric[]; editing?: boolean } = {}) {
-  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...classifierMetricsKey(kind, { namespace: "local", id: "meeting-room" })], opts.lines ?? metricContract);
-  qc.setQueryData([...METRICS_KEY], metricCatalog);
-  qc.setQueryData([...ME_KEY], opts.me ?? owner);
-  const edit = createEditSlot();
-  if (opts.editing ?? true) edit.begin();
-  return render(() => (
-    <QueryClientProvider client={qc}>
-      <BladeEditContext.Provider value={edit}>
-        <ContractEditor namespace="local" classifier={kind} lane="metric" id="meeting-room" official={opts.official ?? false} />
-      </BladeEditContext.Provider>
-    </QueryClientProvider>
-  ));
+async function mountMetric(kind: ClassifierKind, opts: { me?: Me; official?: boolean; lines?: ClassifierMetric[]; editing?: boolean; over?: Record<string, unknown> } = {}) {
+  const server = api(kind, "metric", opts.me ?? owner, opts.lines ?? metricContract, metricCatalog, opts.over);
+  const r = host(server, kind, { ...opts, lane: "metric" });
+  await server.settle();
+  return r;
 }
 
 describe("ContractEditor's metric lane", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("lists each declared metric with its default and required marker", () => {
-    const { getByText } = mountMetric("product");
+  it("lists each declared metric with its default and required marker", async () => {
+    const { getByText } = await mountMetric("product");
     expect(getByText("Declared metrics")).toBeTruthy();
     expect(getByText("the product contract")).toBeTruthy();
     // The copy speaks the metric lane: the value side is the series, not an
@@ -266,17 +238,10 @@ describe("ContractEditor's metric lane", () => {
   });
 
   it("declares a picked catalog metric, PUTting to the products metric route", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") {
-        put = req.clone();
-        return json({ metric_type_name: "tcp-connect-time", metric_type_id: "tcp-connect-time-id", default_value: 42, required: false });
-      }
-      return json({ metrics: metricContract });
+    const put = "PUT /products/{namespace}/{id}/metrics/{metric_namespace}/{metric}";
+    const { getByLabelText, server } = await mountMetric("product", {
+      over: { [put]: reply({ metric_type_name: "tcp-connect-time", metric_type_id: "tcp-connect-time-id", default_value: 42, required: false }) },
     });
-
-    const { getByLabelText } = mountMetric("product");
     // Only the metrics NOT already declared are offered.
     const picker = getByLabelText("Metric to declare") as HTMLSelectElement;
     expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "tcp-connect-time"]);
@@ -285,29 +250,19 @@ describe("ContractEditor's metric lane", () => {
     fireEvent.input(getByLabelText("Default for the new metric"), { target: { value: "42" } });
     fireEvent.click(getByLabelText("Declare metric"));
 
-    await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/products/local/meeting-room/metrics/builtin/tcp-connect-time");
-    expect(await put!.json()).toEqual({ required: false, default_value: 42 }); // coerced to number
+    const calls = () => server.callsTo("PUT", `${base("product")}/metrics/builtin/tcp-connect-time`);
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    expect(calls()[0].body).toEqual({ required: false, default_value: 42 }); // coerced to number
   });
 
   it("withdraws a line after confirmation, calling DELETE on the standards metric route", async () => {
     const confirmSpy = answerConfirms(true);
-    let del: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "DELETE") {
-        del = req.clone();
-        return new Response(null, { status: 204 });
-      }
-      return json({ metrics: metricContract });
-    });
-
-    const { getByLabelText } = mountMetric("standard");
+    const del = "DELETE /standards/{namespace}/{id}/metrics/{metric_namespace}/{metric}";
+    const { getByLabelText, server } = await mountMetric("standard", { over: { [del]: reply(null, 204) } });
     fireEvent.click(getByLabelText("Withdraw icmp-rtt-avg"));
 
-    await waitFor(() => expect(del).toBeTruthy());
+    await waitFor(() => expect(server.callsTo("DELETE", `${base("standard")}/metrics/builtin/icmp-rtt-avg`)).toHaveLength(1));
     expect(confirmSpy.mock.calls[0][0]).toContain("standard's contract"); // the copy names the classifier
-    expect(del!.url).toContain("/standards/local/meeting-room/metrics/builtin/icmp-rtt-avg");
   });
 
   // #1434: a line binds its catalog row by uuid, so withdrawing a line bound to
@@ -315,108 +270,60 @@ describe("ContractEditor's metric lane", () => {
   // name is what the bare name would read.
   it("withdraws a line bound to a shadowed builtin metric under builtin, not the local row of its name", async () => {
     answerConfirms(true);
-    let del: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "DELETE") {
-        del = req.clone();
-        return new Response(null, { status: 204 });
-      }
-      return json({ metrics: [] });
+    const del = "DELETE /products/{namespace}/{id}/metrics/{metric_namespace}/{metric}";
+    const { getByLabelText, server } = await mountMetric("product", {
+      lines: [{ metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false }],
+      over: {
+        [del]: reply(null, 204),
+        "/metric-types": { metric_types: [
+          { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
+          { id: uuidFor("rt-local"), name: "room-temperature", data_type: "float", namespace: "local", official: false },
+        ] },
+      },
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
-      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false },
-    ]);
-    qc.setQueryData([...METRICS_KEY], [
-      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
-      { id: uuidFor("rt-local"), name: "room-temperature", data_type: "float", namespace: "local", official: false },
-    ]);
-    qc.setQueryData([...ME_KEY], owner);
-    const edit = createEditSlot();
-    edit.begin();
-    const { getByLabelText } = render(() => (
-      <QueryClientProvider client={qc}>
-        <BladeEditContext.Provider value={edit}>
-          <ContractEditor namespace="local" classifier="product" lane="metric" id="meeting-room" official={false} />
-        </BladeEditContext.Provider>
-      </QueryClientProvider>
-    ));
     fireEvent.click(getByLabelText("Withdraw room-temperature"));
-    await waitFor(() => expect(del).toBeTruthy());
-    expect(del!.url).toContain("/products/local/meeting-room/metrics/builtin/room-temperature");
+    await waitFor(() => expect(server.callsTo("DELETE", `${base("product")}/metrics/builtin/room-temperature`)).toHaveLength(1));
   });
 
   // A contract may declare both builtin/x and local/x: two lines of one name, each
   // listed under its namespace and each withdrawn as itself.
   it("keeps two lines of one name apart, withdrawing the local one under local", async () => {
     answerConfirms(true);
-    let del: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "DELETE") {
-        del = req.clone();
-        return new Response(null, { status: 204 });
-      }
-      return json({ metrics: [] });
+    const del = "DELETE /products/{namespace}/{id}/metrics/{metric_namespace}/{metric}";
+    const { container, getAllByLabelText, server } = await mountMetric("product", {
+      lines: [
+        { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false },
+        { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: true },
+      ],
+      over: {
+        [del]: reply(null, 204),
+        "/metric-types": { metric_types: [
+          { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
+          { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
+        ] },
+      },
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
-      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false },
-      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: true },
-    ]);
-    qc.setQueryData([...METRICS_KEY], [
-      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
-      { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
-    ]);
-    qc.setQueryData([...ME_KEY], owner);
-    const edit = createEditSlot();
-    edit.begin();
-    const { container, getAllByLabelText } = render(() => (
-      <QueryClientProvider client={qc}>
-        <BladeEditContext.Provider value={edit}>
-          <ContractEditor namespace="local" classifier="product" lane="metric" id="meeting-room" official={false} />
-        </BladeEditContext.Provider>
-      </QueryClientProvider>
-    ));
     const keys = [...container.querySelectorAll("[data-catalog-key]")].map((el) => el.getAttribute("data-catalog-key"));
     expect(keys).toEqual(["builtin/room-temperature", "local/room-temperature"]);
     fireEvent.click(getAllByLabelText("Withdraw room-temperature")[1]);
-    await waitFor(() => expect(del).toBeTruthy());
-    expect(del!.url).toContain("/products/local/meeting-room/metrics/local/room-temperature");
+    await waitFor(() => expect(server.callsTo("DELETE", `${base("product")}/metrics/local/room-temperature`)).toHaveLength(1));
   });
 
   // The picker names a row exactly where builtin and local share a name: with
   // local/x declared, builtin/x is still offered, by its address, and declared under
   // builtin with builtin's data type.
   it("offers builtin/x beside a declared local/x and declares it under builtin", async () => {
-    let put: Request | undefined;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const req = input as Request;
-      if (req.method === "PUT") {
-        put = req.clone();
-        return json({ metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false });
-      }
-      return json({ metrics: [] });
+    const put = "PUT /products/{namespace}/{id}/metrics/{metric_namespace}/{metric}";
+    const { getByLabelText, server } = await mountMetric("product", {
+      lines: [{ metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: false }],
+      over: {
+        [put]: reply({ metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-og"), required: false }),
+        "/metric-types": { metric_types: [
+          { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
+          { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
+        ] },
+      },
     });
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...classifierMetricsKey("product", { namespace: "local", id: "meeting-room" })], [
-      { metric_type_name: "room-temperature", metric_type_id: uuidFor("rt-local"), required: false },
-    ]);
-    qc.setQueryData([...METRICS_KEY], [
-      { id: uuidFor("rt-og"), name: "room-temperature", data_type: "float", namespace: "builtin", official: true },
-      { id: uuidFor("rt-local"), name: "room-temperature", data_type: "int", namespace: "local", official: false },
-    ]);
-    qc.setQueryData([...ME_KEY], owner);
-    const edit = createEditSlot();
-    edit.begin();
-    const { getByLabelText } = render(() => (
-      <QueryClientProvider client={qc}>
-        <BladeEditContext.Provider value={edit}>
-          <ContractEditor namespace="local" classifier="product" lane="metric" id="meeting-room" official={false} />
-        </BladeEditContext.Provider>
-      </QueryClientProvider>
-    ));
     const picker = getByLabelText("Metric to declare") as HTMLSelectElement;
     expect(Array.from(picker.options).map((o) => o.value)).toEqual(["", "builtin/room-temperature"]);
     fireEvent.change(picker, { target: { value: "builtin/room-temperature" } });
@@ -424,13 +331,13 @@ describe("ContractEditor's metric lane", () => {
     expect(def.placeholder).toContain("float");
     fireEvent.input(def, { target: { value: "21.5" } });
     fireEvent.click(getByLabelText("Declare metric"));
-    await waitFor(() => expect(put).toBeTruthy());
-    expect(put!.url).toContain("/products/local/meeting-room/metrics/builtin/room-temperature");
-    expect(await put!.json()).toEqual({ required: false, default_value: 21.5 });
+    const calls = () => server.callsTo("PUT", `${base("product")}/metrics/builtin/room-temperature`);
+    await waitFor(() => expect(calls()).toHaveLength(1));
+    expect(calls()[0].body).toEqual({ required: false, default_value: 21.5 });
   });
 
-  it("renders an official classifier's metric contract read-only", () => {
-    const { getByText, queryByLabelText } = mountMetric("product", { official: true });
+  it("renders an official classifier's metric contract read-only", async () => {
+    const { getByText, queryByLabelText } = await mountMetric("product", { official: true });
     expect(getByText("icmp-rtt-avg")).toBeTruthy(); // the list still renders
     expect(getByText("official, read-only")).toBeTruthy();
     expect(queryByLabelText("Metric to declare")).toBeNull();
@@ -438,14 +345,14 @@ describe("ContractEditor's metric lane", () => {
     expect(queryByLabelText("Withdraw icmp-rtt-avg")).toBeNull();
   });
 
-  it("shows the metric empty state when a location type declares nothing", () => {
-    const { getByText } = mountMetric("location-type", { lines: [] });
+  it("shows the metric empty state when a location type declares nothing", async () => {
+    const { getByText } = await mountMetric("location-type", { lines: [] });
     expect(getByText("This location type declares no metrics.")).toBeTruthy();
   });
 
   // The blade model (#621) holds on this lane too: read mode is facts alone.
-  it("renders the metric contract as facts alone while the blade is in read mode", () => {
-    const { getByText, queryByLabelText } = mountMetric("product", { editing: false });
+  it("renders the metric contract as facts alone while the blade is in read mode", async () => {
+    const { getByText, queryByLabelText } = await mountMetric("product", { editing: false });
     expect(getByText("icmp-rtt-avg")).toBeTruthy();
     expect(getByText("10.5")).toBeTruthy();
     expect(queryByLabelText("Metric to declare")).toBeNull();
@@ -458,10 +365,8 @@ describe("ContractEditor's metric lane", () => {
 // a draft typed before Cancel must not resurrect pre-filled on the next
 // pencil press, where a reflexive confirm click would PUT it.
 describe("ContractEditor drafts die with the edit session", () => {
-  afterEach(() => vi.restoreAllMocks());
-
   it("closes an open row edit and clears the add draft when edit mode ends", async () => {
-    const { edit, getByLabelText, queryByLabelText } = mount("standard");
+    const { edit, getByLabelText, queryByLabelText } = await mount("standard");
     fireEvent.click(getByLabelText("Edit seat_count"));
     const input = getByLabelText("Default for seat_count") as HTMLInputElement;
     fireEvent.input(input, { target: { value: "999" } });

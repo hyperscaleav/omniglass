@@ -7,19 +7,14 @@ import Sidebar from "../components/Sidebar";
 import SimComponentDrawer, { chooseDrawerTab } from "../components/SimComponentDrawer";
 import SimulationSection from "../components/SimulationSection";
 import { SimFaultChipFor } from "../components/SimFaultChip";
-import { ME_KEY, type Me } from "../lib/auth";
-import { AUTH_STATUS_KEY } from "../lib/authStatus";
+import { type Me } from "../lib/auth";
 import { COMPONENTS_KEY, type Component } from "../lib/components";
-import { LOCATIONS_KEY } from "../lib/locations";
 import { pickTree } from "../components/TreeSelect.testkit";
-import { STANDARDS_KEY, type Standard } from "../lib/standards";
-import { SYSTEM_TYPES_KEY, type SystemType } from "../lib/system_types";
+import { type Standard } from "../lib/standards";
+import { type SystemType } from "../lib/system_types";
 import {
   SIMULATION_KEY,
-  SIM_PROFILES_KEY,
   componentSimKey,
-  impairmentKey,
-  simPlanKey,
   type ComponentSim,
   type SimSystemPlan,
   type SimComponent,
@@ -30,13 +25,14 @@ import { pickInPicker } from "../components/ui/Picker.testkit";
 import type { SimProfile } from "../lib/simulation";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { tipOf } from "../test-tip";
+import { serve, reply } from "../testing/server";
+import { SignedIn } from "../testing/signed_in";
 
 // The simulation console (#890): the sidebar door that follows a connected
 // simulator, the live table and its highlight, the simulated component drawer's fire and
 // impairment paths, the component page's section, and what a reader without
-// simulation:update is shown. The query cache is seeded directly; fetch is
-// stubbed so the page's polls read the same fixtures back, and each write's
-// request is recorded for the assertions.
+// simulation:update is shown. A fake server answers what the page reads, and
+// each write's request is recorded for the assertions.
 
 const admin: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const viewer: Me = { user: { id: "u-view", kind: "person" }, person: { username: "viewer-hq" }, permissions: ["*:read"], grants: [] };
@@ -86,6 +82,7 @@ class Answer {
 }
 
 type Call = { method: string; path: string; body: unknown };
+let server: ReturnType<typeof serve>;
 let calls: Call[] = [];
 let current: { fleet: SimFleet } = { fleet: fleet([0, 0]) };
 // The console's /auth/status (#3225): a lab by default; a test sets "showcase".
@@ -94,52 +91,50 @@ const labStatus: Status = { bootstrapped: true, lab: true, presentation: "lab", 
 const showcaseStatus: Status = { ...labStatus, presentation: "showcase" };
 let status: Status = labStatus;
 
+const notFound = () => reply({ title: "Not Found", status: 404, detail: "unexpected request" }, 404);
+const failed = (detail: string) => reply({ title: "Internal Server Error", status: 500, detail }, 500);
+
+// stubFetch starts the fake server. A test's answers are keyed "METHOD /path"
+// and win over the defaults, which describe an idle simulator.
 function stubFetch(answers: Record<string, unknown> = {}) {
-  calls = [];
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const req = input as Request;
-    const url = new URL(req.url);
-    const path = url.pathname.replace(/^\/api\/v1/, "");
-    const text = req.method === "GET" ? "" : await req.text();
-    calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
-    const key = `${req.method} ${path}`;
-    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json" } });
-    if (key in answers) {
-      const a = answers[key];
-      if (typeof a === "function") return (a as () => Promise<Response>)();
-      if (a instanceof Answer) return json(a.body, a.status);
-      return json(a);
-    }
-    if (key === "GET /simulation") return json(current.fleet);
-    if (key === "GET /endpoints") return json({ endpoints: [] });
-    if (path.endsWith("/simulation") && req.method === "GET") return json(componentSim);
-    return json({ title: "Not Found", status: 404, detail: "unexpected request" }, 404);
-  });
+  const table: Record<string, unknown> = {
+    "/auth/me": admin,
+    "/auth/status": () => status,
+    "/simulation": () => current.fleet,
+    "/endpoints": { endpoints: [] },
+    "/components": { components },
+    "/locations": { locations: [] },
+    "/location-types": { location_types: [] },
+    "/simulation/profiles": { profiles: [] },
+    "/standards": { standards },
+    "/system-types": { system_types: systemTypes },
+    "/simulation/standards/{standard}:plan": notFound(),
+    "/components/{name}/simulation": componentSim,
+    "/components/{name}/impairment": { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 },
+  };
+  for (const [key, a] of Object.entries(answers)) table[key] = a instanceof Answer ? reply(a.body, a.status) : a;
+  server = serve(table);
+  calls = server.calls;
 }
 
-function client(me: Me) {
+// simSays changes what the simulator reports for a component and reads it again.
+async function simSays(qc: QueryClient, sim: ComponentSim, id = DISPLAY) {
+  server.set(`/components/${id}/simulation`, sim);
+  await server.reload(qc);
+}
+
+async function mount(node: () => import("solid-js").JSX.Element, me: Me = admin, url = "/") {
+  server.set("/auth/me", me);
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  qc.setQueryData([...ME_KEY], me);
-  qc.setQueryData([...SIMULATION_KEY], current.fleet);
-  qc.setQueryData([...AUTH_STATUS_KEY], status);
-  qc.setQueryData([...COMPONENTS_KEY], components);
-  qc.setQueryData([...LOCATIONS_KEY], []);
-  qc.setQueryData([...SIM_PROFILES_KEY], []);
-  qc.setQueryData([...componentSimKey(DISPLAY)], componentSim);
-  qc.setQueryData([...impairmentKey(DISPLAY)], { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 });
-  return qc;
-}
-
-function mount(node: () => import("solid-js").JSX.Element, me: Me = admin, url = "/") {
-  const qc = client(me);
   window.history.pushState({}, "", url);
   const r = render(() => (
     <QueryClientProvider client={qc}>
       <Router>
-        <Route path="*" component={node} />
+        <Route path="*" component={() => <SignedIn>{node()}</SignedIn>} />
       </Router>
     </QueryClientProvider>
   ));
+  await server.settle();
   return { qc, ...r };
 }
 
@@ -155,14 +150,14 @@ describe("the Simulation sidebar door", () => {
   it("is hidden while no simulator is connected", async () => {
     current = { fleet: fleet([0, 0], false) };
     stubFetch();
-    mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
+    await mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
     expect(await screen.findByText("Outposts")).toBeTruthy();
     expect(screen.queryByText("Simulation")).toBeNull();
   });
 
   it("shows once a simulator is connected", async () => {
     stubFetch();
-    mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
+    await mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
     const link = (await screen.findByText("Simulation")).closest("a")!;
     expect(link.getAttribute("href")).toContain("/simulation");
   });
@@ -172,27 +167,27 @@ describe("a showcase's Simulation surfaces (#3225)", () => {
   it("hides the sidebar door in a showcase and shows it in a lab, the same fleet connected", async () => {
     status = showcaseStatus;
     stubFetch();
-    mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
+    await mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
     expect(await screen.findByText("Outposts")).toBeTruthy();
     expect(screen.queryByText("Simulation")).toBeNull();
     cleanup();
     status = labStatus;
     stubFetch();
-    mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
+    await mount(() => <Sidebar collapsed={false} onToggle={() => {}} />);
     expect(await screen.findByText("Simulation")).toBeTruthy();
   });
 
   it("hides the component page's Simulation section and its Open simulation action in a showcase, shows both in a lab", async () => {
     status = showcaseStatus;
     stubFetch();
-    mount(() => <SimulationSection componentId={DISPLAY} />);
+    await mount(() => <SimulationSection componentId={DISPLAY} />);
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByTestId("leaf-simulation")).toBeNull();
     expect(screen.queryByRole("button", { name: /Open simulation/ })).toBeNull();
     cleanup();
     status = labStatus;
     stubFetch();
-    mount(() => <SimulationSection componentId={DISPLAY} />);
+    await mount(() => <SimulationSection componentId={DISPLAY} />);
     const section = await screen.findByTestId("leaf-simulation");
     expect(within(section).getByRole("button", { name: /Open simulation/ })).toBeTruthy();
   });
@@ -200,8 +195,8 @@ describe("a showcase's Simulation surfaces (#3225)", () => {
   it("hides the component page's fault chip in a showcase", async () => {
     status = showcaseStatus;
     stubFetch();
-    const { qc } = mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
-    seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
+    const { qc } = await mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
+    await seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.queryByTestId("sim-fault-chip")).toBeNull();
   });
@@ -209,7 +204,7 @@ describe("a showcase's Simulation surfaces (#3225)", () => {
   it("leaves the /simulation page itself reachable: only the door and the cards hide", async () => {
     status = showcaseStatus;
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     expect(await screen.findAllByTestId("sim-row")).toHaveLength(2);
   });
 });
@@ -218,7 +213,7 @@ describe("the Simulation page", () => {
   it("renders the outpost card and a table row per simulated component, the impaired one marked", async () => {
     current = { fleet: fleet([3, 0]) };
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const rows = await screen.findAllByTestId("sim-row");
     expect(rows).toHaveLength(2);
     expect(rows[0].tagName).toBe("TR");
@@ -250,7 +245,7 @@ describe("the Simulation page", () => {
     ];
     current = { fleet: f };
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const rows = await screen.findAllByTestId("sim-row");
     expect(within(rows[0]).getByTestId("sim-state").textContent).toBe("failed");
     expect(within(rows[1]).getByTestId("sim-state").textContent).toBe("starting");
@@ -266,7 +261,7 @@ describe("the Simulation page", () => {
     ];
     current = { fleet: f };
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     await screen.findAllByTestId("sim-row");
     const filter = (text: string) => {
       const input = screen.getByRole("combobox") as HTMLInputElement;
@@ -286,7 +281,7 @@ describe("the Simulation page", () => {
     const west = { ...fleet([0, 0]).outposts![0], outpost: "edge-west", components: [simRow(uuidFor("sim-west"), "display-9", 0)] };
     current = { fleet: { connected: true, outposts: [fleet([0, 0]).outposts![0], west] } };
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const rows = await screen.findAllByTestId("sim-row");
     expect(rows).toHaveLength(3);
     expect(within(screen.getByTestId("sim-table")).getByRole("columnheader", { name: "Outpost" })).toBeTruthy();
@@ -295,20 +290,21 @@ describe("the Simulation page", () => {
 
   it("highlights a row when its hit count rises between reads, only that row, and not on first load", async () => {
     stubFetch();
-    const { qc } = mount(() => <Simulation />);
+    const { qc } = await mount(() => <Simulation />);
     const rows = await screen.findAllByTestId("sim-row");
     expect(rows.some((t) => t.classList.contains("og-blink"))).toBe(false);
     current = { fleet: fleet([5, 0]) };
-    qc.setQueryData([...SIMULATION_KEY], current.fleet);
+    await server.reload(qc);
     await waitFor(() => expect(screen.getAllByTestId("sim-row")[0].classList.contains("og-blink")).toBe(true));
     expect(screen.getAllByTestId("sim-row")[1].classList.contains("og-blink")).toBe(false);
   });
 
   it("keeps the same row elements across polls", async () => {
     stubFetch();
-    const { qc } = mount(() => <Simulation />);
+    const { qc } = await mount(() => <Simulation />);
     const rows = await screen.findAllByTestId("sim-row");
-    qc.setQueryData([...SIMULATION_KEY], fleet([5, 2]));
+    current = { fleet: fleet([5, 2]) };
+    await server.reload(qc);
     await waitFor(() => expect(within(screen.getAllByTestId("sim-row")[1]).getByTestId("row-hits").textContent).toBe("2"));
     const after = screen.getAllByTestId("sim-row");
     expect(after[0]).toBe(rows[0]);
@@ -317,7 +313,7 @@ describe("the Simulation page", () => {
 
   it("opens the simulated component drawer on a row click", async () => {
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const rows = await screen.findAllByTestId("sim-row");
     fireEvent.click(rows[0]);
     expect(await screen.findByTestId("sim-status")).toBeTruthy();
@@ -325,7 +321,7 @@ describe("the Simulation page", () => {
 
   it("opens the drawer a link names in its ?c= parameter", async () => {
     stubFetch();
-    mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}`);
+    await mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}`);
     expect(await screen.findByTestId("sim-status")).toBeTruthy();
   });
 
@@ -335,7 +331,7 @@ describe("the Simulation page", () => {
   it("lands on the tab a link names in its ?tab= parameter", async () => {
     sessionStorage.removeItem("og-sim-drawer-tab");
     stubFetch();
-    mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}&tab=impairments`);
+    await mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}&tab=impairments`);
     const tab = await screen.findByRole("tab", { name: "Impairments" });
     expect(tab.getAttribute("aria-selected")).toBe("true");
   });
@@ -345,7 +341,7 @@ describe("the Simulation page", () => {
   it("takes ?tab= out of the address once it has landed on that tab", async () => {
     sessionStorage.removeItem("og-sim-drawer-tab");
     stubFetch();
-    mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}&tab=impairments`);
+    await mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}&tab=impairments`);
     const tab = await screen.findByRole("tab", { name: "Impairments" });
     expect(tab.getAttribute("aria-selected")).toBe("true");
     await waitFor(() => expect(window.location.search).not.toContain("tab="));
@@ -355,7 +351,7 @@ describe("the Simulation page", () => {
   it("does not force the tab again when another device is opened afterwards", async () => {
     sessionStorage.removeItem("og-sim-drawer-tab");
     stubFetch();
-    mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}&tab=impairments`);
+    await mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}&tab=impairments`);
     expect((await screen.findByRole("tab", { name: "Impairments" })).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(screen.getByRole("tab", { name: "Info" }));
     expect(screen.getByRole("tab", { name: "Info" }).getAttribute("aria-selected")).toBe("true");
@@ -370,14 +366,14 @@ describe("the Simulation page", () => {
   it("ignores a ?tab= that names no tab, and opens on the drawer's own", async () => {
     sessionStorage.removeItem("og-sim-drawer-tab");
     stubFetch();
-    mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}&tab=nonsense`);
+    await mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}&tab=nonsense`);
     const info = await screen.findByRole("tab", { name: "Info" });
     expect(info.getAttribute("aria-selected")).toBe("true");
   });
 
   it("opens the drawer from the keyboard: a focused row and Enter", async () => {
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const rows = await screen.findAllByTestId("sim-row");
     expect(rows[0].getAttribute("tabindex")).toBe("0");
     fireEvent.keyDown(rows[0], { key: "Enter" });
@@ -387,22 +383,15 @@ describe("the Simulation page", () => {
   it("teaches and offers the add path when a simulator serves nothing yet", async () => {
     current = { fleet: { connected: true, outposts: [{ ...fleet([0, 0]).outposts![0], components: [] }] } };
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const empty = await screen.findByTestId("sim-empty");
     expect(within(empty).getByText("No simulated components yet")).toBeTruthy();
     expect(within(empty).getByRole("button", { name: /Add simulated component/ })).toBeTruthy();
   });
 
   it("alerts with a retry when the fleet cannot be read", async () => {
-    stubFetch({});
-    vi.mocked(globalThis.fetch).mockImplementation(async () => new Response(JSON.stringify({ title: "Internal Server Error", status: 500, detail: "boom" }), { status: 500, headers: { "Content-Type": "application/json" } }));
-    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData([...ME_KEY], admin);
-    render(() => (
-      <QueryClientProvider client={qc}>
-        <Router><Route path="*" component={Simulation} /></Router>
-      </QueryClientProvider>
-    ));
+    stubFetch({ "GET /simulation": failed("boom") });
+    await mount(() => <Simulation />);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("boom");
     expect(within(alert).getByRole("button", { name: "Retry" })).toBeTruthy();
@@ -410,7 +399,7 @@ describe("the Simulation page", () => {
 
   it("hides Add from a reader without simulation:update", async () => {
     stubFetch();
-    mount(() => <Simulation />, viewer);
+    await mount(() => <Simulation />, viewer);
     await screen.findAllByTestId("sim-row");
     expect(screen.queryByRole("button", { name: /Add simulated component/ })).toBeNull();
   });
@@ -419,7 +408,7 @@ describe("the Simulation page", () => {
 describe("the simulated component drawer", () => {
   it("fires a chosen operation and renders the component's answer", async () => {
     stubFetch({ [`POST /components/${DISPLAY}/simulation:fire`]: { status: 200, body: "{\"device\":{\"model\":\"Edge 55\"}}", took_ms: 3 } });
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await openTab("Operations");
     fireEvent.click(await screen.findByRole("button", { name: /\/api\/status/ }));
     const panel = await screen.findByTestId("op-detail");
@@ -435,7 +424,7 @@ describe("the simulated component drawer", () => {
   it("saves the whole impairment, the fields left alone sent as zero", async () => {
     const saved = { unplugged: false, latency_ms: 120, jitter_ms: 10, loss_pct: 0, rate_kbit: 0 };
     stubFetch({ [`PUT /components/${DISPLAY}/impairment`]: saved });
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await openTab("Impairments");
     const latency = await screen.findByLabelText("Latency (ms)");
     fireEvent.input(latency, { target: { value: "120" } });
@@ -460,8 +449,7 @@ describe("the simulated component drawer", () => {
     const saved = { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0, faults: [{ name: "no-sync", input: "hdmi2" }] };
     const withChoices = { ...componentSim, activity: { ...simRow(DISPLAY, "display-1", 7), fault_choices: choices } };
     stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withChoices, [`PUT /components/${DISPLAY}/impairment`]: saved });
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
-    qc.setQueryData([...componentSimKey(DISPLAY)], withChoices);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await openTab("Impairments");
     const noSync = await screen.findByLabelText("no-sync");
     expect(screen.getByLabelText("lamp-near-end")).toBeTruthy();
@@ -479,7 +467,7 @@ describe("the simulated component drawer", () => {
 
   it("refuses jitter above latency before it is sent", async () => {
     stubFetch();
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await openTab("Impairments");
     fireEvent.input(await screen.findByLabelText("Jitter (ms)"), { target: { value: "50" } });
     expect(await screen.findByText("At most the latency.")).toBeTruthy();
@@ -488,7 +476,7 @@ describe("the simulated component drawer", () => {
 
   it("gives a reader the facts and no controls", async () => {
     stubFetch();
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, viewer);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, viewer);
     await openTab("Impairments");
     await screen.findByTestId("sim-impairment");
     expect(screen.queryByRole("button", { name: "Save impairment" })).toBeNull();
@@ -504,10 +492,8 @@ describe("the simulated component drawer", () => {
 
 describe("the component page's Simulation section", () => {
   it("renders nothing for a component that is not simulated", async () => {
-    stubFetch();
-    const { qc } = mount(() => <SimulationSection componentId={DSP} />);
-    qc.setQueryData([...componentSimKey(DSP)], { simulated: false, connected: false, impairments: { available: false } });
-    await waitFor(() => expect(qc.getQueryData([...componentSimKey(DSP)])).toBeTruthy());
+    stubFetch({ [`GET /components/${DSP}/simulation`]: { simulated: false, connected: false, impairments: { available: false } } });
+    await mount(() => <SimulationSection componentId={DSP} />);
     expect(screen.queryByTestId("leaf-simulation")).toBeNull();
   });
 
@@ -515,7 +501,7 @@ describe("the component page's Simulation section", () => {
   // baseline, not above it (#1379's review).
   it("aligns each simulation value on its label's baseline", async () => {
     stubFetch();
-    mount(() => <SimulationSection componentId={DISPLAY} />);
+    await mount(() => <SimulationSection componentId={DISPLAY} />);
     const section = await screen.findByTestId("leaf-simulation");
     expect(section.querySelector("dl")?.classList.contains("items-baseline")).toBe(true);
   });
@@ -523,16 +509,15 @@ describe("the component page's Simulation section", () => {
   // A component aimed at a simulated device is served by that simulation, and
   // its card says so beside the device's own address and status (#2461).
   it("says which simulated component serves a component aimed at its address", async () => {
-    stubFetch();
-    const { qc } = mount(() => <SimulationSection componentId={DSP} />);
-    qc.setQueryData([...componentSimKey(DSP)], { ...componentSim, served_by: "display-1", served_by_id: DISPLAY });
+    stubFetch({ [`GET /components/${DSP}/simulation`]: { ...componentSim, served_by: "display-1", served_by_id: DISPLAY } });
+    await mount(() => <SimulationSection componentId={DSP} />);
     const section = await screen.findByTestId("leaf-simulation");
     expect(section.textContent).toContain("Served by");
     expect(section.textContent).toContain("display-1");
     // The drawer opens by the owner's uuid, not its (repeatable) name.
     fireEvent.click(within(section).getByRole("button", { name: /Open simulation/ }));
     const drawer = await screen.findByRole("dialog");
-    expect(drawer.textContent).toContain("127.60.0.2");
+    await waitFor(() => expect(drawer.textContent).toContain("127.60.0.2"));
   });
 
   it("says what was already removed when the component delete fails after its endpoints went", async () => {
@@ -542,14 +527,14 @@ describe("the component page's Simulation section", () => {
       [`DELETE /components/${DISPLAY}`]: new Answer(409, { title: "Conflict", status: 409, detail: "still referenced" }),
     });
     answerConfirms(true);
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     expect((await screen.findByText(/already removed: its snmp endpoint/)).textContent).toContain("the component remains");
   });
 
   it("says where a simulated component is served and opens its drawer", async () => {
     stubFetch();
-    mount(() => <SimulationSection componentId={DISPLAY} />);
+    await mount(() => <SimulationSection componentId={DISPLAY} />);
     const section = await screen.findByTestId("leaf-simulation");
     expect(section.textContent).toContain("127.60.0.2");
     expect(section.textContent).toContain("edge-hq");
@@ -578,22 +563,21 @@ const profiles: SimProfile[] = [
   { name: "boreal-edge-86", manufacturer: "Boreal", model: "Edge 86", device_type: "display", products: ["boreal-edge-86", "boreal-edge-55"], protocols: ["http"], summary: "a display" },
 ];
 
-function failNext(detail: string) {
-  vi.mocked(globalThis.fetch).mockImplementation(async () =>
-    new Response(JSON.stringify({ title: "Internal Server Error", status: 500, detail }), { status: 500, headers: { "Content-Type": "application/json" } }));
+function failNext(path: string, detail: string) {
+  server.set(`GET ${path}`, failed(detail));
 }
 
 describe("the simulated component drawer's writes", () => {
   it("keeps the operator's product pick when a poll lands with only hits changed", async () => {
     stubFetch();
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await screen.findByTestId("sim-status");
     const sel = screen.getByLabelText("Product") as HTMLSelectElement;
     expect(sel.value).toBe("boreal-edge-55");
     fireEvent.change(sel, { target: { value: "boreal-edge-86" } });
     const change = screen.getByRole("button", { name: "Change" }) as HTMLButtonElement;
     await waitFor(() => expect(change.disabled).toBe(false));
-    qc.setQueryData([...componentSimKey(DISPLAY)], { ...componentSim, activity: simRow(DISPLAY, "display-1", 9) });
+    await simSays(qc, { ...componentSim, activity: simRow(DISPLAY, "display-1", 9) });
     await waitFor(() => expect(screen.getByTestId("sim-status").textContent).toContain("9"));
     expect(sel.value).toBe("boreal-edge-86");
     expect(change.disabled).toBe(false);
@@ -601,15 +585,15 @@ describe("the simulated component drawer's writes", () => {
 
   it("follows a product the server changed", async () => {
     stubFetch();
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await screen.findByTestId("sim-status");
-    qc.setQueryData([...componentSimKey(DISPLAY)], { ...componentSim, product: "boreal-edge-86" });
+    await simSays(qc, { ...componentSim, product: "boreal-edge-86" });
     await waitFor(() => expect((screen.getByLabelText("Product") as HTMLSelectElement).value).toBe("boreal-edge-86"));
   });
 
   it("changes the product with a PATCH by uuid", async () => {
     stubFetch({ [`PATCH /components/${DISPLAY}`]: components[0] });
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await screen.findByTestId("sim-status");
     fireEvent.change(screen.getByLabelText("Product"), { target: { value: "boreal-edge-86" } });
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
@@ -620,9 +604,11 @@ describe("the simulated component drawer's writes", () => {
   });
 
   it("repairs with a PUT of the all-zero impairment", async () => {
-    stubFetch({ [`PUT /components/${DISPLAY}/impairment`]: { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 } });
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
-    qc.setQueryData([...impairmentKey(DISPLAY)], { unplugged: true, latency_ms: 120, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 });
+    stubFetch({
+      [`GET /components/${DISPLAY}/impairment`]: { unplugged: true, latency_ms: 120, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 },
+      [`PUT /components/${DISPLAY}/impairment`]: { unplugged: false, latency_ms: 0, jitter_ms: 0, loss_pct: 0, rate_kbit: 0 },
+    });
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     const repair = (await screen.findByRole("button", { name: "Repair" })) as HTMLButtonElement;
     await waitFor(() => expect(repair.disabled).toBe(false));
     fireEvent.click(repair);
@@ -636,7 +622,7 @@ describe("the simulated component drawer's writes", () => {
     stubFetch({ [`DELETE /components/${DISPLAY}`]: {} });
     const confirm = answerConfirms(true);
     const onClose = vi.fn();
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
+    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
     const invalidate = vi.spyOn(qc, "invalidateQueries");
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -663,7 +649,7 @@ describe("the simulated component drawer's writes", () => {
     });
     const confirm = answerConfirms(true);
     const onClose = vi.fn();
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(confirm).toHaveBeenCalledTimes(1);
@@ -676,7 +662,7 @@ describe("the simulated component drawer's writes", () => {
     stubFetch();
     answerConfirms(false);
     const onClose = vi.fn();
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={onClose} />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
     expect(onClose).not.toHaveBeenCalled();
@@ -684,7 +670,7 @@ describe("the simulated component drawer's writes", () => {
 
   it("gives a user who may remove but not impair a Remove-only rail", async () => {
     stubFetch();
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, remover);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, remover);
     expect(await screen.findByRole("button", { name: "Remove" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save impairment" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Repair" })).toBeNull();
@@ -693,9 +679,9 @@ describe("the simulated component drawer's writes", () => {
 
   it("warns that the state is the last known one when a poll fails after a read", async () => {
     stubFetch();
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await screen.findByTestId("sim-status");
-    failNext("simulator gone");
+    failNext(`/components/${DISPLAY}/simulation`, "simulator gone");
     await qc.refetchQueries({ queryKey: componentSimKey(DISPLAY) });
     const warn = await screen.findByTestId("sim-stale");
     expect(warn.textContent).toContain("simulator gone");
@@ -708,9 +694,9 @@ describe("the Simulation page's writes and stale state", () => {
   it("warns that the table is the last known state when a poll fails after a read", async () => {
     current = { fleet: fleet([3, 0]) };
     stubFetch();
-    const { qc } = mount(() => <Simulation />);
+    const { qc } = await mount(() => <Simulation />);
     await screen.findAllByTestId("sim-row");
-    failNext("connection refused");
+    failNext("/simulation", "connection refused");
     await qc.refetchQueries({ queryKey: SIMULATION_KEY, exact: true });
     const warn = await screen.findByTestId("sim-stale");
     expect(warn.textContent).toContain("connection refused");
@@ -720,22 +706,24 @@ describe("the Simulation page's writes and stale state", () => {
 
   it("restarts a row's highlight when a second rise lands before the first ends", async () => {
     stubFetch();
-    const { qc } = mount(() => <Simulation />);
+    const { qc } = await mount(() => <Simulation />);
     await screen.findAllByTestId("sim-row");
     const reflow = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get");
-    qc.setQueryData([...SIMULATION_KEY], fleet([5, 0]));
+    current = { fleet: fleet([5, 0]) };
+    await server.reload(qc);
     await waitFor(() => expect(screen.getAllByTestId("sim-row")[0].classList.contains("og-blink")).toBe(true));
     const before = reflow.mock.calls.length;
-    qc.setQueryData([...SIMULATION_KEY], fleet([6, 0]));
+    current = { fleet: fleet([6, 0]) };
+    await server.reload(qc);
     await waitFor(() => expect(reflow.mock.calls.length).toBeGreaterThan(before));
     expect(screen.getAllByTestId("sim-row")[0].classList.contains("og-blink")).toBe(true);
   });
 
   async function openAdd(me: Me = admin) {
-    const r = mount(() => <Simulation />, me);
-    r.qc.setQueryData([...SIM_PROFILES_KEY], profiles);
-    r.qc.removeQueries({ queryKey: LOCATIONS_KEY });
+    server.set("/simulation/profiles", { profiles });
+    const r = await mount(() => <Simulation />, me);
     fireEvent.click(await screen.findByRole("button", { name: /Add simulated component/ }));
+    await server.settle();
     return r;
   }
 
@@ -814,24 +802,23 @@ const noSystemUpdate: Me = {
 };
 
 describe("adding a simulated system", () => {
-  async function openAddSystem(me: Me = admin, plan: SimSystemPlan | null = meetingPlan) {
-    const r = mount(() => <Simulation />, me);
-    r.qc.setQueryData([...STANDARDS_KEY], standards);
-    r.qc.setQueryData([...SYSTEM_TYPES_KEY], systemTypes);
-    if (plan) r.qc.setQueryData([...simPlanKey(plan.standard)], plan);
-    r.qc.removeQueries({ queryKey: LOCATIONS_KEY });
+  async function openAddSystem(me: Me = admin, plan: SimSystemPlan = meetingPlan) {
+    if (plan) server.set(`/simulation/standards/${plan.standard}:plan`, plan);
+    const r = await mount(() => <Simulation />, me);
     fireEvent.click(await screen.findByRole("button", { name: /Add simulated system/ }));
+    await server.settle();
     return r;
   }
 
   async function fill(standard = "meeting-room") {
     fireEvent.change(await screen.findByLabelText("Standard"), { target: { value: standard } });
     fireEvent.change(screen.getByLabelText("System type"), { target: { value: "room-system" } });
+    await server.settle();
   }
 
   it("offers the action beside Add simulated component, quiet, to a user holding every permission it needs", async () => {
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const sys = await screen.findByRole("button", { name: /Add simulated system/ });
     expect(sys.classList.contains("btn-quiet")).toBe(true);
     expect(screen.getByRole("button", { name: /Add simulated component/ }).classList.contains("btn-action")).toBe(true);
@@ -839,7 +826,7 @@ describe("adding a simulated system", () => {
 
   it("hides the action from a user missing system:update, though it may add a component", async () => {
     stubFetch();
-    mount(() => <Simulation />, noSystemUpdate);
+    await mount(() => <Simulation />, noSystemUpdate);
     await screen.findAllByTestId("sim-row");
     expect(screen.getByRole("button", { name: /Add simulated component/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Add simulated system/ })).toBeNull();
@@ -847,7 +834,7 @@ describe("adding a simulated system", () => {
 
   it("offers the action to a user holding exactly the permissions it needs", async () => {
     stubFetch();
-    mount(() => <Simulation />, systemMaker);
+    await mount(() => <Simulation />, systemMaker);
     expect(await screen.findByRole("button", { name: /Add simulated system/ })).toBeTruthy();
   });
 
@@ -862,7 +849,7 @@ describe("adding a simulated system", () => {
     it(`hides the action from a user missing ${perm}`, async () => {
       stubFetch();
       const me: Me = { ...systemMaker, permissions: systemMaker.permissions.filter((p) => p !== perm) };
-      mount(() => <Simulation />, me);
+      await mount(() => <Simulation />, me);
       await screen.findAllByTestId("sim-row");
       expect(screen.queryByRole("button", { name: /Add simulated system/ })).toBeNull();
     });
@@ -871,7 +858,7 @@ describe("adding a simulated system", () => {
   it("disables the action, saying why, while no simulator is connected", async () => {
     current = { fleet: fleet([0, 0], false) };
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     const sys = (await screen.findByRole("button", { name: /Add simulated system/ })) as HTMLButtonElement;
     expect(sys.getAttribute("aria-disabled")).toBe("true");
     expect(await tipOf(sys)).toBe("No simulator is connected");
@@ -879,7 +866,7 @@ describe("adding a simulated system", () => {
 
   it("hides the action from a reader", async () => {
     stubFetch();
-    mount(() => <Simulation />, viewer);
+    await mount(() => <Simulation />, viewer);
     await screen.findAllByTestId("sim-row");
     expect(screen.queryByRole("button", { name: /Add simulated system/ })).toBeNull();
   });
@@ -889,6 +876,7 @@ describe("adding a simulated system", () => {
     await openAddSystem();
     expect(screen.queryByTestId("sim-plan")).toBeNull();
     fireEvent.change(await screen.findByLabelText("Standard"), { target: { value: "meeting-room" } });
+    await server.settle();
     const preview = await screen.findByTestId("sim-plan");
     const rows = within(preview).getAllByTestId("plan-slot");
     expect(rows.map((r) => r.getAttribute("data-slot"))).toEqual(["display", "ceiling-mic", "camera"]);
@@ -948,7 +936,7 @@ describe("adding a simulated system", () => {
     // The short slot's reason reads as text, not only on hover.
     expect(note.textContent).toContain("no simulated product is a camera");
     // The system's name links to its page, by id.
-    const link = within(note).getByRole("link", { name: "room-system-7" });
+    const link = await within(note).findByRole("link", { name: "room-system-7" });
     expect(link.getAttribute("href")).toBe(`/systems/${uuidFor("sys-room-7")}`);
     const keys = invalidate.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey));
     expect(keys).toContain(JSON.stringify(SIMULATION_KEY));
@@ -958,9 +946,11 @@ describe("adding a simulated system", () => {
   });
 
   it("sends a typed name and a chosen location", async () => {
-    stubFetch({ "POST /outposts/edge-hq/simulation/systems": new Answer(201, { system: "lab-room", system_id: uuidFor("sys-lab"), outpost: "edge-hq", components: [], unstaffed: [] }) });
-    const { qc } = await openAddSystem();
-    qc.setQueryData([...LOCATIONS_KEY], [{ id: uuidFor("loc-a"), name: "boardroom-a", label: "Boardroom A", path: "hq.boardroom-a" }]);
+    stubFetch({
+      "POST /outposts/edge-hq/simulation/systems": new Answer(201, { system: "lab-room", system_id: uuidFor("sys-lab"), outpost: "edge-hq", components: [], unstaffed: [] }),
+      "GET /locations": { locations: [{ id: uuidFor("loc-a"), name: "boardroom-a", label: "Boardroom A", path: "hq.boardroom-a" }] },
+    });
+    await openAddSystem();
     await fill();
     await pickTree(await screen.findByLabelText("Location"), "Boardroom A");
     fireEvent.input(screen.getByLabelText("Name"), { target: { value: "lab-room" } });
@@ -1040,9 +1030,8 @@ describe("adding a simulated system", () => {
   // when it answers for the chosen standard. Pin that directly: B's slot holding
   // an answer for A is neither previewed nor submittable.
   it("trusts a plan only when it answers for the chosen standard", async () => {
-    stubFetch();
-    const r = await openAddSystem();
-    r.qc.setQueryData([...simPlanKey("huddle-space")], meetingPlan);
+    stubFetch({ "GET /simulation/standards/huddle-space:plan": meetingPlan });
+    await openAddSystem();
     await fill("huddle-space");
     const preview = await screen.findByTestId("sim-plan");
     expect(within(preview).queryAllByTestId("plan-slot")).toHaveLength(0);
@@ -1059,9 +1048,8 @@ describe("adding a simulated system", () => {
   });
 
   it("alerts with a retry when the standards cannot be read", async () => {
-    stubFetch();
-    const r = mount(() => <Simulation />);
-    r.qc.setQueryData([...SYSTEM_TYPES_KEY], systemTypes);
+    stubFetch({ "GET /standards": notFound() });
+    await mount(() => <Simulation />);
     fireEvent.click(await screen.findByRole("button", { name: /Add simulated system/ }));
     const alert = await screen.findByTestId("standards-error");
     expect(alert.getAttribute("role")).toBe("alert");
@@ -1072,9 +1060,8 @@ describe("adding a simulated system", () => {
   });
 
   it("alerts with a retry when the system types cannot be read", async () => {
-    stubFetch();
-    const r = mount(() => <Simulation />);
-    r.qc.setQueryData([...STANDARDS_KEY], standards);
+    stubFetch({ "GET /system-types": notFound() });
+    await mount(() => <Simulation />);
     fireEvent.click(await screen.findByRole("button", { name: /Add simulated system/ }));
     const alert = await screen.findByTestId("system-types-error");
     const gets = () => calls.filter((c) => c.method === "GET" && c.path === "/system-types").length;
@@ -1084,7 +1071,7 @@ describe("adding a simulated system", () => {
   });
 
   it("alerts with a retry when the locations cannot be read, instead of offering only unplaced", async () => {
-    stubFetch();
+    stubFetch({ "GET /locations": notFound() });
     await openAddSystem();
     const alert = await screen.findByTestId("locations-error");
     const gets = () => calls.filter((c) => c.method === "GET" && c.path === "/locations").length;
@@ -1094,10 +1081,8 @@ describe("adding a simulated system", () => {
   });
 
   it("hints where to define a standard or a type when there are none", async () => {
-    stubFetch();
-    const r = mount(() => <Simulation />);
-    r.qc.setQueryData([...STANDARDS_KEY], []);
-    r.qc.setQueryData([...SYSTEM_TYPES_KEY], []);
+    stubFetch({ "GET /standards": { standards: [] }, "GET /system-types": { system_types: [] } });
+    await mount(() => <Simulation />);
     fireEvent.click(await screen.findByRole("button", { name: /Add simulated system/ }));
     expect(await screen.findByText(/No standards yet/)).toBeTruthy();
     expect(screen.getByText(/No system types yet/)).toBeTruthy();
@@ -1116,16 +1101,17 @@ describe("removing from the component page", () => {
   it("leaves for the Simulation page once the component is gone", async () => {
     stubFetch({ [`DELETE /components/${DISPLAY}`]: {} });
     answerConfirms(true);
-    const qc = client(admin);
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     window.history.pushState({}, "", `/components/${DISPLAY}`);
     render(() => (
       <QueryClientProvider client={qc}>
         <Router>
-          <Route path="/components/:id" component={() => <SimulationSection componentId={DISPLAY} />} />
+          <Route path="/components/:id" component={() => <SignedIn><SimulationSection componentId={DISPLAY} /></SignedIn>} />
           <Route path="/simulation" component={() => <p data-testid="sim-page">simulation page</p>} />
         </Router>
       </QueryClientProvider>
     ));
+    await server.settle();
     const section = await screen.findByTestId("leaf-simulation");
     fireEvent.click(within(section).getByRole("button", { name: /Open simulation/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
@@ -1152,9 +1138,9 @@ const powerSurface = [
     ],
   },
 ];
-// The harness seeds the cache with the plain component simulation; a test that
-// wants the profile's surface puts it there (the read would otherwise be skipped).
-const seedSurface = (qc: QueryClient, activity: SimComponent) => qc.setQueryData([...componentSimKey(DISPLAY)], withSurface(activity));
+// The simulator answers with the plain component simulation; a test that wants
+// the profile's surface has the simulator report it.
+const seedSurface = (qc: QueryClient, activity: SimComponent) => simSays(qc, withSurface(activity));
 const withSurface = (activity: SimComponent): ComponentSim => ({ ...componentSim, activity, surface: powerSurface });
 const poweredOff = { path: "status.device.power", value: "off", default: "on", since: SINCE };
 const fireUrl = `POST /components/${DISPLAY}/simulation:fire`;
@@ -1163,8 +1149,8 @@ const fired = () => calls.filter((c) => c.path.endsWith("simulation:fire")).map(
 describe("one-click faults on the Simulation page", () => {
   it("powers a display off from the row's menu, with no JSON typed", async () => {
     stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7)), [fireUrl]: { status: 200, body: "{}", took_ms: 2 } });
-    const { qc } = mount(() => <Simulation />);
-    seedSurface(qc, simRow(DISPLAY, "display-1", 7));
+    const { qc } = await mount(() => <Simulation />);
+    await seedSurface(qc, simRow(DISPLAY, "display-1", 7));
     const rows = await screen.findAllByTestId("sim-row");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Break display-1" }));
     // The menu is the profile's: power, the connection, the input; no Restore while healthy.
@@ -1180,8 +1166,8 @@ describe("one-click faults on the Simulation page", () => {
 
   it("unplugs from the menu with an impairment write", async () => {
     stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7)), [`PUT /components/${DISPLAY}/impairment`]: { unplugged: true } });
-    const { qc } = mount(() => <Simulation />);
-    seedSurface(qc, simRow(DISPLAY, "display-1", 7));
+    const { qc } = await mount(() => <Simulation />);
+    await seedSurface(qc, simRow(DISPLAY, "display-1", 7));
     const rows = await screen.findAllByTestId("sim-row");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Break display-1" }));
     fireEvent.click(await screen.findByRole("button", { name: "Unplug" }));
@@ -1197,8 +1183,8 @@ describe("one-click faults on the Simulation page", () => {
       [`GET /components/${DISPLAY}/simulation`]: withSurface(f.outposts![0].components![0]),
       [fireUrl]: { status: 200, body: "{}", took_ms: 2 },
     });
-    const { qc } = mount(() => <Simulation />);
-    seedSurface(qc, f.outposts![0].components![0]);
+    const { qc } = await mount(() => <Simulation />);
+    await seedSurface(qc, f.outposts![0].components![0]);
     const rows = await screen.findAllByTestId("sim-row");
     const chip = within(rows[0]).getByTestId("sim-fault-chip");
     expect(within(chip).getByTestId("sim-fault-label").textContent).toBe("powered off");
@@ -1215,8 +1201,8 @@ describe("one-click faults on the Simulation page", () => {
     f.outposts![0].components = [simRow(DISPLAY, "display-1", 0, { faults: [poweredOff] })];
     current = { fleet: f };
     stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(f.outposts![0].components![0]) });
-    const { qc } = mount(() => <Simulation />);
-    seedSurface(qc, f.outposts![0].components![0]);
+    const { qc } = await mount(() => <Simulation />);
+    await seedSurface(qc, f.outposts![0].components![0]);
     const rows = await screen.findAllByTestId("sim-row");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "Break display-1" }));
     const menu = await screen.findByRole("dialog", { name: "Break or restore" });
@@ -1229,7 +1215,7 @@ describe("one-click faults on the Simulation page", () => {
     f.outposts![0].components = [simRow(DISPLAY, "display-1", 0, { faults: [poweredOff] })];
     current = { fleet: f };
     stubFetch();
-    mount(() => <Simulation />, viewer);
+    await mount(() => <Simulation />, viewer);
     const rows = await screen.findAllByTestId("sim-row");
     expect(within(rows[0]).getByTestId("sim-fault-label").textContent).toBe("powered off");
     expect(within(rows[0]).queryByRole("button", { name: /Clear the fault/ })).toBeNull();
@@ -1239,8 +1225,8 @@ describe("one-click faults on the Simulation page", () => {
   it("lists the faults in the drawer with the profile's actions as buttons, and the operations as closed rows", async () => {
     const act = simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] });
     stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(act), [fireUrl]: { status: 200, body: "{}", took_ms: 2 } });
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
-    seedSurface(qc, act);
+    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await seedSurface(qc, act);
     const section = await screen.findByTestId("sim-faults");
     await waitFor(() => expect(within(section).getByTestId("sim-fault-label").textContent).toBe("powered off"));
     fireEvent.click(await within(section).findByRole("button", { name: "Power on" }));
@@ -1253,8 +1239,8 @@ describe("one-click faults on the Simulation page", () => {
 
   it("says nothing is broken for a healthy device, and shows no chip", async () => {
     stubFetch();
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
-    qc.setQueryData([...componentSimKey(DISPLAY)], withSurface(simRow(DISPLAY, "display-1", 7)));
+    const { qc } = await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await seedSurface(qc, simRow(DISPLAY, "display-1", 7));
     const section = await screen.findByTestId("sim-faults");
     expect(within(section).getByTestId("sim-no-faults")).toBeTruthy();
     expect(within(section).queryByTestId("sim-fault-chip")).toBeNull();
@@ -1267,28 +1253,27 @@ describe("the fault chip on the component's page", () => {
       [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] })),
       [fireUrl]: { status: 200, body: "{}", took_ms: 2 },
     });
-    const { qc } = mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
-    seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
+    const { qc } = await mount(() => <SimFaultChipFor componentId={DISPLAY} name="display-1" />);
+    await seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
     const chip = await screen.findByTestId("sim-fault-chip");
     expect(chip.textContent).toContain("powered off");
     fireEvent.click(within(chip).getByRole("button", { name: /Clear the fault/ }));
     await waitFor(() => expect(fired()).toHaveLength(1));
     cleanup();
     stubFetch();
-    const healthy = mount(() => <SimFaultChipFor componentId={DISPLAY} />);
-    seedSurface(healthy.qc, simRow(DISPLAY, "display-1", 7));
+    const healthy = await mount(() => <SimFaultChipFor componentId={DISPLAY} />);
+    await seedSurface(healthy.qc, simRow(DISPLAY, "display-1", 7));
     expect(screen.queryByTestId("sim-fault-chip")).toBeNull();
     cleanup();
-    stubFetch();
-    const notSim = mount(() => <SimFaultChipFor componentId={DSP} />);
-    notSim.qc.setQueryData([...componentSimKey(DSP)], { simulated: false, connected: false, impairments: { available: false } });
+    stubFetch({ [`GET /components/${DSP}/simulation`]: { simulated: false, connected: false, impairments: { available: false } } });
+    await mount(() => <SimFaultChipFor componentId={DSP} />);
     expect(screen.queryByTestId("sim-fault-chip")).toBeNull();
   });
 
   it("shows a viewer the fault and no clear", async () => {
     stubFetch();
-    const { qc } = mount(() => <SimFaultChipFor componentId={DISPLAY} />, viewer);
-    seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
+    const { qc } = await mount(() => <SimFaultChipFor componentId={DISPLAY} />, viewer);
+    await seedSurface(qc, simRow(DISPLAY, "display-1", 7, { faults: [poweredOff] }));
     const chip = await screen.findByTestId("sim-fault-chip");
     expect(within(chip).queryByRole("button", { name: /Clear the fault/ })).toBeNull();
   });
@@ -1304,7 +1289,7 @@ describe("the Simulation list's filter and paging", () => {
   it("filters as it is typed, with no Enter, and Enter keeps the text as a chip in the address", async () => {
     current = { fleet: many(8) };
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     await screen.findAllByTestId("sim-row");
     const input = screen.getByRole("combobox") as HTMLInputElement;
     fireEvent.input(input, { target: { value: "bulk-00" } });
@@ -1320,7 +1305,7 @@ describe("the Simulation list's filter and paging", () => {
   it("searches the product and the address too, not only the name", async () => {
     current = { fleet: many(6) };
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     await screen.findAllByTestId("sim-row");
     fireEvent.input(screen.getByRole("combobox"), { target: { value: "polaris" } });
     await waitFor(() => expect(screen.getAllByTestId("sim-row")).toHaveLength(3));
@@ -1330,7 +1315,7 @@ describe("the Simulation list's filter and paging", () => {
     current = { fleet: many(8) };
     stubFetch();
     const chips = encodeURIComponent(JSON.stringify([{ key: "search", op: "contains", values: ["bulk-00"] }, { key: "product", op: "eq", values: ["polaris-dsp-8"] }]));
-    mount(() => <Simulation />, admin, `/simulation?chips=${chips}&c=${uuidFor("bulk-1")}`);
+    await mount(() => <Simulation />, admin, `/simulation?chips=${chips}&c=${uuidFor("bulk-1")}`);
     await screen.findByTestId("sim-status");
     const rows = screen.getAllByTestId("sim-row").map((r) => r.dataset.component);
     expect(rows).toEqual([1, 3, 5, 7].map((i) => uuidFor(`bulk-${i}`)));
@@ -1341,7 +1326,7 @@ describe("the Simulation list's filter and paging", () => {
   it("pages a long list: fifty rows, the count, and fifty more on request, starting over when the filter changes", async () => {
     current = { fleet: many(120) };
     stubFetch();
-    mount(() => <Simulation />);
+    await mount(() => <Simulation />);
     await screen.findAllByTestId("sim-row");
     expect(screen.getAllByTestId("sim-row")).toHaveLength(50);
     const more = screen.getByTestId("list-more");
@@ -1373,8 +1358,7 @@ describe("in-place operation rows", () => {
     const scroll = vi.fn();
     (Element.prototype as unknown as { scrollIntoView: unknown }).scrollIntoView = scroll;
     stubFetch({ [fireUrl]: { status: 200, body: '{"ok":true}', took_ms: 4 }, [`GET /components/${DISPLAY}/simulation`]: twoRoutes() });
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
-    qc.setQueryData([...componentSimKey(DISPLAY)], twoRoutes());
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await openTab("Operations");
     const status = await screen.findByRole("button", { name: /\/api\/status/ });
     const power = await screen.findByRole("button", { name: /\/api\/display\/power/ });
@@ -1405,8 +1389,7 @@ describe("the drawer's tabs", () => {
     const act = simRow(DISPLAY, "display-1", 7);
     const full = { ...withSurface(act), behaviors: [{ name: "temperature_drift", interval: "5s", writes: ["status.display.temperature"] }] };
     stubFetch({ [fireUrl]: { status: 200, body: "{}", took_ms: 2 }, [`GET /components/${DISPLAY}/simulation`]: full });
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
-    qc.setQueryData([...componentSimKey(DISPLAY)], full);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     expect((await screen.findAllByRole("tab")).map((t) => t.textContent)).toEqual(["Info", "Impairments", "Operations", "Behaviors", "Events"]);
     expect(screen.getByRole("tab", { name: "Info" }).getAttribute("aria-selected")).toBe("true");
     const state = await screen.findByTestId("sim-state-form");
@@ -1418,14 +1401,13 @@ describe("the drawer's tabs", () => {
     await openTab("Events");
     expect((await screen.findByTestId("sim-events-gap")).textContent).toContain("#2524");
     cleanup();
-    mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />);
     await waitFor(() => expect(screen.getByRole("tab", { name: "Events" }).getAttribute("aria-selected")).toBe("true"));
   });
 
   it("says no behaviors are declared when the profile has none, and leaves a viewer's state read-only", async () => {
-    stubFetch();
-    const { qc } = mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, viewer);
-    qc.setQueryData([...componentSimKey(DISPLAY)], withSurface(simRow(DISPLAY, "display-1", 7)));
+    stubFetch({ [`GET /components/${DISPLAY}/simulation`]: withSurface(simRow(DISPLAY, "display-1", 7)) });
+    await mount(() => <SimComponentDrawer id={DISPLAY} onClose={() => {}} />, viewer);
     const state = await screen.findByTestId("sim-state-form");
     expect((within(state).getAllByRole("combobox")[0] as HTMLSelectElement).disabled).toBe(true);
     await openTab("Behaviors");
