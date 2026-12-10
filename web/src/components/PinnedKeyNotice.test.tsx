@@ -9,6 +9,7 @@ import { useRead } from "../lib/read";
 import { serve } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { isOff } from "../test-tip";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // A changed key, trusted from the console (#1078). A session rejected for a
 // changed ssh host key names both keys, read off the gate as data (never out
@@ -17,8 +18,9 @@ import { isOff } from "../test-tip";
 // confirm sends exactly the key it showed, and a key that changed while it was
 // open is never sent. The API is a fake server.
 
-const now = Date.now();
-const ago = (ms: number) => new Date(now - ms).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const now = FROZEN_NOW;
 const compId = uuidFor("comp-ssh-panel");
 const epId = uuidFor("ep-ssh");
 const pinned = "SHA256:" + "P".repeat(43);

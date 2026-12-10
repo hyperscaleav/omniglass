@@ -4,6 +4,7 @@ import TimelineOverlay from "./TimelineOverlay";
 import { CursorProvider, createCursor } from "../lib/cursor";
 import type { TimeRange } from "../lib/time_range";
 import { uuidFor } from "../lib/testids";
+import { ago as agoMs, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The Timeline as the one time-ordered home (#3096, #2929): the overlay is all
 // of it. Lanes read the catalog's labels, a lane group with nothing in range
@@ -24,8 +25,10 @@ afterEach(() => {
 });
 
 const MIN = 60_000;
-const now = Date.now();
-const ago = (m: number) => new Date(now - m * MIN).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const now = FROZEN_NOW;
+const ago = (m: number) => agoMs(m * MIN);
 const hour: TimeRange = { kind: "preset", preset: "1h" };
 const ruleMetric = uuidFor("lane-rule-m");
 

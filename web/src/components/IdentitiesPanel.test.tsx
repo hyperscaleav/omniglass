@@ -12,6 +12,7 @@ import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Req, type Table } from "../testing/server";
+import { ago as agoMs, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The Identities panel on a conduit component's page (#1389): the identities
 // it fans out (each bound value and the owner it lands on), the ones it heard
@@ -19,8 +20,10 @@ import { reply, serve, type Req, type Table } from "../testing/server";
 // reads and the writes, and a write's refetch answers with the server's state
 // after it, so a test sees the row move the way an operator does.
 const CONDUIT = uuidFor("ucc-platform");
-const now = Date.now();
-const ago = (s: number) => new Date(now - s * 1000).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const now = FROZEN_NOW;
+const ago = (s: number) => agoMs(s * 1000);
 
 const binding = (value: string, owner: string, kind: "system" | "component" = "system") => ({
   conduit: "ucc-platform",

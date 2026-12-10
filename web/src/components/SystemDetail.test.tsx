@@ -18,6 +18,10 @@ import { fmtTime } from "../lib/format";
 import { reply, serve, type Req, type Table } from "../testing/server";
 import { idleWatch } from "../testing/idle_watch";
 import { revalidated } from "../lib/read";
+import { ago, freezeClock } from "../testing/clock";
+
+// The clock stands still (#3499), so every age and snooze below is exact.
+freezeClock();
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -76,11 +80,11 @@ function world(over: { actions?: string[]; health?: unknown; slots?: unknown[]; 
     "/systems/{name}/slots": { slots: over.slots ?? defaultSlots },
     "/systems/{name}/metrics": {
       metrics: [
-        { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m-rt", source: "calc", observed_at: new Date().toISOString(), instances: [] },
+        { metric_type_name: "room-temperature", label: "Room Temperature", data_type: "float", unit: "C", value: 21.5, is_sampled: true, from_contract: true, required: false, instance: "", instance_count: 1, missing_count: 0, metric_type_id: "m-rt", source: "calc", observed_at: ago(0), instances: [] },
       ],
     },
     "/systems/{name}/properties": {
-      properties: [{ property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: new Date().toISOString() }],
+      properties: [{ property_type_name: "occupancy-mode", label: "Occupancy Mode", value: "meeting", is_set: true, from_contract: true, observed_at: ago(0) }],
     },
     "/systems/{name}/members": { members: over.members ?? [] },
     "/systems/{name}/system-event-rules": { system_event_rules: over.rules ?? [] },
@@ -282,7 +286,7 @@ describe("one body in two hosts", () => {
     expect(within(controls).queryByRole("button", { name: /^Unsnooze/ })).toBeNull();
     cleanup();
     await Promise.resolve(); // a live read of the same key, left in the same tick, would be reused
-    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const until = ago(-3_600_000);
     await mountPage(undefined, snoozed(until));
     controls = within(await screen.findByTestId("alarm-strip")).getByTestId("alarm-controls");
     expect(within(controls).getByRole("button", { name: /^Unsnooze/ })).toBeTruthy();
@@ -726,8 +730,8 @@ describe("the Why strip holds the system's own alarms", () => {
 // member's, from the one system glance view: the server picks them from each
 // value's provenance, so the page reads no endpoint list and no driver catalog.
 describe("a system's At a glance", () => {
-  const mute = { property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: new Date().toISOString() };
-  const callState = { property_type_name: "call-state", label: "Call State", value: "active", is_set: false, from_contract: false, observed_at: new Date().toISOString() };
+  const mute = { property_type_name: "mute", label: "Mute", value: "on", is_set: false, from_contract: true, observed_at: ago(0) };
+  const callState = { property_type_name: "call-state", label: "Call State", value: "active", is_set: false, from_contract: false, observed_at: ago(0) };
   const empty = { keys: [], properties: [], metrics: [], instances: [] };
   const glancing = (o: { own?: boolean; member?: boolean } = { member: true }, over: Parameters<typeof world>[0] = {}) =>
     world({

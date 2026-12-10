@@ -11,14 +11,16 @@ import { useRead } from "../lib/read";
 import { uuidFor } from "../lib/testids";
 import { isOff, tipOf } from "../test-tip";
 import { reply, serve } from "../testing/server";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The held session's surfaces (#1059): the pill (state, glyph, hue, age),
 // the ladder (the layered gate, taught one rung at a time), and the notice
 // (the reason, Retry gated on endpoint:retry, the path to fix the endpoint).
 // The fake server answers the reads and the retry.
 
-const now = Date.now();
-const ago = (ms: number) => new Date(now - ms).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const now = FROZEN_NOW;
 const compId = uuidFor("comp-panel");
 const epId = uuidFor("ep-telnet");
 
@@ -77,7 +79,7 @@ describe("SessionPill", () => {
 
   it("carries its age: when the state last changed", () => {
     const { getByTestId } = render(() => <SessionPill iface={rejected()} now={now} />);
-    expect(getByTestId("session-age").textContent).toMatch(/30s/);
+    expect(getByTestId("session-age").textContent).toBe("30s ago");
   });
 
   it("goes grey and says what it last read once nothing has arrived for the window", async () => {

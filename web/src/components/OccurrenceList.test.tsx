@@ -10,11 +10,14 @@ import { type ComponentEvents } from "../lib/events";
 import { type ComponentLogs, type OutpostLogs } from "../lib/logs";
 import { serve, type Server, type Table } from "../testing/server";
 import { revalidated } from "../lib/read";
+import { ago, freezeClock } from "../testing/clock";
 
 // The one list and row every event or log line renders through (#2437). A fake API
 // server answers the reads, and a test asserts the request a filter sends from
 // the calls it kept.
-const nowIso = new Date().toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const nowIso = ago(0);
 const EVENT_HINT = "events hint";
 const LOG_HINT = "logs hint";
 const TASK = "9f2c4e7a1b3d5f60".repeat(4);
@@ -90,7 +93,7 @@ describe("OccurrenceList events", () => {
     fireEvent.click(within(getAllByTestId("occurrence-row")[1]).getByRole("button", { name: /meeting\.ended/ }));
     expect(queryByTestId("occurrence-detail")).toBeTruthy();
     // The poll answers: the same events as new objects, one newer event first.
-    const newer = { ts: new Date(Date.now() + 1000).toISOString(), key: "call-ended", event_type_id: "0192a5f0-3333-7000-8000-0000000000a3", origin: "caught" as const, message: "call ended", provenance: "observed" as const, source: "xapi" };
+    const newer = { ts: ago(-1000), key: "call-ended", event_type_id: "0192a5f0-3333-7000-8000-0000000000a3", origin: "caught" as const, message: "call ended", provenance: "observed" as const, source: "xapi" };
     server.set("/components/{name}/events", { component: events.component, events: [newer, ...events.events.map((e) => ({ ...e }))] });
     await revalidated();
     await server.settle();
@@ -159,7 +162,7 @@ describe("OccurrenceRow", () => {
     const { getAllByTestId } = await mountEvents();
     const t = within(getAllByTestId("occurrence-row")[0]).getByTestId("occurrence-time");
     fireEvent.focus(t.firstElementChild ?? t);
-    expect(t.textContent).toMatch(/ago|\ds|now/);
+    expect(t.textContent).toBe("0s ago");
   });
 });
 
@@ -192,7 +195,7 @@ describe("OccurrenceList logs", () => {
   });
 
   it("says when a line arrived apart from the time it claims", async () => {
-    const own = new Date(Date.now() - 3 * 3600_000).toISOString();
+    const own = ago(3 * 3600_000);
     const { getAllByTestId, getByText } = await mountLogs({ component: "disp-1", logs: [{ ts: own, received_at: nowIso, message: "booted before the outpost read it" }] });
     fireEvent.click(within(getAllByTestId("occurrence-row")[0]).getAllByRole("button")[0]);
     expect(getByText("Received")).toBeTruthy();

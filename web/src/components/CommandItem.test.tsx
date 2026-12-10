@@ -7,14 +7,17 @@ import { type CommandTypeRow } from "../lib/command_types";
 import { type ComponentKeyInstances } from "../lib/component_instances";
 import { uuidFor } from "../lib/testids";
 import { serve } from "../testing/server";
+import { ago as agoMs, freezeClock } from "../testing/clock";
 
 // A command as an item of an event list (#2929): one quiet line (when, what was
 // asked, its outcome) that opens in place to its lifecycle and its detail,
 // grouped as what was asked, how it settled and where it ran.
 
 const comp = uuidFor("item-bar");
-const at = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
-const later = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+// The clock stands still (#3499), so every age and window below is exact.
+freezeClock();
+const at = (secondsAgo: number) => agoMs(secondsAgo * 1000);
+const later = (seconds: number) => agoMs(-seconds * 1000);
 
 function command(over: Partial<Command>): Command {
   return {
@@ -125,7 +128,7 @@ describe("CommandItem", () => {
     await mount(command({ id: 4, phase: "awaiting-reply", delivered_at: at(2) }));
     const row = screen.getByTestId("command-4");
     expect(within(row).getByTestId("command-phase").textContent).toBe("awaiting reply");
-    expect(row.textContent).toMatch(/window closes in 1\ds/);
+    expect(row.textContent).toMatch(/window closes in 12s/);
   });
 
   it("opens in place to the lifecycle, then the detail grouped as asked, settled and ran", async () => {
