@@ -76,6 +76,8 @@ type loop struct {
 	// saturation mode's readings a second (Config.probe).
 	enqueued atomic.Int64
 	probes   []probePoint
+	// start is the wall clock's start of the stream, the probes' zero.
+	start time.Time
 }
 
 // runCandidate runs one evaluator over the stream on the database at dsn
@@ -215,7 +217,8 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	}
 	stop := make(chan struct{})
 	start := time.Now().Truncate(time.Second).Add(time.Second)
-	ticker := func(p Phase, every int, pass func(context.Context) error) {
+	l.start = start
+	ticker := func(p Phase, every int, pass func(context.Context, time.Time) error) {
 		defer wg.Done()
 		time.Sleep(time.Until(start))
 		t := time.NewTicker(time.Duration(every) * time.Second)
@@ -228,7 +231,7 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 				return
 			case tick := <-t.C:
 				l.late(p, time.Since(tick))
-				if err := pass(ctx); err != nil {
+				if err := pass(ctx, tick); err != nil {
 					fail(err)
 					return
 				}
@@ -263,11 +266,13 @@ func (l *loop) runConcurrent(ctx context.Context, dsn string, stream *Stream) (t
 	for r := range n {
 		if l.act != nil {
 			wg.Add(1)
-			go ticker(PhaseDrain, int(notifier.TickEvery.Seconds()), func(ctx context.Context) error { return l.drainPass(ctx, r) })
+			go ticker(PhaseDrain, int(notifier.TickEvery.Seconds()), func(ctx context.Context, _ time.Time) error { return l.drainPass(ctx, r) })
 		}
 		wg.Add(2)
-		go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context) error { return l.calcPass(ctx, r, conns[r][PhaseCalc]) })
-		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context) error {
+		go ticker(PhaseCalc, l.cfg.CalcEvery, func(ctx context.Context, tick time.Time) error {
+			return l.calcPass(ctx, r, conns[r][PhaseCalc], tick)
+		})
+		go ticker(PhaseSweep, l.cfg.SweepEvery, func(ctx context.Context, _ time.Time) error {
 			return l.sweepPass(ctx, r, conns[r][PhaseSweep], time.Now().UTC()) // the server sweeps at its clock's now
 		})
 		// The saturation mode hands every batch to the slots at once and
@@ -465,7 +470,7 @@ func (l *loop) runSerial(ctx context.Context, stream *Stream) (time.Duration, ti
 			}
 		}
 		if sec%l.cfg.CalcEvery == 0 {
-			if err := l.calcPass(ctx, 0, l.obs); err != nil {
+			if err := l.calcPass(ctx, 0, l.obs, time.Now()); err != nil {
 				return err
 			}
 		}
@@ -687,7 +692,7 @@ func (l *loop) landOne(ctx context.Context, r int, obs *pgx.Conn, sec int, now t
 			l.out.expect(e)
 		}
 	}
-	return l.out.observe(ctx, obs, end)
+	return l.observeOn(ctx, r, PhaseIngest, -1, obs, end)
 }
 
 // eventKey is the event type the bench's event lines land under (#3391),
@@ -738,9 +743,13 @@ func (l *loop) landEvents(ctx context.Context, r int, evs []storage.EventWrite) 
 	return nil
 }
 
-// calcPass is one calc tick, timed against its cadence.
-func (l *loop) calcPass(ctx context.Context, r int, obs *pgx.Conn) error {
+// calcPass is one calc tick, its ticker's tick at sched, timed against its
+// cadence.
+func (l *loop) calcPass(ctx context.Context, r int, obs *pgx.Conn, sched time.Time) error {
 	var d storage.CalcDrain
+	tl := l.reps[r].led.tl
+	ti := tl.beginTick(sched, time.Now())
+	fb0 := l.fallbacks(r)
 	start, end, err := l.phaseOn(ctx, r, PhaseCalc, func(ctx context.Context) error {
 		var err error
 		d, err = l.reps[r].ev.CalcTick(ctx)
@@ -757,7 +766,27 @@ func (l *loop) calcPass(ctx context.Context, r int, obs *pgx.Conn) error {
 	}
 	l.calcDepthMax = max(l.calcDepthMax, d.Depth)
 	l.mu.Unlock()
-	return l.out.observe(ctx, obs, end)
+	tl.endTick(ti, end, l.fallbacks(r)-fb0)
+	return l.observeOn(ctx, r, PhaseCalc, ti, obs, end)
+}
+
+// fallbacks is how many marked series replica r's backstop has read so far.
+func (l *loop) fallbacks(r int) int64 {
+	if sr, ok := l.reps[r].ev.(storage.StatsReporter); ok {
+		if w := sr.Stats().Wakes; w != nil {
+			return w.Fallbacks
+		}
+	}
+	return 0
+}
+
+// observeOn reads the awaited outcomes after a pass of loop phase p (tick ti
+// of replica r's, -1 for none) ending at end, and times the read.
+func (l *loop) observeOn(ctx context.Context, r int, p Phase, ti int, obs *pgx.Conn, end time.Time) error {
+	t := time.Now()
+	err := l.out.observe(ctx, obs, end)
+	l.reps[r].led.tl.observed(p, ti, time.Since(t))
+	return err
 }
 
 // sweepPass is one rule sweep at now, timed against its cadence.
@@ -777,7 +806,7 @@ func (l *loop) sweepPass(ctx context.Context, r int, obs *pgx.Conn, now time.Tim
 		l.sweepOver++
 	}
 	l.mu.Unlock()
-	return l.out.observe(ctx, obs, end)
+	return l.observeOn(ctx, r, PhaseSweep, -1, obs, end)
 }
 
 // budget is a cadence of every seconds on the wall.
@@ -959,6 +988,11 @@ func (l *loop) finish(ctx context.Context, wall time.Duration, stat bool) error 
 	if l.cfg.probeBacklog {
 		from, to := burstSpan(l.cfg.Stream, c.Burst, c.SweepBurst)
 		c.Backlogs = stepBacklogs(l.probes, from, to)
+	}
+	if len(l.reps) == 1 && l.cfg.Clock == ClockWall {
+		if c.Stages = l.stages(c); c.Stages != nil {
+			l.cfg.logf("candidate %s: outcome stages:\n%s", l.name, c.Stages)
+		}
 	}
 	c.PerSystem = perSystem(runCounts{c: c, classes: classes, apart: apart, platformSamples: l.platformSamples, platformChanges: l.platformChanges},
 		l.cfg.SimSeconds, l.cfg.Systems)
@@ -1153,7 +1187,7 @@ func openReplicas(ctx context.Context, cfg Config, dsn, name string, classes map
 		}
 	}
 	for i := range n {
-		led := &ledger{classes: classes, apart: apart}
+		led := &ledger{classes: classes, apart: apart, tl: &timeline{}}
 		opts := []storage.Option{secretOption(), storage.WithQueryTracer(led)}
 		held := 0
 		if n > 1 {

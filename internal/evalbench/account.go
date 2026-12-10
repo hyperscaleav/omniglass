@@ -2,6 +2,7 @@ package evalbench
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -69,6 +70,11 @@ type drainCall struct{ statements, nanos atomic.Int64 }
 
 type queryStart struct{}
 
+// housekeepingSQL is in the statement the system event pass's housekeeping
+// opens with (the reload of the keys the rules read): what marks a pass as
+// one that housekept.
+const housekeepingSQL = "array_agg(distinct variable_name order by variable_name)"
+
 // bucket is one phase and kind's totals.
 type bucket struct {
 	statements, dbNanos             atomic.Int64
@@ -104,6 +110,8 @@ type ledger struct {
 	apartCls [nApart][nKinds][nClasses]atomic.Int64
 	// pipe is the pipeline's phases' totals (pipeline.go).
 	pipe pipeLedger
+	// tl is the replica's passes, for the outcome stages (stages.go).
+	tl *timeline
 }
 
 // The rules kept apart from a system's work.
@@ -187,9 +195,13 @@ func phaseOf(ctx context.Context) (Phase, bool) {
 }
 
 // TraceQueryStart stamps the statement's start on its context.
-func (l *ledger) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
-	if _, ok := phaseOf(ctx); !ok {
+func (l *ledger) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	p, ok := phaseOf(ctx)
+	if !ok {
 		return ctx
+	}
+	if p == PhaseCalc && l.tl != nil && strings.Contains(d.SQL, housekeepingSQL) {
+		l.tl.keep.Store(true)
 	}
 	return context.WithValue(ctx, queryStart{}, time.Now())
 }

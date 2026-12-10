@@ -63,6 +63,8 @@ type outcomes struct {
 	// longest of their latencies.
 	burstN     int
 	burstDrain time.Duration
+	// log is every outcome reached, for the stages (stages.go).
+	log []reachedRec
 }
 
 func newOutcomes() *outcomes {
@@ -117,13 +119,15 @@ func (o *outcomes) unresolved() map[storage.EvalKind]int {
 func (o *outcomes) reached(firing map[outcomeKey]bool, values map[outcomeKey]float64, phaseEnd time.Time) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.reachedOf(o.pending, firing, values, phaseEnd)
+	o.reachedOf(o.pending, firing, values, nil, phaseEnd)
 }
 
 // reachedOf times the outcomes of snap, a copy of pending the state was read
 // for, that are still awaited as they were and read as wanted. One a later
 // change replaced after the read is left for a later read. Under mu.
-func (o *outcomes) reachedOf(snap map[outcomeKey]expectation, firing map[outcomeKey]bool, values map[outcomeKey]float64, phaseEnd time.Time) {
+// at is the start of the transaction that wrote each outcome, where the row
+// stores it.
+func (o *outcomes) reachedOf(snap map[outcomeKey]expectation, firing map[outcomeKey]bool, values map[outcomeKey]float64, at map[outcomeKey]time.Time, phaseEnd time.Time) {
 	for k, e := range snap {
 		if cur, ok := o.pending[k]; !ok || cur != e {
 			continue
@@ -147,14 +151,17 @@ func (o *outcomes) reachedOf(snap map[outcomeKey]expectation, firing map[outcome
 				o.burstN++
 				o.burstDrain = max(o.burstDrain, d)
 			}
+			o.log = append(o.log, reachedRec{kind: k.kind, committed: e.committed, seen: phaseEnd, sustain: e.sustain, wantFiring: e.wantFiring,
+				txn: at[k], burst: e.burst})
 			delete(o.pending, k)
 		}
 	}
 }
 
 // read reads the current state of the outcomes in snap: the firings of the
-// event rules, the values of the calc rules.
-func read(ctx context.Context, conn *pgx.Conn, snap map[outcomeKey]expectation) (map[outcomeKey]bool, map[outcomeKey]float64, error) {
+// event rules, the values of the calc rules, and when the transaction that
+// wrote each firing or value started.
+func read(ctx context.Context, conn *pgx.Conn, snap map[outcomeKey]expectation) (map[outcomeKey]bool, map[outcomeKey]float64, map[outcomeKey]time.Time, error) {
 	ids := map[storage.EvalKind][2][]string{}
 	for k := range snap {
 		v := ids[k.kind]
@@ -163,33 +170,36 @@ func read(ctx context.Context, conn *pgx.Conn, snap map[outcomeKey]expectation) 
 	}
 	firing := map[outcomeKey]bool{}
 	values := map[outcomeKey]float64{}
+	at := map[outcomeKey]time.Time{}
 	for kind, v := range ids {
 		var q string
 		switch kind {
 		case storage.EvalComponentEvent:
-			q = `select distinct f.rule_id::text, f.component_id::text, '' from component_event_rule_firing f
-				join unnest($1::uuid[], $2::uuid[]) as k(r, o) on f.rule_id = k.r and f.component_id = k.o`
+			q = `select f.rule_id::text, f.component_id::text, '', max(f.since) from component_event_rule_firing f
+				join unnest($1::uuid[], $2::uuid[]) as k(r, o) on f.rule_id = k.r and f.component_id = k.o group by 1, 2`
 		case storage.EvalSystemEvent:
-			q = `select distinct f.rule_id::text, f.system_id::text, '' from system_event_rule_firing f
-				join unnest($1::uuid[], $2::uuid[]) as k(r, o) on f.rule_id = k.r and f.system_id = k.o`
+			q = `select f.rule_id::text, f.system_id::text, '', max(f.since) from system_event_rule_firing f
+				join unnest($1::uuid[], $2::uuid[]) as k(r, o) on f.rule_id = k.r and f.system_id = k.o group by 1, 2`
 		case storage.EvalComponentCalc:
-			q = `select s.rule_id::text, s.component_id::text, coalesce(s.value #>> '{}', '') from component_calc_rule_state s
+			q = `select s.rule_id::text, s.component_id::text, coalesce(s.value #>> '{}', ''), s.computed_at from component_calc_rule_state s
 				join unnest($1::uuid[], $2::uuid[]) as k(r, o) on s.rule_id = k.r and s.component_id = k.o`
 		case storage.EvalSystemCalc:
-			q = `select s.rule_id::text, s.system_id::text, coalesce(s.value #>> '{}', '') from system_calc_rule_state s
+			q = `select s.rule_id::text, s.system_id::text, coalesce(s.value #>> '{}', ''), s.computed_at from system_calc_rule_state s
 				join unnest($1::uuid[], $2::uuid[]) as k(r, o) on s.rule_id = k.r and s.system_id = k.o`
 		}
 		rows, err := conn.Query(ctx, q, v[0], v[1])
 		if err != nil {
-			return nil, nil, fmt.Errorf("evalbench: read outcomes (%s): %w", kind, err)
+			return nil, nil, nil, fmt.Errorf("evalbench: read outcomes (%s): %w", kind, err)
 		}
 		for rows.Next() {
 			var rule, owner, val string
-			if err := rows.Scan(&rule, &owner, &val); err != nil {
+			var ts time.Time
+			if err := rows.Scan(&rule, &owner, &val, &ts); err != nil {
 				rows.Close()
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			k := outcomeKey{kind, rule, owner}
+			at[k] = ts
 			if kind == storage.EvalComponentEvent || kind == storage.EvalSystemEvent {
 				firing[k] = true
 			} else if f, err := strconv.ParseFloat(val, 64); err == nil {
@@ -198,10 +208,10 @@ func read(ctx context.Context, conn *pgx.Conn, snap map[outcomeKey]expectation) 
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
-	return firing, values, nil
+	return firing, values, at, nil
 }
 
 // observe reads the awaited outcomes and times those reached at phaseEnd.
@@ -215,13 +225,13 @@ func (o *outcomes) observe(ctx context.Context, conn *pgx.Conn, phaseEnd time.Ti
 	if len(snap) == 0 {
 		return nil
 	}
-	firing, values, err := read(ctx, conn, snap)
+	firing, values, at, err := read(ctx, conn, snap)
 	if err != nil {
 		return err
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.reachedOf(snap, firing, values, phaseEnd)
+	o.reachedOf(snap, firing, values, at, phaseEnd)
 	return nil
 }
 

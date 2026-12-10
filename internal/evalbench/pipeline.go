@@ -52,12 +52,23 @@ func (l *ledger) PipelinePhase(phase string) func() { return l.timePhase(phase, 
 // account, and returns what ends it.
 func (l *ledger) timePhase(name string, p Phase) func() {
 	start := time.Now()
-	var e0, t0 [nKinds]int64
+	var e0, t0, s0, d0 [nKinds]int64
 	for k := range nKinds {
 		e0[k], t0[k] = l.b[p][k].evaluations.Load(), l.b[p][k].transitions.Load()
+		s0[k], d0[k] = l.b[p][k].skips.Load(), l.b[p][k].dbNanos.Load()
 	}
 	return func() {
-		took := time.Since(start)
+		end := time.Now()
+		took := end.Sub(start)
+		if pk, ok := passKindOf(name); ok && l.tl != nil {
+			r := passRec{kind: pk, start: start, end: end}
+			for k := range nKinds {
+				r.evals += l.b[p][k].evaluations.Load() - e0[k]
+				r.skips += l.b[p][k].skips.Load() - s0[k]
+				r.dbNanos += l.b[p][k].dbNanos.Load() - d0[k]
+			}
+			l.tl.pass(r)
+		}
 		l.pipe.mu.Lock()
 		defer l.pipe.mu.Unlock()
 		if l.pipe.by == nil {
