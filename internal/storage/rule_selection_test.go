@@ -325,12 +325,8 @@ func TestUpdateComponentRetypeMarksBeforeItJudges(t *testing.T) {
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		var waiting int
-		if err := ingest.QueryRow(ctx, `select count(*) from pg_stat_activity where datname = current_database()
-			and wait_event_type = 'Lock' and pid <> pg_backend_pid()`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting > 0 {
+		waiting := waitsOnTx(t, ingest)
+		if waiting {
 			break
 		}
 		if time.Now().After(deadline) {
