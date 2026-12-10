@@ -60,6 +60,8 @@ func (g *Guard) Check(a netip.Addr) error {
 	if a.Zone() != "" {
 		a = a.WithZone("")
 	}
+	// An IPv4 address held in 16 bytes reads as the plain address it is.
+	a = a.Unmap()
 	switch {
 	case egress.IsMetadata(a):
 		return &GuardError{Reason: fmt.Sprintf("the server does not connect to cloud metadata addresses (%s)", a)}

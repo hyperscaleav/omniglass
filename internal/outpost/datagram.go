@@ -208,12 +208,16 @@ func (m *sessionManager) reconcileDatagrams(tasks []collection.TaskSpec) {
 			}
 		}
 	}
+	guarded := map[string]*collection.GuardError{}
 	for id, w := range want {
 		if _, ok := m.datagrams[id]; ok {
 			continue
 		}
 		if err := m.openDatagram(id, w); err != nil {
 			refused[id] = err.Error()
+			if ge, ok := collection.AsGuardError(err); ok {
+				guarded[id] = ge
+			}
 		}
 	}
 	for id, reason := range refused {
@@ -223,6 +227,7 @@ func (m *sessionManager) reconcileDatagrams(tasks []collection.TaskSpec) {
 	}
 	m.mapsMu.Lock()
 	m.datagramRefused = refused
+	m.datagramGuarded = guarded
 	m.mapsMu.Unlock()
 }
 
@@ -411,6 +416,17 @@ func (m *sessionManager) datagramRefusal(endpointID string) string {
 	return "the endpoint is not in the worklist"
 }
 
+// datagramGuard is the address guard's refusal of an endpoint's socket, nil
+// when the guard did not refuse it.
+func (m *sessionManager) datagramGuard(endpointID string) *collection.GuardError {
+	if m == nil {
+		return nil
+	}
+	m.mapsMu.RLock()
+	defer m.mapsMu.RUnlock()
+	return m.datagramGuarded[endpointID]
+}
+
 // datagramVerdict records the request rung's verdict for an endpoint; a
 // rung that recovers re-arms its listeners.
 func (m *sessionManager) datagramVerdict(endpointID string, up bool) {
@@ -467,6 +483,12 @@ func (m *sessionManager) flushDatagrams() {
 func collectDatagramRung(ctx context.Context, task collection.TaskSpec, req *driver.Request, sessions *sessionManager) ([]collection.Sample, error) {
 	sock := sessions.datagramOf(task.EndpointID)
 	if sock == nil {
+		// A target the address guard refuses is a verdict, as it is for snmp
+		// and tcp: down, with the guard's sentence as the reason (#3513).
+		if ge := sessions.datagramGuard(task.EndpointID); ge != nil {
+			return []collection.Sample{{Name: collection.SignalEndpointResponsive, Text: collection.VerdictDown, IsText: true, TS: time.Now().UTC(),
+				Labels: map[string]string{collection.ReasonLabel: ge.Reason}}}, nil
+		}
 		return nil, fmt.Errorf("outpost: task %s: no udp socket is bound for the endpoint: %s", task.ID, sessions.datagramRefusal(task.EndpointID))
 	}
 	now := time.Now().UTC()

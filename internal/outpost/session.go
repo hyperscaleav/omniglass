@@ -652,6 +652,10 @@ type sessionManager struct {
 	// once. Behind mapsMu.
 	datagrams       map[string]*heldDatagram
 	datagramRefused map[string]string
+	// datagramGuarded holds the guard's refusal for an endpoint whose socket
+	// the address guard refused, so its request rung reads down with the
+	// guard's sentence instead of failing every tick (#3513). Behind mapsMu.
+	datagramGuarded map[string]*collection.GuardError
 	// datagramResolve resolves a udp endpoint's named target (nil: the
 	// system resolver); a seam for tests.
 	datagramResolve func(ctx context.Context, network, target string) (*net.UDPAddr, error)
@@ -796,7 +800,7 @@ func (m *sessionManager) httpEndpointOf(endpointID string) (httpEndpoint, bool) 
 func newSessionManager(dialers map[string]collection.SessionDialer, hooks sessionHooks) *sessionManager {
 	m := &sessionManager{dialers: dialers, hooks: hooks, held: map[string]*heldSession{}, refused: map[string]string{}, pins: map[string]string{},
 		gates: newGates(), published: map[string]string{}, reasonSent: map[string]string{}, pubTask: map[string][2]string{}, certPins: map[string]*collection.HostKeyPin{},
-		datagrams: map[string]*heldDatagram{}, datagramRefused: map[string]string{}, httpAuth: map[string]heldHTTPAuth{},
+		datagrams: map[string]*heldDatagram{}, datagramRefused: map[string]string{}, datagramGuarded: map[string]*collection.GuardError{}, httpAuth: map[string]heldHTTPAuth{},
 		streamResumes: map[string]heldResume{}, now: time.Now}
 	// A new upstream reason is since the manager's clock, so a test that
 	// moves the clock moves it too.
