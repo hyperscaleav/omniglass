@@ -3,7 +3,7 @@ title: "The console reads through router query() and liveRead, followed with use
 date: 2026-12-10
 status: Accepted
 summary: "On Solid 2 the router's `query()` is the console's only read cache and TanStack Query is gone. A component follows a read with `useRead`, which applies each answer from an effect so a read in flight holds nothing else on the page. Live reads are `liveRead` over the tab's one stream; writes call `revalidate`"
-refs: [3446, 2595, 2731]
+refs: [3446, 2595, 2731, 2742]
 ---
 
 - **Date:** 2026-12-10 | **Status:** Accepted | **Pages:** [UI](/developer/architecture/ui/)
@@ -35,5 +35,6 @@ refs: [3446, 2595, 2731]
 - **Divergence from the issue:** the issue moved the 24 files still polling onto `liveRead` in this
   change. The stream's topics name a component or a system only (`internal/api/views_topics.go`), and
   the reads still polling (alarms, rules, the inbox, platform health, simulation, notifications) have
-  no topic, so moving them needs server topics, which #3446 puts out of scope. They keep polling through
-  `useRead` and leave the allowlist one page at a time under epic #2742.
+  no topic, so moving them needs server topics, which #3446 puts out of scope. The architect ruled they
+  keep polling as they do today, through `useRead`, and leave the allowlist one page at a time under
+  #2778 to #2785 (epic #2742).
