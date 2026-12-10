@@ -16,6 +16,7 @@ import { serve, reply, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
 import { revalidated } from "../lib/read";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -214,6 +215,9 @@ function memberRowsOf(v: FleetView, systemId: string, healths: Record<string, st
 }
 
 afterEach(cleanup);
+
+// The clock stands still (#3499), so every age and range below is exact.
+freezeClock();
 
 describe("the system zoom", () => {
   // #790 reshaped the body to components-first; the behaviors the retired
@@ -716,7 +720,7 @@ describe("Overview's Uptime (#795, #3097)", () => {
 // charts (#3097), and the picker on the rail still owns them.
 describe("the range picker on the system page (#2304)", () => {
   it("a custom range link opened without view:read reads the default and says so", async () => {
-    const to = Date.now() - 3600_000;
+    const to = FROZEN_NOW - 3600_000;
     await mount(`/web/systems/${uuidFor("szp-sys")}?from=${new Date(to - 7200_000).toISOString()}&to=${new Date(to).toISOString()}`, health, [], [], { ...me, permissions: ["system:read"] });
     expect(screen.getByTestId("time-range-trigger").textContent).toContain("Last 24 hours");
     expect(screen.getByTestId("range-denied").textContent).toMatch(/view:read/);
@@ -1049,7 +1053,7 @@ describe("the system view refreshes (#940)", () => {
   } as unknown as FleetHealth;
   // A high alarm opened on the mic: it no longer occupies its slot, and the
   // slot's impact takes the system to degraded.
-  const raisedAt = () => new Date().toISOString();
+  const raisedAt = () => ago(0);
   const moved = () => ({
     ...calm,
     health: "degraded",
@@ -1065,7 +1069,8 @@ describe("the system view refreshes (#940)", () => {
   const calmMembers = () => memberRowsOf(view, uuidFor("szp-sys"), { "mic-1": "healthy" });
 
   it("follows its topic, so a member's alarm moves the health and Why without a reload or a poll, one request per read", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(FROZEN_NOW);
     let alarmed = false;
     const { server } = await mount(undefined, calm, [], [], me, calmMembers(), {
       "/views:watch": watchResponse,
@@ -1168,7 +1173,8 @@ describe("the system view refreshes (#940)", () => {
   // the ages on the card move with a clock of their own.
   it("ages the since-line with the clock when the polled report stays the same", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
-    const t0 = new Date().toISOString();
+    vi.setSystemTime(FROZEN_NOW);
+    const t0 = ago(0);
     const still = { ...calm, transitions: [{ ts: t0, health: "healthy" }] } as unknown as FleetHealth;
     // The same report answers every read: only a clock can move the line.
     await mount(undefined, still, [], [], me, calmMembers());

@@ -13,6 +13,7 @@ import { answerConfirms } from "../lib/confirm.testkit";
 import { reply, serve, type Table, type Req } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { revalidated } from "../lib/read";
+import { ago, freezeClock } from "../testing/clock";
 
 // The Outposts page is a config over the shared FlatList: a row per collection outpost,
 // each labelled by its label (the name/key is the subtitle), a row opening
@@ -20,12 +21,13 @@ import { revalidated } from "../lib/read";
 // Enroll / Re-enroll in the kebab), and a create Drawer. The fake
 // server answers the reads; the enroll / update writes are answered where a
 // test drives them.
-const now = Date.now();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
 const seed: Outpost[] = [
-  { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
-  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: new Date(now - 11 * 60_000).toISOString(), release_version: "v9.0.0", release_refusal: "x", server_release: "v0.4.0", tags: {} }, // down (stale), on another release
-  { name: "edge-old", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // upgrade required
-  { name: "edge-patch", enrolled: true, last_heartbeat_at: new Date(now).toISOString(), release_version: "v0.4.1", release_mismatch: true, server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // up, a patch apart
+  { name: "edge-hq", label: "HQ Edge Outpost", location: "hq", enrolled: true, description: "HQ closet", last_heartbeat_at: ago(0), release_version: "v0.4.0", tags: { environment: "prod" } }, // up
+  { name: "edge-east", label: "East Edge", enrolled: true, last_heartbeat_at: ago(11 * 60_000), release_version: "v9.0.0", release_refusal: "x", server_release: "v0.4.0", tags: {} }, // down (stale), on another release
+  { name: "edge-old", enrolled: true, last_heartbeat_at: ago(0), release_version: "v0.1.0", release_refusal: "x", server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // upgrade required
+  { name: "edge-patch", enrolled: true, last_heartbeat_at: ago(0), release_version: "v0.4.1", release_mismatch: true, server_release: "v0.4.0", server_release_url: "https://github.com/hyperscaleav/omniglass/releases/tag/v0.4.0", tags: {} }, // up, a patch apart
   { name: "edge-new", enrolled: false, tags: {} }, // never checked in, no label -> labels by key
 ];
 const locSeed: Location[] = [
