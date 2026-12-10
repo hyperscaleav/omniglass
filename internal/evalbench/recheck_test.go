@@ -49,3 +49,44 @@ func TestRecheckHoldsRecordedStepsAgain(t *testing.T) {
 		t.Errorf("table:\n%s", tab)
 	}
 }
+
+// A capacity run learns the curve, not a gate (#3454): a step is marked late
+// when any kind's p99 lateness passes its reference limit, and kept up while
+// neither backlog grew, the stream ran to its end and a burst drained. The
+// run goes on past a late step and stops only at one that did not keep up;
+// the result names the first late step and the first that did not keep up.
+func TestCurveMarksAndTheStop(t *testing.T) {
+	t.Parallel()
+	lat := func(p99 float64) []KindLateness {
+		return []KindLateness{{Kind: storage.EvalSystemEvent, Lateness: Latency{P99Ms: p99}, LimitMs: 3000}}
+	}
+	ok := []StepBacklog{{Queue: QueueEvaluation, Allowed: 200}}
+	grew := []StepBacklog{{Queue: QueueEvaluation, Allowed: 200, SlopePerS: 5, SpanS: 600, Grew: true}}
+	steps := []CapacityStep{
+		{Systems: 500, Lateness: lat(1000), Backlogs: ok},
+		{Systems: 1000, Lateness: lat(3400), Backlogs: ok},
+		{Systems: 2000, Lateness: lat(9000), Backlogs: ok},
+		{Systems: 3000, Lateness: lat(20000), Backlogs: grew},
+	}
+	for i := range steps {
+		markStep(&steps[i])
+	}
+	wantLate, wantKept := []bool{false, true, true, true}, []bool{true, true, true, false}
+	for i, st := range steps {
+		if st.Late != wantLate[i] || st.KeptUp != wantKept[i] || stopsAt(st) == wantKept[i] {
+			t.Errorf("step %d: late %v kept up %v stops %v; want late %v kept up %v", st.Systems, st.Late, st.KeptUp, stopsAt(st), wantLate[i], wantKept[i])
+		}
+	}
+	res := &CapacityResult{Steps: steps}
+	finishCapacity(res)
+	if res.FallsLateAt != 1000 || res.CannotKeepUpAt != 3000 {
+		t.Errorf("falls late at %d, cannot keep up at %d; want 1,000 and 3,000", res.FallsLateAt, res.CannotKeepUpAt)
+	}
+	// An aborted stream and a burst that never drained did not keep up.
+	for _, st := range []CapacityStep{{Systems: 1, Aborted: "ingest 40 s behind"}, {Systems: 1, Burst: &SweepBurst{DrainS: 90}}} {
+		markStep(&st)
+		if st.KeptUp || !stopsAt(st) {
+			t.Errorf("%+v: want it not kept up, the run stopped", st)
+		}
+	}
+}

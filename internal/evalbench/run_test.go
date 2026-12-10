@@ -682,13 +682,13 @@ func TestCapacityStepsGrowTheFleet(t *testing.T) {
 	}
 }
 
-// TestCapacityStopsAtTheFirstStepThatLags holds a sweep back on purpose (the
+// TestCapacityGoesOnPastALateStep holds a sweep back on purpose (the
 // reference, whose sweep takes two and a half seconds against a one second
-// tick): the outcomes it matures come late, so the first step does not hold,
-// nothing held, the bottleneck is a kind of outcome late past its limit (or
-// the pipeline's backlog grown) at that size, and the run does not go on to
-// the next size.
-func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
+// tick): the outcomes it matures come late, so the first step is marked late
+// and is the run's first late step; the run goes on to the
+// next size unless that step's backlog grew, since lateness is recorded on
+// the curve, never a stop (#3454).
+func TestCapacityGoesOnPastALateStep(t *testing.T) {
 	// Serial: a container and a wall-clock run.
 	if testing.Short() {
 		t.Skip("starts a Postgres container and runs on the wall clock")
@@ -707,15 +707,20 @@ func TestCapacityStopsAtTheFirstStepThatLags(t *testing.T) {
 		t.Fatal(err)
 	}
 	res := rep.Capacity[0]
-	if len(res.Steps) != 1 || res.Steps[0].Held || res.LargestHeld != 0 {
-		t.Fatalf("result %+v, want one step that did not hold and nothing held", res)
+	first := res.Steps[0]
+	if !first.Late || res.FallsLateAt != 20 {
+		t.Fatalf("result %+v, want the first step late and the run's first late step", res)
+	}
+	if want := map[bool]int{true: 2, false: 1}[first.KeptUp]; len(res.Steps) != want {
+		t.Fatalf("%d steps after a first step that kept up %v, want %d: only a step that did not keep up stops the run", len(res.Steps), first.KeptUp, want)
 	}
 	kinds := []string{QueueEvaluation}
 	for _, k := range storage.EvalKinds() {
 		kinds = append(kinds, string(k))
 	}
-	if b := res.Next; b == nil || b.Systems != 20 || !slices.Contains(kinds, b.Phase) || b.LagRatio <= 1 {
-		t.Fatalf("bottleneck %+v, want outcomes late past their limit (or the pipeline's backlog grown) at 20 systems", res.Next)
+	// A step that did not hold names a late kind or a grown backlog.
+	if b := res.Next; b != nil && (!slices.Contains(kinds, b.Phase) || b.LagRatio <= 1) {
+		t.Fatalf("bottleneck %+v, want outcomes late past their limit or the pipeline's backlog grown", res.Next)
 	}
 }
 

@@ -5,7 +5,7 @@
 import facts from '../generated/eval-bench.json';
 
 interface Props {
-  part: 'host' | 'latency' | 'cost' | 'resources' | 'window' | 'entities' | 'actions' | 'capacity' | 'dials' | 'drops' | 'replicas' | 'correctness' | 'notes';
+  part: 'host' | 'latency' | 'cost' | 'resources' | 'window' | 'entities' | 'actions' | 'capacity' | 'curve' | 'dials' | 'drops' | 'replicas' | 'correctness' | 'notes';
 }
 
 const { part } = Astro.props;
@@ -454,6 +454,86 @@ const runLine = (r: Run) =>
             </table>
           </div>
         );
+      })()
+  }
+
+  {
+    part === 'curve' &&
+      (() => {
+        // Each capacity run over fleet sizes that read the backlogs (#3454),
+        // one table a fleet (its standard, else its scenario): how the tick's
+        // busy share, the database, the CPU, each backlog and each kind's
+        // lateness rise with the systems, with the run's two marked points.
+        const s = optional('capacity');
+        const runs: Any[] = (s?.runs ?? []).flatMap((r: Any) =>
+          ((r.capacity ?? []) as Any[])
+            .filter((c: Any) => !c.dial && c.candidate === 'production' && c.replicas === 1 && (c.steps ?? []).some((st: Any) => st.backlogs))
+            .map((c: Any) => ({ ...c, fleet: r.settings.standard || r.settings.scenario || 'corporate', date: r.date })),
+        );
+        if (!runs.length)
+          return (
+            <p>
+              No capacity run that reads the backlogs is in the file yet: each comes from a run of <code>-capacity-steps</code>, with{' '}
+              <code>-standard</code> for one standard.
+            </p>
+          );
+        const db = (st: Any) => Object.values(st.db_ms_per_s ?? {}).reduce((n: number, v: Any) => n + (v as number), 0);
+        const slope = (st: Any, q: string) => {
+          const b = (st.backlogs ?? []).find((x: Any) => x.queue === q);
+          return b ? `${b.slope_per_s.toFixed(2)}${b.grew ? ' (grows)' : ''}` : '';
+        };
+        const late = (st: Any, k: string) => {
+          const l = (st.lateness ?? []).find((x: Any) => x.kind === k);
+          return l ? `${ms(l.lateness.p50_ms)} / ${ms(l.lateness.p99_ms)} / ${ms(l.lateness.max_ms)}` : '';
+        };
+        const lateText = (n: number | undefined) => (n ? `falls late at ${count(n)} systems` : 'does not fall late within its steps');
+        const keepText = (n: number | undefined) =>
+          n ? `cannot keep up at ${count(n)} systems` : 'keeps up at every step';
+        return runs.map((r: Any) => (
+          <>
+            <p>
+              <code>{r.fleet}</code> ({r.date}): {lateText(r.falls_late_at_systems)}; {keepText(r.cannot_keep_up_at_systems)}.
+            </p>
+            <div class="eval-bench-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Systems</th>
+                    <th>Tick busy</th>
+                    <th>Sweep busy</th>
+                    <th>Database ms/s</th>
+                    <th>Evaluator millicores</th>
+                    <th>Evaluation backlog a second</th>
+                    <th>Ingest backlog a second</th>
+                    <th>Component event late p50 / p99 / max ms</th>
+                    <th>System event late</th>
+                    <th>Calc late (system)</th>
+                    <th>Marked</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(r.steps as Any[])
+                    .filter((st: Any) => st.backlogs)
+                    .map((st: Any) => (
+                      <tr>
+                        <td>{count(st.systems)}</td>
+                        <td>{`${Math.round(100 * st.tick_busy_share)}%`}</td>
+                        <td>{`${Math.round(100 * st.sweep_busy_share)}%`}</td>
+                        <td>{count(db(st))}</td>
+                        <td>{count(st.evaluator_millicores)}</td>
+                        <td>{slope(st, 'evaluation')}</td>
+                        <td>{slope(st, 'ingest')}</td>
+                        <td>{late(st, 'component_event')}</td>
+                        <td>{late(st, 'system_event')}</td>
+                        <td>{late(st, 'system_calc')}</td>
+                        <td>{[st.late ? 'late' : '', st.kept_up ? '' : 'cannot keep up'].filter(Boolean).join(', ')}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ));
       })()
   }
 

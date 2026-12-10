@@ -55,8 +55,15 @@ type CapacityStep struct {
 	// before this one in the same run, 0 when none did: outcomes past their
 	// limit fail the step only at a busier tick (lateFails).
 	BusiestHeldTickShare float64 `json:"busiest_held_tick_share"`
-	WallSeconds          float64 `json:"wall_seconds"`
-	CalcTickLag          Latency `json:"calc_tick_lag"`
+	// Late marks a step where any kind's p99 lateness passed its reference
+	// limit, and KeptUp one where neither backlog grew, the stream ran to
+	// its end and a burst drained (markStep). A capacity run learns the
+	// curve: it goes on past a late step and stops only at one that did not
+	// keep up (stopsAt).
+	Late        bool    `json:"late"`
+	KeptUp      bool    `json:"kept_up"`
+	WallSeconds float64 `json:"wall_seconds"`
+	CalcTickLag Latency `json:"calc_tick_lag"`
 	// SweepLag is the steady state's sweeps: a scripted burst's are left
 	// out (Burst has them), so the p99 of a run's sixty-odd sweeps is not
 	// the one sweep that met every sustained fault maturing at once.
@@ -132,6 +139,11 @@ type CapacityResult struct {
 	// over fleet sizes.
 	Dial  string         `json:"dial,omitempty"`
 	Steps []CapacityStep `json:"steps"`
+	// FallsLateAt is the first step marked late and CannotKeepUpAt the
+	// first that did not keep up (markStep), 0 when none was: the two
+	// marked points of the run's curve (#3454).
+	FallsLateAt    int `json:"falls_late_at_systems,omitempty"`
+	CannotKeepUpAt int `json:"cannot_keep_up_at_systems,omitempty"`
 	// LargestHeld is the largest step that held, 0 when the first did not.
 	LargestHeld int `json:"largest_held_systems"`
 	// HeldValue is, over a dial, the value of the heaviest step that held;
@@ -234,6 +246,7 @@ func stepOf(systems int, fleet *Fleet, c Candidate, cfg Config, heldBusy float64
 	f := factsOf(st)
 	held, why := stepVerdict(f)
 	st.Held = held
+	markStep(&st)
 	st.Queues = stepQueues(c, cfg, f)
 	for _, o := range c.Outcome {
 		st.Unresolved += o.Unresolved
@@ -284,6 +297,25 @@ func bottleneckOf(st CapacityStep) *Bottleneck {
 		EvaluatorMillicores: st.EvaluatorMillicores, PostgresMillicores: st.PostgresMillicores}
 }
 
+// markStep marks st late when any kind's p99 lateness passed its reference
+// limit, and kept up when neither backlog grew, its stream ran to its end and
+// a burst drained.
+func markStep(st *CapacityStep) {
+	st.Late = false
+	for _, l := range st.Lateness {
+		st.Late = st.Late || (l.LimitMs > 0 && l.Lateness.P99Ms > l.LimitMs)
+	}
+	st.KeptUp = st.Aborted == "" && (st.Burst == nil || st.Burst.Drained)
+	for _, b := range st.Backlogs {
+		st.KeptUp = st.KeptUp && !b.Grew
+	}
+}
+
+// stopsAt is whether a capacity run stops after st: only when it did not keep
+// up (a backlog grew, its stream was cut short or its burst never drained),
+// never because its outcomes came late.
+func stopsAt(st CapacityStep) bool { return st.Failed != "" || !st.KeptUp }
+
 // busiestHeld is the busiest tick among steps that held, 0 when none did.
 func busiestHeld(steps []CapacityStep) float64 {
 	most := 0.0
@@ -301,6 +333,12 @@ func finishCapacity(res *CapacityResult) {
 	for _, st := range res.Steps {
 		if st.Failed != "" {
 			continue
+		}
+		if st.Late && res.FallsLateAt == 0 {
+			res.FallsLateAt = st.Systems
+		}
+		if !st.KeptUp && res.CannotKeepUpAt == 0 && len(st.Lateness) > 0 {
+			res.CannotKeepUpAt = st.Systems
 		}
 		if st.Held {
 			res.LargestHeld = max(res.LargestHeld, st.Systems)
@@ -493,7 +531,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 			st.Value = step.value
 			cfg.logf("capacity: %s at %s: %s", name, stepName(cfg, step), st.Verdict)
 			results[i].Steps = append(results[i].Steps, st)
-			active[i] = st.Held || cfg.pastLag
+			active[i] = !stopsAt(st) || cfg.pastLag
 		}
 	}
 	return finish(), nil

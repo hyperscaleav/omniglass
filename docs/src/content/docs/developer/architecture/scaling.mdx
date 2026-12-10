@@ -186,19 +186,22 @@ renders. `EVAL_BENCH_ARGS` takes:
 - `-candidates`, `-replicas 2`, `-drop-wakes`: what to run.
 - `-actions=false`, `-burst`: leave the action rules out, to read their effect on the evaluators; fault this many units at once, midway through the stream, to fill the outbox.
 - `-clock sim`: a correctness check on a simulated clock, not a measurement.
-- `-capacity-steps 3000,6000,12000`: the capacity mode. Each size runs on the wall clock, with the fleet grown from the size before, until a size does not hold. A size holds when the server keeps up with it: the evaluation backlog and the ingest backlog do not grow, every outcome comes, and no kind of outcome comes later than its limit. A step fails when either backlog grows past what the saturation mode allows (a batch's worth, or 5 percent of what the queue finished), when an outcome never comes, when the stream is cut short, or when a burst's queue never empties within the drain limit. Late outcomes fail a step in two cases: when a kind's p99 is past one and a half times its limit, or when it is past its limit and the tick was busier than at any step that held before it in the same run. A step no busier than one that held, a little past its limit, still holds: at that load the server kept up, and the miss is a rare slow outcome. How long a calc tick, a sweep or a landing took is reported but does not fail a step: a rare slow tick is not a queue that cannot keep up. `-capacity-abort-late` cuts a step short when ingest is that far behind.
-- `-capacity-dial name=v1,v2,...`: the capacity mode over one dial (below). The fleet stays at `-systems`. Only the named dial moves; the others stay where the other flags put them. The steps stop at the first one that does not hold.
+- `-capacity-steps 3000,6000,12000`: the capacity mode, which learns how the server scales. Each size runs on the wall clock, with the fleet grown from the size before. A step is marked **late** when any kind of outcome comes later than its reference limit at the p99, and the run goes on. It stops at the first step where the server **cannot keep up**: the evaluation or ingest backlog grows past what the saturation mode allows (a batch's worth, or 5 percent of what the queue finished), the stream is cut short, or a burst's queue never empties within the drain limit. Otherwise it stops when the steps run out. The run names the first late step (`falls_late_at_systems`) and the first that could not keep up (`cannot_keep_up_at_systems`). `-capacity-abort-late` cuts a step short when ingest is that far behind.
+- `-capacity-dial name=v1,v2,...`: the capacity mode over one dial (below). The fleet stays at `-systems`. Only the named dial moves; the others stay where the other flags put them. The steps stop at the first one where the server cannot keep up.
 
-How late an outcome may come is a limit a person would notice, kept apart from keeping up. An
+How late an outcome comes is a reference line a person would notice, not a reason to stop. An
 outcome's lateness is the time from the sample that set it off to the outcome, less the sustain its
-rule asks for. Its limit is how often the pass that brings it runs, and two seconds more. A component
-event rule's alarm comes on the sweep, every 5 seconds, so its limit is 7 seconds. A system event
-rule's alarm and a calc rule's value come on the tick, every second, so their limit is 3 seconds. Even
-an idle server spends up to one pass of it: a sample waits for the pass that reads it. Each step records, for each kind, its lateness (p50, p99 and the
-slowest), its limit, and any outcome that never came. It also records each backlog read once a second
-over the stream (where it started and ended, its deepest and how fast it grew, the burst's seconds left
-out), how long the ticks ran on after the stream, and the share of the stream the tick and the sweep
-were busy, and the busiest tick among the steps that held before it. `evalbench recheck report.json`
+rule asks for. The reference is how often the pass that brings it runs, and two seconds more. A
+component event rule's alarm comes on the sweep, every 5 seconds, so its reference is 7 seconds. A
+system event rule's alarm and a calc rule's value come on the tick, every second, so theirs is 3
+seconds. Even an idle server spends up to one pass of it: a sample waits for the pass that reads it.
+Each step records, for each kind, its lateness (p50, p99 and the slowest), its reference, and any
+outcome that never came. It also records each backlog read once a second over the stream (where it
+started and ended, its deepest and how fast it grew, the burst's seconds left out), how long the ticks
+ran on after the stream, and the share of the stream the tick and the sweep
+were busy, and the busiest tick among the steps that held before it. A step **holds** for the
+capacity model's target when no backlog grew, every outcome came, and its late outcomes are within one
+and a half times their reference, or past it only at a tick no busier than a step that held before it. `evalbench recheck report.json`
 holds a report's steps again by the rule as it stands, from what they recorded, and prints a line a
 step (`-write` saves what it finds); `evalbench merge` does the same to every run it merges.
 - `-scenario`: the lab scenario the fleet is built from, `corporate` by default or `university`.
@@ -351,6 +354,13 @@ that came late), with its database time per second against all phases' and CPU, 
 two:
 
 <EvalBench part="capacity" />
+
+How each resource and the lateness rise with the fleet, for each standard and the corporate fleet,
+from the production evaluator's capacity runs on one replica. The tick's and the sweep's busy share is
+the time they worked over the stream's seconds; a backlog a second is how fast the queue's waiting work
+grew (near 0 while it keeps up); lateness is past the rule's sustain:
+
+<EvalBench part="curve" />
 
 Heaviest step of each dial that held one tick, on one replica and on two:
 

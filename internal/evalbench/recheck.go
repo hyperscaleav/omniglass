@@ -31,6 +31,8 @@ type RecheckRow struct {
 	WasHeld    bool
 	Held       bool
 	Verdict    string
+	// Late and KeptUp are the step's marks on the curve (markStep).
+	Late, KeptUp bool
 }
 
 // Recheck holds every capacity step of r again (factsOf, stepVerdict), sets
@@ -55,8 +57,10 @@ func Recheck(r *Report) []RecheckRow {
 				for qi := range st.Queues {
 					st.Queues[qi].Met = queueHeld(st.Queues[qi].Queue, f)
 				}
+				markStep(st)
 			}
 			row.Held, row.Verdict, row.TickBusy, row.HeldBusy = st.Held, st.Verdict, st.TickBusyShare, st.BusiestHeldTickShare
+			row.Late, row.KeptUp = st.Late, st.KeptUp
 			for _, b := range st.Backlogs {
 				row.Grew = row.Grew || b.Grew
 			}
@@ -68,7 +72,7 @@ func Recheck(r *Report) []RecheckRow {
 			}
 			out = append(out, row)
 		}
-		res.LargestHeld, res.HeldValue, res.Next = 0, nil, nil
+		res.LargestHeld, res.HeldValue, res.Next, res.FallsLateAt, res.CannotKeepUpAt = 0, nil, nil, 0, 0
 		finishCapacity(res)
 	}
 	return out
@@ -84,8 +88,8 @@ func orCorporate(s string) string {
 // RecheckTable is rows as a plain-text table, one step a line.
 func RecheckTable(rows []RecheckRow) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%-22s %-10s %-7s %8s %6s %6s %-16s %6s %5s %5s %-5s %-5s  %s\n",
-		"standard", "candidate", "replica", "systems", "busy", "held<", "worst late", "x lim", "grew", "unres", "was", "now", "verdict")
+	fmt.Fprintf(&b, "%-22s %-10s %-7s %8s %6s %6s %-16s %6s %5s %5s %-5s %-5s %-5s %-5s  %s\n",
+		"standard", "candidate", "replica", "systems", "busy", "held<", "worst late", "x lim", "grew", "unres", "late", "keeps", "was", "now", "verdict")
 	for _, r := range rows {
 		std := r.Standard
 		if std == "" {
@@ -98,8 +102,8 @@ func RecheckTable(rows []RecheckRow) string {
 		if !r.Recorded {
 			now = "kept"
 		}
-		fmt.Fprintf(&b, "%-22s %-10s %-7d %8d %6.3f %6.3f %-16s %6.2f %5v %5d %-5s %-5s  %s\n",
-			std, r.Candidate, r.Replicas, r.Systems, r.TickBusy, r.HeldBusy, r.Worst, r.WorstRatio, r.Grew, r.Unresolved, was, now, r.Verdict)
+		fmt.Fprintf(&b, "%-22s %-10s %-7d %8d %6.3f %6.3f %-16s %6.2f %5v %5d %-5v %-5v %-5s %-5s  %s\n",
+			std, r.Candidate, r.Replicas, r.Systems, r.TickBusy, r.HeldBusy, r.Worst, r.WorstRatio, r.Grew, r.Unresolved, r.Late, r.KeptUp, was, now, r.Verdict)
 	}
 	return b.String()
 }
