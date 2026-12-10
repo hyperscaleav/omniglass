@@ -7,6 +7,7 @@ import { DEFAULT_RANGE } from "../lib/time_range";
 import { keyRows, type TelemetryItem } from "../lib/telemetry";
 import { serve, type Req } from "../testing/server";
 import { historyTime } from "../lib/value_drawer";
+import { freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // A topic notice on an open metric drawer reads one page, not the whole range
 // again (#3111): the older pages stay held and the newest page merges in.
@@ -17,7 +18,9 @@ afterEach(() => {
 });
 
 const root: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
-const NOW = Date.now();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const NOW = FROZEN_NOW;
 const cpu: TelemetryItem = {
   id: "cpu@", key: "cpu-utilization", label: "CPU Utilization", lane: "metric", instance: "", value: 0.2, presence: "live", isDefault: false, unit: "ratio",
   observed: { at: new Date(NOW - 5000).toISOString(), exact: true },

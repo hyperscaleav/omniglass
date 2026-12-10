@@ -6,6 +6,7 @@ import Alarms from "./Alarms";
 import { type Me } from "../lib/auth";
 import { uuidFor } from "../lib/testids";
 import { serve, reply, type Req, type Server, type Table } from "../testing/server";
+import { ago, freezeClock } from "../testing/clock";
 
 // The alarm queue (#2333): the fleet's active alarms as one list. A fake server
 // answers the API, so the page is driven as an operator drives it.
@@ -17,7 +18,7 @@ const alarm = (over: Record<string, unknown>) => ({
   severity: "critical",
   message: "no signal",
   dedup_key: "no-signal",
-  raised_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+  raised_at: ago(5 * 60_000),
   active: true,
   acknowledged: false,
   location: "room-1",
@@ -74,6 +75,9 @@ const listReads = () => calls().filter((c) => c.method === "GET" && c.url.pathna
 afterEach(() => {
   window.history.pushState({}, "", "/");
 });
+
+// The clock stands still (#3499), so every duration and age below is exact.
+freezeClock();
 
 describe("Alarms page", () => {
   it("renders each active alarm with its component, system, location and state", async () => {
@@ -203,14 +207,14 @@ describe("Alarms page", () => {
 // Duration columns, a cleared row opening the same drawer, and the lifecycle
 // walk's cell fixes (a system-placed location, links, who acknowledged).
 describe("Alarms page history (#2426)", () => {
-  const T0 = Date.now() - 3 * 3_600_000;
-  const open = alarm({ message: "still dark", raised_at: new Date(T0).toISOString(), system_ids: [uuidFor("boardroom")], location: "room-1", location_path: "hq.room-1", location_id: uuidFor("room-1") });
+  const RAISED = 3 * 3_600_000;
+  const open = alarm({ message: "still dark", raised_at: ago(RAISED), system_ids: [uuidFor("boardroom")], location: "room-1", location_path: "hq.room-1", location_id: uuidFor("room-1") });
   const gone = alarm({
     message: "was dark",
     component: "dsp-1",
     component_id: uuidFor("dsp-1"),
-    raised_at: new Date(T0).toISOString(),
-    cleared_at: new Date(T0 + 12 * 60_000).toISOString(),
+    raised_at: ago(RAISED),
+    cleared_at: ago(RAISED - 12 * 60_000),
     active: false,
     acknowledged: true,
     acknowledged_by: "ada",
@@ -258,7 +262,7 @@ describe("Alarms page history (#2426)", () => {
     await mountState("/?state=cleared");
     const row = (await screen.findByText("was dark")).closest("tr")!;
     expect(within(row).getByTestId("alarm-duration")).toHaveTextContent("12m");
-    expect(within(row).getByTestId("alarm-cleared")).toHaveTextContent(/ago/);
+    expect(within(row).getByTestId("alarm-cleared")).toHaveTextContent("3h ago");
     expect(screen.getByRole("columnheader", { name: /Duration/ })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: /Cleared/ })).toBeInTheDocument();
   });

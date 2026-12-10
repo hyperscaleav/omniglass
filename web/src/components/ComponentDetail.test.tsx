@@ -17,6 +17,7 @@ import { type ComponentKeyInstances } from "../lib/component_instances";
 import { serve, reply, type Req, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -46,7 +47,9 @@ const view: FleetView = {
   ],
 } as unknown as FleetView;
 
-const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const iso = (secondsAgo: number) => ago(secondsAgo * 1000);
 
 // What a test changes about the world: the viewer, the component row, the
 // reads under the page. Anything else is a route in `over`.
@@ -456,7 +459,7 @@ describe("a key's instances", () => {
     instances: [
       { instance: "1", value: "on", ts: iso(600), source: "snmp", sources: ["snmp"], endpoint: false, presence: "live", last_observed_at: iso(20) },
       { instance: "3", value: "off", ts: iso(900), source: "snmp", sources: ["snmp"], endpoint: false, presence: "missing", last_observed_at: iso(800),
-        missing_since: iso(770), expiry_seconds: 7 * 86400, ends_at: new Date(Date.now() - 800_000 + 7 * 86400_000).toISOString() },
+        missing_since: iso(770), expiry_seconds: 7 * 86400, ends_at: ago(800_000 - 7 * 86400_000) },
     ],
   };
   const seeded = (permissions: string[]): World => ({
@@ -694,7 +697,7 @@ describe("the Timeline follows the page's range (#2750, #3096)", () => {
   const views = (req: Req) => {
     const b = (req.body as { bindings: { primitive: string; from: string; to: string }[] }).bindings[0];
     reads.push({ primitive: b.primitive, from: b.from });
-    return { cursor: "b", now: new Date().toISOString(), results: [{ covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to, events: [], logs: [] }] };
+    return { cursor: "b", now: ago(0), results: [{ covered_from: b.from, cursor: "b", entities: [], from: b.from, to: b.to, events: [], logs: [] }] };
   };
 
   it("offers the picker, and its Events and Logs lanes read the picked range", async () => {
@@ -705,7 +708,7 @@ describe("the Timeline follows the page's range (#2750, #3096)", () => {
     for (const primitive of ["event", "log"]) {
       await waitFor(() => expect(reads.some((r) => r.primitive === primitive)).toBe(true));
       const since = Date.parse(reads.find((r) => r.primitive === primitive)!.from);
-      expect(Math.abs(Date.now() - 3600_000 - since)).toBeLessThan(120_000);
+      expect(since).toBe(FROZEN_NOW - 3600_000);
     }
   });
 });

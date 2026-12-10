@@ -7,11 +7,13 @@ import { serve, type Server, type Table } from "../testing/server";
 import { uuidFor } from "../lib/testids";
 import { tipOf } from "../test-tip";
 import { revalidated } from "../lib/read";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The panel is read-only and derives state/strip/reason client-side from the
 // real API fields. Data is seeded into the query cache so no server is needed.
-const nowIso = new Date().toISOString();
-const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const nowIso = ago(0);
 
 const seed: Reachability = {
   component: "disp-1",
@@ -229,9 +231,9 @@ describe("the layer-7 rungs", () => {
       endpoints: [
         {
           endpoint: "ssh", transport: "ssh", address: "10.0.0.9:22",
-          reachability: { value: "up", ts: new Date().toISOString() },
-          responsive: { value: "up", ts: new Date().toISOString() },
-          authenticated: { value: "no", ts: new Date().toISOString() },
+          reachability: { value: "up", ts: ago(0) },
+          responsive: { value: "up", ts: ago(0) },
+          authenticated: { value: "no", ts: ago(0) },
           layers: [], history: [],
         },
         { endpoint: "disp-1-tcp", transport: "tcp", reachability: null, layers: [], history: [] },
@@ -247,8 +249,9 @@ describe("the layer-7 rungs", () => {
   // returning the same answer must still let it go stale.
   it("lets the pill go stale as time passes with the data unchanged", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    vi.setSystemTime(FROZEN_NOW);
     try {
-      const t0 = new Date().toISOString();
+      const t0 = ago(0);
       const { getByText, queryByText } = await mount({
         component: "disp-3",
         endpoints: [{ endpoint: "disp-3-tcp", transport: "tcp", outpost: "outpost-a", reachability: { value: "up", ts: t0 }, last_seen: t0, layers: [], history: [] }],
@@ -267,7 +270,7 @@ describe("the layer-7 rungs", () => {
 // a rejected or down session the reason beneath it without expanding, since a
 // session the outpost will not leave on its own is the row's whole story.
 describe("a held session on the row", () => {
-  const telnetRow = (state: "up" | "rejected", lastSeen = new Date().toISOString()) => ({
+  const telnetRow = (state: "up" | "rejected", lastSeen = ago(0)) => ({
     id: uuidFor("if-telnet"), endpoint: "telnet", transport: "telnet", outpost: "outpost-a", last_seen: lastSeen,
     reachability: { value: "up", ts: lastSeen }, responsive: { value: "up", ts: lastSeen },
     ...(state === "rejected"
@@ -314,7 +317,7 @@ describe("a held session on the row", () => {
     fireEvent.click(toggle);
     await server.settle();
     expect(screen.getByTestId("endpoint-detail")).toBeTruthy();
-    server.set("/components/{name}/reachability", { component: compId, endpoints: [row(new Date(Date.now() + 5_000).toISOString())] });
+    server.set("/components/{name}/reachability", { component: compId, endpoints: [row(ago(-5_000))] });
     await revalidated();
     await server.settle();
     expect(document.body.contains(toggle)).toBe(true);

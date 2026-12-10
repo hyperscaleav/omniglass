@@ -11,6 +11,7 @@ import { axeViolations } from "../test-axe";
 import { serve } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
+import { freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The value drawer (#3095): its header, its chart on one shared cursor, its
 // instances, and its history, newest first, fifty a page.
@@ -18,7 +19,9 @@ import { idleWatch } from "../testing/idle_watch";
 afterEach(cleanup);
 
 const CID = "c-pdu";
-const NOW = Date.now();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const NOW = FROZEN_NOW;
 const FROM = NOW - 24 * 3600_000;
 const MIN = 60_000;
 const root: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };

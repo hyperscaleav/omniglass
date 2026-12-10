@@ -4,6 +4,10 @@ import Inbox from "./Inbox";
 import { type Me } from "../lib/auth";
 import { type Inbox as InboxRead, type InboxEntry } from "../lib/inbox";
 import { reply, serve, type Table, type Req } from "../testing/server";
+import { ago, freezeClock } from "../testing/clock";
+
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
 
 // The console inbox (#1355). A fake API server answers the inbox reads (the list,
 // the unread-only list and the unread count); a test adds the writes it drives
@@ -16,16 +20,16 @@ function entry(over: Partial<InboxEntry>): InboxEntry {
   return {
     id: "n-1", alarm: "a-1", component: "hq-boardroom-dsp", component_id: "c-dsp", transition: "raised", action_rule: "hq-outages",
     notification_type: "alarm-raised", target: "ada", channel: "inbox", recipient: "ada", subject: "Outage: hq-boardroom-dsp",
-    text: "The DSP stopped answering.", status: "sent", attempts: 1, created_at: new Date(Date.now() - 120_000).toISOString(),
+    text: "The DSP stopped answering.", status: "sent", attempts: 1, created_at: ago(120_000),
     ...over,
   } as InboxEntry;
 }
 
 const unreadOne = entry({ id: "n-1" });
-const readOne = entry({ id: "n-2", subject: "Cleared: hq-lobby-display", component: "hq-lobby-display", component_id: "c-lobby", transition: "cleared", read_at: new Date().toISOString() });
+const readOne = entry({ id: "n-2", subject: "Cleared: hq-lobby-display", component: "hq-lobby-display", component_id: "c-lobby", transition: "cleared", read_at: ago(0) });
 
 const NOTIFICATIONS = "/auth/me/notifications";
-const readNow = (e: InboxEntry): InboxEntry => ({ ...e, read_at: new Date().toISOString() });
+const readNow = (e: InboxEntry): InboxEntry => ({ ...e, read_at: ago(0) });
 
 // What the inbox reads answer. The unread count asks for one entry, the unread
 // list asks unread=true, and the page's list asks for neither.

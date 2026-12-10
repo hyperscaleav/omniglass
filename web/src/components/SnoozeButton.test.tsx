@@ -5,6 +5,7 @@ import { type Me } from "../lib/auth";
 import { snoozedUntilWords, timelineWhat } from "../lib/alarms";
 import { tipOf } from "../test-tip";
 import { reply, serve, type Table } from "../testing/server";
+import { ago, freezeClock } from "../testing/clock";
 
 // The snooze control (#1318): a menu of durations on an unsnoozed alarm, an
 // Unsnooze on a snoozed one, nothing for a caller without alarm:snooze, and a
@@ -13,6 +14,9 @@ import { reply, serve, type Table } from "../testing/server";
 // surfaces.
 const operator: Me = { user: { id: "p", kind: "person" }, permissions: ["alarm:snooze"], grants: [] };
 const viewer: Me = { user: { id: "v", kind: "person" }, permissions: ["alarm:read"], grants: [] };
+
+// The clock stands still (#3499), so a snooze deadline one hour out is exactly one hour out.
+freezeClock();
 
 async function mount(me: Me, alarm: { id: string; snoozed_until?: string; snoozed_by?: string }, routes: Table = {}) {
   const server = serve({
@@ -54,7 +58,7 @@ describe("SnoozeButton", () => {
   });
 
   it("ends a snooze early, and the badge names who set it", async () => {
-    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const until = ago(-3_600_000);
     const { getAllByRole, getByText, server } = await mount(operator, { id: "a-1", snoozed_until: until, snoozed_by: "jordan" });
     expect(await tipOf(getByText(snoozedUntilWords(until)))).toMatch(/snoozed by jordan/);
     fireEvent.click(getAllByRole("button", { name: "Unsnooze" })[0]);
@@ -62,7 +66,7 @@ describe("SnoozeButton", () => {
   });
 
   it("offers a viewer no control, and still shows the snooze", async () => {
-    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const until = ago(-3_600_000);
     const { queryByRole, getByText } = await mount(viewer, { id: "a-1", snoozed_until: until });
     expect(queryByRole("button", { name: /snooze/i })).toBeNull();
     expect(getByText(snoozedUntilWords(until))).toBeTruthy();
@@ -87,7 +91,7 @@ describe("SnoozeButton errors", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("says a refused snooze where the operator is looking, not only in a tooltip", async () => {
-    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const until = ago(-3_600_000);
     const { getAllByRole, findByRole } = await mount(operator, { id: "a-2", snoozed_until: until }, {
       "POST /components/{name}/alarms/{id}:unsnooze": () => reply({ title: "Forbidden", status: 403, detail: "forbidden" }, 403),
     });
@@ -102,7 +106,7 @@ describe("SnoozeButton errors", () => {
   // write Retry replays must too: a row rebuilt by a poll still retries.
   it("retries a failed write after the row is rebuilt, as a poll rebuilds it", async () => {
     const failing = { "POST /components/{name}/alarms/{id}:unsnooze": () => reply({ title: "Bad", status: 500, detail: "boom" }, 500) };
-    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const until = ago(-3_600_000);
     const alarm = { id: "a-retry", snoozed_until: until };
     const first = await mount(operator, alarm, failing);
     fireEvent.click(first.getAllByRole("button", { name: "Unsnooze" })[0]);

@@ -19,6 +19,7 @@ import { serve, type Req, type Server, type Table } from "../testing/server";
 import { SignedIn } from "../testing/signed_in";
 import { idleWatch } from "../testing/idle_watch";
 import { revalidated } from "../lib/read";
+import { ago, freezeClock, FROZEN_NOW } from "../testing/clock";
 
 // The console is served under /web, and its links carry it (withBase reads BASE_URL once, when it loads).
 vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
@@ -31,7 +32,9 @@ vi.hoisted(() => vi.stubEnv("BASE_URL", "/web/"));
 // row and its remove, Alarm on this) is pinned here on the list.
 
 const CID = "c-switch";
-const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
+// The clock stands still (#3499), so every age below is exact.
+freezeClock();
+const iso = (secondsAgo: number) => ago(secondsAgo * 1000);
 const root: Me = { user: { id: "u-root", kind: "person" }, person: { username: "root" }, permissions: [">"], fleet_permissions: [">"], grants: [] };
 const noViews: Me = { user: { id: "u-nv", kind: "person" }, person: { username: "nv" }, permissions: ["component:read", "driver:read", "property:read", "rule:create"], fleet_permissions: ["rule:create"], grants: [] };
 const viewer: Me = { user: { id: "u-v", kind: "person" }, person: { username: "viewer" }, permissions: ["component:read", "driver:read"], grants: [] };
@@ -59,7 +62,7 @@ const instances = () => [
   tkey("outlet-state", "Outlet State", "property", "outlets", "outlet", [cell("1", "on")]),
 ];
 
-const TO = Date.now();
+const TO = FROZEN_NOW;
 const FROM = TO - 24 * 3600_000;
 const STEP = 300_000;
 const bucket = (i: number, avg: number) => ({ ts: new Date(FROM + i * STEP).toISOString(), count: 1, avg, min: avg, max: avg, last: avg });
