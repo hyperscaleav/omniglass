@@ -269,7 +269,7 @@ func fleetDBFor(systems int) string { return fmt.Sprintf("evalbench_fleet_%d", s
 // previous size's fleet copied and grown by the difference (prepare), never
 // reseeded from zero, and a size already seeded by an earlier run is reused.
 // Every candidate that held the size before runs the next; a candidate that
-// did not hold a size stops there.
+// did not hold a size stops there (unless Config.pastLag).
 func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admin *pgx.Conn, names []string) (Report, error) {
 	steps := cfg.CapacitySteps
 	if err := validSteps(steps); err != nil {
@@ -349,7 +349,7 @@ func runCapacity(ctx context.Context, cfg Config, rep Report, db *database, admi
 			cfg.logf("capacity: %s at %d systems: %s", name, size, st.Verdict)
 			results[i].Steps = append(results[i].Steps, st)
 			runs[i][size] = c
-			active[i] = st.Held
+			active[i] = st.Held || cfg.pastLag
 		}
 	}
 	return finish(), nil
