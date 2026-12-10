@@ -219,7 +219,29 @@ func TestPlanEndpointRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := gw.PlanEndpointRun(ctx, "", unplaced+"/"+ep2.Name, "identity", all, all); !errors.Is(err, storage.ErrEndpointUnplaced) {
-		t.Errorf("an unplaced endpoint = %v, want ErrEndpointUnplaced", err)
+	// An unplaced endpoint and one pinned to the server are the server's to
+	// run, on its own engine; with server collection off nothing collects them.
+	pinned := "display-r"
+	if _, err := gw.CreateComponent(ctx, "", storage.ComponentSpec{Name: pinned}, all, all, all, all, all); err != nil {
+		t.Fatal(err)
+	}
+	ep3, err := gw.CreateEndpoint(ctx, "", storage.EndpointSpec{Driver: &drv, Component: &pinned, Server: true,
+		Inputs: map[string]string{"host": "10.20.4.33", "login": "display-login"}, SecretRead: all, SecretBind: all, CanAdmin: true}, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ref, name := range map[string]string{unplaced + "/" + ep2.Name: "unplaced", pinned + "/" + ep3.Name: "pinned"} {
+		run, err := gw.PlanEndpointRun(ctx, "", ref, "identity", all, all)
+		if err != nil || run.OutpostName != storage.BuiltinOutpostName {
+			t.Errorf("a run on the %s endpoint = %+v, %v, want the server's own engine", name, run, err)
+		}
+	}
+	if _, err := gw.UpsertSettingBinding(ctx, "", "platform", "collection", map[string]any{"server_enabled": false}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{unplaced + "/" + ep2.Name, pinned + "/" + ep3.Name} {
+		if _, err := gw.PlanEndpointRun(ctx, "", ref, "identity", all, all); !errors.Is(err, storage.ErrEndpointUnplaced) {
+			t.Errorf("a run on %s with server collection off = %v, want ErrEndpointUnplaced", ref, err)
+		}
 	}
 }
