@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/hyperscaleav/omniglass/internal/delivery"
 	"github.com/hyperscaleav/omniglass/internal/transport"
 )
 
@@ -25,7 +26,7 @@ import (
 // in the subjects an outpost's name fills. It begins with an underscore,
 // which the name rule refuses an operator, so no outpost can ever hold it. It
 // is a routing token, never a row.
-const ServerToken = "_server"
+const ServerToken = delivery.ServerCollector
 
 // IsServerToken reports whether name is the server's routing token.
 func IsServerToken(name string) bool { return name == ServerToken }
@@ -179,12 +180,13 @@ func CollectorOf(e *Endpoint, serverOn bool) (kind, note string) {
 	}
 }
 
-// receiptOutpost is the outpost a batch's receipt records: the publishing
-// outpost's name, and none for the push lane and for the server's own
-// collection, which are the server's and so carry the blank outpost, as the
-// samples they land do.
+// receiptOutpost is the publisher a batch's receipt records: the outpost's
+// name, the server token for the server's own collection engine, and none for
+// the push lane. The two server publishers keep apart in the receipt, so the
+// delivery read never takes the engine's boot and the push lane's for two boots
+// of one publisher. The column is text with no key to an outpost row.
 func receiptOutpost(name string) *string {
-	if name == "" || IsServerToken(name) {
+	if name == "" {
 		return nil
 	}
 	return &name

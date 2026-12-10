@@ -29,6 +29,12 @@ func EndToEnd(hops ...float64) float64 {
 	return 1 - survive
 }
 
+// ServerCollector is the outpost name a receipt carries when the server's own
+// collection engine minted the batch (#3513). It is the engine's routing token
+// (storage.ServerToken), kept in the receipt so the server's boot reads as its
+// own publisher, never the push lane's, whose receipts carry no outpost.
+const ServerCollector = "_server"
+
 // Receipt is one landed batch as its receipt records it.
 type Receipt struct {
 	Outpost    string
