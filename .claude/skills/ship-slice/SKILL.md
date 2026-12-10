@@ -139,7 +139,8 @@ that commits the agents' own config. Then work through the list for what it cann
      second, at least 2.5 seconds, more for what a `cli` step printed; `readMs` in
      `walkthroughlib.mjs`), so a longer caption means a longer video: keep them short.
    - **Record it:** `make story ID=<id>` (Docker only) records it on a throwaway lab to
-     `web/e2e/stories/out/<id>/`. A story is a test: a step whose result never shows, a command
+     `web/e2e/stories/out/<id>/`. It builds and runs only its own `omniglass:dev-<build id>` image and
+     never re-tags the shared `omniglass:dev` (nor does any make target that runs a lab; only the bare `make` does). A story is a test: a step whose result never shows, a command
      that fails, or a recording over the budget fails it. Read its stills with `/assess-ui`
      before publishing; the agent cannot watch video.
    - **Publish it** once the PR is open: `make story-publish PR=<n> ID=<id>` commits the
