@@ -422,7 +422,7 @@ func TestTheSystemEventPassRunsOnATickWhoseCalcDrainSpendsItsBudget(t *testing.T
 	if err := r.gw.BindCalcRuleEverywhere(r.ctx, rules.OwnerComponent, "temp-mean"); err != nil {
 		t.Fatal(err)
 	}
-	// A budget no batch fits in: each tick serves one batch of each tier.
+	// A budget no claim fits in: each tick computes one claim (#3419).
 	pl := storage.NewPipeline(r.cg, storage.PipelineOptions{BatchSize: 2, CalcBudget: time.Nanosecond})
 	var ws []storage.MetricSampleWrite
 	for i, c := range r.projectors {
@@ -438,8 +438,8 @@ func TestTheSystemEventPassRunsOnATickWhoseCalcDrainSpendsItsBudget(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Served != 2 || d.Depth != 4 {
-		t.Fatalf("the first tick served %d calc marks and left %d, want 2 and 4: the budget did not end the drain", d.Served, d.Depth)
+	if d.Served != 1 || d.Depth != 5 {
+		t.Fatalf("the first tick served %d calc marks and left %d, want 1 and 5: the budget did not end the drain", d.Served, d.Depth)
 	}
 	if got, _ := sys.counts(); got != 6 {
 		t.Fatalf("the tick evaluated %d system fills, want 6: the calc drain held the system event pass back", got)
@@ -447,13 +447,13 @@ func TestTheSystemEventPassRunsOnATickWhoseCalcDrainSpendsItsBudget(t *testing.T
 	if got := r.openAlarms(t); got != 6 {
 		t.Fatalf("%d alarms open after the tick, want 6", got)
 	}
-	for _, left := range []int{2, 0} {
+	for _, left := range []int{4, 3, 2, 1, 0} {
 		d, err := pl.CalcTick(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if d.Served != 2 || d.Depth != left {
-			t.Fatalf("a later tick served %d and left %d, want 2 and %d", d.Served, d.Depth, left)
+		if d.Served != 1 || d.Depth != left {
+			t.Fatalf("a later tick served %d and left %d, want 1 and %d", d.Served, d.Depth, left)
 		}
 	}
 	c, err := pgx.Connect(r.ctx, r.dsn)

@@ -88,6 +88,7 @@ summary: "Component calc rules run on a durable `calc_pending` set marked in the
 - **Amended (#3419):** point 2's "up to 500 marks a pass" no longer holds. A pass serves batches until no
   mark is due or its calc budget (500 ms, half the tick) is spent, so a server serves as many marks a
   second as it can. On the bench a pass at the old cap spent about 180 ms of its second serving 500
-  marks while a backlog waited. The budget is read between rounds of batches, so a pass runs over it by
-  at most one batch of each tier, and the first round always runs. The system event pass still runs
+  marks while a backlog waited. The budget is read between claims, so a pass runs over it by at most one
+  claim (a claim not reached stays pending for the next pass), and the first round always computes
+  one claim of each tier. The system event pass still runs
   after the drain on every tick. A pass still marks at most 500 due windows of each tier.

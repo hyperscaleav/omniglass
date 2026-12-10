@@ -111,3 +111,61 @@ func TestACalcTickServesMoreMarksThanTheOldCapWithinItsBudget(t *testing.T) {
 		t.Fatalf("%d owners computed, want %d", got, owners)
 	}
 }
+
+// A calc pass stops within one claim of its budget (#3419): with each claim
+// taking 10 ms and a 50 ms budget, the first tick computes a handful of the
+// 300 due marks, not a whole 200-mark batch, and leaves the rest pending; the
+// ticks after serve them all, none lost.
+func TestACalcPassStopsWithinOneClaimOfItsBudget(t *testing.T) {
+	t.Parallel()
+	r := newEvalRig(t)
+	const owners = 300
+	if _, err := r.conn.Exec(r.ctx, `insert into component (name, product_id)
+		select 'many-' || g, (select id from product where name = 'generic-device') from generate_series(2, $1::int) g`, owners); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.create(storage.CalcRuleSpec{ComponentRead: scope.Set{All: true}, Name: "temp-mean", OwnerKind: rules.OwnerComponent,
+		Inputs: []rules.CalcInput{{Alias: "t", Key: "room-temperature"}}, Reduce: rules.CalcReduce{Expr: "avg(t)"}, OutputKey: "avg-temp"}); err != nil {
+		t.Fatal(err)
+	}
+	var ws []storage.MetricSampleWrite
+	rows, err := r.conn.Query(r.ctx, `select id::text from component where name like 'many-%' or id = $1`, r.comp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ws = append(ws, storage.MetricSampleWrite{OwnerKind: "component", OwnerID: id, Key: "room-temperature", Value: 20, Source: "test", TS: time.Now()})
+	}
+	rows.Close()
+	if err := r.gw.InsertMetricSamples(r.ctx, storage.PushWriter(), ws); err != nil {
+		t.Fatal(err)
+	}
+	const claim, budget = 10 * time.Millisecond, 50 * time.Millisecond
+	r.gw.SetCalcServeHook(func(stage string) error {
+		if stage == "claim" {
+			time.Sleep(claim)
+		}
+		return nil
+	})
+	pl := storage.NewPipeline(r.gw, storage.PipelineOptions{CalcBudget: budget})
+	d, err := pl.CalcTick(r.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The budget holds five claims; one more starts as it runs out.
+	if d.Served < 1 || d.Served > int(budget/claim)+1 || d.Depth != owners-d.Served {
+		t.Fatalf("the first tick served %d and left %d, want at most %d served and the rest pending", d.Served, d.Depth, int(budget/claim)+1)
+	}
+	r.gw.SetCalcServeHook(nil)
+	pl = storage.NewPipeline(r.gw, storage.PipelineOptions{CalcBudget: time.Minute})
+	if d, err := pl.CalcTick(r.ctx); err != nil || d.Depth != 0 {
+		t.Fatalf("a later tick left %d pending, %v", d.Depth, err)
+	}
+	if got := count(t, r.conn, `select count(*) from component_calc_rule_state where error = ''`); got != owners {
+		t.Fatalf("%d owners computed, want %d", got, owners)
+	}
+}

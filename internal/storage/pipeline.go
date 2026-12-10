@@ -65,8 +65,8 @@ type Pipeline struct {
 // half the 1 s tick. The drain serves until no mark is due or the budget is
 // spent, so a server serves as many marks a second as it can, and the rest
 // of the tick is left to the system event pass and the next tick's start.
-// The budget is read between rounds of batches, so a drain runs over it by
-// at most one batch of each tier.
+// The budget is read between claims, so a drain runs over it by at most one
+// claim (one of each tier in its first round, which always runs).
 const calcPassBudget = 500 * time.Millisecond
 
 // standardHousekeepingEvery is how often the system event pass reloads the

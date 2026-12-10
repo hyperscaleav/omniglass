@@ -694,15 +694,20 @@ func (e *batchEvaluator) remember(kind, rule string, prints map[string]string) {
 
 // serveBatches serves the due marks of holding, a batch a transaction, in
 // rounds of a batch of the component tier's then one of the system tier's,
-// until neither has one due or until has passed (#3419). The time is read
-// before each round, so the first round always runs (neither tier waits a
-// tick on the other) and a pass runs past until by at most one round.
+// until neither has one due or until has passed (#3419). The first round
+// always runs and computes at least one claim of each tier (neither tier
+// waits a tick on the other); every batch stops between claims once until
+// has passed, leaving the rest pending, so a pass runs past until by at most
+// one claim (one of each tier in the first round).
 func (e *batchEvaluator) serveBatches(ctx context.Context, holding heldKeys, until time.Time) (served, deferred int, err error) {
 	held := map[calcTier][]string{}
 	for first := true; first || time.Now().Before(until); first = false {
 		moved := false
 		for _, t := range []calcTier{componentCalc, systemCalc} {
-			s, d, h, err := e.serveTierBatch(ctx, t, holding, held[t], e.opts.BatchSize)
+			if !first && pastBudget(until) {
+				break
+			}
+			s, d, h, err := e.serveTierBatch(ctx, t, holding, held[t], e.opts.BatchSize, until)
 			if err != nil {
 				return served, deferred, err
 			}
@@ -722,7 +727,7 @@ type calcClaim struct{ rule, owner string }
 // serveTierBatch claims up to n due marks of one tier and serves them in one
 // transaction, rule by rule. It returns what it served and deferred, and the
 // rules a rule write holds (their marks are passed over for the pass).
-func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding heldKeys, held []string, n int) (served, deferred int, heldNow []string, err error) {
+func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding heldKeys, held []string, n int, until time.Time) (served, deferred int, heldNow []string, err error) {
 	kind := EvalComponentCalc
 	if t.kind == systemCalc.kind {
 		kind = EvalSystemCalc
@@ -775,7 +780,14 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 	var spentRules, spentOwners []string
 	failed := map[calcClaim]error{}
 	var prints []func()
+	// The batch stops at its pass's budget between claims (#3419): a claim not
+	// reached stays pending, unspent, for the next pass, so a pass runs over
+	// its budget by at most one claim. The first is always computed.
+	computed := 0
 	for _, ruleID := range order {
+		if pastBudget(until) && computed > 0 {
+			break
+		}
 		r, err := readCalcRuleSQL(ctx, tx, calcRuleSelect(t)+` where c.id::text = $1 for share of c skip locked`, ruleID)
 		if errors.Is(err, ErrCalcRuleNotFound) {
 			heldNow = append(heldNow, ruleID)
@@ -784,7 +796,7 @@ func (e *batchEvaluator) serveTierBatch(ctx context.Context, t calcTier, holding
 		if err != nil {
 			return e.fallback(ctx, tx, holding, claims, err)
 		}
-		done, fails, remember, err := e.computeRule(ctx, tx, t, r, byRule[ruleID])
+		done, fails, remember, err := e.computeRule(ctx, tx, t, r, byRule[ruleID], until, &computed)
 		if err != nil {
 			return e.fallback(ctx, tx, holding, claims, err)
 		}
@@ -1011,7 +1023,7 @@ type calcState struct {
 // batch's transaction. It returns the owners done (their marks to spend),
 // those whose computation failed (their marks to push back), and, on the
 // skip candidate, what records the fingerprints once the batch commits.
-func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, owners []string) (done []string, failed map[string]error, remember func(), err error) {
+func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier, r CalcRule, owners []string, until time.Time, computed *int) (done []string, failed map[string]error, remember func(), err error) {
 	failed = map[string]error{}
 	if !r.Enabled || r.OwnerKind != t.kind {
 		for range owners {
@@ -1048,6 +1060,13 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 		// batch's transaction.
 		forget := map[string]string{}
 		for _, o := range live {
+			if pastBudget(until) && *computed > 0 {
+				break
+			}
+			if err := e.p.claimHook(); err != nil {
+				return nil, nil, nil, err
+			}
+			*computed++
 			if err := e.p.computeCalc(ctx, tx, effective[o], calcOwner{kind: t.kind, id: o}); err != nil {
 				return nil, nil, nil, err
 			}
@@ -1067,6 +1086,13 @@ func (e *batchEvaluator) computeRule(ctx context.Context, tx pgx.Tx, t calcTier,
 	var varPrint map[string]string
 	varsRead := false
 	for _, o := range live {
+		if pastBudget(until) && *computed > 0 {
+			break
+		}
+		if err := e.p.claimHook(); err != nil {
+			return nil, nil, nil, err
+		}
+		*computed++
 		er := effective[o]
 		p := plan
 		if er.Reduce.Expr != r.Reduce.Expr {
@@ -1659,4 +1685,16 @@ func (w *streakWrites) forgetFiring(rule, component, instance string) {
 	if w != nil {
 		delete(w.firing, streakWriteKey{streakComponent, rule, component, instance})
 	}
+}
+
+// pastBudget reports whether a drain's budget, until, has run out (never for
+// a zero until).
+func pastBudget(until time.Time) bool { return !until.IsZero() && time.Now().After(until) }
+
+// claimHook runs the test hook as a batch takes up one claim's computation.
+func (p *PG) claimHook() error {
+	if p.calcHook != nil {
+		return p.calcHook("claim")
+	}
+	return nil
 }
