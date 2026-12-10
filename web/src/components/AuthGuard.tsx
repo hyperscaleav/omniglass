@@ -19,16 +19,16 @@ export const AuthGuard: ParentComponent = (props) => {
   const location = useLocation();
   const navigate = useNavigate();
 
-  createEffect(() => {
-    if (me.isPending) return;
-    if (me.data === null) {
+  createEffect(
+    () => (me.isPending ? undefined : me.data === null ? encodeNext(location.pathname, location.search, location.hash) : undefined),
+    (next) => {
+      if (next === undefined) return;
       // Not authenticated (no/invalid session cookie): redirect to login carrying
       // the attempted path. encodeNext and Login's resolveNext are inverses kept
       // in one module so they cannot drift apart again (#646).
-      const next = encodeNext(location.pathname, location.search, location.hash);
       navigate(next === null ? "/login" : `/login?next=${next}`, { replace: true });
-    }
-  });
+    },
+  );
 
   return (
     <Show when={!me.isPending && !status.isPending && me.data !== null} fallback={<FullScreenLoader pending={me.isPending || status.isPending} />}>

@@ -23,7 +23,7 @@ const locs = [
 
 const owner: Me = { user: { id: "p", kind: "person" }, permissions: [">"], grants: [] };
 
-async function mount(ui: () => import("solid-js").JSX.Element, seed = true, me: Me = owner) {
+async function mount(ui: () => import("@solidjs/web").JSX.Element, seed = true, me: Me = owner) {
   const server = serve({
     "/auth/me": me,
     "/locations": { locations: seed ? locs : [] },

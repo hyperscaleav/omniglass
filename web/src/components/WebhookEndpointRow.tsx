@@ -55,7 +55,7 @@ export default function WebhookEndpointRow(p: { iface: ReachEndpoint; manageId?:
           type="button"
           class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left hover:bg-base-content/5"
           onClick={() => setOpen((v) => !v)}
-          aria-expanded={open()}
+          aria-expanded={open() ? "true" : "false"}
         >
           <span class={`shrink-0 text-faint transition-transform ${open() ? "rotate-90" : ""}`}><ChevronRight size={14} /></span>
           <div class="flex w-52 shrink-0 flex-col gap-0.5">

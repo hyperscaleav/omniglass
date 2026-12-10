@@ -40,8 +40,7 @@ export default function Drawer(props: {
     <ModalDialog
       open={props.open}
       onClose={props.onClose}
-      class="fixed inset-y-0 right-0 z-60 flex w-full flex-col border-l border-base-300 bg-base-100 shadow-2xl"
-      classList={{ "max-w-md": !props.wide, "max-w-2xl": !!props.wide }}
+      class={["fixed inset-y-0 right-0 z-60 flex w-full flex-col border-l border-base-300 bg-base-100 shadow-2xl", { "max-w-md": !props.wide, "max-w-2xl": !!props.wide }]}
       style={layer()}
     >
       <header class="flex items-center justify-between gap-3 border-b border-base-300 px-4 py-3">

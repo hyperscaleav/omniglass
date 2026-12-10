@@ -47,9 +47,12 @@ export default function CreateSecretForm(p: { onCreated: (s: Secret) => void; ty
   const ownerKinds = createMemo(() => (tierGap().length > 0 ? OWNER_KINDS.filter((k) => k !== "platform") : OWNER_KINDS));
   // Keep the choice inside the offered set: /auth/me may resolve after the form
   // mounts, and the default ("platform") is exactly the one that can fall away.
-  createEffect(() => {
-    if (!ownerKinds().includes(ownerKind())) setOwnerKind(ownerKinds()[0]);
-  });
+  createEffect(
+    () => (ownerKinds().includes(ownerKind()) ? undefined : ownerKinds()[0]),
+    (fallback) => {
+      if (fallback !== undefined) setOwnerKind(fallback);
+    },
+  );
 
   // typeId holds the name (ADR-0062: the name is the address the API resolves).
   const shape = createMemo(() => (types.data ?? []).find((t) => t.name === typeId()));

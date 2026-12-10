@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useSearchParams } from "@solidjs/router";
 import { useNavigate } from "../lib/base";
@@ -226,7 +226,7 @@ export default function TelemetryTab(props: TelemetryTabProps): JSX.Element {
     return resolveAddress(items(), a) ?? (pending() ? prev : undefined);
   });
   const [drawerOpen, setDrawerOpen] = createSignal(true);
-  createEffect(on(() => state.value(), (v) => v && setDrawerOpen(true)));
+  createEffect(() => state.value(), (v) => { if (v) setDrawerOpen(true); });
   // A row's ⋯ is where the focus returns: it takes it before the drawer
   // opens (the dialog restores whatever had it), and again on close when
   // nothing had it (a drawer a link opened).
@@ -526,7 +526,7 @@ function NameCell(p: { entry: () => TelemetryEntry; group: GroupBy; open: (key: 
               type="button"
               data-testid="key-expand"
               class="inline-flex cursor-pointer items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
-              aria-expanded={p.open(r().key)}
+              aria-expanded={p.open(r().key) ? "true" : "false"}
               aria-label={`${p.open(r().key) ? "Collapse" : "Expand"} ${r().label}, ${n()} ${words().many}`}
               onClick={() => p.onToggle(r().key)}
             >
@@ -658,7 +658,7 @@ function ChipStrip(p: { row: KeyRow; now: number; active?: TelemetryItem; onActi
                 data-testid={`chip-${x.instance}`}
                 data-active={p.active?.id === x.id ? "true" : undefined}
                 class={[`${CHIP} cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary/60`, { "border-primary/60 bg-base-200 ring-1 ring-primary/40": p.active?.id === x.id, "border-base-300 hover:border-base-content/30": p.active?.id !== x.id }]}
-                aria-pressed={p.active?.id === x.id}
+                aria-pressed={p.active?.id === x.id ? "true" : "false"}
                 aria-label={`${p.row.label}, ${instanceLabel(x)}: ${valueWords(x.value, x.unit)}${x.presence === "missing" ? ", missing" : staleness(x, p.now) ? ", stale" : ""}`}
                 onClick={() => p.onActive(x)}
               >

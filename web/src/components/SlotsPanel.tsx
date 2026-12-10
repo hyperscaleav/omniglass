@@ -120,7 +120,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
   // The ad hoc slot open for editing (one at a time). Leaving edit mode closes
   // it, so it does not resurrect on the next pencil press.
   const [editingSlot, setEditingSlot] = createSignal<string | null>(null);
-  createEffect(() => { if (!props.canUpdate) setEditingSlot(null); });
+  createEffect(() => props.canUpdate, (can) => { if (!can) setEditingSlot(null); });
 
   // Per-slot write state: the picked component, and the server's last refusal.
   const [picked, setPicked] = createStore<Record<string, string>>({});
@@ -164,14 +164,14 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
 
   async function run(slot: string, write: () => Promise<void>) {
     setBusy(true);
-    setErrs(slot, undefined);
+    setErrs((e) => { e[slot] = undefined; });
     try {
       await write();
-      setPicked(slot, "");
+      setPicked((p) => { p[slot] = ""; });
     } catch (e) {
       // The server's 422 names both parties: what the component is, and what
       // the slot wants. That message IS the answer, so it is shown as sent.
-      setErrs(slot, describeError(e));
+      { const msg = describeError(e); setErrs((errs) => { errs[slot] = msg; }); }
     } finally {
       // Both queries invalidate here, not just on success: a reorder issues
       // several independent server-committed swaps in sequence (swapPath),
@@ -370,10 +370,9 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
           <For each={r.assigned_to ?? []}>
             {(c, i) => (
               <Tooltip as="span" tabIndex={0}
-                class={`badge badge-sm gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`}
-                classList={{ "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }}
+                class={[`badge badge-sm gap-1 font-data ${down().has(c) ? "badge-error badge-soft" : "badge-outline"}`, { "cursor-grab": canReorder(), "opacity-40": canReorder() && dragIdx() === i() }]}
                 content={down().has(c) ? "An active alarm has taken this component down" : "Occupying its slot"}
-                draggable={canReorder()}
+                draggable={canReorder() ? "true" : "false"}
                 onDragStart={() => canReorder() && setDragIdx(i())}
                 onDragOver={(e) => { if (canReorder()) e.preventDefault(); }}
                 onDrop={() => {
@@ -411,7 +410,7 @@ export default function SlotsPanel(props: { system: string; canUpdate: boolean }
             class="select select-bordered select-sm min-w-0 flex-1"
             aria-label={`Component to fill ${r.name}`}
             value={picked[r.name] ?? ""}
-            onChange={(e) => setPicked(r.name, e.currentTarget.value)}
+            onChange={(e) => { const v = e.currentTarget.value; setPicked((p) => { p[r.name] = v; }); }}
           >
             <option value="">Assign a component…</option>
             <For each={candidates(r)}>

@@ -57,10 +57,12 @@ function RuleEditForm(p: { std: { namespace: string; id: string }; rule: Standar
     staleTime: 0,
   }));
   const [draft, setDraft] = createSignal<RuleDraft | null>(null);
-  createEffect(() => {
-    const c = catalog.data;
-    if (c && draft() === null) setDraft(draftOf(c));
-  });
+  createEffect(
+    () => (draft() === null ? catalog.data : undefined),
+    (c) => {
+      if (c) setDraft(draftOf(c));
+    },
+  );
   const [err, setErr] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   async function save() {
@@ -206,10 +208,8 @@ export default function StandardRulesPanel(props: { namespace: string; id: strin
 
   // The rule being edited, by namespace and name.
   const [editing, setEditing] = createSignal<string | null>(null);
-  createEffect((was: boolean | undefined) => {
-    const now = bladeEditing();
+  createEffect(bladeEditing, (now, was) => {
     if (was && !now) setEditing(null);
-    return now;
   });
 
   // A rule's write closes or raises system alarms: the health and the queue

@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { describe, it, expect } from "vitest";
 import { fireEvent, render, screen, within } from "../testing/render";
-import { Router, Route } from "@solidjs/router";
 import PipelineFlow from "./PipelineFlow";
 import type { PlatformPipeline, PlatformPipelineHop } from "../lib/platformhealth";
 import { uuidFor } from "../lib/testids";
@@ -61,9 +60,7 @@ const pipeline: PlatformPipeline = {
 
 function mount(p: PlatformPipeline) {
   return render(() => (
-    <Router>
-      <Route path="*" component={() => <PipelineFlow pipeline={p} />} />
-    </Router>
+    <PipelineFlow pipeline={p} />
   ));
 }
 

@@ -49,7 +49,7 @@ function Row(props: { row: MemberRow; depth: number; onOpen: (id: string) => voi
       </span>
       <span class={`truncate pr-4 text-muted ${ROOMY_ONLY}`}>{r().noSlot ? "not in a slot" : r().slot}</span>
       <span class={`truncate pr-4 text-base-content/75 ${WIDE_ONLY}`}>{r().product}</span>
-      <Tooltip as="span" class={`truncate pr-4 ${NARROW_HIDDEN}`} classList={{ "text-error": !!r().alarm, "text-muted": !r().alarm }} content={r().alarm}>{r().alarm ?? ""}</Tooltip>
+      <Tooltip as="span" class={[`truncate pr-4 ${NARROW_HIDDEN}`, { "text-error": !!r().alarm, "text-muted": !r().alarm }]} content={r().alarm}>{r().alarm ?? ""}</Tooltip>
       <span><HealthGlyph health={r().health} /></span>
     </button>
   );

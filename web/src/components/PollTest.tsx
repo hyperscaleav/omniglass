@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, onCleanup } from "solid-js";
+import { For, Show, createMemo, createTrackedEffect, onCleanup } from "solid-js";
 import { createStore } from "solid-js";
 import { useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
@@ -57,17 +57,17 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
     if (!alive) return;
     // An endpoint on no outpost is known from its row: nothing to send.
     if (!ep()?.outpost) {
-      setResults(poll, { state: "no-outpost", failure: { kind: "no-outpost", title: "No outpost collects this endpoint", reason: "Place the endpoint on an outpost, and the outpost can run its polls." } });
+      setResults((r) => { r[poll] = { state: "no-outpost", failure: { kind: "no-outpost", title: "No outpost collects this endpoint", reason: "Place the endpoint on an outpost, and the outpost can run its polls." } }; });
       return;
     }
-    setResults(poll, { state: "pending" });
+    setResults((r) => { r[poll] = { state: "pending" }; });
     const patience = props.retryUnreachable;
     const until = patience ? Date.now() + patience.within : 0;
     for (;;) {
       try {
         const run = await runEndpointPoll(props.endpoint, poll);
         if (!alive) return;
-        setResults(poll, { state: "ok", run });
+        setResults((r) => { r[poll] = { state: "ok", run }; });
         props.onResult?.(poll, { ok: true, run });
         return;
       } catch (e) {
@@ -78,7 +78,7 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
           if (!alive) return;
           continue;
         }
-        setResults(poll, { state: failure.kind, failure });
+        setResults((r) => { r[poll] = { state: failure.kind, failure }; });
         props.onResult?.(poll, { ok: false, failure });
         return;
       }
@@ -95,7 +95,7 @@ export default function PollTest(props: { endpoint: string; autoRun?: boolean; r
   }
 
   let ran = false;
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (!props.autoRun || ran || !ep() || polls().length === 0) return;
     ran = true;
     void testAll();

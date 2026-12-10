@@ -32,10 +32,13 @@ export default function Page(props: {
   const meta = () => (props.route ? navByPath[props.route] : undefined);
   const title = () => props.title ?? meta()?.label ?? "";
   const subtitle = () => props.subtitle ?? meta()?.hint;
-  createEffect(() => namePage(props.name));
+  createEffect(() => props.name, (name) => { namePage(name); });
   onCleanup(() => namePage(undefined));
   // The top bar is the page header (#2575): the title and hint go there.
-  createRenderEffect(() => setPageHeader({ title: title(), hint: subtitle(), trail: props.trail, kind: props.kind, system: props.system }));
+  createRenderEffect(
+    () => ({ title: title(), hint: subtitle(), trail: props.trail, kind: props.kind, system: props.system }),
+    (header) => { setPageHeader(header); },
+  );
   onCleanup(() => setPageHeader(undefined));
   return (
     <section class={["og-stack flex flex-col", { "h-full min-h-0": props.fill }]}>

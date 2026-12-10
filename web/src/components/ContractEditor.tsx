@@ -273,14 +273,12 @@ export default function ContractEditor(props: {
   // confirm click would PUT a line the operator believed discarded. Writes
   // here are immediate-apply, so an open draft at footer Save is dropped, not
   // flushed: the blade's Save concerns the fields it staged, never these.
-  createEffect((was: boolean | undefined) => {
-    const now = bladeEditing();
+  createEffect(bladeEditing, (now, was) => {
     if (was && !now) {
       setEditing(null);
       resetAdd();
       setErr(null);
     }
-    return now;
   });
 
   function openEdit(r: ContractRow) {

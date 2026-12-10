@@ -56,13 +56,17 @@ export default function FilterBar<T>(props: {
 
   // The draft follows the text: bare words only, since "key:" is still being
   // staged into a chip and a half-typed key would match nothing.
-  createEffect(() => {
-    if (!props.onDraft) return;
-    const t = text();
-    props.onDraft(t.trim() && !t.includes(":") ? tokenToChip(t, props.keys, fallbackKey()) : null);
-  });
-
   const fallbackKey = () => (props.keys.find((k) => k.hint === "substring") ?? props.keys[0])?.key ?? "";
+  createEffect(
+    () => {
+      if (!props.onDraft) return undefined;
+      const t = text();
+      return t.trim() && !t.includes(":") ? tokenToChip(t, props.keys, fallbackKey()) : null;
+    },
+    (chip) => {
+      if (chip !== undefined) props.onDraft?.(chip);
+    },
+  );
   const keyOf = (k: string) => props.keys.find((s) => s.key === k);
 
   const suggestions = createMemo<Suggestion[]>(() => {
@@ -239,7 +243,7 @@ export default function FilterBar<T>(props: {
             placeholder={props.chips.length ? "" : (props.placeholder ?? "filter: key, operator, value")}
             role="combobox"
             aria-label={props.placeholder ?? "filter: key, operator, value"}
-            aria-expanded={open()}
+            aria-expanded={open() ? "true" : "false"}
             aria-controls={listId}
             aria-haspopup="listbox"
             aria-autocomplete="list"
@@ -261,7 +265,7 @@ export default function FilterBar<T>(props: {
                     <button
                       id={`${listId}-opt-${i()}`}
                       role="option"
-                      aria-selected={sel() === i()}
+                      aria-selected={sel() === i() ? "true" : "false"}
                       class={["flex w-full items-center justify-between gap-3 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i() }]}
                       onMouseDown={(e) => {
                         e.preventDefault();

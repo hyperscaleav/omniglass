@@ -81,7 +81,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
     queryFn: () => listUnboundIdentities(props.component),
     refetchInterval: live() ? LEAF_POLL_MS : false,
   }));
-  createEffect(() => setLive(hasContent(bindingsQ.data, unboundQ.data)));
+  createEffect(() => hasContent(bindingsQ.data, unboundQ.data), (v) => { setLive(v); });
   const systems = useQuery(() => ({ queryKey: SYSTEMS_KEY, queryFn: listSystems }));
   const components = useQuery(() => ({ queryKey: COMPONENTS_KEY, queryFn: listComponents }));
   // A system is named with the address of the room it sits at (#2757).
@@ -254,7 +254,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                     </For>
                     <Show when={hidden() > 0}>
                       <tr>
-                        <td colSpan={props.canUpdate ? 5 : 4} class="text-xs text-muted">
+                        <td colspan={props.canUpdate ? 5 : 4} class="text-xs text-muted">
                           and {hidden()} more you cannot see
                         </td>
                       </tr>
@@ -323,7 +323,7 @@ export default function IdentitiesPanel(props: { component: string; canUpdate: b
                               </tr>
                               <Show when={props.canUpdate && open() === key}>
                                 <tr id={`bind-picker-${pickerId}`} data-testid={`bind-row-${u().value}`} class="bg-base-200/60">
-                                  <td colSpan={5}>
+                                  <td colspan={5}>
                                     <div class="flex flex-col gap-1.5">
                                       <div class="flex flex-wrap items-center gap-1.5">
                                         <span class="text-xs text-muted">Its values land on</span>

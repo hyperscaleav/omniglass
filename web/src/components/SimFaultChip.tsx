@@ -56,8 +56,7 @@ export default function SimFaultChip(props: {
   return (
     <Show when={faults().length > 0}>
       <Tooltip as="span" tabIndex={0}
-        class="badge badge-soft badge-warning max-w-full min-w-0 gap-1 whitespace-nowrap pr-0.5"
-        classList={{ "badge-sm": (props.size ?? "sm") === "sm", "badge-xs": props.size === "xs", "pr-2": !canClear() }}
+        class={["badge badge-soft badge-warning max-w-full min-w-0 gap-1 whitespace-nowrap pr-0.5", { "badge-sm": (props.size ?? "sm") === "sm", "badge-xs": props.size === "xs", "pr-2": !canClear() }]}
         content={faults().map((f) => (f.since ? `${f.label}, ${age(f.since)}` : f.label)).join("; ")}
         data-testid="sim-fault-chip"
       >

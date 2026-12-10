@@ -57,8 +57,7 @@ export default function BladeStack(props: {
   // below stays as the fallback for a browser without `inert`.
   const setShellInert = (on: boolean) =>
     document.querySelector("[data-app-shell]")?.toggleAttribute("inert", on);
-  createEffect(() => {
-    const on = stack().length > 0;
+  createEffect(() => stack().length > 0, (on) => {
     setShellInert(on);
     // A deep-linked blade opens while the page is still mounting, before the
     // shell is in the document; apply again once it is.
@@ -70,8 +69,7 @@ export default function BladeStack(props: {
   // focus into the top blade; when it closes, restore focus to that element.
   let priorFocus: HTMLElement | null = null;
   let wasOpen = false;
-  createEffect(() => {
-    const open = stack().length > 0;
+  createEffect(() => stack().length > 0, (open) => {
     if (open && !wasOpen) priorFocus = document.activeElement as HTMLElement | null;
     else if (!open && wasOpen) {
       const el = priorFocus;
@@ -125,15 +123,17 @@ export default function BladeStack(props: {
           // per blade, dev builds only.
           if (import.meta.env.DEV) {
             let warned = false;
-            createEffect(() => {
-              if (warned || !edit.primary()) return;
-              if (editLock() == null && deleteLock() == null) return;
+            createEffect(
+              () => !warned && !!edit.primary() && (editLock() != null || deleteLock() != null),
+              (conflict) => {
+              if (!conflict) return;
               warned = true;
               console.warn(
                 `BladeStack: blade ${ref.kind}:${ref.id} binds primary and a non-null locked together; ` +
                   "locked is for detail blades only and leaves the primary create form dead. Bind one or the other.",
               );
-            });
+              },
+            );
           }
           return (
             <Show when={def()}>

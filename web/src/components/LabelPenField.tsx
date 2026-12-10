@@ -117,7 +117,7 @@ export default function LabelPenField(props: {
           "italic text-muted": state() === "generated" && platform() && !available(),
         }]}
         value={state() === "generated" ? (available() ? rendered() : entityLabel(props.entity())) : props.pen.value()}
-        readOnly={state() === "generated"}
+        readonly={state() === "generated"}
         placeholder={props.placeholder}
         onClick={() => takeOver(state(), props.pen, rendered())}
         onInput={(e) => props.pen.setValue(e.currentTarget.value)}

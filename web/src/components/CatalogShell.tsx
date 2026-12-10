@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, on, type ParentComponent } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, type ParentComponent } from "solid-js";
 import { useLinkState, useLocation } from "@solidjs/router";
 import { useQuery } from "@tanstack/solid-query";
 import Button from "./Button";
@@ -33,7 +33,7 @@ const CatalogShell: ParentComponent = (props) => {
   // section you are in; it opens in place and closes on navigation (#2431).
   const location = useLocation();
   const [open, setOpen] = createSignal(false);
-  createEffect(on(() => location.pathname + location.search, () => setOpen(false), { defer: true }));
+  createEffect(() => location.pathname + location.search, () => { setOpen(false); }, { defer: true });
   const current = () => {
     for (const g of groups()) for (const e of g.entries) if (entryActive(e, location.pathname, location.search)) return e.label;
     return location.pathname.replace(/^\/web/, "") === OVERVIEW_PATH ? "Overview" : "sections";

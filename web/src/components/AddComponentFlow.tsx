@@ -1,4 +1,4 @@
-import { For, Index, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, createTrackedEffect, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createStore } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
@@ -149,24 +149,28 @@ export default function AddComponentFlow(): JSX.Element {
     const b = nameBucket("", d.location);
     return bucketPhrase("component", b, b.under === "location" ? pathTo(locationItems(), b.id) : []);
   });
-  createEffect(() => setD({ name: namePen.value(), label: displayPen.value(), expectedName: labelDraft.data?.name }));
+  createEffect(
+    () => ({ name: namePen.value(), label: displayPen.value(), expectedName: labelDraft.data?.name }),
+    (v) => { setD((s) => { Object.assign(s, v); }); },
+  );
 
   // A product suggests its driver: choosing one (or arriving with one) takes
   // its first suggestion, and changing the product starts the endpoint over.
   createEffect(
-    on(
-      () => [d.product, choices().length] as const,
-      () => {
-        if (!d.product || d.driver && choices().some((c) => c.driver.name === d.driver)) return;
-        const first = choices()[0];
-        if (first) setD({ driver: first.driver.name, inputs: {} });
-      },
-    ),
+    () => [d.product, choices().length] as const,
+    () => {
+      if (!d.product || d.driver && choices().some((c) => c.driver.name === d.driver)) return;
+      const first = choices()[0];
+      if (first) setD((s) => { s.driver = first.driver.name; s.inputs = {}; });
+    },
   );
   // One outpost is the outpost.
-  createEffect(() => {
-    if (!d.outpost && outposts.data?.length === 1) setD("outpost", outposts.data[0].name);
-  });
+  createEffect(
+    () => (!d.outpost && outposts.data?.length === 1 ? outposts.data[0].name : undefined),
+    (only) => {
+      if (only) setD((s) => { s.outpost = only; });
+    },
+  );
 
   // Where: the system's slots this product may fill, and the system's location.
   const bindable = createMemo(() => bindableSystemNodes(systems.data ?? []));
@@ -176,20 +180,18 @@ export default function AddComponentFlow(): JSX.Element {
   const fitting = createMemo(() => slotsFor(slots.data ?? [], product(), types.data ?? []));
   const inherited = () => inheritedLocation(systems.data ?? [], d.system);
   function chooseSystem(id: string) {
-    setD({ system: id, slot: "" });
+    setD((s) => { s.system = id; s.slot = ""; });
     const at = inheritedLocation(systems.data ?? [], id);
-    if (at) setD("location", at);
+    if (at) setD((s) => { s.location = at; });
   }
   // A system named on arrival places the component as choosing it would.
   // It arrives by uuid or by name; the pickers hold the uuid.
   createEffect(
-    on(
-      () => systems.data,
-      (all) => {
-        const at = all?.find((s) => s.id === d.system || s.name === d.system);
-        if (at && !d.location) chooseSystem(at.id);
-      },
-    ),
+    () => systems.data,
+    (all) => {
+      const at = all?.find((s) => s.id === d.system || s.name === d.system);
+      if (at && !d.location) chooseSystem(at.id);
+    },
   );
 
   // In a lab: a new simulated device of this product, planned by the server
@@ -206,17 +208,18 @@ export default function AddComponentFlow(): JSX.Element {
   const usingSim = () => !!simulated() && d.inputs.host === simulated()!.address && d.outpost === simulated()!.outpost;
   function useSimulated() {
     const s = simulated();
-    if (s) setD({ outpost: s.outpost, driver: s.driver, inputs: { ...s.inputs } });
+    if (s) setD((draft) => { draft.outpost = s.outpost; draft.driver = s.driver; draft.inputs = { ...s.inputs }; });
   }
-  createEffect(on(simulated, (s) => s && param("simulated") === "1" && !d.inputs.host && useSimulated()));
+  createEffect(simulated, (s) => { if (s && param("simulated") === "1" && !d.inputs.host) useSimulated(); });
 
   async function undo() {
     const made = created();
     if (!made) return;
     setCreated(null);
     setSimWait(false);
-    setOutcomes({});
-    for (const k of Object.keys(outcomes)) setOutcomes(k, undefined);
+    setOutcomes((o) => {
+      for (const k of Object.keys(o)) o[k] = undefined;
+    });
     try {
       await undoCreated(made, IO);
     } finally {
@@ -244,7 +247,7 @@ export default function AddComponentFlow(): JSX.Element {
         const fresh = simChoice(await planSimComponent(simOutpost(), d.product));
         if (!fresh) return from;
         const next = { ...from, outpost: fresh.outpost, driver: fresh.driver, inputs: { ...from.inputs, ...fresh.inputs } };
-        setD({ outpost: fresh.outpost, driver: fresh.driver, inputs: next.inputs });
+        setD((s) => { s.outpost = fresh.outpost; s.driver = fresh.driver; s.inputs = next.inputs; });
         return next;
       };
       let draft: FlowDraft = { ...d, inputs: { ...d.inputs } };
@@ -306,12 +309,15 @@ export default function AddComponentFlow(): JSX.Element {
     (sim.data?.outposts ?? []).some((o) => (o.components ?? []).some((c) => c.component_id === created()?.component && c.serving));
   // The wait is bounded: a simulator that never reports it still gets tested,
   // and the test then names why it did not answer.
-  createEffect(() => {
-    if (!simWait()) return;
-    if (simServing()) return setSimWait(false);
-    const t = setTimeout(() => setSimWait(false), SIM_WAIT_MS);
-    onCleanup(() => clearTimeout(t));
-  });
+  createEffect(
+    () => (!simWait() ? "idle" : simServing() ? "served" : "waiting"),
+    (state) => {
+      if (state === "served") return void setSimWait(false);
+      if (state !== "waiting") return;
+      const t = setTimeout(() => setSimWait(false), SIM_WAIT_MS);
+      return () => clearTimeout(t);
+    },
+  );
 
   const results = () => Object.values(outcomes).filter((o): o is PollOutcome => !!o);
   const anyRead = () => results().some((o) => o.ok);
@@ -319,7 +325,7 @@ export default function AddComponentFlow(): JSX.Element {
 
   const ready = () => stepReady(step(), d, driver()) && (step() !== "product" || !penIncomplete(!!labelDraft.data?.name, namePen));
   const actions = createFormActions();
-  createEffect(() => {
+  createTrackedEffect(() => {
     const s = step();
     actions.bind({
       submitLabel: s === "credentials" ? "Create and test" : s === "test" ? (anyRead() ? "Open the component" : "Keep it untested") : "Next",
@@ -348,7 +354,7 @@ export default function AddComponentFlow(): JSX.Element {
         <div class="flex flex-col gap-4">
           <h2 class="text-lg font-semibold tracking-tight">Add a component</h2>
           <ol class="steps steps-horizontal w-full text-xs" aria-label="Steps">
-            <Index each={STEPS}>
+            <For each={STEPS} keyed={false}>
               {(s, i) => (
                 <li
                   class={["step", { "step-primary": i <= stepIndex() }]}
@@ -363,7 +369,7 @@ export default function AddComponentFlow(): JSX.Element {
                   </Show>
                 </li>
               )}
-            </Index>
+            </For>
           </ol>
         </div>
 
@@ -383,7 +389,7 @@ export default function AddComponentFlow(): JSX.Element {
                 <Picker
                   options={productOptions()}
                   value={d.product || null}
-                  onChange={(v) => setD({ product: v ?? "", driver: "", inputs: {}, slot: "" })}
+                  onChange={(v) => setD((s) => { s.product = v ?? ""; s.driver = ""; s.inputs = {}; s.slot = ""; })}
                   placeholder="Type a product, its type or its vendor"
                 />
               </FieldRow>
@@ -416,7 +422,7 @@ export default function AddComponentFlow(): JSX.Element {
                     info="The role it fills in the system, such as its display or its codec. Only the slots this product's type may fill are offered."
                     hint={slots.isLoading ? "Reading the system's slots" : fitting().length === 0 ? "No slot of this system takes this product; it joins the system without one." : undefined}
                   >
-                    <select class="select select-bordered w-full" value={d.slot} onChange={(e) => setD("slot", e.currentTarget.value)} disabled={fitting().length === 0}>
+                    <select class="select select-bordered w-full" value={d.slot} onChange={(e) => { const v = e.currentTarget.value; setD((s) => { s.slot = v; }); }} disabled={fitting().length === 0}>
                       <option value="">No slot</option>
                       <For each={fitting()}>{(s) => <option value={s.name}>{entityLabel(s)}{s.assigned ? ` (${s.assigned} in it)` : ""}</option>}</For>
                     </select>
@@ -431,7 +437,7 @@ export default function AddComponentFlow(): JSX.Element {
                     : "Where it physically sits."
                 }
               >
-                <LocationSelect value={d.location} onChange={(v) => setD("location", v)} rootLabel="None" />
+                <LocationSelect value={d.location} onChange={(v) => setD((s) => { s.location = v; })} rootLabel="None" />
               </FieldRow>
             </div>
           </Match>
@@ -478,7 +484,7 @@ export default function AddComponentFlow(): JSX.Element {
                     detail: c.why === "product" ? "this product's driver" : c.why === "kin" ? `used by other ${typesByName().get(product()?.component_type ?? "")?.label ?? ""} products`.replace("  ", " ") : `${c.driver.spec?.transport ?? ""} driver`,
                   }))}
                   value={d.driver || null}
-                  onChange={(v) => setD({ driver: v ?? "", inputs: usingSim() ? d.inputs : {} })}
+                  onChange={(v) => { const inputs = usingSim() ? d.inputs : {}; setD((s) => { s.driver = v ?? ""; s.inputs = inputs; }); }}
                   placeholder="Choose a driver"
                 />
               </FieldRow>
@@ -487,12 +493,12 @@ export default function AddComponentFlow(): JSX.Element {
                 Show every driver
               </label>
               <FieldRow label="Outpost" hint={outposts.data?.length === 1 ? "The only outpost, so it collects this." : "The outpost on the device's network collects it."}>
-                <OutpostSelect value={d.outpost} onChange={(v) => setD("outpost", v)} allowNone={false} />
+                <OutpostSelect value={d.outpost} onChange={(v) => setD((s) => { s.outpost = v; })} allowNone={false} />
               </FieldRow>
               <DriverInputFields
                 inputs={split().params}
                 values={d.inputs}
-                onChange={(name, value) => setD("inputs", name, value)}
+                onChange={(name, value) => setD((s) => { s.inputs[name] = value; })}
                 idPrefix="flow-input-"
               />
             </div>
@@ -508,9 +514,9 @@ export default function AddComponentFlow(): JSX.Element {
                 <DriverInputFields
                   inputs={split().secrets}
                   values={d.inputs}
-                  onChange={(name, value) => setD("inputs", name, value)}
+                  onChange={(name, value) => setD((s) => { s.inputs[name] = value; })}
                   idPrefix="flow-input-"
-                  secretControl={(input, id) => <SecretPicker id={id} secretType={input.secret_type} value={d.inputs[input.name] ?? ""} onChange={(v) => setD("inputs", input.name, v)} />}
+                  secretControl={(input, id) => <SecretPicker id={id} secretType={input.secret_type} value={d.inputs[input.name] ?? ""} onChange={(v) => setD((s) => { s.inputs[input.name] = v; })} />}
                 />
               </Show>
             </div>
@@ -528,7 +534,7 @@ export default function AddComponentFlow(): JSX.Element {
                     Waiting for the simulator to answer at <span class="font-data">{d.inputs.host}</span>: it takes on a new device at its next pull.
                   </p>
                 </Show>
-                <PollTest endpoint={made().endpoint!} autoRun={!simWait()} retryUnreachable={PROBE_WAIT} onResult={(poll, o) => setOutcomes(poll, o)} />
+                <PollTest endpoint={made().endpoint!} autoRun={!simWait()} retryUnreachable={PROBE_WAIT} onResult={(poll, o) => setOutcomes((s) => { s[poll] = o; })} />
                 <Show when={!anyRead() && firstFailure()}>
                   {(f) => (
                     <div role="alert" class="alert alert-warning alert-soft flex flex-wrap items-center gap-2 text-sm" data-testid="flow-fix">

@@ -24,3 +24,6 @@ afterEach(() => {
   // run in reverse): the timers an unmount sets are swept too (#2637).
   sweepTimeouts();
 });
+
+// jsdom has no scrollIntoView; Kobalte 2's menus call it on open.
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};

@@ -1,4 +1,4 @@
-import { type Accessor, For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
+import { type Accessor, For, Show, createEffect, createMemo, createSignal, createTrackedEffect, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import ListShell from "./ListShell";
 import Drawer from "./Drawer";
@@ -125,10 +125,15 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   // The row object a click or create just handed over, so a drawer opens before
   // the refetch that will list it (a freshly created row) lands.
   const [handed, setHanded] = createSignal<{ id: string; row: T } | null>(null);
-  createEffect(() => {
-    const h = handed();
-    if (h && rowOf(h.id)) setHanded(null);
-  });
+  createEffect(
+    () => {
+      const h = handed();
+      return !!h && !!rowOf(h.id);
+    },
+    (listed) => {
+      if (listed) setHanded(null);
+    },
+  );
   const exists = (id: string): boolean | undefined => {
     if (rowOf(id) || handed()?.id === id) return true;
     return cfg.loading?.() ? undefined : false;
@@ -166,7 +171,7 @@ export default function FlatList<T>(props: { config: FlatConfig<T> }) {
   // Programmatic deep link (openId): opens the row once it is loaded. Guarded by the
   // last-opened id so closing the drawer does not immediately re-open it.
   const [openedId, setOpenedId] = createSignal<string | undefined>();
-  createEffect(() => {
+  createTrackedEffect(() => {
     const id = cfg.openId?.();
     if (!id || id === openedId() || !cfg.rowId) return;
     const row = rowOf(id);

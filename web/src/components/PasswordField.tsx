@@ -57,7 +57,7 @@ export default function PasswordField(props: {
           placeholder={props.placeholder}
           onInput={(e) => props.onInput(e.currentTarget.value)}
           disabled={props.disabled}
-          aria-required={props.required}
+          aria-required={props.required === undefined ? undefined : props.required ? "true" : "false"}
         />
         <RevealButton revealed={reveal()} onToggle={() => setReveal((r) => !r)} label="password" disabled={props.disabled} />
         <Show when={props.generate}>

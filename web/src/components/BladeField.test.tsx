@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "../testing/render";
+import { render, flush } from "../testing/render";
 import { createSignal } from "solid-js";
 import BladeField from "./BladeField";
 import { BladeEditContext, createEditSlot, type BladeEdit } from "../lib/blades";
@@ -8,6 +8,7 @@ import { BladeEditContext, createEditSlot, type BladeEdit } from "../lib/blades"
 function editingSlot(): BladeEdit {
   const slot = createEditSlot();
   slot.begin();
+  flush();
   return slot;
 }
 
@@ -179,12 +180,15 @@ describe("BladeField", () => {
       ));
       expect(getByRole("button", { name: /Stem is inherited from ceiling-mic/ })).toBeTruthy();
       slot.begin();
+      flush();
       expect(getByRole("button", { name: /Stem is inherited from ceiling-mic/ })).toBeTruthy();
       // The draft, not the persisted value: the box now holds a value of its
       // own, so this field no longer takes one from anywhere.
       setDraft("carray");
+      flush();
       expect(queryByRole("button", { name: /is inherited from/ })).toBeNull();
       setDraft("");
+      flush();
       expect(getByRole("button", { name: /Stem is inherited from ceiling-mic/ })).toBeTruthy();
     });
 
@@ -225,8 +229,10 @@ describe("BladeField", () => {
       ));
       expect(container.querySelector("input")).toBeNull();
       slot.begin();
+      flush();
       expect(container.querySelector("input")).toBeTruthy();
       slot.cancel();
+      flush();
       expect(container.querySelector("input")).toBeNull();
     });
   });

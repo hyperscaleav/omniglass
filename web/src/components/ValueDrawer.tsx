@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
 import Button from "./Button";
@@ -144,7 +144,7 @@ export default function ValueDrawer(p: ValueDrawerProps): JSX.Element {
   const [hl, setHl] = createSignal<string>();
   const [each, setEach] = createSignal(false);
   const [shown, setShown] = createSignal(HISTORY_PAGE);
-  createEffect(on([() => rangeKey(range()), () => focus()?.id], () => setShown(HISTORY_PAGE), { defer: true }));
+  createEffect(() => [rangeKey(range()), focus()?.id] as const, () => { setShown(HISTORY_PAGE); }, { defer: true });
 
   const instances = () => row().instances.map((x) => x.instance);
   const lines = createMemo<PlotLine[]>(() => instances().map((i) => ({ id: i, label: instanceName(i), points: points().get(i) ?? [] })).filter((l) => l.points.length > 0));

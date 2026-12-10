@@ -61,7 +61,7 @@ export default function PipelineFlow(props: { pipeline: PlatformPipeline; bare?:
           <div role="group" aria-label="Kind" class="tabs tabs-box tabs-sm w-fit">
             <For each={choices()}>
               {(k) => (
-                <button type="button" class={["tab", { "tab-active": kind() === k }]} aria-pressed={kind() === k} onClick={() => setKind(k)}>
+                <button type="button" class={["tab", { "tab-active": kind() === k }]} aria-pressed={kind() === k ? "true" : "false"} onClick={() => setKind(k)}>
                   {k === "all" ? "All" : KIND_LABEL[k]}
                 </button>
               )}
@@ -104,7 +104,7 @@ function HopButton(props: { hop: PlatformPipelineHop; kind: PipelineKindChoice; 
       type="button"
       data-testid={`pipeline-hop-${props.hop.id}`}
       data-hop={props.hop.id}
-      aria-pressed={props.pressed}
+      aria-pressed={props.pressed ? "true" : "false"}
       class={["flex min-w-36 cursor-pointer flex-col gap-1 rounded-box border bg-base-100 px-3 py-2 text-left transition-colors hover:border-base-content/30 focus-visible:outline-2 focus-visible:outline-primary", { "border-primary": props.pressed, "border-base-300": !props.pressed }]}
       onClick={() => props.onSelect()}
     >

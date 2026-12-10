@@ -123,7 +123,7 @@ export default function ResolutionPanel(props: { component: string }): JSX.Eleme
           type="button"
           data-testid="platform-values-toggle"
           class="self-start text-[11px] text-muted underline decoration-dotted hover:text-base-content"
-          aria-expanded={showPlatform()}
+          aria-expanded={showPlatform() ? "true" : "false"}
           onClick={() => setShowPlatform((v) => !v)}
         >
           {showPlatform() ? "Hide" : "Show"} platform values ({platformCount()})

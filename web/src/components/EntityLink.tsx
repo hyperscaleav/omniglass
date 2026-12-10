@@ -1,4 +1,4 @@
-import { Show, useContext } from "solid-js";
+import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useInRouter } from "@solidjs/router";
 import { drawerHref, type DrawerKind } from "../lib/drawer_address";

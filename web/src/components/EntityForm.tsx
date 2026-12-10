@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, createTrackedEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import Button from "./Button";
@@ -83,7 +83,7 @@ function NameField(props: {
   const [checking, setChecking] = createSignal(false);
   const [result, setResult] = createSignal<NameCheck | null>(null);
   const [checkError, setCheckError] = createSignal<string | null>(null);
-  createEffect(on(props.name, () => { setResult(null); setCheckError(null); }));
+  createEffect(props.name, () => { setResult(null); setCheckError(null); });
   async function runCheck() {
     setChecking(true);
     setCheckError(null);
@@ -741,7 +741,7 @@ export function EntityCreateForm(props: {
     return out;
   });
   const shown = (key: string) => (formActions.attempted() ? problems().find((x) => x.key === key)?.message : undefined);
-  createEffect(() => {
+  createTrackedEffect(() => {
     formActions.bind({
       submitLabel: `Create ${KIND_NOUN[props.kind]}`,
       submitIcon: Plus,
@@ -795,7 +795,7 @@ export function EntityCreateForm(props: {
           </Show>
           <Show when={isLocation()}>
             <FieldRow label="Location type" hint="What kind of location this is. It decides which parents are legal, and whether the platform can name it.">
-              <select ref={focus.register("locationType")} class={["select select-bordered w-full", { "select-error": !!shown("locationType") }]} aria-invalid={!!shown("locationType")} value={locationType()} onChange={(e) => setLocationType(e.currentTarget.value)}>
+              <select ref={focus.register("locationType")} class={["select select-bordered w-full", { "select-error": !!shown("locationType") }]} aria-invalid={!!shown("locationType") ? "true" : "false"} value={locationType()} onChange={(e) => setLocationType(e.currentTarget.value)}>
                 <option value="" disabled>Select a type…</option>
                 <For each={locationTypes.data}>{(t) => <option value={t.name}>{t.label}</option>}</For>
               </select>
@@ -804,7 +804,7 @@ export function EntityCreateForm(props: {
           </Show>
           <Show when={isComponent()}>
             <FieldRow label="Product" hint="What this component is an instance of. Required; use a generic until a real product is modeled.">
-              <select ref={focus.register("product")} class={["select select-bordered w-full", { "select-error": !!shown("product") }]} aria-invalid={!!shown("product")} value={product()} onChange={(e) => setProduct(e.currentTarget.value)}>
+              <select ref={focus.register("product")} class={["select select-bordered w-full", { "select-error": !!shown("product") }]} aria-invalid={!!shown("product") ? "true" : "false"} value={product()} onChange={(e) => setProduct(e.currentTarget.value)}>
                 <option value="" disabled>Choose a product…</option>
                 <For each={productOptions()}>{(pr) => <option value={pr.name}>{pr.label}</option>}</For>
               </select>
@@ -884,7 +884,7 @@ export function EntityCreateForm(props: {
       {/* Hidden submit button: FormActionBar's buttons are type=button, so without
           this the browser's implicit submission algorithm finds no submit target
           and Enter in a text field does nothing. */}
-      <button type="submit" class="sr-only" tabIndex={-1} />
+      <button type="submit" class="sr-only" tabindex={-1} />
       <FormActionBar actions={formActions} inline />
     </form>
   );

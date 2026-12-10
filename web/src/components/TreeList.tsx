@@ -1,4 +1,4 @@
-import { type Accessor, type Component, For, Show, createEffect, createMemo, createSignal, untrack } from "solid-js";
+import { type Accessor, type Component, For, Show, createEffect, createMemo, createSignal, createTrackedEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Dynamic } from "@solidjs/web";
 import { useMe, can } from "../lib/auth";
@@ -228,8 +228,8 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
   // refetch. See lib/blades and components/BladeStack.
   const blades = createBladeController();
 
-  createEffect(() => localStorage.setItem(`${cfg.storageKey}-cols`, JSON.stringify(cols())));
-  createEffect(() => localStorage.setItem(`${cfg.storageKey}-view`, viewMode()));
+  createEffect(() => [cfg.storageKey, cols()] as const, ([key, c]) => { localStorage.setItem(`${key}-cols`, JSON.stringify(c)); });
+  createEffect(() => [cfg.storageKey, viewMode()] as const, ([key, v]) => { localStorage.setItem(`${key}-view`, v); });
 
   // The signal setter treats a function arg as an updater; N is an object but TS
   // cannot prove it is not callable, so set the focused node through a thunk.
@@ -248,10 +248,9 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
   // deleted), and re-resolve the full-page node by id so it shows fresh data. The
   // blade bodies re-resolve themselves from index() by id, so surviving ids stay
   // put. fullPage is read untracked so this effect depends only on index().
-  createEffect(() => {
-    const idx = index();
+  createEffect(index, (idx) => {
     blades.filter((r) => idx.byId.has(r.id));
-    const fp = untrack(fullPage);
+    const fp = fullPage();
     if (fp) {
       const fresh = idx.byId.get(fp.id) ?? null;
       if (fresh !== fp) showFull(fresh);
@@ -262,7 +261,7 @@ export default function TreeList<N extends ListNode>(props: { config: ListConfig
   // close any ephemeral blades (the full page is the addressable surface). A
   // focus that matches no id is a miss, judged only once the first fetch has
   // settled.
-  createEffect(() => {
+  createTrackedEffect(() => {
     const f = cfg.focus?.();
     if (!f) {
       showFull(null);

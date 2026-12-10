@@ -1,4 +1,4 @@
-import { splitProps } from "solid-js";
+import { omit, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { Popover as K } from "@kobalte/core/popover";
@@ -18,6 +18,9 @@ import type { Placement } from "./placement";
 // contentLabel names it. open/onOpenChange control it, so a choice in the
 // panel can close it. initialFocus picks what takes the focus as the panel
 // opens (the choice already made, #2304), else Kobalte's first focusable.
+// Kobalte 2 moves the focus into a modal popover only, so this one does it: to
+// the element initialFocus names, else the panel's first focusable, else the panel.
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 export const POPOVER_CLASS = "z-50 rounded-box border border-base-300 bg-base-100 p-1 shadow-2xl focus:outline-none";
 
 export type PopoverProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "content"> & {
@@ -32,12 +35,30 @@ export type PopoverProps = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, "co
   children: JSX.Element;
 };
 
-export default function Popover(props: PopoverProps) {
-  const [root, own, trigger] = splitProps(
-    props,
-    ["placement", "gutter", "open", "onOpenChange"],
-    ["content", "contentClass", "contentLabel", "initialFocus", "children"],
+// Gives the focus back to what had it when the panel opened, if the focus was
+// in the panel (or lost to the page) when the panel goes.
+function FocusReturn(props: { opener: () => HTMLElement | null; children: JSX.Element }) {
+  let marker: HTMLSpanElement | undefined;
+  onSettled(() => {
+    const panel = marker?.closest<HTMLElement>("[role=dialog]");
+    return () => {
+      const active = document.activeElement;
+      if (!active || active === document.body || panel?.contains(active)) props.opener()?.focus();
+    };
+  });
+  return (
+    <>
+      <span ref={(el) => (marker = el)} hidden />
+      {props.children}
+    </>
   );
+}
+
+export default function Popover(props: PopoverProps) {
+  let opener: HTMLElement | null = null;
+  const root = props;
+  const own = props;
+  const trigger = omit(props, "placement", "gutter", "open", "onOpenChange", "content", "contentClass", "contentLabel", "initialFocus", "children");
   return (
     <K placement={root.placement ?? "bottom-end"} gutter={root.gutter ?? 4} open={root.open} onOpenChange={root.onOpenChange}>
       <Show when={trigger.title} fallback={<K.Trigger {...trigger}>{own.children}</K.Trigger>}>
@@ -53,15 +74,15 @@ export default function Popover(props: PopoverProps) {
         <K.Content
           class={own.contentClass ?? POPOVER_CLASS}
           aria-label={own.contentLabel}
-          onOpenAutoFocus={(e) => {
-            const target = own.initialFocus?.(e.currentTarget as HTMLElement);
-            if (target) {
-              e.preventDefault();
+          ref={(panel: HTMLElement) => {
+            opener = document.activeElement as HTMLElement | null;
+            queueMicrotask(() => {
+              const target = own.initialFocus?.(panel) ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel;
               target.focus();
-            }
+            });
           }}
         >
-          {own.content}
+          <FocusReturn opener={() => opener}>{own.content}</FocusReturn>
         </K.Content>
       </K.Portal>
     </K>

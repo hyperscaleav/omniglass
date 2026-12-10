@@ -1,4 +1,4 @@
-import { Show, createComputed, on } from "solid-js";
+import { Show, createRenderEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { CloseButton, Content, Overlay, Portal, Root, Title } from "@kobalte/core/dialog";
 import { Content as AlertContent } from "@kobalte/core/alert-dialog";
@@ -27,8 +27,7 @@ export interface ModalDialogProps {
   open: boolean;
   onClose: () => void;
   alert?: boolean;
-  class?: string;
-  classList?: Record<string, boolean | undefined>;
+  class?: JSX.HTMLAttributes<HTMLElement>["class"];
   style?: JSX.CSSProperties;
   overlayClass?: string;
   frameClass?: string;
@@ -49,13 +48,11 @@ export default function ModalDialog(props: ModalDialogProps) {
   // the body on close: Esc out of the New outpost drawer left the keyboard
   // user at the top of the page.
   let opener: HTMLElement | null = null;
-  createComputed(
-    on(
-      () => props.open,
-      (o) => {
-        if (o && typeof document !== "undefined") opener = document.activeElement as HTMLElement | null;
-      },
-    ),
+  createRenderEffect(
+    () => props.open,
+    (o) => {
+      if (o && typeof document !== "undefined") opener = document.activeElement as HTMLElement | null;
+    },
   );
   const onCloseAutoFocus = (e: Event) => {
     if (opener && opener !== document.body && opener.isConnected) {
@@ -73,7 +70,6 @@ export default function ModalDialog(props: ModalDialogProps) {
   };
   const panelProps = () => ({
     class: props.class,
-    classList: props.classList,
     style: props.style,
     "data-testid": props["data-testid"],
   });

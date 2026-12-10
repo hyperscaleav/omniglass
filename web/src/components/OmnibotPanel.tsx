@@ -1,4 +1,4 @@
-import { For, Index, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import Button from "./Button";
 import Drawer from "./Drawer";
 import OmnibotThought from "./OmnibotThought";
@@ -100,15 +100,17 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
   let composer: HTMLTextAreaElement | undefined;
 
   // A prompt handed in (the command palette's query) seeds the composer.
-  createEffect(() => {
-    if (props.open && props.prompt) setDraft(props.prompt);
-  });
+  createEffect(
+    () => (props.open ? props.prompt : undefined),
+    (prompt) => {
+      if (prompt) setDraft(prompt);
+    },
+  );
   onCleanup(() => controller?.abort());
 
   // The latest item stays in view as the run streams: the drawer's body is
   // what scrolls, so the transcript's last element brings itself into it.
-  createEffect(() => {
-    state();
+  createEffect(state, () => {
     end?.scrollIntoView?.({ block: "end" });
   });
 
@@ -170,12 +172,17 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
   }
 
   // A triage asked for from outside the panel runs once the panel is open.
-  createEffect(() => {
-    const s = pendingTriage();
-    if (!props.open || !s || busy()) return;
-    requestTriage(undefined);
-    triage(s);
-  });
+  createEffect(
+    () => {
+      const s = pendingTriage();
+      return props.open && s && !busy() ? s : undefined;
+    },
+    (s) => {
+      if (!s) return;
+      requestTriage(undefined);
+      triage(s);
+    },
+  );
 
   function decide(approved: boolean) {
     const id = state().interrupt?.id;
@@ -285,8 +292,8 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
               </p>
             </div>
           </Show>
-          {/* Index, not For: groupThoughts builds fresh blocks each event, and keying by reference would rebuild (and shut) an opened block (#2457). */}
-          <Index each={blocks()}>
+          {/* Non-keyed For: groupThoughts builds fresh blocks each event, and keying by reference would rebuild (and shut) an opened block (#2457). */}
+          <For each={blocks()} keyed={false}>
             {(block, idx) => (
               <Switch>
                 <Match when={ofKind(block(), "user")}>
@@ -317,7 +324,7 @@ export default function OmnibotPanel(props: { open: boolean; onClose: () => void
                 </Match>
               </Switch>
             )}
-          </Index>
+          </For>
           <Show when={state().interrupt}>
             {(i) => (
               <div data-testid="omnibot-ask" class="rounded-box border border-warning/50 bg-warning/5 p-3 text-sm">

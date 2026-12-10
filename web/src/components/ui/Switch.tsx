@@ -36,15 +36,13 @@ export default function Switch(props: SwitchProps) {
       {/* The labelable part, so a FieldRow label names it too. */}
       <Input class="peer" data-field-target="" />
       <Control
-        class="relative inline-flex flex-none cursor-pointer items-center rounded-full border border-base-content/25 bg-base-300 transition-colors data-[checked]:border-primary data-[checked]:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary/60 peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-base-100 data-[disabled]:cursor-not-allowed"
-        classList={{ "h-5 w-9": sm(), "h-6 w-11": !sm() }}
+        class={["relative inline-flex flex-none cursor-pointer items-center rounded-full border border-base-content/25 bg-base-300 transition-colors data-[checked]:border-primary data-[checked]:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary/60 peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-base-100 data-[disabled]:cursor-not-allowed", { "h-5 w-9": sm(), "h-6 w-11": !sm() }]}
       >
         <Thumb
-          class="block rounded-full bg-base-content/70 shadow transition-transform data-[checked]:bg-primary-content"
-          classList={{
+          class={["block rounded-full bg-base-content/70 shadow transition-transform data-[checked]:bg-primary-content", {
             "h-3.5 w-3.5 translate-x-0.5 data-[checked]:translate-x-[1.05rem]": sm(),
             "h-4.5 w-4.5 translate-x-0.5 data-[checked]:translate-x-[1.3rem]": !sm(),
-          }}
+          }]}
         />
       </Control>
       <span class={["flex flex-col", { "sr-only": !!props.hideLabel }]}>

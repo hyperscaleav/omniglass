@@ -65,12 +65,12 @@ export default function IssueCommandForm(props: { component: string; name: strin
   const controls = createMemo(() => {
     const ct = chosen();
     return ct ? commandControls(ct, { properties: properties.data, metrics: metrics.data }, rows()) : [];
-  }, [], { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+  }, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
   const read = createMemo(() => readDraft(controls(), draft()));
   const ready = () => !!chosen() && !read().error;
 
   // A new command starts its controls afresh: a switch off, the rest empty.
-  createEffect(() => setDraft(initialDraft(controls())));
+  createEffect(controls, (c) => { setDraft(initialDraft(c)); });
   // A field's refusal shows once it has been typed in or the form was tried.
   const shows = (field: string) => (touched() || (draft()[field] ?? "") !== "") && !!read().errors[field];
   const set = (field: string, v: string) => setDraft((d) => ({ ...d, [field]: v }));
@@ -158,7 +158,7 @@ function ControlInput(props: { c: ControlSpec; value: string; onChange: (v: stri
   const c = props.c;
   if (c.kind === "select") {
     return (
-      <select class="select select-bordered w-full font-data" aria-required={c.required} aria-invalid={props.invalid} value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)} onBlur={props.onBlur} disabled={props.disabled}>
+      <select class="select select-bordered w-full font-data" aria-required={c.required ? "true" : "false"} aria-invalid={props.invalid ? "true" : "false"} value={props.value} onChange={(e) => props.onChange(e.currentTarget.value)} onBlur={props.onBlur} disabled={props.disabled}>
         <option value="" disabled>Choose...</option>
         <For each={c.options}>{(o) => <option value={o} selected={o === props.value}>{c.labels?.[o] ?? o}</option>}</For>
       </select>
@@ -175,8 +175,8 @@ function ControlInput(props: { c: ControlSpec; value: string; onChange: (v: stri
     return (
       <input
         class="input input-bordered w-full font-data"
-        aria-required={c.required}
-        aria-invalid={props.invalid}
+        aria-required={c.required ? "true" : "false"}
+        aria-invalid={props.invalid ? "true" : "false"}
         inputmode={c.integer ? "numeric" : "decimal"}
         placeholder={c.unit}
         value={props.value}
@@ -187,7 +187,7 @@ function ControlInput(props: { c: ControlSpec; value: string; onChange: (v: stri
     );
   }
   return (
-    <input class="input input-bordered w-full font-data" aria-required={c.required} aria-invalid={props.invalid} value={props.value} onInput={(e) => props.onChange(e.currentTarget.value)} onBlur={props.onBlur} disabled={props.disabled} />
+    <input class="input input-bordered w-full font-data" aria-required={c.required ? "true" : "false"} aria-invalid={props.invalid ? "true" : "false"} value={props.value} onInput={(e) => props.onChange(e.currentTarget.value)} onBlur={props.onBlur} disabled={props.disabled} />
   );
 }
 

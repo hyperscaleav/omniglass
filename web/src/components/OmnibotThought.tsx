@@ -1,4 +1,4 @@
-import { Index, Match, Show, Switch } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import OmnibotStep from "./OmnibotStep";
 import { ChevronRight, TriangleAlert } from "./icons";
 import { stepFailed, thoughtSummary, type Reasoning, type Step, type Thought } from "../lib/assistant";
@@ -34,14 +34,14 @@ export default function OmnibotThought(props: { thought: Thought; live: boolean;
         </span>
       </summary>
       <div class="mt-1 flex flex-col gap-1.5 border-l-2 border-base-300 pl-2">
-        <Index each={props.thought.parts}>
+        <For each={props.thought.parts} keyed={false}>
           {(part) => (
             <Switch>
               <Match when={as(part(), "reasoning")}>{(r) => <div class="whitespace-pre-wrap">{r().text}</div>}</Match>
               <Match when={as(part(), "step")}>{(s) => <OmnibotStep step={s()} waiting={props.waitingId === s().id} />}</Match>
             </Switch>
           )}
-        </Index>
+        </For>
       </div>
     </details>
   );

@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup } from "solid-js";
+import { For, Show, createMemo, createSignal, createTrackedEffect, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import Popover from "./ui/Popover";
@@ -388,7 +388,7 @@ export default function TimelineOverlay(props: {
   // It opens once per address: a later read (a poll moving the clusters) must
   // not reopen a detail the operator closed.
   let asked: number | undefined;
-  createEffect(() => {
+  createTrackedEffect(() => {
     const id = props.openCommand;
     if (!id || asked === id) return;
     const c = commandClusters().find((k) => k.items.some((x) => x.id === id));
@@ -473,7 +473,7 @@ export default function TimelineOverlay(props: {
       <Tooltip
         type="button"
         class="flex cursor-pointer items-center gap-1 text-[11px] font-semibold uppercase tracking-wide text-base-content/80 hover:text-base-content"
-        aria-expanded={isOpen(p.group)}
+        aria-expanded={isOpen(p.group) ? "true" : "false"}
         data-testid={`timeline-lane-${p.group}`}
         content={p.hint}
         onClick={() => toggle(p.group)}

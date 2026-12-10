@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, createUniqueId, on, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, createUniqueId, onSettled } from "solid-js";
 import { flattenTree, type TreeNode } from "../lib/treeselect";
 import {
   chipStates,
@@ -76,7 +76,7 @@ export default function GrantBuilder(props: {
   // Re-seed the draft when the user or its server grant set changes (a switch
   // or a completed save), but not while the operator is editing locally.
   const baseline = () => props.userId + "|" + props.current.map((g) => g.id).join(",");
-  createEffect(on(baseline, () => resetAll(), { defer: true }));
+  createEffect(baseline, () => { resetAll(); }, { defer: true });
 
   const resetStaging = () => {
     setStage("role");
@@ -227,7 +227,7 @@ export default function GrantBuilder(props: {
 
   // Bound mode: a parent blade's Save drives the commit. `commit` rethrows so the
   // blade can keep edit mode open and surface the error on failure.
-  onMount(() => props.bind?.({ commit: () => props.onSave(diff()), cancel: resetAll, dirty }));
+  onSettled(() => props.bind?.({ commit: () => props.onSave(diff()), cancel: resetAll, dirty }));
 
   const save = async () => {
     setErr(null);
@@ -249,12 +249,11 @@ export default function GrantBuilder(props: {
         <For each={chipStates(props.current, draft())} fallback={<span class="text-xs text-faint">No grants yet. This user can sign in but has no permissions.</span>}>
           {(c) => (
             <Tooltip as="span" tabIndex={0}
-              class="inline-flex items-center gap-1 rounded-field border py-[3px] pl-2.5 pr-1 font-data text-[11px]"
-              classList={{
+              class={["inline-flex items-center gap-1 rounded-field border py-[3px] pl-2.5 pr-1 font-data text-[11px]", {
                 "border-primary/40 bg-primary/10": c.kind === "unchanged",
                 "border-success/50 bg-success/10 text-success": c.kind === "added",
                 "border-base-300 bg-base-100 text-faint line-through": c.kind === "removed",
-              }}
+              }]}
               content={c.kind === "removed" ? "Marked for removal on save" : c.kind === "added" ? "New, applied on save" : undefined}
             >
               {chipLabel(c.grant)}
@@ -301,7 +300,7 @@ export default function GrantBuilder(props: {
               placeholder={placeholder()}
               role="combobox"
               aria-label="Add a grant"
-              aria-expanded={open()}
+              aria-expanded={open() ? "true" : "false"}
               aria-controls={listId}
               aria-autocomplete="list"
               aria-activedescendant={sel() >= 0 ? `${listId}-opt-${sel()}` : undefined}
@@ -323,10 +322,9 @@ export default function GrantBuilder(props: {
                     <Tooltip
                       id={`${listId}-opt-${i()}`}
                       role="option"
-                      aria-selected={sel() === i()}
+                      aria-selected={sel() === i() ? "true" : "false"}
                       content={s.kind === "role" ? s.title : undefined}
-                      class="flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-sm"
-                      classList={{ "bg-primary/15": sel() === i() }}
+                      class={["flex w-full items-center gap-2 rounded-field px-2 py-1.5 text-left text-sm", { "bg-primary/15": sel() === i() }]}
                       style={s.kind === "entity" ? { "padding-left": `${0.5 + (s.depth ?? 0) * 0.85}rem` } : undefined}
                       onMouseDown={(e) => {
                         e.preventDefault();

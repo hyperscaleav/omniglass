@@ -1,4 +1,4 @@
-import { createMemo, createSignal, Index, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
 import Tooltip from "./ui/Tooltip";
@@ -54,7 +54,7 @@ export default function SystemMap(props: {
   const navigate = useNavigate();
   const [width, setWidth] = createSignal(DEFAULT_WIDTH);
   let mapEl!: HTMLDivElement;
-  onMount(() => {
+  onSettled(() => {
     if (mapEl.clientWidth > 0) setWidth(mapEl.clientWidth);
     // jsdom has no ResizeObserver; there the default width stands.
     if (typeof ResizeObserver === "undefined") return;
@@ -63,7 +63,7 @@ export default function SystemMap(props: {
       if (w > 0) setWidth(w);
     });
     ro.observe(mapEl);
-    onCleanup(() => ro.disconnect());
+    return () => ro.disconnect();
   });
   // The position number renders only when the slot declares more than one
   // position: "Room Microphone 2", but never "Display 1".
@@ -96,11 +96,11 @@ export default function SystemMap(props: {
         class="relative w-full rounded-box border border-base-300 bg-base-200"
         style={{ "aspect-ratio": String(fit().aspect), "max-width": `${Math.max(fit().width * 42, 18).toFixed(2)}rem` }}
       >
-        {/* Index, not For: markers are keyed by their slot in the declaration,
+        {/* Non-keyed For: markers are keyed by their slot in the declaration,
             so a health poll that rebuilds the marker objects updates each
             marker in place instead of remounting it (which would drop focus
             and close an open tooltip every few seconds). */}
-        <Index each={fit().markers}>
+        <For each={fit().markers} keyed={false}>
           {(m, i) => {
             const slot = () => slotOf(m());
             const placed = () => placements()[i];
@@ -180,7 +180,7 @@ export default function SystemMap(props: {
               </Show>
             );
           }}
-        </Index>
+        </For>
       </div>
     </div>
   );

@@ -502,13 +502,11 @@ export default function SlotEditor(props: { namespace: string; id: string; offic
   // surviving Cancel resurrects on the next pencil press). Immediate-apply
   // writes mean an open draft at footer Save is dropped, never flushed. The add
   // row unmounts with canDeclare, taking its own draft with it.
-  createEffect((was: boolean | undefined) => {
-    const now = bladeEditing();
+  createEffect(bladeEditing, (now, was) => {
     if (was && !now) {
       setEditing(null);
       setErr(null);
     }
-    return now;
   });
 
   const refresh = () => qc.invalidateQueries({ queryKey: key() });

@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
+import { For, Show, createEffect, createSignal, onCleanup } from "solid-js";
 import { render } from "@solidjs/web";
 import { useQueryClient, type QueryClient } from "@tanstack/solid-query";
 import type { DeleteBlocker } from "../api/api.gen";
@@ -60,15 +60,13 @@ export default function ConfirmHost(props: { navigate?: (href: string) => void }
   const [refused, setRefused] = createSignal(false);
 
   // A new request starts clean.
-  createEffect(
-    on(pendingConfirm, () => {
-      setBusy(false);
-      setError(null);
-      setBlockers([]);
-      setHidden(0);
-      setRefused(false);
-    }),
-  );
+  createEffect(pendingConfirm, () => {
+    setBusy(false);
+    setError(null);
+    setBlockers([]);
+    setHidden(0);
+    setRefused(false);
+  });
 
   // Not while the act is in flight: Escape mid-delete would answer "no" to a
   // delete that then lands, and the page would never take its way out.

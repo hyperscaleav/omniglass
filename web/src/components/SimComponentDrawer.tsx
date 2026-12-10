@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, createTrackedEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useNavigate } from "../lib/base";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
@@ -145,12 +145,12 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
   // after each save, never by a background refetch under the operator's typing.
   const [draft, setDraft] = createSignal<ImpairmentDraft>(draftOf(HEALTHY));
   const [seeded, setSeeded] = createSignal(false);
-  createEffect(on(() => imp.data, (d) => {
+  createEffect(() => imp.data, (d) => {
     if (d && !seeded()) {
       setDraft(draftOf(d));
       setSeeded(true);
     }
-  }));
+  });
   const parsed = createMemo(() => parseImpairment(draft()));
   const stored = (): Impairment => imp.data ?? HEALTHY;
   const dirty = () => !!parsed().value && !sameImpairment(parsed().value!, stored());
@@ -220,7 +220,7 @@ function ComponentBody(props: { id: string; onRemoved: () => void }): JSX.Elemen
   // effect so it follows the user (an impersonation swaps it); each run's
   // binding clears itself when the next replaces it.
   const actions = useFormActions();
-  createEffect(() => {
+  createTrackedEffect(() => {
     if (!canImpair() && !canRemove()) return;
     actions.bind({
       ...(canImpair()
@@ -430,7 +430,7 @@ function StatusSection(props: {
   // operator's choice before they press Change. The memo dedupes by value.
   const [product, setProduct] = createSignal(props.sim.product ?? "");
   const serverProduct = createMemo(() => props.sim.product);
-  createEffect(on(serverProduct, (p) => setProduct(p ?? ""), { defer: true }));
+  createEffect(serverProduct, (p) => { setProduct(p ?? ""); }, { defer: true });
   const variants = () => props.sim.variants ?? [];
 
   async function reclassify() {
@@ -735,7 +735,7 @@ function OperationList(props: { surface: SimSurface; address: string; canFire: b
                 <button
                   type="button"
                   class="flex w-full cursor-pointer items-center text-left hover:bg-base-200 focus-visible:bg-base-200 focus-visible:outline-none"
-                  aria-expanded={props.open === r.key}
+                  aria-expanded={props.open === r.key ? "true" : "false"}
                   onClick={() => props.onToggle(r.key)}
                 >
                   <span class="min-w-0 flex-1"><OperationLine lead={r.lead} detail={r.detail} summary={r.summary} /></span>

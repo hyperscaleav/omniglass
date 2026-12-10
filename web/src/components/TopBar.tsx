@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { Show, createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createSignal, onSettled } from "solid-js";
 import { hostPlatform, shortcutModifier, shortcutHint } from "../lib/platform";
 
 import { For } from "solid-js";
@@ -35,13 +35,13 @@ function TrailLink(props: { crumb: Crumb; class?: string }) {
 function Trail(props: { crumbs: Crumb[]; lead?: Crumb }) {
   const [width, setWidth] = createSignal(0);
   let el: HTMLElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     const node = el;
     if (!node || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => setWidth(node.clientWidth));
     ro.observe(node);
     setWidth(node.clientWidth);
-    onCleanup(() => ro.disconnect());
+    return () => ro.disconnect();
   });
   const small = createPhone(SMALL_QUERY);
   const parts = () => collapseTrail(props.crumbs, trailBudget(width()), small());

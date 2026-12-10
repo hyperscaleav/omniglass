@@ -1,4 +1,4 @@
-import { Show, createSignal, onCleanup } from "solid-js";
+import { Show, createSignal, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Portal } from "@solidjs/web";
 import { CloseButton, Description, List, Region, Root, Title, toaster } from "@kobalte/core/toast";
@@ -39,7 +39,7 @@ export type ToastInput = Omit<ToastEntry, "id"> & {
 export const DEFAULT_TOAST_TTL_MS = 8_000;
 export const MAX_TOASTS = 4;
 
-const [toasts, setToasts] = createSignal<readonly ToastEntry[]>([]);
+const [toasts, setToasts] = createSignal<readonly ToastEntry[]>([], { ownedWrite: true });
 export { toasts };
 
 const forget = (id: number) => setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -125,6 +125,15 @@ export function clearToasts(): void {
 // Toaster: the one region every toast is drawn in, mounted once by the shell.
 // Portalled to the body so no card or drawer clips it.
 export function Toaster(): JSX.Element {
+  // Kobalte 2.1.0 registers Alt+T before its list exists, so it never fires;
+  // this puts the focus in the region as its label promises.
+  onSettled(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && e.code === "KeyT") document.querySelector<HTMLElement>("[data-testid=toaster]")?.focus({ preventScroll: true });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  });
   return (
     <Portal>
       <Region limit={MAX_TOASTS} duration={DEFAULT_TOAST_TTL_MS} swipeDirection="right">

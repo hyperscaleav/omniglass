@@ -1,4 +1,4 @@
-import { batch, createMemo, createSignal, createEffect, onCleanup } from "solid-js";
+import { createMemo, createSignal, createEffect } from "solid-js";
 import ModalDialog, { DialogHeading } from "./ui/ModalDialog";
 import Search, { type SearchOption } from "./ui/Search";
 import { useNavigate } from "../lib/base";
@@ -75,9 +75,10 @@ export default function CommandPalette(props: { open: boolean; onClose: () => vo
 
   // Each keystroke cancels the last one's pending timer and in-flight request; the
   // survivor searches after a pause. A query too short to search clears the hits.
-  createEffect(() => {
-    const raw = query().trim();
-    if (!props.open || raw.length < MIN_QUERY) {
+  createEffect(
+    () => [query().trim(), props.open] as const,
+    ([raw, open]) => {
+    if (!open || raw.length < MIN_QUERY) {
       setFound(undefined);
       setSearching(false);
       return;
@@ -88,31 +89,31 @@ export default function CommandPalette(props: { open: boolean; onClose: () => vo
       try {
         const res = await api.GET("/search", { params: { query: { q: raw, limit: PER_KIND } }, signal: ctrl.signal });
         if (ctrl.signal.aborted) return;
-        batch(() => {
-          setFound(res.data as SearchResult | undefined);
-          setSearching(false);
-        });
+        setFound(res.data as SearchResult | undefined);
+        setSearching(false);
       } catch {
         if (ctrl.signal.aborted) return;
-        batch(() => {
-          setFound(undefined);
-          setSearching(false);
-        });
+        setFound(undefined);
+        setSearching(false);
       }
     }, SEARCH_DEBOUNCE_MS);
-    onCleanup(() => {
+    return () => {
       clearTimeout(timer);
       ctrl.abort();
-    });
-  });
+    };
+    },
+  );
 
   // A fresh open starts blank, with this person's recents.
-  createEffect(() => {
-    if (props.open) {
-      setQuery("");
-      setRecent(readRecent(userId()));
-    }
-  });
+  createEffect(
+    () => [props.open, userId()] as const,
+    ([open, id]) => {
+      if (open) {
+        setQuery("");
+        setRecent(readRecent(id));
+      }
+    },
+  );
 
   const canAsk = () => !!props.onAsk && can(me.data, "assistant", "use");
   const rows = createMemo<Hit[]>(() => {

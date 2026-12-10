@@ -1,4 +1,4 @@
-import { For, Index, Show, createMemo, createSignal } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import FieldRow from "./FieldRow";
@@ -160,7 +160,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
             <Eyebrow label="Addresses" hint="One per component, by slot. A component given an address lands attached through its driver; the rest land unattached, to attach later." />
             <For each={staffed()}>
               {(r) => (
-                <Index each={Array.from({ length: slotCount(r) })}>
+                <For each={Array.from({ length: slotCount(r) })} keyed={false}>
                   {(_, i) => (
                     <FieldRow label={slotCount(r) > 1 ? `${entityLabel(r)} ${i + 1}` : entityLabel(r)} hint={i === 0 ? productLabel(chosen()[r.name]) : undefined}>
                       <input
@@ -172,7 +172,7 @@ export default function SystemFromStandardForm(props: { location?: string; onDon
                       />
                     </FieldRow>
                   )}
-                </Index>
+                </For>
               )}
             </For>
           </section>

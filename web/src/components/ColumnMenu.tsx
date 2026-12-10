@@ -36,7 +36,7 @@ export default function ColumnMenu(props: ColumnMenuProps) {
             <For each={props.cols()}>
               {(k, i) => (
                 <li class={{ "opacity-40": drag() === i() }}
-                  draggable={true}
+                  draggable="true"
                   onDragStart={() => setDrag(i())}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={() => { const from = drag(); if (from !== null && from !== i()) props.onMove(from, i()); setDrag(null); }}

@@ -40,7 +40,7 @@ export default function Tabs(props: TabsProps) {
       <List aria-label={props.label} class={`tabs ${VARIANT[props.variant ?? "box"]} ${SIZE[props.size ?? "sm"]} w-fit`}>
         <For each={props.tabs}>
           {(t) => (
-            <Trigger value={t.value} disabled={t.disabled} class="tab" classList={{ "tab-active": props.value === t.value }}>
+            <Trigger value={t.value} disabled={t.disabled} class={["tab", { "tab-active": props.value === t.value }]}>
               {t.label}
             </Trigger>
           )}

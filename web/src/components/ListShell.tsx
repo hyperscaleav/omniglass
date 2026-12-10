@@ -1,4 +1,4 @@
-import { type Accessor, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { type Accessor, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import FilterBar from "./FilterBar";
 import Button from "./Button";
@@ -62,7 +62,7 @@ export default function ListShell<T>(props: {
   const matched = createMemo(() => props.rows.filter(buildPredicate(props.filterKeys, draft() ? [...chips(), draft()!] : chips())));
   const [shown, setShown] = createSignal(props.pageSize ?? Infinity);
   // A new filter starts the list from its first page again.
-  createEffect(on([chips, draft], () => setShown(props.pageSize ?? Infinity), { defer: true }));
+  createEffect(() => [chips(), draft()] as const, () => { setShown(props.pageSize ?? Infinity); }, { defer: true });
   const filtered = createMemo(() => (props.pageSize ? matched().slice(0, shown()) : matched()));
   const count = () => (props.counted && chips().length > 0 ? { shown: matched().length, total: props.rows.length } : undefined);
   return (

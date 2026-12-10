@@ -357,8 +357,7 @@ export default function Outline(props: {
                   : r().kind === "component" ? comp()!.product : grp()!.system!.standard}
               </span>
               <Tooltip as="span"
-                class={`pr-4 text-[13px] leading-4 ${NARROW_HIDDEN}`}
-                classList={{ "text-error": !!issue(), "text-muted": !issue(), truncate: r().kind !== "location" }}
+                class={[`pr-4 text-[13px] leading-4 ${NARROW_HIDDEN}`, { "text-error": !!issue(), "text-muted": !issue(), truncate: r().kind !== "location" }]}
                 content={issue()}
               >
                 {r().kind === "location" ? <DetailText text={node()!.contents} /> : r().kind === "group" && grp()!.components.length === 0 ? NO_COMPONENTS : (issue() ?? "")}

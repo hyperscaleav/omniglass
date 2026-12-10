@@ -63,8 +63,7 @@ export default function RecentNotifications(p: { rule?: string; target?: string;
                     </span>
                     <Show when={n.last_error}>
                       <Tooltip as="span" tabIndex={0}
-                        class="line-clamp-2 text-[11px] [overflow-wrap:anywhere]"
-                        classList={{ "text-error": n.status === "failed", "text-faint": n.status !== "failed" }}
+                        class={["line-clamp-2 text-[11px] [overflow-wrap:anywhere]", { "text-error": n.status === "failed", "text-faint": n.status !== "failed" }]}
                         content={n.last_error}
                         data-testid="recent-notification-error"
                       >

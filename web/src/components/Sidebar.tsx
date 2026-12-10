@@ -101,8 +101,7 @@ export default function Sidebar(props: { collapsed: boolean; onToggle: () => voi
         <div class={["flex items-center gap-2.5", { "justify-center": props.collapsed }]}>
           <Tooltip as="a"
             href={withBase("/profile")}
-            class="flex min-w-0 items-center gap-2.5 rounded-field hover:bg-base-300"
-            classList={{ "flex-1 p-1 -m-1": !props.collapsed }}
+            class={["flex min-w-0 items-center gap-2.5 rounded-field hover:bg-base-300", { "flex-1 p-1 -m-1": !props.collapsed }]}
             data-testid="user-chip"
             content="Your profile"
           >

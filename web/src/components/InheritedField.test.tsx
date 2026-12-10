@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render } from "../testing/render";
+import { render, flush } from "../testing/render";
 import { createSignal, type Accessor, type Setter } from "solid-js";
 import InheritedField from "./InheritedField";
 import { BladeEditContext, createEditSlot, type BladeEdit } from "../lib/blades";
@@ -50,6 +50,7 @@ describe("InheritedField", () => {
       const { slot, ui } = setup();
       expect(ui.getByRole("button", { name: markName })).toBeTruthy();
       slot.begin();
+      flush();
       expect(ui.getByRole("button", { name: markName })).toBeTruthy();
     });
 
@@ -57,6 +58,7 @@ describe("InheritedField", () => {
       const { slot, ui } = setup({ value: "carray" });
       expect(ui.queryByRole("button", { name: /is inherited from/ })).toBeNull();
       slot.begin();
+      flush();
       expect(ui.queryByRole("button", { name: /is inherited from/ })).toBeNull();
     });
 
@@ -64,6 +66,7 @@ describe("InheritedField", () => {
       const { slot, ui } = setup({ inherited: { value: "", from: "" } });
       expect(ui.queryByRole("button", { name: /is inherited from/ })).toBeNull();
       slot.begin();
+      flush();
       expect(ui.queryByRole("button", { name: /is inherited from/ })).toBeNull();
     });
 
@@ -87,6 +90,7 @@ describe("InheritedField", () => {
     it("states the relation with the mark alone, not with a sentence beside it", () => {
       const { slot, ui } = setup();
       slot.begin();
+      flush();
       expect(ui.getByRole("button", { name: markName })).toBeTruthy();
       expect(ui.getByText(baseHint)).toBeTruthy();
       expect(ui.queryByText(anyRelation)).toBeNull();
@@ -106,15 +110,20 @@ describe("InheritedField", () => {
     it("agree on the first keystroke, and again when the box is cleared", () => {
       const { slot, setDraft, ui } = setup();
       slot.begin();
+      flush();
       expect(ui.getByRole("button", { name: markName })).toBeTruthy();
       expect(ui.getByText(baseHint)).toBeTruthy();
       expect(ui.queryByText(anyRelation)).toBeNull();
 
       setDraft("c");
+
+      flush();
       expect(ui.queryByRole("button", { name: /is inherited from/ })).toBeNull();
       expect(ui.getByText(/prefix\. Empty inherits from mic\./)).toBeTruthy();
 
       setDraft("");
+
+      flush();
       expect(ui.getByRole("button", { name: markName })).toBeTruthy();
       expect(ui.getByText(baseHint)).toBeTruthy();
       expect(ui.queryByText(anyRelation)).toBeNull();
@@ -129,6 +138,7 @@ describe("InheritedField", () => {
     it("says what a box with a value of its own would fall back to", () => {
       const { slot, ui } = setup({ value: "carray" });
       slot.begin();
+      flush();
       expect(ui.queryByRole("button", { name: /is inherited from/ })).toBeNull();
       expect(ui.getByText(/prefix\. Empty inherits from mic\./)).toBeTruthy();
     });
@@ -136,6 +146,7 @@ describe("InheritedField", () => {
     it("promises nothing on a row with nothing above it", () => {
       const { slot, ui } = setup({ inherited: { value: "", from: "" } });
       slot.begin();
+      flush();
       expect(ui.getByText(/prefix\. Nothing above this states one\./)).toBeTruthy();
       expect(ui.queryByText(/inherits from/)).toBeNull();
     });
@@ -152,6 +163,7 @@ describe("InheritedField", () => {
     const { setInherited, ui } = setup();
     const dot = ui.getByRole("button", { name: markName });
     setInherited({ value: "from-the-server", from: "mic" });
+    flush();
     expect(ui.getByRole("button", { name: markName })).toBe(dot);
     expect(document.body.contains(dot)).toBe(true);
   });
@@ -159,12 +171,14 @@ describe("InheritedField", () => {
   it("follows the source when the served answer actually changes", () => {
     const { setInherited, ui } = setup();
     setInherited({ value: "from-the-server", from: "ceiling-mic" });
+    flush();
     expect(ui.getByRole("button", { name: /Stem is inherited from ceiling-mic/ })).toBeTruthy();
   });
 
   it("still offers the inherited value as the placeholder", () => {
     const { slot, ui } = setup({ value: "carray" });
     slot.begin();
+    flush();
     expect((ui.container.querySelector("input") as HTMLInputElement).placeholder).toBe("from-the-server");
   });
 });

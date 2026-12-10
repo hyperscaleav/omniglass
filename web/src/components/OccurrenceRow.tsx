@@ -74,7 +74,7 @@ export default function OccurrenceRow(p: { o: Occurrence; showSource?: boolean }
           type="button"
           class="grid min-w-0 flex-1 cursor-pointer items-center gap-x-3 text-left"
           style={{ "grid-template-columns": columns() }}
-          aria-expanded={open()}
+          aria-expanded={open() ? "true" : "false"}
           aria-controls={detailId}
           onClick={() => setOpen((v) => !v)}
         >

@@ -72,7 +72,7 @@ function TrendBox(p: { window: TrendWindow; label: string; readout: (t: number) 
   return (
     <div
       data-testid="trend-box"
-      tabIndex={0}
+      tabindex={0}
       role="img"
       aria-label={text() ? `${p.label}. ${text()}` : p.label}
       aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"

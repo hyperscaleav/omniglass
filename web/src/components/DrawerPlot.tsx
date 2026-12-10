@@ -166,11 +166,11 @@ export default function DrawerPlot(p: {
         height={H()}
         viewBox={`0 0 ${w()} ${H()}`}
         class="block cursor-crosshair touch-none select-none rounded-sm focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60"
-        tabIndex={0}
+        tabindex={0}
         role="img"
         aria-label={describe()}
         aria-keyshortcuts="ArrowLeft ArrowRight Home End Escape"
-        on:keydown={onKey}
+        ref={(el) => el.addEventListener("keydown", onKey)}
         onPointerDown={(e) => {
           (e.currentTarget as SVGElement).setPointerCapture?.(e.pointerId);
           setDrag(true);

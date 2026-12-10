@@ -89,8 +89,8 @@ export default function Button(props: {
       onClick={(e) => props.onClick?.(e)}
       tabindex={props.tabindex}
       aria-label={aria()}
-      aria-pressed={props.pressed === undefined ? undefined : props.pressed}
-      aria-expanded={props.expanded === undefined ? undefined : props.expanded}
+      aria-pressed={props.pressed === undefined ? undefined : props.pressed ? "true" : "false"}
+      aria-expanded={props.expanded === undefined ? undefined : props.expanded ? "true" : "false"}
       aria-controls={props.controls}
     >
       {body}
@@ -119,8 +119,8 @@ export default function Button(props: {
         tabindex={props.tabindex}
         aria-label={aria()}
         aria-disabled={off() ? "true" : undefined}
-        aria-pressed={props.pressed === undefined ? undefined : props.pressed}
-        aria-expanded={props.expanded === undefined ? undefined : props.expanded}
+        aria-pressed={props.pressed === undefined ? undefined : props.pressed ? "true" : "false"}
+        aria-expanded={props.expanded === undefined ? undefined : props.expanded ? "true" : "false"}
         aria-controls={props.controls}
       >
         {body}

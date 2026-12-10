@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, createUniqueId, on, onCleanup, untrack } from "solid-js";
+import { For, Show, createEffect, createSignal, createUniqueId, onCleanup, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import InfoTip from "./InfoTip";
 import Button from "./Button";
@@ -94,7 +94,8 @@ export default function ExpressionField(p: {
   // change, on its own clock: typing, which holds the source check back
   // until a pause, never holds back the words the first one completes from.
   createEffect(
-    on([() => p.sampleKey, () => JSON.stringify(p.inputs ?? null), () => p.tier, () => p.site], ([key]) => {
+    () => [p.sampleKey, JSON.stringify(p.inputs ?? null), p.tier, p.site] as const,
+    ([key]) => {
       clearTimeout(vocabTimer);
       const n = ++vocabSeq;
       if (!key && !p.keyless) {
@@ -112,11 +113,12 @@ export default function ExpressionField(p: {
           if (n === vocabSeq) setVocab(null);
         }
       }, p.debounce ?? 300);
-    }),
+    },
   );
 
   createEffect(
-    on([() => p.value, () => p.sampleKey, () => JSON.stringify(p.inputs ?? null), () => p.tier, () => p.site], ([source, key]) => {
+    () => [p.value, p.sampleKey, JSON.stringify(p.inputs ?? null), p.tier, p.site] as const,
+    ([source, key]) => {
       clearTimeout(timer);
       const n = ++seq;
       if ((!key && !p.keyless) || !source.trim()) {
@@ -150,7 +152,7 @@ export default function ExpressionField(p: {
           verdict(false);
         }
       }, p.debounce ?? 300);
-    }),
+    },
   );
   onCleanup(() => {
     clearTimeout(timer);
@@ -216,13 +218,12 @@ export default function ExpressionField(p: {
 
   // The form's value is the source of truth: a value set from outside (the
   // builder's expression, a reset) replaces the editor's.
-  createEffect(() => editor()?.setDoc(p.value));
-  createEffect(() => editor()?.setAria(aria()));
-  createEffect(on(() => p.placeholder ?? "", (ph) => editor()?.setPlaceholder(ph), { defer: true }));
+  createEffect(() => [editor(), p.value] as const, ([ed, value]) => { ed?.setDoc(value); });
+  createEffect(() => [editor(), aria()] as const, ([ed, label]) => { ed?.setAria(label); });
+  createEffect(() => p.placeholder ?? "", (ph) => { editor()?.setPlaceholder(ph); }, { defer: true });
   // Each answer's faults underlined in the source it answered.
-  createEffect(() => {
-    const ds = diagnostics();
-    editor()?.setDiagnostics(checked, ds, p.onBind);
+  createEffect(() => [editor(), diagnostics()] as const, ([ed, ds]) => {
+    ed?.setDiagnostics(checked, ds, p.onBind);
   });
 
   return (

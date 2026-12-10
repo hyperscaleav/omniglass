@@ -1,9 +1,9 @@
 import ValueOrigin, { ValueOriginLine } from "./ValueOrigin";
 import { CalcRuleLink } from "./RuleLink";
 import { entityLabel } from "../lib/entities";
-import { For, Show, createEffect, createMemo, on, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, onCleanup } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { createStore, reconcile } from "solid-js";
+import { createStore } from "solid-js";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
 import {
   clearOwnerProperty,
@@ -186,14 +186,14 @@ export default function PropertiesPanel(
 
   // Leaving edit mode (Cancel, or the refetch after a committed Save) discards all
   // staged state so the rows re-seed from the effective values.
-  createEffect(on(editing, (isEditing) => {
+  createEffect(editing, (isEditing) => {
     if (!isEditing) {
-      setOverriding(reconcile({}));
-      setDrafts(reconcile({}));
-      setErrs(reconcile({}));
-      setInvalid(reconcile({}));
+      setOverriding(() => ({}));
+      setDrafts(() => ({}));
+      setErrs(() => ({}));
+      setInvalid(() => ({}));
     }
-  }));
+  });
 
   // The Properties panel contributes one saver to the blade's Save. It validates
   // required properties first, setting the per-row invalid flag and aborting before
@@ -202,17 +202,17 @@ export default function PropertiesPanel(
   // override switched off (or left blank) clears back to the contract default. A
   // write error aborts and keeps the blade in edit.
   const flush = async () => {
-    setInvalid(reconcile({}));
+    setInvalid(() => ({}));
     let anyInvalid = false;
     for (const p of rows()) {
       if (!p.required) continue;
       const empty = overridingOf(p) ? draftOf(p).trim() === "" : !hasDefault(p);
-      if (empty) { setInvalid(p.property_type_name, true); anyInvalid = true; }
+      if (empty) { setInvalid((s) => { s[p.property_type_name] = true; }); anyInvalid = true; }
     }
     if (anyInvalid) throw new Error("A required property is missing a value.");
 
     let firstErr: string | undefined;
-    setErrs(reconcile({}));
+    setErrs(() => ({}));
     const { kind, name } = owner();
     for (const p of rows()) {
       const on = overridingOf(p);
@@ -230,7 +230,7 @@ export default function PropertiesPanel(
         }
       } catch (e) {
         const msg = describeError(e);
-        setErrs(p.property_type_name, msg);
+        setErrs((s) => { s[p.property_type_name] = msg; });
         if (!firstErr) firstErr = msg;
       }
     }
@@ -256,8 +256,8 @@ export default function PropertiesPanel(
         invalid={invalid[p.property_type_name]}
         canToggle={canWrite()}
         canRevert={canWrite()}
-        onToggle={(on) => setOverriding(p.property_type_name, on)}
-        onInput={(v) => setDrafts(p.property_type_name, v)}
+        onToggle={(on) => setOverriding((s) => { s[p.property_type_name] = on; })}
+        onInput={(v) => setDrafts((s) => { s[p.property_type_name] = v; })}
         onDrillIn={props.onOpen ? () => props.onOpen?.(p.property_type_name) : undefined}
         first={first()}
         aside={hasValue(p) ? <ValueOrigin quiet noRule origin={p.value_origin} /> : undefined}

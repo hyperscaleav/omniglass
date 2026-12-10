@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 import { useQuery } from "@tanstack/solid-query";
@@ -93,7 +93,7 @@ export default function RulePreview(p: {
   const [busy, setBusy] = createSignal(false);
   const [failed, setFailed] = createSignal<string | null>(null);
   let section: HTMLElement | undefined;
-  createEffect(on(() => [point(), p.resetOn?.()], () => { setAnswer(null); setFailed(null); }, { defer: true }));
+  createEffect(() => [point(), p.resetOn?.()], () => { setAnswer(null); setFailed(null); }, { defer: true });
   async function run() {
     setBusy(true);
     setFailed(null);
