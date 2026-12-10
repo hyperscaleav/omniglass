@@ -364,8 +364,19 @@ describe("the Simulation page", () => {
     stubFetch();
     await mount(() => <Simulation />, admin, `/simulation?c=${DISPLAY}&tab=impairments`);
     expect((await screen.findByRole("tab", { name: "Impairments" })).getAttribute("aria-selected")).toBe("true");
+    // The drawer's opening focus lands on its "Open the component's page" button
+    // and shows that button's tooltip, a layer above the drawer, a moment later.
+    // A person presses Escape after all of that has settled; this test pressed it
+    // at once, so on a slow machine Escape closed the tooltip and the drawer stayed.
+    // The drawer holds the page's other content out of the accessibility tree, so
+    // the tooltip is found with hidden: true.
+    const drawer = await screen.findByRole("dialog");
+    await waitFor(() => expect(drawer.contains(document.activeElement)).toBe(true));
+    await screen.findByRole("tooltip", { hidden: true });
     fireEvent.click(screen.getByRole("tab", { name: "Info" }));
     expect(screen.getByRole("tab", { name: "Info" }).getAttribute("aria-selected")).toBe("true");
+    // Moving the focus to the tab closes the tooltip, and Escape then reaches the drawer.
+    await waitFor(() => expect(screen.queryByRole("tooltip", { hidden: true })).toBeNull());
     fireEvent.keyDown(document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("tab", { name: "Info" })).toBeNull());
     const rows = await screen.findAllByTestId("sim-row");
