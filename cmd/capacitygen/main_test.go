@@ -842,7 +842,7 @@ func TestStandardLoadsMarkTheReferences(t *testing.T) {
 		{Name: "b"},
 	}
 	variants := map[string]string{"a": "p/a", "b": "b"}
-	b, err := GenerateStandardLoads("s", shapes, variants, []string{"p/a"})
+	b, err := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -858,10 +858,34 @@ func TestStandardLoadsMarkTheReferences(t *testing.T) {
 	if f.Standards[0].Name != "a" || f.Standards[0].Variant != "p/a" || f.Standards[1].Variant != "" {
 		t.Errorf("variants %q and %q, want p/a and none", f.Standards[0].Variant, f.Standards[1].Variant)
 	}
-	if again, _ := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}); string(again) != string(b) {
+	if again, _ := GenerateStandardLoads("s", shapes, variants, []string{"p/a"}, capacity.KindRates{}); string(again) != string(b) {
 		t.Error("the same shapes gave other bytes")
 	}
-	if _, err := GenerateStandardLoads("s", shapes, variants, []string{"missing"}); err == nil {
+	if _, err := GenerateStandardLoads("s", shapes, variants, []string{"missing"}, capacity.KindRates{}); err == nil {
 		t.Error("a reference with no shape was taken")
+	}
+}
+
+// A standard's load carries its evaluations by kind, and its transitions at
+// the bench's measured share, marked so (#3391).
+func TestStandardLoadsCarryKindsAndTheBenchsTransitionShare(t *testing.T) {
+	t.Parallel()
+	shapes := []capacity.StandardShape{{Name: "a", Slots: []capacity.SlotFill{{Slot: "x",
+		Product: capacity.ProductLoad{Keys: []capacity.KeyRate{{Key: "k", SamplesPerS: 0.1, ChangesPerS: 0.02}}},
+		Rules:   []capacity.KeyRule{{Key: "k"}, {Key: "k", Calc: true}}}}}}
+	b, err := GenerateStandardLoads("s", shapes, map[string]string{"a": "a"}, nil, capacity.KindRates{ComponentEvent: 0.5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := capacity.ParseStandardLoads(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := f.Standards[0].Load
+	if l.EvaluationsByKind != (capacity.KindRates{ComponentEvent: 0.02, ComponentCalc: 0.02}) {
+		t.Errorf("by kind %+v", l.EvaluationsByKind)
+	}
+	if l.TransitionsByKind != (capacity.KindRates{ComponentEvent: 0.01}) || l.TransitionsFrom != capacity.TransitionsBenchShare {
+		t.Errorf("transitions %+v from %q", l.TransitionsByKind, l.TransitionsFrom)
 	}
 }

@@ -47,7 +47,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	landingOK := false
 	samples := 0.0
 	var byKind, transitions KindRates
-	transitionsKnown, pipelineRead := false, false
+	transitionsOf, pipelineRead := map[string]bool{}, false
 	queues := map[Queue]QueueCapacity{}
 	var out0 SizingCosts
 	lineDB, lineOK := 0.0, false
@@ -88,7 +88,7 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 					byKind = byKind.Add(kindRate(k, r.PerSystemPerSecond.Value))
 				case RateTransitionKind(k):
 					transitions = transitions.Add(kindRate(k, r.PerSystemPerSecond.Value))
-					transitionsKnown = true
+					transitionsOf[k] = true
 				}
 			}
 		}
@@ -161,7 +161,15 @@ func SizingFromFile(f UnitCostFile) SizingCosts {
 	// is left out of the split; the transitions with it.
 	if rates.Known() && byKindKnown(byKind, rates.PerSystem) {
 		rates.ByKind = byKind
-		if transitionsKnown {
+		// Every event kind the fleet runs must say its transitions, or
+		// none is read: a kind left out would be priced as never flipping.
+		known := len(transitionsOf) > 0
+		for _, k := range []string{KindComponentEvent, KindSystemEvent} {
+			if byKind.Of(k) > 0 && !transitionsOf[k] {
+				known = false
+			}
+		}
+		if known {
 			rates.TransitionsByKind, rates.TransitionsFrom = transitions, TransitionsBench
 		}
 	}

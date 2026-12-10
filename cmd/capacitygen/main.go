@@ -55,7 +55,10 @@ func main() {
 	if err := os.WriteFile(dst, out, 0o644); err != nil {
 		log.Fatalf("capacitygen: write %s: %v", dst, err)
 	}
-	f, _ := capacity.ParseUnitCosts(out)
+	f, err := capacity.ParseUnitCosts(out)
+	if err != nil {
+		log.Fatalf("capacitygen: %v", err)
+	}
 	log.Printf("wrote the unit-cost table (%d host classes) to %s", len(f.Classes), dst)
 	shapes, err := labload.Shapes()
 	if err != nil {
@@ -65,7 +68,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("capacitygen: %v", err)
 	}
-	loads, err := GenerateStandardLoads(labload.Scenario, shapes, variants, labload.References)
+	share := capacity.SizingFromFile(f).Pipeline.TransitionShare
+	loads, err := GenerateStandardLoads(labload.Scenario, shapes, variants, labload.References, share)
 	if err != nil {
 		log.Fatalf("capacitygen: %v", err)
 	}
